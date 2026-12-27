@@ -22,6 +22,7 @@
     import Loading from '@/components/ui/Loading.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import { livePoll } from '@/lib/livePoll';
+    import { onPropReload } from '@/lib/propReload';
     import { listenTeamEvent, requestJson } from '../api';
 
     type SelectedExecution = { id: number; status: string; message: string; cleanupLog: { command: string; output: string }[] };
@@ -40,10 +41,7 @@
     let loadingKey = $state<number | null>(null);
     let currentPage = $state(1);
 
-    $effect.pre(() => {
-        const next = initialExecutions;
-        untrack(() => (executions = next));
-    });
+    onPropReload('executions', () => (executions = initialExecutions));
 
     const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
     const pollingActive = $derived(selected !== null && selected.status === 'running');

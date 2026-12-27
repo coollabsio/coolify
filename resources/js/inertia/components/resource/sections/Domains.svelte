@@ -22,17 +22,15 @@
     import DomainRow from './domains/DomainRow.svelte';
     import { emptyParts, partsForServer, partsUrl, serviceRedirectWireKey, type DomainsSectionProps, type DomainRow as Row } from './domains/types';
     import { getEcho } from '@/lib/echo';
+    import { onPropReload } from '@/lib/propReload';
 
     let { sectionProps }: { resource: SectionResource; sectionProps: DomainsSectionProps } = $props();
 
     // svelte-ignore state_referenced_locally
     let view = $state(sectionProps.view);
 
-    $effect.pre(() => {
-        const next = sectionProps;
-        untrack(() => {
-            view = next.view;
-        });
+    onPropReload('sectionProps', () => {
+        view = sectionProps.view;
     });
 
     let domainSearch = $state('');

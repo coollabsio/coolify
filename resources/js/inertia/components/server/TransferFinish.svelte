@@ -38,6 +38,7 @@
     import { clickOutside, visit } from '@/lib/shell.svelte';
     import { alpineFade } from '@/lib/transitions';
     import { listenTeamEvent, requestJson, showToasts, type ServerToast } from './api';
+    import { onPropReload } from '@/lib/propReload';
 
     let { data, canUpdate = false, serverUuid, teamId, refreshUrl: listRefreshUrl, onchanged }: {
         data: unknown;
@@ -57,10 +58,7 @@
     let showDone = $state(false);
     let checking = $state(false);
 
-    $effect.pre(() => {
-        const next = data as TransferFinishData | null;
-        untrack(() => (finish = next));
-    });
+    onPropReload('transferFinish', () => (finish = data as TransferFinishData | null));
 
     const doneCount = $derived(finish ? finish.totalCount - finish.openCount : 0);
     const skipped = $derived((finish?.openGroups ?? []).flatMap((group) => group.items).map((step) => 'Skipped: ' + step.label));

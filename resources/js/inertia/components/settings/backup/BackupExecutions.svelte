@@ -34,38 +34,27 @@
     import { page } from '@inertiajs/svelte';
     import { onDestroy } from 'svelte';
     import type { BackupPageUrls } from './BackupSchedule.svelte';
-    import Button from '@/components/ui/Button.svelte';
     import CopyButton from '@/components/ui/CopyButton.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
+    import RowAction from '@/components/ui/table/RowAction.svelte';
+    import RowActions from '@/components/ui/table/RowActions.svelte';
     import { submitConfirmation, type ConfirmationPayload, type ConfirmationResult } from '@/lib/confirmation';
     import { toast, type ToastType } from '@/lib/toast';
     import { listenTeamEvent } from '@/components/server/api';
     import { livePoll } from '@/lib/livePoll';
+    import { onPropReload } from '@/lib/propReload';
 
     let { initial, urls, s3Downloads }: { initial: ExecutionsPage; urls: BackupPageUrls; s3Downloads: boolean } = $props();
 
     // svelte-ignore state_referenced_locally (the first page of mount())
     let data = $state<ExecutionsPage>(initial);
-    let cleaning = $state(false);
     let destroyed = false;
 
     const showPrev = $derived(data.skip > 0);
     const showNext = $derived(data.executions.length >= data.take);
-
-    // A prop reload (for example after "Back up now") brings a new first page.
-    // svelte-ignore state_referenced_locally
-    let lastInitial = initial;
-    $effect(() => {
-        if (initial !== lastInitial) {
-            lastInitial = initial;
-            if (data.skip === 0) {
-                data = initial;
-            }
-        }
-    });
 
     function headers(): Record<string, string> {
         return {
@@ -97,6 +86,14 @@
         keepPolling: () => data.executions.some((execution) => execution.status === 'running'),
     });
 
+    // A reload of the executions (for example after "Back up now"). It reads the list again, because BackupCreated can
+    // bring a newer list than the prop while the reload runs.
+    onPropReload('executions', () => {
+        if (data.skip === 0) {
+            void load(0);
+        }
+    });
+
     onDestroy(() => {
         destroyed = true;
         stopPolling();
@@ -117,15 +114,16 @@
         }
     }
 
-    async function cleanupFailed(): Promise<void> {
-        cleaning = true;
-        try {
-            const result = await postJson(urls.cleanupFailed);
-            showToast(result.body);
-            await load();
-        } finally {
-            cleaning = false;
+    // An error keeps the confirmation dialog open.
+    async function cleanupFailed(): Promise<ConfirmationResult> {
+        const result = await postJson(urls.cleanupFailed);
+        showToast(result.body);
+        if (!result.ok) {
+            throw new Error('The cleanup of the failed backups failed.');
         }
+        await load();
+
+        return true;
     }
 
     // A confirmation dialog: the endpoint answers with a toast; the list then reloads its current page.
@@ -181,17 +179,30 @@
                 <h2>Executions</h2>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-                <Button onclick={cleanupFailed} loading={cleaning}>Clean failed backups</Button>
-                <ModalConfirmation title="Cleanup Deleted Backup Entries?" isErrorButton
-                    actions={['Permanently delete execution records already removed from local storage.', 'Actual backup files are not changed.']}
-                    confirmationText="cleanup deleted backups"
-                    confirmationLabel="Type cleanup deleted backups to confirm."
-                    shortConfirmationLabel="Confirmation"
-                    onsubmit={(payload) => confirm(urls.cleanupDeleted, payload)}>
-                    {#snippet trigger()}
-                        <Button isError>Clean deleted entries</Button>
+                <RowActions button>
+                    {#snippet danger()}
+                        <ModalConfirmation title="Cleanup Failed Backup Entries?" isErrorButton buttonFullWidth
+                            actions={['Permanently delete the execution records of failed backups, with their error messages.', 'Backup files are not changed.']}
+                            confirmationText="cleanup failed backups"
+                            confirmationLabel="Type cleanup failed backups to confirm."
+                            shortConfirmationLabel="Confirmation" confirmWithPassword={false} step2ButtonText="Delete entries"
+                            onsubmit={cleanupFailed}>
+                            {#snippet trigger()}
+                                <RowAction>Clean failed backups</RowAction>
+                            {/snippet}
+                        </ModalConfirmation>
+                        <ModalConfirmation title="Cleanup Deleted Backup Entries?" isErrorButton buttonFullWidth
+                            actions={['Permanently delete execution records already removed from local storage.', 'Actual backup files are not changed.']}
+                            confirmationText="cleanup deleted backups"
+                            confirmationLabel="Type cleanup deleted backups to confirm."
+                            shortConfirmationLabel="Confirmation" confirmWithPassword={false} step2ButtonText="Delete entries"
+                            onsubmit={(payload) => confirm(urls.cleanupDeleted, payload)}>
+                            {#snippet trigger()}
+                                <RowAction>Clean deleted entries</RowAction>
+                            {/snippet}
+                        </ModalConfirmation>
                     {/snippet}
-                </ModalConfirmation>
+                </RowActions>
             </div>
         </div>
 

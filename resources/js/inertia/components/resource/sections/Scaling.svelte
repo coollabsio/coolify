@@ -1,7 +1,6 @@
 <script lang="ts">
     // livewire/project/application/scaling.blade.php (Livewire Project\Application\Scaling, Sections\ScalingSection):
     // the replicas and the load balancer, then the servers (livewire/project/shared/destination.blade.php, Servers.svelte).
-    import { untrack } from 'svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Checkbox from '@/components/ui/Checkbox.svelte';
     import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
@@ -11,6 +10,7 @@
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import Servers from './Servers.svelte';
     import { configurationChangedReload, sectionRequest, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
 
     type ScalingForm = {
         replicas: number | string;
@@ -51,20 +51,11 @@
     let saving = $state(false);
 
     // The form follows the saved values after each reload (Livewire keeps its properties; they match after a save).
-    // svelte-ignore state_referenced_locally
-    let lastForm = sectionProps.scaling.form;
-    $effect.pre(() => {
-        const next = sectionProps.scaling.form;
-        if (next === lastForm) {
-            return;
+    onPropReload('sectionProps', () => {
+        if (!dirty) {
+            form = { ...sectionProps.scaling.form };
         }
-        lastForm = next;
-        untrack(() => {
-            if (!dirty) {
-                form = { ...next };
-            }
-            synced = { ...next };
-        });
+        synced = { ...sectionProps.scaling.form };
     });
 
     const dirty = $derived((Object.keys(form) as (keyof ScalingForm)[]).some((field) => String(form[field]) !== String(synced[field])));

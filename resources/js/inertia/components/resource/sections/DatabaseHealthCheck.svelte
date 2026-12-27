@@ -2,7 +2,6 @@
     // livewire/project/database/health.blade.php (Sections\DatabaseHealthCheckSection): the Docker healthcheck of a
     // standalone database.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Input from '@/components/ui/Input.svelte';
@@ -10,6 +9,7 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
 
     type HealthForm = {
         healthCheckEnabled: boolean;
@@ -32,12 +32,9 @@
     let toggling = $state(false);
     let errors = $state<Partial<Record<keyof HealthForm, string>>>({});
 
-    $effect.pre(() => {
-        const next = sectionProps.form;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
+    onPropReload('sectionProps', () => {
+        form = { ...sectionProps.form };
+        snapshot = { ...sectionProps.form };
     });
 
     const isDirty = (field: keyof HealthForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');

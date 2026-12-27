@@ -7,7 +7,6 @@
     import { listenTeamEvent, requestJson } from '@/components/server/api';
     import { livePoll } from '@/lib/livePoll';
     import { sectionRequest } from '@/components/resource/section';
-    import Button from '@/components/ui/Button.svelte';
     import CopyInput from '@/components/ui/CopyInput.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
@@ -64,11 +63,15 @@
         stopPolling();
     });
 
-    async function cleanupFailed(): Promise<void> {
+    // An error keeps the confirmation dialog open.
+    async function cleanupFailed(): Promise<ConfirmationResult> {
         const result = await sectionRequest(schedule.urls.cleanupFailed, {}, { reload: [] });
-        if (result.ok) {
-            await load();
+        if (!result.ok) {
+            throw new Error('The cleanup of the failed backups failed.');
         }
+        await load();
+
+        return true;
     }
 
     async function retry(id: number): Promise<void> {
@@ -125,17 +128,30 @@
 <div>
     <SettingsSection title="Executions" description="Review generated archives, availability, and cleanup status." flush>
         {#snippet actions()}
-            <Button onclick={cleanupFailed}>Cleanup failed</Button>
-            <ModalConfirmation title="Cleanup Deleted Backup Entries?" isErrorButton
-                actions={['This permanently deletes backup execution entries whose local and S3 files have already been deleted.', 'This only removes database entries, not backup files.']}
-                confirmationText="cleanup deleted backups"
-                confirmationLabel="Please confirm by typing 'cleanup deleted backups' below"
-                shortConfirmationLabel="Confirmation"
-                onsubmit={(payload) => confirm(schedule.urls.cleanupDeleted, payload)}>
-                {#snippet trigger()}
-                    <Button isError>Cleanup deleted</Button>
+            <RowActions button>
+                {#snippet danger()}
+                    <ModalConfirmation title="Cleanup Failed Backup Entries?" isErrorButton buttonFullWidth
+                        actions={['This permanently deletes the entries of failed backups that have no local archive, with their error messages.', 'This only removes database entries, not backup files.']}
+                        confirmationText="cleanup failed backups"
+                        confirmationLabel="Please confirm by typing 'cleanup failed backups' below"
+                        shortConfirmationLabel="Confirmation" confirmWithPassword={false} step2ButtonText="Delete entries"
+                        onsubmit={cleanupFailed}>
+                        {#snippet trigger()}
+                            <RowAction>Cleanup failed</RowAction>
+                        {/snippet}
+                    </ModalConfirmation>
+                    <ModalConfirmation title="Cleanup Deleted Backup Entries?" isErrorButton buttonFullWidth
+                        actions={['This permanently deletes backup execution entries whose local and S3 files have already been deleted.', 'This only removes database entries, not backup files.']}
+                        confirmationText="cleanup deleted backups"
+                        confirmationLabel="Please confirm by typing 'cleanup deleted backups' below"
+                        shortConfirmationLabel="Confirmation" confirmWithPassword={false} step2ButtonText="Delete entries"
+                        onsubmit={(payload) => confirm(schedule.urls.cleanupDeleted, payload)}>
+                        {#snippet trigger()}
+                            <RowAction>Cleanup deleted</RowAction>
+                        {/snippet}
+                    </ModalConfirmation>
                 {/snippet}
-            </ModalConfirmation>
+            </RowActions>
         {/snippet}
 
         {#if data.total > 0}

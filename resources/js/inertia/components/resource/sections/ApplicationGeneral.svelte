@@ -29,6 +29,7 @@
     import { toast, type ToastType } from '@/lib/toast';
     import { sectionRequest, type SectionResource } from '../section';
     import { scrollToSettingsSection } from '../../../../page-globals.js';
+    import { onPropReload } from '@/lib/propReload';
 
     type Form = {
         name: string;
@@ -155,14 +156,8 @@
     let internalHostname = $state<string | null>(null);
     let internalHostnameLoaded = $state(false);
 
-    // svelte-ignore state_referenced_locally
-    let lastProps = sectionProps;
-    $effect.pre(() => {
-        if (sectionProps === lastProps) {
-            return;
-        }
-        lastProps = sectionProps;
-        const next = untrack(() => answered ?? sectionProps.form);
+    onPropReload('sectionProps', () => {
+        const next = answered ?? sectionProps.form;
         answered = null;
         form = { ...next };
         synced = { ...next };

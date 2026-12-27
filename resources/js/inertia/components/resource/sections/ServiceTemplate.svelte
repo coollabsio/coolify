@@ -3,7 +3,6 @@
     // one-click service, the changes of the latest template version (review: select hunks; edit: a diff editor with
     // the current compose on the left), and the compose history. The browser keeps the review state like the
     // Livewire properties acceptedHunks, mode, editorContent, and editorSeededSignature.
-    import { untrack } from 'svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Checkbox from '@/components/ui/Checkbox.svelte';
@@ -14,6 +13,7 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
 
     type Hunk = { index: number; lines: { type: 'add' | 'remove' | 'context' | string; text: string }[] };
 
@@ -60,18 +60,15 @@
         editorContent = null;
         editorSeededSignature = null;
         mode = 'review';
-        reviewedHash = untrack(() => sectionProps.reviewedHash);
+        reviewedHash = sectionProps.reviewedHash;
     }
 
     let resetPending = false;
-    $effect.pre(() => {
-        void sectionProps;
-        untrack(() => {
-            if (resetPending) {
-                resetPending = false;
-                resetReviewState();
-            }
-        });
+    onPropReload('sectionProps', () => {
+        if (resetPending) {
+            resetPending = false;
+            resetReviewState();
+        }
     });
 
     /** Sends a change; an answer with `reset` resets the review state once the reloaded props arrive. */

@@ -44,6 +44,7 @@
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
     import { getEcho } from '@/lib/echo';
+    import { onPropReload } from '@/lib/propReload';
 
     type ViewMode = 'table' | 'grid';
     type FilterKey = 'typeFilters' | 'tagFilters' | 'serverFilters' | 'statusFilters';
@@ -74,14 +75,7 @@
     // The rows of the page, replaced by the rows of a status refresh.
     // svelte-ignore state_referenced_locally
     let resources = $state<EnvironmentResource[]>(props.resources);
-    // svelte-ignore state_referenced_locally
-    let lastResources = props.resources;
-    $effect.pre(() => {
-        if (props.resources !== lastResources) {
-            lastResources = props.resources;
-            resources = props.resources;
-        }
-    });
+    onPropReload('resources', () => (resources = props.resources));
     const isEmpty = $derived(resources.length === 0);
 
     let search = $state('');

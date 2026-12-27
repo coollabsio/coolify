@@ -43,6 +43,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import TablePagination from '@/components/ui/TablePagination.svelte';
+    import { onPropReload } from '@/lib/propReload';
     import { toast, type ToastType } from '@/lib/toast';
     import { requestJson } from '../api';
 
@@ -60,10 +61,7 @@
     // Answers of older requests (a slower search) do not replace the answer of a newer one.
     let requestNumber = 0;
 
-    $effect.pre(() => {
-        const next = initialExecutions;
-        untrack(() => (data = next));
-    });
+    onPropReload('executions', () => (data = initialExecutions));
 
     function query(page: number, perPage: number): Record<string, string | number> {
         return { search, status, page, perPage };

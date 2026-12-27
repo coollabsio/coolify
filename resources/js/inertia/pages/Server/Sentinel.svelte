@@ -30,7 +30,7 @@
     // The actions answer JSON (Web\Server\ServerSentinelController); the status refreshes every 10 s and on the
     // SentinelRestarted / SentinelSynchronized team events.
     import { router } from '@inertiajs/svelte';
-    import { tick, untrack } from 'svelte';
+    import { tick } from 'svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import { listenTeamEvent, requestJson, showToasts, type ServerToast } from '@/components/server/api';
     import type { ServerLayoutData } from '@/components/server/types';
@@ -46,6 +46,7 @@
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { toast } from '@/lib/toast';
+    import { onPropReload } from '@/lib/propReload';
 
     let { serverLayout, functional, teamId, sentinel }: {
         serverLayout: ServerLayoutData;
@@ -69,28 +70,29 @@
         logArchiveRetentionDays: '',
         isSentinelPullEnabled: false,
     };
-    let form = $state<SentinelForm>({ ...emptyForm });
+    // svelte-ignore state_referenced_locally
+    let form = $state<SentinelForm>({ ...(sentinel?.form ?? emptyForm) });
     // The values the server last saw (the Livewire snapshot that wire:dirty compares with).
-    let snapshot = $state<SentinelForm>({ ...emptyForm });
-    let status = $state('out_of_sync');
-    let pushProblem = $state<string | null>(null);
+    // svelte-ignore state_referenced_locally
+    let snapshot = $state<SentinelForm>({ ...(sentinel?.form ?? emptyForm) });
+    // svelte-ignore state_referenced_locally
+    let status = $state(sentinel?.state.status ?? 'out_of_sync');
+    // svelte-ignore state_referenced_locally
+    let pushProblem = $state<string | null>(sentinel?.state.pushProblem ?? null);
     let restartRequestedAt: number | null = null;
     let saving = $state(false);
     let running = $state<string | null>(null);
     let customImage = $state('');
 
-    $effect.pre(() => {
-        const next = sentinel;
-        untrack(() => {
-            if (!next) {
-                return;
-            }
-            form = { ...next.form };
-            snapshot = { ...next.form };
-            status = next.state.status;
-            pushProblem = next.state.pushProblem;
-            restartRequestedAt = null;
-        });
+    onPropReload('sentinel', () => {
+        if (!sentinel) {
+            return;
+        }
+        form = { ...sentinel.form };
+        snapshot = { ...sentinel.form };
+        status = sentinel.state.status;
+        pushProblem = sentinel.state.pushProblem;
+        restartRequestedAt = null;
     });
 
     $effect(() => {

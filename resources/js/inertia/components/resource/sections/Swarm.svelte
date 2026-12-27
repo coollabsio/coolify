@@ -1,7 +1,6 @@
 <script lang="ts">
     // livewire/project/application/swarm.blade.php (Sections\SwarmSection): the deprecated Swarm replicas and
     // placement of an application on a Swarm server. Node placement saves at once (instantSave), the rest with Save.
-    import { untrack } from 'svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import DeprecatedBadge from '@/components/ui/DeprecatedBadge.svelte';
     import Input from '@/components/ui/Input.svelte';
@@ -10,6 +9,7 @@
     import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
 
     type SwarmForm = {
         swarmReplicas: number | string;
@@ -28,12 +28,9 @@
     let snapshot = $state<SwarmForm>({ ...sectionProps.form });
     let saving = $state(false);
 
-    $effect.pre(() => {
-        const next = sectionProps.form;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
+    onPropReload('sectionProps', () => {
+        form = { ...sectionProps.form };
+        snapshot = { ...sectionProps.form };
     });
 
     const isDirty = (field: keyof SwarmForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');

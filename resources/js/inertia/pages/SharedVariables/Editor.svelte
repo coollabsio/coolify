@@ -211,7 +211,7 @@
                     </div>
                 {/if}
                 <div class="p-4">
-                    <EnvVarBulkEditor production={devView} productionLabel={variablesLabel} canEdit={canUpdate} rows={20} monospace
+                    <EnvVarBulkEditor reloadProp="devView" production={devView} productionLabel={variablesLabel} canEdit={canUpdate} rows={20} monospace
                         onsubmit={saveDevView}>
                         {#snippet note()}
                             <Callout type="info" title="Note">

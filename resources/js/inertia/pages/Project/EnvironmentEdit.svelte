@@ -3,7 +3,6 @@
     // livewire/project/delete-environment.blade.php (App\Http\Controllers\Web\Project\EnvironmentEditController).
     // Like Livewire, a failed save is an error toast; a saved change reloads the page.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Input from '@/components/ui/Input.svelte';
     import ExperimentalIcon from '@/components/ui/ExperimentalIcon.svelte';
@@ -14,6 +13,7 @@
     import SyncBadge, { type ConfigSyncStatus } from '@/components/project-config/SyncBadge.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
+    import { onPropReload } from '@/lib/propReload';
 
     type Fields = { name: string; description: string | null };
 
@@ -40,17 +40,8 @@
     const isDirty = (field: keyof Fields): boolean => (form[field] ?? '') !== (synced[field] ?? '');
     const dirty = $derived(isDirty('name') || isDirty('description'));
 
-    // svelte-ignore state_referenced_locally
-    let lastEnvironment = environment;
-    // svelte-ignore state_referenced_locally
-    let lastValues = values;
-    $effect.pre(() => {
-        if (environment === lastEnvironment && values === lastValues) {
-            return;
-        }
-        lastEnvironment = environment;
-        lastValues = values;
-        const next = untrack(() => (values ? { ...form, ...normalize(values) } : fieldsOf(environment)));
+    onPropReload('environment', () => {
+        const next = values ? { ...form, ...normalize(values) } : fieldsOf(environment);
         form = next;
         synced = { ...next };
     });

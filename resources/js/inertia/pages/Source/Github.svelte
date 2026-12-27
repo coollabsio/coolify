@@ -22,7 +22,6 @@
     // resources.blade.php: a registered App has the tabs General, Permissions, Resources, and Danger Zone (one route
     // each, in the main sidebar); an App without an App ID shows the registration (GitHub manifest flow or manual).
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import { teleport } from '@/components/server/api';
     import { sendSourceAction } from '@/components/source/api';
     import AppLink from '@/components/ui/AppLink.svelte';
@@ -41,6 +40,7 @@
     import { submitConfirmation } from '@/lib/confirmation';
     import { visit } from '@/lib/shell.svelte';
     import { toast } from '@/lib/toast';
+    import { onPropReload } from '@/lib/propReload';
 
     type MenuItem = { label: string; key: string; icon: string; href: string };
     type Application = { project: string; environment: string; name: string; type: string; href: string | null };
@@ -86,12 +86,10 @@
     let saving = $state(false);
     let busy = $state<string | null>(null);
 
-    $effect.pre(() => {
+    onPropReload('form', () => {
         const next = savedForm ?? emptyForm;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
+        form = { ...next };
+        snapshot = { ...next };
     });
 
     // The heading name ($name of the component): the kebab-case name, replaced by Sync name.

@@ -21,6 +21,7 @@
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
     import { toast, type ToastType } from '@/lib/toast';
+    import { onPropReload } from '@/lib/propReload';
 
     type SourceType = 'public' | 'github_app' | 'gitlab_app' | 'gitea_app' | 'deploy_key';
     type Destination = { uuid: string; server_uuid: string; name: string };
@@ -137,10 +138,9 @@
     }
 
     // Apply safe changes automatically (instantSave="saveAutoApply").
-    let autoApply = $state(false);
-    $effect.pre(() => {
-        autoApply = props.link?.autoApply ?? true;
-    });
+    // svelte-ignore state_referenced_locally
+    let autoApply = $state(props.link?.autoApply ?? true);
+    onPropReload('link', () => (autoApply = props.link?.autoApply ?? true));
     async function saveAutoApply(checked: boolean): Promise<void> {
         await send(props.urls.autoApply, { auto_apply: checked });
         router.reload({ only: ['link'] });

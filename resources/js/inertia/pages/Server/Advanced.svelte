@@ -16,13 +16,13 @@
     // backup compression listbox posts it at once (instantSave()). The server answers with the page, whose `form`
     // prop is the form after the request, like the Livewire properties.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
     import Input from '@/components/ui/Input.svelte';
     import Listbox, { type ListboxOption } from '@/components/ui/Listbox.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     let { serverLayout, canUpdate, form: serverForm, url, errors = {} }: {
         serverLayout: ServerLayoutData;
@@ -39,12 +39,9 @@
     let snapshot = $state<ServerAdvancedForm>({ ...serverForm });
     let saving = $state(false);
 
-    $effect.pre(() => {
-        const next = serverForm;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
+    onPropReload('form', () => {
+        form = { ...serverForm };
+        snapshot = { ...serverForm };
     });
 
     const isDirty = (field: keyof ServerAdvancedForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');

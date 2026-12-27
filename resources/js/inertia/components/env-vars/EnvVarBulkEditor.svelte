@@ -17,8 +17,10 @@
     import Callout from '@/components/ui/Callout.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     let {
+        reloadProp,
         production,
         preview = null,
         productionLabel = 'Production',
@@ -28,6 +30,8 @@
         note,
         onsubmit,
     }: {
+        /** The page prop that carries the text. */
+        reloadProp: string;
         production: string;
         preview?: string | null;
         productionLabel?: string;
@@ -39,10 +43,13 @@
     } = $props();
 
     // The server text is the saved state; a reload of the props (after a save) resets the fields.
-    let variables = $state('');
-    let variablesPreview = $state('');
+    // svelte-ignore state_referenced_locally
+    let variables = $state(production);
+    // svelte-ignore state_referenced_locally
+    let variablesPreview = $state(preview ?? '');
     let saving = $state(false);
-    $effect.pre(() => {
+    // svelte-ignore state_referenced_locally
+    onPropReload(reloadProp, () => {
         variables = production;
         variablesPreview = preview ?? '';
     });

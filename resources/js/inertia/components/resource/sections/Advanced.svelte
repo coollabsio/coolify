@@ -2,7 +2,7 @@
     // livewire/project/application/advanced.blade.php (Sections\AdvancedSection): build, deployment, Git, container,
     // GPU, and proxy settings of an application. A listbox saves the whole form at once (instantSave); the text
     // fields have their own save actions, like the Livewire methods.
-    import { untrack, type Snippet } from 'svelte';
+    import { type Snippet } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
@@ -15,6 +15,7 @@
     import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
 
     type AdvancedForm = {
         isForceHttpsEnabled: boolean;
@@ -80,12 +81,9 @@
     let errors = $state<Record<string, string>>({});
     let busy = $state<string | null>(null);
 
-    $effect.pre(() => {
-        const next = sectionProps.form;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
+    onPropReload('sectionProps', () => {
+        form = { ...sectionProps.form };
+        snapshot = { ...sectionProps.form };
     });
 
     const canUpdate = $derived(sectionProps.canUpdate);

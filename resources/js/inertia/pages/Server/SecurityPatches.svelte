@@ -28,6 +28,7 @@
     import TableSearch from '@/components/ui/table/Search.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { toast, type ToastType } from '@/lib/toast';
+    import { onPropReload } from '@/lib/propReload';
 
     type PackageUpdate = { package: string; architecture: string; newVersion: string; currentVersion: string | null; security: boolean; risk: string | null };
     type HeldUpdate = { package: string; architecture: string; newVersion: string; currentVersion: string; heldReason: string | null };
@@ -90,14 +91,10 @@
     let activityUrl = $state<string | null>(null);
     let checkStarting = $state(false);
 
-    $effect.pre(() => {
-        const nextPatch = serverPatch;
-        const nextForm = serverForm;
-        untrack(() => {
-            patch = nextPatch;
-            form = { ...nextForm };
-            snapshot = { ...nextForm };
-        });
+    onPropReload('patch', () => (patch = serverPatch));
+    onPropReload('form', () => {
+        form = { ...serverForm };
+        snapshot = { ...serverForm };
     });
 
     // loadResult(): the selection keeps only packages of the last check.

@@ -23,6 +23,7 @@
     import NewTagForm from '@/components/canvas/NewTagForm.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
     import { toast, type FlashToast } from '@/lib/toast';
+    import { onPropReload } from '@/lib/propReload';
 
     type TagItem = { id: number; name: string; href: string; applicationsCount: number; servicesCount: number; resourceCount: number };
     type TaggedResource = { uuid: string; name: string; href: string; context: string; description: string; logo: ResourceLogoData | null; icon: string };
@@ -132,9 +133,7 @@
     // ── One tag ──
     // svelte-ignore state_referenced_locally (replaced by the poll and by Inertia reloads below)
     let deployments = $state<Deployment[]>(initialDeployments);
-    $effect(() => {
-        deployments = initialDeployments;
-    });
+    onPropReload('deployments', () => (deployments = initialDeployments));
     let deploymentSort = $state('');
     const sortedDeployments = $derived.by(() => {
         if (!deploymentSort) {

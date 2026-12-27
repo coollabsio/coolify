@@ -1,7 +1,6 @@
 <script lang="ts">
     // livewire/project/application/source.blade.php (Sections\SourceSection): the repository, branch, and commit of
     // a git-based application, its SSH host keys, HTTPS credentials, deploy key, and Git source.
-    import { untrack } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
@@ -17,6 +16,7 @@
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import GitIcon from '../GitIcon.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
 
     type SourceForm = {
         gitRepository: string;
@@ -58,12 +58,9 @@
     /** The keys that the Git host sends now (Livewire $fetchedHostKeys), until the user accepts or declines them. */
     let fetched = $state<{ lines: string[]; fingerprints: { host: string; type: string; fingerprint: string }[] }>({ lines: [], fingerprints: [] });
 
-    $effect.pre(() => {
-        const next = sectionProps.form;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
+    onPropReload('sectionProps', () => {
+        form = { ...sectionProps.form };
+        snapshot = { ...sectionProps.form };
     });
 
     const canUpdate = $derived(sectionProps.canUpdate);

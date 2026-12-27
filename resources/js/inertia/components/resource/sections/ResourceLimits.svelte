@@ -2,12 +2,12 @@
     // livewire/project/shared/resource-limits.blade.php (Sections\ResourceLimitsSection): the CPU and memory limits
     // of an application or database.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import Input from '@/components/ui/Input.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
 
     type LimitsForm = {
         limitsCpus: string | null;
@@ -30,12 +30,9 @@
     let snapshot = $state<LimitsForm>({ ...sectionProps.form });
     let saving = $state(false);
 
-    $effect.pre(() => {
-        const next = sectionProps.form;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
+    onPropReload('sectionProps', () => {
+        form = { ...sectionProps.form };
+        snapshot = { ...sectionProps.form };
     });
 
     const isDirty = (field: keyof LimitsForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');

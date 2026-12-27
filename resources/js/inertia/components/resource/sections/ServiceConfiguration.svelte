@@ -22,6 +22,7 @@
     import type { ConfigLink } from '@/components/resource/types';
     import { onTeamEvent } from '@/lib/realtime';
     import { sectionRequest, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
 
     type Field = {
         key: string;
@@ -91,8 +92,8 @@
             description = next.description;
             fieldValues = { ...next.fields };
         }
-        network = sectionProps.form.connectToDockerNetwork;
     });
+    onPropReload('sectionProps', () => (network = sectionProps.form.connectToDockerNetwork));
 
     const dirty = $derived(name !== snapshot.name || description !== snapshot.description
         || Object.entries(fieldValues).some(([key, value]) => value !== (snapshot.fields[key] ?? '')));

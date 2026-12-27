@@ -1,7 +1,6 @@
 <script lang="ts">
     // livewire/project/shared/health-checks.blade.php (Sections\HealthCheckSection): the healthcheck of an application.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Input from '@/components/ui/Input.svelte';
@@ -11,6 +10,7 @@
     import SettingsSubsection from '@/components/ui/SettingsSubsection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
 
     type HealthCheckForm = {
         healthCheckEnabled: boolean;
@@ -45,12 +45,9 @@
     let toggling = $state(false);
     let errors = $state<Partial<Record<keyof HealthCheckForm, string>>>({});
 
-    $effect.pre(() => {
-        const next = sectionProps.form;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
+    onPropReload('sectionProps', () => {
+        form = { ...sectionProps.form };
+        snapshot = { ...sectionProps.form };
     });
 
     const isDirty = (field: keyof HealthCheckForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');

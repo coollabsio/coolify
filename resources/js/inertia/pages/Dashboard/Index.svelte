@@ -21,6 +21,7 @@
     import SectionHeading from '@/components/ui/SectionHeading.svelte';
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     type ViewMode = 'table' | 'grid';
     type Starred = { starId: number; name: string; context: string; href: string; isServer: boolean; logo: ResourceLogoData | null; icon: string };
@@ -118,9 +119,7 @@
     // ---- Starred: drag and drop with pointer events, so the same code works for mouse, touch, and pen.
     // svelte-ignore state_referenced_locally
     let starOrder = $state<number[]>(starred.map((star) => star.starId));
-    $effect(() => {
-        starOrder = starred.map((star) => star.starId);
-    });
+    onPropReload('starred', () => (starOrder = starred.map((star) => star.starId)));
     const starsById = $derived(new Map(starred.map((star) => [star.starId, star])));
     const orderedStars = $derived(starOrder.map((id) => starsById.get(id)).filter((star): star is Starred => !!star));
     let draggedId = $state<number | null>(null);

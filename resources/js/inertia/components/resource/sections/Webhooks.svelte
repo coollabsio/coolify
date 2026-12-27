@@ -1,7 +1,6 @@
 <script lang="ts">
     // livewire/project/shared/webhooks.blade.php (Sections\WebhooksSection): the deploy webhook of a resource, and the
     // manual Git webhooks and their secrets of an application.
-    import { untrack } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
@@ -12,6 +11,7 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
 
     type Provider = { key: string; name: string; description: string; url: string | null; property: string; secret: string | null };
 
@@ -44,12 +44,9 @@
     let saving = $state(false);
     let generating = $state<string | null>(null);
 
-    $effect.pre(() => {
-        const next = sectionProps.providers;
-        untrack(() => {
-            secrets = secretsOf(next);
-            saved = secretsOf(next);
-        });
+    onPropReload('sectionProps', () => {
+        secrets = secretsOf(sectionProps.providers);
+        saved = secretsOf(sectionProps.providers);
     });
 
     const dirty = $derived(Object.keys(saved).some((property) => (secrets[property] ?? '') !== (saved[property] ?? '')));

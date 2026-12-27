@@ -28,6 +28,7 @@
     import Listbox from '@/components/ui/Listbox.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     type MetricsData = {
         cpuSeries: MetricPoint[] | null;
@@ -62,12 +63,9 @@
     let live = $state(true);
     let data = $state<MetricsData | null>(null);
 
-    $effect.pre(() => {
-        const next = serverForm;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
+    onPropReload('form', () => {
+        form = { ...serverForm };
+        snapshot = { ...serverForm };
     });
 
     const isDirty = (field: keyof ServerMetricsForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');

@@ -27,7 +27,6 @@
     // of this server (components/analytics/TrafficAnalytics.svelte with scopedServerUuid). The settings post to the
     // server, which answers with the page; the traffic is a deferred prop while the server collects it (lazy).
     import { Deferred, router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import AnalyticsPlaceholder from '@/components/analytics/AnalyticsPlaceholder.svelte';
     import TrafficAnalytics from '@/components/analytics/TrafficAnalytics.svelte';
     import type { AnalyticsState } from '@/components/analytics/types';
@@ -41,6 +40,7 @@
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     let { serverLayout, settings, trafficEnabled, dataUrl, analytics }: {
         serverLayout: ServerLayoutData;
@@ -54,19 +54,18 @@
         trafficTopn: null, trafficSampleThreshold: null, trafficRetention1hDays: null, trafficRetention1dDays: null,
         isGeoipEnabled: false, geoipRefreshDays: null, geoipMaxmindLicenseKey: null, trafficIpMode: 'full',
     };
-    let form = $state<TrafficSettingsForm>({ ...emptyForm });
+    // svelte-ignore state_referenced_locally
+    let form = $state<TrafficSettingsForm>({ ...(settings?.form ?? emptyForm) });
     // The values the server last saw (the Livewire snapshot that wire:dirty compares with).
-    let snapshot = $state<TrafficSettingsForm>({ ...emptyForm });
+    // svelte-ignore state_referenced_locally
+    let snapshot = $state<TrafficSettingsForm>({ ...(settings?.form ?? emptyForm) });
     let saving = $state(false);
 
-    $effect.pre(() => {
-        const next = settings?.form;
-        untrack(() => {
-            if (next) {
-                form = { ...next };
-                snapshot = { ...next };
-            }
-        });
+    onPropReload('settings', () => {
+        if (settings) {
+            form = { ...settings.form };
+            snapshot = { ...settings.form };
+        }
     });
 
     const isDirty = (field: keyof TrafficSettingsForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');

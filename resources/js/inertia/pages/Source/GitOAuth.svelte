@@ -25,7 +25,6 @@
     // Livewire\Source\Gitea\Change): a connected source shows its settings and the applications that use it; a source
     // without an OAuth connection shows the three setup steps (OAuth application, credentials, authorization).
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import { sendSourceAction } from '@/components/source/api';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
@@ -42,6 +41,7 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
+    import { onPropReload } from '@/lib/propReload';
 
     type Application = { project: string; environment: string; name: string; repository: string; href: string };
 
@@ -150,16 +150,14 @@
     let testing = $state(false);
     let advancedOpen = $state(false);
 
-    $effect.pre(() => {
-        const next = savedForm;
-        const nextEndpoint = endpoint;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-            webhookEndpoint = nextEndpoint.webhook_endpoint;
-            useCustomWebhookEndpoint = String(nextEndpoint.use_custom_webhook_endpoint);
-            customWebhookEndpoint = nextEndpoint.custom_webhook_endpoint;
-        });
+    onPropReload('form', () => {
+        form = { ...savedForm };
+        snapshot = { ...savedForm };
+    });
+    onPropReload('endpoint', () => {
+        webhookEndpoint = endpoint.webhook_endpoint;
+        useCustomWebhookEndpoint = String(endpoint.use_custom_webhook_endpoint);
+        customWebhookEndpoint = endpoint.custom_webhook_endpoint;
     });
 
     const formFields = $derived(Object.keys(savedForm) as (keyof GitOAuthForm)[]);

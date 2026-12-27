@@ -4,8 +4,7 @@
     // seconds and on BackupCreated of the team channel; a row opens the execution dialog.
     import { keepSvelteUi } from '@/lib/shell.svelte';
     import { page } from '@inertiajs/svelte';
-    import { onDestroy, untrack } from 'svelte';
-    import Button from '@/components/ui/Button.svelte';
+    import { onDestroy } from 'svelte';
     import CopyButton from '@/components/ui/CopyButton.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
@@ -14,6 +13,8 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
+    import RowAction from '@/components/ui/table/RowAction.svelte';
+    import RowActions from '@/components/ui/table/RowActions.svelte';
     import TablePagination from '@/components/ui/TablePagination.svelte';
     import Loading from '@/components/ui/table/Loading.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
@@ -24,6 +25,7 @@
     import type { DatabaseBackupsCan, DatabaseBackupsUrls, ExecutionRow, ExecutionsPage } from './types';
     import { listenTeamEvent } from '@/components/server/api';
     import { livePoll } from '@/lib/livePoll';
+    import { onPropReload } from '@/lib/propReload';
 
     let { initial, can, urls }: { initial: ExecutionsPage; can: DatabaseBackupsCan; urls: DatabaseBackupsUrls } = $props();
 
@@ -34,22 +36,6 @@
     let selected = $state<ExecutionRow | null>(null);
     let executionOpen = $state(false);
     let destroyed = false;
-
-    // A prop reload (for example after "Back up now") brings a new first page in the default order.
-    let firstRun = true;
-    $effect(() => {
-        const next = initial;
-        if (firstRun) {
-            firstRun = false;
-            return;
-        }
-        untrack(() => {
-            if (data.currentPage === 1 && data.sort === next.sort && data.perPage === next.perPage) {
-                data = next;
-                sortBy = next.sort;
-            }
-        });
-    });
 
     function headers(): Record<string, string> {
         return { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
@@ -85,6 +71,14 @@
         keepPolling: () => data.rows.some((row) => row.status === 'running'),
     });
 
+    // A reload of the executions (for example after "Back up now"). It reads the list again, because BackupCreated can
+    // bring a newer list than the prop while the reload runs.
+    onPropReload('executions', () => {
+        if (data.currentPage === 1) {
+            void load({ quiet: true });
+        }
+    });
+
     onDestroy(() => {
         destroyed = true;
         stopPolling();
@@ -101,13 +95,19 @@
         }
     }
 
-    async function cleanupFailed(): Promise<void> {
-        await sectionRequest(urls.cleanupFailed, {}, { reload: [] });
+    // An error keeps the confirmation dialog open.
+    async function cleanupFailed(): Promise<ConfirmationResult> {
+        const result = await sectionRequest(urls.cleanupFailed, {}, { reload: ['schedules'] });
+        if (!result.ok) {
+            throw new Error('The cleanup of the failed backups failed.');
+        }
         await load();
+
+        return true;
     }
 
     async function confirm(url: string, payload: ConfirmationPayload, extra: Record<string, unknown> = {}): Promise<ConfirmationResult> {
-        const result = await submitConfirmation(url, payload, { data: extra, only: ['executions'] });
+        const result = await submitConfirmation(url, payload, { data: extra, only: ['schedules', 'executions'] });
         if (result === true) {
             if (selected && extra.executionUuid === selected.uuid) {
                 executionOpen = false;
@@ -270,17 +270,30 @@
 
 {#snippet sectionActions()}
     {#if can.delete && data.rows.length > 0}
-        <Button onclick={cleanupFailed}>Clean failed backups</Button>
-        <ModalConfirmation title="Cleanup Deleted Backup Entries?" isErrorButton
-            actions={['Permanently delete execution records already removed from local storage.', 'Actual backup files are not changed.']}
-            confirmationText="cleanup deleted backups"
-            confirmationLabel="Type cleanup deleted backups to confirm."
-            shortConfirmationLabel="Confirmation"
-            onsubmit={(payload) => confirm(urls.cleanupDeleted, payload)}>
-            {#snippet trigger()}
-                <Button isError>Clean deleted entries</Button>
+        <RowActions button>
+            {#snippet danger()}
+                <ModalConfirmation title="Cleanup Failed Backup Entries?" isErrorButton buttonFullWidth
+                    actions={['Permanently delete the execution records of failed backups, with their error messages.', 'Backup files are not changed.']}
+                    confirmationText="cleanup failed backups"
+                    confirmationLabel="Type cleanup failed backups to confirm."
+                    shortConfirmationLabel="Confirmation" confirmWithPassword={false} step2ButtonText="Delete entries"
+                    onsubmit={cleanupFailed}>
+                    {#snippet trigger()}
+                        <RowAction>Clean failed backups</RowAction>
+                    {/snippet}
+                </ModalConfirmation>
+                <ModalConfirmation title="Cleanup Deleted Backup Entries?" isErrorButton buttonFullWidth
+                    actions={['Permanently delete execution records already removed from local storage.', 'Actual backup files are not changed.']}
+                    confirmationText="cleanup deleted backups"
+                    confirmationLabel="Type cleanup deleted backups to confirm."
+                    shortConfirmationLabel="Confirmation" confirmWithPassword={false} step2ButtonText="Delete entries"
+                    onsubmit={(payload) => confirm(urls.cleanupDeleted, payload)}>
+                    {#snippet trigger()}
+                        <RowAction>Clean deleted entries</RowAction>
+                    {/snippet}
+                </ModalConfirmation>
             {/snippet}
-        </ModalConfirmation>
+        </RowActions>
     {/if}
     {#if data.total > 10}
         <PageSizeSelect selected={data.perPage} onapply={(perPage) => load({ page: 1, perPage })} />

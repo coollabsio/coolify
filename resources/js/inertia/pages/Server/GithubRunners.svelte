@@ -39,6 +39,7 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { toast, type ToastType } from '@/lib/toast';
+    import { onPropReload } from '@/lib/propReload';
 
     type RunnerApp = { value: number; label: string; missing: string[]; links: { github: string; permissions: string } | null };
     type JsonToast = { type: ToastType; title: string; description?: string };
@@ -73,12 +74,9 @@
     let logsOpen = $state(false);
     let activityUrl = $state<string | null>(null);
 
-    $effect.pre(() => {
-        const next = serverForm;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
+    onPropReload('form', () => {
+        form = { ...serverForm };
+        snapshot = { ...serverForm };
     });
 
     const isDirty = (field: keyof GithubRunnerForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');

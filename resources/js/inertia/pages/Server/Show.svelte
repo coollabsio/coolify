@@ -60,6 +60,7 @@
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { clickOutside, visit } from '@/lib/shell.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     type Urls = {
         save: string;
@@ -139,10 +140,7 @@
             });
         }
     });
-    $effect.pre(() => {
-        const next = serverRole;
-        untrack(() => (role = next));
-    });
+    onPropReload('serverRole', () => (role = serverRole));
 
     const fields = Object.keys(untrack(() => serverForm)) as (keyof ServerGeneralForm)[];
     const isDirty = (field: keyof ServerGeneralForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');

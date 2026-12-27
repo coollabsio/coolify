@@ -36,7 +36,6 @@
     // (submit()); a listbox with onChange="instantSave" posts it at once (instantSave()). The server answers
     // with the page, whose `form` prop is the form after the request, like the Livewire properties.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import SettingsLayout from '@/components/settings/SettingsLayout.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
@@ -50,6 +49,7 @@
     import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import InstanceCustomTheme, { type InstanceCustomThemeProps } from '@/components/settings/InstanceCustomTheme.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     let { form: serverForm, fieldErrors, canUpdate, storageOptions, isCloud, isDev, mcpUrl, baseUrl, apiTokensUrl, domainConnect, urls, customTheme }: {
         form: Partial<AdvancedSettingsForm>;
@@ -75,12 +75,9 @@
 
     // Each response carries the form after the request. A typed Domain Connect key is not sent back, so the
     // field keeps it until a save clears it.
-    $effect.pre(() => {
-        const next = serverForm;
-        untrack(() => {
-            form = { ...form, ...next };
-            snapshot = { ...snapshot, ...next };
-        });
+    onPropReload('form', () => {
+        form = { ...form, ...serverForm };
+        snapshot = { ...snapshot, ...serverForm };
     });
 
     const isDirty = (field: keyof AdvancedSettingsForm): boolean => (form[field] ?? '') !== (snapshot[field] ?? '');

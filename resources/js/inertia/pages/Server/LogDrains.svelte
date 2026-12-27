@@ -12,7 +12,6 @@
     // (submit()); "Enable" and "Disable" post them with the destination (toggleLogDrain(), which starts or stops the
     // log drain service). The server answers with the page, whose `form` prop is the form after the request.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
     import Button from '@/components/ui/Button.svelte';
@@ -23,6 +22,7 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     let { serverLayout, isFunctional, canUpdate, drainActive, logDrainTypes, logDrainType, form: serverForm, urls, errors = {} }: {
         serverLayout: ServerLayoutData;
@@ -51,12 +51,9 @@
     let snapshot = $state<LogDrainsForm>(copy(serverForm));
     let saving = $state(false);
 
-    $effect.pre(() => {
-        const next = serverForm;
-        untrack(() => {
-            form = copy(next);
-            snapshot = copy(next);
-        });
+    onPropReload('form', () => {
+        form = copy(serverForm);
+        snapshot = copy(serverForm);
     });
 
     const isDirty = (type: string, key: string): boolean =>

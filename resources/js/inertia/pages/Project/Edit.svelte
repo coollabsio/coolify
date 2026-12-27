@@ -3,7 +3,6 @@
     // (App\Http\Controllers\Web\Project\ProjectEditController). Like Livewire, a failed save is an error toast.
     import { router } from '@inertiajs/svelte';
     import type { RequestPayload } from '@inertiajs/core';
-    import { untrack } from 'svelte';
     import { squareAvatar } from '@/components/profile/avatar';
     import Button from '@/components/ui/Button.svelte';
     import Input from '@/components/ui/Input.svelte';
@@ -11,6 +10,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
+    import { onPropReload } from '@/lib/propReload';
 
     type Fields = { name: string; description: string | null };
 
@@ -32,17 +32,8 @@
     const isDirty = (field: keyof Fields): boolean => (form[field] ?? '') !== (synced[field] ?? '');
     const dirty = $derived(isDirty('name') || isDirty('description'));
 
-    // svelte-ignore state_referenced_locally
-    let lastProject = project;
-    // svelte-ignore state_referenced_locally
-    let lastValues = values;
-    $effect.pre(() => {
-        if (project === lastProject && values === lastValues) {
-            return;
-        }
-        lastProject = project;
-        lastValues = values;
-        const next = untrack(() => (values ? { ...form, ...normalize(values) } : fieldsOf(project)));
+    onPropReload('project', () => {
+        const next = values ? { ...form, ...normalize(values) } : fieldsOf(project);
         form = next;
         synced = { ...next };
     });

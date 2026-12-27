@@ -2,7 +2,6 @@
     // livewire/team/index.blade.php in components/team/settings-layout.blade.php (App\Http\Controllers\Web\Team\TeamController).
     import { router } from '@inertiajs/svelte';
     import type { RequestPayload } from '@inertiajs/core';
-    import { untrack } from 'svelte';
     import { squareAvatar } from '@/components/profile/avatar';
     import Button from '@/components/ui/Button.svelte';
     import Input from '@/components/ui/Input.svelte';
@@ -10,6 +9,7 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import TeamLayout, { type TeamLayoutProps } from '@/components/team/TeamLayout.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     type Settings = {
         name: string;
@@ -61,20 +61,9 @@
     const dirty = $derived(fields.some(isDirty));
 
     // After a save, the server answers with the team (success) or with the submitted values (failure).
-    // svelte-ignore state_referenced_locally
-    let lastTeam = team;
-    // svelte-ignore state_referenced_locally
-    let lastValues = values;
-    $effect.pre(() => {
-        if (team === lastTeam && values === lastValues) {
-            return;
-        }
-        if (team !== lastTeam) {
-            loadedToggles = togglesOf(team);
-        }
-        lastTeam = team;
-        lastValues = values;
-        const next = untrack(() => (values ? { ...form, ...normalize(values) } : settingsOf(team)));
+    onPropReload('team', () => {
+        loadedToggles = togglesOf(team);
+        const next = values ? { ...form, ...normalize(values) } : settingsOf(team);
         form = next;
         synced = { ...next };
     });

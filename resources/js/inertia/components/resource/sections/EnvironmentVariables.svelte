@@ -29,6 +29,7 @@
     import TableSortHeader from '@/components/ui/table/SortHeader.svelte';
     import TableToolbar from '@/components/ui/table/Toolbar.svelte';
     import { configurationChangedReload, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
 
     type Row =
         | { kind: 'managed'; scope: 'production' | 'preview'; env: EnvVarRowData }
@@ -90,18 +91,14 @@
     let searchText = $state(sectionProps.table.search);
     let loading = $state<string | null>(null);
     let addOpen = $state(false);
-    let sortBy = $state('default');
-    $effect.pre(() => {
-        sortBy = table.tableSort;
-    });
+    // svelte-ignore state_referenced_locally
+    let sortBy = $state(sectionProps.table.tableSort);
+    onPropReload('sectionProps', () => (sortBy = sectionProps.table.tableSort));
     let switching = $state(false);
     // All: the Alpine `selectedIds` of the "Mass update" (rows of the current page). A reload of the rows clears it
     // (All::clearEnvironmentVariableCaches() dispatches the selection reset).
     let selectedIds = $state<number[]>([]);
-    $effect.pre(() => {
-        void table.rows;
-        selectedIds = [];
-    });
+    onPropReload('sectionProps', () => (selectedIds = []));
     const canBulkEdit = $derived(sectionProps.canManage);
     const pageIds = $derived(table.rows.flatMap((row) => (
         row.kind === 'managed' && row.env.canUpdate && !row.env.isMagic && !row.env.isRedisCredential ? [row.env.id] : []
@@ -340,7 +337,7 @@
                 {/if}
             </div>
         {:else if sectionProps.devView}
-            <EnvVarBulkEditor production={sectionProps.devView.variables} preview={sectionProps.showPreview ? (sectionProps.devView.variablesPreview ?? '') : null}
+            <EnvVarBulkEditor reloadProp="sectionProps" production={sectionProps.devView.variables} preview={sectionProps.showPreview ? (sectionProps.devView.variablesPreview ?? '') : null}
                 canEdit={sectionProps.canManage} onsubmit={saveBulk} />
         {/if}
     </SettingsSection>
