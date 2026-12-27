@@ -2,6 +2,10 @@
 
 use App\Support\InstancePostgres;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+uses(TestCase::class);
 
 afterEach(fn () => CarbonImmutable::setTestNow());
 
@@ -35,4 +39,36 @@ it('needs an upgrade only when support ends and the script can upgrade the datab
     'support does not end soon' => ['15.20', 'coolify-db', '2026-12-26', false],
     'external database' => ['15.20', 'db.example.com', '2027-06-01', false],
     'already on the target version' => ['19.0', 'coolify-db', '2027-06-01', false],
+]);
+
+it('reads the instance database when a read replica is configured', function (array $writeHosts, bool $canUpgrade) {
+    config([
+        'constants.coolify.self_hosted' => true,
+        'database.default' => 'pgsql-replica',
+        'database.connections.pgsql-replica' => [
+            'driver' => 'pgsql',
+            'host' => 'coolify-db',
+            'database' => 'coolify',
+            'read' => ['host' => ['replica.example.com']],
+            'write' => ['host' => $writeHosts],
+        ],
+    ]);
+    DB::connection()->setPdo(new class extends PDO
+    {
+        public function __construct() {}
+
+        public function getAttribute(int $attribute): mixed
+        {
+            return '15.20 (Debian 15.20-1.pgdg13+1)';
+        }
+    });
+
+    $postgres = InstancePostgres::current();
+
+    expect($postgres->version)->toBe('15.20')
+        ->and($postgres->canUpgrade())->toBe($canUpgrade);
+})->with([
+    'bundled database' => [['coolify-db'], true],
+    'external database' => [['db.example.com'], false],
+    'bundled database and another host' => [['coolify-db', 'db.example.com'], false],
 ]);

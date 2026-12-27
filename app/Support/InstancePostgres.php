@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -43,7 +44,8 @@ final class InstancePostgres
             // Debian images report "15.20 (Debian 15.20-1.pgdg13+1)".
             strtok($connection->getServerVersion(), ' '),
             // The database container of the development setup has another name.
-            isDev() ? self::CONTAINER : (string) $connection->getConfig('host'),
+            // With DB_READ_HOST set, the host is a list of write hosts.
+            isDev() ? self::CONTAINER : implode(',', Arr::wrap($connection->getConfig('host'))),
         );
     }
 
