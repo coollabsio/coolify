@@ -705,7 +705,8 @@ function refreshSession(?Team $team = null): void
 function userErrorMessage(Throwable $error): string
 {
     if ($error instanceof QueryException) {
-        report($error);
+        // A log that is not writable must not stop the caller from recording the failure.
+        rescue(fn () => report($error), report: false);
 
         return 'A database error occurred. The Coolify log has the details.';
     }

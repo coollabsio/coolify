@@ -25,7 +25,7 @@ class RequireTeamTwoFactor
             return $next($request);
         }
         if (! self::blocks($user, [data_get(session('currentTeam'), 'id')])) {
-            self::hideBlockedTeams($user);
+            self::refreshTeams($user);
             try {
                 return $next($request);
             } finally {
@@ -58,11 +58,13 @@ class RequireTeamTwoFactor
     }
 
     /**
+     * Drop the loaded memberships, so the next read gets the current ones, without the teams that require 2FA.
      * Policies and record lookups read the loaded `teams` relation, so for this request the user is not a member of
      * a team that requires 2FA. Use the `teams()` query for all memberships, for example in the team switcher.
      */
-    private static function hideBlockedTeams(User $user): void
+    public static function refreshTeams(User $user): void
     {
+        $user->unsetRelation('teams');
         if (! self::lacksTwoFactor($user)) {
             return;
         }

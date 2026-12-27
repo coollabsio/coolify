@@ -181,3 +181,19 @@ it('does not keep the query of a database error in the revision and the held dep
         ->and(ApplicationDeploymentQueue::where('application_id', $held->id)->value('status'))->toBe('failed')
         ->and((string) ApplicationDeploymentQueue::where('application_id', $held->id)->value('logs'))->not->toContain('marker9731');
 });
+
+it('fails the revision and its held deployments after a database error when the log is not writable', function () {
+    $held = Application::factory()->create(['environment_id' => $this->fx['environment']->id, 'destination_id' => $this->fx['destination']->id, 'destination_type' => $this->fx['destination']->getMorphClass()]);
+    $revision = applierRecord(['api' => applierApp()], [
+        'heldDeployments' => [['application_uuid' => $held->uuid, 'commit_sha' => 'abc']],
+    ]);
+    Application::creating(fn (Application $application) => $application->setAttribute('no_such_column', 'x'));
+    config()->set('logging.channels.unwritable', ['driver' => 'single', 'path' => '/dev/null/laravel.log']);
+    config()->set('logging.default', 'unwritable');
+
+    app(ConfigApplier::class)->apply($revision);
+
+    expect($revision->refresh()->status)->toBe(ConfigRevisionStatus::Failed)
+        ->and($revision->error)->toBe('A database error occurred. The Coolify log has the details.')
+        ->and(ApplicationDeploymentQueue::where('application_id', $held->id)->value('status'))->toBe('failed');
+});

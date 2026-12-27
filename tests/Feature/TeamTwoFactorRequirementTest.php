@@ -3,6 +3,8 @@
 use App\Http\Middleware\RequireTeamTwoFactor;
 use App\Livewire\SwitchTeam;
 use App\Livewire\Team\Index;
+use App\Livewire\Team\Member;
+use App\Models\CloudProviderToken;
 use App\Models\InstanceSettings;
 use App\Models\OauthIdentity;
 use App\Models\Project;
@@ -336,6 +338,26 @@ test('a page that stayed open keeps working after a team switch when its team do
     expect($project->fresh()->name)->toBe('after');
 });
 
+test('an admin who leaves the team cannot change its cloud token in the same livewire update', function (bool $twoFactorEnabled) {
+    config()->set('app.maintenance.store', 'array');
+    twoFactorTeamUser($this->team, 'owner');
+    $user = twoFactorTeamUser($this->team, 'admin', $twoFactorEnabled);
+    $token = CloudProviderToken::create(['team_id' => $this->team->id, 'provider' => 'hetzner', 'token' => 'test-token', 'name' => 'before']);
+    $this->actingAs($user)->withSession(['currentTeam' => $this->team]);
+    $tokenPage = $this->get("/security/cloud-tokens/{$token->uuid}")->assertOk()->getContent();
+    $save = ['security.cloud-provider-token.show', 'save', ['name' => 'after']];
+
+    twoFactorLivewireUpdate($this, $tokenPage, [$save])->assertOk();
+    expect($token->fresh()->name)->toBe('after');
+    $token->fresh()->update(['name' => 'before']);
+
+    $memberRow = Livewire::test(Member::class, ['member' => $user])->html();
+    twoFactorLivewireUpdate($this, $memberRow.$tokenPage, [['team.member', 'remove'], $save])->assertForbidden();
+
+    expect($this->team->members()->whereKey($user->id)->exists())->toBeFalse()
+        ->and($token->fresh()->name)->toBe('before');
+})->with(['with 2fa' => true, 'without 2fa' => false]);
+
 describe('a record of a team that requires 2fa, while another team is open', function () {
     beforeEach(function () {
         config()->set('app.maintenance.store', 'array');
@@ -381,6 +403,19 @@ describe('a record of a team that requires 2fa, while another team is open', fun
         ]));
 
         expect($response->getData(true))->toBe(['closed' => [false, false], 'open' => true]);
+    });
+
+    test('policies still refuse it for a user without 2fa after the memberships are read again', function () {
+        $user = ($this->open)(false);
+        $request = Request::create('/any-page', 'POST')->setUserResolver(fn () => $user);
+
+        $response = app(RequireTeamTwoFactor::class)->handle($request, function () use ($user) {
+            RequireTeamTwoFactor::refreshTeams($user);
+
+            return response()->json($user->can('update', $this->project) || $user->can('update', $this->server));
+        });
+
+        expect($response->getData(true))->toBeFalse();
     });
 
     test('a user without 2fa still sees it in the team switcher and can switch to the setup page', function () {
