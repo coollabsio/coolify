@@ -1,4 +1,5 @@
 <script lang="ts" module>
+    import { copyText } from '../../../clipboard.js';
     import { parseItermColors } from '../../../iterm-colors.js';
     import type { CustomTheme } from '@/components/appearance/Swatch.svelte';
 
@@ -27,9 +28,10 @@
         saveCustomTheme(): void | Promise<void>;
     };
 
-    // readShareCode() of the editor reads iTerm2 files through window.parseItermColors, which only the Livewire
-    // bundle (resources/js/app.js) sets.
-    const globals = window as unknown as { parseItermColors?: typeof parseItermColors };
+    // The editor reads iTerm2 files through window.parseItermColors and copies the share code through
+    // window.copyText, which only the Livewire bundle (resources/js/app.js) sets.
+    const globals = window as unknown as { copyText?: typeof copyText; parseItermColors?: typeof parseItermColors };
+    globals.copyText ??= copyText;
     globals.parseItermColors ??= parseItermColors;
 </script>
 

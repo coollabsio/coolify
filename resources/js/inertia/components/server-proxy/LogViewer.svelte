@@ -33,6 +33,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import { toast } from '@/lib/toast';
+    import { copyTextToClipboard } from '../../../clipboard.js';
 
     let { container, timezone = null, maxLines = 50000, urls, params = {}, timestamps = true, fill = false, canExportRawLogs = false, streamable = true }: {
         container: string;
@@ -485,10 +486,6 @@
     // The clipboard write starts in the click (WebKit), with the redacted text from the server later.
     async function copyLogs(close: () => void): Promise<void> {
         close();
-        if (!navigator.clipboard) {
-            toast('error', 'Error', 'Clipboard is not available. Please use HTTPS or localhost.');
-            return;
-        }
         const text = exportLogs(urls.copy).then((logs) => {
             if (logs === null) {
                 throw new Error('Failed to read logs.');
@@ -496,11 +493,7 @@
             return logs.replace(/^([^\t\n]+)\t/gm, '$1 | ');
         });
         try {
-            if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
-                await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((value) => new Blob([value], { type: 'text/plain' })) })]);
-            } else {
-                await navigator.clipboard.writeText(await text);
-            }
+            await copyTextToClipboard(text);
             toast('success', 'Success', 'Logs copied to clipboard.');
         } catch {
             toast('error', 'Error', 'Failed to copy logs to clipboard.');

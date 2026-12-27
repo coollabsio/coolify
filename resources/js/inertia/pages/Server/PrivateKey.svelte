@@ -17,6 +17,7 @@
     import { clickOutside } from '@/lib/shell.svelte';
     import { toast } from '@/lib/toast';
     import { cubicBezier } from '@/lib/transitions';
+    import { copyText } from '../../../clipboard.js';
 
     type PrivateKeyRow = { id: number; name: string; description: string | null; publicKey: string | null; isActive: boolean };
 
@@ -63,11 +64,11 @@
 
     // window.copyPublicKeyToClipboard of the Blade view.
     function copyPublicKey(publicKey: string | null | undefined): void {
-        if (!publicKey || !navigator.clipboard?.writeText) {
+        if (!publicKey) {
             toast('error', 'Error', 'Failed to copy public key to clipboard.');
             return;
         }
-        navigator.clipboard.writeText(publicKey)
+        copyText(publicKey)
             .then(() => toast('success', 'Success', 'Public key copied to clipboard.'))
             .catch(() => toast('error', 'Error', 'Failed to copy public key to clipboard.'));
     }

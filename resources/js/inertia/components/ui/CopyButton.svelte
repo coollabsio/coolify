@@ -2,6 +2,7 @@
     // components/copy-button.blade.php with resources/js/copy-button.js.
     import Reicon from './Reicon.svelte';
     import { toast } from '@/lib/toast';
+    import { copyText } from '../../../clipboard.js';
 
     let {
         value,
@@ -24,27 +25,7 @@
             return;
         }
         try {
-            if (navigator.clipboard?.writeText && window.isSecureContext) {
-                await navigator.clipboard.writeText(text);
-            } else {
-                // Deprecated, but the only copy path on plain http (non-secure contexts).
-                const previousFocus = document.activeElement as HTMLElement | null;
-                const textarea = document.createElement('textarea');
-                textarea.value = text;
-                textarea.setAttribute('readonly', '');
-                textarea.setAttribute('tabindex', '-1');
-                textarea.style.position = 'fixed';
-                textarea.style.left = '-9999px';
-                button?.after(textarea);
-                textarea.focus({ preventScroll: true });
-                textarea.select();
-                const ok = document.execCommand('copy');
-                textarea.remove();
-                previousFocus?.focus?.({ preventScroll: true });
-                if (!ok) {
-                    throw new Error('Copy command was rejected.');
-                }
-            }
+            await copyText(text, button);
             copied = true;
             setTimeout(() => (copied = false), 1200);
         } catch {

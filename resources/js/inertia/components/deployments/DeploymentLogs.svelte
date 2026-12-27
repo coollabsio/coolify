@@ -17,6 +17,7 @@
     import { getEcho } from '@/lib/echo';
     import { livePoll } from '@/lib/livePoll';
     import { toast } from '@/lib/toast';
+    import { copyTextToClipboard } from '../../../clipboard.js';
     import type { DeploymentState } from './types';
 
     let {
@@ -351,15 +352,7 @@
 
     // No await before the copy: iOS accepts the write only during the click.
     function copyLogs(): void {
-        if (!navigator.clipboard) {
-            toast('error', 'Error', 'Clipboard is not available. Please use HTTPS or localhost.');
-            return;
-        }
-        const text = exportLogs();
-        const write = typeof ClipboardItem !== 'undefined' && navigator.clipboard.write
-            ? navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((value) => new Blob([value], { type: 'text/plain' })) })])
-            : text.then((value) => navigator.clipboard.writeText(value));
-        write.then(() => toast('success', 'Success', 'Logs copied to clipboard.')).catch(() => toast('error', 'Error', 'Failed to copy logs to clipboard.'));
+        copyTextToClipboard(exportLogs()).then(() => toast('success', 'Success', 'Logs copied to clipboard.')).catch(() => toast('error', 'Error', 'Failed to copy logs to clipboard.'));
     }
 
     async function downloadLogs(): Promise<void> {

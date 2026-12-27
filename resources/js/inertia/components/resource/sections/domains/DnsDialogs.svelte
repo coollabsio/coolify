@@ -10,6 +10,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import { toast } from '@/lib/toast';
+    import { copyText } from '../../../../../clipboard.js';
     import type { DomainsClient } from './client.svelte';
     import Dialog from './Dialog.svelte';
     import type { DnsHint, DnsView } from './types';
@@ -32,7 +33,7 @@
 
     async function copyAll(): Promise<void> {
         try {
-            await navigator.clipboard.writeText(view.dnsCopyText);
+            await copyText(view.dnsCopyText);
             copied = true;
             setTimeout(() => (copied = false), 2000);
         } catch {

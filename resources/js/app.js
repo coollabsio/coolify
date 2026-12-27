@@ -1,6 +1,6 @@
 import { uploadInChunks } from './chunked-upload.js';
 import { uploadPartsToS3 } from './s3-part-upload.js';
-import { copyTextToClipboard } from './clipboard.js';
+import { copyText, copyTextToClipboard } from './clipboard.js';
 import { initializeCopyButtonComponent } from './copy-button.js';
 import { initializeNumberStepperComponent } from './number-stepper.js';
 import { initializeRuntimeLogsComponent } from './runtime-logs.js';
@@ -61,6 +61,8 @@ window.parseModalSubmitAction = parseSubmitAction;
 // Used by Alpine code that must handle a failed Livewire request.
 window.callLivewire = callLivewire;
 
+// Used by Blade views to copy text, also on plain HTTP.
+window.copyText = copyText;
 // Used by the log viewers to copy logs that a Livewire call still loads.
 window.copyTextToClipboard = copyTextToClipboard;
 // The Custom theme dialog (themeControls in layouts/base.blade.php) imports iTerm2 color files with it.

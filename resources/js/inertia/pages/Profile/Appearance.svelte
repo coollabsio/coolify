@@ -38,7 +38,7 @@
 
     let shareCodeInput = $state<HTMLInputElement>();
     const initial = (window as unknown as { themeControls: () => ThemeControls }).themeControls();
-    // copyShareCode() selects the field through Alpine's $refs when the clipboard is not available.
+    // copyShareCode() selects the field through Alpine's $refs when the copy fails.
     initial.$refs = {
         get shareCode() {
             return shareCodeInput;

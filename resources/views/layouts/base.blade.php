@@ -247,7 +247,7 @@
             },
             async copyShareCode() {
                 try {
-                    await navigator.clipboard.writeText(this.shareCode);
+                    await window.copyText(this.shareCode);
                     this.shareCodeCopied = true;
                     setTimeout(() => this.shareCodeCopied = false, 1500);
                 } catch {
