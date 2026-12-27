@@ -345,7 +345,7 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 	}
 	defer w.track(d)()
 	limitsErr := w.limit(ctx, d)
-	jobCtx, cancel := context.WithTimeoutCause(ctx, d.Timeout, fmt.Errorf("%s has timed out.", d.Class))
+	jobCtx, cancel := context.WithTimeoutCause(ctx, d.Timeout, fmt.Errorf("%s %w", d.Class, ErrTimeout))
 	defer cancel()
 	jobCtx, lose := context.WithCancelCause(jobCtx)
 	defer lose(nil)
@@ -409,6 +409,9 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 		w.check(r.Release(ctx, backoff))
 	}
 }
+
+// ErrTimeout is the cause of a job that ran longer than its timeout.
+var ErrTimeout = errors.New("has timed out.")
 
 // limit applies Limits to this delivery. The registry keeps its own values.
 func (w *Worker) limit(ctx context.Context, d *delivery) error {

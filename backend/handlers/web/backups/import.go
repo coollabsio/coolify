@@ -240,7 +240,7 @@ func ImportCommand(p *importPage) (*webauth.Response, error) {
 
 // ImportActivity reads the output of an import. Only a user who can change the database reads it.
 func ImportActivity(p *importPage) (*webauth.Response, error) {
-	output, exit, err := activity.OutputOf(p.Unit, p.Params["activity"], p.Database)
+	output, exit, failure, err := activity.OutputOf(p.Unit, p.Params["activity"], p.Database)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +251,7 @@ func ImportActivity(p *importPage) (*webauth.Response, error) {
 	if output == nil || !update {
 		return nil, webauth.NotFound
 	}
-	return p.JSON(http.StatusOK, inertia.P("output", *output, "exitCode", exit))
+	return p.JSON(http.StatusOK, inertia.P("output", *output, "exitCode", exit, "error", failure))
 }
 
 func (p *importPage) valid(fields ...apiwrite.FieldRules) (apiwrite.Input, error) {

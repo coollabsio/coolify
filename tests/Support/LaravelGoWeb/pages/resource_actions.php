@@ -66,10 +66,12 @@ describe('activity of a resource', function () {
                 $row(71, ['exitCode' => 0], Application::firstWhere('uuid', 'app-shop')), $row(72, ['exitCode' => 1], StandalonePostgresql::firstWhere('uuid', 'postgres-shop')),
                 $row(73, ['type_uuid' => 'service-shop', 'team_id' => $bakery]), $row(74, ['type_uuid' => 'service-shop', 'team_id' => 999]),
                 $row(75, ['server_uuid' => $foreign, 'team_id' => $lab->ids['teams']['garage']]), $row(76, []), $row(77, [], Application::firstWhere('uuid', 'app-shop'), 'no json'),
+                $row(78, ['status' => 'error', 'error' => 'The command on the server timed out after 3900 seconds.'], Application::firstWhere('uuid', 'app-shop')),
+                $row(79, ['status' => 'error'], Application::firstWhere('uuid', 'app-shop')), $row(80, ['status' => 'error', 'error' => 'x', 'exitCode' => 1], Application::firstWhere('uuid', 'app-shop')),
             ]);
             $browser->login($user);
             $answers = [];
-            foreach ([71, 72, 73, 74, 75, 76, 77, 999] as $id) {
+            foreach ([71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 999] as $id) {
                 $answers[$id] = actionsGet($browser, "/resources/layout/$type/$uuid/activity/$id");
             }
             if (array_filter($answers, fn (object $answer): bool => $answer->status === 200) === []) {
@@ -80,8 +82,9 @@ describe('activity of a resource', function () {
         });
         expect($answers[71]->status)->toBe($status);
         if ($status === 200) {
-            expect($answers[71]->body)->toEqual((object) ['output' => "one <b>\ntwo\n", 'exitCode' => 0])->and($answers[72]->body->exitCode)->toBe(1)
-                ->and($answers[73]->status)->toBe(200)->and($answers[74]->status)->toBe(404);
+            expect($answers[71]->body)->toEqual((object) ['output' => "one <b>\ntwo\n", 'exitCode' => 0, 'error' => null])->and($answers[72]->body->exitCode)->toBe(1)
+                ->and($answers[73]->status)->toBe(200)->and($answers[74]->status)->toBe(404)
+                ->and($answers[78]->body->error)->toBe('The command on the server timed out after 3900 seconds.')->and($answers[79]->body->error)->toBe('The task failed.')->and($answers[80]->body->error)->toBeNull();
         }
     })->with(['owner' => ['owner', 200], 'member' => ['member', 404], 'granted' => ['granted', 404], 'guarded' => ['guarded', 200], 'root' => ['root', 404]])
         ->with([['application', 'app-shop'], ['service', 'service-shop'], ['database', 'postgres-shop']]);

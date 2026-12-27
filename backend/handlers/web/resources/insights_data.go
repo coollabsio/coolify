@@ -26,11 +26,11 @@ func LayoutActivity(c *webauth.Context) (*webauth.Response, error) {
 	if _, err := viewed(c, func(*Page) error { return nil }); err != nil {
 		return nil, err
 	}
-	output, exit, err := webaction.Activity(c, c.Params["activity"])
+	output, exit, failure, err := webaction.Activity(c, c.Params["activity"])
 	if err != nil {
 		return nil, err
 	}
-	return c.JSON(http.StatusOK, inertia.P("output", output, "exitCode", exit))
+	return c.JSON(http.StatusOK, inertia.P("output", output, "exitCode", exit, "error", failure))
 }
 
 // viewed reads the resource of a request in a transaction that ends before the caller waits for a server.

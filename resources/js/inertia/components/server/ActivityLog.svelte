@@ -8,15 +8,18 @@
 
     let output = $state<string | null>(null);
     let exitCode = $state<number | null>(null);
+    // A task that timed out or lost its worker fails without an exit code.
+    let failure = $state<string | null>(null);
     let log = $state<HTMLElement>();
     let autoScroll = true;
 
-    const activityStatus = $derived(output === null ? null : exitCode === null ? 'running' : Number(exitCode) === 0 ? 'finished' : 'failed');
+    const activityStatus = $derived(output === null ? null : failure !== null ? 'failed' : exitCode === null ? 'running' : Number(exitCode) === 0 ? 'finished' : 'failed');
 
     $effect(() => {
         const activityUrl = url;
         output = null;
         exitCode = null;
+        failure = null;
         autoScroll = true;
         if (!activityUrl) {
             return;
@@ -24,13 +27,17 @@
         let stopped = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const poll = async () => {
-            const body = await requestJson<{ output: string; exitCode: number | null }>(activityUrl);
+            const body = await requestJson<{ output: string; exitCode: number | null; error: string | null }>(activityUrl);
             if (stopped) {
                 return;
             }
             if (body) {
                 output = body.output;
                 exitCode = body.exitCode;
+                failure = body.error;
+                if (failure !== null) {
+                    return;
+                }
                 if (body.exitCode !== null) {
                     onfinished?.(Number(body.exitCode));
                     return;
@@ -48,6 +55,7 @@
     // Scrolls to the end on new output while the user stays at the bottom.
     $effect(() => {
         void output;
+        void failure;
         if (log && autoScroll) {
             const element = log;
             queueMicrotask(() => (element.scrollTop = element.scrollHeight));
@@ -66,7 +74,7 @@
         {#if header}
             <div class="flex gap-2 pb-2 flex-shrink-0">
                 <h3>{header}</h3>
-                {#if exitCode === null}
+                {#if activityStatus === 'running'}
                     <Loading />
                 {/if}
             </div>
@@ -77,6 +85,9 @@
                 fullHeight ? 'flex-1 min-h-0' : 'max-h-96',
             ]}>
             <pre class="font-logs min-w-0 max-w-full whitespace-pre-wrap wrap-anywhere">{output}</pre>
+            {#if failure !== null}
+                <div class="font-logs text-error">{failure}</div>
+            {/if}
         </div>
     {:else if !header}
         <div class="flex justify-start">

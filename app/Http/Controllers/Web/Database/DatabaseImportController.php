@@ -348,6 +348,7 @@ class DatabaseImportController extends Controller
         return response()->json([
             'output' => RunRemoteProcess::decodeOutput($record),
             'exitCode' => data_get($record, 'properties.exitCode'),
+            'error' => RunRemoteProcess::failureWithoutExitCode($record),
         ]);
     }
 

@@ -57,6 +57,10 @@ func showUpdates(c *webauth.Context, errs, values inertia.Props) (*webauth.Respo
 	props := inertia.P(
 		"title", "Update Settings | Coolify", "settings", form, "autoUpdateLocked", webauth.Setting("AUTOUPDATE", "null") != "null",
 		"fullUpgrade", inertia.Lazy(func() (any, error) { return fullUpgrade(c) }),
+		"postgres", inertia.Lazy(func() (any, error) {
+			postgres, err := webshell.InstancePostgres(c)
+			return postgres.Props(), err
+		}),
 		"urls", inertia.P("save", c.Path("settings.updates.save"), "instantSave", c.Path("settings.updates.instant-save"), "check", c.Path("settings.updates.check")),
 		"fieldValues", values,
 	)

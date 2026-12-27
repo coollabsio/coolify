@@ -115,6 +115,12 @@ func navigationLinks(c *webauth.Context) ([]link, error) {
 			return nil, err
 		}
 	}
+	var postgres *Postgres
+	if wide && instance {
+		if postgres, err = InstancePostgres(c); err != nil {
+			return nil, err
+		}
+	}
 	return []link{
 		{label: "Workspace", children: []link{
 			{label: "Dashboard", icon: "dashboard", path: "/", active: []string{"/", "dashboard/*", "canvas"}},
@@ -173,7 +179,7 @@ func navigationLinks(c *webauth.Context) ([]link, error) {
 			{label: "Settings", icon: "settings", hidden: !wide || !instance, children: []link{
 				{label: "General", icon: "settings", route: "settings.index", active: []string{"settings"}},
 				{label: "Advanced", icon: "grid", route: "settings.advanced", active: []string{"settings/advanced"}},
-				{label: "Updates", icon: "refresh3", route: "settings.updates", active: []string{"settings/updates"}},
+				{label: "Updates", icon: "refresh3", route: "settings.updates", active: []string{"settings/updates"}, warning: postgres.NeedsUpgrade()},
 				{label: "Image Scanning", icon: "shield-alert", route: "settings.image-scanning", active: []string{"settings/image-scanning"}},
 				{label: "Workers", icon: "servers", route: "settings.workers", active: []string{"settings/workers"}, experimental: true},
 				{label: "Authentication", icon: "keys", route: "settings.oauth", active: []string{"settings/oauth*"}, section: true},

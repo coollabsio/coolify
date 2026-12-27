@@ -142,9 +142,9 @@ func LayoutActivity(c *webauth.Context) (*webauth.Response, error) {
 	if _, err := FindOwn(c, c.Params["uuid"]); err != nil {
 		return nil, err
 	}
-	output, exit, err := webaction.Activity(c, c.Params["activity"])
+	output, exit, failure, err := webaction.Activity(c, c.Params["activity"])
 	if err != nil {
 		return nil, err
 	}
-	return c.JSON(http.StatusOK, inertia.P("output", output, "exitCode", exit))
+	return c.JSON(http.StatusOK, inertia.P("output", output, "exitCode", exit, "error", failure))
 }

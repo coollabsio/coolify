@@ -12,31 +12,42 @@ import (
 	"app/internal/apiwrite"
 )
 
-// OutputOf reads the log and the exit code of an activity that belongs to a resource. output is nil without that activity.
-func OutputOf(u *apiwrite.Unit, id string, subject *apiwrite.Record) (output *string, exitCode any, err error) {
+// Failure is RunRemoteProcess::failureWithoutExitCode(): the message of a task that timed out or lost its worker, or nil.
+func Failure(properties *apiwrite.Map) any {
+	if properties.Get("exitCode") != nil || properties.Get("status") != Failed {
+		return nil
+	}
+	if message := apiwrite.String(properties.Get("error")); message != "" {
+		return message
+	}
+	return "The task failed."
+}
+
+// OutputOf reads the log and the end of an activity that belongs to a resource. output is nil without that activity.
+func OutputOf(u *apiwrite.Unit, id string, subject *apiwrite.Record) (output *string, exitCode, failure any, err error) {
 	number, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	var log string
 	var raw []byte
 	err = u.Tx.QueryRowContext(u.Ctx, `SELECT COALESCE(description,''),COALESCE(properties,'{}') FROM activity_log WHERE id=$1 AND subject_type=$2 AND subject_id=$3`,
 		number, subject.Model.Class, subject.ID()).Scan(&log, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	decoded, err := apiwrite.Decode(raw)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if properties, ok := decoded.(*apiwrite.Map); ok {
-		exitCode = properties.Get("exitCode")
+		exitCode, failure = properties.Get("exitCode"), Failure(properties)
 	}
 	text := Output(log)
-	return &text, exitCode, nil
+	return &text, exitCode, failure, nil
 }
 
 // Output is RunRemoteProcess::decodeOutput().

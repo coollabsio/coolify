@@ -382,12 +382,16 @@ describe('cloud subscription', function () {
         });
     })->with(function () {
         $plan = fn (array $more = []): array => stripeReply('GET subscriptions/sub_bakery', stripePlan($more));
-        $invoice = fn (array $more = []): array => stripeReply('GET invoices/upcoming', ['object' => 'invoice', 'amount_due' => 4321, 'subtotal' => 3000, 'tax' => 633, 'lines' => ['object' => 'list', 'data' => [['amount' => 777, 'proration' => true], ['amount' => 3001, 'proration' => false]]], ...$more]);
-        $rate = stripeReply('GET tax_rates/txr_1', ['id' => 'txr_1', 'object' => 'tax_rate', 'percentage' => 27.5, 'display_name' => 'VAT', 'jurisdiction' => 'HU']);
+        $invoice = fn (array $taxes = [], array $more = []): array => stripeReply('GET invoices/upcoming', ['object' => 'invoice', 'amount_due' => 4321, 'subtotal' => 3000, 'lines' => ['object' => 'list', 'data' => [
+            ['amount' => 777, 'proration' => true, 'tax_amounts' => [['amount' => 210, 'inclusive' => false]]], ['amount' => 3001, 'proration' => false, 'tax_amounts' => $taxes]]], ...$more]);
+        // Stripe expands the rate in the invoice, because it cannot be read later.
+        $rate = ['total_tax_amounts' => [['tax_rate' => ['id' => 'txr_1', 'object' => 'tax_rate', 'percentage' => 27.5, 'display_name' => 'VAT', 'jurisdiction' => 'HU']]]];
+        $tax = fn (int $amount, bool $inclusive = false): array => ['amount' => $amount, 'inclusive' => $inclusive];
 
         return [
-            'of a new plan' => [CLOUD_PAID, [$plan(), $invoice(['total_tax_amounts' => [['tax_rate' => 'txr_1']]]), $rate], [['quantity' => '5'], ['quantity' => '0'], [], ['quantity' => 'x'], ['quantity' => '2.5']]],
-            'without a tax rate' => [CLOUD_PAID, [$plan(['start_date' => time() - 40 * 86400]), $invoice()]], 'without tax' => [CLOUD_PAID, [$plan(['status' => 'past_due']), $invoice(['tax' => null, 'amount_due' => null, 'total' => 12])]],
+            'of a new plan' => [CLOUD_PAID, [$plan(), $invoice([$tax(825)], $rate)], [['quantity' => '5'], ['quantity' => '0'], [], ['quantity' => 'x'], ['quantity' => '2.5']]],
+            'with two taxes' => [CLOUD_PAID, [$plan(), $invoice([$tax(300), $tax(99), $tax(50, true)], $rate)]], 'with reverse charge' => [CLOUD_PAID, [$plan(), $invoice([$tax(0)], $rate)]],
+            'without a tax rate' => [CLOUD_PAID, [$plan(['start_date' => time() - 40 * 86400]), $invoice([$tax(633)])]], 'without tax' => [CLOUD_PAID, [$plan(['status' => 'past_due']), $invoice(more: ['amount_due' => null, 'total' => 12])]],
             'without items' => [CLOUD_PAID, [$plan(['items' => ['object' => 'list', 'data' => []], 'start_date' => time() - 29 * 86400 - 60])]],
             'after a refund' => [CLOUD_PAID + ['stripe_refunded_at' => '2026-01-01'], [stripeError('GET subscriptions/sub_bakery')]], 'of a missing plan' => [CLOUD_PAID, [stripeError('GET subscriptions/sub_bakery', status: 404)]], 'without Stripe' => [CLOUD_PAID, [stripeError('GET subscriptions/sub_bakery', status: 402)]],
             'of an unpaid plan' => [['stripe_past_due' => true], []], 'without a plan' => [CLOUD_PAID + ['stripe_subscription_id' => null], []],

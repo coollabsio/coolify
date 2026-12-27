@@ -325,14 +325,14 @@ func PricePreview(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	preview, err := previewPrice(c, quantity)
+	preview, problem, err := previewPrice(c, quantity)
 	if err != nil {
 		log.Printf("web: price preview: %v", err)
 	}
 	if preview == nil {
-		return c.JSON(http.StatusOK, inertia.P("preview", nil))
+		return c.JSON(http.StatusOK, inertia.P("preview", nil, "error", problem))
 	}
-	return c.JSON(http.StatusOK, inertia.P("preview", preview))
+	return c.JSON(http.StatusOK, inertia.P("preview", preview, "error", nil))
 }
 
 func UpdateQuantity(c *webauth.Context) (*webauth.Response, error) {

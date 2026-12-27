@@ -15,7 +15,6 @@ import (
 	"app/internal/inertia"
 	"app/internal/jobs/hooks"
 	"app/internal/notify"
-	"app/internal/phpvalue"
 	"app/internal/stripe"
 	"app/internal/webaction"
 	"app/internal/webauth"
@@ -245,55 +244,56 @@ func setPeriodEnd(c *webauth.Context, ends bool) bool {
 	return true
 }
 
-// previewPrice is UpdateSubscriptionQuantity::fetchPricePreview(). It is nil without a paid subscription.
-func previewPrice(c *webauth.Context, quantity int64) (inertia.Props, error) {
+// previewPrice is UpdateSubscriptionQuantity::fetchPricePreview(). Without a preview, problem tells the user why.
+func previewPrice(c *webauth.Context, quantity int64) (preview inertia.Props, problem string, err error) {
+	const failed = "Could not load price preview."
 	billing := account.BillingOf(c)
 	subscription, err := running(c, billing)
-	if err != nil || subscription == nil || !paid(subscription) {
-		return nil, err
+	if err != nil {
+		return nil, failed, err
+	}
+	if subscription == nil || !paid(subscription) {
+		return nil, "No active subscription found.", nil
 	}
 	client, id := billing.Stripe(), subscription.Text("stripe_subscription_id")
 	remote, err := client.Get(c, "subscriptions", id)
 	if err != nil {
-		return nil, err
+		return nil, failed, err
 	}
 	item, _ := stripe.Field(remote, "items.data.0").(*apiwrite.Map)
 	if item == nil {
-		return nil, nil
+		return nil, "Could not retrieve subscription details.", nil
 	}
 	invoice, err := client.Do(c, "GET", "invoices/upcoming", form("customer", subscription.Text("stripe_customer_id"), "subscription", id,
-		"subscription_items[0][id]", apiwrite.String(item.Get("id")), "subscription_items[0][quantity]", strconv.FormatInt(quantity, 10), "subscription_proration_behavior", "create_prorations"))
+		"subscription_items[0][id]", apiwrite.String(item.Get("id")), "subscription_items[0][quantity]", strconv.FormatInt(quantity, 10), "subscription_proration_behavior", "create_prorations",
+		// Stripe can create a tax rate only for this preview. It cannot be read later.
+		"expand[0]", "total_tax_amounts.tax_rate"))
 	if err != nil {
-		return nil, err
-	}
-	number := func(name string) float64 { return apiwrite.Float(invoice.Get(name)) }
-	percentage := 0.0
-	var description any
-	if rate := apiwrite.String(stripe.Field(invoice, "total_tax_amounts.0.tax_rate")); rate != "" {
-		tax, err := client.Get(c, "tax_rates", rate)
-		if err != nil {
-			return nil, err
-		}
-		percentage = apiwrite.Float(tax.Get("percentage"))
-		description = apiwrite.String(tax.Get("display_name")) + " (" + apiwrite.String(tax.Get("jurisdiction")) + ") " + apiwrite.String(tax.Get("percentage")) + "%"
-	}
-	if percentage == 0 && number("tax") > 0 && number("subtotal") > 0 {
-		percentage = phpvalue.Round(number("tax")/number("subtotal")*100, 2)
+		return nil, failed, err
 	}
 	// The lines that are no proration are the price of the next period.
-	recurring := int64(0)
+	recurring, tax := int64(0), int64(0)
 	lines, _ := stripe.Field(invoice, "lines.data").([]any)
 	for _, line := range lines {
-		if !apiwrite.Bool(stripe.Field(line, "proration")) {
-			recurring += apiwrite.Int(stripe.Field(line, "amount"))
+		if apiwrite.Bool(stripe.Field(line, "proration")) {
+			continue
+		}
+		recurring += apiwrite.Int(stripe.Field(line, "amount"))
+		amounts, _ := stripe.Field(line, "tax_amounts").([]any)
+		for _, amount := range amounts {
+			if !apiwrite.Bool(stripe.Field(amount, "inclusive")) {
+				tax += apiwrite.Int(stripe.Field(amount, "amount"))
+			}
 		}
 	}
-	unit, tax := int64(0), int64(0)
+	unit := int64(0)
 	if quantity > 0 {
 		unit = int64(math.Round(float64(recurring) / float64(quantity)))
 	}
-	if percentage > 0 {
-		tax = int64(phpvalue.Round(float64(recurring)*percentage/100, 0))
+	// A rate can have a percentage although Stripe collects no tax, for example with reverse charge.
+	var description any
+	if rate, _ := stripe.Field(invoice, "total_tax_amounts.0.tax_rate").(*apiwrite.Map); rate != nil && tax > 0 {
+		description = apiwrite.String(rate.Get("display_name")) + " (" + apiwrite.String(rate.Get("jurisdiction")) + ") " + apiwrite.String(rate.Get("percentage")) + "%"
 	}
 	due := invoice.Get("amount_due")
 	if due == nil {
@@ -307,7 +307,7 @@ func previewPrice(c *webauth.Context, quantity int64) (inertia.Props, error) {
 		interval = value
 	}
 	return inertia.P("due_now", apiwrite.Int(due)-recurring-tax, "recurring_subtotal", recurring, "recurring_tax", tax, "recurring_total", recurring+tax, "unit_price", unit,
-		"tax_description", description, "quantity", quantity, "currency", currency, "billing_interval", interval), nil
+		"tax_description", description, "quantity", quantity, "currency", currency, "billing_interval", interval), "", nil
 }
 
 // setQuantity is UpdateSubscriptionQuantity::execute(). A payment that fails takes the change back.

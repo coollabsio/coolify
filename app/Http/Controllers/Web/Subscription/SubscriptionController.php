@@ -157,7 +157,7 @@ class SubscriptionController extends Controller
         $request->validate(['quantity' => ['required', 'integer']]);
         $result = (new UpdateSubscriptionQuantity)->fetchPricePreview($team, $request->integer('quantity'));
 
-        return response()->json(['preview' => $result['success'] ? $result['preview'] : null]);
+        return response()->json(['preview' => $result['preview'], 'error' => $result['error']]);
     }
 
     /** Update Server Limit (Actions::updateQuantity()). */

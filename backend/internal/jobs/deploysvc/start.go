@@ -415,7 +415,7 @@ func (s *start) run(ctx context.Context) (id int64, err error) {
 		team = s.team.Int64
 	}
 	err = s.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		id, err = activity.Start(u, s.server.Server.Server, s.commands, activity.Options{TypeUUID: s.service.UUID(), Queue: queue,
+		id, err = activity.Start(u, s.server.Server.Server, s.commands, activity.Options{TypeUUID: s.service.UUID(), Queue: queue, Timeout: activity.LongTimeout(),
 			Event: "ServiceStartFinished", EventData: handoff.Args{"service_id": s.service.ID(), "team_id": team}})
 		if err == nil && s.scan {
 			u.Dispatch(handoff.Job{Class: `App\Jobs\ScanResourceImagesJob`, Delay: scanDelay, Args: handoff.Args{

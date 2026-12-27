@@ -7,30 +7,31 @@ import (
 	"strconv"
 	"strings"
 
+	"app/internal/activity"
 	"app/internal/apiwrite"
 	"app/internal/webauth"
 	"app/internal/webplace"
 )
 
 // Activity reads the output of a remote command for a user who can change its resource or server. Any other user gets 404.
-func Activity(c *webauth.Context, id string) (output string, exitCode any, err error) {
+func Activity(c *webauth.Context, id string) (output string, exitCode, failure any, err error) {
 	number, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
-		return "", nil, webauth.NotFound
+		return "", nil, nil, webauth.NotFound
 	}
 	var description, kind *string
 	var subject *int64
 	var raw []byte
 	err = c.App.DB.QueryRowContext(c, `SELECT description,subject_type,subject_id,COALESCE(properties,'{}') FROM activity_log WHERE id=$1`, number).Scan(&description, &kind, &subject, &raw)
 	if IsMissing(err) {
-		return "", nil, webauth.NotFound
+		return "", nil, nil, webauth.NotFound
 	}
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	decoded, err := apiwrite.Decode(raw)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	properties, _ := decoded.(*apiwrite.Map)
 	if properties == nil {
@@ -38,15 +39,15 @@ func Activity(c *webauth.Context, id string) (output string, exitCode any, err e
 	}
 	allowed, err := canReadActivity(c, kind, subject, properties)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	if !allowed {
-		return "", nil, webauth.NotFound
+		return "", nil, nil, webauth.NotFound
 	}
 	if description != nil {
 		output = activityOutput(*description)
 	}
-	return output, properties.Get("exitCode"), nil
+	return output, properties.Get("exitCode"), activity.Failure(properties), nil
 }
 
 // canReadActivity is AuthorizeActivityRead.

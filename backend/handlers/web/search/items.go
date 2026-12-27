@@ -97,7 +97,7 @@ var searchNavigation = []navigationItem{
 	{payers, "Subscription", "Manage your subscription and billing", "subscription.show", "subscription billing plan payment invoices"},
 	{rootTeam, "Settings", "Instance settings and configuration", "settings.index", "settings general configuration instance url domain name timezone public ip https redirect"},
 	{rootTeam, "Advanced Settings", "Registration, API access, MCP server, DNS validation and telemetry", "settings.advanced", "settings advanced registration api access allowed ips mcp server dns validation custom dns domain connect confirmation telemetry sponsorship cdn"},
-	{rootTeam, "Update Settings", "Configure Coolify auto updates", "settings.updates", "settings updates auto update upgrade version frequency"},
+	{rootTeam, "Update Settings", "Configure Coolify auto updates", "settings.updates", "settings updates auto update upgrade version frequency postgresql postgres database"},
 	{rootTeam, "Image Scanning Settings", "Allow image scanning, the vulnerability database, and default scan rules", "settings.image-scanning", "settings image scanning vulnerabilities cve scan rules grype database mirror alert block deploys security"},
 	{rootTeam, "Workers", "Go worker nodes, their running jobs and queues", "settings.workers", "settings workers go nodes queues jobs horizon pools slots scheduler"},
 	{rootTeam, "Instance Backup", "Back up the Coolify instance database", "settings.backup", "settings instance backup coolify database restore"},

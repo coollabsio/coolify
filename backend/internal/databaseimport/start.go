@@ -20,7 +20,6 @@ import (
 	"app/internal/activity"
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
-	"app/internal/config"
 	"app/internal/databaseops"
 	"app/internal/dockerconf"
 	"app/internal/live"
@@ -30,12 +29,11 @@ import (
 )
 
 const (
-	maxBytes      = 10 << 30
-	freeBytes     = 1 << 30 // Must stay free on the server after the copies of an import.
-	gibibyte      = 1 << 30
-	lockTime      = 1800 * time.Second
-	timeoutMargin = 300
-	helperFile    = "/tmp/restore"
+	maxBytes   = 10 << 30
+	freeBytes  = 1 << 30 // Must stay free on the server after the copies of an import.
+	gibibyte   = 1 << 30
+	lockTime   = 1800 * time.Second
+	helperFile = "/tmp/restore"
 
 	alreadyRunning = "A database import is already running."
 	ownBackupsOnly = "You can import only backups of this database. Importing other files needs write access on the whole team."
@@ -224,22 +222,12 @@ func (i *run) start() (id int64, err error) {
 		return 0, err
 	}
 	commands = append(commands, i.restoreCommands(script)...)
-	id, err = activity.Start(i.Unit, i.Server, commands, activity.Options{TypeUUID: uuid, Subject: i.Database, Event: "DatabaseImportFinished", EventData: i.cleanup, Timeout: jobTimeout(),
+	id, err = activity.Start(i.Unit, i.Server, commands, activity.Options{TypeUUID: uuid, Subject: i.Database, Event: "DatabaseImportFinished", EventData: i.cleanup, Timeout: activity.LongTimeout(),
 		Properties: apiwrite.M("operation", databaseops.Import, "resource_kind", i.Kind, "operation_uuid", i.id, "cleanup", i.cleanup)})
 	if err != nil {
 		return 0, err
 	}
 	return id, i.Commit() // Before the reservation ends.
-}
-
-// jobTimeout is jobTimeoutSeconds(): the remote restore ends before the job, and the job before the limit of the worker.
-func jobTimeout() time.Duration {
-	worker, err := strconv.Atoi(os.Getenv(config.WorkerKey("TIMEOUT")))
-	if err != nil {
-		worker = 39600
-	}
-	worker = min(max(worker, 36600), 85800)
-	return time.Duration(min(remote.ConfigFromEnv().CommandTimeout+timeoutMargin, worker-timeoutMargin)) * time.Second
 }
 
 func (i *run) restoreCommands(script string) []string {

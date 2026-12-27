@@ -56,6 +56,7 @@
     // svelte-ignore state_referenced_locally
     let qty = $state(props.serverLimit);
     let preview = $state<Preview | null>(null);
+    let previewError = $state<string | null>(null);
     let loadingPreview = $state(false);
     let showModal = $state(false);
     const isReduction = $derived(qty < props.activeServers);
@@ -91,10 +92,15 @@
         if (qty < 2 || qty > 100 || qty === current) {
             return;
         }
+        const quantity = qty;
         loadingPreview = true;
         preview = null;
-        const { ok, body } = await postTeam<{ preview: Preview | null }>('/subscription/price-preview', { teamId: team.id, quantity: qty });
-        preview = ok ? body.preview : null;
+        previewError = null;
+        const { ok, body } = await postTeam<{ preview: Preview | null; error: string | null }>('/subscription/price-preview', { teamId: team.id, quantity });
+        if (qty === quantity) {
+            preview = ok ? body.preview : null;
+            previewError = ok ? body.error : 'Could not load price preview. Refresh the page and try again.';
+        }
         loadingPreview = false;
     }
 
@@ -105,6 +111,7 @@
         showModal = false;
         qty = current;
         preview = null;
+        previewError = null;
     }
 
     async function updateQuantity(): Promise<true> {
@@ -245,8 +252,8 @@
                                         <div class="flex items-center gap-3">
                                             <input id="{titleId}-paid-servers" type="number" min={minServerLimit} max={maxServerLimit} step="1"
                                                 bind:value={qty}
-                                                oninput={() => (preview = null)}
-                                                onchange={() => (qty = Math.min(maxServerLimit, Math.max(minServerLimit, qty || minServerLimit)))}
+                                                oninput={() => { preview = null; previewError = null; }}
+                                                onchange={() => (qty = Math.min(maxServerLimit, Math.max(minServerLimit, Math.trunc(qty) || minServerLimit)))}
                                                 class="h-8! w-24 rounded-lg! border-neutral-200! bg-white! px-2! py-0! text-center! text-[13px]! font-semibold! shadow-none! focus:ring-0! dark:border-white/[0.08]! dark:bg-white/[0.04]! dark:text-fg!">
                                             <Button isHighlighted disabled={!hasChanged || loadingPreview} onclick={fetchPreview}>
                                                 Calculate Price
@@ -258,6 +265,13 @@
                                         <div>
                                             <Loading text="Loading price preview..." />
                                         </div>
+                                    {/if}
+
+                                    {#if !loadingPreview && previewError}
+                                        <p role="alert" class="text-sm text-error">
+                                            {previewError}
+                                            If this happens again, please <a href={props.contactUrl} target="_blank" rel="noopener noreferrer" class="underline">contact us</a>.
+                                        </p>
                                     {/if}
 
                                     {#if !loadingPreview && preview}
