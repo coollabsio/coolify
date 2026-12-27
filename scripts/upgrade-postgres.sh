@@ -12,7 +12,7 @@ ROLLBACK_FILE="${SOURCE_DIR}/postgres-upgrade-rollback.env"
 DATE=$(date +%Y-%m-%d-%H-%M-%S)
 LOGFILE="${SOURCE_DIR}/postgres-upgrade-${DATE}.log"
 COMMAND="${1:-upgrade}"
-TARGET_MAJOR="${1:-18}"
+TARGET_MAJOR="${1:-19}"
 
 if [ "$COMMAND" = "rollback" ]; then
     TARGET_MAJOR=""
@@ -24,6 +24,12 @@ TARGET_IMAGE="${COOLIFY_POSTGRES_TARGET_IMAGE:-postgres:${TARGET_MAJOR}-alpine}"
 TARGET_VOLUME="${COOLIFY_POSTGRES_TARGET_VOLUME:-coolify-db-pg${TARGET_MAJOR}}"
 TEMP_CONTAINER="coolify-db-pg${TARGET_MAJOR:-rollback}-restore-${DATE}"
 DUMP_FILE="${BACKUP_DIR}/postgres-upgrade-${DATE}.sql.gz"
+
+# Progress of the upgrade, so cleanup() knows what to undo after a failure.
+COOLIFY_STOPPED=false
+TARGET_VOLUME_CREATED=false
+SWITCH_STARTED=false
+UPGRADE_COMPLETED=false
 
 log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOGFILE"
@@ -41,17 +47,36 @@ Usage:
   $0 rollback
 
 Examples:
-  $0 18
+  $0 19
   $0 rollback
 
 Environment overrides:
-  COOLIFY_POSTGRES_TARGET_IMAGE=postgres:18-alpine
-  COOLIFY_POSTGRES_TARGET_VOLUME=coolify-db-pg18
+  COOLIFY_POSTGRES_TARGET_IMAGE=postgres:19-alpine
+  COOLIFY_POSTGRES_TARGET_VOLUME=coolify-db-pg19
 EOF
 }
 
 cleanup() {
     docker rm -f "$TEMP_CONTAINER" >/dev/null 2>&1 || true
+
+    if [ "$UPGRADE_COMPLETED" = "true" ]; then
+        return
+    fi
+
+    if [ "$SWITCH_STARTED" = "true" ]; then
+        log "The upgrade failed while Coolify was switching to the new database."
+        print_rollback_instructions
+        return
+    fi
+
+    # The old database was not changed, so go back to it.
+    if [ "$TARGET_VOLUME_CREATED" = "true" ]; then
+        docker volume rm "$TARGET_VOLUME" >/dev/null 2>&1 || true
+    fi
+    if [ "$COOLIFY_STOPPED" = "true" ]; then
+        log "The upgrade failed. Starting Coolify again with the unchanged database."
+        docker start coolify >>"$LOGFILE" 2>&1 || log "Could not start Coolify. Run: docker start coolify"
+    fi
 }
 trap cleanup EXIT
 
@@ -79,8 +104,9 @@ wait_for_postgres() {
     local database="$3"
     local attempts=60
 
+    # Use TCP: during initialization the image runs a temporary server that listens only on the Unix socket.
     for _ in $(seq 1 "$attempts"); do
-        if docker exec "$container" pg_isready -U "$user" -d "$database" >/dev/null 2>&1; then
+        if docker exec "$container" pg_isready -h 127.0.0.1 -U "$user" -d "$database" >/dev/null 2>&1; then
             return 0
         fi
         sleep 2
@@ -105,7 +131,7 @@ validate_target_major() {
     case "$TARGET_MAJOR" in
         ''|*[!0-9]*)
             usage
-            fail "Target major version must be numeric. Example: $0 18"
+            fail "Target major version must be numeric. Example: $0 19"
             ;;
     esac
 
@@ -124,12 +150,12 @@ mount_path_for_major() {
     fi
 }
 
+# After an upgrade to 18 or later, the base compose file still mounts the same volume at
+# /var/lib/postgresql/data, so look only at the path that the running major version uses.
 current_postgres_mount_name() {
-    docker inspect coolify-db --format '{{range .Mounts}}{{if or (eq .Destination "/var/lib/postgresql/data") (eq .Destination "/var/lib/postgresql")}}{{.Name}}{{end}}{{end}}' 2>/dev/null
-}
+    local mount_path="$1"
 
-current_postgres_mount_path() {
-    docker inspect coolify-db --format '{{range .Mounts}}{{if or (eq .Destination "/var/lib/postgresql/data") (eq .Destination "/var/lib/postgresql")}}{{.Destination}}{{end}}{{end}}' 2>/dev/null
+    docker inspect coolify-db --format "{{range .Mounts}}{{if eq .Destination \"${mount_path}\"}}{{.Name}}{{end}}{{end}}" 2>/dev/null
 }
 
 current_postgres_image() {
@@ -148,6 +174,58 @@ current_coolify_image_tag() {
     if [[ "$last_segment" == *:* ]]; then
         printf '%s' "${last_segment##*:}"
     fi
+}
+
+major_of_image() {
+    docker run --rm --network none --entrypoint postgres "$1" --version 2>>"$LOGFILE" | sed -nE 's/^postgres \(PostgreSQL\) ([0-9]+).*/\1/p'
+}
+
+free_kilobytes() {
+    df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'
+}
+
+# The dump and the new volume need space at the same time, and both can be on one disk.
+require_free_disk_space() {
+    local database_kilobytes
+    local required
+    local path
+    local free
+
+    database_kilobytes=$(docker exec coolify-db psql -U "$DB_USERNAME" -d "$DB_DATABASE" -Atc 'SELECT (sum(pg_database_size(oid)) / 1024)::bigint FROM pg_database;')
+    required=$((database_kilobytes * 2 + 524288))
+
+    for path in "$BACKUP_DIR" "$(docker info --format '{{.DockerRootDir}}')"; do
+        free=$(free_kilobytes "$path")
+        if [ -n "$free" ] && [ "$free" -lt "$required" ]; then
+            fail "Not enough disk space at ${path}: $((free / 1024)) MB free, $((required / 1024)) MB required."
+        fi
+    done
+}
+
+# Prints the exact number of rows of each table in the Coolify database.
+table_row_counts() {
+    local container="$1"
+
+    docker exec "$container" psql -v ON_ERROR_STOP=1 -U "$DB_USERNAME" -d "$DB_DATABASE" -Atc \
+        "SELECT format('SELECT %L, count(*) FROM %I.%I;', schemaname || '.' || tablename, schemaname, tablename) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY schemaname, tablename" |
+        docker exec -i "$container" psql -v ON_ERROR_STOP=1 -U "$DB_USERNAME" -d "$DB_DATABASE" -At
+}
+
+restore_dump() {
+    local restore_log="${LOGFILE%.log}-restore.log"
+    local errors
+
+    gunzip -c "$DUMP_FILE" | docker exec -i "$TEMP_CONTAINER" psql -U postgres -d postgres >"$restore_log" 2>&1 ||
+        fail "Could not restore the dump. See ${restore_log}."
+
+    # The new cluster already has the postgres role, and pg_dumpall always tries to create it again.
+    errors=$(grep -E '^(ERROR|FATAL|PANIC):' "$restore_log" | grep -vxE 'ERROR: +role "postgres" already exists' || true)
+    if [ -n "$errors" ]; then
+        log "$errors"
+        fail "The dump was restored with errors. See ${restore_log}."
+    fi
+
+    rm -f "$restore_log"
 }
 
 write_override_file() {
@@ -235,6 +313,13 @@ rollback_postgres() {
     [ -n "${PREVIOUS_MOUNT_PATH:-}" ] || fail "Rollback metadata is missing PREVIOUS_MOUNT_PATH."
     [ -n "${PREVIOUS_OVERRIDE_PRESENT:-}" ] || fail "Rollback metadata is missing PREVIOUS_OVERRIDE_PRESENT."
 
+    # Earlier versions of this script saved the volume and the mount path twice after an upgrade from 18.
+    local half="${PREVIOUS_VOLUME:0:$((${#PREVIOUS_VOLUME} / 2))}"
+    if [ "$PREVIOUS_VOLUME" = "${half}${half}" ] && ! docker volume inspect "$PREVIOUS_VOLUME" >/dev/null 2>&1; then
+        PREVIOUS_VOLUME="$half"
+        PREVIOUS_MOUNT_PATH=/var/lib/postgresql
+    fi
+
     CURRENT_COOLIFY_IMAGE_TAG=$(current_coolify_image_tag)
 
     log "Rolling back Coolify internal PostgreSQL."
@@ -249,6 +334,7 @@ rollback_postgres() {
     docker stop coolify >>"$LOGFILE" 2>&1 || true
 
     log "Removing current coolify-db container. Current upgraded volume is kept untouched."
+    docker stop -t 60 coolify-db >>"$LOGFILE" 2>&1 || true
     docker rm -f coolify-db >>"$LOGFILE" 2>&1 || true
 
     if [ "$PREVIOUS_OVERRIDE_PRESENT" = "true" ]; then
@@ -298,13 +384,12 @@ upgrade_postgres() {
 
     SERVER_VERSION_NUM=$(docker exec coolify-db psql -U "$DB_USERNAME" -d "$DB_DATABASE" -Atc 'SHOW server_version_num;' | tr -d '[:space:]')
     CURRENT_MAJOR=$((SERVER_VERSION_NUM / 10000))
-    PREVIOUS_VOLUME=$(current_postgres_mount_name)
-    PREVIOUS_MOUNT_PATH=$(current_postgres_mount_path)
+    PREVIOUS_MOUNT_PATH=$(mount_path_for_major "$CURRENT_MAJOR")
+    PREVIOUS_VOLUME=$(current_postgres_mount_name "$PREVIOUS_MOUNT_PATH")
     PREVIOUS_IMAGE=$(current_postgres_image)
     CURRENT_COOLIFY_IMAGE_TAG=$(current_coolify_image_tag)
 
-    [ -n "$PREVIOUS_VOLUME" ] || fail "Could not detect current PostgreSQL Docker volume."
-    [ -n "$PREVIOUS_MOUNT_PATH" ] || fail "Could not detect current PostgreSQL mount path."
+    [ -n "$PREVIOUS_VOLUME" ] || fail "Could not detect the PostgreSQL Docker volume at ${PREVIOUS_MOUNT_PATH}."
     [ -n "$PREVIOUS_IMAGE" ] || fail "Could not detect current PostgreSQL image."
 
     if [ -f "$OVERRIDE_FILE" ]; then
@@ -332,11 +417,22 @@ upgrade_postgres() {
         fail "Target volume '${TARGET_VOLUME}' already exists. Set COOLIFY_POSTGRES_TARGET_VOLUME to a new name or remove the old failed target volume."
     fi
 
-    log "Stopping Coolify application container to prevent writes during dump."
-    docker stop coolify >>"$LOGFILE" 2>&1 || true
+    require_free_disk_space
+
+    log "Pulling ${TARGET_IMAGE}."
+    docker pull "$TARGET_IMAGE" >>"$LOGFILE" 2>&1 || fail "Could not pull ${TARGET_IMAGE}. See ${LOGFILE}."
+
+    TARGET_IMAGE_MAJOR=$(major_of_image "$TARGET_IMAGE") || true
+    [ "$TARGET_IMAGE_MAJOR" = "$TARGET_MAJOR" ] || fail "${TARGET_IMAGE} contains PostgreSQL '${TARGET_IMAGE_MAJOR}', expected ${TARGET_MAJOR}."
+
+    if docker ps --format '{{.Names}}' | grep -qx 'coolify'; then
+        log "Stopping Coolify application container to prevent writes during dump."
+        COOLIFY_STOPPED=true
+        docker stop coolify >>"$LOGFILE" 2>&1 || fail "Could not stop the Coolify application container."
+    fi
 
     log "Creating compressed dump at ${DUMP_FILE}."
-    docker exec coolify-db pg_dumpall -U "$DB_USERNAME" | gzip -c > "$DUMP_FILE"
+    docker exec coolify-db pg_dumpall -U "$DB_USERNAME" 2>>"$LOGFILE" | gzip -c > "$DUMP_FILE" || fail "Could not create the dump. See ${LOGFILE}."
     chmod 600 "$DUMP_FILE"
 
     if [ ! -s "$DUMP_FILE" ]; then
@@ -345,14 +441,12 @@ upgrade_postgres() {
 
     log "Creating target Docker volume '${TARGET_VOLUME}'."
     docker volume create "$TARGET_VOLUME" >>"$LOGFILE" 2>&1
-
-    log "Pulling ${TARGET_IMAGE}."
-    docker pull "$TARGET_IMAGE" >>"$LOGFILE" 2>&1
+    TARGET_VOLUME_CREATED=true
 
     log "Starting temporary PostgreSQL ${TARGET_MAJOR} container."
     docker run -d \
         --name "$TEMP_CONTAINER" \
-        --network coolify \
+        --network none \
         -e POSTGRES_HOST_AUTH_METHOD=trust \
         -v "${TARGET_VOLUME}:${TARGET_MOUNT_PATH}" \
         "$TARGET_IMAGE" >>"$LOGFILE" 2>&1
@@ -360,26 +454,37 @@ upgrade_postgres() {
     wait_for_postgres "$TEMP_CONTAINER" postgres postgres || fail "Temporary PostgreSQL ${TARGET_MAJOR} container did not become ready."
 
     log "Restoring dump into target volume."
-    gunzip -c "$DUMP_FILE" | docker exec -i "$TEMP_CONTAINER" psql -U postgres -d postgres >>"$LOGFILE" 2>&1
+    restore_dump
 
-    log "Smoke-checking restored Coolify database."
-    docker exec "$TEMP_CONTAINER" psql -U "$DB_USERNAME" -d "$DB_DATABASE" -Atc 'SELECT 1;' | grep -qx '1' || fail "Restored database smoke check failed."
+    log "Comparing the row count of each table."
+    SOURCE_ROW_COUNTS=$(table_row_counts coolify-db) || fail "Could not count the rows of the current database."
+    TARGET_ROW_COUNTS=$(table_row_counts "$TEMP_CONTAINER") || fail "Could not count the rows of the restored database."
+    [ -n "$SOURCE_ROW_COUNTS" ] || fail "The current database has no tables."
+    if [ "$SOURCE_ROW_COUNTS" != "$TARGET_ROW_COUNTS" ]; then
+        diff <(echo "$SOURCE_ROW_COUNTS") <(echo "$TARGET_ROW_COUNTS") >>"$LOGFILE" 2>&1 || true
+        fail "The restored database does not have the same rows as the current database. See ${LOGFILE}."
+    fi
 
+    # Shut down cleanly, so the new volume needs no crash recovery.
+    log "Stopping temporary restore container."
+    docker stop -t 60 "$TEMP_CONTAINER" >>"$LOGFILE" 2>&1 || fail "Could not stop the temporary PostgreSQL container."
+    docker rm "$TEMP_CONTAINER" >>"$LOGFILE" 2>&1 || true
+
+    SWITCH_STARTED=true
     log "Saving rollback metadata to ${ROLLBACK_FILE}."
     write_rollback_file "$PREVIOUS_IMAGE" "$PREVIOUS_VOLUME" "$PREVIOUS_MOUNT_PATH" "$PREVIOUS_OVERRIDE_PRESENT" "$TARGET_IMAGE" "$TARGET_VOLUME"
 
     log "Writing Docker Compose override to ${OVERRIDE_FILE}."
     write_override_file "$TARGET_IMAGE" "$TARGET_VOLUME" "$TARGET_MOUNT_PATH"
 
-    log "Stopping temporary restore container."
-    docker rm -f "$TEMP_CONTAINER" >>"$LOGFILE" 2>&1 || true
-
     log "Stopping old coolify-db container. Previous volume '${PREVIOUS_VOLUME}' will be kept for rollback."
+    docker stop -t 60 coolify-db >>"$LOGFILE" 2>&1 || true
     docker rm -f coolify-db >>"$LOGFILE" 2>&1 || true
 
     log "Starting Coolify stack with PostgreSQL ${TARGET_MAJOR}."
     start_stack "$CURRENT_COOLIFY_IMAGE_TAG" >>"$LOGFILE" 2>&1 || fail "Could not start Coolify stack with upgraded PostgreSQL. See ${LOGFILE}."
 
+    UPGRADE_COMPLETED=true
     log "Coolify internal PostgreSQL upgrade completed successfully."
     print_rollback_instructions
 }

@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Enums\ProcessStatus;
 use App\Events\ServiceStatusChanged;
 use App\Models\Server;
 use App\Models\Service;
@@ -150,6 +151,12 @@ class ActivityMonitor extends Component
     {
         $this->hydrateActivity();
         $exit_code = data_get($this->activity, 'properties.exitCode');
+        // A task that timed out or lost its worker fails without an exit code.
+        if ($exit_code === null && data_get($this->activity, 'properties.status') === ProcessStatus::ERROR->value) {
+            $this->isPollingActive = false;
+
+            return;
+        }
         if ($exit_code !== null) {
             $this->isPollingActive = false;
             if ($exit_code === 0) {
