@@ -399,7 +399,7 @@ done
 
 echo
 echo "--- Migration output (docker logs coolify) ---"
-docker logs coolify 2>&1 | sed -n '/Migration is enabled\|^[0-9_]*_[a-z_]* (/,/Seeder is enabled/p'
+docker logs coolify 2>&1 | sed -n '/Step 1 of 3: \|Migration is enabled\|^[0-9_]*_[a-z_]* (/,/Step 1 of 3 \|Seeder is enabled/p'
 echo
 echo "--- Errors after start ---"
 docker logs coolify 2>&1 | grep -iE 'error|exception|fail' | tail -n 30 || true

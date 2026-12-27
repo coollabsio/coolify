@@ -2,6 +2,7 @@ package webauth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -443,4 +444,10 @@ func stringsOf(value any) []string {
 	return list
 }
 
-func LogError(what string, err error) { log.Printf("web: %s: %v", what, err) }
+func LogError(what string, err error) {
+	// The browser left the page before the answer was ready.
+	if errors.Is(err, context.Canceled) {
+		return
+	}
+	log.Printf("web: %s: %v", what, err)
+}

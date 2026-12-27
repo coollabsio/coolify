@@ -49,6 +49,8 @@ The `go` target of `docker/production/Dockerfile` replaces the production image:
 3. Run `coolify start:seeder`. When the instance settings exist, start the API (8081), the web server (8082), the realtime server (6001) and the terminal server (6002) at the same time.
 4. Run `coolify app:init`, then start the worker, which also has the schedule.
 
+Each line of `docker logs coolify` has the time, the name of the step or service, and the message. The names are `start` (`coolify start` itself), `migrate`, `seeder`, `init`, `nginx`, `api`, `web`, `realtime`, `terminal` and `worker`. `docker logs coolify 2>&1 | grep ' migrate '` shows only the migrations. The steps 1 to 3 in the log are the three commands above. The servers start during step 2, so their lines can come between its lines.
+
 - A service that ends starts again after one second. It reads `.env` again, so `docker exec coolify coolify worker:terminate` applies a change for the worker after its running jobs. The variables of the container win over `.env`.
 - `COOLIFY_GO_MEMORY_LIMIT` is the soft memory limit of each program. The default is `512MiB` for the worker and `256MiB` for the others. The [guide of the worker](internal/live/README.md#run-the-worker) has the settings for its slots, its connections and its stop.
 - `WORKER_ENABLED=false` and `SCHEDULER_ENABLED=false` set the role of a Cloud node, as in the PHP image. With both, no worker starts. With only the first, the worker runs the schedule and no jobs.

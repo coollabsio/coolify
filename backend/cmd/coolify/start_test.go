@@ -55,7 +55,7 @@ while :; do sleep 0.05; done
 	defer stop()
 	ended := make(chan struct{})
 	go func() {
-		service{[]string{program}, map[string]string{"OWN": "own"}}.supervise(ctx, []string{"PATH=" + os.Getenv("PATH"), "COOLIFY_VERSION=1"})
+		service{"service", []string{program}, map[string]string{"OWN": "own"}}.supervise(ctx, []string{"PATH=" + os.Getenv("PATH"), "COOLIFY_VERSION=1"})
 		close(ended)
 	}()
 	const running = "start own file\nstart own file\n"

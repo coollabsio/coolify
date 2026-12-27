@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
@@ -22,8 +21,9 @@ func init() {
 	register("start", "Prepares the installation and runs all services. The container without PHP starts with it", start)
 }
 
-// service is a program that must always run. It gets the settings of the installation and its own ones.
+// service is a program that must always run. It gets the settings of the installation and its own ones. The log shows its name.
 type service struct {
+	name     string
 	argv     []string
 	settings map[string]string
 }
@@ -31,7 +31,7 @@ type service struct {
 const binaries = "/usr/local/bin/"
 
 // front answers with an error page while the services do not run, so it starts first and stops last.
-var front = service{argv: []string{"nginx", "-e", "stderr", "-g", "daemon off;"}}
+var front = service{name: "nginx", argv: []string{"nginx", "-e", "stderr", "-g", "daemon off;"}}
 
 func memoryLimit(fallback string) string {
 	return cmp.Or(os.Getenv("COOLIFY_GO_MEMORY_LIMIT"), fallback)
@@ -41,10 +41,10 @@ func memoryLimit(fallback string) string {
 func servers() []service {
 	limit := memoryLimit("256MiB")
 	return []service{
-		{[]string{binaries + "coolify-go", "--port", "8081"}, map[string]string{"COOLIFY_GO_WEBHOOKS": "true", "COOLIFY_GO_MCP": "true", "GOMEMLIMIT": limit}},
-		{[]string{binaries + "coolify-go-web"}, map[string]string{"COOLIFY_GO_WEB_LISTEN": "127.0.0.1:8082", "GOMEMLIMIT": limit}},
-		{[]string{binaries + "coolify", "realtime"}, map[string]string{"GOMEMLIMIT": limit}},
-		{[]string{binaries + "coolify", "terminal"}, map[string]string{"GOMEMLIMIT": limit}},
+		{"api", []string{binaries + "coolify-go", "--port", "8081"}, map[string]string{"COOLIFY_GO_WEBHOOKS": "true", "COOLIFY_GO_MCP": "true", "GOMEMLIMIT": limit}},
+		{"web", []string{binaries + "coolify-go-web"}, map[string]string{"COOLIFY_GO_WEB_LISTEN": "127.0.0.1:8082", "GOMEMLIMIT": limit}},
+		{"realtime", []string{binaries + "coolify", "realtime"}, map[string]string{"GOMEMLIMIT": limit}},
+		{"terminal", []string{binaries + "coolify", "terminal"}, map[string]string{"GOMEMLIMIT": limit}},
 	}
 }
 
@@ -52,17 +52,17 @@ func servers() []service {
 // work. It reports false for a node with neither.
 func worker() (service, bool) {
 	jobs, schedule := config.Bool(config.WorkerKey("ENABLED"), true), config.Bool("SCHEDULER_ENABLED", true)
-	s := service{[]string{binaries + "coolify-go-worker"}, map[string]string{
+	s := service{"worker", []string{binaries + "coolify-go-worker"}, map[string]string{
 		"COOLIFY_GO_WORKER": "true", "COOLIFY_GO_SCHEDULER": strconv.FormatBool(schedule), "GOMEMLIMIT": memoryLimit("512MiB"),
 		// "docker stop" kills the container after 10 seconds, and a stopped job needs time to store its result.
 		"WORKER_GRACE": cmp.Or(os.Getenv("WORKER_GRACE"), "5"),
 	}}
 	if !jobs {
-		fmt.Println("   INFO  The worker is disabled.")
+		say("start", "The worker is disabled.")
 		s.argv = append(s.argv, "-schedule")
 	}
 	if !schedule {
-		fmt.Println("   INFO  The scheduler is disabled.")
+		say("start", "The scheduler is disabled.")
 	}
 	return s, jobs || schedule
 }
@@ -94,32 +94,41 @@ func start(ctx context.Context, args []string) error {
 		return err
 	}
 	// A failed step does not stop the start, so that people can sign in and find the reason.
-	step := func(name string) {
-		if !prepare {
+	step := func(number int, title, name, command string) {
+		if !prepare || ctx.Err() != nil {
 			return
 		}
-		if err := (service{argv: []string{binaries + "coolify", name}}).run(ctx, container); err != nil && ctx.Err() == nil {
-			fmt.Printf("   ERROR  coolify %s: %v\n", name, err)
+		say("start", "Step %d of 3: %s", number, title)
+		started := time.Now()
+		err := (service{name: name, argv: []string{binaries + "coolify", command}}).run(ctx, container)
+		if ctx.Err() != nil {
+			return
 		}
+		took := time.Since(started).Round(time.Millisecond)
+		if err != nil {
+			say("start", "ERROR  Step %d of 3 failed after %s: coolify %s: %v", number, took, command, err)
+			return
+		}
+		say("start", "Step %d of 3 is complete (%s)", number, took)
 	}
-	step("migrate")
+	step(1, "Database migrations", "migrate", "migrate")
 	// The next steps can wait for other hosts, so people can use Coolify as soon as it has its settings. The worker starts
 	// after all steps, because app:init ends the work of the last container.
 	seeded := make(chan struct{})
 	go func() {
 		defer close(seeded)
-		step("start:seeder")
+		step(2, "Default records and SSH keys", "seeder", "start:seeder")
 	}()
 	awaitSettings(ctx, db, seeded)
 	for _, s := range servers() {
 		running.Go(func() { s.supervise(ctx, container) })
 	}
 	<-seeded
-	step("app:init")
+	step(3, "Cleanup and checks", "init", "app:init")
 	if s, ok := worker(); ok {
 		running.Go(func() { s.supervise(ctx, container) })
 	}
-	fmt.Println("   INFO  Coolify is started.")
+	say("start", "Coolify is started.")
 	<-ctx.Done()
 	running.Wait()
 	return nil
@@ -146,7 +155,7 @@ func awaitStores(ctx context.Context, db *sql.DB) error {
 				break
 			}
 			if attempt%30 == 5 {
-				fmt.Printf("   INFO  Waiting for %s.\n", store.name)
+				say("start", "Waiting for %s.", store.name)
 			}
 			if !wait(ctx, time.Second) {
 				return ctx.Err()
@@ -181,7 +190,7 @@ func (s service) supervise(ctx context.Context, container []string) {
 			pause = time.Second
 		}
 		if ctx.Err() == nil {
-			fmt.Printf("   WARN  %s ended (%v). It starts again.\n", s.argv[0], err)
+			say("start", "WARN  %s ended (%v). It starts again.", s.name, err)
 			wait(ctx, pause)
 			pause = min(2*pause, 30*time.Second)
 		}
@@ -194,7 +203,11 @@ func (s service) run(ctx context.Context, container []string) error {
 		return err
 	}
 	command := exec.CommandContext(ctx, s.argv[0], s.argv[1:]...)
-	command.Stdout, command.Stderr = os.Stdout, os.Stderr
+	lines, out, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	command.Stdout, command.Stderr = out, out
 	command.Cancel = func() error { return command.Process.Signal(syscall.SIGTERM) }
 	for name, value := range settings {
 		if _, own := s.settings[name]; !own {
@@ -207,11 +220,26 @@ func (s service) run(ctx context.Context, container []string) error {
 	slices.Sort(command.Env)
 	// The workers of an Nginx that was killed keep its port.
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := command.Start(); err != nil {
+	err = command.Start()
+	out.Close()
+	if err != nil {
+		lines.Close()
 		return err
 	}
-	defer syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
-	return command.Wait()
+	logged := make(chan struct{})
+	go func() {
+		defer close(logged)
+		defer lines.Close()
+		relay(s.name, lines)
+	}()
+	err = command.Wait()
+	syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+	// A process outside the group, such as a shared SSH connection, can keep the pipe open.
+	select {
+	case <-logged:
+	case <-time.After(500 * time.Millisecond):
+	}
+	return err
 }
 
 // wait returns false when ctx ends first.
