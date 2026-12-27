@@ -36,6 +36,22 @@ The main checkout serves its branch at `localhost:8000` (Reverb `6001`, terminal
 
 ## Testing the Self-Hosted Upgrade Process
 
+### Run a released or published version in a VM
+
+`scripts/test-vm` installs Coolify from the published installer in a local VM, for manual tests of a release, a PR image, the Go image, or an upgrade between them. It needs Linux x86-64 with KVM. VMs have names, their own ports, and can run at the same time. They belong to the computer, not to the checkout, so destroy only a VM that you created.
+
+```bash
+scripts/test-vm create php --version 4.7.13   # prints the address, the sign-in and the SSH command
+scripts/test-vm create go --image go          # latest, main, nightly, pr-<number>, go or go-<commit>
+scripts/test-vm snapshot php                  # before an upgrade: old versions cannot use a new database
+scripts/test-vm upgrade php go
+scripts/test-vm restore php
+scripts/test-vm list
+scripts/test-vm destroy php
+```
+
+The ports open on `127.0.0.1`, or on the Tailscale address with `create --tailscale`. Run `scripts/test-vm` for all commands and environment variables.
+
 ### Test a branch or published PR in a disposable VM
 
 Use `scripts/upgrade-test` from the repository root on Linux x86-64 with KVM. Read [the upgrade test guide](docs/upgrade-test.md) for dependencies, disk space and browser setup. The VM has internet access. Use only synthetic data. For an offline migration test with a real backup, use `scripts/restore-backup-vm.sh`.
@@ -61,7 +77,7 @@ Wait for the command to exit successfully. It checks migrations, container healt
 
 ### Test the update button
 
-The VM tool calls the published shell updater directly. To test release discovery, the **Upgrade** button or the backup that the UI starts, use the following procedure inside a disposable self-hosted installation. Never run these commands on the development host.
+The VM tool calls the published shell updater directly. To test release discovery, the **Upgrade** button or the backup that the UI starts, use the following procedure inside a disposable self-hosted installation, for example a VM of `scripts/test-vm`. Never run these commands on the development host.
 
 1. Install the source version with the upgrade script:
 

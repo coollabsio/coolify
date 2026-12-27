@@ -1,6 +1,6 @@
 # Test a self-hosted Coolify upgrade
 
-Use `scripts/upgrade-test` from the repository root on Linux x86-64. The tool installs the current stable release in a disposable Ubuntu 24.04 VM. It runs the published [upgrade script](https://cdn.coollabs.io/coolify/upgrade.sh) inside that VM. It never mounts a host directory or the host Docker socket. It does not import a backup.
+Use `scripts/upgrade-test` from the repository root on Linux x86-64. The tool installs the current stable release in a disposable Ubuntu 24.04 VM. It runs the published [upgrade script](https://cdn.coollabs.io/coolify/upgrade.sh) inside that VM. It never mounts a host directory or the host Docker socket. It does not import a backup. For a manual test, use `scripts/test-vm`. Both use the VM functions in `scripts/test-vm-support/vm.sh`.
 
 ## Requirements
 
@@ -58,6 +58,6 @@ The command exits with an error on a failed check. A successful run prints the v
 - `scripts/upgrade-test verify` repeats the checks and redeploys Nginx.
 - `scripts/upgrade-test restart` repeats the VM restart and the checks that follow it.
 - `scripts/upgrade-test reset` discards changes since the snapshot and verifies the stable installation. Reset before another run.
-- `scripts/upgrade-test destroy` shuts down the guest and deletes its local state, including the snapshot and test credentials. Docker retains its local build cache and image.
+- `scripts/upgrade-test destroy` stops the VM and deletes its local state, including the snapshot and test credentials. Docker retains its local build cache and image.
 
 VM files are private to the current user under `/tmp/jean/<checkout-name>/upgrade-test`. Set `COOLIFY_UPGRADE_TEST_DIR` for each command to use another directory, for example when `/tmp` is tmpfs. Set `UPGRADE_TEST_REVISION` to test another commit than HEAD. Set `UPGRADE_TEST_CPUS` and `UPGRADE_TEST_MEMORY` (MiB) for a larger VM. The directory contains generated credentials. Do not copy it to a report. Destroy the VM before moving the checkout or restarting the host.

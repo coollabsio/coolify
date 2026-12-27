@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# Self-hosted Coolify installations in local VMs, from the published installer and images. For the source code of a
+# checkout, use scripts/dev. For the automatic checks of an upgrade, use scripts/upgrade-test.
+set -euo pipefail
+umask 077
+
+usage() {
+    cat <<'HELP'
+Usage: scripts/test-vm <command>
+  create <name> [--version <version>] [--image <tag>] [--tailscale]
+                                install Coolify in a new VM, the stable release without a version or image
+  upgrade <name> <tag>          run the published upgrade script with a version or an image tag
+  list                          all VMs of this computer, with address and image
+  info <name>                   addresses, sign-in and SSH command
+  ssh <name> [command]
+  snapshot <name>               save the disk in place of the last snapshot, and start the VM again
+  restore <name>                go back to the snapshot
+  start|stop|destroy <name>
+
+An image tag is a version (4.7.13), latest, main, nightly, pr-<number>, go or go-<commit>.
+--tailscale opens the ports on the Tailscale address of this computer, and accepts its ~/.ssh/authorized_keys. Without
+it, only this computer reaches the VM.
+
+Environment: TEST_VM_CPUS (4) and TEST_VM_MEMORY (4096 MiB) at each start, REGISTRY_URL (ghcr.io) for create and
+upgrade, UBUNTU_IMAGE for create, TEST_VM_DIR (/var/tmp/coolify-test-vm). Needs Linux x86-64 with KVM, QEMU and xorriso.
+HELP
+}
+
+# shellcheck source=scripts/test-vm-support/vm.sh
+source "$(dirname "$0")/test-vm-support/vm.sh"
+root=${TEST_VM_DIR:-/var/tmp/coolify-test-vm}
+registry=${REGISTRY_URL:-ghcr.io}
+memory=${TEST_VM_MEMORY:-4096}
+first_port=27000
+email=owner@example.com
+[[ $root == /* && $root != *,* ]] || fail 'TEST_VM_DIR must be an absolute path without a comma'
+[[ $registry =~ ^[A-Za-z0-9.:/-]+$ ]] || fail 'Invalid REGISTRY_URL'
+[[ $memory =~ ^[0-9]+$ ]] || fail 'Invalid TEST_VM_MEMORY'
+
+# Each VM has ten ports: +0 dashboard, +1 realtime, +2 terminal, +3 SSH, +4 and +5 the proxy (80 and 443).
+ports_of() {
+    port=$1
+    ssh_port=$((port + 3))
+}
+
+select_vm() {
+    [[ ${1:-} =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || fail 'Expected a VM name of lowercase letters, digits and dashes'
+    name=$1
+    work=$root/$name
+}
+
+open_vm() {
+    select_vm "${1:-}"
+    [[ -s $work/ports ]] || fail "No VM $name. See scripts/test-vm list."
+    local saved
+    read -r saved address <"$work/ports"
+    ports_of "$saved"
+}
+
+check_tag() { [[ ${1:-} =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || fail 'Expected an image tag'; }
+
+free_port() {
+    local candidate used
+    used=" $(cat "$root"/*/ports 2>/dev/null | cut -d' ' -f1 | tr '\n' ' ') "
+    for ((candidate = first_port; candidate < first_port + 1000; candidate += 10)); do
+        if [[ $used != *" $candidate "* ]] && [[ -z $(ss -Hltn "sport >= :$candidate and sport < :$((candidate + 10))") ]]; then
+            echo "$candidate"
+            return
+        fi
+    done
+    fail 'No free ports'
+}
+
+check_memory() {
+    local available
+    available=$(($(awk '/^MemAvailable:/ {print $2}' /proc/meminfo) / 1024))
+    ((available >= memory + 2048)) || fail "Only $available MiB of memory are available. The VM needs $memory MiB, and 2048 MiB must stay free."
+}
+
+start() {
+    if vm_running; then return; fi
+    check_memory
+    vm_boot "${TEST_VM_CPUS:-4}" "$memory" "$ssh_port:22" "$port:8000" "$((port + 1)):6001" "$((port + 2)):6002" "$((port + 4)):80" "$((port + 5)):443"
+}
+
+create() {
+    local image='' keys='' base=${UBUNTU_IMAGE:-$root/ubuntu.img} password
+    select_vm "${1:-}"
+    shift
+    while (($#)); do
+        case $1 in
+            --version | --image) check_tag "${2:-}"; image=$2; shift 2 ;;
+            --tailscale)
+                address=$(tailscale ip -4) || fail 'Tailscale does not run'
+                if [[ -r $HOME/.ssh/authorized_keys ]]; then keys=$HOME/.ssh/authorized_keys; fi
+                shift
+                ;;
+            *) fail "Unknown option $1" ;;
+        esac
+    done
+    [[ ! -e $work ]] || fail "$name exists already"
+    check_memory
+    # Two VMs at the same time must not take the same ports or download the same file.
+    exec 9>"$root/lock"
+    flock 9
+    [[ -s $base ]] || vm_ubuntu "$base"
+    ports_of "$(free_port)"
+    mkdir "$work"
+    echo "$port $address" >"$work/ports"
+    exec 9>&-
+    trap 'echo "Failed. Remove the VM with scripts/test-vm destroy $name" >&2' EXIT
+    vm_disk "$base" "$name" "$keys"
+    start
+    password=Aa1-$(openssl rand -hex 12)
+    echo "$password" >"$work/password"
+    echo "Installing Coolify ${image:-stable} from $registry"
+    # The installer keeps the values of an existing .env. The browser reaches the realtime and terminal servers there.
+    guest 'bash -se' <<GUEST
+mkdir -p /data/coolify/source
+printf 'PUSHER_PORT=%s\nTERMINAL_PORT=%s\n' $((port + 1)) $((port + 2)) >/data/coolify/source/.env
+curl -fsSL https://cdn.coollabs.io/coolify/install.sh -o /root/install.sh
+export AUTOUPDATE=false REGISTRY_URL=$registry ROOT_USERNAME=owner ROOT_USER_EMAIL=$email ROOT_USER_PASSWORD=$password
+bash /root/install.sh $image </dev/null >/root/install.log 2>&1 || { echo 'Install failed. See /root/install.log in the VM.' >&2; exit 1; }
+GUEST
+    healthy
+    trap - EXIT
+    info
+}
+
+running_image() { guest "docker inspect -f '{{.Config.Image}}' coolify" 2>/dev/null || echo unknown; }
+
+info() {
+    cat <<INFO
+Coolify:   http://$address:$port ($(if vm_running; then running_image; else echo stopped; fi))
+Sign-in:   $email, password in $work/password
+SSH:       scripts/test-vm ssh $name
+           ssh -i $work/key -p $ssh_port root@$address
+Apps:      http://<any name>.$address.sslip.io:$((port + 4)), with the domain http://<any name>.$address.sslip.io in Coolify
+INFO
+}
+
+list() {
+    local file
+    for file in "$root"/*/ports; do
+        [[ -e $file ]] || continue
+        file=${file%/ports}
+        (
+            open_vm "${file##*/}"
+            printf '%-20s http://%s:%s  %s\n' "$name" "$address" "$port" "$(if vm_running; then running_image; else echo stopped; fi)"
+        )
+    done
+}
+
+mkdir -p "$root"
+[[ -O $root && ! -L $root ]] || fail "$root belongs to another user"
+
+command=${1:-}
+case $command in
+    create) create "${@:2}" ;;
+    list) list ;;
+    info | ssh | upgrade | snapshot | restore | start | stop | destroy)
+        open_vm "${2:-}"
+        case $command in
+            info) info ;;
+            ssh) guest "${@:3}" ;;
+            upgrade)
+                check_tag "${3:-}"
+                vm_upgrade "$3" latest "$registry"
+                healthy
+                info
+                ;;
+            snapshot)
+                vm_stop
+                if [[ -e $work/snapshot ]]; then qemu-img snapshot -d saved "$work/disk.qcow2"; fi
+                qemu-img snapshot -c saved "$work/disk.qcow2"
+                touch "$work/snapshot"
+                start
+                healthy
+                ;;
+            restore)
+                [[ -e $work/snapshot ]] || fail "$name has no snapshot"
+                vm_stop
+                qemu-img snapshot -a saved "$work/disk.qcow2"
+                start
+                healthy
+                info
+                ;;
+            start)
+                start
+                healthy
+                info
+                ;;
+            stop) vm_stop ;;
+            destroy) vm_destroy ;;
+        esac
+        ;;
+    '' | -h | --help | help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac
