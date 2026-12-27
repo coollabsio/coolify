@@ -221,19 +221,23 @@ class Controller extends BaseController
     }
 
     /**
-     * The inviter of an account that an invitation created can open its magic link and set its password, so the
-     * login does not prove who uses the account. Until a password reset through email, such an account accepts
-     * an invitation only with the token of the link that the invitation sent.
+     * A user who did not prove the ownership of the email address accepts an invitation only with the token of the
+     * link that the invitation sent.
      */
-    private function mayAcceptInvitation(User $user, TeamInvitation $invitation): bool
+    private function ensureMayAcceptInvitation(User $user, TeamInvitation $invitation): void
     {
-        if (! $user->created_by_invitation) {
-            return true;
+        if (! $user->needsInvitationLink()) {
+            return;
         }
 
         $token = request()->input('token');
+        if (is_string($token) && $token !== '' && $this->invitationLinkMatchesToken($invitation, $token)) {
+            return;
+        }
 
-        return is_string($token) && $token !== '' && $this->invitationLinkMatchesToken($invitation, $token);
+        abort(400, $user->created_by_invitation
+            ? 'Open the invitation link that you received, or reset your password through email.'
+            : 'Verify your email address, or open the invitation link that you received. If the link does not work, ask the team admin who invited you for a new link.');
     }
 
     public function showInvitation()
@@ -251,9 +255,7 @@ class Controller extends BaseController
             abort(400, 'Set your password before you accept another invitation.');
         }
 
-        if (! $this->mayAcceptInvitation($user, $invitation)) {
-            abort(400, 'Open the invitation link that you received, or reset your password through email.');
-        }
+        $this->ensureMayAcceptInvitation($user, $invitation);
 
         if (! $invitation->isValid()) {
             abort(400, 'Invitation expired.');
@@ -266,7 +268,7 @@ class Controller extends BaseController
             'team' => $invitation->team,
             'alreadyMember' => $alreadyMember,
             'formAction' => route('team.invitation.accept', $invitation->uuid),
-            'token' => $user->created_by_invitation ? request()->query('token') : null,
+            'token' => $user->needsInvitationLink() ? request()->query('token') : null,
         ]);
     }
 
@@ -286,9 +288,7 @@ class Controller extends BaseController
             abort(400, 'Set your password before you accept another invitation.');
         }
 
-        if (! $this->mayAcceptInvitation($user, $invitation)) {
-            abort(400, 'Open the invitation link that you received, or reset your password through email.');
-        }
+        $this->ensureMayAcceptInvitation($user, $invitation);
 
         if (! $invitation->isValid()) {
             abort(400, 'Invitation expired.');
