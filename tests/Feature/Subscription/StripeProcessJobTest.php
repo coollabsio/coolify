@@ -814,3 +814,39 @@ test('an event without a customer changes no subscription', function (string $ty
     'subscription deleted' => ['customer.subscription.deleted', ['id' => 'sub_other', 'customer' => null]],
     'fraud warning' => ['radar.early_fraud_warning.created', ['id' => 'issfr_1', 'charge' => 'ch_1', 'payment_intent' => 'pi_1']],
 ])->with(['no stored customer' => [null], 'empty stored customer' => ['']]);
+
+test('a subscription event without a customer does not change the subscription of the team in its metadata', function (string $type, ?string $customer, array $stored) {
+    Queue::fake();
+    $subscription = Subscription::create(['team_id' => $this->team->id, ...$stored]);
+    $before = $subscription->fresh()->getAttributes();
+
+    (new StripeProcessJob(['type' => $type, 'data' => ['object' => [
+        'id' => 'sub_B',
+        'customer' => $customer,
+        'status' => 'unpaid',
+        'cancel_at_period_end' => false,
+        'plan' => ['id' => 'price_1'],
+        'metadata' => ['team_id' => $this->team->id, 'user_id' => $this->user->id],
+    ]]]))->handle();
+
+    expect($subscription->fresh()->getAttributes())->toBe($before);
+})->with([
+    'updated, paying team' => ['customer.subscription.updated', null, ['stripe_customer_id' => 'cus_B', 'stripe_subscription_id' => 'sub_B', 'stripe_invoice_paid' => true]],
+    'updated, paying team, empty customer' => ['customer.subscription.updated', '', ['stripe_customer_id' => 'cus_B', 'stripe_subscription_id' => 'sub_B', 'stripe_invoice_paid' => true]],
+    'created, team without a customer' => ['customer.subscription.created', null, ['stripe_customer_id' => null, 'stripe_subscription_id' => null, 'stripe_invoice_paid' => false]],
+]);
+
+test('a subscription event without a customer creates no subscription', function (string $type) {
+    Queue::fake();
+
+    (new StripeProcessJob(['type' => $type, 'data' => ['object' => [
+        'id' => 'sub_B',
+        'customer' => null,
+        'status' => 'active',
+        'cancel_at_period_end' => false,
+        'plan' => ['id' => 'price_1'],
+        'metadata' => ['team_id' => $this->team->id, 'user_id' => $this->user->id],
+    ]]]))->handle();
+
+    expect(Subscription::where('team_id', $this->team->id)->exists())->toBeFalse();
+})->with(['customer.subscription.created', 'customer.subscription.updated']);

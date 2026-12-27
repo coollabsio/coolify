@@ -263,6 +263,9 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                     $subscriptionId = data_get($data, 'id');
                     $teamId = data_get($data, 'metadata.team_id');
                     $userId = data_get($data, 'metadata.user_id');
+                    if (blank($customerId)) {
+                        break;
+                    }
                     if (! $teamId || ! $userId) {
                         $subscription = $this->subscriptionsOfCustomer($customerId)->first();
                         if ($subscription) {
@@ -299,6 +302,9 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                     $planId = data_get($data, 'items.data.0.plan.id') ?? data_get($data, 'plan.id');
                     if (Str::contains($excludedPlans, $planId)) {
                         // send_internal_notification('Subscription excluded.');
+                        break;
+                    }
+                    if (blank($customerId)) {
                         break;
                     }
                     $subscription = $this->subscriptionsOfCustomer($customerId)->where('stripe_subscription_id', $subscriptionId)->first()

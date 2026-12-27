@@ -47,9 +47,14 @@ class ApiTokenExpirationWarningJob implements ShouldBeEncrypted, ShouldQueue, Si
                         continue;
                     }
 
+                    $notification = new ApiTokenExpiringNotification($token);
+                    if ($notification->via($team) === []) {
+                        continue;
+                    }
+
                     $warningSentAt = now();
 
-                    $team->notify(new ApiTokenExpiringNotification($token));
+                    $team->notify($notification);
 
                     $markedAsSent = PersonalAccessToken::query()
                         ->whereKey($token->getKey())

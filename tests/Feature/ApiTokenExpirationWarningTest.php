@@ -81,6 +81,24 @@ describe('ApiTokenExpirationWarningJob', function () {
         expect($token->fresh()->api_token_expiration_warning_sent_at)->toBeNull();
     });
 
+    test('warns after a channel is enabled when no channel was enabled before', function () {
+        $this->team->emailNotificationSettings()->update(['use_instance_email_settings' => false]);
+        $this->team->discordNotificationSettings()->update(['discord_enabled' => false]);
+        $token = createTokenExpiring($this->user, $this->team, Carbon::now()->addHours(23));
+
+        (new ApiTokenExpirationWarningJob)->handle();
+
+        Notification::assertNothingSent();
+        expect($token->fresh()->api_token_expiration_warning_sent_at)->toBeNull();
+
+        $this->team->discordNotificationSettings()->update(['discord_enabled' => true]);
+
+        (new ApiTokenExpirationWarningJob)->handle();
+
+        Notification::assertSentToTimes($this->team, ApiTokenExpiringNotification::class, 1);
+        expect($token->fresh()->api_token_expiration_warning_sent_at)->not->toBeNull();
+    });
+
     test('database marker prevents duplicate warnings on repeat runs', function () {
         createTokenExpiring($this->user, $this->team, Carbon::now()->addHours(12));
 

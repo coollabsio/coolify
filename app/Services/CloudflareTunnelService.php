@@ -145,11 +145,12 @@ class CloudflareTunnelService
     /**
      * Removes the cloudflared container. Coolify usually reaches the server through this tunnel. Stopping cloudflared in
      * the SSH session would cut that session and make SSH retry, so the stop runs detached and the session ends first.
+     * The outer `sh -c` lets a non-root user run it with sudo on a server without bash (see isSingleSudoShellScript()).
      */
     public function removeConnector(Server $server): void
     {
         instant_remote_process([
-            "nohup setsid sh -c 'sleep 2; docker rm -f coolify-cloudflared' > /dev/null 2>&1 < /dev/null &",
+            "sh -c 'nohup setsid sh -c \"sleep 2; docker rm -f coolify-cloudflared\" > /dev/null 2>&1 < /dev/null &'",
         ], $server, false);
     }
 
