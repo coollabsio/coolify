@@ -10,6 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/configlinks"
+	"app/internal/createapplication"
 	"app/internal/inertia"
 	"app/internal/loadcompose"
 	"app/internal/newresource"
@@ -96,11 +97,11 @@ func (t *scanTarget) application(u *apiwrite.Unit) (app, source *apiwrite.Record
 	var github, key *apiwrite.Record
 	switch t.in.Get("flow") {
 	case "public":
-		at, err := parsePublic(u, t.in.Text("repository_url"))
+		at, err := createapplication.PublicRepository(u, t.in.Text("repository_url"))
 		if err != nil {
 			return nil, nil, err
 		}
-		repository, github = at.repository, at.github
+		repository, github = at.Address, at.Github
 	case "private-gh-app":
 		repository = apiwrite.Trim(t.in.Text("owner")) + "/" + apiwrite.Trim(t.in.Text("repository"))
 		if github, err = findSource(t.c, u, "github", apiwrite.Int(t.in.Get("github_app_id"))); err != nil {
@@ -108,11 +109,11 @@ func (t *scanTarget) application(u *apiwrite.Unit) (app, source *apiwrite.Record
 		}
 		source = github
 	default:
-		at, err := parseWithKey(u, t.in.Text("repository_url"))
+		at, err := createapplication.KeyRepository(u, t.in.Text("repository_url"))
 		if err != nil {
 			return nil, nil, err
 		}
-		repository, github = at.repository, at.github
+		repository, github = at.Address, at.Github
 		if branch == "" {
 			branch = "main"
 		}

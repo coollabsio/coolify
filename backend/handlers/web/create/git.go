@@ -12,6 +12,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/application"
+	"app/internal/createapplication"
 	"app/internal/gitsource"
 	"app/internal/inertia"
 	"app/internal/newresource"
@@ -36,97 +37,22 @@ func gitClient(c *webauth.Context) *gitsource.Client {
 	return client
 }
 
-// publicURL is what a repository URL names without a request to the Git host.
-type publicURL struct {
-	host, repository, branch string
-	// github is the public GitHub source. It is nil for another host.
-	github *apiwrite.Record
-}
-
-func (p publicURL) isGithub() bool { return p.host == "github.com" }
-
-// gitURL is a parsed Spatie\Url\Url.
-type gitURL struct{ phpvalue.URL }
-
-func parseGitURL(text string) (gitURL, error) {
-	u, ok := phpvalue.ParseURL(text)
-	if !ok {
-		return gitURL{}, webshell.PlainText("The string `" + text + "` is no valid url.")
-	}
-	switch scheme := apiwrite.Lower(u.Scheme); scheme {
-	case "", "http", "https", "mailto", "tel":
-	default:
-		return gitURL{}, webshell.PlainText("The scheme `" + scheme + "` isn't valid. It should be either `http`, `https`, `mailto`, `tel`.")
-	}
-	return gitURL{u}, nil
-}
-
-func (u gitURL) segment(n int) string {
-	segments := strings.Split(strings.Trim(u.Path, "/"), "/")
-	if n > len(segments) {
-		return ""
-	}
-	return segments[n-1]
-}
-
-func validRepository(text string) error {
-	in := apiwrite.Input{Map: apiwrite.M("repository_url", text)}
-	if text == "" {
-		in.Set("repository_url", nil)
-	}
-	if errs := in.Validate(nil, apiwrite.F("repository_url", "required", "string", apiwrite.GitRepositoryURL(false))); errs.Any() {
-		return webshell.PlainText("Invalid repository URL: " + errs.First())
-	}
-	return nil
-}
-
-func publicGithub(u *apiwrite.Unit) (*apiwrite.Record, error) {
-	found, err := u.List("github_app", "id", "id=0 AND is_public")
-	return append(found, nil)[0], err
-}
-
-// parsePublic is ResolveGitRepository::publicGitSource().
-func parsePublic(u *apiwrite.Unit, text string) (publicURL, error) {
-	out := publicURL{branch: "main"}
-	if err := validRepository(text); err != nil {
-		return out, err
-	}
-	parsed, err := parseGitURL(text)
-	if err != nil {
-		return out, err
-	}
-	out.host, out.repository = parsed.Host, parsed.segment(1)+"/"+parsed.segment(2)
-	if parsed.segment(3) == "tree" {
-		path := strings.Trim(parsed.Path, "/")
-		out.branch = path
-		if _, branch, found := strings.Cut(path, "tree/"); found {
-			out.branch = branch
-		}
-	}
-	if !out.isGithub() {
-		out.repository = text
-		return out, nil
-	}
-	out.github, err = publicGithub(u)
-	return out, err
-}
-
 // publicCheck is the state of the form of a public repository.
 type publicCheck struct {
 	c                          *webauth.Context
 	url, branch, base          string
 	remaining, reset, selected any
 	found                      bool
-	at                         publicURL
+	at                         createapplication.Repository
 }
 
 func (s *publicCheck) props() inertia.Props {
 	source, repository := "other", any(nil)
-	if s.at.github != nil {
+	if s.at.Github != nil {
 		source = "github"
 	}
-	if s.at.repository != "" {
-		repository = s.at.repository
+	if s.at.Address != "" {
+		repository = s.at.Address
 	}
 	return inertia.P("repository_url", s.url, "rate_limit_remaining", s.remaining, "rate_limit_reset", s.reset, "git_branch", s.branch, "base_directory", s.base,
 		"branchFound", s.found, "selectedBranch", s.selected, "git_repository", repository, "git_source", source)
@@ -134,7 +60,7 @@ func (s *publicCheck) props() inertia.Props {
 
 // normalize gives the address in the form that the repository is saved with.
 func (s *publicCheck) normalize() error {
-	if err := validRepository(s.url); err != nil {
+	if err := createapplication.ValidRepository(s.url); err != nil {
 		return err
 	}
 	if secure := gitsource.HTTPSURL(s.url); secure != "" {
@@ -153,22 +79,22 @@ func (s *publicCheck) normalize() error {
 
 // find looks for the branch at GitHub. The path after /tree/ can also have the base directory.
 func (s *publicCheck) find() error {
-	if !s.at.isGithub() {
+	if !s.at.IsGithub() {
 		s.found = true
 		return nil
 	}
-	if s.at.github == nil {
+	if s.at.Github == nil {
 		return webshell.PlainText("The public GitHub source is missing.")
 	}
 	client := gitClient(s.c)
-	source, err := client.Github(s.c, s.at.github.ID())
+	source, err := client.Github(s.c, s.at.Github.ID())
 	if err != nil {
 		return err
 	}
 	original := s.branch
 	for branch, lookup := original, 1; ; lookup++ {
 		encoded := strings.ReplaceAll(url.QueryEscape(branch), "~", "%7E")
-		_, response, err := client.GithubAPI(s.c, source, "/repos/"+s.at.repository+"/branches/"+encoded, "get", nil, true, 0)
+		_, response, err := client.GithubAPI(s.c, source, "/repos/"+s.at.Address+"/branches/"+encoded, "get", nil, true, 0)
 		if err == nil {
 			s.remaining = response.Header.Get("X-RateLimit-Remaining")
 			s.reset = time.Unix(apiwrite.Int(response.Header.Get("X-RateLimit-Reset")), 0).UTC().Format("2006-Jan-02 15:04:05")
@@ -198,11 +124,11 @@ func (s *publicCheck) load() error {
 	}
 	s.branch, s.base = "main", "/"
 	err := s.c.Write(func(u *apiwrite.Unit) (err error) {
-		s.at, err = parsePublic(u, s.url)
+		s.at, err = createapplication.PublicRepository(u, s.url)
 		return err
 	})
 	if err == nil {
-		s.branch = s.at.branch
+		s.branch = s.at.Branch
 		err = s.find()
 	}
 	switch {
@@ -259,6 +185,9 @@ func CheckPublic(c *webauth.Context) (*webauth.Response, error) {
 
 // failedToast is errorToast(): the error as a toast, after more props.
 func failedToast(c *webauth.Context, err error, more inertia.Props) (*webauth.Response, error) {
+	if refused, ok := errors.AsType[createapplication.RepositoryError](err); ok {
+		err = webshell.PlainText(refused)
+	}
 	if places.IsMissing(err) {
 		return nil, webauth.NotFound
 	}

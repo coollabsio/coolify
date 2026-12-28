@@ -17,6 +17,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/config"
+	"app/internal/createapplication"
 	"app/internal/deployqueue"
 	"app/internal/dockerconf"
 	"app/internal/gitclone"
@@ -341,7 +342,8 @@ func persistSource(p *resources.Page, values apiwrite.Input, loaded string) erro
 		return sourceErrors(errs)
 	}
 	attributes := apiwrite.M("git_repository", values.Get("gitRepository"), "git_branch", values.Get("gitBranch"), "git_commit_sha", values.Get("gitCommitSha"))
-	if values.Text("gitRepository") != apiwrite.String(app.OriginalRaw("git_repository")) {
+	changed := values.Text("gitRepository") != apiwrite.String(app.OriginalRaw("git_repository"))
+	if changed {
 		if errs := values.Validate(nil, apiwrite.F("gitRepository", "required|string", apiwrite.GitRepositoryURL(true))); errs.Any() {
 			return errors.New(errs.Summary())
 		}
@@ -352,6 +354,17 @@ func persistSource(p *resources.Page, values apiwrite.Input, loaded string) erro
 		if found != nil {
 			attributes.Set("git_repository", found.Path)
 			attributes.Set("repository_project_id", found.ID)
+		}
+	}
+	if changed || slices.Contains(app.Dirty(), "private_key_id") {
+		if withKey, err := clonesWithKey(p); err != nil {
+			return err
+		} else if withKey {
+			address, err := createapplication.KeyAddress(values.Text("gitRepository"))
+			if err != nil {
+				return err
+			}
+			attributes.Set("git_repository", address)
 		}
 	}
 	if keys := gitclone.SavedHostKeys(values.Text("gitSshKnownHosts")); !slices.Equal(keys, gitclone.SavedHostKeys(loaded)) {
@@ -371,38 +384,22 @@ func persistSource(p *resources.Page, values apiwrite.Input, loaded string) erro
 
 // resolveRepository asks the private Git source that the application clones from, or gives nil without one.
 func resolveRepository(p *resources.Page, repository string) (*gitsource.Resolved, error) {
-	key := p.Record.Raw("private_key_id")
 	source, err := gitApp(p.Unit, p.Record)
-	if err != nil || source == nil || apiwrite.Bool(source.Raw("is_public")) || key != nil && apiwrite.Int(key) > 0 {
+	if err != nil || source == nil || apiwrite.Bool(source.Raw("is_public")) || apiwrite.Int(p.Record.Raw("private_key_id")) > 0 {
 		return nil, err
 	}
-	return resolveAt(p, source, repository)
+	found, err := gitsource.ResolveAt(resourcepage.CallOf(p), source, repository)
+	return &found, err
 }
 
-func resolveAt(p *resources.Page, source *apiwrite.Record, repository string) (*gitsource.Resolved, error) {
-	client, err := gitsource.ForCall(resourcepage.CallOf(p))
-	if err != nil {
-		return nil, err
+// clonesWithKey tells if the application clones with its deploy key. The key of localhost (ID 0) counts only without a source.
+func clonesWithKey(p *resources.Page) (bool, error) {
+	key := p.Record.Raw("private_key_id")
+	if key == nil || apiwrite.Int(key) > 0 {
+		return key != nil, nil
 	}
-	var found gitsource.Resolved
-	if source.Model.Type == "github_app" {
-		github, err := client.Github(p, source.ID())
-		if err != nil {
-			return nil, err
-		}
-		found, err = client.ResolveGithub(p, github, repository)
-		return &found, err
-	}
-	load := client.Gitlab
-	if source.Model.Type == "gitea_app" {
-		load = client.Gitea
-	}
-	connected, err := load(p, source.ID())
-	if err != nil {
-		return nil, err
-	}
-	found, err = client.ResolveOAuth(p, connected, repository)
-	return &found, err
+	source, err := gitApp(p.Unit, p.Record)
+	return source == nil, err
 }
 
 func setPrivateKey(p *resources.Page, in apiwrite.Input) (*webauth.Response, error) {
@@ -522,7 +519,7 @@ func changeSource(p *resources.Page, in apiwrite.Input) (*webauth.Response, erro
 	if err := p.Unit.Save(p.Record); err != nil {
 		return nil, err
 	}
-	found, err := resolveAt(p, source, p.Record.Text("git_repository"))
+	found, err := gitsource.ResolveAt(resourcepage.CallOf(p), source, p.Record.Text("git_repository"))
 	if err != nil {
 		return nil, err
 	}

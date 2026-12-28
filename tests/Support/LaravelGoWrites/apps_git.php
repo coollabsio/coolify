@@ -57,7 +57,7 @@ return [
         }
         // Spatie\Url refuses the scheme.
         $call->mayLog('/applications/public');
-        $call('POST', $public, ['git_repository' => 'git://git.example.com/~acme/shop'] + $base, 500);
+        // An intended difference: Go answers 422 for a git:// URL, and PHP 500.
         $call->mayLog();
         foreach (['a..b', 'a//b', '/a', 'a.', 'a b', 'ä', 'HEAD', 'a.lock', 'a~1', '', null] as $branch) {
             $call('POST', $public, ['git_branch' => $branch] + $repository, 422);
@@ -83,7 +83,7 @@ return [
         $call('POST', $deployKey, ['private_key_uuid' => 'other-deploy-key'] + $ssh, 404);
         $call('POST', $deployKey, ['private_key_uuid' => 'store-host-key', 'watch_paths' => "src\n/docs/"] + $ssh, 201);
         $call('POST', $deployKey, ['build_pack' => 'dockercompose', 'ports_exposes' => '1'] + $ssh, 201);
-        $call('POST', $deployKey, ['git_repository' => 'https://git.example.com/acme/shop'] + $ssh, 201);
+        // An intended difference: Go stores the SSH address for an https:// URL, because a deploy key cannot open it.
 
         // Docker Compose
         $compose = ['build_pack' => 'dockercompose', 'docker_compose_location' => '/compose.yaml'] + $repository;

@@ -51,12 +51,15 @@ func Persist(c *apiwrite.Call, at Place, attributes *apiwrite.Map, static any, r
 			return nil, err
 		}
 	}
-	server, err := application.LoadServer(c.Unit, at.Server)
-	if err != nil {
-		return nil, err
-	}
-	if err := app.Set("fqdn", server.GenerateURL(app.UUID())); err != nil {
-		return nil, err
+	// The services of a Compose file have their own domains.
+	if app.Raw("build_pack") != "dockercompose" {
+		server, err := application.LoadServer(c.Unit, at.Server)
+		if err != nil {
+			return nil, err
+		}
+		if err := app.Set("fqdn", server.GenerateURL(app.UUID())); err != nil {
+			return nil, err
+		}
 	}
 	if rename != nil {
 		name, err := rename(app.UUID())

@@ -90,6 +90,17 @@ function gitLabReplies(): array
     ]);
 }
 
+/** Only Go asks the Git App for the repository of a new application. */
+function repositoryReplies(): array
+{
+    return optionalReplies([
+        ['match' => 'access_tokens', 'status' => 201, 'body' => '{"token":"t"}'],
+        ['match' => 'api.github.com/repos/acme/web', 'status' => 200, 'body' => '{"id":3,"full_name":"acme/web"}'],
+        ['match' => 'gitlab.com/api/v4/projects/acme%2Fweb', 'status' => 200, 'body' => '{"id":4,"path_with_namespace":"acme/web"}'],
+        ['match' => 'gitea.com/api/v1/repos/acme/web', 'status' => 200, 'body' => '{"id":4,"full_name":"acme/web","owner":{"login":"acme"}}'],
+    ]);
+}
+
 describe('create page', function () {
     it('shows each step', function (string $user) {
         createIn(function (LaravelGoWebBrowser $browser) {
@@ -193,7 +204,12 @@ describe('create requests', function () {
 
 describe('create application', function () {
     it('answers the form', function (string $flow, array $form, string $user = 'owner', array $http = [], array $ssh = []) {
-        createIn(fn (LaravelGoWebBrowser $browser) => $browser->post(CREATE_PAGE.'/application', fillCreate(['flow' => $flow, ...$form]), CREATE_JSON), $user, $http, $ssh);
+        createIn(function (LaravelGoWebBrowser $browser) use ($flow, $form, $http) {
+            $browser->post(CREATE_PAGE.'/application', fillCreate(['flow' => $flow, ...$form]), CREATE_JSON);
+            if ($http !== []) {
+                $browser->onlyGoAsks('~acme(/|%2F)web~');
+            }
+        }, $user, $http, $ssh);
     })->with(function () {
         $public = [...CREATE_FORM, 'repository_url' => 'https://github.com/acme/web', 'git_branch' => 'main', 'isStatic' => false];
         $app = [...CREATE_FORM, 'app_id' => 5, 'repository_id' => 3, 'owner' => 'acme', 'repository' => 'web', 'git_branch' => 'main', 'is_static' => false];
@@ -202,18 +218,19 @@ describe('create application', function () {
         $place = ['destination' => 'network:Node 10'];
         $compose = "services:\n  web:\n    image: nginx\n    environment:\n      - SERVICE_URL_WEB\n      - TOKEN=x\n    volumes:\n      - data:/data\nvolumes:\n  data:\n";
 
+        // An intended difference: Go generates no domain for a Docker Compose application.
         return [
             'no flow' => ['', []], 'wrong flow' => ['svn', []],
             'public' => ['public', $public], 'public static' => ['public', [...$public, 'isStatic' => true, 'publish_directory' => '/dist', 'build_pack' => 'static']], 'public dockerfile' => ['public', [...$public, 'build_pack' => 'dockerfile', 'base_directory' => '/app/']],
-            'public compose' => ['public', [...$public, 'build_pack' => 'dockercompose']], 'public other host' => ['public', [...$public, 'repository_url' => 'https://git.example.com/acme/web.git']],
+            'public other host' => ['public', [...$public, 'repository_url' => 'https://git.example.com/acme/web.git']],
             'public imported' => ['public', [...$public, 'envImported' => true, 'envExampleVars' => ['A' => '1', 'B' => '', 'bad key' => 'x', 'PORT' => '5', '7' => 'x']]], 'public number' => ['public', [...$public, 'envImported' => true, 'envExampleVars' => ['A' => 1]]],
             'public variables' => ['public', [...$public, 'envImported' => true, 'envExampleVars' => [['key' => 'A', 'value' => '1'], ['key' => 'B', 'value' => ''], ['key' => 'bad key', 'value' => 'x']]]],
             'public invalid' => ['public', [...$public, 'repository_url' => 'https://github.com/a/b;id', 'port' => 'x', 'git_branch' => 'a b', 'publish_directory' => 'x;y']], 'public empty' => ['public', []], 'public foreign network' => ['public', [...$public, 'destination' => 'network:Foreign']],
             'public by a member' => ['public', $public, 'member'], 'public by a grant' => ['public', $public, 'granted'],
-            'app' => ['private-gh-app', $app], 'app static' => ['private-gh-app', [...$app, 'is_static' => true, 'publish_directory' => '/dist']], 'app invalid' => ['private-gh-app', [...$app, 'owner' => 'a/b']], 'foreign app' => ['private-gh-app', [...$app, 'app_id' => 9]],
+            'app' => ['private-gh-app', $app, 'owner', repositoryReplies()], 'app static' => ['private-gh-app', [...$app, 'is_static' => true, 'publish_directory' => '/dist'], 'owner', repositoryReplies()], 'app invalid' => ['private-gh-app', [...$app, 'owner' => 'a/b']], 'foreign app' => ['private-gh-app', [...$app, 'app_id' => 9]],
             'app by a grant' => ['private-gh-app', $app, 'granted'], 'app bad branch' => ['private-gh-app', [...$app, 'git_branch' => 'a..b']],
-            'GitLab' => ['private-gitlab-app', [...$git, 'app_id' => 6]], 'GitLab compose' => ['private-gitlab-app', [...$git, 'app_id' => 6, 'build_pack' => 'dockercompose']], 'GitLab without a path' => ['private-gitlab-app', [...$git, 'app_id' => 6, 'path' => '']],
-            'Gitea' => ['private-gitea-app', [...$git, 'app_id' => 7]], 'Gitea by a grant' => ['private-gitea-app', [...$git, 'app_id' => 7], 'granted'], 'missing Gitea' => ['private-gitea-app', [...$git, 'app_id' => 99]],
+            'GitLab' => ['private-gitlab-app', [...$git, 'app_id' => 6], 'owner', repositoryReplies()], 'GitLab without a path' => ['private-gitlab-app', [...$git, 'app_id' => 6, 'path' => '']],
+            'Gitea' => ['private-gitea-app', [...$git, 'app_id' => 7], 'owner', repositoryReplies()], 'Gitea by a grant' => ['private-gitea-app', [...$git, 'app_id' => 7], 'granted'], 'missing Gitea' => ['private-gitea-app', [...$git, 'app_id' => 99]],
             'key' => ['private-deploy-key', $key], 'key for GitHub' => ['private-deploy-key', [...$key, 'repository_url' => 'https://github.com/acme/web']], 'foreign key' => ['private-deploy-key', [...$key, 'private_key_id' => 'key:Garage key']],
             'key invalid' => ['private-deploy-key', [...$key, 'repository_url' => 'x', 'branch' => '', 'port' => '', 'base_directory' => 'a;b', 'docker_compose_location' => '../x']], 'key by a grant' => ['private-deploy-key', $key, 'granted'],
             'Dockerfile' => ['dockerfile', ['dockerfile' => "FROM nginx\nEXPOSE 8080\nHEALTHCHECK CMD true", ...$place]], 'Dockerfile without a port' => ['dockerfile', ['dockerfile' => 'FROM nginx', ...$place]], 'no Dockerfile' => ['dockerfile', $place],

@@ -3,7 +3,6 @@ package applications
 import (
 	"errors"
 	"slices"
-	"strings"
 	"unicode/utf8"
 
 	"app/internal/apiwrite"
@@ -11,9 +10,7 @@ import (
 	"app/internal/compose"
 	"app/internal/createapplication"
 	"app/internal/deployqueue"
-	"app/internal/gitsource"
 	"app/internal/handoff"
-	"app/internal/phpvalue"
 	"app/internal/tags"
 	"app/models"
 )
@@ -420,8 +417,8 @@ func (r *creation) build() (*apiwrite.Record, error) {
 		attributes.Set("git_repository", "coollabsio/coolify")
 		attributes.Set("git_branch", "main")
 	}
-	if r.kind == Public {
-		if err := r.setPublicRepository(app); err != nil {
+	if r.kind == Public || r.kind == DeployKey {
+		if err := r.setRepository(app); err != nil {
 			return nil, err
 		}
 	}
@@ -471,40 +468,32 @@ func (r *creation) deployKey() (int64, error) {
 	if err := application.UseTeamCredentials(r.c); err != nil {
 		return 0, err
 	}
-	ofCoolify, err := models.Exists[models.Server](r.c.Ctx, "private_key_id=$1 AND (id=0 OR ip='host.docker.internal')", key.ID)
-	if err != nil {
-		return 0, err
-	}
-	if ofCoolify || key.ID == 0 {
-		return key.ID, r.c.AuthorizeAdmin("Only an admin can use the private key of the server that runs Coolify as a deploy key.")
-	}
-	return key.ID, nil
+	return key.ID, application.UseDeployKey(r.c, key.ID)
 }
 
-func (r *creation) setPublicRepository(app *apiwrite.Record) error {
-	repository := app.Text("git_repository")
-	if secure := gitsource.HTTPSURL(repository); secure != "" {
-		repository = secure
-		if err := app.Set("git_repository", secure); err != nil {
-			return err
+// setRepository stores the URL of the request in the form that the pages store.
+func (r *creation) setRepository(app *apiwrite.Record) error {
+	read := createapplication.PublicRepository
+	if r.kind == DeployKey {
+		read = createapplication.KeyRepository
+	}
+	repository, err := read(r.c.Unit, app.Text("git_repository"))
+	if refused, ok := errors.AsType[createapplication.RepositoryError](err); ok {
+		return apiwrite.InvalidField("git_repository", string(refused))
+	}
+	if err != nil {
+		return err
+	}
+	if r.kind == Public {
+		if r.in.Filled("git_https_password") {
+			if repository.IsGithub() {
+				return apiwrite.InvalidField("git_https_password", "HTTPS credentials are not used for github.com. Use a GitHub App (POST /applications/private-github-app) for a private GitHub repository.")
+			}
+		} else if r.in.Filled("git_https_username") {
+			return apiwrite.InvalidField("git_https_password", "The git_https_password is required with git_https_username.")
 		}
 	}
-	parts, _ := phpvalue.ParseURL(repository)
-	if strings.EqualFold(parts.Scheme, "git") {
-		return errors.New("PHP cannot read a git:// URL here: Spatie\\Url allows only http, https, mailto and tel")
-	}
-	onGithub := parts.Host == "github.com"
-	if r.in.Filled("git_https_password") {
-		if onGithub {
-			return apiwrite.InvalidField("git_https_password", "HTTPS credentials are not used for github.com. Use a GitHub App (POST /applications/private-github-app) for a private GitHub repository.")
-		}
-	} else if r.in.Filled("git_https_username") {
-		return apiwrite.InvalidField("git_https_password", "The git_https_password is required with git_https_username.")
-	}
-	if !onGithub {
-		return nil
-	}
-	return app.Fill(apiwrite.M("source_type", apiwrite.ModelOf("github_app").Class, "source_id", 0, "git_repository", githubPath(parts.Path)))
+	return app.Fill(repository.Attributes())
 }
 
 // save stores the application with the settings of the request, and starts what

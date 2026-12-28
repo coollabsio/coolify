@@ -44,8 +44,7 @@ func NewName(repository, branch string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	repository = repository[strings.LastIndexByte(repository, '/')+1:]
-	return notInName.ReplaceAllString(kebab(repository+":"+branch+"-"+id), ""), nil
+	return NameOf(repository, branch, id)
 }
 
 // kebab is Str::kebab() of a text that is not all lower case letters.

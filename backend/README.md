@@ -186,6 +186,10 @@ go run ./cmd/coolify api --port 8081
 - The realtime server does not start in production when `PUSHER_APP_SECRET` is empty or `coolify`. The installer and the upgrade script set a random value.
 - Go answers `422` with the errors when a `coolify.json` link with an invalid stored file is resumed. PHP answers `500`.
 - The scan settings of a team and a server open only for a user with access to the whole team.
+- An application with a deploy key stores the SSH address of an `https://` URL, also through the API and when the repository or the key changes, and keeps the subgroups of a GitLab project. A `git://` URL is refused.
+- `POST /applications/public` answers `422` for a `git://` URL. PHP answers `500`.
+- The pages ask the Git App for the path and the ID of the repository of a new application, as the API does. PHP takes both from the form.
+- The pages generate no domain for a new Docker Compose application, as the API does. Its services have their own domains.
 - The page of a Swarm destination refuses to delete it while it has resources, as the API does.
 - A destination that an application uses as an additional one cannot be deleted. PHP counts only the primary destination of an application.
 - `DELETE /applications/{uuid}/destinations/{destination_uuid}` cancels the deployments of the application on that destination and stops the containers on the server before it removes the destination. The page does the same. After a failed stop it answers `409` and the destination stays. When the server does not respond, the message says that the containers may still run. The containers stay when the application uses the server with another network too.

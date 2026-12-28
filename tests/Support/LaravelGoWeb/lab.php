@@ -322,6 +322,15 @@ final class LaravelGoWebBrowser
         return $this;
     }
 
+    /** An intended difference: only Go sends the HTTP requests since outside(). One of them must match the pattern. */
+    public function onlyGoAsks(string $pattern): void
+    {
+        if ($this->runtime === 'go') {
+            expect(json_encode($this->lab->world->transcript()['http'], JSON_UNESCAPED_SLASHES))->toMatch($pattern);
+            array_map(unlink(...), glob("{$this->lab->world->directory}/*.jsonl"));
+        }
+    }
+
     /** @return list<array<string, mixed>> the SSH commands and HTTP requests, in one entry for each outside() */
     public function transcripts(): array
     {

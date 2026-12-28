@@ -1,6 +1,7 @@
 package applications
 
 import (
+	"errors"
 	"maps"
 	"net/http"
 	"slices"
@@ -262,7 +263,11 @@ func (u *change) checkRepository() error {
 		if !in.Has("git_repository") || in.Get("git_repository") == u.app.Get("git_repository") {
 			return nil
 		}
-		if deployment, err := u.deployment(); err != nil || deployment != "source" {
+		deployment, err := u.deployment()
+		if err == nil && deployment == "deploy_key" {
+			return u.useKeyAddress()
+		}
+		if err != nil || deployment != "source" {
 			return err
 		}
 	}
@@ -301,6 +306,18 @@ func (u *change) checkRepository() error {
 	}
 	u.repository = &found
 	return nil
+}
+
+// useKeyAddress stores the SSH address of the new repository, because a deploy key cannot open an HTTPS URL.
+func (u *change) useKeyAddress() error {
+	address, err := createapplication.KeyAddress(u.in.Text("git_repository"))
+	if refused, ok := errors.AsType[createapplication.RepositoryError](err); ok {
+		return apiwrite.InvalidField("git_repository", string(refused))
+	}
+	if err == nil {
+		u.in.Set("git_repository", address)
+	}
+	return err
 }
 
 func (u *change) checkCredentials() error {

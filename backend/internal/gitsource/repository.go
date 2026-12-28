@@ -216,3 +216,27 @@ func (c *Client) ResolveOAuth(ctx context.Context, s *OAuth, repository string) 
 	}
 	return resolved(path, field(body, "id", nil))
 }
+
+// ResolveAt is resolveGitSourceRepository() for the record of a Git App.
+func ResolveAt(c *apiwrite.Call, source *apiwrite.Record, repository string) (Resolved, error) {
+	client, err := ForCall(c)
+	if err != nil {
+		return Resolved{}, err
+	}
+	if source.Model.Type == "github_app" {
+		github, err := client.Github(c.Ctx, source.ID())
+		if err != nil {
+			return Resolved{}, err
+		}
+		return client.ResolveGithub(c.Ctx, github, repository)
+	}
+	load := client.Gitlab
+	if source.Model.Type == "gitea_app" {
+		load = client.Gitea
+	}
+	connected, err := load(c.Ctx, source.ID())
+	if err != nil {
+		return Resolved{}, err
+	}
+	return client.ResolveOAuth(c.Ctx, connected, repository)
+}

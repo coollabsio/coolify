@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 
 	"app/internal/apiwrite"
-	"app/internal/compose/php"
 )
 
 var (
@@ -77,9 +76,3 @@ func repeatsHostPort(mappings string) bool {
 }
 
 func encodeBase64(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
-
-// githubPath is the first two segments of the path of a repository URL.
-func githubPath(path string) string {
-	segments := append(strings.Split(strings.Trim(path, "/"), "/"), "")
-	return php.StrTrim(segments[0] + "/" + segments[1])
-}

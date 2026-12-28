@@ -1,6 +1,7 @@
 package create
 
 import (
+	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -309,9 +310,13 @@ func directoryRules() []apiwrite.FieldRules {
 		apiwrite.F("base_directory", apiwrite.RulesOf("directoryPathRules()")...), apiwrite.F("publish_directory", apiwrite.RulesOf("directoryPathRules()")...)}
 }
 
-func (g gitForm) attributes(name string, repository, branch any) *apiwrite.Map {
-	return apiwrite.M("name", name, "git_repository", repository, "git_branch", branch, "build_pack", g.Get("build_pack"), "ports_exposes", g.Get("port"),
-		"publish_directory", g.publish, "base_directory", g.base)
+// attributes adds the fields of the form to the repository and the source of the application.
+func (g gitForm) attributes(repository *apiwrite.Map, name string, branch any) *apiwrite.Map {
+	for _, field := range [][2]any{{"name", name}, {"git_branch", branch}, {"build_pack", g.Get("build_pack")}, {"ports_exposes", g.Get("port")},
+		{"publish_directory", g.publish}, {"base_directory", g.base}} {
+		repository.Set(field[0].(string), field[1])
+	}
+	return repository
 }
 
 // buildPack adds the attributes of the selected build pack. withFile tells that the form lets the user select a Dockerfile.
@@ -337,13 +342,6 @@ func (g gitForm) buildPack(attributes *apiwrite.Map, withFile bool) error {
 		attributes.Set("docker_compose_location", g.Get("docker_compose_location"))
 	}
 	return nil
-}
-
-func sourceAttributes(attributes *apiwrite.Map, source *apiwrite.Record) {
-	if source != nil {
-		attributes.Set("source_id", source.ID())
-		attributes.Set("source_type", source.Model.Class)
-	}
 }
 
 // persist saves the application, and then the variables of the example file that the user imports.
@@ -421,9 +419,9 @@ func (f *applicationForm) public() error {
 	if errs.Any() {
 		return webauth.Errors(errs)
 	}
-	var at publicURL
+	var at createapplication.Repository
 	err := f.c.Write(func(u *apiwrite.Unit) (err error) {
-		at, err = parsePublic(u, g.Text("repository_url"))
+		at, err = createapplication.PublicRepository(u, g.Text("repository_url"))
 		return err
 	})
 	if err != nil {
@@ -431,17 +429,13 @@ func (f *applicationForm) public() error {
 	}
 	return f.persist("isStatic", func(u *apiwrite.Unit, _ createapplication.Place) (*apiwrite.Map, func(string) (string, error), error) {
 		name, err := apiwrite.RandomName()
-		if at.isGithub() {
-			id, failed := apiwrite.NewPublicID()
-			if err = failed; err == nil {
-				name, err = application.NameOf(at.repository, g.Text("git_branch"), id)
-			}
+		if at.IsGithub() {
+			name, err = application.NewName(at.Address, g.Text("git_branch"))
 		}
 		if err != nil {
 			return nil, nil, err
 		}
-		attributes := g.attributes(name, at.repository, g.Get("git_branch"))
-		sourceAttributes(attributes, at.github)
+		attributes := g.attributes(at.Attributes(), name, g.Get("git_branch"))
 		return attributes, nil, g.buildPack(attributes, true)
 	})
 }
@@ -462,24 +456,30 @@ func (f *applicationForm) github() error {
 		if err != nil {
 			return nil, nil, err
 		}
-		return g.ofApp(source, owner+"/"+repository, apiwrite.Trim(owner)+"/"+apiwrite.Trim(repository), branch, f.in.Get("repository_id"), true)
+		return f.ofApp(u, g, source, owner+"/"+repository, branch, true)
 	})
 }
 
-// ofApp are the attributes of a repository that a Git App reads. The name gets the uuid of the application later.
-func (g gitForm) ofApp(source *apiwrite.Record, named, repository, branch string, id any, withFile bool) (*apiwrite.Map, func(string) (string, error), error) {
+// ofApp are the attributes of a repository that a Git App reads. The Git App gives its path and ID, and not the form.
+// The name gets the uuid of the application later.
+func (f *applicationForm) ofApp(u *apiwrite.Unit, g gitForm, source *apiwrite.Record, repository, branch string, withFile bool) (*apiwrite.Map, func(string) (string, error), error) {
+	found, err := gitsource.ResolveAt(newresource.Call(f.c, u), source, repository)
+	if refused, ok := errors.AsType[*gitsource.Error](err); ok {
+		return nil, nil, webshell.PlainText(refused.Message)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
 	first, err := apiwrite.NewPublicID()
 	if err != nil {
 		return nil, nil, err
 	}
-	rename := func(uuid string) (string, error) { return application.NameOf(named, branch, uuid) }
+	rename := func(uuid string) (string, error) { return application.NameOf(repository, branch, uuid) }
 	name, err := rename(first)
 	if err != nil {
 		return nil, nil, err
 	}
-	attributes := g.attributes(name, repository, apiwrite.Trim(branch))
-	attributes.Set("repository_project_id", apiwrite.Int(id))
-	sourceAttributes(attributes, source)
+	attributes := g.attributes(apiwrite.M("git_repository", found.Path, "repository_project_id", found.ID, "source_id", source.ID(), "source_type", source.Model.Class), name, apiwrite.Trim(branch))
 	return attributes, rename, g.buildPack(attributes, withFile)
 }
 
@@ -506,7 +506,7 @@ func (f *applicationForm) provider(provider string) error {
 		if err != nil {
 			return nil, nil, err
 		}
-		return g.ofApp(source, path, path, branch, f.in.Get("repository_id"), false)
+		return f.ofApp(u, g, source, path, branch, false)
 	})
 }
 
@@ -529,7 +529,7 @@ func (f *applicationForm) deployKey() (*webauth.Response, error) {
 		return f.failed(errs, nil)
 	}
 	return f.answer(f.persist("is_static", func(u *apiwrite.Unit, _ createapplication.Place) (*apiwrite.Map, func(string) (string, error), error) {
-		at, err := parseWithKey(u, g.Text("repository_url"))
+		at, err := createapplication.KeyRepository(u, g.Text("repository_url"))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -544,38 +544,8 @@ func (f *applicationForm) deployKey() (*webauth.Response, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		attributes := g.attributes(name, at.repository, g.Get("branch"))
+		attributes := g.attributes(at.Attributes(), name, g.Get("branch"))
 		attributes.Set("private_key_id", id)
-		sourceAttributes(attributes, at.github)
 		return attributes, application.RandomNameOf, g.buildPack(attributes, true)
 	}))
-}
-
-// parseWithKey is ResolveGitRepository::deployKeySource(): the repository in its SSH form, or a path at GitHub.
-func parseWithKey(u *apiwrite.Unit, text string) (publicURL, error) {
-	out := publicURL{repository: text}
-	if err := validRepository(text); err != nil {
-		return out, err
-	}
-	// An ssh:// URL keeps its port.
-	if gitsource.HTTPSURL(text) != "" || strings.HasPrefix(text, "ssh://") {
-		return out, nil
-	}
-	parsed, err := parseGitURL(text)
-	if err != nil {
-		return out, err
-	}
-	path := parsed.segment(1) + "/" + parsed.segment(2)
-	if parsed.Host == "github.com" {
-		out.host, out.repository = parsed.Host, path
-		out.github, err = publicGithub(u)
-		return out, err
-	}
-	if strings.HasPrefix(text, "http") {
-		for strings.HasSuffix(path, ".git") {
-			path = strings.TrimSuffix(path, ".git")
-		}
-		out.repository = "git@" + parsed.Host + ":" + path + ".git"
-	}
-	return out, nil
 }
