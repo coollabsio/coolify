@@ -94,7 +94,11 @@ The VM tool calls the published shell updater directly. To test release discover
 3. In the Coolify UI, click **Check for Updates**.
 4. Confirm that an upgrade is available, then click **Upgrade** and verify that the upgrade completes successfully.
 
+## Tests
+important: do SCOPED Unit tests by default!
+
 ## Laravel Go compatibility checks
+IMPORTANT: always ask before you do this. 
 
 - Use `scripts/test-laravel-go` for the isolated PostgreSQL and Redis comparisons, including API writes and synthetic jobs. Run `scripts/test-laravel-go-extended resources` for the resource list alone.
 - With this branch running in Jean, use `scripts/seed-laravel-go-dev --all` to [seed persistent development fixtures and check Go reads](scripts/laravel-go-dev-support/README.md). The script removes its temporary tokens. Keep write tests on disposable databases.

@@ -14,11 +14,41 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# At most LARAVEL_GO_MAX_RUNS runs (default 2) of all checkouts work at the same time.
+if command -v flock >/dev/null; then
+    slots="$HOME/.cache/coolify-laravel-go/slots"
+    mkdir -p -m 700 "${slots%/*}" "$slots"
+    waiting=
+    until [[ -n "${slot:-}" ]]; do
+        for ((i = 1; i <= ${LARAVEL_GO_MAX_RUNS:-2}; i++)); do
+            exec {slot}>>"$slots/$i"
+            if flock -n "$slot"; then break 2; fi
+            exec {slot}>&-
+            slot=
+        done
+        if [[ -z "$waiting" ]]; then echo "Waiting: ${LARAVEL_GO_MAX_RUNS:-2} other comparisons are running." >&2; fi
+        waiting=1
+        sleep 1
+    done
+fi
+# Each container has the process ID of its script as a label. Remove the containers of scripts that are gone.
+label=coolify.laravel-go-test
+owner=$BASHPID
+docker ps -a --filter "label=$label" --format "{{.ID}} {{.Label \"$label\"}}" | while read -r id pid; do
+    if ! kill -0 "$pid" 2>/dev/null; then docker rm -fv "$id" >/dev/null 2>&1 || true; fi
+done
+# The trap does not run after a SIGKILL. This process waits for the end of the script, cleans up and then frees the slot.
+setsid bash -c 'while kill -0 "$1" 2>/dev/null; do sleep 1; done
+    docker ps -aq --filter "label=$2=$1" | xargs -r docker rm -fv
+    rm -rf -- "$3"' watcher "$owner" "$label" "$work" </dev/null >/dev/null 2>&1 &
+disown
+if [[ -n "${slot:-}" ]]; then exec {slot}>&-; fi
+
 # PHP reads some lists without an ORDER BY. Autovacuum and parallel scans would change their order at a random time.
-containers+=("$(docker run --rm -d ${LARAVEL_GO_DOCKER_ARGS:-} -e POSTGRES_DB=coolify_testing -e POSTGRES_PASSWORD=postgres \
+containers+=("$(docker run --rm -d --label "$label=$owner" --memory 1g --cpus 2 ${LARAVEL_GO_DOCKER_ARGS:-} -e POSTGRES_DB=coolify_testing -e POSTGRES_PASSWORD=postgres \
     -p 127.0.0.1::5432 postgres:15 -c fsync=off -c full_page_writes=off -c autovacuum=off \
     -c synchronize_seqscans=off -c max_parallel_workers_per_gather=0)")
-containers+=("$(docker run --rm -d ${LARAVEL_GO_DOCKER_ARGS:-} -p 127.0.0.1::6379 redis:7-alpine redis-server --save '' --appendonly no)")
+containers+=("$(docker run --rm -d --label "$label=$owner" --memory 256m --cpus 1 ${LARAVEL_GO_DOCKER_ARGS:-} -p 127.0.0.1::6379 redis:7-alpine redis-server --save '' --appendonly no)")
 deadline=$((SECONDS + 60))
 until docker exec "${containers[0]}" pg_isready -qh 127.0.0.1 -U postgres -d coolify_testing &&
     docker exec "${containers[1]}" redis-cli ping | grep -q PONG; do
