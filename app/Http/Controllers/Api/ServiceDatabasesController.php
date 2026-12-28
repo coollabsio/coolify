@@ -345,7 +345,7 @@ class ServiceDatabasesController extends Controller
                 'errors' => ['public_port' => ['A public port is required when the database is public.']],
             ], 422);
         }
-        if ($isPublic && $publicPort && isPublicPortAlreadyUsed($server, (int) $publicPort, $serviceDatabase->id)) {
+        if ($isPublic && $publicPort && isPublicPortAlreadyUsed($server, (int) $publicPort, $serviceDatabase)) {
             return response()->json(['message' => 'Public port already used by another database.'], 400);
         }
 

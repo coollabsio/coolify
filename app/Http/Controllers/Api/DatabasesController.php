@@ -760,8 +760,8 @@ class DatabasesController extends Controller
             ], 422);
         }
 
-        if ($request->is_public && $request->public_port) {
-            if (isPublicPortAlreadyUsed($database->destination->server, $request->public_port, $database->id)) {
+        if ($changesPublicAccess && $isPublic) {
+            if (isPublicPortAlreadyUsed($database->destination->server, (int) $publicPort, $database)) {
                 return response()->json(['message' => 'Public port already used by another database.'], 400);
             }
         }

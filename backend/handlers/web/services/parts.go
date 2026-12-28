@@ -459,6 +459,13 @@ func saveDatabasePart(p *resources.Page, part *apiwrite.Record, data apiwrite.In
 		err = validatePart(data, !apiwrite.Blank(part.Get("image")))
 	}
 	if err == nil {
+		taken, err := p.PortTaken(part, apiwrite.Bool(data.Get("isPublic")), data.Get("publicPort"))
+		if err != nil {
+			return nil, err
+		}
+		if taken {
+			return resources.Error(p.Context, resources.PortInUse(data.Get("publicPort")))
+		}
 		for _, pair := range [][2]any{{"human_name", data.Get("humanName")}, {"description", data.Get("description")}, {"image", data.Get("image")},
 			{"exclude_from_status", data.Get("excludeFromStatus")}, {"public_port", orNothing(data.Get("publicPort"))}, {"public_port_timeout", orNothing(data.Get("publicPortTimeout"))},
 			{"is_public", data.Get("isPublic")}, {"is_log_drain_enabled", data.Get("isLogDrainEnabled")}} {
@@ -515,6 +522,13 @@ func PublishPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, e
 		if !strings.HasPrefix(part.Text("status"), "running") {
 			return resources.Error(p.Context, "Database must be started to be publicly accessible.")
 		}
+		taken, err := p.PortTaken(part, public, port)
+		if err != nil {
+			return nil, err
+		}
+		if taken {
+			return resources.Error(p.Context, resources.PortInUse(port))
+		}
 	}
 	env, err := resourcepage.Environment(p.Context)
 	if err != nil {
@@ -531,7 +545,7 @@ func PublishPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, e
 			return nil, loadErr
 		}
 		if err = (dbstart.Deps{Env: env}).StartProxy(p, proxy); err == nil && !apiwrite.Bool(proxy.Get("is_public")) {
-			return resources.Error(p.Context, resources.E("Public port "+apiwrite.String(port)+" is already in use on the server."))
+			return resources.Error(p.Context, resources.PortInUse(port))
 		}
 	} else {
 		err = stopPartProxy(p, env, part)

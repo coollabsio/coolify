@@ -278,6 +278,13 @@ func (e *databaseEditor) save() (*webauth.Response, error) {
 		return nil, problem
 	}
 	if problem == nil {
+		taken, err := e.PortTaken(e.Record, apiwrite.Bool(values.Get("isPublic")), values.Get("publicPort"))
+		if err != nil {
+			return nil, err
+		}
+		if taken {
+			return Error(e.Context, PortInUse(values.Get("publicPort")))
+		}
 		modern := e.kind == "redis" && newRedis(e.Record.Text("image"))
 		if err := e.write(values); err != nil {
 			return nil, err
@@ -332,6 +339,23 @@ func (p *Page) env() (*serverstate.Env, error) {
 	return &serverstate.Env{DB: p.App.DB, Cache: redis, Remote: service.Remote, Queue: service.Queue, Write: service, Now: p.App.Now, Cloud: service.Cloud}, nil
 }
 
+// PortTaken tells whether another database on the server has the public port that a form gives to record. A form that keeps the
+// port stays valid, because older versions stored the same port twice.
+func (p *Page) PortTaken(record *apiwrite.Record, public bool, port any) (bool, error) {
+	if !public || !apiwrite.Bool(port) || apiwrite.Bool(record.Raw("is_public")) && apiwrite.String(record.Raw("public_port")) == apiwrite.String(port) {
+		return false, nil
+	}
+	host, err := p.Host()
+	if err != nil || host == nil {
+		return false, err
+	}
+	return databases.PortTaken(p.Unit, host.ID, port, record)
+}
+
+func PortInUse(port any) string {
+	return E("Public port " + apiwrite.String(port) + " is already in use on the server.")
+}
+
 func (e *databaseEditor) public() (*webauth.Response, error) {
 	if err := invalid(e.in.Validate(nil, apiwrite.F("isPublic", "required|boolean"))); err != nil {
 		return nil, err
@@ -361,6 +385,13 @@ func (e *databaseEditor) public() (*webauth.Response, error) {
 	}
 	problem := e.validate(values)
 	if problem == nil {
+		taken, err := e.PortTaken(e.Record, public, values.Get("publicPort"))
+		if err != nil {
+			return nil, err
+		}
+		if taken {
+			return answer(false, Toast{"error", "Error", PortInUse(values.Get("publicPort"))})
+		}
 		if err := e.write(values); err != nil {
 			return nil, err
 		}
@@ -377,7 +408,7 @@ func (e *databaseEditor) public() (*webauth.Response, error) {
 		case !public:
 			return answer(false, Toast{"success", "Success", "Database is no longer publicly accessible."})
 		case !apiwrite.Bool(e.Record.Raw("is_public")):
-			return answer(false, Toast{"error", "Error", E("Public port " + apiwrite.String(values.Get("publicPort")) + " is already in use on the server.")})
+			return answer(false, Toast{"error", "Error", PortInUse(values.Get("publicPort"))})
 		}
 		return answer(true, Toast{"success", "Success", "Database is now publicly accessible."})
 	}

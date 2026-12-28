@@ -153,14 +153,13 @@ func checkPublicAccess(c *apiwrite.Call, in apiwrite.Input, database *apiwrite.R
 		port = in.Get("public_port")
 	}
 	// A database that an older version made public without a port stays editable.
-	if (in.Has("is_public") || in.Has("public_port")) && public && !apiwrite.Bool(port) {
+	if !in.Has("is_public") && !in.Has("public_port") || !public {
+		return nil
+	}
+	if !apiwrite.Bool(port) {
 		return apiwrite.InvalidField("public_port", "A public port is required when the database is public.")
 	}
-	if apiwrite.Bool(in.Get("is_public")) && apiwrite.Bool(in.Get("public_port")) {
-		id := database.ID()
-		return databases.CheckPublicPort(c, server, in.Get("public_port"), &id)
-	}
-	return nil
+	return databases.CheckPublicPort(c, server, port, database.Record)
 }
 
 // saveRedisPassword is runtime_environment_variables()->updateOrCreate().

@@ -370,7 +370,7 @@ func UpdateDatabase(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := databases.CheckServicePublicPort(c, server.ID, port, part.ID()); err != nil {
+		if err := databases.CheckPublicPort(c, server.ID, port, part.Record); err != nil {
 			return nil, err
 		}
 	}
