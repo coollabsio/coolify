@@ -12,11 +12,11 @@ import (
 )
 
 // Workdir is $service->workdir().
-func Workdir(service *apiwrite.Record) string { return "/data/coolify/services/" + service.UUID() }
+func Workdir(uuid string) string { return "/data/coolify/services/" + uuid }
 
 // Save writes what the last parser call changed.
 func (s *Service) Save() error {
-	directory := Workdir(s.Record)
+	directory := Workdir(s.Record.UUID())
 	storageOwner := map[any]*compose.Part{}
 	for _, part := range s.State.Parts {
 		for _, volume := range part.Volumes {

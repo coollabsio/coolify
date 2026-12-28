@@ -77,7 +77,7 @@ func OnFile(ability string, fn func(*fileCall) (*webauth.Response, error)) webau
 		if errs := m.Form().Validate(nil, apiwrite.F("id", "required|integer")); errs.Any() {
 			return nil, webauth.Errors(errs)
 		}
-		volume, err := m.find(fileModel, m.Form().Get("id"))
+		volume, err := m.findFile(m.Form().Get("id"))
 		if err != nil {
 			return nil, err
 		}
@@ -85,13 +85,22 @@ func OnFile(ability string, fn func(*fileCall) (*webauth.Response, error)) webau
 	})
 }
 
-// find is the storage with the id in the block.
-func (m *mounts) find(kind string, id any) (*apiwrite.Record, error) {
-	volume, err := webplace.First(m.Unit, kind, "id", "id=$1 AND resource_type=$2 AND resource_id=$3", apiwrite.Int(id), m.owner.Model.Class, m.owner.ID())
+// find is the volume with the id in the block.
+func (m *mounts) find(id any) (*models.LocalPersistentVolume, error) {
+	volume, err := models.First[models.LocalPersistentVolume](m.Unit.Ctx, "id", "id=$1 AND resource_type=$2 AND resource_id=$3", apiwrite.Int(id), m.owner.Model.Class, m.owner.ID())
 	if err == nil && volume == nil {
-		err = webauth.Missing(map[string]string{volumeModel: "LocalPersistentVolume", fileModel: "LocalFileVolume"}[kind])
+		err = webauth.Missing("LocalPersistentVolume")
 	}
 	return volume, err
+}
+
+// findFile is the file or the directory with the id in the block.
+func (m *mounts) findFile(id any) (*models.LocalFileVolume, error) {
+	file, err := models.First[models.LocalFileVolume](m.Unit.Ctx, "id", "id=$1 AND resource_type=$2 AND resource_id=$3", apiwrite.Int(id), m.owner.Model.Class, m.owner.ID())
+	if err == nil && file == nil {
+		err = webauth.Missing("LocalFileVolume")
+	}
+	return file, err
 }
 
 // failed shows the message of an exception. A failure of the database or a request that ended stays an error.
@@ -146,7 +155,7 @@ func (m *mounts) serverVolumes() (names []string, message string, err error) {
 	if server == nil {
 		return nil, "", fmt.Errorf("the %s %s has no server", m.Type, m.Record.UUID())
 	}
-	saved, err := m.list(volumeModel)
+	saved, err := m.volumes()
 	if err != nil {
 		return nil, "", err
 	}
@@ -164,7 +173,7 @@ func (m *mounts) serverVolumes() (names []string, message string, err error) {
 	for _, name := range lineBreak.Split(out.Text, -1) {
 		name = phpvalue.Trim(name)
 		if volumeName.MatchString(name) && !coolifyVolume.MatchString(name) && !slices.Contains(names, name) &&
-			!slices.ContainsFunc(saved, func(volume *apiwrite.Record) bool { return volume.Text("name") == name }) {
+			!slices.ContainsFunc(saved, func(volume *models.LocalPersistentVolume) bool { return volume.Name == name }) {
 			names = append(names, name)
 		}
 	}
@@ -224,22 +233,19 @@ func AddVolume(m *mounts) (*webauth.Response, error) {
 	if !existing {
 		name = m.owner.UUID() + "-" + form.Text("name")
 	}
-	volume := m.Unit.New(volumeModel)
-	if err := volume.Fill(apiwrite.M("name", name, "mount_path", form.Text("mount_path"), "host_path", nil, "resource_id", m.owner.ID(), "resource_type", m.owner.Model.Class,
-		"is_external", existing, "is_preview_suffix_enabled", !existing)); err != nil {
-		return nil, err
-	}
-	taken, err := models.Exists[models.LocalPersistentVolume](m.Unit.Ctx, "name=$1 AND resource_id=$2 AND resource_type=$3", volume.Raw("name"), m.owner.ID(), m.owner.Model.Class)
+	taken, err := models.Exists[models.LocalPersistentVolume](m.Unit.Ctx, "name=$1 AND resource_id=$2 AND resource_type=$3", name, m.owner.ID(), m.owner.Model.Class)
 	if err != nil {
 		return nil, err
 	}
 	if taken {
 		return resourcepage.FieldError(m.Context, field, "The name is in use by another volume of this resource.")
 	}
-	if err := m.Unit.Save(volume); err != nil {
+	volume, err := models.Create[models.LocalPersistentVolume](m.Unit.Ctx, apiwrite.M("name", name, "mount_path", form.Text("mount_path"), "host_path", nil,
+		"resource_id", m.owner.ID(), "resource_type", m.owner.Model.Class, "is_external", existing, "is_preview_suffix_enabled", !existing))
+	if err != nil {
 		return nil, err
 	}
-	if err := m.audit("created", volume); err != nil {
+	if err := m.auditVolume("created", volume); err != nil {
 		return nil, err
 	}
 	return m.added("Volume added successfully", "volumes")
@@ -255,11 +261,11 @@ func (m *mounts) addMount(message, tab, host, mount string, more ...any) (*webau
 		// PHP shows the SQL text of the unique index here.
 		return m.error("This resource already mounts " + host + " at " + mount + ".")
 	}
-	volume, err := m.Unit.Create(fileModel, apiwrite.M(append(append([]any{"fs_path", host, "mount_path", mount}, more...), "resource_id", m.owner.ID(), "resource_type", m.owner.Model.Class)...))
+	volume, err := models.Create[models.LocalFileVolume](m.Unit.Ctx, apiwrite.M(append(append([]any{"fs_path", host, "mount_path", mount}, more...), "resource_id", m.owner.ID(), "resource_type", m.owner.Model.Class)...))
 	if err != nil {
 		return nil, err
 	}
-	if err := m.audit("created", volume); err != nil {
+	if err := m.auditFile("created", volume); err != nil {
 		return nil, err
 	}
 	return m.added(message, tab)
@@ -267,11 +273,7 @@ func (m *mounts) addMount(message, tab, host, mount string, more ...any) (*webau
 
 // checkHostPath is LocalFileVolume::assertHostPathOnServer().
 func (m *mounts) checkHostPath(host string, isDirectory bool) error {
-	volume := m.Unit.New(fileModel)
-	if err := volume.Fill(apiwrite.M("fs_path", host, "resource_id", m.owner.ID(), "resource_type", m.owner.Model.Class)); err != nil {
-		return err
-	}
-	file, directory := m.file(volume), storages.Workdir(m.Record)
+	file, directory := m.file(&models.LocalFileVolume{FsPath: host}), storages.Workdir(m.Record)
 	inside := host == directory || strings.HasPrefix(host, directory+"/")
 	if !inside && isDirectory {
 		return nil
@@ -345,18 +347,22 @@ func AddDirectory(m *mounts) (*webauth.Response, error) {
 }
 
 // saveVolume is UpdatePersistentVolume::saveAndAudit().
-func (m *mounts) saveVolume(volume *apiwrite.Record, pairs ...any) error {
-	if err := volume.Fill(apiwrite.M(pairs...)); err != nil {
+func (m *mounts) saveVolume(volume *models.LocalPersistentVolume, pairs ...any) error {
+	rec, err := models.Record(m.Unit.Ctx, volume)
+	if err != nil {
 		return err
 	}
-	changed := volume.ChangedFields()
-	if err := m.Unit.Save(volume); err != nil {
+	if err := rec.Fill(apiwrite.M(pairs...)); err != nil {
+		return err
+	}
+	changed := rec.ChangedFields()
+	if err := m.Unit.Save(rec); err != nil {
 		return err
 	}
 	if len(changed) == 0 {
 		return nil
 	}
-	return m.audit("updated", volume, "changed_fields", changed)
+	return m.auditVolume("updated", volume, "changed_fields", changed)
 }
 
 func UpdateVolumes(m *mounts) (*webauth.Response, error) {
@@ -372,7 +378,7 @@ func UpdateVolumes(m *mounts) (*webauth.Response, error) {
 	confirmed, _ := form.Get("confirmedRename").(*apiwrite.Map)
 	for _, item := range webaction.Elements(form.Get("forms")) {
 		fields := item.(*apiwrite.Map)
-		volume, err := m.find(volumeModel, fields.Get("id"))
+		volume, err := m.find(fields.Get("id"))
 		if err != nil {
 			return nil, webauth.Keep(err)
 		}
@@ -383,11 +389,11 @@ func UpdateVolumes(m *mounts) (*webauth.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		name, saved := apiwrite.String(fields.Get("name")), volume.Text("name")
+		name, saved := apiwrite.String(fields.Get("name")), volume.Name
 		changes := []any{"mount_path", apiwrite.String(fields.Get("mountPath"))}
-		if !apiwrite.Bool(volume.Raw("is_external")) && !shared && name != saved {
-			if confirmed == nil || apiwrite.Int(confirmed.Get("storageId")) != volume.ID() || confirmed.Get("from") != any(saved) || confirmed.Get("to") != any(name) {
-				return m.JSON(http.StatusOK, inertia.P("pendingRename", inertia.P("storageId", volume.ID(), "from", saved, "to", name)))
+		if !volume.IsExternal && !shared && name != saved {
+			if confirmed == nil || apiwrite.Int(confirmed.Get("storageId")) != volume.ID || confirmed.Get("from") != any(saved) || confirmed.Get("to") != any(name) {
+				return m.JSON(http.StatusOK, inertia.P("pendingRename", inertia.P("storageId", volume.ID, "from", saved, "to", name)))
 			}
 			changes = append([]any{"name", name}, changes...)
 		}
@@ -403,7 +409,7 @@ func SavePreviewSuffix(m *mounts) (*webauth.Response, error) {
 	if errs := form.Validate(nil, apiwrite.F("id", "required|integer"), apiwrite.F("isPreviewSuffixEnabled", "required|boolean")); errs.Any() {
 		return nil, webauth.Errors(errs)
 	}
-	volume, err := m.find(volumeModel, form.Get("id"))
+	volume, err := m.find(form.Get("id"))
 	if err != nil {
 		return nil, err
 	}
@@ -429,7 +435,7 @@ func DeleteVolume(m *mounts) (*webauth.Response, error) {
 	if err := m.confirmed(apiwrite.F("id", "required|integer")); err != nil {
 		return nil, err
 	}
-	volume, err := m.find(volumeModel, m.Form().Get("id"))
+	volume, err := m.find(m.Form().Get("id"))
 	if err != nil {
 		return nil, err
 	}
@@ -449,14 +455,14 @@ func DeleteVolume(m *mounts) (*webauth.Response, error) {
 			return m.dialogError("This volume is managed by the current Docker Compose file.")
 		}
 	}
-	backups, err := m.Unit.Exists(volumeBackups, volume.ID())
+	backups, err := m.Unit.Exists(volumeBackups, volume.ID)
 	if err != nil {
 		return nil, err
 	}
 	if backups {
 		return m.dialogError("Delete this volume backup schedule and its archives before deleting the volume.")
 	}
-	fromDocker := m.chose("deleteDockerVolume") && !apiwrite.Bool(volume.Raw("is_external"))
+	fromDocker := m.chose("deleteDockerVolume") && !volume.IsExternal
 	if fromDocker {
 		if m.Type == "database" {
 			// PHP reads the server of a service here, which a database does not have.
@@ -469,16 +475,16 @@ func DeleteVolume(m *mounts) (*webauth.Response, error) {
 		if err := m.Unit.Commit(); err != nil {
 			return nil, err
 		}
-		if _, err := m.Unit.Remote.Run(m, server, []string{"docker volume rm -f " + remote.Quote(volume.Text("name"))}, remote.Opts{}); err != nil {
+		if _, err := m.Unit.Remote.Run(m, server, []string{"docker volume rm -f " + remote.Quote(volume.Name)}, remote.Opts{}); err != nil {
 			return m.failed(err, func(message string) (*webauth.Response, error) {
 				return m.dialogError("Failed to delete the Docker volume: " + message)
 			})
 		}
 	}
-	if err := m.Unit.Delete(volume); err != nil {
+	if err := models.Delete(m.Unit.Ctx, volume); err != nil {
 		return nil, err
 	}
-	if err := m.audit("deleted", volume, "docker_volume_deleted", fromDocker); err != nil {
+	if err := m.auditVolume("deleted", volume, "docker_volume_deleted", fromDocker); err != nil {
 		return nil, err
 	}
 	return m.empty()
@@ -486,11 +492,11 @@ func DeleteVolume(m *mounts) (*webauth.Response, error) {
 
 // ShowVolumeUsage gives the containers that still mount a volume that the Compose file does not have.
 func ShowVolumeUsage(m *mounts) (*webauth.Response, error) {
-	volumes, err := m.list(volumeModel)
+	volumes, err := m.volumes()
 	if err != nil {
 		return nil, err
 	}
-	state, stale := &composeState{}, []*apiwrite.Record{}
+	state, stale := &composeState{}, []*models.LocalPersistentVolume{}
 	if m.isManaged() {
 		if err := state.load(m.Page); err != nil {
 			return nil, err
@@ -521,11 +527,11 @@ func ShowVolumeUsage(m *mounts) (*webauth.Response, error) {
 		containers := []string{}
 		for _, line := range lineBreak.Split(phpvalue.Trim(out.Text), -1) {
 			name, mounted, _ := strings.Cut(line, " ")
-			if php.Truthy(line) && slices.Contains(strings.Split(mounted, ","), volume.Text("name")) && !slices.Contains(containers, name) {
+			if php.Truthy(line) && slices.Contains(strings.Split(mounted, ","), volume.Name) && !slices.Contains(containers, name) {
 				containers = append(containers, name)
 			}
 		}
-		usage = usage.With(strconv.FormatInt(volume.ID(), 10), containers)
+		usage = usage.With(strconv.FormatInt(volume.ID, 10), containers)
 	}
 	return m.JSON(http.StatusOK, inertia.P("usage", usage))
 }
@@ -538,24 +544,22 @@ const (
 	tooLargeEdit     = "File on server is too large to edit from the UI."
 )
 
-func (f *fileCall) isHostFile() bool { return apiwrite.Bool(f.File.Raw("is_host_file")) }
-
 // checkForm checks the fields of the editor. isOld tells that the file changed after the form loaded it.
 func (f *fileCall) checkForm() (isOld bool, err error) {
 	if errs := f.Form().Validate(nil, apiwrite.F("loadedVersion", "required|string|max:64"), apiwrite.F("content", "nullable|string"),
 		apiwrite.F("isBasedOnGit", "required|boolean"), apiwrite.F("isPreviewSuffixEnabled", "required|boolean")); errs.Any() {
 		return false, webauth.Errors(errs)
 	}
-	return f.Form().Text("loadedVersion") != savedVersion(f.File.Record), nil
+	return f.Form().Text("loadedVersion") != f.savedVersion(f.LocalFileVolume), nil
 }
 
 // change saves fields of the file and records what changed.
 func (f *fileCall) change(operation string, pairs ...any) error {
-	if err := f.Fill(apiwrite.M(pairs...)); err != nil {
+	changed, err := f.Change(apiwrite.M(pairs...))
+	if err != nil {
 		return err
 	}
-	changed := f.ChangedFields()
-	if err := f.mounts.Unit.Save(f.File.Record); err != nil {
+	if err := f.Store(); err != nil {
 		return err
 	}
 	return f.auditUpdate(changed, operation)
@@ -569,7 +573,7 @@ func (f *fileCall) auditUpdate(changed []string, operation string) error {
 	if operation != "" {
 		extra = append(extra, "operation", operation)
 	}
-	return f.audit("updated", f.File.Record, extra...)
+	return f.auditFile("updated", f.LocalFileVolume, extra...)
 }
 
 // fields are the values of the editor.
@@ -583,34 +587,31 @@ func SaveFile(f *fileCall) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	volume := f.File.Record
 	switch {
-	case isDetached(volume):
+	case f.IsDetached():
 		return resources.Error(f.Context, detachedEdit)
-	case f.isHostFile():
+	case f.IsHostFile:
 		return resources.Error(f.Context, hostFileEdit)
-	case isTooLarge(volume):
+	case f.isTooLarge(f.LocalFileVolume):
 		return resources.Error(f.Context, tooLargeEdit)
 	case isOld:
 		return resources.Error(f.Context, changedElsewhere)
 	}
 	content := f.Form().Get("content")
-	if apiwrite.Bool(volume.Raw("is_directory")) {
+	if f.IsDirectory {
 		content = nil
 	}
-	var before []any
-	for _, field := range []string{"content", "is_directory", "is_based_on_git", "is_preview_suffix_enabled"} {
-		before = append(before, field, volume.Get(field))
-	}
-	if err := volume.Fill(apiwrite.M(f.fields(content)...)); err != nil {
+	before := apiwrite.M("content", f.ContentText(f.mounts.Unit.Crypt), "is_directory", f.IsDirectory, "is_based_on_git", f.IsBasedOnGit,
+		"is_preview_suffix_enabled", f.IsPreviewSuffixEnabled)
+	changed, err := f.Change(apiwrite.M(f.fields(content)...))
+	if err != nil {
 		return nil, err
 	}
-	changed := volume.ChangedFields()
-	if err := f.mounts.Unit.Save(volume); err != nil {
+	if err := f.Store(); err != nil {
 		return nil, err
 	}
 	if err := f.File.Save(); err != nil {
-		if volume.Fill(apiwrite.M(before...)) != nil || f.mounts.Unit.Save(volume) != nil {
+		if _, failed := f.Change(before); failed != nil || f.Store() != nil {
 			return nil, err
 		}
 		return f.failed(err, f.error)
@@ -627,9 +628,9 @@ func SaveFileSettings(f *fileCall) (*webauth.Response, error) {
 		return nil, err
 	}
 	switch {
-	case f.isHostFile():
+	case f.IsHostFile:
 		return resources.Error(f.Context, hostFileEdit)
-	case isTooLarge(f.File.Record):
+	case f.isTooLarge(f.LocalFileVolume):
 		return resources.Error(f.Context, tooLargeEdit)
 	case isOld:
 		return resources.Error(f.Context, changedElsewhere)
@@ -645,7 +646,7 @@ func ConvertFile(f *fileCall) (*webauth.Response, error) {
 		return nil, webauth.Errors(errs)
 	}
 	toDirectory := f.Form().Boolean("toDirectory", false)
-	if isDetached(f.File.Record) {
+	if f.IsDetached() {
 		return f.dialogError(detachedChange)
 	}
 	readOnly, err := f.IsReadOnly()
@@ -655,14 +656,14 @@ func ConvertFile(f *fileCall) (*webauth.Response, error) {
 	if readOnly {
 		return f.dialogError("Read-only storage cannot be converted. Its files stay on the server.")
 	}
-	backups, err := f.mounts.Unit.Exists(directoryBackups, f.File.ID())
+	backups, err := f.mounts.Unit.Exists(directoryBackups, f.LocalFileVolume.ID)
 	if err != nil {
 		return nil, err
 	}
 	if !toDirectory && backups {
 		return f.dialogError("Delete this directory backup schedule and its archives before converting it to a file.")
 	}
-	if f.isHostFile() {
+	if f.IsHostFile {
 		return f.dialogError("Host file mounts are bind-only and cannot be converted.")
 	}
 	if err := f.File.Delete(); err != nil {
@@ -680,14 +681,14 @@ func ConvertFile(f *fileCall) (*webauth.Response, error) {
 			changes = append(changes, "is_based_on_git", true)
 		}
 	}
-	if err := f.Fill(apiwrite.M(changes...)); err != nil {
+	changed, err := f.Change(apiwrite.M(changes...))
+	if err != nil {
 		return nil, err
 	}
-	changed := f.ChangedFields()
 	if err := f.File.Save(); err != nil {
 		return f.failed(err, f.dialogError)
 	}
-	if err := f.mounts.Unit.Save(f.File.Record); err != nil {
+	if err := f.Store(); err != nil {
 		return nil, err
 	}
 	if err := f.auditUpdate(changed, operation); err != nil {
@@ -697,7 +698,7 @@ func ConvertFile(f *fileCall) (*webauth.Response, error) {
 }
 
 func LoadFile(f *fileCall) (*webauth.Response, error) {
-	if f.isHostFile() {
+	if f.IsHostFile {
 		return f.error("Host file mounts are bind-only and cannot be loaded from the server.")
 	}
 	server, err := f.Server()
@@ -707,15 +708,12 @@ func LoadFile(f *fileCall) (*webauth.Response, error) {
 	if err := f.mounts.Unit.Commit(); err != nil {
 		return nil, err
 	}
-	content, err := f.On(server).Load(f.mounts.Unit.Ctx, f.File.Record)
+	content, err := f.On(server).Load(f.mounts.Unit.Ctx, f.LocalFileVolume)
 	if err != nil {
 		return f.failed(err, f.error)
 	}
 	if content != nil {
-		if err := f.Fill(apiwrite.M("content", *content, "is_directory", false)); err != nil {
-			return nil, err
-		}
-		if err := f.mounts.Unit.Save(f.File.Record); err != nil {
+		if err := models.Update(f.mounts.Unit.Ctx, f.LocalFileVolume, apiwrite.M("content", *content, "is_directory", false)); err != nil {
 			return nil, err
 		}
 	}
@@ -726,8 +724,8 @@ func DeleteFile(f *fileCall) (*webauth.Response, error) {
 	if err := f.confirmed(); err != nil {
 		return nil, err
 	}
-	volume := f.File.Record
-	backups, err := f.mounts.Unit.Exists(directoryBackups, volume.ID())
+	volume := f.LocalFileVolume
+	backups, err := f.mounts.Unit.Exists(directoryBackups, volume.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -735,12 +733,12 @@ func DeleteFile(f *fileCall) (*webauth.Response, error) {
 		return f.dialogError("Delete this directory backup schedule and its archives before deleting the directory.")
 	}
 	message, name := "File deleted.", "File"
-	if apiwrite.Bool(volume.Raw("is_directory")) {
+	if volume.IsDirectory {
 		message, name = "Directory deleted.", "Directory"
-	} else if f.isHostFile() {
+	} else if volume.IsHostFile {
 		message = "Host file mount removed."
 	}
-	if isDetached(volume) {
+	if volume.IsDetached() {
 		message = "Storage record deleted. The files on the server stay."
 	}
 	fromServer := canDeleteFromServer(f.File) && f.chose("permanently_delete")
@@ -750,20 +748,20 @@ func DeleteFile(f *fileCall) (*webauth.Response, error) {
 			return f.failed(err, f.dialogError)
 		}
 	}
-	if err := f.mounts.Unit.Delete(volume); err != nil {
+	if err := models.Delete(f.mounts.Unit.Ctx, volume); err != nil {
 		return nil, err
 	}
-	if err := f.audit("deleted", volume, "deleted_from_server", fromServer); err != nil {
+	if err := f.auditFile("deleted", volume, "deleted_from_server", fromServer); err != nil {
 		return nil, err
 	}
 	return f.dialog("Success", message)
 }
 
 func UseVariablePath(f *fileCall) (*webauth.Response, error) {
-	if isDetached(f.File.Record) {
+	if f.IsDetached() {
 		return f.dialogError(detachedChange)
 	}
-	source := f.File.Raw("variable_fs_path")
+	source := f.VariableFsPath
 	if apiwrite.Blank(source) {
 		return f.dialogError("This storage already uses its Compose source.")
 	}

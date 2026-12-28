@@ -37,7 +37,7 @@ func (d *deployment) nginxWorkersStep() string {
 }
 
 func (d *deployment) nginxConfiguration() string {
-	if custom := application.CustomNginxConfiguration(d.application); filled(custom) {
+	if custom := application.CustomNginxConfiguration(d.applicationModel()); filled(custom) {
 		return custom
 	}
 	return application.NginxConfiguration(d.setting.IsSpa)

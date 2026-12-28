@@ -485,7 +485,7 @@ func (s *domainSet) generatedURL(name string) (string, error) {
 		}
 		name = id
 	}
-	server, err := composestore.LoadServer(s.Unit, s.server.ID())
+	server, err := composestore.LoadServer(s.Unit, s.server.ID)
 	if err != nil {
 		return "", err
 	}

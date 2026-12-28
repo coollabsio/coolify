@@ -105,7 +105,7 @@ func UpdateSettings(c *webauth.Context) (*webauth.Response, error) {
 		if errs := form.Validate(nil, apiwrite.F(name, rules...)); errs.Any() {
 			return nil, webauth.Errors(errs)
 		}
-		if name == "gateMode" && s.Settings != nil && s.Settings.Raw("is_image_scan_enabled") != true {
+		if name == "gateMode" && s.Settings != nil && !s.Settings.IsImageScanEnabled {
 			return []any{"error", nil, "Turn on the scan for this app first."}, nil
 		}
 		if err := s.Save(f, form.Text(name)); err != nil {

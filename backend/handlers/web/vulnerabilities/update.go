@@ -220,7 +220,11 @@ func (p *page) deploy(restore func(*page) error) error {
 	if err != nil {
 		return err
 	}
-	result, err := deployqueue.Queue(p.u, deployqueue.Request{Application: p.Resource, UUID: uuid})
+	app, err := models.Of[models.Application](p.Resource)
+	if err != nil {
+		return err
+	}
+	result, err := deployqueue.Queue(p.u, deployqueue.Request{Application: app, UUID: uuid})
 	switch {
 	case err != nil:
 		return p.undone("The deploy could not start. Coolify kept the old image.", err, restore)
@@ -337,7 +341,11 @@ func (p *page) updateService(changes []*vulnerabilities.ImageChange) ([]string, 
 	if err != nil {
 		return nil, err
 	}
-	if _, err := services.Start(&apiwrite.Call{Unit: p.u, R: p.c.R}, p.Resource, services.Options{Pull: true, StopFirst: true}); err != nil {
+	service, err := models.Of[models.Service](p.Resource)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := services.Start(&apiwrite.Call{Unit: p.u, R: p.c.R}, service, services.Options{Pull: true, StopFirst: true}); err != nil {
 		return nil, p.undone("The restart failed. Coolify kept the old image.", err, func(p *page) error {
 			if plan.Source != "" {
 				if err := p.set(p.Resource, "docker_compose_raw", source); err != nil {

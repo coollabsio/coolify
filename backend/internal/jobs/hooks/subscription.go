@@ -270,7 +270,7 @@ func (b billing) warnUnpaid(ctx context.Context, team int64) error {
 
 func (b billing) mail(ctx context.Context, mail notify.Mail, addresses ...string) error {
 	for _, address := range addresses {
-		settings, err := notify.InstanceSettings(ctx, b.Deps)
+		settings, err := notify.Settings(ctx, b.Deps)
 		if err != nil {
 			return err
 		}

@@ -175,7 +175,7 @@ func giteaManual(d *delivery) (*apiwrite.Response, error) {
 			return nil, err
 		}
 		reply := func(status, message string) {
-			d.reply("application", app.Get("name"), "status", status, "message", message)
+			d.reply("application", app.Name, "status", status, "message", message)
 		}
 		switch {
 		case !t.functional:
@@ -222,6 +222,6 @@ func signedWith(verify func(secret string) bool) func(secret string) string {
 }
 
 // named replies with the UUID and the name of the application.
-func (d *delivery) named(app *apiwrite.Record, status, message string) {
-	d.reply("status", status, "message", message, "application_uuid", app.UUID(), "application_name", app.Get("name"))
+func (d *delivery) named(app *models.Application, status, message string) {
+	d.reply("status", status, "message", message, "application_uuid", app.UUID, "application_name", app.Name)
 }

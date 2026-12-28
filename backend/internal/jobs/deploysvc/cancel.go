@@ -24,7 +24,7 @@ func cancelSuperseded(ctx context.Context, d *live.Deps, raw json.RawMessage) er
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
 	}
-	var app *apiwrite.Record
+	var app *models.Application
 	var server *int64
 	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		deployment, err := models.Load[models.ApplicationDeploymentQueue](u.Ctx, "id=$1", args.Deployment.ID)

@@ -191,11 +191,7 @@ func (s *Server) remove(c *webauth.Context, d deletion, options map[string]bool)
 	}
 	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		if archive {
-			record, err := models.Record(u.Ctx, server)
-			if err != nil {
-				return err
-			}
-			hosts, err := servers.DNSHosts(u, record, d.resources)
+			hosts, err := servers.DNSHosts(u, server, d.resources)
 			if err != nil {
 				return err
 			}

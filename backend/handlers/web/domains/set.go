@@ -22,14 +22,13 @@ import (
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
-	"app/internal/webplace"
 	"app/models"
 )
 
 // domainSet is ApplicationDomains or ServiceDomains: the domains of an application, or of the applications of a service.
 type domainSet struct {
 	*resources.Page
-	server    *apiwrite.Record
+	server    *models.Server
 	addresses dns.Addresses
 	address   *string // The address that DNS must point to.
 	checks    bool    // DNS validation is on.
@@ -107,7 +106,7 @@ func (s *domainSet) load() error {
 		return err
 	}
 	if s.isService() {
-		s.server, err = webplace.First(s.Unit, "server", "id", "id=$1", s.Record.Raw("server_id"))
+		s.server, err = models.First[models.Server](s.Unit.Ctx, "id", "id=$1", s.Record.Raw("server_id"))
 	} else {
 		s.server, err = resourcepage.Of(s.Page).Server(s.Unit)
 	}
@@ -116,7 +115,7 @@ func (s *domainSet) load() error {
 	}
 	s.address = nil
 	if s.server != nil {
-		if s.addresses, err = dns.ServerAddresses(s.Unit.Ctx, s.Unit.Tx, s.server.ID()); err != nil {
+		if s.addresses, err = dns.ServerAddresses(s.Unit.Ctx, s.Unit.Tx, s.server.ID); err != nil {
 			return err
 		}
 		if s.addresses.Target != "" {
@@ -428,7 +427,7 @@ func (s *domainSet) queue(url string, service *string, part *servicePart, id str
 	}
 	var server any
 	if s.server != nil {
-		server = handoff.Model("Server", s.server.ID())
+		server = handoff.Model("Server", s.server.ID)
 	}
 	kind := "Application"
 	if part != nil {
@@ -492,7 +491,7 @@ func (s *domainSet) checkNow(urls []string, service *string) error {
 			r.status, r.message, r.checkedAt, r.expected = "skipped", reason, s.now(), resourcepage.Pointed(s.address)
 			continue
 		}
-		found, err := dns.New(s.Unit).CheckDomain(dns.Check{URL: r.url, Server: &dns.Target{ID: s.server.ID(), Team: s.server.Raw("team_id").(int64), IP: s.server.Text("ip")},
+		found, err := dns.New(s.Unit).CheckDomain(dns.Check{URL: r.url, Server: &dns.Target{ID: s.server.ID, Team: s.server.TeamID, IP: s.server.IP},
 			ExpectedIP: s.address, Timeout: max(0, limit-time.Since(started))})
 		if err != nil {
 			return err

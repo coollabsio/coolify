@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/lifecycle"
+	"app/models"
 )
 
 // Start pulls the images and starts all containers of a service.
@@ -13,7 +14,11 @@ func Start(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	activity, err := lifecycle.StartService(c, service.Record)
+	model, err := models.Of[models.Service](service.Record)
+	if err != nil {
+		return nil, err
+	}
+	activity, err := lifecycle.StartService(c, model)
 	if err != nil {
 		return nil, refused(err)
 	}
@@ -30,7 +35,11 @@ func Restart(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	pull := in.Boolean("latest", false)
-	activity, err := lifecycle.RestartService(c, service.Record, pull)
+	model, err := models.Of[models.Service](service.Record)
+	if err != nil {
+		return nil, err
+	}
+	activity, err := lifecycle.RestartService(c, model, pull)
 	if err != nil {
 		return nil, refused(err)
 	}
@@ -55,7 +64,11 @@ func Stop(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	cleanup := in.Boolean("docker_cleanup", true)
-	if err := lifecycle.StopService(c.Unit, service.Record, lifecycle.StopOptions{DockerCleanup: cleanup}); err != nil {
+	model, err := models.Of[models.Service](service.Record)
+	if err != nil {
+		return nil, err
+	}
+	if err := lifecycle.StopService(c.Unit, model, lifecycle.StopOptions{DockerCleanup: cleanup}); err != nil {
 		return nil, refused(err)
 	}
 	if err := audit(c, "stopped", service.Record, "docker_cleanup", cleanup); err != nil {

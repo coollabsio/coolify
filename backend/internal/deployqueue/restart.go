@@ -4,14 +4,15 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
 // restartCommit is Application::restartCommit(): the commit of the last
 // successful deployment, so that a restart keeps a rollback. It is empty when
 // the source changed since then, or when nobody knows.
-func restartCommit(u *apiwrite.Unit, app *apiwrite.Record) (string, error) {
-	last, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "created_at DESC,id DESC LIMIT 1", "application_id=$1 AND status='finished' AND pull_request_id=0", apiwrite.String(app.ID()))
+func restartCommit(u *apiwrite.Unit, app *models.Application) (string, error) {
+	last, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "created_at DESC,id DESC LIMIT 1", "application_id=$1 AND status='finished' AND pull_request_id=0", apiwrite.String(app.ID))
 	if err != nil || len(last) == 0 {
 		return "", err
 	}
@@ -20,12 +21,12 @@ func restartCommit(u *apiwrite.Unit, app *apiwrite.Record) (string, error) {
 	if apiwrite.Blank(commit) || commit == "HEAD" || previous == nil {
 		return "", nil
 	}
-	current := map[string]any{}
-	for _, field := range []string{"git_repository", "git_branch", "git_commit_sha", "source_id", "source_type", "private_key_id"} {
-		current["source."+field] = app.Raw(field)
-	}
-	for _, field := range []string{"docker_registry_image_name", "docker_registry_image_tag"} {
-		current["runtime."+field] = app.Raw(field)
+	current := map[string]any{
+		"source.git_repository": app.GitRepository, "source.git_branch": app.GitBranch, "source.git_commit_sha": app.GitCommitSha,
+		"source.source_id": phpvalue.Nullable(app.SourceID), "source.source_type": phpvalue.Nullable(app.SourceType),
+		"source.private_key_id":              phpvalue.Nullable(app.PrivateKeyID),
+		"runtime.docker_registry_image_name": phpvalue.Nullable(app.DockerRegistryImageName),
+		"runtime.docker_registry_image_tag":  phpvalue.Nullable(app.DockerRegistryImageTag),
 	}
 	for key, value := range current {
 		if value == "" {

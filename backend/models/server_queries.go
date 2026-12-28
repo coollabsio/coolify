@@ -20,6 +20,12 @@ func ServerProxy(ctx context.Context, server *Server) (*apiwrite.Map, error) {
 	return value.(*apiwrite.Map), nil
 }
 
+// ServerIP is $server->ip.
+func ServerIP(ctx context.Context, server *Server) (string, error) {
+	value, err := Get(ctx, server, "ip")
+	return apiwrite.String(value), err
+}
+
 // IsTransferredAway is Server::isTransferredAway().
 func (m *Server) IsTransferredAway() bool {
 	metadata, _ := m.ServerMetadata.Decode().(*apiwrite.Map)

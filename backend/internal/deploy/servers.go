@@ -51,8 +51,9 @@ func (d *deployment) selectBuildServer() {
 	}
 	var candidates []int64
 	var fallback bool
+	app := d.applicationModel()
 	d.tx(func(u *apiwrite.Unit) (err error) {
-		if candidates, err = deployqueue.BuildServers(u, d.application, d.server.ID); err != nil {
+		if candidates, err = deployqueue.BuildServers(u, app, d.server.ID); err != nil {
 			return err
 		}
 		fallback, err = models.Value[models.Team, bool](u.Ctx, "is_build_server_fallback_enabled", "id=$1", d.team)
@@ -94,8 +95,9 @@ func (d *deployment) selectBuildServer() {
 // same snapshot, because a second read in this transaction can already see a change.
 func (d *deployment) approveBuild() {
 	var refusal string
+	app := d.applicationModel()
 	d.tx(func(u *apiwrite.Unit) error {
-		limited, err := deployqueue.HasLimitedWriter(u, d.application)
+		limited, err := deployqueue.HasLimitedWriter(u, app)
 		if err != nil || !limited && d.row.ConfigurationSnapshot == nil {
 			return err
 		}
@@ -106,7 +108,7 @@ func (d *deployment) approveBuild() {
 		if limited {
 			d.startedWith = current
 		}
-		refusal, err = deployqueue.RefuseBuild(u, d.application, d.row, current, limited)
+		refusal, err = deployqueue.RefuseBuild(u, app, d.row, current, limited)
 		return err
 	})
 	if refusal != "" {
@@ -291,7 +293,7 @@ func (d *deployment) deployToAdditionalDestinations() int {
 	if slices.ContainsFunc(all, func(one destination) bool { return one.id == d.destination.ID() }) {
 		return 0
 	}
-	queued := 0
+	queued, app := 0, d.applicationModel()
 	for _, one := range all {
 		server := d.loadHost(one.server)
 		if server == nil {
@@ -310,8 +312,10 @@ func (d *deployment) deployToAdditionalDestinations() int {
 				return err
 			}
 			result, err = deployqueue.Queue(u, deployqueue.Request{
-				Application: d.application, UUID: uuid, Commit: d.commit, Webhook: d.row.IsWebhook, API: d.row.IsAPI, MCP: d.row.IsMCP,
+				Application: app, UUID: uuid, Commit: d.commit, Webhook: d.row.IsWebhook, API: d.row.IsAPI, MCP: d.row.IsMCP,
 				SkipLimits: true, Server: server.row, Destination: rows[0], Rollback: d.rollback, ImageTag: d.row.DockerRegistryImageTag, ParentUUID: &d.uuid,
+				// The deployment of the main server runs, so no push holds this one.
+				WaitsForConfig: func(*apiwrite.Unit, *models.Application) (bool, error) { return false, nil },
 			})
 			return err
 		})

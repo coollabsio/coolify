@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/dockerconf"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/models"
 )
@@ -68,9 +68,9 @@ func (f *File) Servers() ([]*remote.Server, error) {
 
 // On gives the commands for the storage on one server.
 func (f *File) On(server *remote.Server) dockerconf.Files {
-	files := dockerconf.Files{Remote: f.unit.Remote, Queue: f.unit.Queue, Server: server, Directories: f.Directories()}
+	files := dockerconf.Files{Remote: f.unit.Remote, Queue: f.unit.Queue, Crypt: f.unit.Crypt, Server: server, Directories: f.Directories()}
 	if f.UsesBindSource() {
-		files.Bind = func(ctx context.Context, _ *apiwrite.Record) (string, bool, error) {
+		files.Bind = func(ctx context.Context, _ *models.LocalFileVolume) (string, bool, error) {
 			path, err := f.bindPath(ctx, files)
 			return path, true, err
 		}
@@ -91,7 +91,7 @@ func (f *File) Delete() error {
 	}
 	var first error
 	for _, server := range servers {
-		if err := f.On(server).Delete(f.unit.Ctx, f.Record); first == nil {
+		if err := f.On(server).Delete(f.unit.Ctx, f.LocalFileVolume); first == nil {
 			first = err
 		}
 	}
@@ -100,12 +100,12 @@ func (f *File) Delete() error {
 
 // bindPath is composeBindHostPath().
 func (f *File) bindPath(ctx context.Context, files dockerconf.Files) (string, error) {
-	source := f.Text("fs_path")
+	source := f.FsPath
 	if err := compose.CheckBindSource(source); err != nil {
 		return "", err
 	}
 	if f.Resource != f.Owner || !strings.Contains(source, "$") {
-		return files.ServiceBind(ctx, f.Owner.UUID(), f.partName(), source, f.Text("mount_path"))
+		return files.ServiceBind(ctx, f.Owner.UUID(), f.partName(), source, phpvalue.OrEmpty(f.MountPath))
 	}
 	return f.applicationBind(ctx, files.Server)
 }
@@ -146,13 +146,13 @@ func (f *File) history(server int64) (past history, err error) {
 
 // resolveBind is ComposeBindPathResolver::resolve() for an application.
 func (f *File) resolveBind(ctx context.Context, runner *remote.Runner, server *remote.Server, past history, in Deployment) (string, error) {
-	workdir, source := Workdir(f.Owner), f.Text("fs_path")
+	workdir, source := Workdir(f.Owner), f.FsPath
 	run := func(command string) (string, error) {
 		out, err := runner.Run(ctx, server, []string{command}, remote.Opts{})
 		return out.Text, err
 	}
 	var service string
-	if names := compose.FileServices(f.Owner.Text("docker_compose"), f.Text("mount_path"), []string{source}); len(names) == 1 {
+	if names := compose.FileServices(f.Owner.Text("docker_compose"), phpvalue.OrEmpty(f.MountPath), []string{source}); len(names) == 1 {
 		service = names[0]
 	}
 	projectDirectory := in.ProjectDirectory
@@ -193,7 +193,7 @@ func (f *File) resolveBind(ctx context.Context, runner *remote.Runner, server *r
 	if err != nil {
 		return "", err
 	}
-	path, err := compose.BindSource(output, service, f.Text("mount_path"))
+	path, err := compose.BindSource(output, service, phpvalue.OrEmpty(f.MountPath))
 	if err != nil {
 		return "", err
 	}

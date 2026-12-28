@@ -53,9 +53,12 @@ func General(c *webauth.Context) (*webauth.Response, error) {
 
 func showGeneral(c *webauth.Context, conflicts []any) (*webauth.Response, error) {
 	var form inertia.Props
-	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
-		form = fields(settings, "fqdn").With("is_dashboard_force_https_enabled", apiwrite.Bool(settings.Get("is_dashboard_force_https_enabled")))
-		form = append(form, fields(settings, "instance_name", "public_ipv4", "public_ipv6", "instance_timezone", "dev_helper_version")...)
+	err := read(c, func(u *apiwrite.Unit, settings *models.InstanceSettings) error {
+		form = inertia.P(
+			"fqdn", settings.FQDN, "is_dashboard_force_https_enabled", settings.IsDashboardForceHTTPSEnabled, "instance_name", settings.InstanceName,
+			"public_ipv4", settings.PublicIPv4, "public_ipv6", settings.PublicIPv6, "instance_timezone", settings.InstanceTimezone,
+			"dev_helper_version", settings.DevHelperVersion,
+		)
 		_, err := localhost(u)
 		return err
 	})
@@ -83,7 +86,7 @@ func SaveGeneral(c *webauth.Context) (*webauth.Response, error) {
 	}
 	c.RenderAs(c.Path("settings.index"))
 	conflicts, warning := []any{}, ""
-	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+	err := change(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		values, submitted := apiwrite.M(), c.Form()
 		for _, field := range generalFields {
 			values.Set(field, submitted.Get(field))
@@ -111,11 +114,7 @@ func SaveGeneral(c *webauth.Context) (*webauth.Response, error) {
 				return webform.Refusal(err.Error())
 			}
 			if server != nil && apiwrite.Bool(settings.Get("is_dns_validation_enabled")) {
-				record, err := models.Record(u.Ctx, server)
-				if err != nil {
-					return err
-				}
-				guidance, err := dns.New(u).Mismatch(address, record)
+				guidance, err := dns.New(u).Mismatch(address, server)
 				if err != nil {
 					return err
 				}
@@ -204,7 +203,7 @@ func DetectPublicIPs(c *webauth.Context) (*webauth.Response, error) {
 			list = append(list, address)
 		}
 	}
-	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+	err := change(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		if list == nil {
 			return webform.Refusal("Could not detect a public IP address.")
 		}

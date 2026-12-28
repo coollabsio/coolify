@@ -3,7 +3,6 @@ package settings
 
 import (
 	"app/internal/apiwrite"
-	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/webform"
 	"app/internal/webshell"
@@ -15,19 +14,27 @@ func dashboard(c *webauth.Context) (*webauth.Response, error) {
 	return c.Redirect(c.Path("dashboard")), nil
 }
 
-// load reads the instance settings.
-func load(u *apiwrite.Unit) (*apiwrite.Record, error) {
-	settings, err := u.Load("instance_settings", "id=0")
-	if err == nil && settings == nil {
-		err = webauth.Missing("InstanceSettings")
-	}
-	return settings, err
+// read runs fn with the saved instance settings.
+func read(c *webauth.Context, fn func(u *apiwrite.Unit, settings *models.InstanceSettings) error) error {
+	return c.Write(func(u *apiwrite.Unit) error {
+		settings, err := models.Load[models.InstanceSettings](u.Ctx, "id=0")
+		if err == nil && settings == nil {
+			err = webauth.Missing("InstanceSettings")
+		}
+		if err != nil {
+			return err
+		}
+		return fn(u, settings)
+	})
 }
 
-// read runs fn with the saved instance settings.
-func read(c *webauth.Context, fn func(u *apiwrite.Unit, settings *apiwrite.Record) error) error {
+// change is read for a form that fills the settings step by step, or that has the names of the columns.
+func change(c *webauth.Context, fn func(u *apiwrite.Unit, settings *apiwrite.Record) error) error {
 	return c.Write(func(u *apiwrite.Unit) error {
-		settings, err := load(u)
+		settings, err := u.Load("instance_settings", "id=0")
+		if err == nil && settings == nil {
+			err = webauth.Missing("InstanceSettings")
+		}
 		if err != nil {
 			return err
 		}
@@ -73,15 +80,6 @@ func answer(c *webauth.Context, err error, success string) error {
 	}
 	webform.Toast(c, "error", text)
 	return nil
-}
-
-// fields copies columns to props.
-func fields(settings *apiwrite.Record, names ...string) inertia.Props {
-	out := inertia.Props{}
-	for _, name := range names {
-		out = out.With(name, settings.Get(name))
-	}
-	return out
 }
 
 // latestVersion is get_latest_version_of_coolify().

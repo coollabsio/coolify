@@ -33,7 +33,7 @@ func (c *Context) check(d Desired, current *export.Stored, p *Plan) error {
 		p.Errors.add(base+".server", `No server is named "%s" in this team.`, name)
 	} else if len(servers) > 1 {
 		p.Errors.add(base+".server", `More than one server is named "%s". Rename one of them.`, name)
-	} else if apiwrite.TransferredAway(servers[0]) {
+	} else if servers[0].IsTransferredAway() {
 		p.Errors.add(base+".server", `Server "%s" was transferred to another Coolify instance.`, name)
 	}
 	if err := c.rights(base, d, p); err != nil {
@@ -52,12 +52,12 @@ func (c *Context) check(d Desired, current *export.Stored, p *Plan) error {
 	return v.database()
 }
 
-func (c *Context) serversNamed(name any) ([]*apiwrite.Record, error) {
+func (c *Context) serversNamed(name any) ([]*models.Server, error) {
 	wanted, ok := name.(string)
 	if !ok {
 		return nil, nil
 	}
-	return models.ListOwnedRecords[models.Server](c.Unit, c.Link.Team, "id", "name=$2", wanted)
+	return models.ListOwned[models.Server](c.Ctx, c.Link.Team, "id", "name=$2", wanted)
 }
 
 // rights checks that the actor can place resources on each server and use the credentials of the team.
@@ -85,7 +85,11 @@ func (c *Context) rights(base string, d Desired, p *Plan) error {
 		if len(servers) == 0 {
 			continue
 		}
-		if err := c.Authorize("placeResource", &apiwrite.Resource{Record: servers[0]}); apiwrite.IsDenied(err) {
+		server, err := models.Record(c.Ctx, servers[0])
+		if err != nil {
+			return err
+		}
+		if err := c.Authorize("placeResource", &apiwrite.Resource{Record: server}); apiwrite.IsDenied(err) {
 			p.Errors.add(base+"."+one.path, "You cannot place resources on this server.")
 		} else if err != nil {
 			return err
@@ -213,7 +217,7 @@ type checker struct {
 	Desired
 	base    string
 	current *export.Stored
-	server  *apiwrite.Record // nil without exactly one server of the name.
+	server  *models.Server // nil without exactly one server of the name.
 	errs    *Problems
 }
 
@@ -241,7 +245,7 @@ func (v *checker) place() (*apiwrite.Record, error) {
 		}
 		networks = append(networks, one.Text("network"))
 	}
-	name, list := v.server.Text("name"), strings.Join(sortTexts(networks), ", ")
+	name, list := v.server.Name, strings.Join(sortTexts(networks), ", ")
 	switch {
 	case list == "":
 		v.add("destination", `Server "%s" has no Docker destination. Add one in Coolify first.`, name)
@@ -253,12 +257,12 @@ func (v *checker) place() (*apiwrite.Record, error) {
 	return nil, nil
 }
 
-func (c *Context) destinations(server *apiwrite.Record) ([]*apiwrite.Record, error) {
-	all, err := c.List("standalone_docker", "id", "server_id=$1", server.ID())
+func (c *Context) destinations(server *models.Server) ([]*apiwrite.Record, error) {
+	all, err := c.List("standalone_docker", "id", "server_id=$1", server.ID)
 	if err != nil {
 		return nil, err
 	}
-	swarm, err := c.List("swarm_docker", "id", "server_id=$1", server.ID())
+	swarm, err := c.List("swarm_docker", "id", "server_id=$1", server.ID)
 	return append(all, swarm...), err
 }
 
@@ -410,10 +414,10 @@ func (v *checker) columns(destination *apiwrite.Record) error {
 	except := ""
 	if v.current != nil {
 		except = v.current.UUID()
-	} else if existing, err := v.Load("application", "environment_id=$1 AND config_key=$2", v.Link.Environment.ID, v.Key); err != nil {
+	} else if existing, err := models.Load[models.Application](v.Ctx, "environment_id=$1 AND config_key=$2", v.Link.Environment.ID, v.Key); err != nil {
 		return err
 	} else if existing != nil {
-		except = existing.UUID()
+		except = existing.UUID
 	}
 	return v.conflicts("domains", wanted, except)
 }
@@ -450,7 +454,7 @@ func (v *checker) scaling(app, settings, destination *apiwrite.Record) error {
 	server := &application.Server{Server: &compose.Server{}}
 	if destination != nil {
 		var err error
-		if server, err = application.LoadServer(v.Unit, v.server.ID()); err != nil {
+		if server, err = application.LoadServer(v.Unit, v.server.ID); err != nil {
 			return err
 		}
 	}

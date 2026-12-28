@@ -4,23 +4,30 @@ import (
 	"slices"
 
 	"app/internal/apiwrite"
+	"app/internal/cloneresource"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/models"
 )
 
 // PlaceableServer is a server of the team where the user can place resources, or nil.
-func PlaceableServer(c *webauth.Context, u *apiwrite.Unit, id int64) (*apiwrite.Record, error) {
-	servers, err := models.ListOwnedRecords[models.Server](u, c.Team.ID, "id", "id=$2", id)
-	if err != nil || len(servers) == 0 {
+func PlaceableServer(c *webauth.Context, u *apiwrite.Unit, id int64) (*models.Server, error) {
+	server, err := models.FirstOwned[models.Server](u.Ctx, c.Team.ID, "id", "id=$2", id)
+	if err != nil || server == nil {
 		return nil, err
 	}
-	if err := Call(c, u).Authorize("placeResource", &apiwrite.Resource{Record: servers[0]}); apiwrite.IsDenied(err) {
-		return nil, nil
-	} else if err != nil {
+	if allowed, err := canPlace(c, u, server); !allowed {
 		return nil, err
 	}
-	return servers[0], nil
+	return server, nil
+}
+
+func canPlace(c *webauth.Context, u *apiwrite.Unit, server *models.Server) (bool, error) {
+	err := cloneresource.AuthorizePlacement(Call(c, u), server)
+	if apiwrite.IsDenied(err) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // Call is the call of the user in the current team, for the policies of the API.
@@ -29,26 +36,27 @@ func Call(c *webauth.Context, u *apiwrite.Unit) *apiwrite.Call {
 }
 
 // PlaceableServers are the servers of the current team where the user can place resources, by ID.
-func PlaceableServers(c *webauth.Context, u *apiwrite.Unit) ([]*apiwrite.Record, error) {
-	servers, err := models.ListOwnedRecords[models.Server](u, c.Team.ID, "id", "true")
+func PlaceableServers(c *webauth.Context, u *apiwrite.Unit) ([]*models.Server, error) {
+	servers, err := models.ListOwned[models.Server](u.Ctx, c.Team.ID, "id", "true")
 	if err != nil {
 		return nil, err
 	}
-	out := []*apiwrite.Record{}
+	out := []*models.Server{}
 	for _, server := range servers {
-		settings, err := models.SettingsOf(u.Ctx, server.ID())
+		settings, err := models.SettingsOf(u.Ctx, server.ID)
 		if err != nil {
 			return nil, err
 		}
 		if settings == nil || settings.EffectiveRole() == "build" {
 			continue
 		}
-		if err := Call(c, u).Authorize("placeResource", &apiwrite.Resource{Record: server}); apiwrite.IsDenied(err) {
-			continue
-		} else if err != nil {
+		allowed, err := canPlace(c, u, server)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, server)
+		if allowed {
+			out = append(out, server)
+		}
 	}
 	return out, nil
 }
@@ -64,7 +72,7 @@ func Networks(u *apiwrite.Unit, server int64) ([]*apiwrite.Record, error) {
 }
 
 type Server struct {
-	Record   *apiwrite.Record
+	*models.Server
 	settings *models.ServerSetting
 }
 
@@ -72,32 +80,33 @@ func (s Server) Swarm() bool { return s.settings.IsSwarmManager || s.settings.Is
 
 // UsableServers are Server::isUsable() where the user can place resources, and Server::isUsableBuildServer(), by name.
 func UsableServers(c *webauth.Context, u *apiwrite.Unit) (servers, builders []Server, err error) {
-	records, err := models.ListOwnedRecords[models.Server](u, c.Team.ID, "id", "true")
+	list, err := models.ListOwned[models.Server](u.Ctx, c.Team.ID, "id", "true")
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, record := range records {
-		settings, err := models.SettingsOf(u.Ctx, record.ID())
+	for _, row := range list {
+		settings, err := models.SettingsOf(u.Ctx, row.ID)
 		if err != nil {
 			return nil, nil, err
 		}
 		if settings == nil || !settings.IsReachable || !settings.IsUsable || settings.IsSwarmWorker || settings.ForceDisabled {
 			continue
 		}
-		server := Server{record, settings}
+		server := Server{row, settings}
 		if settings.EffectiveRole() == "build" {
 			builders = append(builders, server)
 			continue
 		}
-		if err := Call(c, u).Authorize("placeResource", &apiwrite.Resource{Record: record}); apiwrite.IsDenied(err) {
-			continue
-		} else if err != nil {
+		allowed, err := canPlace(c, u, row)
+		if err != nil {
 			return nil, nil, err
 		}
-		servers = append(servers, server)
+		if allowed {
+			servers = append(servers, server)
+		}
 	}
 	for _, list := range [][]Server{servers, builders} {
-		slices.SortStableFunc(list, func(a, b Server) int { return phpvalue.Compare(a.Record.Text("name"), b.Record.Text("name")) })
+		slices.SortStableFunc(list, func(a, b Server) int { return phpvalue.Compare(a.Name, b.Name) })
 	}
 	return servers, builders, nil
 }

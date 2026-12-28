@@ -26,14 +26,16 @@ func init() {
 }
 
 // stamp is a time column as Y-m-d H:i:s, or empty.
-func stamp(rec *apiwrite.Record, field string) string {
-	raw := apiwrite.String(rec.Raw(field))
-	return raw[:min(len(raw), len(time.DateTime))]
+func stamp(at *time.Time) string {
+	if at == nil {
+		return ""
+	}
+	return at.Format(time.DateTime)
 }
 
 func tokenExpiring(b *builder) *Notification {
-	token := b.model("token")
-	name, expires, url := token.Text("name"), stamp(token, "expires_at"), b.base+"/security/api-tokens"
+	token := arg[models.PersonalAccessToken](b, "token")
+	name, expires, url := token.Name, stamp(token.ExpiresAt), b.base+"/security/api-tokens"
 	const advice = "Rotate this token before it expires to avoid API outages."
 	n := &Notification{event: "api_token_expiring"}
 	n.alert(DiscordWarning, "🔑 API token expiring soon", sprint("API token **%s** expires on %s.\n\n**Action Required:** %s", name, expires, advice),
@@ -49,7 +51,7 @@ func tokenExpiring(b *builder) *Notification {
 }
 
 func tokenFailing(b *builder) *Notification {
-	name, last, url := b.model("token").Text("name"), b.text("lastRequest"), b.base+"/security/api-tokens"
+	name, last, url := arg[models.PersonalAccessToken](b, "token").Name, b.text("lastRequest"), b.base+"/security/api-tokens"
 	var failed int64
 	b.read("failedRequests", &failed)
 	summary := sprint("API token '%s' sent %d failed requests in one minute. Coolify now answers its requests with 429 (Too Many Requests) until the failures stop.", name, failed)
@@ -213,9 +215,9 @@ func emailChange(b *builder) *Notification {
 }
 
 func invitation(b *builder) *Notification {
-	user := b.model("user")
+	user := arg[models.User](b, "user")
 	n := &Notification{personal: b.notified.Text("email")}
-	invited := first[models.TeamInvitation](b, "email=$1", user.Text("email"))
+	invited := first[models.TeamInvitation](b, "email=$1", user.Email)
 	if invited == nil {
 		check(errGone)
 	}

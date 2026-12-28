@@ -621,11 +621,15 @@ func loadComposeFile(c *apiwrite.Call, app *apiwrite.Record) {
 
 // deploy queues a deployment. Its response is the reply for a skipped one.
 func deploy(c *apiwrite.Call, app *apiwrite.Record, skipLimits bool) (*apiwrite.Response, error) {
+	model, err := models.Of[models.Application](app)
+	if err != nil {
+		return nil, err
+	}
 	id, err := apiwrite.NewPublicID()
 	if err != nil {
 		return nil, err
 	}
-	result, err := deployqueue.Queue(c.Unit, deployqueue.Request{Application: app, UUID: id, SkipLimits: skipLimits, API: true})
+	result, err := deployqueue.Queue(c.Unit, deployqueue.Request{Application: model, UUID: id, SkipLimits: skipLimits, API: true})
 	if err != nil || result.Status != deployqueue.StatusSkipped {
 		return nil, err
 	}

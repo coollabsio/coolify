@@ -9,12 +9,42 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
+
+// Change sets columns without saving them, and gives the changed fields. The next write of the row has them too: Store, or
+// Save when it adopts a file of the server.
+func (f *File) Change(values *apiwrite.Map) (changed []string, err error) {
+	if f.unsaved == nil {
+		if f.unsaved, err = models.Record(f.unit.Ctx, f.LocalFileVolume); err != nil {
+			return nil, err
+		}
+	}
+	if err := f.unsaved.Fill(values); err != nil {
+		return nil, err
+	}
+	volume, err := models.Of[models.LocalFileVolume](f.unsaved)
+	if err != nil {
+		return nil, err
+	}
+	*f.LocalFileVolume = *volume
+	return f.unsaved.ChangedFields(), nil
+}
+
+// Store writes the columns of Change.
+func (f *File) Store() error {
+	rec := f.unsaved
+	if rec == nil {
+		return nil
+	}
+	f.unsaved = nil
+	return f.unit.Save(rec)
+}
 
 // Save is saveStorageOnServer() without a server: each server of the resource gets the storage, and then the first
 // error is returned.
 func (f *File) Save() error {
-	if apiwrite.Bool(f.Raw("is_host_file")) || f.Raw("compose_status") == "detached" {
+	if f.IsHostFile || f.IsDetached() {
 		return nil
 	}
 	servers, err := f.Servers()
@@ -35,11 +65,11 @@ func (f *File) Save() error {
 }
 
 func (f *File) saveOn(server *remote.Server) error {
-	found, err := f.On(server).Save(f.unit.Ctx, f.Record)
+	found, err := f.On(server).Save(f.unit.Ctx, f.LocalFileVolume)
 	if err != nil || found == nil {
 		return err
 	}
-	if err := f.store("content", *found, "is_directory", false); err != nil || apiwrite.Bool(f.Raw("pending_initialization")) {
+	if err := f.store("content", *found, "is_directory", false); err != nil || f.PendingInitialization {
 		// A new storage adopts a file that already exists on the server.
 		return err
 	}
@@ -47,10 +77,10 @@ func (f *File) saveOn(server *remote.Server) error {
 }
 
 func (f *File) store(fields ...any) error {
-	if err := f.Fill(apiwrite.M(fields...)); err != nil {
+	if _, err := f.Change(apiwrite.M(fields...)); err != nil {
 		return err
 	}
-	return errors.Join(f.unit.Save(f.Record), f.unit.Commit())
+	return errors.Join(f.Store(), f.unit.Commit())
 }
 
 // Refresh is getFilesystemVolumesFromServer() with isInit: it reads which storages of a resource are files or
@@ -60,7 +90,7 @@ func Refresh(u *apiwrite.Unit, resource, owner *apiwrite.Record) error {
 	if err != nil {
 		return err
 	}
-	volumes, err := u.List(kind, "id", "resource_type=$1 AND resource_id=$2", resource.Model.Class, resource.ID())
+	volumes, err := models.List[models.LocalFileVolume](u.Ctx, "id", "resource_type=$1 AND resource_id=$2", resource.Model.Class, resource.ID())
 	if err != nil {
 		return err
 	}
@@ -74,7 +104,7 @@ func Refresh(u *apiwrite.Unit, resource, owner *apiwrite.Record) error {
 	var paths []string
 	for _, volume := range volumes {
 		// The next deployment or start writes a pending storage.
-		if volume.Raw("compose_status") == "detached" || apiwrite.Bool(volume.Raw("is_host_file")) || apiwrite.Bool(volume.Raw("pending_initialization")) {
+		if volume.IsDetached() || volume.IsHostFile || volume.PendingInitialization {
 			continue
 		}
 		file := New(u, volume, resource, owner)
@@ -113,18 +143,17 @@ func (f *File) writable(on dockerconf.Files, host string) bool {
 
 func (f *File) refresh(server *remote.Server, host, state string) error {
 	on, quoted := f.On(server), remote.Quote(host)
-	content, isDirectory := f.Raw("content"), apiwrite.Bool(f.Raw("is_directory"))
+	content, isDirectory := f.Content, f.IsDirectory
 	switch state {
 	case "file":
 		if err := f.store("is_directory", false); err != nil {
 			return err
 		}
-		fromGit := apiwrite.Bool(f.Raw("is_based_on_git"))
-		if !fromGit && (content != nil || f.IsOutside()) {
+		if !f.IsBasedOnGit && (content != nil || f.IsOutside()) {
 			return nil
 		}
-		found, err := on.Load(f.unit.Ctx, f.Record)
-		if err != nil && (fromGit || f.unit.Ctx.Err() != nil) {
+		found, err := on.Load(f.unit.Ctx, f.LocalFileVolume)
+		if err != nil && (f.IsBasedOnGit || f.unit.Ctx.Err() != nil) {
 			return err
 		}
 		if err != nil || found == nil {
@@ -132,7 +161,7 @@ func (f *File) refresh(server *remote.Server, host, state string) error {
 		}
 		return f.store("content", *found, "is_directory", false)
 	case "directory", "empty-directory":
-		if isDirectory || phpvalue.Trim(f.Text("content")) == "" {
+		if isDirectory || phpvalue.Trim(content.Text(f.unit.Crypt)) == "" {
 			return f.store("content", nil, "is_directory", true)
 		}
 		// Docker leaves an empty directory when it starts before the file exists. A directory with files stays.
@@ -145,7 +174,7 @@ func (f *File) refresh(server *remote.Server, host, state string) error {
 				return nil
 			}
 			return run(f.unit, server, "mkdir -p -- "+remote.Quote(path.Dir(host)),
-				"echo '"+base64.StdEncoding.EncodeToString([]byte(f.Text("content")))+"' | base64 -d | tee -- "+quoted,
+				"echo '"+base64.StdEncoding.EncodeToString([]byte(content.Text(f.unit.Crypt)))+"' | base64 -d | tee -- "+quoted,
 				// Readable for a container user that is not root, with any umask of the server.
 				"chmod a+rx -- "+quoted)
 		}

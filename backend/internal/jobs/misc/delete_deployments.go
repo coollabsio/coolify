@@ -56,7 +56,7 @@ func logDeployment(ctx context.Context, d *live.Deps, id int64, text string) err
 // advance starts the queued deployments that can use the build slots of the cancelled ones.
 func advance(ctx context.Context, d *live.Deps, application, server int64) error {
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		app, err := model(u, "application", application)
+		app, err := models.FirstOrFail[models.Application](models.WithTrashed(u.Ctx), "", "id=$1", application)
 		if err != nil {
 			return err
 		}

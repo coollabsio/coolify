@@ -54,11 +54,15 @@ func webhooksProps(p *resources.Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	source, err := gitApp(p.Unit, p.Record)
+	app, err := models.Of[models.Application](p.Record)
 	if err != nil {
 		return nil, err
 	}
-	manual := p.Record.Raw("source_id") == nil || apiwrite.Int(p.Record.Raw("source_id")) == 0
+	source, err := gitApp(p.Unit, app)
+	if err != nil {
+		return nil, err
+	}
+	manual := app.SourceID == nil || *app.SourceID == 0
 	providers := []inertia.Props{}
 	for _, provider := range webhookProviders {
 		var url, secret any
@@ -77,12 +81,12 @@ func webhooksProps(p *resources.Page) (inertia.Props, error) {
 			sourceURL = p.Path("source.gitlab.show", "gitlab_app_uuid", source.UUID())
 		}
 	}
-	if url := gitsource.HooksURL(p.Record, source); url != "" {
+	if url := gitsource.HooksURL(app, source); url != "" {
 		gitWebhook = url
 	}
 	mode := "managed"
 	switch {
-	case gitsource.GitBased(p.Record) && manual:
+	case gitsource.GitBased(app) && manual:
 		mode = "manual"
 	case gitlabWebhook != nil:
 		mode = "gitlab-app"

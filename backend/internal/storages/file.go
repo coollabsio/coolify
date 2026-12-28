@@ -11,6 +11,8 @@ import (
 	"app/internal/composestore"
 	"app/internal/dockerconf"
 	"app/internal/envvars"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 const (
@@ -21,23 +23,24 @@ const (
 
 // File is a LocalFileVolume with the resource that owns it.
 type File struct {
-	*apiwrite.Record
+	*models.LocalFileVolume
 	// Resource is the application, the standalone database, or the part of the service.
 	Resource *apiwrite.Record
 	// Owner is the service of a part, and else the resource.
 	Owner *apiwrite.Record
 
-	unit *apiwrite.Unit
+	unit    *apiwrite.Unit
+	unsaved *apiwrite.Record // See Change.
 }
 
 // Of loads the owner of a file storage. The storage can be new.
-func Of(u *apiwrite.Unit, volume *apiwrite.Record) (*File, error) {
-	class := volume.Text("resource_type")
+func Of(u *apiwrite.Unit, volume *models.LocalFileVolume) (*File, error) {
+	class := phpvalue.OrEmpty(volume.ResourceType)
 	for _, name := range append([]string{"application", "service_application", "service_database"}, apiwrite.Databases...) {
 		if apiwrite.ModelOf(name).Class != class {
 			continue
 		}
-		resource, err := one(u, name, volume.Raw("resource_id"))
+		resource, err := one(u, name, volume.ResourceID)
 		if err != nil || resource == nil {
 			return nil, err
 		}
@@ -53,8 +56,8 @@ func Of(u *apiwrite.Unit, volume *apiwrite.Record) (*File, error) {
 }
 
 // New is Of for a caller that has the owner already.
-func New(u *apiwrite.Unit, volume, resource, owner *apiwrite.Record) *File {
-	return &File{Record: volume, Resource: resource, Owner: owner, unit: u}
+func New(u *apiwrite.Unit, volume *models.LocalFileVolume, resource, owner *apiwrite.Record) *File {
+	return &File{LocalFileVolume: volume, Resource: resource, Owner: owner, unit: u}
 }
 
 func one(u *apiwrite.Unit, name string, id any) (*apiwrite.Record, error) {
@@ -89,7 +92,7 @@ func (f *File) hasCompose() bool {
 
 // UsesBindSource is usesComposeBindSource().
 func (f *File) UsesBindSource() bool {
-	return f.hasCompose() && compose.MountsBind(f.Owner.Text("docker_compose_raw"), f.partName(), f.Text("mount_path"))
+	return f.hasCompose() && compose.MountsBind(f.Owner.Text("docker_compose_raw"), f.partName(), phpvalue.OrEmpty(f.MountPath))
 }
 
 // Directories is contentBaseDirectories(): the working directory, and the directory of "./" sources when it differs.
@@ -107,7 +110,7 @@ func Directories(owner *apiwrite.Record) []string {
 // IsOutside is isOutsideResourceDirectory(). A path that cannot be resolved counts as outside.
 func (f *File) IsOutside() bool {
 	directories := f.Directories()
-	path, err := dockerconf.NormalizePath(dockerconf.StoragePath(directories[0], f.Text("fs_path")))
+	path, err := dockerconf.NormalizePath(dockerconf.StoragePath(directories[0], f.FsPath))
 	if err != nil || strings.HasPrefix(path, "~") {
 		return true
 	}
@@ -130,7 +133,7 @@ func (f *File) IsReadOnly() (bool, error) {
 			return false, err
 		}
 		for _, file := range state.State.Files {
-			if int64(file.ID) == f.ID() {
+			if int64(file.ID) == f.ID {
 				return state.State.IsReadOnlyFile(file), nil
 			}
 		}
@@ -142,7 +145,7 @@ func (f *File) IsReadOnly() (bool, error) {
 	}
 	if part := state.Part(f.Resource); part != nil {
 		for _, file := range part.Files {
-			if int64(file.ID) == f.ID() {
+			if int64(file.ID) == f.ID {
 				return state.State.IsReadOnlyFile(part, file, apiwrite.Int(f.Owner.Raw("compose_parsing_version")) >= 4), nil
 			}
 		}

@@ -133,7 +133,7 @@ func securityUpdates(b *builder) *Notification {
 
 func cleanupFailed(b *builder) *Notification {
 	s, message := b.server(), b.text("message")
-	n := &Notification{event: "docker_cleanup_failure", thread: "docker_cleanup_failure", about: s.subject, throttled: s.Record, minutes: reminderMinutes}
+	n := &Notification{event: "docker_cleanup_failure", thread: "docker_cleanup_failure", about: s.subject, throttled: s.throttle(), minutes: reminderMinutes}
 	title, text := "Docker cleanup job failed", "Docker cleanup job failed on "+s.name
 	n.alert(DiscordError, ":cross_mark: Coolify: [ACTION REQUIRED] "+text, message, "Coolify: [ACTION REQUIRED] "+title, title+" on '"+s.name+"'!\n\n"+message)
 	plain := "[ACTION REQUIRED] " + text + "!\n\n" + message
@@ -209,7 +209,7 @@ func highDiskUsage(b *builder) *Notification {
 	if settings := first[models.ServerSetting](b, "server_id=$1", s.ID()); settings != nil {
 		hours = settings.ServerDiskUsageNotificationIntervalHours
 	}
-	n := &Notification{event: "server_disk_usage", thread: "server_disk_usage", about: s.subject, throttled: s.Record, minutes: int(max(1, hours)) * 60}
+	n := &Notification{event: "server_disk_usage", thread: "server_disk_usage", about: s.subject, throttled: s.throttle(), minutes: int(max(1, hours)) * 60}
 	const title, tips = "High disk usage detected", "https://coolify.io/docs/knowledge-base/server/automated-cleanup"
 	const cleanup = "Please cleanup your disk to prevent data-loss."
 	text := "Server '" + s.name + "' high disk usage detected!"

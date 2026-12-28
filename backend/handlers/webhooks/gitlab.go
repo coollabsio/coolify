@@ -171,7 +171,7 @@ func (d *delivery) appPush(provider string, source *gitSource, project int64, na
 	if err := d.beginConfigPush(source, []any{d.payload.get(namePath)}, branch, commit, nil); err != nil {
 		return nil, err
 	}
-	apps, err := d.List("application", "id", "source_id=$1 AND source_type=$2 AND repository_project_id=$3 AND git_branch=$4", source.id, source.class, project, branch)
+	apps, err := models.List[models.Application](d.Ctx, "id", "source_id=$1 AND source_type=$2 AND repository_project_id=$3 AND git_branch=$4", source.id, source.class, project, branch)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +183,7 @@ func (d *delivery) appPush(provider string, source *gitSource, project int64, na
 			return nil, err
 		}
 		refuse := func(status, message string) {
-			d.reply("application", app.Get("name"), "status", status, "message", message)
+			d.reply("application", app.Name, "status", status, "message", message)
 		}
 		if !t.functional {
 			refuse("failed", "Server is not functional")
@@ -217,7 +217,7 @@ func (d *delivery) appPush(provider string, source *gitSource, project int64, na
 
 // appPullRequest deploys or closes the previews of a connected GitLab or Gitea source.
 func (d *delivery) appPullRequest(where string, args []any, r request, deploys, closes bool, skipped string) (*apiwrite.Response, error) {
-	apps, err := d.List("application", "id", "source_id=$1 AND source_type=$2 AND repository_project_id=$3"+where, args...)
+	apps, err := models.List[models.Application](d.Ctx, "id", "source_id=$1 AND source_type=$2 AND repository_project_id=$3"+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +227,7 @@ func (d *delivery) appPullRequest(where string, args []any, r request, deploys, 
 			return nil, err
 		}
 		reply := func(status, message string) {
-			d.reply("application", app.Get("name"), "status", status, "message", message)
+			d.reply("application", app.Name, "status", status, "message", message)
 		}
 		switch {
 		case !t.functional:
@@ -326,7 +326,7 @@ func gitlabManual(d *delivery) (*apiwrite.Response, error) {
 			return nil, err
 		}
 		reply := func(status, message string) {
-			d.reply("application", app.Get("name"), "status", status, "message", message)
+			d.reply("application", app.Name, "status", status, "message", message)
 		}
 		switch {
 		case !t.functional:

@@ -182,7 +182,7 @@ func typedField(in apiwrite.Input, rules []apiwrite.FieldRules, name string) any
 // CreateCloudStore is ServerCreateController::storeCloud(): it buys a server and adds it to Coolify.
 func CreateCloudStore(c *webauth.Context) (*webauth.Response, error) {
 	var answer *webauth.Response
-	var server *apiwrite.Record
+	var server string
 	err := c.Write(func(u *apiwrite.Unit) error {
 		kind, token, err := newServerToken(c, u)
 		if err != nil {
@@ -245,7 +245,7 @@ func CreateCloudStore(c *webauth.Context) (*webauth.Response, error) {
 			return nil, err
 		}
 	}
-	return c.JSON(http.StatusOK, inertia.P("redirect", c.Path("server.show", "server_uuid", server.UUID())))
+	return c.JSON(http.StatusOK, inertia.P("redirect", c.Path("server.show", "server_uuid", server)))
 }
 
 func newServerFailure(c *webauth.Context, err error) (*webauth.Response, error) {

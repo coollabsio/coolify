@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -214,10 +215,7 @@ func startSentinel(ctx context.Context, d *live.Deps, env *serverstate.Env, id i
 		if err != nil {
 			return err
 		}
-		if err := settings.Set("is_sentinel_enabled", true); err != nil {
-			return err
-		}
-		if err := u.Save(settings); err != nil {
+		if err := models.Update(u.Ctx, settings, apiwrite.M("is_sentinel_enabled", true)); err != nil {
 			return err
 		}
 		if err := u.Commit(); err != nil {
@@ -235,11 +233,11 @@ func startSentinel(ctx context.Context, d *live.Deps, env *serverstate.Env, id i
 		}
 		model := handoff.Model("Server", id)
 		u.Dispatch(handoff.Job{Class: `App\Events\SentinelRestarted`, Args: handoff.Args{"server": model, "version": version}})
-		if !apiwrite.Bool(settings.Get("is_sentinel_pull_enabled")) {
+		if !settings.IsSentinelPullEnabled {
 			return nil
 		}
 		// The first pull does not wait for the schedule, and the pull interval starts now.
-		spacing := time.Duration(max(60, apiwrite.Int(settings.Get("sentinel_push_interval_seconds")))-10) * time.Second
+		spacing := time.Duration(max(60, settings.SentinelPushIntervalSeconds)-10) * time.Second
 		if err := env.Cache.Put(ctx, "sentinel:pull-due:"+strconv.FormatInt(id, 10), "1", spacing); err != nil {
 			return err
 		}
@@ -248,8 +246,8 @@ func startSentinel(ctx context.Context, d *live.Deps, env *serverstate.Env, id i
 	})
 }
 
-func sentinelSettings(u *apiwrite.Unit, server *serverstate.Server) (*apiwrite.Record, error) {
-	settings, err := u.Load("server_setting", "id=$1", server.Settings.ID)
+func sentinelSettings(u *apiwrite.Unit, server *serverstate.Server) (*models.ServerSetting, error) {
+	settings, err := models.Lock[models.ServerSetting](u.Ctx, server.Settings.ID)
 	if err == nil && settings == nil {
 		err = errors.New("the server has no settings")
 	}
@@ -257,8 +255,8 @@ func sentinelSettings(u *apiwrite.Unit, server *serverstate.Server) (*apiwrite.R
 }
 
 // sentinelAddress is ensureSentinelUrl(): it saves an address for a server without one.
-func sentinelAddress(u *apiwrite.Unit, server *serverstate.Server, settings *apiwrite.Record) (string, error) {
-	address := settings.Text("sentinel_custom_url")
+func sentinelAddress(u *apiwrite.Unit, server *serverstate.Server, settings *models.ServerSetting) (string, error) {
+	address := phpvalue.OrEmpty(settings.SentinelCustomURL)
 	local := server.ID == 0 || server.IP == "host.docker.internal"
 	// The local Sentinel uses the coolify network, because a firewall of the host can refuse the host gateway.
 	if parsed, err := url.Parse(address); local && err == nil && strings.EqualFold(parsed.Hostname(), "host.docker.internal") {
@@ -278,10 +276,7 @@ func sentinelAddress(u *apiwrite.Unit, server *serverstate.Server, settings *api
 	if err != nil {
 		return "", err
 	}
-	if err := settings.Set("sentinel_custom_url", generated); err != nil {
-		return "", err
-	}
-	if err := u.SaveQuietly(settings); err != nil {
+	if err := models.UpdateQuietly(u.Ctx, settings, apiwrite.M("sentinel_custom_url", generated)); err != nil {
 		return "", err
 	}
 	return apiwrite.String(generated), u.Commit()
@@ -304,12 +299,11 @@ func sentinelCommands(ctx context.Context, u *apiwrite.Unit, env *serverstate.En
 	if err != nil {
 		return nil, err
 	}
-	on := func(field string) bool { return apiwrite.Bool(settings.Get(field)) }
-	analytics := on("is_traffic_analytics_enabled")
+	analytics := settings.IsTrafficAnalyticsEnabled
 	hasProxyLog := server.ProxyType() == proxy.Traefik || server.ProxyType() == proxy.Caddy
 	logs := dockerconf.DevHostPath(server.IP, strings.TrimRight(proxy.Path(server.ProxyType()), "/"))
 
-	environment, err := sentinelEnvironment(settings, token, address, analytics && hasProxyLog, logs+"/access.log")
+	environment, err := sentinelEnvironment(u, settings, token, address, analytics && hasProxyLog, logs+"/access.log")
 	if err != nil {
 		return nil, err
 	}
@@ -343,7 +337,7 @@ func sentinelCommands(ctx context.Context, u *apiwrite.Unit, env *serverstate.En
 		`--userns host --pid host --health-cmd "curl --fail http://127.0.0.1:8888/api/health || exit 1" --health-start-period 120s --health-interval 10s --health-retries 3 --add-host=host.docker.internal:host-gateway --label coolify.managed=true ` + image
 
 	commands := []string{"docker rm -f coolify-sentinel || true", "mkdir -p " + files}
-	if !on("is_container_log_archive_enabled") {
+	if !settings.IsContainerLogArchiveEnabled {
 		// Sentinel does not remove its archive when the archive is off.
 		commands = append(commands, "rm -rf "+remote.Quote(files+"/container-logs"))
 	}
@@ -371,7 +365,7 @@ func sentinelCommands(ctx context.Context, u *apiwrite.Unit, env *serverstate.En
 
 // sentinelEnvironment is the content of the env file. Docker reads it line by line, so a line break in a value would
 // add a variable.
-func sentinelEnvironment(settings *apiwrite.Record, token, address string, traffic bool, accessLog string) (string, error) {
+func sentinelEnvironment(u *apiwrite.Unit, settings *models.ServerSetting, token, address string, traffic bool, accessLog string) (string, error) {
 	var content strings.Builder
 	var err error
 	add := func(name, value string) {
@@ -380,18 +374,12 @@ func sentinelEnvironment(settings *apiwrite.Record, token, address string, traff
 		}
 		content.WriteString(name + "=" + value + "\n")
 	}
-	flag := func(field string) string { return strconv.FormatBool(apiwrite.Bool(settings.Get(field))) }
-	text := func(field string) string { return apiwrite.String(settings.Get(field)) }
-	or := func(field, fallback string) string {
-		if value := text(field); value != "" && value != "0" {
-			return value
-		}
-		return fallback
-	}
+	number := func(name string, value int64) { add(name, strconv.FormatInt(value, 10)) }
+	flag := func(name string, on bool) { add(name, strconv.FormatBool(on)) }
 
 	add("TOKEN", token)
-	add("DEBUG", flag("is_sentinel_debug_enabled"))
-	pull := apiwrite.Bool(settings.Get("is_sentinel_pull_enabled"))
+	flag("DEBUG", settings.IsSentinelDebugEnabled)
+	pull := settings.IsSentinelPullEnabled
 	if pull {
 		// Coolify reads the report over SSH. An old Sentinel stops without an address, also when it does not push.
 		add("PUSH_ENABLED", "false")
@@ -401,28 +389,28 @@ func sentinelEnvironment(settings *apiwrite.Record, token, address string, traff
 	} else if !pull {
 		return "", errors.New("Set an instance FQDN, public IP, or reachable Coolify URL before enabling Sentinel.")
 	}
-	add("PUSH_INTERVAL_SECONDS", text("sentinel_push_interval_seconds"))
-	add("COLLECTOR_ENABLED", flag("is_metrics_enabled"))
-	add("COLLECTOR_REFRESH_RATE_SECONDS", text("sentinel_metrics_refresh_rate_seconds"))
-	add("COLLECTOR_RETENTION_PERIOD_DAYS", text("sentinel_metrics_history_days"))
+	number("PUSH_INTERVAL_SECONDS", settings.SentinelPushIntervalSeconds)
+	flag("COLLECTOR_ENABLED", settings.IsMetricsEnabled)
+	number("COLLECTOR_REFRESH_RATE_SECONDS", settings.SentinelMetricsRefreshRateSeconds)
+	number("COLLECTOR_RETENTION_PERIOD_DAYS", settings.SentinelMetricsHistoryDays)
 	if traffic {
 		add("TRAFFIC_ENABLED", "true")
 		add("TRAFFIC_PROXY_TYPE", "auto")
 		add("TRAFFIC_ACCESS_LOG_PATH", accessLog)
-		add("TRAFFIC_TOPN", or("traffic_topn", "50"))
-		add("TRAFFIC_SAMPLE_THRESHOLD", or("traffic_sample_threshold", "0"))
-		add("TRAFFIC_RETENTION_1H_DAYS", or("traffic_retention_1h_days", "30"))
-		add("TRAFFIC_RETENTION_1D_DAYS", or("traffic_retention_1d_days", "395"))
-		add("GEOIP_ENABLED", flag("is_geoip_enabled"))
-		add("GEOIP_REFRESH_DAYS", or("geoip_refresh_days", "30"))
-		add("TRAFFIC_IP_MODE", or("traffic_ip_mode", "full"))
-		if license := text("geoip_maxmind_license_key"); apiwrite.Bool(settings.Get("is_geoip_enabled")) && !apiwrite.Blank(license) {
+		number("TRAFFIC_TOPN", cmp.Or(settings.TrafficTopn, 50))
+		number("TRAFFIC_SAMPLE_THRESHOLD", settings.TrafficSampleThreshold)
+		number("TRAFFIC_RETENTION_1H_DAYS", cmp.Or(settings.TrafficRetention1hDays, 30))
+		number("TRAFFIC_RETENTION_1D_DAYS", cmp.Or(settings.TrafficRetention1dDays, 395))
+		flag("GEOIP_ENABLED", settings.IsGeoipEnabled)
+		number("GEOIP_REFRESH_DAYS", cmp.Or(settings.GeoipRefreshDays, 30))
+		add("TRAFFIC_IP_MODE", cmp.Or(settings.TrafficIPMode, "full"))
+		if license := settings.GeoipMaxmindLicenseKey.Text(u.Crypt); settings.IsGeoipEnabled && !apiwrite.Blank(license) {
 			add("GEOIP_MAXMIND_LICENSE_KEY", license)
 		}
 	}
-	add("LOG_ARCHIVE_ENABLED", flag("is_container_log_archive_enabled"))
-	add("LOG_ARCHIVE_MAX_FILE_MB", text("log_archive_max_file_mb"))
-	add("LOG_ARCHIVE_MAX_TOTAL_MB", text("log_archive_max_total_mb"))
-	add("LOG_ARCHIVE_RETENTION_DAYS", text("log_archive_retention_days"))
+	flag("LOG_ARCHIVE_ENABLED", settings.IsContainerLogArchiveEnabled)
+	number("LOG_ARCHIVE_MAX_FILE_MB", settings.LogArchiveMaxFileMb)
+	number("LOG_ARCHIVE_MAX_TOTAL_MB", settings.LogArchiveMaxTotalMb)
+	number("LOG_ARCHIVE_RETENTION_DAYS", settings.LogArchiveRetentionDays)
 	return content.String(), err
 }

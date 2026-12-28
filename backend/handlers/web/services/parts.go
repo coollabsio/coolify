@@ -152,12 +152,12 @@ func partsProps(p *resources.Page) ([]inertia.Props, error) {
 	}
 	traefik, resolver, zone := false, "none", "UTC"
 	if server != nil {
-		state, err := serverstate.Load(p.Unit.Ctx, p.Unit.Tx, server.ID())
+		state, err := serverstate.Load(p.Unit.Ctx, p.Unit.Tx, server.ID)
 		if err != nil {
 			return nil, err
 		}
 		traefik = state != nil && state.ProxyType() == "TRAEFIK"
-		settings, err := models.SettingsOf(p.Unit.Ctx, server.ID())
+		settings, err := models.SettingsOf(p.Unit.Ctx, server.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -244,14 +244,14 @@ func hasBackups(part *apiwrite.Record) bool {
 }
 
 // publicAddress is the host of getServiceDatabaseUrl().
-func publicAddress(p *resources.Page, server *apiwrite.Record) (string, error) {
+func publicAddress(p *resources.Page, server *models.Server) (string, error) {
 	address := ""
 	if server != nil {
-		address = server.Text("ip")
+		address = server.IP
 	}
 	if dockerconf.Dev() {
 		address = "localhost"
-	} else if server != nil && server.ID() == 0 {
+	} else if server != nil && server.ID == 0 {
 		err := p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT COALESCE(NULLIF(public_ipv4,''),NULLIF(public_ipv6,''),'localhost') FROM instance_settings WHERE id=0").Scan(&address)
 		if err != nil {
 			return "", err

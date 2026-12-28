@@ -8,6 +8,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/stopping"
 	"app/models"
@@ -18,8 +19,8 @@ const registryDeploymentsLimit = 10
 // AllowsRollbackTo is allowsRollbackTo(). Any other commit, for example one of an
 // unmerged pull request, is refused, because a rollback builds a missing image
 // from source.
-func AllowsRollbackTo(u *apiwrite.Unit, app *apiwrite.Record, tag string) (bool, error) {
-	deployed, err := models.Exists[models.ApplicationDeploymentQueue](u.Ctx, "application_id=$1 AND status='finished' AND pull_request_id=0 AND NOT rollback AND commit=$2", strconv.FormatInt(app.ID(), 10), tag)
+func AllowsRollbackTo(u *apiwrite.Unit, app *models.Application, tag string) (bool, error) {
+	deployed, err := models.Exists[models.ApplicationDeploymentQueue](u.Ctx, "application_id=$1 AND status='finished' AND pull_request_id=0 AND NOT rollback AND commit=$2", strconv.FormatInt(app.ID, 10), tag)
 	if err != nil || deployed {
 		return deployed, err
 	}
@@ -31,7 +32,7 @@ var previewTag = regexp.MustCompile(`\Apr-[0-9]+(-|\z)`)
 
 // RollbackImages is GetRollbackImages: the images on the server, and those of
 // recent deployments in the registry. current is nil or the tag that runs.
-func RollbackImages(u *apiwrite.Unit, app *apiwrite.Record) (current any, images []any, err error) {
+func RollbackImages(u *apiwrite.Unit, app *models.Application) (current any, images []any, err error) {
 	images = []any{}
 	listed := map[string]bool{}
 	add := func(tag string, created any, source string) {
@@ -70,12 +71,12 @@ func RollbackImages(u *apiwrite.Unit, app *apiwrite.Record) (current any, images
 		}
 	}
 	// Docker image applications do not push, and Dockerfile applications always push the latest tag.
-	if pack := app.Text("build_pack"); apiwrite.Blank(app.Get("docker_registry_image_name")) || pack == "dockerimage" || pack == "dockercompose" || !apiwrite.Blank(app.Get("dockerfile")) {
+	if pack := app.BuildPack; apiwrite.Blank(phpvalue.OrEmpty(app.DockerRegistryImageName)) || pack == "dockerimage" || pack == "dockercompose" || !apiwrite.Blank(phpvalue.OrEmpty(app.Dockerfile)) {
 		return current, images, nil
 	}
 	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT commit,max(updated_at)::text AS deployed_at FROM application_deployment_queues
  WHERE application_id=$1 AND status='finished' AND pull_request_id=0 AND commit IS NOT NULL AND commit<>'HEAD'
- GROUP BY commit ORDER BY deployed_at DESC LIMIT $2`, strconv.FormatInt(app.ID(), 10), registryDeploymentsLimit)
+ GROUP BY commit ORDER BY deployed_at DESC LIMIT $2`, strconv.FormatInt(app.ID, 10), registryDeploymentsLimit)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -95,23 +96,23 @@ func RollbackImages(u *apiwrite.Unit, app *apiwrite.Record) (current any, images
 	return current, images, rows.Err()
 }
 
-func repositoriesOf(app *apiwrite.Record) []string {
-	if app.Text("build_pack") == "dockercompose" {
-		names := compose.ServiceNames(app.Text("docker_compose_raw"))
+func repositoriesOf(app *models.Application) []string {
+	if app.BuildPack == "dockercompose" {
+		names := compose.ServiceNames(phpvalue.OrEmpty(app.DockerComposeRaw))
 		for i, name := range names {
-			names[i] = app.UUID() + "_" + name
+			names[i] = app.UUID + "_" + name
 		}
 		return names
 	}
-	if name := app.Text("docker_registry_image_name"); apiwrite.Bool(name) {
+	if name := phpvalue.OrEmpty(app.DockerRegistryImageName); apiwrite.Bool(name) {
 		return []string{name}
 	}
-	return []string{app.UUID()}
+	return []string{app.UUID}
 }
 
 // currentTag is nil when no container runs, or when the running containers use
 // different tags, as during a rolling update.
-func currentTag(u *apiwrite.Unit, server *stopping.Server, app *apiwrite.Record, repositories []string) (any, error) {
+func currentTag(u *apiwrite.Unit, server *stopping.Server, app *models.Application, repositories []string) (any, error) {
 	containers, err := ContainersOf(u, server, app, 0)
 	if err != nil {
 		return nil, err

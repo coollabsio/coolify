@@ -40,7 +40,7 @@ func Validate(c *apiwrite.Call) (*apiwrite.Response, error) {
 		c.Dispatch(handoff.Job{Class: `App\Jobs\ValidateAndInstallServerJob`, Args: handoff.Args{"server": handoff.Model("Server", server.ID())}})
 		message = "Validation and installation started."
 	} else {
-		startValidation(c, server.Record)
+		startValidation(c, server.ID())
 	}
 	if err := c.Audit("api.server.validated", apiwrite.M("team_id", c.P.TeamID, "server_uuid", server.UUID(), "server_name", server.Get("name"), "install", install)); err != nil {
 		return nil, err

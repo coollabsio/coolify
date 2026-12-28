@@ -84,7 +84,7 @@ func (p provider) Show(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	uses, err := usesOf(c, source)
+	uses, err := p.usesOf(c, source.ID())
 	if err != nil {
 		return nil, err
 	}

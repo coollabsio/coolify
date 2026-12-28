@@ -25,7 +25,7 @@ type Page struct {
 	// SaveScript is the name under which the team keeps the cloud-init script. Empty saves none.
 	SaveScript string
 
-	server *apiwrite.Record
+	uuid string // The new server.
 }
 
 // PurchaseNotSaved is HostingerPurchaseNotSaved: the VPS is paid, and Coolify has no server for it.
@@ -47,30 +47,30 @@ func (e *NotOffered) Error() string { return e.Errors.Summary() }
 // deleted at the provider again.
 func LimitReached(err error) bool { return errors.Is(err, ErrServerLimit) }
 
-// Order buys the server and adds it to Coolify.
-func (p *Page) Order(c *apiwrite.Call) (*apiwrite.Record, error) {
+// Order buys the server, adds it to Coolify and returns its UUID.
+func (p *Page) Order(c *apiwrite.Call) (string, error) {
 	if script := p.Input.Get("cloud_init_script"); p.SaveScript != "" && apiwrite.Bool(script) {
 		saved, err := models.Create[models.CloudInitScript](c.Ctx, apiwrite.M("team_id", c.P.TeamID, "name", p.SaveScript, "script", script))
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		if err := c.Audit("ui.cloud_init_script.created", apiwrite.M("team_id", c.P.TeamID, "cloud_init_script_id", saved.ID, "cloud_init_script_name", saved.Name)); err != nil {
-			return nil, err
+			return "", err
 		}
 	}
 	// From here the request must finish: the provider bills the new server.
 	if err := c.Detach(); err != nil {
-		return nil, err
+		return "", err
 	}
 	o := &Order{Call: c, In: p.Input, Provider: p.Provider, Name: apiwrite.Lower(strings.Trim(p.Name, " \t\n\r\x00\v")), Token: p.Token, Key: p.Key, page: p}
 	if _, err := Kinds[p.Provider].Create(o); err != nil {
-		return nil, err
+		return "", err
 	}
-	return p.server, nil
+	return p.uuid, nil
 }
 
 func (p *Page) finish(o *Order, server *apiwrite.Record) error {
-	p.server = server
+	p.uuid = server.UUID()
 	o.Dispatch(handoff.Job{Class: `App\Jobs\ValidateNewCloudServerJob`, Args: handoff.Args{"server": handoff.Model("Server", server.ID())}})
 	// The first server of a team ends its onboarding.
 	team, err := models.Lock[models.Team](o.Ctx, o.P.TeamID)
@@ -80,8 +80,8 @@ func (p *Page) finish(o *Order, server *apiwrite.Record) error {
 	return models.Update(o.Ctx, team, apiwrite.M("show_boarding", false))
 }
 
-func scanImages(u *apiwrite.Unit, server *apiwrite.Record) error {
-	settings, err := models.Load[models.ServerSetting](u.Ctx, "server_id=$1", server.ID())
+func scanImages(u *apiwrite.Unit, server int64) error {
+	settings, err := models.Load[models.ServerSetting](u.Ctx, "server_id=$1", server)
 	if err != nil {
 		return err
 	}

@@ -146,12 +146,12 @@ func (t *Transfer) migrate(ctx context.Context) (*apiwrite.Map, error) {
 	}
 	var bundle *apiwrite.Map
 	if err := t.InTx(ctx, func(u *apiwrite.Unit) error {
-		server, err := u.List("server", "id", "id=$1", t.Server)
-		if err != nil || len(server) == 0 {
+		server, err := models.Find[models.Server](u.Ctx, t.Server)
+		if err != nil || server == nil {
 			return errors.Join(err, errors.New("the server was deleted"))
 		}
-		t.serverUUID = server[0].UUID()
-		bundle, err = Export(u, server[0], t.Version)
+		t.serverUUID = server.UUID
+		bundle, err = Export(u, server, t.Version)
 		return err
 	}); err != nil {
 		return nil, err

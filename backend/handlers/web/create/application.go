@@ -22,6 +22,7 @@ import (
 	"app/internal/sitearchive"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // applicationForm is a request that creates an application.
@@ -86,7 +87,7 @@ func (f *applicationForm) target(u *apiwrite.Unit) (createapplication.Place, err
 	if f.place, err = creating(f.c); err != nil {
 		return createapplication.Place{}, err
 	}
-	return createapplication.Place{Environment: f.place.Environment.ID, Server: at.Server.ID(), Destination: at.Record}, nil
+	return createapplication.Place{Environment: f.place.Environment.ID, Server: at.Server.ID, Destination: at.Record}, nil
 }
 
 func (f *applicationForm) destination() string { return textOf(f.in, "destination") }
@@ -173,7 +174,7 @@ func (f *applicationForm) compose() error {
 			return webshell.PlainText("Destination not found.")
 		}
 		return u.InTransaction(func() (err error) {
-			f.location, err = newresource.CreateService(f.c, u, p, services.NewService{Environment: p.Environment.ID, Server: at.Server.ID(), Destination: at.Record, Compose: source})
+			f.location, err = newresource.CreateService(f.c, u, p, services.NewService{Environment: p.Environment.ID, Server: at.Server.ID, Destination: at.Record, Compose: source})
 			return err
 		})
 	})
@@ -226,7 +227,7 @@ func (f *applicationForm) publish() error {
 		if err := sitearchive.New(u).Verify(c.Team.ID, id); err != nil {
 			return err
 		}
-		app, err = createapplication.CreateArchive(call, createapplication.Place{Environment: f.place.Environment.ID, Server: at.Server.ID(), Destination: at.Record})
+		app, err = createapplication.CreateArchive(call, createapplication.Place{Environment: f.place.Environment.ID, Server: at.Server.ID, Destination: at.Record})
 		return err
 	})
 	if err != nil {
@@ -243,7 +244,11 @@ func (f *applicationForm) publish() error {
 		}
 		store := sitearchive.New(u)
 		store.Page = true
-		_, result, err := store.Publish(site, c.Team.ID, id)
+		model, err := models.Of[models.Application](site)
+		if err != nil {
+			return err
+		}
+		_, result, err := store.Publish(model, c.Team.ID, id)
 		if err == nil && phpvalue.Filled(result.UUID) {
 			f.location = c.RouteURL("project.application.deployment.show", append(f.place.Params(), "application_uuid", app.UUID(), "deployment_uuid", result.UUID)...)
 		}

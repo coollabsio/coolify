@@ -92,7 +92,7 @@ func (s *subject) allows(ctx context.Context, d *live.Deps, user, team int64, ab
 	if s.project == nil {
 		return false, nil
 	}
-	access, _, err := webauth.MemberAccess(ctx, d.DB, user, apiwrite.Int(s.project.Raw("team_id")))
+	access, _, err := webauth.MemberAccess(ctx, d.DB, user, s.project.TeamID)
 	if err != nil || access == nil {
 		return false, err
 	}
@@ -101,7 +101,7 @@ func (s *subject) allows(ctx context.Context, d *live.Deps, user, team int64, ab
 			return false, err
 		}
 	}
-	return access.Allows(level, s.project.UUID(), s.environment.UUID(), at.UUID()), nil
+	return access.Allows(level, s.project.UUID, s.environment.UUID, at.UUID()), nil
 }
 
 // isManaged is ManagedResources::isManaged(): a coolify.json file owns the resource.

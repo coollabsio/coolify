@@ -1,8 +1,6 @@
 package servertransfer
 
 import (
-	"slices"
-
 	"app/internal/apiwrite"
 )
 
@@ -79,12 +77,13 @@ func text1(value any) string { return apiwrite.String(value) }
 
 func filled(value any) bool { return !apiwrite.Blank(value) }
 
-// unique keeps the first record of each id.
-func unique(records []*apiwrite.Record) []*apiwrite.Record {
-	list := []*apiwrite.Record{}
-	for _, record := range records {
-		if !slices.ContainsFunc(list, func(r *apiwrite.Record) bool { return r.Model.Type == record.Model.Type && r.ID() == record.ID() }) {
-			list = append(list, record)
+// unique keeps the first row of each id. All rows are of one kind.
+func unique[T any](rows []*T, id func(*T) int64) []*T {
+	list, seen := []*T{}, map[int64]bool{}
+	for _, row := range rows {
+		if !seen[id(row)] {
+			seen[id(row)] = true
+			list = append(list, row)
 		}
 	}
 	return list

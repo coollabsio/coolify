@@ -241,7 +241,10 @@ func (p *Page) queueDeployment(r deployqueue.Request, skipped string) (outcome, 
 	if err != nil {
 		return outcome{}, err
 	}
-	r.Application, r.UUID = p.Record, uuid
+	if r.Application, err = models.Of[models.Application](p.Record); err != nil {
+		return outcome{}, err
+	}
+	r.UUID = uuid
 	result, err := deployqueue.Queue(p.Unit, r)
 	if apiwrite.IsDenied(err) {
 		return say("error", "Failed to deploy.", deployqueue.BuildServerMessage)
@@ -319,8 +322,12 @@ func stopApplication(p *Page) (outcome, error) {
 	if settings != nil && settings.StopGracePeriod != nil {
 		period = *settings.StopGracePeriod
 	}
+	app, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return outcome{}, err
+	}
 	if err := p.stop(stopping.GracePeriod(period), func() error {
-		lifecycle.StopApplication(p.Unit, p.Record, p.cleanup())
+		lifecycle.StopApplication(p.Unit, app, p.cleanup())
 		return nil
 	}); err != nil {
 		return outcome{}, err
@@ -391,7 +398,11 @@ func stopService(p *Page) (outcome, error) {
 	if containers > 5 {
 		seconds = 10
 	}
-	return outcome{}, p.stop(seconds, func() error { return lifecycle.StopService(p.Unit, p.Record, p.stopOptions()) })
+	service, err := models.Of[models.Service](p.Record)
+	if err != nil {
+		return outcome{}, err
+	}
+	return outcome{}, p.stop(seconds, func() error { return lifecycle.StopService(p.Unit, service, p.stopOptions()) })
 }
 
 func restartPlan(p *Page) (outcome, error) {
@@ -435,7 +446,11 @@ func (p *Page) runService(event string, o services.Options) (outcome, error) {
 	if err := p.Authorize("deploy"); err != nil {
 		return outcome{}, err
 	}
-	id, err := lifecycle.DeployService(&apiwrite.Call{Unit: p.Unit, R: p.R}, p.Record, o)
+	service, err := models.Of[models.Service](p.Record)
+	if err != nil {
+		return outcome{}, err
+	}
+	id, err := lifecycle.DeployService(&apiwrite.Call{Unit: p.Unit, R: p.R}, service, o)
 	if refused, ok := errors.AsType[*lifecycle.Refusal](err); ok {
 		return say("error", "Error", refused.Message)
 	}

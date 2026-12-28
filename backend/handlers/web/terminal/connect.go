@@ -174,7 +174,7 @@ func openResource(c *webauth.Context, kind, uuid string) (r resource, err error)
 				r.names = []string{r.uuid}
 			}
 		case "service":
-			r.names, err = runningParts(u, p.Record)
+			r.names, err = runningParts(u, p.Record.ID(), r.uuid)
 		}
 		return err
 	})
@@ -233,10 +233,10 @@ func applicationContainers(c *webauth.Context, s *webservers.Server, uuid string
 	return names, err
 }
 
-func runningParts(u *apiwrite.Unit, service *apiwrite.Record) ([]string, error) {
+func runningParts(u *apiwrite.Unit, service int64, uuid string) ([]string, error) {
 	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT name FROM (
  SELECT 1 part,id,name FROM service_applications WHERE service_id=$1 AND deleted_at IS NULL AND status LIKE '%running%' UNION ALL
- SELECT 2,id,name FROM service_databases WHERE service_id=$1 AND deleted_at IS NULL AND status LIKE '%running%') parts ORDER BY part,id`, service.ID())
+ SELECT 2,id,name FROM service_databases WHERE service_id=$1 AND deleted_at IS NULL AND status LIKE '%running%') parts ORDER BY part,id`, service)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +247,7 @@ func runningParts(u *apiwrite.Unit, service *apiwrite.Record) ([]string, error) 
 		if err := rows.Scan(&name); err != nil {
 			return nil, err
 		}
-		names = append(names, name+"-"+service.UUID())
+		names = append(names, name+"-"+uuid)
 	}
 	return names, rows.Err()
 }

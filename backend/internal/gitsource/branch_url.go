@@ -7,23 +7,20 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 var credentials = regexp.MustCompile(`(?i)^(https?://)[^/@\s]*@`)
 
 // BranchURL is $application->gitBranchLocation of a git based application. The source can be nil. "" means null.
-func BranchURL(app, source *apiwrite.Record) string {
-	repository, directory := app.Text("git_repository"), "/"
-	if app.Raw("base_directory") != nil {
-		directory = app.Text("base_directory")
-	}
-	tree := "/tree/"
+func BranchURL(app *models.Application, source *apiwrite.Record) string {
+	repository, tree := app.GitRepository, "/tree/"
 	if strings.Contains(repository, "bitbucket") {
 		tree = "/src/"
 	}
-	at := app.Text("git_branch") + directory
+	at := app.GitBranch + app.BaseDirectory
 	https := HTTPSURL(repository)
-	if source != nil && source.Raw("html_url") != nil && app.Raw("git_repository") != nil && app.Raw("git_branch") != nil {
+	if source != nil && source.Raw("html_url") != nil {
 		if source.Model.Type == "gitea_app" {
 			tree = "/src/branch/"
 		}

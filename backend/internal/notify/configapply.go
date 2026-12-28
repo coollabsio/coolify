@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -14,18 +15,18 @@ func init() {
 }
 
 func configApplyFailed(b *builder) *Notification {
-	revision := b.model("revision")
+	revision := arg[models.EnvironmentConfigRevision](b, "revision")
 	message := "The apply failed."
-	if failure := revision.Get("error"); failure != nil {
-		message = apiwrite.String(failure)
+	if revision.Error != nil {
+		message = *revision.Error
 	}
 	return configMessage(b, revision, "coolify.json was not applied", message, "project_config_failed", true)
 }
 
 func configApprovalNeeded(b *builder) *Notification {
-	revision := b.model("revision")
+	revision := arg[models.EnvironmentConfigRevision](b, "revision")
 	var changes []any
-	if plan, ok := revision.Get("plan").(*apiwrite.Map); ok && plan != nil {
+	if plan, ok := revision.Plan.Decode().(*apiwrite.Map); ok && plan != nil {
 		changes = items(plan.Get("changes"))
 	}
 	var removed []string
@@ -41,14 +42,14 @@ func configApprovalNeeded(b *builder) *Notification {
 	return configMessage(b, revision, "coolify.json waits for approval", message, "project_config_approval_needed", false)
 }
 
-func configMessage(b *builder, revision *apiwrite.Record, title, message, event string, isError bool) *Notification {
-	at := &subject{Record: revision}
-	if from := first[models.EnvironmentConfigLink](b, "id=$1", revision.Raw("link_id")); from != nil {
-		at.environment = b.one("environment", "id=$1", from.EnvironmentID)
+func configMessage(b *builder, revision *models.EnvironmentConfigRevision, title, message, event string, isError bool) *Notification {
+	at := &subject{}
+	if from := first[models.EnvironmentConfigLink](b, "id=$1", revision.LinkID); from != nil {
+		at.environment = first[models.Environment](b, "id=$1", from.EnvironmentID)
 	}
-	at.project = b.one("project", "id=$1", at.environment.Raw("project_id"))
-	project, environment, url := at.project.Text("name"), at.environment.Text("name"), at.environmentURL(b.base)+"/configuration"
-	commit := revision.Text("commit_sha")
+	at.project = first[models.Project](b, "id=$1", at.environment.ProjectID)
+	project, environment, url := at.project.Name, at.environment.Name, at.environmentURL(b.base)+"/configuration"
+	commit := phpvalue.OrEmpty(revision.CommitSha)
 	summary := project + " / " + environment
 	if commit != "" && commit != "0" {
 		summary += " (commit " + commit[:min(7, len(commit))] + ")"
@@ -64,7 +65,7 @@ func configMessage(b *builder, revision *apiwrite.Record, title, message, event 
 	n.cards(title, level, summary, summary, link("Open in Coolify", url))
 	n.telegram = "Coolify: " + title + ". " + summary
 	n.webhook = apiwrite.M("success", !isError, "message", title, "event", event, "project", project, "environment", environment,
-		"revision_uuid", revision.UUID(), "commit_sha", revision.Get("commit_sha"), "details", message, "url", url)
+		"revision_uuid", revision.UUID, "commit_sha", revision.CommitSha, "details", message, "url", url)
 	n.mail = actionMail("Coolify: "+title+" - "+project+" / "+environment, summary, "Open the Configuration tab", url, fmt.Sprint(b.d.Now().Year()))
 	return n
 }

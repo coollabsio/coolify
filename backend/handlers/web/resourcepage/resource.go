@@ -49,20 +49,20 @@ func (r *Resource) Settings(u *apiwrite.Unit) (*models.ApplicationSetting, error
 }
 
 // Server is destination.server, or nil.
-func (r *Resource) Server(u *apiwrite.Unit) (*apiwrite.Record, error) {
+func (r *Resource) Server(u *apiwrite.Unit) (*models.Server, error) {
 	table := "standalone_dockers"
 	if strings.HasSuffix(r.Text("destination_type"), "SwarmDocker") {
 		table = "swarm_dockers"
 	}
-	return webplace.First(u, "server", "id", "id=(SELECT server_id FROM "+table+" WHERE id=$1)", r.Raw("destination_id"))
+	return models.First[models.Server](u.Ctx, "id", "id=(SELECT server_id FROM "+table+" WHERE id=$1)", r.Raw("destination_id"))
 }
 
 // Timezone is getServerTimezone(). The empty name stands for UTC.
-func Timezone(u *apiwrite.Unit, server *apiwrite.Record) (string, error) {
+func Timezone(u *apiwrite.Unit, server *models.Server) (string, error) {
 	if server == nil {
 		return "", nil
 	}
-	settings, err := models.SettingsOf(u.Ctx, server.ID())
+	settings, err := models.SettingsOf(u.Ctx, server.ID)
 	if err != nil || settings == nil {
 		return "", err
 	}

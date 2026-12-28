@@ -38,7 +38,7 @@ const (
 // host is a server with its rows. The records are read once, at the start of the deployment.
 type host struct {
 	*remote.Server
-	row      *apiwrite.Record
+	row      *models.Server
 	settings *models.ServerSetting
 }
 
@@ -218,11 +218,10 @@ func inDocker(container, command string) string {
 func (d *deployment) loadHost(id int64) *host {
 	h := &host{}
 	d.tx(func(u *apiwrite.Unit) error {
-		rows, err := u.List("server", "id", "id=$1", id)
-		if err != nil || len(rows) == 0 {
+		var err error
+		if h.row, err = models.Find[models.Server](u.Ctx, id); err != nil || h.row == nil {
 			return err
 		}
-		h.row = rows[0]
 		if h.settings, err = models.Load[models.ServerSetting](u.Ctx, "server_id=$1", id); err != nil {
 			return err
 		}
@@ -246,7 +245,7 @@ func (d *deployment) construct() {
 		if d.row == nil {
 			return live.ErrMissingModel
 		}
-		if d.application, err = deployqueue.Application(u, d.row, false); err != nil {
+		if d.application, err = applicationOf(u, d.row, false); err != nil {
 			return err
 		}
 		if d.application == nil {
@@ -322,14 +321,19 @@ func (d *deployment) construct() {
 	if d.pullRequest == 0 {
 		return
 	}
+	model := d.applicationModel()
 	d.tx(func(u *apiwrite.Unit) (err error) {
-		if d.preview, err = previews.Find(u, app, d.pullRequest); err != nil || d.preview == nil {
+		if d.preview, err = previews.Find(u, model, d.pullRequest); err != nil || d.preview == nil {
 			return err
 		}
 		if d.buildPack == "dockerimage" && d.previewImageTag == "" {
 			d.previewImageTag = phpvalue.OrEmpty(d.preview.DockerRegistryImageTag)
 		}
-		err = previews.GenerateDomain(u, app, d.preview, compose.PreviewDomains{KeepExisting: true})
+		if err := previews.GenerateDomain(u, model, d.preview, compose.PreviewDomains{KeepExisting: true}); err != nil {
+			return err
+		}
+		// The domain of a Compose preview also changes the application.
+		d.application, err = models.Record(u.Ctx, model)
 		return err
 	})
 	if d.githubApp() {
@@ -338,6 +342,22 @@ func (d *deployment) construct() {
 	if d.buildPack == "dockerfile" && php.Truthy(app.Text("dockerfile_location")) {
 		d.dockerfileLocation = validatePath(app.Text("dockerfile_location"), "dockerfile_location")
 	}
+}
+
+// applicationOf reads the application of a deployment. It is nil when it does not exist.
+func applicationOf(u *apiwrite.Unit, row *models.ApplicationDeploymentQueue, trashed bool) (*apiwrite.Record, error) {
+	app, err := deployqueue.Application(u, row, trashed)
+	if err != nil || app == nil {
+		return nil, err
+	}
+	return models.Record(u.Ctx, app)
+}
+
+// applicationModel is the typed application, with the values that the deployment changed.
+func (d *deployment) applicationModel() *models.Application {
+	app, err := models.Of[models.Application](d.application)
+	d.check(err)
+	return app
 }
 
 // loadSource reads the Git source of the application. Without one, the source is "other".

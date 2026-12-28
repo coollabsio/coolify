@@ -14,12 +14,8 @@ import (
 
 // deleteBackup deletes the archives on the server and on S3, and then the schedule. The archives that were deleted before a
 // failure stay recorded. The reason of a failure is a 409.
-func (t *target) deleteBackup(backup *apiwrite.Record) error {
+func (t *target) deleteBackup(schedule *models.ScheduledVolumeBackup) error {
 	c := t.call
-	schedule, err := models.Of[models.ScheduledVolumeBackup](backup)
-	if err != nil {
-		return err
-	}
 	server, err := t.server()
 	if err != nil && !errors.Is(err, errNoServer) && !errors.Is(err, remote.ErrServerNotFound) {
 		return err

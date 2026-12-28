@@ -10,6 +10,7 @@ import (
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/models"
 )
 
 // Environment is webaction.Environment with the time zone of the application. The shared code opens its own transactions, so
@@ -25,7 +26,7 @@ func Environment(c *webauth.Context) (*serverstate.Env, error) {
 // ErrServerGone gives a 500, as the missing record does in PHP.
 var ErrServerGone = errors.New("the server of the resource is gone")
 
-func PrimaryNetwork(p *resources.Page) (network, server *apiwrite.Record, err error) {
+func PrimaryNetwork(p *resources.Page) (network *apiwrite.Record, server *models.Server, err error) {
 	kind := "standalone_docker"
 	if p.Record.Text("destination_type") == apiwrite.ModelOf("swarm_docker").Class {
 		kind = "swarm_docker"
@@ -34,7 +35,7 @@ func PrimaryNetwork(p *resources.Page) (network, server *apiwrite.Record, err er
 		return nil, nil, err
 	}
 	if network != nil {
-		server, err = webplace.First(p.Unit, "server", "id", "id=$1", network.Raw("server_id"))
+		server, err = models.First[models.Server](p.Unit.Ctx, "id", "id=$1", network.Raw("server_id"))
 	}
 	if err == nil && server == nil {
 		err = ErrServerGone
@@ -51,7 +52,7 @@ func RefreshPrimary(p *resources.Page, env *serverstate.Env) error {
 	if err := p.Unit.Commit(); err != nil {
 		return err
 	}
-	server, err := serverstate.Load(p, env.DB, primary.ID())
+	server, err := serverstate.Load(p, env.DB, primary.ID)
 	if err != nil || server == nil || !env.Functional(server) {
 		return err
 	}

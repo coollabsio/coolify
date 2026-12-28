@@ -35,11 +35,15 @@ func queryBool(query url.Values, name string, fallback bool) (value, ok bool) {
 // Delete deletes a server. The records go at once, and the action DeleteServer
 // deletes the resources and the cloud server.
 func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
-	server, err := c.FindRouted("server")
+	resource, err := c.FindRouted("server")
 	if err != nil {
 		return nil, err
 	}
-	if err := c.Authorize("delete", server); err != nil {
+	if err := c.Authorize("delete", resource); err != nil {
+		return nil, err
+	}
+	server, err := models.Of[models.Server](resource.Record)
+	if err != nil {
 		return nil, err
 	}
 	query := c.R.URL.Query()
@@ -53,14 +57,14 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 		options[name] = value
 	}
 	fromProvider, removeKey, removeResources := options["delete_from_provider"], options["remove_ssh_key"], options["remove_resources_from_server"]
-	about := apiwrite.M("team_id", c.P.TeamID, "server_uuid", server.UUID(), "server_name", server.Get("name"), "ip", apiwrite.ServerIP(server.Record))
+	about := apiwrite.M("team_id", c.P.TeamID, "server_uuid", server.UUID, "server_name", server.Name, "ip", apiwrite.ServerIP(resource.Record))
 
 	// Another Coolify instance manages a transferred server, so only the records of this instance go.
-	if apiwrite.TransferredAway(server.Record) {
+	if server.IsTransferredAway() {
 		if fromProvider || removeKey {
 			return nil, apiwrite.FailMessage(422, "This server is managed by another Coolify instance. Delete its cloud server or SSH key from that instance.")
 		}
-		if err := servers.DeleteArchive(c.Unit, server.Record, &c.P); err != nil {
+		if err := servers.DeleteArchive(c.Unit, server, &c.P); err != nil {
 			return nil, err
 		}
 		about.Set("archive", true)
@@ -70,7 +74,7 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return apiwrite.Message(200, "Server deleted.")
 	}
 
-	resources, err := servers.Resources(c.Unit, server.ID(), &c.P)
+	resources, err := servers.Resources(c.Unit, server.ID, &c.P)
 	if err != nil {
 		return nil, err
 	}
@@ -83,11 +87,11 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if primary > 0 && !force {
 		return nil, apiwrite.FailMessage(400, "Server has resources. Use ?force=true to delete all resources and the server, or delete resources manually first.")
 	}
-	if server.ID() == 0 {
+	if server.ID == 0 {
 		return nil, apiwrite.FailMessage(400, "Local server cannot be deleted.")
 	}
 	if fromProvider {
-		if err := providerTokens(c, server.Record); err != nil {
+		if err := providerTokens(c, server); err != nil {
 			return nil, err
 		}
 	}
@@ -106,17 +110,17 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	// Applications that use the server only as an additional destination keep running on their other servers.
-	if err := servers.DetachAdditionalApplications(c.Unit, server.ID(), &c.P, removeResources); err != nil {
+	if err := servers.DetachAdditionalApplications(c.Unit, server.ID, &c.P, removeResources); err != nil {
 		return nil, err
 	}
-	if err := c.Delete(server.Record); err != nil {
+	if err := models.Delete(c.Ctx, server); err != nil {
 		return nil, err
 	}
 	c.Dispatch(handoff.Job{Class: `App\Actions\Server\DeleteServer`, Args: handoff.Args{
-		"serverId": server.ID(), "deleteFromHetzner": fromProvider, "hetznerServerId": server.Get("hetzner_server_id"),
-		"cloudProviderTokenId": server.Get("cloud_provider_token_id"), "teamId": server.Get("team_id"),
-		"deleteFromVultr": fromProvider, "vultrInstanceId": server.Get("vultr_instance_id"),
-		"deleteFromDigitalOcean": fromProvider, "digitalOceanDropletId": server.Get("digitalocean_droplet_id"),
+		"serverId": server.ID, "deleteFromHetzner": fromProvider, "hetznerServerId": server.HetznerServerID,
+		"cloudProviderTokenId": server.CloudProviderTokenID, "teamId": server.TeamID,
+		"deleteFromVultr": fromProvider, "vultrInstanceId": server.VultrInstanceID,
+		"deleteFromDigitalOcean": fromProvider, "digitalOceanDropletId": server.DigitalOceanDropletID,
 		"deleteFromHostinger": false, "hostingerVirtualMachineId": nil, "removeResourcesFromServer": removeResources,
 	}})
 	about.Set("force", force)
@@ -129,19 +133,22 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 }
 
 // providerTokens checks that the team can delete the cloud servers of the server.
-func providerTokens(c *apiwrite.Call, server *apiwrite.Record) error {
+func providerTokens(c *apiwrite.Call, server *models.Server) error {
 	linked := false
-	for _, provider := range [][2]string{{"hetzner", "hetzner_server_id"}, {"vultr", "vultr_instance_id"}, {"digitalocean", "digitalocean_droplet_id"}} {
-		if !apiwrite.Bool(server.Get(provider[1])) {
+	for _, provider := range []struct {
+		name    string
+		machine any
+	}{{"hetzner", server.HetznerServerID}, {"vultr", server.VultrInstanceID}, {"digitalocean", server.DigitalOceanDropletID}} {
+		if !apiwrite.Bool(provider.machine) {
 			continue
 		}
 		linked = true
-		found, err := models.ExistsOwned[models.CloudProviderToken](c.Ctx, apiwrite.Int(server.Raw("team_id")), "provider=$2", provider[0])
+		found, err := models.ExistsOwned[models.CloudProviderToken](c.Ctx, server.TeamID, "provider=$2", provider.name)
 		if err != nil {
 			return err
 		}
 		if !found {
-			return apiwrite.FailMessage(422, "No "+provider[0]+" token found for this team. Add one before deleting the server from the cloud provider.")
+			return apiwrite.FailMessage(422, "No "+provider.name+" token found for this team. Add one before deleting the server from the cloud provider.")
 		}
 	}
 	if !linked {
@@ -150,11 +157,7 @@ func providerTokens(c *apiwrite.Call, server *apiwrite.Record) error {
 	return nil
 }
 
-func removeAuthorizedKey(c *apiwrite.Call, resource *apiwrite.Resource) (*apiwrite.Response, error) {
-	server, err := models.Of[models.Server](resource.Record)
-	if err != nil {
-		return nil, err
-	}
+func removeAuthorizedKey(c *apiwrite.Call, server *models.Server) (*apiwrite.Response, error) {
 	settings, err := models.SettingsOf(c.Ctx, server.ID)
 	if err != nil {
 		return nil, err

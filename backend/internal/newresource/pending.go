@@ -14,6 +14,7 @@ import (
 	"app/internal/places"
 	"app/internal/services"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const OneClick = "one-click-service-"
@@ -57,7 +58,7 @@ func (n *Pending) Create(c *webauth.Context, u *apiwrite.Unit, p *places.Place, 
 		}
 		return c.RouteURL("project.database.configuration", append(p.Params(), "database_uuid", database.UUID())...), nil
 	}
-	return CreateService(c, u, p, services.NewService{Environment: p.Environment.ID, Server: at.Server.ID(), Destination: at.Record, Compose: n.template.Compose, Template: n.template})
+	return CreateService(c, u, p, services.NewService{Environment: p.Environment.ID, Server: at.Server.ID, Destination: at.Record, Compose: n.template.Compose, Template: n.template})
 }
 
 func CreateService(c *webauth.Context, u *apiwrite.Unit, p *places.Place, service services.NewService) (string, error) {
@@ -73,7 +74,11 @@ func CreateService(c *webauth.Context, u *apiwrite.Unit, p *places.Place, servic
 		return "", err
 	}
 	if service.Template == nil {
-		if err := services.ApplyPrerequisites(u, record); err != nil {
+		created, err := models.Of[models.Service](record)
+		if err != nil {
+			return "", err
+		}
+		if err := services.ApplyPrerequisites(u, created); err != nil {
 			return "", err
 		}
 	}

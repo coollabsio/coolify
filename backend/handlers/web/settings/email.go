@@ -23,7 +23,7 @@ var emailColumns = [][2]string{
 }
 
 func provider(settings *apiwrite.Record) string {
-	if provider := notify.Provider(settings); provider != "" {
+	if provider := notify.Provider(apiwrite.Bool(settings.Get("resend_enabled")), apiwrite.Bool(settings.Get("smtp_enabled"))); provider != "" {
 		return provider
 	}
 	return "none"
@@ -40,7 +40,7 @@ func Email(c *webauth.Context) (*webauth.Response, error) {
 // showEmail renders the page. After a failed action the form keeps the values of the user.
 func showEmail(c *webauth.Context, failed bool) (*webauth.Response, error) {
 	var props inertia.Props
-	err := read(c, func(_ *apiwrite.Unit, settings *apiwrite.Record) error {
+	err := change(c, func(_ *apiwrite.Unit, settings *apiwrite.Record) error {
 		active := provider(settings)
 		form := inertia.P("emailProvider", active)
 		for _, field := range emailColumns {
@@ -158,7 +158,7 @@ func refused(errs *apiwrite.Errors) error {
 
 // SaveEmail saves the form of the email settings.
 func SaveEmail(c *webauth.Context) (string, error) {
-	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+	err := change(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		data := emailInput(c, settings)
 		var errs *apiwrite.Errors
 		switch data.Get("emailProvider") {
@@ -223,7 +223,7 @@ func scalar(value any) bool {
 // SendTestEmail saves the sender on the page and sends an email with it, at most once in 10 seconds for the team.
 func SendTestEmail(c *webauth.Context) (string, error) {
 	asNotification, to := c.Form().Boolean("testUsesNotificationSender", false), ""
-	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+	err := change(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		data := emailInput(c, settings)
 		to, _ = c.Form().Get("testEmailAddress").(string)
 		data.Set("testEmailAddress", emptyToNil(to))
@@ -277,7 +277,7 @@ func SwitchSMTPServer(c *webauth.Context) (message string, err error) {
 	if !isText || id == "active" {
 		return "", errNothing
 	}
-	err = read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+	err = change(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		found, err := smtpservers.Switch(settings, id)
 		if err != nil {
 			return err
@@ -302,7 +302,7 @@ func RenameSMTPServer(c *webauth.Context) (string, error) {
 	if err := refused(smtpservers.InvalidName(name)); err != nil {
 		return "", err
 	}
-	return "SMTP server renamed.", read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+	return "SMTP server renamed.", change(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		if err := settings.Set("smtp_server_name", name); err != nil {
 			return err
 		}
@@ -312,7 +312,7 @@ func RenameSMTPServer(c *webauth.Context) (string, error) {
 
 // DeleteSMTPServer deletes the active SMTP server.
 func DeleteSMTPServer(c *webauth.Context) (message string, err error) {
-	err = read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+	err = change(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		name := smtpservers.Name(settings)
 		deleted, err := smtpservers.DeleteActive(settings)
 		if err != nil {

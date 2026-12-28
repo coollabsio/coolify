@@ -170,13 +170,13 @@ func (c *Console) moveDeployment(id int64) (item moved, err error) {
 			item.problem = "The application no longer exists."
 			return nil
 		}
-		server, err := u.Load("server", "id=$1", old.ServerID)
+		server, err := models.Load[models.Server](u.Ctx, "id=$1", old.ServerID)
 		if err != nil {
 			return err
 		}
 		var destination *apiwrite.Record
 		if server != nil {
-			if destination, err = u.Load("standalone_docker", "id::text=$1 AND server_id=$2", old.DestinationID, server.ID()); err != nil {
+			if destination, err = u.Load("standalone_docker", "id::text=$1 AND server_id=$2", old.DestinationID, server.ID); err != nil {
 				return err
 			}
 		}
@@ -193,7 +193,7 @@ func (c *Console) moveDeployment(id int64) (item moved, err error) {
 			return err
 		}
 		var team int64
-		err = u.Tx.QueryRowContext(u.Ctx, `SELECT p.team_id FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1`, app.Raw("environment_id")).Scan(&team)
+		err = u.Tx.QueryRowContext(u.Ctx, `SELECT p.team_id FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1`, app.EnvironmentID).Scan(&team)
 		if err == nil {
 			err = deployqueue.CleanUpCancelled(u, old, team)
 		}
@@ -239,7 +239,7 @@ func (c *Console) moveDeployment(id int64) (item moved, err error) {
 	return item, err
 }
 
-func copyOf(old *models.ApplicationDeploymentQueue, app, server, destination *apiwrite.Record) deployqueue.Request {
+func copyOf(old *models.ApplicationDeploymentQueue, app *models.Application, server *models.Server, destination *apiwrite.Record) deployqueue.Request {
 	r := deployqueue.Request{Application: app, PullRequest: old.PullRequestID, Commit: old.Commit,
 		Force: old.ForceRebuild, API: old.IsAPI, MCP: old.IsMCP, RestartOnly: old.RestartOnly, Rollback: old.Rollback, OnlyThisServer: old.OnlyThisServer,
 		GitType: old.GitType, ImageTag: old.DockerRegistryImageTag, Server: server, Destination: destination, ParentUUID: old.ParentDeploymentUUID, BypassedBy: old.ScanGateBypassedBy}

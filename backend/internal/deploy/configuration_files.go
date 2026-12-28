@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/dockerconf"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/storages"
 	"app/models"
@@ -29,9 +30,9 @@ func (d *deployment) placeOf(composeFile string) storages.Deployment {
 }
 
 // fileStorages reads the file storages of the application.
-func (d *deployment) fileStorages() (volumes []*apiwrite.Record) {
+func (d *deployment) fileStorages() (volumes []*models.LocalFileVolume) {
 	d.tx(func(u *apiwrite.Unit) (err error) {
-		volumes, err = u.List("local_file_volume", "id", "resource_type=$1 AND resource_id=$2", d.application.Model.Class, d.application.ID())
+		volumes, err = models.List[models.LocalFileVolume](u.Ctx, "id", "resource_type=$1 AND resource_id=$2", d.application.Model.Class, d.application.ID())
 		return err
 	})
 	return volumes
@@ -48,14 +49,14 @@ func (d *deployment) storageFiles(pullRequest int64, place storages.Deployment) 
 }
 
 // storageWarning logs an error of a storage. It does not stop the deployment: Docker Compose still starts the containers.
-func (d *deployment) storageWarning(volume *apiwrite.Record, err error) {
+func (d *deployment) storageWarning(volume *models.LocalFileVolume, err error) {
 	if err == nil {
 		return
 	}
 	if d.ctx.Err() != nil {
 		d.throw(err)
 	}
-	d.warn("%s", "Warning: Could not prepare storage for "+volume.Text("mount_path")+": "+err.Error())
+	d.warn("%s", "Warning: Could not prepare storage for "+phpvalue.OrEmpty(volume.MountPath)+": "+err.Error())
 }
 
 // writeConfigurations is write_deployment_configurations().
@@ -106,8 +107,8 @@ func (d *deployment) initializeStorages(place storages.Deployment) {
 	d.writeMissingContentFiles(place.ComposeFile, place.ProjectDirectory, place.EnvFile)
 	files := d.storageFiles(d.fileStoragePullRequest(), place)
 	for _, volume := range d.fileStorages() {
-		if yes(volume, "is_host_file") || !yes(volume, "pending_initialization") && d.pullRequest == 0 &&
-			(!d.preserveRepository || yes(volume, "is_based_on_git") || yes(volume, "is_directory")) {
+		if volume.IsHostFile || !volume.PendingInitialization && d.pullRequest == 0 &&
+			(!d.preserveRepository || volume.IsBasedOnGit || volume.IsDirectory) {
 			continue
 		}
 		d.storageWarning(volume, d.initializeStorage(files, volume))
@@ -121,7 +122,7 @@ func (d *deployment) initializeStorages(place storages.Deployment) {
 }
 
 // initializeStorage is initializeOnServer().
-func (d *deployment) initializeStorage(files dockerconf.Files, volume *apiwrite.Record) error {
+func (d *deployment) initializeStorage(files dockerconf.Files, volume *models.LocalFileVolume) error {
 	// A preview does not change a file that is on the server already.
 	if d.pullRequest != 0 && !d.preserveRepository {
 		path, err := files.Resolve(d.ctx, volume)
@@ -133,27 +134,23 @@ func (d *deployment) initializeStorage(files dockerconf.Files, volume *apiwrite.
 			return err
 		}
 	}
-	if err := d.saveStorage(files, volume); err != nil || !yes(volume, "pending_initialization") {
+	if err := d.saveStorage(files, volume); err != nil || !volume.PendingInitialization {
 		return err
 	}
 	return d.Write.InTx(d.ctx, func(u *apiwrite.Unit) error {
-		if err := volume.Set("pending_initialization", false); err != nil {
-			return err
-		}
-		return u.SaveQuietly(volume)
+		return models.UpdateQuietly(u.Ctx, volume, apiwrite.M("pending_initialization", false))
 	})
 }
 
 // saveStorage is saveStorageOnServer(). A file on the server at the place of a directory changes the storage to a file.
-func (d *deployment) saveStorage(files dockerconf.Files, volume *apiwrite.Record) error {
+func (d *deployment) saveStorage(files dockerconf.Files, volume *models.LocalFileVolume) error {
 	content, err := files.Save(d.ctx, volume)
 	if err != nil || content == nil {
 		return err
 	}
-	if err := volume.Fill(apiwrite.M("content", *content, "is_directory", false)); err != nil {
-		return err
-	}
-	if err := d.Write.InTx(d.ctx, func(u *apiwrite.Unit) error { return u.Save(volume) }); err != nil || yes(volume, "pending_initialization") {
+	if err := d.Write.InTx(d.ctx, func(u *apiwrite.Unit) error {
+		return models.Update(u.Ctx, volume, apiwrite.M("content", *content, "is_directory", false))
+	}); err != nil || volume.PendingInitialization {
 		return err
 	}
 	return errors.New("The following file is a file on the server, but you are trying to mark it as a directory. Please delete the file on the server or mark it as directory.")
@@ -161,8 +158,8 @@ func (d *deployment) saveStorage(files dockerconf.Files, volume *apiwrite.Record
 
 // pinStorage is pinComposeHostPath(): later deployments mount the same path, also when the variable changes, so the data
 // never moves without the user.
-func (d *deployment) pinStorage(files dockerconf.Files, volume *apiwrite.Record) error {
-	if yes(volume, "is_host_file") || !strings.Contains(volume.Text("fs_path"), "$") {
+func (d *deployment) pinStorage(files dockerconf.Files, volume *models.LocalFileVolume) error {
+	if volume.IsHostFile || !strings.Contains(volume.FsPath, "$") {
 		return nil
 	}
 	path, mounted, err := files.Bind(d.ctx, volume)
@@ -170,10 +167,7 @@ func (d *deployment) pinStorage(files dockerconf.Files, volume *apiwrite.Record)
 		return err
 	}
 	return d.Write.InTx(d.ctx, func(u *apiwrite.Unit) error {
-		if err := errors.Join(volume.Set("fs_path", path), volume.Set("variable_fs_path", nil)); err != nil {
-			return err
-		}
-		return u.SaveQuietly(volume)
+		return models.UpdateQuietly(u.Ctx, volume, apiwrite.M("fs_path", path, "variable_fs_path", nil))
 	})
 }
 
@@ -186,7 +180,7 @@ func (d *deployment) inspectRepositoryFiles(place storages.Deployment) {
 	base := storages.Workdir(d.application)
 	files := d.storageFiles(0, place)
 	for _, volume := range d.fileStorages() {
-		if yes(volume, "is_host_file") {
+		if volume.IsHostFile {
 			continue
 		}
 		path, err := files.Resolve(d.ctx, volume)
@@ -199,32 +193,29 @@ func (d *deployment) inspectRepositoryFiles(place storages.Deployment) {
 			continue
 		}
 		d.toBuildServer()
-		changed := d.takeRepositoryType(volume, "stat -c '%F' -- "+remote.Quote(d.workdir+"/"+inside))
+		changes := d.repositoryType(volume, "stat -c '%F' -- "+remote.Quote(d.workdir+"/"+inside))
 		if d.useBuildServer {
 			d.server = d.mainServer
 		}
-		if !changed {
+		if changes == nil {
 			continue
 		}
-		d.check(volume.Set("pending_initialization", false))
-		d.tx(func(u *apiwrite.Unit) error { return u.Save(volume) })
+		changes.Set("pending_initialization", false)
+		d.tx(func(u *apiwrite.Unit) error { return models.Update(u.Ctx, volume, changes) })
 	}
 }
 
-// takeRepositoryType sets the type that stat gives for the file in the repository, without saving it.
-func (d *deployment) takeRepositoryType(volume *apiwrite.Record, stat string) (changed bool) {
-	key := fmt.Sprintf("file_stat_%d", volume.ID())
+// repositoryType gives the changes for the type that stat gives for the file in the repository, and nil for the same type.
+func (d *deployment) repositoryType(volume *models.LocalFileVolume, stat string) *apiwrite.Map {
+	key := fmt.Sprintf("file_stat_%d", volume.ID)
 	d.run(command{text: d.inHelper(stat), hidden: true, ignoreErrors: true, save: key})
-	isDirectory := yes(volume, "is_directory")
 	switch found := d.savedText(key); {
-	case found == "directory" && !isDirectory:
-		d.check(volume.Fill(apiwrite.M("is_directory", true, "content", nil)))
-	case found == "regular file" && isDirectory:
-		d.check(volume.Fill(apiwrite.M("is_directory", false, "is_based_on_git", true)))
-	default:
-		return false
+	case found == "directory" && !volume.IsDirectory:
+		return apiwrite.M("is_directory", true, "content", nil)
+	case found == "regular file" && volume.IsDirectory:
+		return apiwrite.M("is_directory", false, "is_based_on_git", true)
 	}
-	return true
+	return nil
 }
 
 // syncPreservedStorageTypes is syncPreservedStorageTypesWithRepository(). A preview has the code of its pull request, so
@@ -236,15 +227,18 @@ func (d *deployment) syncPreservedStorageTypes() {
 	pullRequest := d.fileStoragePullRequest()
 	files := d.storageFiles(pullRequest, storages.Deployment{})
 	for _, volume := range d.fileStorages() {
-		if volume.Raw("compose_status") == "detached" || d.pullRequest != 0 && !dockerconf.HasPreviewCopy(volume, pullRequest) {
+		if volume.IsDetached() || d.pullRequest != 0 && !dockerconf.HasPreviewCopy(volume, pullRequest) {
 			continue
 		}
-		path := strings.ReplaceAll(volume.Text("fs_path"), storages.Workdir(d.application), d.workdir)
-		if !d.takeRepositoryType(volume, "stat -c '%F' "+remote.Quote(path)) {
+		path := strings.ReplaceAll(volume.FsPath, storages.Workdir(d.application), d.workdir)
+		changes := d.repositoryType(volume, "stat -c '%F' "+remote.Quote(path))
+		if changes == nil {
 			continue
 		}
 		if d.pullRequest == 0 {
-			d.tx(func(u *apiwrite.Unit) error { return u.Save(volume) })
+			d.tx(func(u *apiwrite.Unit) error { return models.Update(u.Ctx, volume, changes) })
+		} else if volume.IsDirectory = !volume.IsDirectory; volume.IsDirectory {
+			volume.Content = nil
 		}
 		d.check(files.Delete(d.ctx, volume))
 		d.check(d.saveStorage(files, volume))
@@ -257,7 +251,7 @@ func (d *deployment) restoreStorages(composeFile string) {
 	workdir := storages.Workdir(d.application)
 	files := d.storageFiles(d.fileStoragePullRequest(), storages.Deployment{ComposeFile: composeFile, ProjectDirectory: workdir, EnvFile: workdir + "/.env"})
 	for _, volume := range d.fileStorages() {
-		if !yes(volume, "is_host_file") && !yes(volume, "is_based_on_git") && !yes(volume, "is_directory") {
+		if !volume.IsHostFile && !volume.IsBasedOnGit && !volume.IsDirectory {
 			d.storageWarning(volume, d.saveStorage(files, volume))
 		}
 	}
@@ -282,8 +276,8 @@ func (d *deployment) copyRepositoryFilesToPreview() {
 	}
 	workdir, pullRequest := storages.Workdir(d.application), d.fileStoragePullRequest()
 	for _, volume := range d.fileStorages() {
-		inside, found := strings.CutPrefix(dockerconf.StoragePath(workdir, volume.Text("fs_path")), workdir+"/")
-		if !found || yes(volume, "is_host_file") || !dockerconf.HasPreviewCopy(volume, pullRequest) {
+		inside, found := strings.CutPrefix(dockerconf.StoragePath(workdir, volume.FsPath), workdir+"/")
+		if !found || volume.IsHostFile || !dockerconf.HasPreviewCopy(volume, pullRequest) {
 			continue
 		}
 		variables := "base=" + remote.Quote(d.configurationDir) + "; src=" + remote.Quote(d.configurationDir+"/"+inside) +

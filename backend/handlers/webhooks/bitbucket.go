@@ -10,6 +10,7 @@ import (
 	"app/internal/gitevents"
 	"app/internal/phpvalue"
 	"app/internal/previews"
+	"app/models"
 )
 
 // BitbucketManual is Webhook\Bitbucket::manual(), for Bitbucket Cloud and Data Center.
@@ -102,7 +103,7 @@ func bitbucketManual(d *delivery) (*apiwrite.Response, error) {
 			}
 		}
 	}
-	apps := []*apiwrite.Record{}
+	apps := []*models.Application{}
 	for _, name := range names {
 		where, args := "git_branch=ANY($1)", []any{branches}
 		if event.action == "close" {
@@ -113,7 +114,7 @@ func bitbucketManual(d *delivery) (*apiwrite.Response, error) {
 			return nil, err
 		}
 		for _, app := range found {
-			if !slices.ContainsFunc(apps, func(other *apiwrite.Record) bool { return other.ID() == app.ID() }) {
+			if !slices.ContainsFunc(apps, func(other *models.Application) bool { return other.ID == app.ID }) {
 				apps = append(apps, app)
 			}
 		}
@@ -139,7 +140,7 @@ func bitbucketManual(d *delivery) (*apiwrite.Response, error) {
 		}
 		switch {
 		case !t.functional:
-			d.reply("application", app.Get("name"), "status", "failed", "message", "Server is not functional.")
+			d.reply("application", app.Name, "status", "failed", "message", "Server is not functional.")
 		case event.action == "push":
 			err = d.bitbucketPush(t, event, label)
 		case event.action == "deploy":
@@ -158,15 +159,15 @@ func bitbucketManual(d *delivery) (*apiwrite.Response, error) {
 func (d *delivery) bitbucketPush(t *target, event *bitbucketEvent, label string) error {
 	app := t.app
 	reply := func(status, message string, more ...any) {
-		d.reply(append([]any{"application", app.Get("name"), "status", status, "message", message}, more...)...)
+		d.reply(append([]any{"application", app.Name, "status", status, "message", message}, more...)...)
 	}
 	if !t.autoDeploy {
 		reply("failed", "Auto deployment disabled.")
 		return nil
 	}
-	pushed := event.pushed[slices.IndexFunc(event.pushed, func(b bitbucketBranch) bool { return b.name == app.Raw("git_branch") })]
+	pushed := event.pushed[slices.IndexFunc(event.pushed, func(b bitbucketBranch) bool { return b.name == app.GitBranch })]
 	if pushed.skip {
-		reply("skipped", "All commits contain [skip cd] or [skip ci]. Skipping deployment.", "application_uuid", app.UUID(), "application_name", app.Get("name"))
+		reply("skipped", "All commits contain [skip cd] or [skip ci]. Skipping deployment.", "application_uuid", app.UUID, "application_name", app.Name)
 		return nil
 	}
 	uuid, result, err := d.deployNamed(app, pushed.commit)

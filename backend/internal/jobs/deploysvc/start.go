@@ -16,6 +16,7 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/proxy"
 	"app/internal/remote"
 	"app/internal/servicefiles"
@@ -38,7 +39,7 @@ const (
 type start struct {
 	*live.Deps
 	files    *servicefiles.Files
-	service  *apiwrite.Record
+	service  *models.Service
 	server   *stopping.Server
 	warnings []string // Of the parser.
 	team     sql.NullInt64
@@ -100,7 +101,7 @@ func Start(ctx context.Context, d *live.Deps, id int64, pull, stopFirst bool) (i
 				continue
 			}
 			// The model reads the endpoints of the application from the Compose file on each save.
-			if _, err := compose.ParseDocument(s.service.Text("docker_compose_raw")); err != nil {
+			if _, err := compose.ParseDocument(s.service.DockerComposeRaw); err != nil {
 				return err
 			}
 			if err := part.Fill(apiwrite.M("restart_count", 0, "restart_limit_reached", false, "last_restart_at", nil, "last_restart_type", nil)); err != nil {
@@ -114,7 +115,7 @@ func Start(ctx context.Context, d *live.Deps, id int64, pull, stopFirst bool) (i
 	}); err != nil {
 		return 0, err
 	}
-	workdir, uuid, prefix := s.files.Workdir, s.service.UUID(), dockerconf.DockerConfigPrefix(s.server.Server.Server)
+	workdir, uuid, prefix := s.files.Workdir, s.service.UUID, dockerconf.DockerConfigPrefix(s.server.Server.Server)
 	s.add("echo 'Saved configuration files to "+workdir+".'", "touch "+workdir+"/.env")
 	if err := s.reportFiles(ctx, nil); err != nil {
 		return 0, err
@@ -142,7 +143,7 @@ func Start(ctx context.Context, d *live.Deps, id int64, pull, stopFirst bool) (i
 	if s.connects() {
 		// A container that needs this network while Docker Compose waits for its health never gets it after "up -d".
 		s.add(up + " --no-start < /dev/null")
-		services := compose.Services(s.service.Text("docker_compose"))
+		services := compose.Services(phpvalue.OrEmpty(s.service.DockerCompose))
 		for _, key := range services.Keys() {
 			if err := s.connect(php.String(key), services.Get(key)); err != nil {
 				return 0, err
@@ -156,7 +157,7 @@ func Start(ctx context.Context, d *live.Deps, id int64, pull, stopFirst bool) (i
 	if s.connects() && s.drain && !php.Blank(s.network.String) {
 		s.add("docker network connect " + remote.Quote(s.network.String) + " coolify-log-drain >/dev/null 2>&1 || true")
 	}
-	if apiwrite.Bool(s.service.Raw("is_maintenance_enabled")) {
+	if s.service.IsMaintenanceEnabled {
 		// Domains can change with the Compose file, so the maintenance routes follow them.
 		if err := proxy.SyncMaintenance(ctx, stops(d).Env, s.server.Server); ctx.Err() != nil {
 			return 0, ctx.Err()
@@ -193,7 +194,7 @@ func deployServiceApplication(ctx context.Context, d *live.Deps, raw json.RawMes
 		return err
 	}
 	workdir, prefix := s.files.Workdir, dockerconf.DockerConfigPrefix(s.server.Server.Server)
-	project, name := remote.Quote(s.service.UUID()), remote.Quote(part.Name)
+	project, name := remote.Quote(s.service.UUID), remote.Quote(part.Name)
 	s.add("echo "+remote.Quote("Saved configuration files to "+workdir+"."), "touch "+remote.Quote(workdir+"/.env"))
 	if err := s.reportFiles(ctx, part); err != nil {
 		return err
@@ -220,12 +221,12 @@ func deployServiceApplication(ctx context.Context, d *live.Deps, raw json.RawMes
 	}
 	s.add("echo Starting service container.", up+" "+name+" < /dev/null")
 	if s.connects() {
-		if err := s.connect(part.Name, compose.Services(s.service.Text("docker_compose")).Get(part.Name)); err != nil {
+		if err := s.connect(part.Name, compose.Services(phpvalue.OrEmpty(s.service.DockerCompose)).Get(part.Name)); err != nil {
 			return err
 		}
-		s.add("docker start " + remote.Quote(part.Name+"-"+s.service.UUID()) + " >/dev/null")
+		s.add("docker start " + remote.Quote(part.Name+"-"+s.service.UUID) + " >/dev/null")
 	}
-	s.add(remote.NetworkConnectCommand(s.service.UUID()))
+	s.add(remote.NetworkConnectCommand(s.service.UUID))
 	_, err = s.run(ctx)
 	return err
 }
@@ -243,19 +244,19 @@ func prepare(ctx context.Context, d *live.Deps, id int64) (*start, error) {
 		if !found {
 			return live.ErrMissingModel
 		}
-		s.service = u.New("service")
-		s.service.SetRaw("id", id)
-		s.service.Exists = true
-		if err := u.Refresh(s.service); err != nil {
+		service := u.New("service")
+		service.SetRaw("id", id)
+		service.Exists = true
+		if err := u.Refresh(service); err != nil {
 			return err
 		}
-		if s.server, err = stopping.LoadServer(ctx, d.DB, apiwrite.Int(s.service.Raw("server_id")), false); err != nil {
+		if s.server, err = stopping.LoadServer(ctx, d.DB, apiwrite.Int(service.Raw("server_id")), false); err != nil {
 			return err
 		}
 		if s.server == nil {
 			return stopping.ErrNoServer
 		}
-		parsed, err := composestore.LoadService(u, s.service)
+		parsed, err := composestore.LoadService(u, service)
 		if err != nil {
 			return err
 		}
@@ -265,10 +266,13 @@ func prepare(ctx context.Context, d *live.Deps, id int64) (*start, error) {
 			return err
 		}
 		s.warnings = parsed.State.Warnings
-		if err := u.Refresh(s.service); err != nil {
+		if err := u.Refresh(service); err != nil {
 			return err
 		}
-		s.files, err = servicefiles.Read(u, s.service, s.server.Server.Server)
+		if s.service, err = models.Of[models.Service](service); err != nil {
+			return err
+		}
+		s.files, err = servicefiles.Read(u, service, s.server.Server.Server)
 		if err != nil {
 			return err
 		}
@@ -302,9 +306,9 @@ func model(rec *apiwrite.Record) handoff.ModelRef {
 
 func (s *start) add(commands ...string) { s.commands = append(s.commands, commands...) }
 
-func (s *start) connects() bool { return apiwrite.Bool(s.service.Raw("connect_to_docker_network")) }
+func (s *start) connects() bool { return s.service.ConnectToDockerNetwork }
 
-func (s *start) hasNetworks() bool { return compose.HasNetworks(s.service.Text("docker_compose_raw")) }
+func (s *start) hasNetworks() bool { return compose.HasNetworks(s.service.DockerComposeRaw) }
 
 func (s *start) expectStop(ctx context.Context, part *apiwrite.Record) error {
 	return stops(s.Deps).ExpectStopOf(ctx, &stopping.ServicePart{Class: part.Model.Class, ID: part.ID()})
@@ -335,7 +339,7 @@ func (s *start) reportFiles(ctx context.Context, only *stopping.ServicePart) err
 
 // pullPins pulls the scanned builds of a security update after the usual pull, so they keep the tags of the file.
 func (s *start) pullPins(ctx context.Context, prefix string) error {
-	pins, err := dockerconf.TakePins(ctx, stops(s.Deps).Cache, s.service.Model.Class, s.service.ID())
+	pins, err := dockerconf.TakePins(ctx, stops(s.Deps).Cache, `App\Models\Service`, s.service.ID)
 	if err == nil {
 		s.add(dockerconf.PullAllCommands(pins, prefix)...)
 	}
@@ -350,7 +354,7 @@ func (s *start) stopAfterImageCheck(composeCommand string) {
 	}
 	var names []string
 	for _, part := range s.files.Parts {
-		names = append(names, part.Text("name")+"-"+s.service.UUID())
+		names = append(names, part.Text("name")+"-"+s.service.UUID)
 	}
 	s.add("echo 'Checking that all images are on the server.'", composeCommand+" up --no-start --no-recreate < /dev/null", "echo 'Stopping service.'")
 	for _, command := range stopping.ServiceStopCommands(names, s.server.DockerVersion) {
@@ -360,18 +364,18 @@ func (s *start) stopAfterImageCheck(composeCommand string) {
 
 // removeOldVolumes removes the containers that would give a volume that the user deleted to their next container.
 func (s *start) removeOldVolumes(ctx context.Context, only string) error {
-	uuid := s.service.UUID()
+	uuid := s.service.UUID
 	mounts, err := s.Remote.Run(ctx, s.server.Server.Server, []string{"docker ps -aq --filter " + remote.Quote("label=com.docker.compose.project="+uuid) +
 		" | xargs -r docker inspect --format " + remote.Quote(imageVolume) + " 2>/dev/null || true"}, remote.Opts{IgnoreErrors: true, MaxAttempts: 1})
 	if err != nil || php.StrTrim(mounts.Text) == "" {
 		return err
 	}
-	services := compose.Services(s.service.Text("docker_compose"))
+	services := compose.Services(phpvalue.OrEmpty(s.service.DockerCompose))
 	if only != "" {
 		services = services.Filter(func(name, _ any) bool { return php.String(name) == only })
 	}
 	storages, err := models.Pluck[models.LocalPersistentVolume, string](s.Write.Context(ctx), "name", "id", `resource_type='App\Models\ServiceApplication' AND resource_id IN (SELECT id FROM service_applications WHERE service_id=$1 AND deleted_at IS NULL)
- OR resource_type='App\Models\ServiceDatabase' AND resource_id IN (SELECT id FROM service_databases WHERE service_id=$1 AND deleted_at IS NULL)`, s.service.ID())
+ OR resource_type='App\Models\ServiceDatabase' AND resource_id IN (SELECT id FROM service_databases WHERE service_id=$1 AND deleted_at IS NULL)`, s.service.ID)
 	if err != nil {
 		return err
 	}
@@ -391,7 +395,7 @@ func (s *start) connect(name string, section any) error {
 	if !s.network.Valid {
 		return errors.New("the service has no destination")
 	}
-	network, container := remote.Quote(s.network.String), remote.Quote(name+"-"+s.service.UUID())
+	network, container := remote.Quote(s.network.String), remote.Quote(name+"-"+s.service.UUID)
 	s.add("docker container inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' " + container +
 		" | grep -qxF " + network + " || docker network connect --alias " + container + " " + network + " " + container +
 		" || echo " + remote.Quote("Warning: Could not connect "+name+" to the "+s.network.String+" network."))
@@ -409,11 +413,11 @@ func (s *start) run(ctx context.Context) (id int64, err error) {
 		team = s.team.Int64
 	}
 	err = s.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		id, err = activity.Start(u, s.server.Server.Server, s.commands, activity.Options{TypeUUID: s.service.UUID(), Queue: queue, Timeout: activity.LongTimeout(),
-			Event: "ServiceStartFinished", EventData: handoff.Args{"service_id": s.service.ID(), "team_id": team}})
+		id, err = activity.Start(u, s.server.Server.Server, s.commands, activity.Options{TypeUUID: s.service.UUID, Queue: queue, Timeout: activity.LongTimeout(),
+			Event: "ServiceStartFinished", EventData: handoff.Args{"service_id": s.service.ID, "team_id": team}})
 		if err == nil && s.scan {
 			u.Dispatch(handoff.Job{Class: `App\Jobs\ScanResourceImagesJob`, Delay: scanDelay, Args: handoff.Args{
-				"resource": model(s.service), "deploymentQueueId": nil, "imageRefs": []string{}, "retryWhenImageMissing": true}})
+				"resource": handoff.Model("Service", s.service.ID), "deploymentQueueId": nil, "imageRefs": []string{}, "retryWhenImageMissing": true}})
 		}
 		return err
 	})

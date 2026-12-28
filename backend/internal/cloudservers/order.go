@@ -140,7 +140,7 @@ func (o *Order) insert(create func() (*apiwrite.Record, error)) (server *apiwrit
 		return nil, false, err
 	}
 	if o.page != nil && o.page.ScanImages {
-		if err := scanImages(o.Unit, server); err != nil {
+		if err := scanImages(o.Unit, server.ID()); err != nil {
 			return nil, false, err
 		}
 	}

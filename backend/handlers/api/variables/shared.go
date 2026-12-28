@@ -7,8 +7,6 @@ import (
 	"app/models"
 )
 
-const shared = "shared_environment_variable"
-
 // scope is where a shared variable belongs. resource is nil for the team.
 type scope struct {
 	kind     string
@@ -47,9 +45,9 @@ func findEnvironment(c *apiwrite.Call, project *apiwrite.Resource, name string) 
 	return nil, apiwrite.NotFound("Environment")
 }
 
-// where selects the variables of the scope. Later arguments start at the returned position.
-func (s scope) where(c *apiwrite.Call) (string, []any) {
-	where, args := "team_id=$1 AND type=$2", []any{c.P.TeamID, s.kind}
+// where selects the variables of the scope in the team $1. Later arguments start at $4.
+func (s scope) where() (string, []any) {
+	where, args := "type=$2", []any{s.kind}
 	if s.resource != nil {
 		return where + " AND " + s.kind + "_id=$3", append(args, s.resource.ID())
 	}
@@ -72,18 +70,18 @@ func (s scope) allow(c *apiwrite.Call) error {
 }
 
 func (s scope) taken(c *apiwrite.Call, key string, except any) (bool, error) {
-	where, args := s.where(c)
+	where, args := s.where()
 	for _, column := range []string{"project", "environment", "server"} {
 		if column != s.kind {
 			where += " AND " + column + "_id IS NULL"
 		}
 	}
-	return models.Exists[models.SharedEnvironmentVariable](c.Ctx, where+" AND key=$4 AND ($5::bigint IS NULL OR id<>$5)", append(args, key, except)...)
+	return models.ExistsOwned[models.SharedEnvironmentVariable](c.Ctx, c.P.TeamID, where+" AND key=$4 AND ($5::bigint IS NULL OR id<>$5)", append(args, key, except)...)
 }
 
-func (s scope) find(c *apiwrite.Call) (*apiwrite.Record, error) {
-	where, args := s.where(c)
-	variable, err := c.Load(shared, where+" AND id=$4", append(args, c.Param("env_id"))...)
+func (s scope) find(c *apiwrite.Call) (*models.SharedEnvironmentVariable, error) {
+	where, args := s.where()
+	variable, err := models.LoadOwned[models.SharedEnvironmentVariable](c.Ctx, c.P.TeamID, where+" AND id=$4", append(args, c.Param("env_id"))...)
 	if err == nil && variable == nil {
 		err = errMissing
 	}
@@ -110,8 +108,8 @@ func sharedPayload(c *apiwrite.Call, keyRules string) (apiwrite.Input, error) {
 	return in, nil
 }
 
-func (s scope) audit(c *apiwrite.Call, action string, variable *apiwrite.Record) error {
-	return c.Audit("api.shared_env."+action, apiwrite.M("team_id", c.P.TeamID, "env_id", variable.ID(), "env_key", variable.Get("key"), "type", s.kind))
+func (s scope) audit(c *apiwrite.Call, action string, variable *models.SharedEnvironmentVariable) error {
+	return c.Audit("api.shared_env."+action, apiwrite.M("team_id", c.P.TeamID, "env_id", variable.ID, "env_key", variable.Key, "type", s.kind))
 }
 
 // CreateShared adds a variable to a team, server, project or environment.
@@ -151,9 +149,9 @@ func CreateShared(kind string) apiwrite.Handler {
 		if s.resource != nil {
 			attributes.Set(kind+"_id", s.resource.ID())
 		}
-		var variable *apiwrite.Record
+		var variable *models.SharedEnvironmentVariable
 		err = c.Savepoint(func() (err error) {
-			variable, err = c.Create(shared, attributes)
+			variable, err = models.Create[models.SharedEnvironmentVariable](c.Ctx, attributes)
 			return err
 		})
 		if apiwrite.IsUniqueViolation(err) {
@@ -165,13 +163,13 @@ func CreateShared(kind string) apiwrite.Handler {
 		if err := s.audit(c, "created", variable); err != nil {
 			return nil, err
 		}
-		return apiwrite.JSON(201, apiwrite.M("id", variable.ID()))
+		return apiwrite.JSON(201, apiwrite.M("id", variable.ID))
 	}
 }
 
 // change finds the variable for an update or a delete. Both need only view on the scope before the
 // policy of the variable decides.
-func change(c *apiwrite.Call, kind string) (s scope, variable *apiwrite.Record, err error) {
+func change(c *apiwrite.Call, kind string) (s scope, variable *models.SharedEnvironmentVariable, err error) {
 	if s, err = findScope(c, kind); err != nil {
 		return s, nil, err
 	}
@@ -197,17 +195,16 @@ func UpdateShared(kind string) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
-		if in.Has("key") && in.Get("key") != variable.Get("key") {
-			taken, err := s.taken(c, in.Text("key"), variable.ID())
+		attributes := apiwrite.M()
+		if in.Has("key") && in.Get("key") != variable.Key {
+			taken, err := s.taken(c, in.Text("key"), variable.ID)
 			if err != nil {
 				return nil, err
 			}
 			if taken {
 				return nil, apiwrite.FailMessage(409, "Environment variable already exists with this key.")
 			}
-			if err := variable.Set("key", in.Get("key")); err != nil {
-				return nil, err
-			}
+			attributes.Set("key", in.Get("key"))
 		}
 		for _, field := range []string{"value", "is_literal", "is_multiline", "is_shown_once", "comment"} {
 			if !in.Has(field) {
@@ -217,17 +214,16 @@ func UpdateShared(kind string) apiwrite.Handler {
 			if strings.HasPrefix(field, "is_") {
 				value = in.Boolean(field, false)
 			}
-			if err := variable.Set(field, value); err != nil {
-				return nil, err
-			}
+			attributes.Set(field, value)
 		}
-		if err := c.Save(variable); err != nil {
+		if err := models.Update(c.Ctx, variable, attributes); err != nil {
 			return nil, err
 		}
 		if err := s.audit(c, "updated", variable); err != nil {
 			return nil, err
 		}
-		if err := c.Refresh(variable); err != nil {
+		rec, err := models.Record(c.Ctx, variable)
+		if err != nil {
 			return nil, err
 		}
 		fields := map[string]any{}
@@ -236,10 +232,10 @@ func UpdateShared(kind string) apiwrite.Handler {
 			project, environment = s.resource.Project, s.resource.Environment
 		}
 		reveal := c.P.Sensitive || c.P.HasAbility("read:sensitive") && c.P.Allows("read:sensitive", project, environment, "") && (project != "" || c.P.Admin)
-		if reveal && !apiwrite.Bool(variable.Raw("is_shown_once")) {
-			fields["value"] = variable.Get("value")
+		if reveal && !variable.IsShownOnce {
+			fields["value"] = rec.Get("value")
 		}
-		return apiwrite.JSON(200, serialize(variable, fields, "team_id", "project_id", "environment_id", "server_id", "version"))
+		return apiwrite.JSON(200, serialize(rec, fields, "team_id", "project_id", "environment_id", "server_id", "version"))
 	}
 }
 
@@ -250,7 +246,7 @@ func DeleteShared(kind string) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
-		if err := c.Delete(variable); err != nil {
+		if err := models.Delete(c.Ctx, variable); err != nil {
 			return nil, err
 		}
 		if err := s.audit(c, "deleted", variable); err != nil {

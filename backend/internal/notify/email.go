@@ -18,8 +18,8 @@ import (
 
 // sendPersonal is TransactionalEmailChannel: an email to one user through the settings of the instance.
 func (n *Notification) sendPersonal(ctx context.Context, d *live.Deps) error {
-	settings, err := InstanceSettings(ctx, d)
-	if err != nil || Provider(settings) == "" && !n.requiresProvider {
+	settings, err := Settings(ctx, d)
+	if err != nil || Provider(settings.ResendEnabled, settings.SMTPEnabled) == "" && !n.requiresProvider {
 		return err
 	}
 	return SendInstance(ctx, d, settings, n.mail, false, n.personal, "")
@@ -34,15 +34,16 @@ func (n *Notification) sendEmail(ctx context.Context, d *live.Deps, name string,
 	if own == nil {
 		return live.ErrMissingModel
 	}
-	settings, ofTeam := own, true
+	settings, isOwn := ofTeam(own), true
 	if n.transactional || apiwrite.Bool(own.Get("use_instance_email_settings")) {
-		if settings, err = InstanceSettings(ctx, d); err != nil {
+		instance, err := Settings(ctx, d)
+		if err != nil {
 			return err
 		}
-		ofTeam = false
+		settings, isOwn = ofInstance(d.Write.Crypt, instance), false
 	}
-	asNotification := !ofTeam && !n.transactional
-	if !ofTeam && n.asNotification != nil {
+	asNotification := !isOwn && !n.transactional
+	if !isOwn && n.asNotification != nil {
 		asNotification = *n.asNotification
 	}
 
@@ -77,7 +78,7 @@ func (n *Notification) sendEmail(ctx context.Context, d *live.Deps, name string,
 	}
 
 	// A failure of the settings of the team counts. It is not retried, because a retry fails again.
-	counts := ofTeam && !n.test
+	counts := isOwn && !n.test
 	for i, group := range groups {
 		if len(group.to) == 0 {
 			continue
@@ -89,13 +90,13 @@ func (n *Notification) sendEmail(ctx context.Context, d *live.Deps, name string,
 		} else if n > 0 {
 			continue
 		}
-		switch Provider(settings) {
+		switch settings.provider {
 		case "resend":
 			if done, err := n.resend(ctx, d, name, own, settings, asNotification, counts, group.to, group.mail); done || err != nil {
 				return err
 			}
 		case "smtp":
-			if done, err := n.smtp(ctx, d, settings, asNotification, ofTeam, counts, group.to, group.mail); done || err != nil {
+			if done, err := n.smtp(ctx, d, settings, asNotification, isOwn, counts, group.to, group.mail); done || err != nil {
 				return err
 			}
 		}
@@ -110,7 +111,7 @@ func (n *Notification) sendEmail(ctx context.Context, d *live.Deps, name string,
 }
 
 // resend sends the email with the Resend API. done means that the failure is recorded and the job ends.
-func (n *Notification) resend(ctx context.Context, d *live.Deps, name string, own, settings *apiwrite.Record, asNotification, counts bool, to []string, mail Mail) (done bool, err error) {
+func (n *Notification) resend(ctx context.Context, d *live.Deps, name string, own *apiwrite.Record, settings mailSettings, asNotification, counts bool, to []string, mail Mail) (done bool, err error) {
 	from, err := sender(settings, asNotification)
 	if err != nil {
 		return false, err
@@ -119,7 +120,7 @@ func (n *Notification) resend(ctx context.Context, d *live.Deps, name string, ow
 	for _, email := range to {
 		recipients = append(recipients, email)
 	}
-	content, err := sendResend(ctx, d, settings.Text("resend_api_key"), apiwrite.M("from", from.String(), "to", recipients, "subject", mail.Subject, "html", mail.HTML))
+	content, err := sendResend(ctx, d, settings.resendKey, apiwrite.M("from", from.String(), "to", recipients, "subject", mail.Subject, "html", mail.HTML))
 	if transport := (errTransport{}); errors.As(err, &transport) {
 		Internal(ctx, d, "Resend Transport Error: "+redact(transport.Error()))
 		return false, errors.New("Unable to connect to Resend API. Please check your internet connection and try again.")
@@ -154,7 +155,7 @@ func (n *Notification) resend(ctx context.Context, d *live.Deps, name string, ow
 	if counts {
 		switch status {
 		case 401, 403:
-			return true, RecordFailure(ctx, d, "email", settings.ID(), text)
+			return true, RecordFailure(ctx, d, "email", settings.id, text)
 		case 400, 422:
 			log.Printf("notify: Resend rejected the email of team %d", own.ID())
 			return true, nil
@@ -170,10 +171,10 @@ func (n *Notification) resend(ctx context.Context, d *live.Deps, name string, ow
 }
 
 // smtp sends the email to the SMTP server. done means that the failure is recorded and the job ends.
-func (n *Notification) smtp(ctx context.Context, d *live.Deps, settings *apiwrite.Record, asNotification, ofTeam, counts bool, to []string, mail Mail) (done bool, err error) {
+func (n *Notification) smtp(ctx context.Context, d *live.Deps, settings mailSettings, asNotification, isOwn, counts bool, to []string, mail Mail) (done bool, err error) {
 	connect := ""
-	if ofTeam {
-		address, status := d.HTTP.SMTPAddress(ctx, settings.Text("smtp_host"))
+	if isOwn {
+		address, status := d.HTTP.SMTPAddress(ctx, settings.host)
 		switch status {
 		case outbound.HostAllowed:
 			connect = address
@@ -187,7 +188,7 @@ func (n *Notification) smtp(ctx context.Context, d *live.Deps, settings *apiwrit
 			if !counts {
 				return false, errors.New(reason)
 			}
-			return true, RecordFailure(ctx, d, "email", settings.ID(), reason)
+			return true, RecordFailure(ctx, d, "email", settings.id, reason)
 		}
 	}
 	from, err := sender(settings, asNotification)
@@ -197,7 +198,7 @@ func (n *Notification) smtp(ctx context.Context, d *live.Deps, settings *apiwrit
 	err = sendSMTP(ctx, settings, connect, envelope{from: from, to: to, mail: mail, now: d.Now()})
 	refused := &SMTPError{}
 	if counts && errors.As(err, &refused) && (refused.Code == 530 || refused.Code == 535) {
-		return true, RecordFailure(ctx, d, "email", settings.ID(), "SMTP authentication failed. Please verify the SMTP username and password.")
+		return true, RecordFailure(ctx, d, "email", settings.id, "SMTP authentication failed. Please verify the SMTP username and password.")
 	}
 	return false, err
 }

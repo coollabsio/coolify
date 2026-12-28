@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/cloneresource"
+	"app/models"
 )
 
 const cloneNeedsDeploy = "Missing required permissions: deploy. Cloning volume data stops and starts the source resource, so it needs a token with the deploy permission."
@@ -49,14 +50,14 @@ func Clone(kind string) apiwrite.Handler {
 		if destination == nil {
 			return nil, apiwrite.NotFound("Destination")
 		}
-		if err := c.Authorize("placeResource", &apiwrite.Resource{Record: destination.Server}); err != nil {
+		if err := cloneresource.AuthorizePlacement(c, destination.Server); err != nil {
 			return nil, err
 		}
 		own, err := cloneresource.DestinationOf(c.Unit, source.Record)
 		if err != nil {
 			return nil, err
 		}
-		var from *apiwrite.Record
+		var from *models.Server
 		if own != nil {
 			from = own.Server
 		}

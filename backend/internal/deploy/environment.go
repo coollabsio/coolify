@@ -166,14 +166,17 @@ func (d *deployment) coolifyVariablesFor(buildTime bool) *php.Array {
 	if buildTime || !d.setting.IncludeCoolifyDefaultVariables {
 		return out
 	}
-	var project, environment string
-	d.tx(func(u *apiwrite.Unit) error {
+	var project, environment, ip string
+	d.tx(func(u *apiwrite.Unit) (err error) {
+		if ip, err = models.ServerIP(u.Ctx, d.mainServer.row); err != nil {
+			return err
+		}
 		return u.Tx.QueryRowContext(u.Ctx, "SELECT p.name,e.name FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", d.application.Raw("environment_id")).Scan(&project, &environment)
 	})
 	add("COOLIFY_APP_NAME", d.application.Text("name"))
 	add("COOLIFY_PROJECT_NAME", project)
 	add("COOLIFY_ENVIRONMENT_NAME", environment)
-	add("COOLIFY_SERVER_IP", apiwrite.ServerIP(d.mainServer.row))
+	add("COOLIFY_SERVER_IP", ip)
 	return out
 }
 

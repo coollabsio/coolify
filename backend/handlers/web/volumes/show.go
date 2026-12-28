@@ -14,6 +14,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/composestore"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/storages"
 	"app/internal/webaction"
@@ -21,9 +22,6 @@ import (
 )
 
 const (
-	volumeModel = "local_persistent_volume"
-	fileModel   = "local_file_volume"
-
 	tooLarge       = "[file too large to display]"
 	maxFileContent = 5_242_880 // LocalFileVolume::MAX_CONTENT_SIZE
 	configuration  = "/data/coolify/"
@@ -56,11 +54,15 @@ func (m *mounts) isCompose() bool {
 // isManaged is ListResourceVolumes::isComposeOrService().
 func (m *mounts) isManaged() bool { return m.isPart() || m.isCompose() }
 
-func (m *mounts) list(kind string) ([]*apiwrite.Record, error) {
-	return m.Unit.List(kind, "id", "resource_type=$1 AND resource_id=$2", m.owner.Model.Class, m.owner.ID())
+func (m *mounts) volumes() ([]*models.LocalPersistentVolume, error) {
+	return models.List[models.LocalPersistentVolume](m.Unit.Ctx, "id", "resource_type=$1 AND resource_id=$2", m.owner.Model.Class, m.owner.ID())
 }
 
-func (m *mounts) file(volume *apiwrite.Record) *storages.File {
+func (m *mounts) files() ([]*models.LocalFileVolume, error) {
+	return models.List[models.LocalFileVolume](m.Unit.Ctx, "id", "resource_type=$1 AND resource_id=$2", m.owner.Model.Class, m.owner.ID())
+}
+
+func (m *mounts) file(volume *models.LocalFileVolume) *storages.File {
 	return storages.New(m.Unit, volume, m.owner, m.Record)
 }
 
@@ -94,9 +96,9 @@ func (p *composeState) storages(m *mounts) *compose.Storages {
 }
 
 // entry tells how the Compose file uses a volume.
-func (p *composeState) entry(m *mounts, volume *apiwrite.Record) compose.VolumeEntry {
+func (p *composeState) entry(m *mounts, volume *models.LocalPersistentVolume) compose.VolumeEntry {
 	if from := p.storages(m); from != nil {
-		if i := slices.IndexFunc(from.Volumes, func(v *compose.Volume) bool { return int64(v.ID) == volume.ID() }); i >= 0 {
+		if i := slices.IndexFunc(from.Volumes, func(v *compose.Volume) bool { return int64(v.ID) == volume.ID }); i >= 0 {
 			if p.service != nil {
 				return p.service.State.VolumeEntry(p.service.Part(m.owner), from.Volumes[i])
 			}
@@ -107,12 +109,12 @@ func (p *composeState) entry(m *mounts, volume *apiwrite.Record) compose.VolumeE
 }
 
 // readOnly is LocalFileVolume::isReadOnlyVolume().
-func (p *composeState) readOnly(m *mounts, file *apiwrite.Record) bool {
+func (p *composeState) readOnly(m *mounts, file *models.LocalFileVolume) bool {
 	from := p.storages(m)
 	if from == nil || m.Record.Text("docker_compose_raw") == "" {
 		return false
 	}
-	i := slices.IndexFunc(from.Files, func(f *compose.File) bool { return int64(f.ID) == file.ID() })
+	i := slices.IndexFunc(from.Files, func(f *compose.File) bool { return int64(f.ID) == file.ID })
 	switch {
 	case i < 0:
 		return false
@@ -173,11 +175,11 @@ func storageProps(p *resources.Page) (inertia.Props, error) {
 }
 
 func (m *mounts) block(state *composeState, canUpdate bool, create any) (inertia.Props, error) {
-	volumes, err := m.list(volumeModel)
+	volumes, err := m.volumes()
 	if err != nil {
 		return nil, err
 	}
-	saved, err := m.list(fileModel)
+	saved, err := m.files()
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +189,7 @@ func (m *mounts) block(state *composeState, canUpdate bool, create any) (inertia
 		if err != nil {
 			return nil, err
 		}
-		if apiwrite.Bool(volume.Raw("is_directory")) {
+		if volume.IsDirectory {
 			directories = append(directories, props)
 		} else {
 			files = append(files, props)
@@ -274,7 +276,7 @@ func (m *mounts) isStale(entry compose.VolumeEntry) bool {
 }
 
 // volumeRows is ListResourceVolumes without the containers. sourced tells whether a volume has a path on the server.
-func (m *mounts) volumeRows(state *composeState, volumes []*apiwrite.Record, canUpdate bool) (rows []inertia.Props, sourced bool, err error) {
+func (m *mounts) volumeRows(state *composeState, volumes []*models.LocalPersistentVolume, canUpdate bool) (rows []inertia.Props, sourced bool, err error) {
 	rows = []inertia.Props{}
 	total, err := m.countBackups()
 	if err != nil {
@@ -297,17 +299,17 @@ func (m *mounts) volumeRows(state *composeState, volumes []*apiwrite.Record, can
 		if err != nil {
 			return nil, false, err
 		}
-		if !apiwrite.Blank(volume.Raw("host_path")) {
+		if !apiwrite.Blank(volume.HostPath) {
 			sourced = true
 		}
-		rows = append(rows, inertia.P("id", volume.ID(), "name", volume.Get("name"), "mountPath", volume.Get("mount_path"),
-			"savedName", volume.Get("name"), "savedMountPath", volume.Get("mount_path"),
-			"isPreviewSuffixEnabled", resourcepage.OrDefault(volume.Get("is_preview_suffix_enabled"), true), "isReadOnly", m.isManaged() || !canUpdate,
-			"isShared", shared, "isExternal", apiwrite.Bool(volume.Raw("is_external")),
+		rows = append(rows, inertia.P("id", volume.ID, "name", volume.Name, "mountPath", volume.MountPath,
+			"savedName", volume.Name, "savedMountPath", volume.MountPath,
+			"isPreviewSuffixEnabled", volume.IsPreviewSuffixEnabled, "isReadOnly", m.isManaged() || !canUpdate,
+			"isShared", shared, "isExternal", volume.IsExternal,
 			"canDeleteStale", canUpdate && m.isStale(entry), "canDeleteToApplyDriverOptions", canUpdate && entry.IgnoresDriverOptions,
 			"replacedExternalVolume", entry.ReplacedExternal, "replacedHostPath", entry.ReplacedHostPath,
 			"ignoresDriverOptions", entry.IgnoresDriverOptions, "usedByContainers", []string{},
-			"hostPath", volume.Get("host_path"), "sqlite", sqlite, "backup", backup))
+			"hostPath", volume.HostPath, "sqlite", sqlite, "backup", backup))
 	}
 	return rows, sourced, nil
 }
@@ -321,17 +323,17 @@ func (m *mounts) countBackups() (count int64, err error) {
 	return count, err
 }
 
-func (m *mounts) schedule(where string, volume *apiwrite.Record) (*models.ScheduledVolumeBackup, error) {
+func (m *mounts) schedule(where string, storage int64) (*models.ScheduledVolumeBackup, error) {
 	_, where, _ = strings.Cut(where, " WHERE ")
-	return models.First[models.ScheduledVolumeBackup](m.Unit.Ctx, "id", where, volume.ID())
+	return models.First[models.ScheduledVolumeBackup](m.Unit.Ctx, "id", where, storage)
 }
 
-func (m *mounts) volumeBackup(volume *apiwrite.Record, total int64) (inertia.Props, error) {
+func (m *mounts) volumeBackup(volume *models.LocalPersistentVolume, total int64) (inertia.Props, error) {
 	none := inertia.P("enabled", false, "s3", false, "url", nil)
 	if m.Type == "database" {
 		return none, nil
 	}
-	backup, err := m.schedule(volumeBackups, volume)
+	backup, err := m.schedule(volumeBackups, volume.ID)
 	if err != nil || backup == nil || !backup.Enabled {
 		return none, err
 	}
@@ -339,7 +341,7 @@ func (m *mounts) volumeBackup(volume *apiwrite.Record, total int64) (inertia.Pro
 	if m.isPart() {
 		prefix = "project.service.volume-backups."
 	}
-	return inertia.P("enabled", true, "s3", backup.SaveS3, "url", m.scheduleURL(prefix, backup, total > 1, volume.Text("name"))), nil
+	return inertia.P("enabled", true, "s3", backup.SaveS3, "url", m.scheduleURL(prefix, backup, total > 1, volume.Name)), nil
 }
 
 // scheduleURL opens the schedule, or the list with a search when the resource has more schedules.
@@ -351,12 +353,11 @@ func (m *mounts) scheduleURL(prefix string, backup *models.ScheduledVolumeBackup
 }
 
 // sqlite is the link of the SQLite database whose volume the application mounts.
-func (m *mounts) sqlite(volume *apiwrite.Record) (any, error) {
-	id := volume.Raw("standalone_sqlite_id")
-	if id == nil {
+func (m *mounts) sqlite(volume *models.LocalPersistentVolume) (any, error) {
+	if volume.StandaloneSqliteID == nil {
 		return nil, nil
 	}
-	database, err := models.First[models.StandaloneSqlite](m.Unit.Ctx, "", "id=$1", id)
+	database, err := models.Find[models.StandaloneSqlite](m.Unit.Ctx, *volume.StandaloneSqliteID)
 	if err != nil || database == nil {
 		return nil, err
 	}
@@ -390,19 +391,20 @@ func (m *mounts) externalVolumes(state *composeState) ([]inertia.Props, error) {
 }
 
 // savedVersion is FileStorageMount::savedVersion().
-func savedVersion(file *apiwrite.Record) string {
-	return inertia.Hash128([]byte(php.EncodeJSON(php.List(file.Get("content"), apiwrite.Bool(file.Raw("is_based_on_git")), apiwrite.Bool(file.Raw("is_preview_suffix_enabled"))))))
+func (m *mounts) savedVersion(file *models.LocalFileVolume) string {
+	content := phpvalue.Plain(file.ContentText(m.Unit.Crypt))
+	return inertia.Hash128([]byte(php.EncodeJSON(php.List(content, file.IsBasedOnGit, file.IsPreviewSuffixEnabled))))
 }
 
-func isDetached(file *apiwrite.Record) bool { return file.Raw("compose_status") == any("detached") }
-
 // isTooLarge tells that Coolify did not store the content of the file.
-func isTooLarge(file *apiwrite.Record) bool { return file.Get("content") == any(tooLarge) }
+func (m *mounts) isTooLarge(file *models.LocalFileVolume) bool {
+	return file.Content.Text(m.Unit.Crypt) == tooLarge
+}
 
 // fileProps is PersistentStorageSection::fileMount().
-func (m *mounts) fileProps(state *composeState, volume *apiwrite.Record, canUpdate bool) (inertia.Props, error) {
-	file, path := m.file(volume), volume.Text("fs_path")
-	isDirectory, detached, readOnly := apiwrite.Bool(volume.Raw("is_directory")), isDetached(volume), state.readOnly(m, volume)
+func (m *mounts) fileProps(state *composeState, volume *models.LocalFileVolume, canUpdate bool) (inertia.Props, error) {
+	file, path := m.file(volume), volume.FsPath
+	isDirectory, detached, readOnly := volume.IsDirectory, volume.IsDetached(), state.readOnly(m, volume)
 	shown := path
 	for _, directory := range file.Directories() {
 		if rest, ok := strings.CutPrefix(path, directory+"/"); ok {
@@ -410,15 +412,15 @@ func (m *mounts) fileProps(state *composeState, volume *apiwrite.Record, canUpda
 			break
 		}
 	}
-	content := volume.Get("content")
+	content := phpvalue.Plain(volume.ContentText(m.Unit.Crypt))
 	if isDirectory {
 		content = nil
-	} else if len(volume.Text("content")) > maxFileContent {
+	} else if text, _ := content.(string); len(text) > maxFileContent {
 		content = tooLarge
 	}
-	keepsPath := !detached && !apiwrite.Blank(volume.Raw("variable_fs_path"))
+	keepsPath := !detached && !apiwrite.Blank(volume.VariableFsPath)
 	var newPath any
-	if source := volume.Text("variable_fs_path"); keepsPath {
+	if source := phpvalue.OrEmpty(volume.VariableFsPath); keepsPath {
 		if state.application != nil {
 			newPath = state.application.State.VariablePath(source)
 		} else if state.service != nil {
@@ -443,21 +445,21 @@ func (m *mounts) fileProps(state *composeState, volume *apiwrite.Record, canUpda
 	}
 	actions, boxes := deletionTexts(file)
 	lower := strings.ToLower(path)
-	return inertia.P("id", volume.ID(), "fsPath", volume.Get("fs_path"), "confirmationPath", strings.TrimPrefix(path, "."), "mountPath", volume.Get("mount_path"),
-		"isDirectory", isDirectory, "isHostFile", apiwrite.Bool(volume.Raw("is_host_file")), "isTooLarge", content == any(tooLarge), "isBinary", content == any("[binary file]"),
-		"isBasedOnGit", apiwrite.Bool(volume.Raw("is_based_on_git")), "isPreviewSuffixEnabled", resourcepage.OrDefault(volume.Get("is_preview_suffix_enabled"), true),
+	return inertia.P("id", volume.ID, "fsPath", path, "confirmationPath", strings.TrimPrefix(path, "."), "mountPath", volume.MountPath,
+		"isDirectory", isDirectory, "isHostFile", volume.IsHostFile, "isTooLarge", content == any(tooLarge), "isBinary", content == any("[binary file]"),
+		"isBasedOnGit", volume.IsBasedOnGit, "isPreviewSuffixEnabled", volume.IsPreviewSuffixEnabled,
 		"isReadOnly", readOnly || content == any(tooLarge) || detached, "isDetachedFromCompose", detached, "isPreserveRepository", preserves,
-		"content", visible, "variableFsPath", volume.Get("variable_fs_path"), "displaySourcePath", shown, "keepsHostPath", keepsPath, "newHostPath", newPath,
-		"loadedVersion", savedVersion(volume), "hasEnabledBackup", backup, "backupUrl", url, "deletionActions", actions, "deletionCheckboxes", boxes,
+		"content", visible, "variableFsPath", volume.VariableFsPath, "displaySourcePath", shown, "keepsHostPath", keepsPath, "newHostPath", newPath,
+		"loadedVersion", m.savedVersion(volume), "hasEnabledBackup", backup, "backupUrl", url, "deletionActions", actions, "deletionCheckboxes", boxes,
 		"isYamlFile", strings.HasSuffix(lower, ".yml") || strings.HasSuffix(lower, ".yaml")), nil
 }
 
 // directoryBackup is FileStorageMount::backupStatus().
-func (m *mounts) directoryBackup(volume *apiwrite.Record, isDirectory bool) (enabled bool, url any, err error) {
+func (m *mounts) directoryBackup(volume *models.LocalFileVolume, isDirectory bool) (enabled bool, url any, err error) {
 	if !isDirectory {
 		return false, nil, nil
 	}
-	backup, err := m.schedule(directoryBackups, volume)
+	backup, err := m.schedule(directoryBackups, volume.ID)
 	if err != nil || backup == nil || !backup.Enabled {
 		return false, nil, err
 	}
@@ -470,29 +472,29 @@ func (m *mounts) directoryBackup(volume *apiwrite.Record, isDirectory bool) (ena
 			return false, nil, err
 		}
 		others := total
-		if !apiwrite.Bool(volume.Raw("is_host_file")) {
+		if !volume.IsHostFile {
 			others--
 		}
-		return true, m.scheduleURL("project.application.backup.", backup, others > 0, volume.Text("fs_path")), nil
+		return true, m.scheduleURL("project.application.backup.", backup, others > 0, volume.FsPath), nil
 	}
 	return false, nil, nil
 }
 
 // canDeleteFromServer is FileStorageMount::canDeleteFromServer().
 func canDeleteFromServer(file *storages.File) bool {
-	return !isDetached(file.Record) && !apiwrite.Bool(file.Raw("is_host_file")) && !file.IsOutside()
+	return !file.IsDetached() && !file.IsHostFile && !file.IsOutside()
 }
 
 // deletionTexts is FileStorageMount::deletionTexts().
 func deletionTexts(file *storages.File) (actions []string, boxes []inertia.Props) {
 	actions, boxes = []string{}, []inertia.Props{}
 	kind, label := "file", "The selected file will be permanently deleted from the server."
-	if apiwrite.Bool(file.Raw("is_directory")) {
+	if file.IsDirectory {
 		kind, label = "directory", "The selected directory and all its contents will be permanently deleted from the server."
 	}
 	switch {
-	case isDetached(file.Record):
-	case apiwrite.Bool(file.Raw("is_host_file")):
+	case file.IsDetached():
+	case file.IsHostFile:
 		actions = append(actions, "The mount will be removed from the container.")
 	default:
 		actions = append(actions, "The selected "+kind+" will be permanently deleted from the container.")
@@ -500,11 +502,27 @@ func deletionTexts(file *storages.File) (actions []string, boxes []inertia.Props
 	if canDeleteFromServer(file) {
 		return actions, append(boxes, inertia.P("id", "permanently_delete", "label", label))
 	}
-	return append(actions, "Only the mount configuration will be removed. The "+kind+" at "+file.Text("fs_path")+" is not deleted on the server."), boxes
+	return append(actions, "Only the mount configuration will be removed. The "+kind+" at "+file.FsPath+" is not deleted on the server."), boxes
+}
+
+func (m *mounts) auditVolume(action string, volume *models.LocalPersistentVolume, extra ...any) error {
+	return m.audit(action, append([]any{"storage_uuid", volume.UUID, "storage_id", volume.ID, "storage_type", "persistent", "storage_name", volume.Name,
+		"mount_path", volume.MountPath, "host_path", volume.HostPath}, extra...)...)
+}
+
+func (m *mounts) auditFile(action string, file *models.LocalFileVolume, extra ...any) error {
+	kind := "file"
+	if file.IsHostFile {
+		kind = "host_file"
+	} else if file.IsDirectory {
+		kind = "directory"
+	}
+	return m.audit(action, append([]any{"storage_uuid", file.UUID, "storage_id", file.ID, "storage_type", kind, "storage_name", nil,
+		"mount_path", file.MountPath, "host_path", file.FsPath}, extra...)...)
 }
 
 // audit is auditStorageChange().
-func (m *mounts) audit(action string, volume *apiwrite.Record, extra ...any) error {
+func (m *mounts) audit(action string, storage ...any) error {
 	kind, context := m.Type, []any{"team_id", m.TeamID}
 	switch m.Type {
 	case "service":
@@ -512,16 +530,5 @@ func (m *mounts) audit(action string, volume *apiwrite.Record, extra ...any) err
 	default:
 		context = append(context, kind+"_uuid", m.owner.UUID(), kind+"_name", m.owner.Get("name"))
 	}
-	storage, name, host := "persistent", volume.Get("name"), "host_path"
-	if volume.Model.Type == fileModel {
-		storage, name, host = "file", nil, "fs_path"
-		if apiwrite.Bool(volume.Raw("is_host_file")) {
-			storage = "host_file"
-		} else if apiwrite.Bool(volume.Raw("is_directory")) {
-			storage = "directory"
-		}
-	}
-	context = append(context, "storage_uuid", volume.UUID(), "storage_id", volume.ID(), "storage_type", storage, "storage_name", name,
-		"mount_path", volume.Get("mount_path"), "host_path", volume.Get(host))
-	return m.Unit.Audit("ui."+kind+".storage_"+action, apiwrite.M(append(context, extra...)...))
+	return m.Unit.Audit("ui."+kind+".storage_"+action, apiwrite.M(append(context, storage...)...))
 }

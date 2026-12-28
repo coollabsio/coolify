@@ -2,6 +2,7 @@ package notify
 
 import (
 	"app/internal/apiwrite"
+	"app/models"
 )
 
 func init() {
@@ -10,22 +11,22 @@ func init() {
 }
 
 type task struct {
-	*apiwrite.Record
+	*models.ScheduledTask
 	about     *subject
 	name, url string
 }
 
 func (b *builder) task() task {
-	t := task{Record: b.model("task")}
-	t.name = t.Text("name")
-	if id := t.Raw("application_id"); id != nil {
-		t.about = b.place(b.one("application", "id=$1", id))
+	t := task{ScheduledTask: arg[models.ScheduledTask](b, "task")}
+	t.name = t.Name
+	if id := t.ApplicationID; id != nil {
+		t.about = b.place(b.one("application", "id=$1", *id))
 	}
-	if id := t.Raw("service_id"); t.about == nil && id != nil {
-		t.about = b.place(b.one("service", "id=$1", id))
+	if id := t.ServiceID; t.about == nil && id != nil {
+		t.about = b.place(b.one("service", "id=$1", *id))
 	}
 	if t.about != nil {
-		t.url = t.about.page(b.base) + "/tasks/" + t.UUID()
+		t.url = t.about.page(b.base) + "/tasks/" + t.UUID
 	}
 	return t
 }
@@ -46,19 +47,19 @@ func (t task) finish(n *Notification) {
 
 func taskFailed(b *builder) *Notification {
 	t, output, disabled := b.task(), b.text("output"), b.flag("disabled", false)
-	n := &Notification{event: "scheduled_task_failure", thread: "scheduled_task_failure", throttled: t.Record, minutes: reminderMinutes}
-	failures := apiwrite.Int(t.Raw("consecutive_failures"))
+	n := &Notification{event: "scheduled_task_failure", thread: "scheduled_task_failure", throttled: throttleOf[models.ScheduledTask](t.ID), minutes: reminderMinutes}
+	failures := t.ConsecutiveFailures
 	title, name, event := "Scheduled task ("+t.name+") failed.", "Scheduled task failed", "task_failed"
 	summary := reminderOfTask
-	if since := stamp(t.Record, "failing_since"); failures > 1 && since != "" {
+	if since := stamp(t.FailingSince); failures > 1 && since != "" {
 		summary = sprint("It failed %d times in a row since %s UTC. ", failures, since) + summary
 	}
 	if disabled {
 		n.throttled = nil
 		title, name, event = "Scheduled task ("+t.name+") was disabled because it keeps failing.", "Scheduled task disabled", "task_disabled"
 		summary = "Disabled automatically."
-		if t.Raw("disabled_reason") != nil {
-			summary = t.Text("disabled_reason")
+		if t.DisabledReason != nil {
+			summary = *t.DisabledReason
 		}
 		summary += " Fix the task, then enable it again."
 	}
@@ -72,7 +73,7 @@ func taskFailed(b *builder) *Notification {
 	n.cards("Scheduled task failed", "error", html, plain, links(pageOfTask, t.url)...)
 	n.pushover.Title = name
 	n.telegram = "Coolify: " + title + "\n\n" + summary + "\n\nOutput: " + output
-	n.webhook = apiwrite.M("success", false, "message", name, "event", event, "task_name", t.name, "task_uuid", t.UUID(), "output", output, "consecutive_failures", failures)
+	n.webhook = apiwrite.M("success", false, "message", name, "event", event, "task_name", t.name, "task_uuid", t.UUID, "output", output, "consecutive_failures", failures)
 	t.finish(n)
 	result := func(output any) Mail {
 		return email("Coolify: [ACTION REQUIRED] "+title, "scheduled-task-failed", "task_name", t.name, "url", t.url, "output", output, "title", title, "summary", summary)
@@ -93,7 +94,7 @@ func taskSuccess(b *builder) *Notification {
 	n.alert(DiscordSuccess, ":white_check_mark: "+title, text, title, text)
 	n.cards(title, "success", "Coolify: "+text, "Coolify: "+text, links(pageOfTask, t.url)...)
 	n.telegram = "Coolify: " + text
-	n.webhook = apiwrite.M("success", true, "message", title, "event", "task_success", "task_name", t.name, "task_uuid", t.UUID(), "output", output)
+	n.webhook = apiwrite.M("success", true, "message", title, "event", "task_success", "task_name", t.name, "task_uuid", t.UUID, "output", output)
 	t.finish(n)
 	result := func(output any) Mail {
 		return email("Coolify: "+text, "scheduled-task-success", "task_name", t.name, "url", t.url, "output", output)

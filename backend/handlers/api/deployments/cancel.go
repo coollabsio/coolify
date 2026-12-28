@@ -27,13 +27,13 @@ func Cancel(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	var project, environment string
 	var team int64
-	if err := c.Tx.QueryRowContext(c.Ctx, "SELECT p.uuid,e.uuid,p.team_id FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", app.Raw("environment_id")).Scan(&project, &environment, &team); err != nil {
+	if err := c.Tx.QueryRowContext(c.Ctx, "SELECT p.uuid,e.uuid,p.team_id FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", app.EnvironmentID).Scan(&project, &environment, &team); err != nil {
 		return nil, err
 	}
-	if team != c.P.TeamID || !c.P.CanReadResource(project, environment, app.UUID()) {
+	if team != c.P.TeamID || !c.P.CanReadResource(project, environment, app.UUID) {
 		return nil, apiwrite.NotFound("Deployment")
 	}
-	if len(c.P.Layers) != 0 && !c.P.Allows("deploy", project, environment, app.UUID()) {
+	if len(c.P.Layers) != 0 && !c.P.Allows("deploy", project, environment, app.UUID) {
 		return nil, apiwrite.Denied("")
 	}
 	if cancelled, err := deployqueue.MarkCancelled(c.Unit, deployment); err != nil {
@@ -62,7 +62,7 @@ func Cancel(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	if err := c.Audit("api.deployment.cancelled", apiwrite.M("team_id", team, "deployment_uuid", deployment.DeploymentUUID,
-		"application_id", deployment.ApplicationID, "application_uuid", app.UUID(), "server_id", deployment.ServerID)); err != nil {
+		"application_id", deployment.ApplicationID, "application_uuid", app.UUID, "server_id", deployment.ServerID)); err != nil {
 		return nil, err
 	}
 	if err := deployqueue.AdvanceAfterCancel(c.Unit, app, server); err != nil {

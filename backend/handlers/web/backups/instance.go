@@ -337,14 +337,11 @@ func DescribeInstance(c *webauth.Context) (*webauth.Response, error) {
 	}
 	missing := false
 	err := c.Write(func(u *apiwrite.Unit) error {
-		database, err := instanceDatabase(u)
+		database, err := models.Load[models.StandalonePostgresql](u.Ctx, "id=0")
 		if missing = database == nil; err != nil || missing {
 			return err
 		}
-		if err := database.Set("description", in.Get("description")); err != nil {
-			return err
-		}
-		return u.Save(database)
+		return models.Update(u.Ctx, database, apiwrite.M("description", in.Get("description")))
 	})
 	if err != nil {
 		return nil, err
@@ -364,18 +361,16 @@ func SaveInstanceBeforeUpdate(c *webauth.Context) (*webauth.Response, error) {
 		return nil, webauth.Errors(errs)
 	}
 	err := c.Write(func(u *apiwrite.Unit) error {
-		settings, err := u.Load("instance_settings", "id=0")
-		if err != nil {
+		settings, err := models.Load[models.InstanceSettings](u.Ctx, "id=0")
+		enabled := in.Boolean("enabled", false)
+		if err != nil || settings.IsBackupBeforeUpdateEnabled == enabled {
 			return err
 		}
-		if err := settings.Set("is_backup_before_update_enabled", in.Boolean("enabled", false)); err != nil {
+		if err := models.Update(u.Ctx, settings, apiwrite.M("is_backup_before_update_enabled", enabled)); err != nil {
 			return err
 		}
-		changed := settings.ChangedFields()
-		if err := u.Save(settings); err != nil || len(changed) == 0 {
-			return err
-		}
-		return u.Audit("ui.instance.settings.updated", apiwrite.M("team_id", nil, "resource", "instance", "section", "backup", "changed_fields", changed))
+		return u.Audit("ui.instance.settings.updated", apiwrite.M("team_id", nil, "resource", "instance", "section", "backup",
+			"changed_fields", []string{"is_backup_before_update_enabled"}))
 	})
 	if err != nil {
 		return nil, err

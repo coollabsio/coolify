@@ -148,7 +148,7 @@ func composeServices(file *php.Array) *php.Array {
 func (d *deployment) changeSaved(step func(saved *apiwrite.Record) error) {
 	read := func() (saved *apiwrite.Record) {
 		d.tx(func(u *apiwrite.Unit) (err error) {
-			saved, err = deployqueue.Application(u, d.row, false)
+			saved, err = applicationOf(u, d.row, false)
 			if err == nil && saved == nil {
 				err = errors.New("the application does not exist")
 			}
@@ -237,7 +237,7 @@ func (d *deployment) sharedNetworkWarnings() []string {
 		}
 		return nil
 	})
-	return compose.SharedNetworkWarnings(composestore.ParsingVersion(d.application), d.application.Text("docker_compose_raw"), d.setting.ConnectToDockerNetwork, variables)
+	return compose.SharedNetworkWarnings(composestore.ParsingVersion(d.application.Text("compose_parsing_version")), d.application.Text("docker_compose_raw"), d.setting.ConnectToDockerNetwork, variables)
 }
 
 // readRawComposeFile is oldRawParser(). As in PHP, it makes the directories on the server of the main destination, also

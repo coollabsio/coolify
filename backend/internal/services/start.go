@@ -9,6 +9,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/jobs/deploysvc"
 	"app/internal/live"
+	"app/models"
 )
 
 // InProgress is the text of ErrInProgress.
@@ -26,14 +27,14 @@ type Options struct {
 
 // Start is StartService::run() in the request, for the API, the pages and MCP. It commits the open transaction and returns the ID of
 // the activity. Without Force, only one start of a service runs at a time.
-func Start(c *apiwrite.Call, service *apiwrite.Record, o Options) (int64, error) {
+func Start(c *apiwrite.Call, service *models.Service, o Options) (int64, error) {
 	queue, ok := c.Queue.(*handoff.Queue)
 	if !ok {
 		return 0, errors.New("no queue")
 	}
 	if !o.Force {
 		// The activity exists only at the end of the start, so the reservation refuses a second request until then.
-		token, err := databaseops.Reserve(c.Unit, service.UUID())
+		token, err := databaseops.Reserve(c.Unit, service.UUID)
 		if err != nil {
 			return 0, err
 		}
@@ -44,7 +45,7 @@ func Start(c *apiwrite.Call, service *apiwrite.Record, o Options) (int64, error)
 		if err != nil {
 			return 0, err
 		}
-		defer databaseops.Release(context.WithoutCancel(c.Ctx), cache, service.UUID(), token)
+		defer databaseops.Release(context.WithoutCancel(c.Ctx), cache, service.UUID, token)
 	}
 	// The start uses its own transactions, so it must not wait for the rows of this one. It writes files over SSH, and it must
 	// finish when the client disconnects.
@@ -54,5 +55,5 @@ func Start(c *apiwrite.Call, service *apiwrite.Record, o Options) (int64, error)
 	return deploysvc.Start(c.Ctx, &live.Deps{
 		DB: c.Effects.Writer, Redis: c.Effects.Redis, CachePrefix: c.Effects.Prefix, Queue: queue, Remote: c.Remote,
 		HTTP: c.HTTP, Write: c.Acting(), Key: c.Crypt, Now: c.Now, Instance: live.Instance{Cloud: c.Cloud},
-	}, service.ID(), o.Pull, o.StopFirst)
+	}, service.ID, o.Pull, o.StopFirst)
 }

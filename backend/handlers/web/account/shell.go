@@ -123,11 +123,11 @@ func Feedback(c *webauth.Context) (*webauth.Response, error) {
 	}
 	const sent = "We will get in touch with you as soon as possible."
 	d := webshell.Jobs(c)
-	settings, err := notify.InstanceSettings(c, d)
+	settings, err := notify.Settings(c, d)
 	if err != nil {
 		return nil, err
 	}
-	if notify.Provider(settings) != "" {
+	if notify.Provider(settings.ResendEnabled, settings.SMTPEnabled) != "" {
 		if err := notify.SendInstance(c, d, settings, notify.Feedback(form.Text("subject"), form.Text("description")), false, c.User.Email, "feedback@coollabs.io"); err != nil {
 			return answer(http.StatusInternalServerError, "error", "Error", err.Error())
 		}

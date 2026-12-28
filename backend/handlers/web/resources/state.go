@@ -11,6 +11,7 @@ import (
 	"app/internal/lifecycle"
 	"app/internal/resourcestatus"
 	"app/internal/servicefiles"
+	"app/models"
 )
 
 // Host is a server of a resource.
@@ -113,7 +114,11 @@ func (p *Page) status() (string, error) {
 	case "database":
 		return resourcestatus.DestinationStatus(p.Record.Text("status"), nil), nil
 	}
-	return lifecycle.ServiceStatus(p.Unit, p.Record)
+	service, err := models.Of[models.Service](p.Record)
+	if err != nil {
+		return "", err
+	}
+	return lifecycle.ServiceStatus(p.Unit, service)
 }
 
 func (p *Page) gitBased() bool {

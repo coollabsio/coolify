@@ -4,6 +4,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/gitevents"
+	"app/models"
 )
 
 // pushEvent is a push of one branch.
@@ -25,7 +26,7 @@ func (p *pushEvent) read(body payload) (err error) {
 
 // deployNamed queues a push deployment and also returns the UUID that PHP
 // generated before it called queue_application_deployment().
-func (d *delivery) deployNamed(app *apiwrite.Record, commit string) (string, deployqueue.Result, error) {
+func (d *delivery) deployNamed(app *models.Application, commit string) (string, deployqueue.Result, error) {
 	uuid, err := apiwrite.NewPublicID()
 	if err != nil {
 		return "", deployqueue.Result{}, err
@@ -36,19 +37,19 @@ func (d *delivery) deployNamed(app *apiwrite.Record, commit string) (string, dep
 
 // manualPush deploys one application of a signed push. The UUID is "" when watch
 // paths or a skip marker stopped the deployment; the reply is then already set.
-func (d *delivery) manualPush(app *apiwrite.Record, push pushEvent) (string, deployqueue.Result, error) {
+func (d *delivery) manualPush(app *models.Application, push pushEvent) (string, deployqueue.Result, error) {
 	watched, err := d.watched(app, push.files, push.known)
 	if err != nil {
 		return "", deployqueue.Result{}, err
 	}
 	if !watched {
 		d.reply("status", "failed", "message", "Changed files do not match watch paths. Ignoring deployment.",
-			"application_uuid", app.UUID(), "application_name", app.Get("name"), "details", watchDetails(app, push.files))
+			"application_uuid", app.UUID, "application_name", app.Name, "details", watchDetails(app, push.files))
 		return "", deployqueue.Result{}, nil
 	}
 	if push.skip {
-		d.reply("application", app.Get("name"), "status", "skipped", "message", "All commits contain [skip cd] or [skip ci]. Skipping deployment.",
-			"application_uuid", app.UUID(), "application_name", app.Get("name"))
+		d.reply("application", app.Name, "status", "skipped", "message", "All commits contain [skip cd] or [skip ci]. Skipping deployment.",
+			"application_uuid", app.UUID, "application_name", app.Name)
 		return "", deployqueue.Result{}, nil
 	}
 	return d.deployNamed(app, orHead(push.commit))
@@ -57,7 +58,7 @@ func (d *delivery) manualPush(app *apiwrite.Record, push pushEvent) (string, dep
 // manualPreview deploys the preview of a signed GitLab, Gitea or Forgejo event.
 func (d *delivery) manualPreview(t *target, r request, skipped, queued, disabled string) error {
 	reply := func(status, message string) {
-		d.reply("application", t.app.Get("name"), "status", status, "message", message)
+		d.reply("application", t.app.Name, "status", status, "message", message)
 	}
 	switch {
 	case !t.previews:
@@ -79,15 +80,15 @@ func (d *delivery) manualPreview(t *target, r request, skipped, queued, disabled
 	return nil
 }
 
-func (d *delivery) manualClose(app *apiwrite.Record, pr int64) error {
+func (d *delivery) manualClose(app *models.Application, pr int64) error {
 	found, err := d.closePreview(app, pr)
 	if err != nil {
 		return err
 	}
 	if found {
-		d.reply("application", app.Get("name"), "status", "success", "message", "Preview deployment closed.")
+		d.reply("application", app.Name, "status", "success", "message", "Preview deployment closed.")
 	} else {
-		d.reply("application", app.Get("name"), "status", "failed", "message", "No preview deployment found.")
+		d.reply("application", app.Name, "status", "failed", "message", "No preview deployment found.")
 	}
 	return nil
 }

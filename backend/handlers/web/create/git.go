@@ -87,7 +87,7 @@ func (s *publicCheck) find() error {
 		return webshell.PlainText("The public GitHub source is missing.")
 	}
 	client := gitClient(s.c)
-	source, err := client.Github(s.c, s.at.Github.ID())
+	source, err := client.Github(s.c, s.at.Github.ID)
 	if err != nil {
 		return err
 	}
@@ -398,7 +398,11 @@ func gitAppProps(c *webauth.Context, u *apiwrite.Unit, name string) (inertia.Pro
 }
 
 // installationURL is getInstallationPath(). GitHub sends the state back, and PHP and Go accept it once.
-func installationURL(c *webauth.Context, u *apiwrite.Unit, app *apiwrite.Record) (string, error) {
+func installationURL(c *webauth.Context, u *apiwrite.Unit, source *apiwrite.Record) (string, error) {
+	app, err := models.Of[models.GithubApp](source)
+	if err != nil {
+		return "", err
+	}
 	cache, err := u.Cache()
 	if err != nil {
 		return "", err
@@ -409,8 +413,8 @@ func installationURL(c *webauth.Context, u *apiwrite.Unit, app *apiwrite.Record)
 	}
 	state := str.Random(64)
 	err = redis.PutValue(c, fmt.Sprintf("github-app-setup-state:%x", sha256.Sum256([]byte(state))),
-		apiwrite.M("action", "install", "github_app_id", app.ID(), "team_id", app.Get("team_id"), "user_id", c.User.ID), time.Hour)
-	return gitsource.InstallURL(app, application.Kebab(app.Text("name")), state), err
+		apiwrite.M("action", "install", "github_app_id", app.ID, "team_id", app.TeamID, "user_id", c.User.ID), time.Hour)
+	return gitsource.InstallURL(app, application.Kebab(app.Name), state), err
 }
 
 // sourceForm is SourceController::createForms() for one provider.

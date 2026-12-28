@@ -31,26 +31,9 @@ func Settings(ctx context.Context, d *live.Deps) (settings *models.InstanceSetti
 	return settings, err
 }
 
-// InstanceSettings is Settings for the mail functions, which also take the settings of a team.
-func InstanceSettings(ctx context.Context, d *live.Deps) (*apiwrite.Record, error) {
-	rec, err := load(ctx, d, "instance_settings", "id=$1", 0)
-	if err == nil && rec == nil {
-		return nil, live.ErrMissingModel
-	}
-	return rec, err
-}
-
 // BaseURL is base_url(): the domain of the instance, or its public address.
 func BaseURL(settings *models.InstanceSettings) string {
-	return baseURL(phpvalue.OrEmpty(settings.FQDN), phpvalue.OrEmpty(settings.PublicIPv4), phpvalue.OrEmpty(settings.PublicIPv6))
-}
-
-// BaseURLOf is BaseURL for a record.
-func BaseURLOf(settings *apiwrite.Record) string {
-	return baseURL(settings.Text("fqdn"), settings.Text("public_ipv4"), settings.Text("public_ipv6"))
-}
-
-func baseURL(fqdn, ipv4, ipv6 string) string {
+	fqdn, ipv4, ipv6 := phpvalue.OrEmpty(settings.FQDN), phpvalue.OrEmpty(settings.PublicIPv4), phpvalue.OrEmpty(settings.PublicIPv6)
 	port := config.Get().Port
 	switch {
 	case fqdn != "" && fqdn != "0":

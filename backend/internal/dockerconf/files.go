@@ -13,7 +13,11 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
+
+	"go.laravel.com/crypt"
 )
 
 // fileStates prints the number and the state of each path. It is LocalFileVolume::REMOTE_FILE_STATE_SCRIPT.
@@ -65,32 +69,32 @@ const (
 type Files struct {
 	Remote *remote.Runner
 	Queue  apiwrite.Dispatcher
+	Crypt  *crypt.Encrypter // Reads the content.
 	Server *remote.Server
 	// Directories are contentBaseDirectories(): the working directory first, then the directory of "./" sources.
 	Directories []string
 	// Bind is composeBindHostPath(). It gives false for a file that the Compose file does not mount. Nil means that
 	// the resource has no Compose file.
-	Bind func(ctx context.Context, volume *apiwrite.Record) (path string, ok bool, err error)
+	Bind func(ctx context.Context, volume *models.LocalFileVolume) (path string, ok bool, err error)
 	// PullRequest is the preview that owns the files, 0 for the resource itself.
 	PullRequest int64
 }
 
 // target is one content file and its place on the server.
 type target struct {
-	volume    *apiwrite.Record
+	volume    *models.LocalFileVolume
 	path      string
 	directory string // The resource directory that contains the path, or empty.
 	bind      bool
 }
 
-// HasContentToWrite is LocalFileVolume::hasContentToWrite().
-func HasContentToWrite(volume *apiwrite.Record) bool {
-	content := volume.Text("content")
-	return !apiwrite.Bool(volume.Raw("is_directory")) && !apiwrite.Bool(volume.Raw("is_host_file")) && volume.Raw("compose_status") != "detached" &&
-		!apiwrite.Bool(volume.Raw("is_based_on_git")) && content != binaryPlaceholder && content != largePlaceholder
+// hasContentToWrite is LocalFileVolume::hasContentToWrite().
+func (f Files) hasContentToWrite(volume *models.LocalFileVolume) bool {
+	content := volume.Content.Text(f.Crypt)
+	return !volume.IsDirectory && !volume.IsHostFile && !volume.IsDetached() && !volume.IsBasedOnGit && content != binaryPlaceholder && content != largePlaceholder
 }
 
-func (f Files) target(ctx context.Context, volume *apiwrite.Record) (target, error) {
+func (f Files) target(ctx context.Context, volume *models.LocalFileVolume) (target, error) {
 	if f.Bind != nil {
 		if host, ok, err := f.Bind(ctx, volume); err != nil || ok {
 			t := target{volume: volume, path: host, bind: true}
@@ -144,11 +148,11 @@ func (f Files) states(ctx context.Context, paths ...string) ([]string, error) {
 
 // Ensure is EnsureContentFilesOnServer: it writes each content file that is missing on the server. log gets a line and
 // its stream, stdout or stderr, and never file content.
-func (f Files) Ensure(ctx context.Context, volumes []*apiwrite.Record, log func(message, stream string)) (written int, err error) {
+func (f Files) Ensure(ctx context.Context, volumes []*models.LocalFileVolume, log func(message, stream string)) (written int, err error) {
 	var targets []target
 	var paths []string
 	for _, volume := range volumes {
-		if !HasContentToWrite(volume) {
+		if !f.hasContentToWrite(volume) {
 			continue
 		}
 		t, err := f.target(ctx, volume)
@@ -170,7 +174,7 @@ func (f Files) Ensure(ctx context.Context, volumes []*apiwrite.Record, log func(
 	}
 	var missing []target
 	for i, t := range targets {
-		mount := t.volume.Text("mount_path")
+		mount := phpvalue.OrEmpty(t.volume.MountPath)
 		switch states[i] {
 		case "missing", "empty-directory":
 			missing = append(missing, t)
@@ -265,7 +269,7 @@ func (f Files) write(ctx context.Context, t target) error {
 		replaces = true
 		commands = append(commands, "rmdir "+quoted)
 	}
-	content := t.volume.Text("content")
+	content := t.volume.Content.Text(f.Crypt)
 	placeholder := content == binaryPlaceholder || content == largePlaceholder
 	switch {
 	case placeholder && states[0] == "file":
@@ -283,11 +287,12 @@ func (f Files) write(ctx context.Context, t target) error {
 	return f.Queue.Push(ctx, handoff.Job{Class: `App\Events\FileStorageChanged`, Args: handoff.Args{"teamId": f.Server.TeamID}})
 }
 
-func ownership(volume *apiwrite.Record, quoted string) (commands []string) {
-	for _, field := range []string{"chown", "chmod"} {
-		if value := volume.Text(field); php.Truthy(value) {
-			commands = append(commands, field+" -- "+remote.Quote(value)+" "+quoted)
-		}
+func ownership(volume *models.LocalFileVolume, quoted string) (commands []string) {
+	if owner := phpvalue.OrEmpty(volume.Chown); php.Truthy(owner) {
+		commands = append(commands, "chown -- "+remote.Quote(owner)+" "+quoted)
+	}
+	if mode := phpvalue.OrEmpty(volume.Chmod); php.Truthy(mode) {
+		commands = append(commands, "chmod -- "+remote.Quote(mode)+" "+quoted)
 	}
 	return commands
 }

@@ -92,14 +92,19 @@ func (t *target) storage(column string, value any, kinds ...string) (*storage, e
 	return nil, errNoStorage
 }
 
-func (t *target) file(rec, owner *apiwrite.Record) *storages.File {
-	return storages.New(t.call.Unit, rec, owner, t.Record)
+func (t *target) file(rec, owner *apiwrite.Record) (*storages.File, error) {
+	volume, err := models.Of[models.LocalFileVolume](rec)
+	return storages.New(t.call.Unit, volume, owner, t.Record), err
 }
 
 // isReadOnly is shouldBeReadOnlyInUI().
 func (t *target) isReadOnly(s *storage) (bool, error) {
 	if s.isFile() {
-		return t.file(s.Record, s.owner).IsReadOnly()
+		file, err := t.file(s.Record, s.owner)
+		if err != nil {
+			return false, err
+		}
+		return file.IsReadOnly()
 	}
 	return t.kind == "service", nil
 }
@@ -339,14 +344,17 @@ func (t *target) checkHostPath(attributes *apiwrite.Map, owner *apiwrite.Record)
 	if err := rec.Fill(attributes); err != nil {
 		return err
 	}
-	file := t.file(rec, owner)
+	file, err := t.file(rec, owner)
+	if err != nil {
+		return err
+	}
 	outside := file.IsOutside()
 	if outside {
 		if err := t.deployOnly(writesOutside); err != nil {
 			return err
 		}
 	}
-	if outside && apiwrite.Bool(rec.Raw("is_directory")) {
+	if outside && file.IsDirectory {
 		return nil
 	}
 	server, err := t.server()
@@ -356,7 +364,7 @@ func (t *target) checkHostPath(attributes *apiwrite.Map, owner *apiwrite.Record)
 	if err := t.call.Commit(); err != nil {
 		return err
 	}
-	files, path := file.On(server), rec.Text("fs_path")
+	files, path := file.On(server), file.FsPath
 	if outside {
 		err = files.AssertNoSymlink(t.call.Ctx, path)
 	} else {
@@ -404,7 +412,7 @@ func Update(kind string) apiwrite.Handler {
 			return nil, err
 		}
 		if s.isFile() && slices.Contains(s.Changed, "content") {
-			storages.Write(c.Unit, s.Record)
+			storages.Write(c.Unit, s.ID())
 		}
 		if err := t.audit("updated", "storage_uuid", s.UUID(), "storage_id", s.ID(), "storage_type", in.Get("type"), "mount_path", s.Get("mount_path")); err != nil {
 			return nil, err
@@ -527,7 +535,11 @@ func Delete(kind string) apiwrite.Handler {
 			return nil, apiwrite.FailMessage(422, "Delete this "+name+" backup schedule and its archives before deleting the "+name+".")
 		}
 		if s.isFile() {
-			if err := t.file(s.Record, s.owner).Delete(); err != nil {
+			file, err := t.file(s.Record, s.owner)
+			if err != nil {
+				return nil, err
+			}
+			if err := file.Delete(); err != nil {
 				return nil, err
 			}
 		}
@@ -547,5 +559,9 @@ func (t *target) isShared(s *storage) (bool, error) {
 	if t.kind != "database" {
 		return false, nil
 	}
-	return storages.IsShared(t.call.Unit, t.Record, s.Record, t.call.P.TeamID)
+	volume, err := models.Of[models.LocalPersistentVolume](s.Record)
+	if err != nil {
+		return false, err
+	}
+	return storages.IsShared(t.call.Unit, t.Record, volume, t.call.P.TeamID)
 }

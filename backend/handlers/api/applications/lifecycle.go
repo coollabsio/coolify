@@ -7,6 +7,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/deployresource"
 	"app/internal/lifecycle"
+	"app/models"
 )
 
 func findApplication(c *apiwrite.Call, ability string) (*apiwrite.Resource, error) {
@@ -27,7 +28,11 @@ func Start(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, uuid, err := deployresource.Queue(c, deployqueue.Request{Application: app.Record, Force: force, SkipLimits: instant})
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
+	result, uuid, err := deployresource.Queue(c, deployqueue.Request{Application: model, Force: force, SkipLimits: instant})
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +50,11 @@ func Restart(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, uuid, err := deployresource.Queue(c, deployqueue.Request{Application: app.Record, RestartOnly: true})
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
+	result, uuid, err := deployresource.Queue(c, deployqueue.Request{Application: model, RestartOnly: true})
 	if err != nil {
 		return nil, err
 	}
@@ -77,8 +86,12 @@ func Stop(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
 	cleanup := in.Boolean("docker_cleanup", true)
-	lifecycle.StopApplication(c.Unit, app.Record, cleanup)
+	lifecycle.StopApplication(c.Unit, model, cleanup)
 	if err := c.Audit("api.application.stopped", auditContext(c, app, "docker_cleanup", cleanup)); err != nil {
 		return nil, err
 	}

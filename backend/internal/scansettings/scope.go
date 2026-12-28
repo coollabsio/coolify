@@ -10,6 +10,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 	"app/internal/webplace"
@@ -33,7 +34,7 @@ type Scope struct {
 	place  *webplace.Place
 	access *webauth.Access
 	// Settings are the settings of an application.
-	Settings *apiwrite.Record
+	Settings *models.ApplicationSetting
 }
 
 // Load is ScanSettingsScope::load().
@@ -105,7 +106,7 @@ func Load(c *webauth.Context, u *apiwrite.Unit, kind string, uuid any) (*Scope, 
 		}
 	}
 	if kind == "application" {
-		s.Settings, err = webplace.First(u, "application_setting", "id", "application_id=$1", s.Record.ID())
+		s.Settings, err = models.First[models.ApplicationSetting](u.Ctx, "id", "application_id=$1", s.Record.ID())
 		if err == nil && s.Settings == nil {
 			err = errors.New("the application has no settings")
 		}
@@ -156,26 +157,38 @@ func (s *Scope) class() any {
 	return s.Record.Model.Class
 }
 
-// policy is ImageScanPolicyResolver::forScope(): the stored rules of the scope or a new record.
-func (s *Scope) policy() (*apiwrite.Record, error) {
-	stored, err := rules(s.Unit, s.class(), s.Record)
-	if err != nil || stored != nil {
-		return stored, err
+// policy is ImageScanPolicyResolver::forScope(): the stored rules of the scope, or nil.
+func (s *Scope) policy() (*models.ImageScanPolicy, error) {
+	if s.Record == nil {
+		return models.First[models.ImageScanPolicy](s.Unit.Ctx, "id", "scope_type IS NULL")
 	}
-	created := s.Unit.New("image_scan_policy")
-	if s.Record != nil {
-		if err := created.Fill(apiwrite.M("scope_type", s.class(), "scope_id", s.Record.ID())); err != nil {
-			return nil, err
-		}
-	}
-	return created, nil
+	return models.First[models.ImageScanPolicy](s.Unit.Ctx, "id", "scope_type=$1 AND scope_id=$2", s.class(), s.Record.ID())
 }
 
-func rules(u *apiwrite.Unit, class any, owner *apiwrite.Record) (*apiwrite.Record, error) {
-	if owner == nil {
-		return webplace.First(u, "image_scan_policy", "id", "scope_type IS NULL")
+// savePolicy stores one rule of the scope.
+func (s *Scope) savePolicy(column string, value any) error {
+	policy, err := s.policy()
+	if err != nil {
+		return err
 	}
-	return webplace.First(u, "image_scan_policy", "id", "scope_type=$1 AND scope_id=$2", class, owner.ID())
+	if policy != nil {
+		return models.Update(s.Unit.Ctx, policy, apiwrite.M(column, value))
+	}
+	attributes := apiwrite.M()
+	if s.Record != nil {
+		attributes = apiwrite.M("scope_type", s.class(), "scope_id", s.Record.ID())
+	}
+	attributes.Set(column, value)
+	_, err = models.Create[models.ImageScanPolicy](s.Unit.Ctx, attributes)
+	return err
+}
+
+// rulesOf are the options of the select fields. Without a policy, each one is empty.
+func rulesOf(policy *models.ImageScanPolicy) map[string]string {
+	if policy == nil {
+		return nil
+	}
+	return map[string]string{"gate_mode": phpvalue.OrEmpty(policy.GateMode), "on_scan_error": phpvalue.OrEmpty(policy.OnScanError), "count_medium": option(policy.CountMedium)}
 }
 
 // inherited are the rules that the scope gets from the levels above it, each with the name of the level.
@@ -187,12 +200,12 @@ func (s *Scope) inherited() (values, sources map[string]string, err error) {
 		if class == "" {
 			where, args = "scope_type IS NULL", nil
 		}
-		row, err := webplace.First(s.Unit, "image_scan_policy", "id", where, args...)
-		if err != nil || row == nil {
+		policy, err := models.First[models.ImageScanPolicy](s.Unit.Ctx, "id", where, args...)
+		if err != nil {
 			return err
 		}
-		for field := range values {
-			if value := option(row.Raw(field)); value != "" {
+		for field, value := range rulesOf(policy) {
+			if value != "" {
 				values[field], sources[field] = value, name
 			}
 		}
@@ -224,17 +237,14 @@ func (s *Scope) inherited() (values, sources map[string]string, err error) {
 }
 
 // option is the value of a select field: "" inherits.
-func option(value any) string {
-	switch v := value.(type) {
-	case nil:
+func option(value *bool) string {
+	switch {
+	case value == nil:
 		return ""
-	case bool:
-		if v {
-			return "1"
-		}
-		return "0"
+	case *value:
+		return "1"
 	}
-	return apiwrite.String(value)
+	return "0"
 }
 
 var (
@@ -279,12 +289,13 @@ func (s *Scope) values() (inertia.Props, error) {
 		if err != nil {
 			return nil, err
 		}
-		gate, onError, medium = option(policy.Raw("gate_mode")), option(policy.Raw("on_scan_error")), option(policy.Raw("count_medium"))
+		rules := rulesOf(policy)
+		gate, onError, medium = rules["gate_mode"], rules["on_scan_error"], rules["count_medium"]
 		if s.Settings != nil {
-			appScan, builds = option(s.Settings.Raw("is_image_scan_enabled") == true), option(s.Settings.Raw("image_builds_by_team"))
+			appScan, builds = option(&s.Settings.IsImageScanEnabled), option(s.Settings.ImageBuildsByTeam)
 		}
 		if s.Kind == "team" {
-			newServers = option(s.Record.Raw("scan_images_on_new_servers") == true)
+			newServers = option(new(s.Record.Raw("scan_images_on_new_servers") == true))
 		}
 	}
 	return inertia.P("gateMode", gate, "onScanError", onError, "countMedium", medium, "appScanEnabled", appScan, "buildsByTeam", builds, "scanNewServers", newServers), nil
@@ -382,7 +393,7 @@ func (s *Scope) State() (inertia.Props, error) {
 		return nil, err
 	}
 	return inertia.P("values", values, "canEdit", canEdit, "inheritLabels", labels, "gateModeOptions", gateModes, "onScanErrorOptions", onErrors,
-		"countMediumOptions", countMedium, "appScanOn", s.Settings == nil || s.Settings.Raw("is_image_scan_enabled") == true,
+		"countMediumOptions", countMedium, "appScanOn", s.Settings == nil || s.Settings.IsImageScanEnabled,
 		"isDockerImage", s.Kind == "application" && s.Record.Text("build_pack") == "dockerimage", "showsIgnores", s.Kind == "team" || s.isResource(),
 		// The team settings page opens the session team.
 		"showsTeamSettingsLink", s.isResource() && s.c.Team != nil && s.c.Team.ID == *s.Team && s.access.WholeTeam(),
@@ -424,20 +435,18 @@ func (s *Scope) Save(f field, text string) error {
 	if f.Column != "gate_mode" && f.Column != "on_scan_error" && value != nil {
 		value = text == "1"
 	}
-	record := s.Record
+	var err error
 	switch f.Kind {
 	case "":
-		var err error
-		if record, err = s.policy(); err != nil {
-			return err
-		}
+		err = s.savePolicy(f.Column, value)
 	case "application":
-		record = s.Settings
+		err = models.Update(s.Unit.Ctx, s.Settings, apiwrite.M(f.Column, value))
+	default:
+		if err = s.Record.Set(f.Column, value); err == nil {
+			err = s.Unit.Save(s.Record)
+		}
 	}
-	if err := record.Set(f.Column, value); err != nil {
-		return err
-	}
-	if err := s.Unit.Save(record); err != nil || f.Column != "count_medium" {
+	if err != nil || f.Column != "count_medium" {
 		return err
 	}
 	// The stored statuses count medium problems by this rule.

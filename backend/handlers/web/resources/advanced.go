@@ -142,7 +142,7 @@ func advancedProps(p *Page) (inertia.Props, error) {
 		"stopGracePeriod", inertia.P("default", 30, "min", 1, "max", 3600),
 		"rollingUpdateDrain", inertia.P("default", 5, "max", 300),
 		"gpu", inertia.P("canRefresh", slices.ContainsFunc(hosts, func(h *Host) bool { return h.Functional }), "canUpdateServer", updatesServer, "servers", servers),
-		"form", advancedForm(p.Record, settings),
+		"form", advancedForm(apiwrite.Int(p.Record.Raw("max_restart_count")), settings),
 		"generalUrl", p.Link("configuration")+"#container-labels-section",
 		"url", p.Link("advanced.save")), nil
 }
@@ -184,7 +184,7 @@ func (p *Page) gpuServer(h *Host) (inertia.Props, error) {
 }
 
 // advancedForm is SaveApplicationAdvancedSettings::fields().
-func advancedForm(app *apiwrite.Record, settings *models.ApplicationSetting) inertia.Props {
+func advancedForm(maxRestarts int64, settings *models.ApplicationSetting) inertia.Props {
 	resolver, mode, name := phpvalue.OrEmpty(settings.TraefikCertificateResolver), "custom", any(nil)
 	switch {
 	case apiwrite.Blank(resolver):
@@ -226,7 +226,7 @@ func advancedForm(app *apiwrite.Record, settings *models.ApplicationSetting) ine
 		"injectBuildArgsToDockerfile", settings.InjectBuildArgsToDockerfile,
 		"includeSourceCommitInBuild", settings.IncludeSourceCommitInBuild,
 		"includeNetworkHostsInBuild", settings.IncludeNetworkHostsInBuild,
-		"maxRestartCount", apiwrite.Int(app.Raw("max_restart_count")),
+		"maxRestartCount", maxRestarts,
 		"stopGracePeriod", grace,
 		"rollingUpdateDrainSeconds", min(max(settings.RollingUpdateDrainSeconds, 0), 300))
 }
@@ -421,7 +421,7 @@ func saveSwitches(p *Page) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	before := advancedForm(p.Record, settings)
+	before := advancedForm(apiwrite.Int(p.Record.Raw("max_restart_count")), settings)
 	reset := false
 	for _, name := range []string{"isForceHttpsEnabled", "isGzipEnabled", "isStripprefixEnabled"} {
 		reset = reset || before.Get(name) != values.Get(name)

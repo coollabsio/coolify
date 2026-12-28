@@ -15,6 +15,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/config"
+	"app/models"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -27,7 +28,7 @@ const (
 
 // failureKey is manualWebhookFailureKey(): the failure counter that Go and PHP
 // share for an application, or "" for a long secret.
-func (d *delivery) failureKey(provider string, app *apiwrite.Record, secret string) string {
+func (d *delivery) failureKey(provider string, app *models.Application, secret string) string {
 	if utf8.RuneCountInString(secret) >= unthrottledLength {
 		return ""
 	}
@@ -43,7 +44,7 @@ func (d *delivery) failureKey(provider string, app *apiwrite.Record, secret stri
 			}
 		}
 	}
-	return "manual-webhook-failures:" + provider + ":" + address + ":" + app.UUID()
+	return "manual-webhook-failures:" + provider + ":" + address + ":" + app.UUID
 }
 
 // locked is hasTooManyManualWebhookFailures().

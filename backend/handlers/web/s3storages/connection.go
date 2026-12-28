@@ -11,6 +11,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/storageprobe"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // messages are the texts of the storage forms. isS3 decides the names of the fields.
@@ -159,9 +160,9 @@ func (s sent) optional(field string) any {
 }
 
 // values is submittedValues() for the storage. The endpoint comes from the parts that its type has in the form.
-func (s sent) values(storage *apiwrite.Record) apiwrite.Input {
-	kind := storage.Text("type")
-	endpoint := storage.Text("endpoint")
+func (s sent) values(storage *models.S3Storage) apiwrite.Input {
+	kind := storage.Type
+	endpoint := phpvalue.OrEmpty(storage.Endpoint)
 	if isServer(kind) {
 		endpoint = serverEndpoint(kind, parts(s.Get("serverParts"), "host", "port", "path"))
 	} else {
@@ -178,7 +179,7 @@ func (s sent) values(storage *apiwrite.Record) apiwrite.Input {
 	}
 	return apiwrite.Input{Map: apiwrite.M("name", s.optional("name"), "description", s.optional("description"), "endpoint", endpoint, "bucket", s.optional("bucket"), "region", s.text("region"),
 		"usePathStyleEndpoint", s.Boolean("usePathStyleEndpoint", false), "skipTlsVerification", s.Boolean("skipTlsVerification", false),
-		"key", s.text("key"), "secret", s.text("secret"), "privateKeyId", key, "isUsable", storage.Get("is_usable"))}
+		"key", s.text("key"), "secret", s.text("secret"), "privateKeyId", key, "isUsable", storage.IsUsable)}
 }
 
 func numeric(value any) bool {
@@ -187,16 +188,16 @@ func numeric(value any) bool {
 }
 
 // check is the validation of UpdateS3Storage.
-func (s sent) check(c *webauth.Context, u *apiwrite.Unit, storage *apiwrite.Record, values apiwrite.Input) *apiwrite.Errors {
+func (s sent) check(c *webauth.Context, u *apiwrite.Unit, storage *models.S3Storage, values apiwrite.Input) *apiwrite.Errors {
 	in := apiwrite.Input{Map: apiwrite.M()}
 	for _, field := range values.Keys() {
 		in.Set(field, values.Get(field))
 	}
 	in.Set("sftpAuth", s.text("sftpAuth"))
 	in.Set("privateKeyId", s.Get("privateKeyId"))
-	kind := storage.Text("type")
-	on := connection{Storage: storageprobe.Storage{Type: kind, Storage: outbound.Storage{UUID: storage.UUID(), Endpoint: storage.Text("endpoint")}},
-		saved: storage.Get("endpoint"), team: apiwrite.Int(storage.Raw("team_id")), usesKey: s.text("sftpAuth") == "key", savedSecret: filled(storage.Text("secret"))}
+	kind := storage.Type
+	on := connection{Storage: storageprobe.Storage{Type: kind, Storage: outbound.Storage{UUID: storage.UUID, Endpoint: phpvalue.OrEmpty(storage.Endpoint)}},
+		saved: phpvalue.Nullable(storage.Endpoint), team: storage.TeamID, usesKey: s.text("sftpAuth") == "key", savedSecret: filled(storage.Secret.Text(u.Crypt))}
 	rules := []apiwrite.FieldRules{apiwrite.F("isUsable", "nullable", "boolean"),
 		apiwrite.F("name", apiwrite.RulesOf("nameRules(required: false)")...), apiwrite.F("description", apiwrite.RulesOf("descriptionRules()")...)}
 	return in.Validate(messages(kind == "s3"), append(append(rules, connectionRules(c, u, on)...), switches...)...)
@@ -204,9 +205,9 @@ func (s sent) check(c *webauth.Context, u *apiwrite.Unit, storage *apiwrite.Reco
 
 func filled(text string) bool { return phpvalue.Trim(text) != "" }
 
-// fill sets the submitted values. saved is the secret that an empty field keeps.
-func fill(storage *apiwrite.Record, values apiwrite.Input, saved string) error {
-	kind, secret := storage.Text("type"), values.Text("secret")
+// columns are the submitted values for a storage of the kind. saved is the secret that an empty field keeps.
+func columns(kind string, values apiwrite.Input, saved string) *apiwrite.Map {
+	secret := values.Text("secret")
 	var key any
 	if kind == "sftp" {
 		key = values.Get("privateKeyId")
@@ -217,17 +218,20 @@ func fill(storage *apiwrite.Record, values apiwrite.Input, saved string) error {
 	case !filled(secret):
 		secret = saved
 	}
-	return storage.Fill(apiwrite.M("name", values.Get("name"), "description", values.Get("description"), "endpoint", values.Get("endpoint"), "bucket", values.Get("bucket"), "region", values.Get("region"),
+	return apiwrite.M("name", values.Get("name"), "description", values.Get("description"), "endpoint", values.Get("endpoint"), "bucket", values.Get("bucket"), "region", values.Get("region"),
 		"use_path_style_endpoint", values.Get("usePathStyleEndpoint"), "skip_tls_verification", kind == "s3" && apiwrite.Bool(values.Get("skipTlsVerification")), "key", values.Get("key"),
-		"private_key_id", key, "secret", secret))
+		"private_key_id", key, "secret", secret)
 }
 
 // draft is an unsaved copy of the storage with the submitted values, for a connection test. The saved host key applies
 // while the host and the port stay the same.
-func draft(u *apiwrite.Unit, storage *apiwrite.Record, values apiwrite.Input) (*apiwrite.Record, error) {
+func draft(u *apiwrite.Unit, storage *models.S3Storage, values apiwrite.Input) (*apiwrite.Record, error) {
 	copied := u.New("s3_storage")
-	for _, field := range []string{"type", "uuid", "team_id", "unusable_email_sent", "endpoint", "sftp_host_key"} {
-		copied.SetRaw(field, storage.Raw(field))
-	}
-	return copied, fill(copied, values, storage.Text("secret"))
+	copied.SetRaw("type", storage.Type)
+	copied.SetRaw("uuid", storage.UUID)
+	copied.SetRaw("team_id", storage.TeamID)
+	copied.SetRaw("unusable_email_sent", storage.UnusableEmailSent)
+	copied.SetRaw("endpoint", phpvalue.Nullable(storage.Endpoint))
+	copied.SetRaw("sftp_host_key", phpvalue.Nullable(storage.SftpHostKey))
+	return copied, copied.Fill(columns(storage.Type, values, storage.Secret.Text(u.Crypt)))
 }

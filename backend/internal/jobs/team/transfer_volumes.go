@@ -23,6 +23,7 @@ import (
 	"app/internal/resourcestatus"
 	"app/internal/serverstate"
 	"app/internal/stopping"
+	"app/models"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -350,7 +351,11 @@ func (s *source) start(ctx context.Context) string {
 func (s *source) deploy(ctx context.Context, commit string) (string, error) {
 	reason := ""
 	err := s.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		application, err := find(u, s.ref)
+		// A queued job also finds an application in the trash.
+		application, err := models.Find[models.Application](models.WithTrashed(u.Ctx), s.ref.ID)
+		if err == nil && application == nil {
+			err = live.ErrMissingModel
+		}
 		if err != nil {
 			return err
 		}

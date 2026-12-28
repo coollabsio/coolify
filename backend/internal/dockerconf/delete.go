@@ -3,14 +3,14 @@ package dockerconf
 import (
 	"context"
 
-	"app/internal/apiwrite"
 	"app/internal/remote"
+	"app/models"
 )
 
 // Delete is LocalFileVolume::deleteStorageOnServer() for one server. It never deletes a path outside the resource
 // directory, a host file, or a file that the Compose file does not mount anymore.
-func (f Files) Delete(ctx context.Context, volume *apiwrite.Record) error {
-	if apiwrite.Bool(volume.Raw("is_host_file")) || volume.Raw("compose_status") == "detached" {
+func (f Files) Delete(ctx context.Context, volume *models.LocalFileVolume) error {
+	if volume.IsHostFile || volume.IsDetached() {
 		return nil
 	}
 	t, err := f.target(ctx, volume)
@@ -18,7 +18,7 @@ func (f Files) Delete(ctx context.Context, volume *apiwrite.Record) error {
 		return err
 	}
 	if t.directory == "" {
-		if t.bind || apiwrite.Bool(volume.Raw("is_directory")) {
+		if t.bind || volume.IsDirectory {
 			return nil
 		}
 		return f.AssertNoSymlink(ctx, t.path)

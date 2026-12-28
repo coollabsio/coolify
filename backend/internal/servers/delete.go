@@ -11,6 +11,7 @@ import (
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/stopping"
+	"app/models"
 
 	// The model events of the resources that DeleteArchive deletes.
 	_ "app/internal/application"
@@ -95,8 +96,12 @@ func Primary(u *apiwrite.Unit, server int64, actor *access.Principal) ([]*apiwri
 
 // DNSHosts is ServerTransferClaimer::dnsResources(): the server, which owns the
 // DNS record of its Cloudflare tunnel, and the resources that have domains.
-func DNSHosts(u *apiwrite.Unit, server *apiwrite.Record, primary []*apiwrite.Record) ([]*apiwrite.Record, error) {
-	hosts := []*apiwrite.Record{server}
+func DNSHosts(u *apiwrite.Unit, server *models.Server, primary []*apiwrite.Record) ([]*apiwrite.Record, error) {
+	record, err := models.Record(u.Ctx, server)
+	if err != nil {
+		return nil, err
+	}
+	hosts := []*apiwrite.Record{record}
 	for _, rec := range primary {
 		switch rec.Model.Type {
 		case "application":
@@ -114,8 +119,8 @@ func DNSHosts(u *apiwrite.Unit, server *apiwrite.Record, primary []*apiwrite.Rec
 
 // DeleteArchive is ServerTransferClaimer::deleteArchive(). It deletes only
 // records: another instance manages the server, its containers and its DNS records.
-func DeleteArchive(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Principal) error {
-	resources, err := Primary(u, server.ID(), actor)
+func DeleteArchive(u *apiwrite.Unit, server *models.Server, actor *access.Principal) error {
+	resources, err := Primary(u, server.ID, actor)
 	if err != nil {
 		return err
 	}
@@ -126,7 +131,7 @@ func DeleteArchive(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Prin
 	if err := dns.New(u).ForgetResources(hosts); err != nil {
 		return err
 	}
-	if err := DetachAdditionalApplications(u, server.ID(), actor, false); err != nil {
+	if err := DetachAdditionalApplications(u, server.ID, actor, false); err != nil {
 		return err
 	}
 	for _, rec := range resources {
@@ -134,7 +139,7 @@ func DeleteArchive(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Prin
 			return err
 		}
 	}
-	return u.ForceDelete(server)
+	return models.ForceDelete(u.Ctx, server)
 }
 
 // deleteLocally is DeleteResourceJob::deleteLocalResource().

@@ -129,7 +129,11 @@ func UpdateProxy(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	if changesType {
-		if err := servers.ChangeProxy(c.Unit, server.Record, settings, kind); err != nil {
+		current, err := models.Of[models.Server](server.Record)
+		if err != nil {
+			return nil, err
+		}
+		if err := servers.ChangeProxy(c.Unit, current, settings, kind); err != nil {
 			return nil, err
 		}
 	}

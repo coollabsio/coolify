@@ -3,14 +3,14 @@ package dockerconf
 import (
 	"context"
 
-	"app/internal/apiwrite"
 	"app/internal/remote"
+	"app/models"
 )
 
 // Load is loadStorageOnServer() without the save: it gives the content of a storage that is a file on the server, and
 // nil when the server has no file there.
-func (f Files) Load(ctx context.Context, volume *apiwrite.Record) (*string, error) {
-	if apiwrite.Bool(volume.Raw("is_host_file")) {
+func (f Files) Load(ctx context.Context, volume *models.LocalFileVolume) (*string, error) {
+	if volume.IsHostFile {
 		return nil, nil
 	}
 	t, err := f.target(ctx, volume)
@@ -18,7 +18,7 @@ func (f Files) Load(ctx context.Context, volume *apiwrite.Record) (*string, erro
 		return nil, err
 	}
 	// PHP checks a directory outside the resource directory only when it writes it.
-	if t.directory != "" || !apiwrite.Bool(volume.Raw("is_directory")) {
+	if t.directory != "" || !volume.IsDirectory {
 		if err := f.confine(ctx, t); err != nil {
 			return nil, err
 		}

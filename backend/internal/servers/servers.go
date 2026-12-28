@@ -24,25 +24,29 @@ func ValidProxyType(name string) bool {
 }
 
 // ProxyType is $server->proxyType(). It is empty without a proxy.
-func ProxyType(server *apiwrite.Record) string {
-	return apiwrite.String(apiwrite.ServerProxy(server).Get("type"))
+func ProxyType(server *models.Server) string {
+	proxy, _ := server.Proxy.Decode().(*apiwrite.Map)
+	return apiwrite.String(proxy.Get("type"))
 }
 
 // ChangeProxy is $server->changeProxy($type, async: true). It starts the new
 // proxy when the server can run it.
-func ChangeProxy(u *apiwrite.Unit, server *apiwrite.Record, settings *models.ServerSetting, proxyType string) error {
+func ChangeProxy(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting, proxyType string) error {
 	return ChangeProxyWith(u, server, settings, proxyType, func() error {
-		u.Dispatch(handoff.Job{Class: `App\Actions\Proxy\StartProxy`, Args: handoff.Args{"server": handoff.Model("Server", server.ID())}})
+		u.Dispatch(handoff.Job{Class: `App\Actions\Proxy\StartProxy`, Args: handoff.Args{"server": handoff.Model("Server", server.ID)}})
 		return nil
 	})
 }
 
 // ChangeProxyWith is $server->changeProxy() with start for the start of the new proxy.
-func ChangeProxyWith(u *apiwrite.Unit, server *apiwrite.Record, settings *models.ServerSetting, proxyType string, start func() error) error {
+func ChangeProxyWith(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting, proxyType string, start func() error) error {
 	if !ValidProxyType(proxyType) {
 		return errors.New("Invalid proxy type.")
 	}
-	proxy := apiwrite.ServerProxy(server)
+	proxy, err := models.ServerProxy(u.Ctx, server)
+	if err != nil {
+		return err
+	}
 	previous := proxy.Get("type")
 	next := strings.ToUpper(proxyType)
 	proxy.Set("type", next)
@@ -51,13 +55,10 @@ func ChangeProxyWith(u *apiwrite.Unit, server *apiwrite.Record, settings *models
 	proxy.Set("last_saved_settings", nil)
 	proxy.Set("last_applied_settings", nil)
 	proxy.Set("certificates_restart_required", false)
-	if err := server.Fill(apiwrite.M("proxy", proxy, "detected_traefik_version", nil, "traefik_outdated_info", nil)); err != nil {
+	if err := models.Update(u.Ctx, server, apiwrite.M("proxy", proxy, "detected_traefik_version", nil, "traefik_outdated_info", nil)); err != nil {
 		return err
 	}
-	if err := u.Save(server); err != nil {
-		return err
-	}
-	state, err := serverstate.Load(u.Ctx, u.Tx, server.ID())
+	state, err := serverstate.Load(u.Ctx, u.Tx, server.ID)
 	if err != nil {
 		return err
 	}
@@ -68,7 +69,7 @@ func ChangeProxyWith(u *apiwrite.Unit, server *apiwrite.Record, settings *models
 	}
 	// Sentinel keeps the traffic log mount, path and log format of the old proxy until it is recreated.
 	if previous != next && settings.IsSentinelEnabled && state.SentinelEnabled() && settings.IsTrafficAnalyticsEnabled {
-		u.RestartSentinel(server.ID())
+		u.RestartSentinel(server.ID)
 	}
 	return nil
 }

@@ -22,17 +22,13 @@ var (
 	}
 )
 
-func (t *target) backup(s *storage) (*apiwrite.Record, error) {
-	backups, err := t.call.List("scheduled_volume_backup", "id", "backupable_type=$1 AND backupable_id=$2", s.Model.Class, s.ID())
-	if err != nil || len(backups) == 0 {
-		return nil, err
-	}
-	return backups[0], nil
+func (t *target) backup(s *storage) (*models.ScheduledVolumeBackup, error) {
+	return models.First[models.ScheduledVolumeBackup](t.call.Ctx, "id", "backupable_type=$1 AND backupable_id=$2", s.Model.Class, s.ID())
 }
 
-func (t *target) auditBackup(action string, s *storage, backup *apiwrite.Record, more ...any) error {
+func (t *target) auditBackup(action string, s *storage, backup *models.ScheduledVolumeBackup, more ...any) error {
 	return t.call.Audit("api.volume_backup."+action, apiwrite.M(append([]any{
-		"team_id", t.call.P.TeamID, "resource_type", t.kind, "resource_uuid", t.UUID(), "storage_uuid", s.UUID(), "backup_uuid", backup.UUID(),
+		"team_id", t.call.P.TeamID, "resource_type", t.kind, "resource_uuid", t.UUID(), "storage_uuid", s.UUID(), "backup_uuid", backup.UUID,
 	}, more...)...))
 }
 
@@ -60,32 +56,40 @@ func SetBackup(kind string) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
-		s3, err := t.validateBackup(in, s, destinationsOf(backup))
+		destinations := destinationsOf(backup)
+		s3, err := t.validateBackup(in, s, destinations)
 		if err != nil {
 			return nil, err
 		}
-		isNew := backup == nil
-		if isNew {
-			backup = c.New("scheduled_volume_backup")
-			if err := backup.Fill(apiwrite.M("backupable_id", s.ID(), "backupable_type", s.Model.Class)); err != nil {
-				return nil, err
-			}
-		}
-		destinations := destinationsOf(backup)
 		stored, err := destinations.Stored(c.Unit)
 		if err != nil {
 			return nil, err
 		}
 		storages := backupschedules.StorageIDs(s3)
-		if destinations.NeedTeam(stored, storages, in.Boolean("save_s3", false) && !apiwrite.Bool(backup.Raw("save_s3"))) {
+		if destinations.NeedTeam(stored, storages, in.Boolean("save_s3", false) && (backup == nil || !backup.SaveS3)) {
 			if err := c.AuthorizeTeam("write", backupschedules.ErrTeamCredentials.Error()); err != nil {
 				return nil, err
 			}
 		}
-		if err := backup.Fill(t.schedule(in, s3)); err != nil {
+		// The reply for a new schedule has only the values that were set, without the defaults of the columns.
+		var rec *apiwrite.Record
+		isNew := backup == nil
+		if isNew {
+			rec = c.New("scheduled_volume_backup")
+			err = rec.Fill(apiwrite.M("backupable_id", s.ID(), "backupable_type", s.Model.Class))
+		} else {
+			rec, err = models.Record(c.Ctx, backup)
+		}
+		if err != nil {
 			return nil, err
 		}
-		if err := c.Save(backup); err != nil {
+		if err := rec.Fill(t.schedule(in, s3)); err != nil {
+			return nil, err
+		}
+		if err := c.Save(rec); err != nil {
+			return nil, err
+		}
+		if backup, err = models.Of[models.ScheduledVolumeBackup](rec); err != nil {
 			return nil, err
 		}
 		if err := destinationsOf(backup).Replace(c.Unit, stored, storages); err != nil {
@@ -98,19 +102,15 @@ func SetBackup(kind string) apiwrite.Handler {
 		if isNew {
 			status, message = 201, "Storage backup schedule created."
 		}
-		return apiwrite.JSON(status, showBackup(message, s, backup, s3))
+		return apiwrite.JSON(status, showBackup(message, s, rec, s3))
 	}
 }
 
-// destinationsOf are the S3 storages of a schedule, which is nil or not saved for a storage without one.
-func destinationsOf(backup *apiwrite.Record) backupschedules.Destinations {
+// destinationsOf are the S3 storages of a schedule, which is nil for a storage without one.
+func destinationsOf(backup *models.ScheduledVolumeBackup) backupschedules.Destinations {
 	d := backupschedules.Destinations{Kind: "scheduled_volume_backup"}
 	if backup != nil {
-		d.ID = backup.ID()
-		if backup.Raw("s3_storage_id") != nil {
-			primary := apiwrite.Int(backup.Raw("s3_storage_id"))
-			d.Primary = &primary
-		}
+		d.ID, d.Primary = backup.ID, backup.S3StorageID
 	}
 	return d
 }
@@ -258,7 +258,7 @@ func DeleteBackup(kind string) apiwrite.Handler {
 	}
 }
 
-func (t *target) scheduled() (*storage, *apiwrite.Record, error) {
+func (t *target) scheduled() (*storage, *models.ScheduledVolumeBackup, error) {
 	s, err := t.storage("uuid", t.call.Param("storage_uuid"), volumeKind, fileKind)
 	if err != nil {
 		return nil, nil, err
@@ -285,10 +285,10 @@ func RunBackup(kind string) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
-		c.Dispatch(handoff.Job{Class: `App\Jobs\VolumeBackupJob`, Args: handoff.Args{"backup": handoff.Model("ScheduledVolumeBackup", backup.ID()), "executionUuid": execution}})
+		c.Dispatch(handoff.Job{Class: `App\Jobs\VolumeBackupJob`, Args: handoff.Args{"backup": handoff.Model("ScheduledVolumeBackup", backup.ID), "executionUuid": execution}})
 		if err := t.auditBackup("run", s, backup, "execution_uuid", execution); err != nil {
 			return nil, err
 		}
-		return apiwrite.JSON(200, apiwrite.M("message", "Storage backup queued.", "uuid", backup.UUID(), "execution_uuid", execution))
+		return apiwrite.JSON(200, apiwrite.M("message", "Storage backup queued.", "uuid", backup.UUID, "execution_uuid", execution))
 	}
 }

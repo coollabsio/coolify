@@ -100,15 +100,19 @@ func Deploy(c *apiwrite.Call, target *apiwrite.Resource, o Options) (result outc
 
 // previewFor finds the preview of the pull request. A docker_tag opens or
 // changes the preview of a Docker Image application, which needs write access.
-func previewFor(c *apiwrite.Call, app *apiwrite.Resource, o Options) (preview *models.ApplicationPreview, refused string, err error) {
-	preview, err = previews.Find(c.Unit, app.Record, o.PullRequest)
+func previewFor(c *apiwrite.Call, resource *apiwrite.Resource, o Options) (preview *models.ApplicationPreview, refused string, err error) {
+	app, err := models.Of[models.Application](resource.Record)
 	if err != nil {
 		return nil, "", err
 	}
-	if app.Text("build_pack") == "dockerimage" && o.Tag != nil && (preview == nil || preview.DockerRegistryImageTag == nil || *preview.DockerRegistryImageTag != *o.Tag) {
+	preview, err = previews.Find(c.Unit, app, o.PullRequest)
+	if err != nil {
+		return nil, "", err
+	}
+	if app.BuildPack == "dockerimage" && o.Tag != nil && (preview == nil || preview.DockerRegistryImageTag == nil || *preview.DockerRegistryImageTag != *o.Tag) {
 		allowed := c.P.HasAbility("write")
 		if allowed {
-			if err := c.Authorize("update", app); apiwrite.IsDenied(err) {
+			if err := c.Authorize("update", resource); apiwrite.IsDenied(err) {
 				allowed = false
 			} else if err != nil {
 				return nil, "", err
@@ -120,11 +124,11 @@ func previewFor(c *apiwrite.Call, app *apiwrite.Resource, o Options) (preview *m
 		if preview != nil {
 			return preview, "", models.Update(c.Ctx, preview, apiwrite.M("docker_registry_image_tag", *o.Tag))
 		}
-		preview, err = models.Create[models.ApplicationPreview](c.Ctx, apiwrite.M("application_id", app.ID(), "pull_request_id", o.PullRequest, "pull_request_html_url", "", "docker_registry_image_tag", *o.Tag))
+		preview, err = models.Create[models.ApplicationPreview](c.Ctx, apiwrite.M("application_id", app.ID, "pull_request_id", o.PullRequest, "pull_request_html_url", "", "docker_registry_image_tag", *o.Tag))
 		if err != nil {
 			return nil, "", err
 		}
-		return preview, "", previews.GenerateDomain(c.Unit, app.Record, preview, compose.PreviewDomains{})
+		return preview, "", previews.GenerateDomain(c.Unit, app, preview, compose.PreviewDomains{})
 	}
 	if preview == nil {
 		return nil, fmt.Sprintf("Pull request %d not found for this resource.", o.PullRequest), nil
@@ -132,12 +136,16 @@ func previewFor(c *apiwrite.Call, app *apiwrite.Resource, o Options) (preview *m
 	return preview, "", nil
 }
 
-func deployApplication(c *apiwrite.Call, app *apiwrite.Resource, o Options) (outcome, error) {
-	if o.Tag != nil && app.Text("build_pack") != "dockerimage" {
+func deployApplication(c *apiwrite.Call, resource *apiwrite.Resource, o Options) (outcome, error) {
+	app, err := models.Of[models.Application](resource.Record)
+	if err != nil {
+		return outcome{}, err
+	}
+	if o.Tag != nil && app.BuildPack != "dockerimage" {
 		return outcome{Message: "docker_tag can only be used with Docker Image applications."}, nil
 	}
 	result, uuid, err := Queue(c, deployqueue.Request{
-		Application: app.Record, PullRequest: o.PullRequest, Force: o.Force, GitType: o.gitType, ImageTag: o.Tag, CancelPrevious: o.Cancel,
+		Application: app, PullRequest: o.PullRequest, Force: o.Force, GitType: o.gitType, ImageTag: o.Tag, CancelPrevious: o.Cancel,
 	})
 	if apiwrite.IsDenied(err) {
 		// The other resources of the request can still start.
@@ -155,23 +163,27 @@ func deployApplication(c *apiwrite.Call, app *apiwrite.Resource, o Options) (out
 	case deployqueue.StatusSkipped:
 		return outcome{Message: result.Message, Deployment: NullableUUID(result.UUID)}, nil
 	}
-	return outcome{Message: "Application " + app.Text("name") + " deployment queued.", Deployment: uuid},
-		c.Audit("api.deployment.triggered", apiwrite.M("resource_type", "application", "application_uuid", app.UUID(), "application_name", app.Get("name"),
+	return outcome{Message: "Application " + app.Name + " deployment queued.", Deployment: uuid},
+		c.Audit("api.deployment.triggered", apiwrite.M("resource_type", "application", "application_uuid", app.UUID, "application_name", app.Name,
 			"deployment_uuid", uuid, "force_rebuild", o.Force, "pull_request_id", o.PullRequest))
 }
 
-func startService(c *apiwrite.Call, service *apiwrite.Resource) (outcome, error) {
+func startService(c *apiwrite.Call, resource *apiwrite.Resource) (outcome, error) {
+	service, err := models.Of[models.Service](resource.Record)
+	if err != nil {
+		return outcome{}, err
+	}
 	// A start writes files over SSH.
 	c.SlowReply(time.Hour)
-	activity, err := lifecycle.DeployService(c, service.Record, services.Options{Pull: true})
+	activity, err := lifecycle.DeployService(c, service, services.Options{Pull: true})
 	if refusal, ok := errors.AsType[*lifecycle.Refusal](err); ok {
 		return outcome{Message: refusal.Message}, nil
 	}
 	if err != nil {
 		return outcome{}, err
 	}
-	return outcome{Message: "Service " + service.Text("name") + " started. It could take a while, be patient.", Activity: activity},
-		c.Audit("api.service.deployed", apiwrite.M("team_id", c.P.TeamID, "service_uuid", service.UUID(), "service_name", service.Get("name"), "activity_id", activity))
+	return outcome{Message: "Service " + service.Name + " started. It could take a while, be patient.", Activity: activity},
+		c.Audit("api.service.deployed", apiwrite.M("team_id", c.P.TeamID, "service_uuid", service.UUID, "service_name", service.Name, "activity_id", activity))
 }
 
 func startDatabase(c *apiwrite.Call, database *apiwrite.Resource) (outcome, error) {

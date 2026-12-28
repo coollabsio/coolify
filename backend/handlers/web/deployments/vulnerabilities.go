@@ -14,6 +14,7 @@ import (
 	"app/internal/postquantum"
 	"app/internal/scansettings"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // Vulnerabilities is the section with the image scans of a resource.
@@ -47,7 +48,7 @@ func postQuantumProps(p *resources.Page) (inertia.Props, error) {
 	if proxy.Known && proxy.Supported {
 		exchange = "X25519MLKEM768"
 	} else if proxy.Known {
-		exchange, update = "X25519", p.Path("server.proxy", "server_uuid", server.UUID())
+		exchange, update = "X25519", p.Path("server.proxy", "server_uuid", server.UUID)
 	}
 	return inertia.P("proxy", label, "proxyKeyExchange", postquantum.Algorithm(exchange, postquantum.KeyExchange), "proxyUpdateUrl", update,
 		"browserBadges", inertia.P("postQuantum", postquantum.Algorithm("X25519MLKEM768", postquantum.KeyExchange), "classical", postquantum.Algorithm("X25519", postquantum.KeyExchange)),
@@ -91,7 +92,11 @@ func CheckPostQuantum(p *resources.Page) (*webauth.Response, error) {
 	secure = slices.DeleteFunc(slices.Clone(hosts), func(host string) bool { return !slices.Contains(secure, host) })
 	address := ""
 	if server != nil {
-		address = strings.TrimSpace(apiwrite.ServerIP(server))
+		ip, err := models.ServerIP(p.Unit.Ctx, server)
+		if err != nil {
+			return nil, err
+		}
+		address = strings.TrimSpace(ip)
 	}
 	if err := p.Unit.Commit(); err != nil {
 		return nil, err

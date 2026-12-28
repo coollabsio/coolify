@@ -43,15 +43,15 @@ func SendVerificationEmail(ctx context.Context, d *live.Deps, id int64) error {
 	if user == nil {
 		return live.ErrMissingModel
 	}
-	settings, err := notify.InstanceSettings(ctx, d)
+	settings, err := notify.Settings(ctx, d)
 	if err != nil {
 		return err
 	}
-	if notify.Provider(settings) == "" {
+	if notify.Provider(settings.ResendEnabled, settings.SMTPEnabled) == "" {
 		return errors.New("No email settings found.")
 	}
 	email := user.Email
-	links := urls.Generator{Root: notify.BaseURLOf(settings), Key: config.Get().App.Key}
+	links := urls.Generator{Root: notify.BaseURL(settings), Key: config.Get().App.Key}
 	link, err := links.TemporarySignedURLUntil(fmt.Sprintf("/email/verify/%d/%x", user.ID, sha256.Sum256([]byte(email))), d.Now().Add(time.Hour), nil)
 	if err != nil {
 		return err

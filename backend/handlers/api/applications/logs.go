@@ -9,6 +9,7 @@ import (
 	"app/internal/application"
 	"app/internal/containerlogs"
 	"app/internal/stopping"
+	"app/models"
 )
 
 func Logs(c *apiwrite.Call) (*apiwrite.Response, error) { return logs(c, false) }
@@ -28,7 +29,11 @@ func logs(c *apiwrite.Call, ofPreview bool) (*apiwrite.Response, error) {
 		}
 		pullRequest = preview.PullRequestID
 	}
-	server, err := application.ServerOf(c.Unit, app.Record)
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
+	server, err := application.ServerOf(c.Unit, model)
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +44,7 @@ func logs(c *apiwrite.Call, ofPreview bool) (*apiwrite.Response, error) {
 	if err := c.Commit(); err != nil {
 		return nil, err
 	}
-	containers, err := application.ContainersOf(c.Unit, server, app.Record, pullRequest)
+	containers, err := application.ContainersOf(c.Unit, server, model, pullRequest)
 	if err != nil {
 		return nil, err
 	}

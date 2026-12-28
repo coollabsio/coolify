@@ -105,7 +105,7 @@ var alwaysSent = []string{
 
 func isEnabled(channel string, settings *apiwrite.Record) bool {
 	if channel == "email" {
-		return Provider(settings) != "" || apiwrite.Bool(settings.Get("use_instance_email_settings"))
+		return apiwrite.Bool(settings.Get("resend_enabled")) || apiwrite.Bool(settings.Get("smtp_enabled")) || apiwrite.Bool(settings.Get("use_instance_email_settings"))
 	}
 	return apiwrite.Bool(settings.Get(channel + "_enabled"))
 }
@@ -188,7 +188,7 @@ func (n *Notification) fanOut(ctx context.Context, d *live.Deps, name string, no
 		if err != nil {
 			if n.throttled != nil {
 				_, _ = d.DB.ExecContext(context.WithoutCancel(ctx), "DELETE FROM notification_throttles WHERE notifiable_type=$1 AND notifiable_id=$2 AND notification=$3",
-					n.throttled.Model.Class, n.throttled.ID(), namespace+name)
+					n.throttled.class, n.throttled.id, namespace+name)
 			}
 			return err
 		}
@@ -214,11 +214,11 @@ func isRateLimited(ctx context.Context, d *live.Deps, key string) (bool, error) 
 }
 
 // claim is NotificationThrottle::claim().
-func claim(ctx context.Context, d *live.Deps, rec *apiwrite.Record, class string, minutes int) (bool, error) {
+func claim(ctx context.Context, d *live.Deps, subject *throttle, notification string, minutes int) (bool, error) {
 	now := d.Now().UTC()
 	result, err := d.DB.ExecContext(ctx, `INSERT INTO notification_throttles (notifiable_type, notifiable_id, notification, sent_at) VALUES ($1, $2, $3, $4)
  ON CONFLICT (notifiable_type, notifiable_id, notification) DO UPDATE SET sent_at = excluded.sent_at WHERE notification_throttles.sent_at < $5`,
-		rec.Model.Class, rec.ID(), class, now.Format(time.DateTime), now.Add(-time.Duration(minutes)*time.Minute).Format(time.DateTime))
+		subject.class, subject.id, notification, now.Format(time.DateTime), now.Add(-time.Duration(minutes)*time.Minute).Format(time.DateTime))
 	if err != nil {
 		return false, err
 	}

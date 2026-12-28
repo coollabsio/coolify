@@ -71,9 +71,9 @@ func envProps(p *resources.Page) (inertia.Props, error) {
 			return nil, err
 		}
 	}
-	settingsOwner := p.Record
+	usesBuildSecrets, defaults, redacts := false, p.Record.Raw("include_coolify_default_variables"), p.Record.Raw("redact_all_env_values_in_logs")
 	if t.settings != nil {
-		settingsOwner = t.settings
+		usesBuildSecrets, defaults, redacts = t.settings.UseBuildSecrets, t.settings.IncludeCoolifyDefaultVariables, t.settings.RedactAllEnvValuesInLogs
 	}
 	autocomplete, err := envAutocomplete(p)
 	if err != nil {
@@ -83,7 +83,6 @@ func envProps(p *resources.Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	redacts := settingsOwner.Raw("redact_all_env_values_in_logs")
 	return inertia.P(
 		"canManage", manage,
 		"canUpdate", update,
@@ -93,8 +92,8 @@ func envProps(p *resources.Page) (inertia.Props, error) {
 		"canLeavePreviewValueEmpty", t.leavesPreviewEmpty(),
 		"settings", inertia.P(
 			"isEnvSortingEnabled", t.sorted(),
-			"useBuildSecrets", t.setting("use_build_secrets"),
-			"includeCoolifyDefaultVariables", settingsOwner.Raw("include_coolify_default_variables") == nil || apiwrite.Bool(settingsOwner.Raw("include_coolify_default_variables")),
+			"useBuildSecrets", usesBuildSecrets,
+			"includeCoolifyDefaultVariables", defaults == nil || apiwrite.Bool(defaults),
 			"hasLogRedactionSetting", true,
 			"redactAllEnvValuesInLogs", redacts == nil || apiwrite.Bool(redacts),
 		),

@@ -9,6 +9,7 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 var (
@@ -26,11 +27,11 @@ type Proxy struct {
 }
 
 // ProxyOf reads the version of the proxy of a server. server can be nil.
-func ProxyOf(server *apiwrite.Record) Proxy {
+func ProxyOf(server *models.Server) Proxy {
 	if server == nil {
 		return Proxy{}
 	}
-	saved := apiwrite.ServerProxy(server)
+	saved, _ := server.Proxy.Decode().(*apiwrite.Map)
 	switch apiwrite.String(saved.Get("type")) {
 	case "TRAEFIK":
 		version := traefikVersion(server, saved)
@@ -58,8 +59,8 @@ func ProxyOf(server *apiwrite.Record) Proxy {
 }
 
 // traefikVersion is Server::traefikVersion(). It is empty when the version is not known.
-func traefikVersion(server *apiwrite.Record, saved *apiwrite.Map) string {
-	if detected := server.Text("detected_traefik_version"); detected != "" && detected != "0" {
+func traefikVersion(server *models.Server, saved *apiwrite.Map) string {
+	if detected := phpvalue.OrEmpty(server.DetectedTraefikVersion); detected != "" && detected != "0" {
 		return detected
 	}
 	if saved.Get("status") != "running" || pending(saved) {

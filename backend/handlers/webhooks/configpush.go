@@ -121,26 +121,25 @@ func (d *delivery) saveHeld(e *configEntry) error {
 
 // wait is ConfigPushRouter::hold(). The webhook verified the signature of this
 // managed application, so the push is authentic for its environment too.
-func (d *delivery) wait(_ *apiwrite.Unit, app *apiwrite.Record) (bool, error) {
-	environment := apiwrite.Int(app.Raw("environment_id"))
-	if app.Raw("config_key") == nil {
+func (d *delivery) wait(_ *apiwrite.Unit, app *models.Application) (bool, error) {
+	if app.ConfigKey == nil {
 		return false, nil
 	}
 	for _, e := range slices.Clone(d.push.candidates) {
-		if e.link.EnvironmentID == environment && e.link.SuspendedAt == nil {
+		if e.link.EnvironmentID == app.EnvironmentID && e.link.SuspendedAt == nil {
 			if err := d.addPending(e); err != nil {
 				return false, err
 			}
 		}
 	}
 	for _, e := range d.push.pending {
-		if e.link.EnvironmentID != environment {
+		if e.link.EnvironmentID != app.EnvironmentID {
 			continue
 		}
 		if e.link.SuspendedAt != nil {
 			return false, nil
 		}
-		e.held = append(e.held, app.UUID())
+		e.held = append(e.held, app.UUID)
 		return true, d.saveHeld(e)
 	}
 	return false, nil

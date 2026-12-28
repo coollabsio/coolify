@@ -17,7 +17,9 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/gitevents"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/previews"
+	"app/models"
 )
 
 // GitHub limits a payload to 25 MB.
@@ -143,11 +145,23 @@ func refuseManual() (*apiwrite.Response, error) {
 	return apiwrite.JSON(http.StatusOK, []any{status("failed", neutralMessage)})
 }
 
+func manualSecret(provider string, app *models.Application) *models.Secret {
+	switch provider {
+	case "github":
+		return app.ManualWebhookSecretGitHub
+	case "gitlab":
+		return app.ManualWebhookSecretGitLab
+	case "bitbucket":
+		return app.ManualWebhookSecretBitbucket
+	}
+	return app.ManualWebhookSecretGitea
+}
+
 // checkSecret checks the secret of one application for a manual webhook. It
 // reports false after it recorded the failure.
-func (d *delivery) checkSecret(provider string, app *apiwrite.Record, more *apiwrite.Map, verify func(secret string) (reason string)) (bool, error) {
-	secret := app.Text("manual_webhook_secret_" + provider)
-	context := apiwrite.M("application_uuid", app.UUID(), "application_name", app.Get("name"))
+func (d *delivery) checkSecret(provider string, app *models.Application, more *apiwrite.Map, verify func(secret string) (reason string)) (bool, error) {
+	secret := manualSecret(provider, app).Text(d.Crypt)
+	context := apiwrite.M("application_uuid", app.UUID, "application_name", app.Name)
 	for _, key := range more.Keys() {
 		context.Set(key, more.Get(key))
 	}
@@ -168,7 +182,7 @@ func (d *delivery) checkSecret(provider string, app *apiwrite.Record, more *apiw
 		d.replies = append(d.replies, failedCheck{key: key})
 		return false, d.WebhookFailure(provider, reason, context)
 	}
-	return true, d.recordWebhook("application", app.UUID())
+	return true, d.recordWebhook("application", app.UUID)
 }
 
 // manualReply is manualWebhookResponse(). Failures count only when no
@@ -218,15 +232,15 @@ func (d *delivery) recordWebhook(kind, uuid string) error {
 
 // target is what a delivery needs of an application.
 type target struct {
-	app                             *apiwrite.Record
+	app                             *models.Application
 	server                          int64
 	functional                      bool
 	autoDeploy, previews, publicPRs bool
 }
 
-func (d *delivery) target(app *apiwrite.Record) (*target, error) {
+func (d *delivery) target(app *models.Application) (*target, error) {
 	table := "standalone_dockers"
-	if app.Raw("destination_type") == `App\Models\SwarmDocker` {
+	if phpvalue.OrEmpty(app.DestinationType) == `App\Models\SwarmDocker` {
 		table = "swarm_dockers"
 	}
 	t := &target{app: app}
@@ -234,13 +248,13 @@ func (d *delivery) target(app *apiwrite.Record) (*target, error) {
  AND trim(COALESCE(s.ip,'')) NOT IN ('','1.2.3.4','0.0.0.0','::'),
  COALESCE(a.is_auto_deploy_enabled,false),COALESCE(a.is_preview_deployments_enabled,false),COALESCE(a.is_pr_deployments_public_enabled,false)
  FROM `+table+` x JOIN servers s ON s.id=x.server_id AND s.deleted_at IS NULL LEFT JOIN server_settings v ON v.server_id=s.id
- LEFT JOIN application_settings a ON a.application_id=$2 WHERE x.id=$1`, app.Raw("destination_id"), app.ID()).
+ LEFT JOIN application_settings a ON a.application_id=$2 WHERE x.id=$1`, app.DestinationID, app.ID).
 		Scan(&t.server, &t.functional, &t.autoDeploy, &t.previews, &t.publicPRs)
 	return t, err
 }
 
 // byServer is ->groupBy(server): the applications of the first server come first.
-func (d *delivery) byServer(apps []*apiwrite.Record) ([]*target, error) {
+func (d *delivery) byServer(apps []*models.Application) ([]*target, error) {
 	order, groups := []int64{}, map[int64][]*target{}
 	for _, app := range apps {
 		t, err := d.target(app)
@@ -260,15 +274,15 @@ func (d *delivery) byServer(apps []*apiwrite.Record) ([]*target, error) {
 }
 
 // watched is webhookPushMatchesWatchPaths().
-func (d *delivery) watched(app *apiwrite.Record, files []string, known bool) (bool, error) {
-	if !known || apiwrite.Blank(app.Get("watch_paths")) {
+func (d *delivery) watched(app *models.Application, files []string, known bool) (bool, error) {
+	if !known || apiwrite.Blank(phpvalue.OrEmpty(app.WatchPaths)) {
 		return true, nil
 	}
 	return gitevents.WatchPaths(d.Unit, app, files)
 }
 
-func watchDetails(app *apiwrite.Record, files []string) *apiwrite.Map {
-	return apiwrite.M("changed_files", files, "watch_paths", strings.Split(app.Text("watch_paths"), "\n"))
+func watchDetails(app *models.Application, files []string) *apiwrite.Map {
+	return apiwrite.M("changed_files", files, "watch_paths", strings.Split(phpvalue.OrEmpty(app.WatchPaths), "\n"))
 }
 
 func (d *delivery) queue(r deployqueue.Request) (deployqueue.Result, error) {
@@ -288,8 +302,8 @@ func (d *delivery) queue(r deployqueue.Request) (deployqueue.Result, error) {
 }
 
 // audited is the audit event webhook.deployment.queued.
-func (d *delivery) audited(provider, mode string, app *apiwrite.Record, uuid, commit string, more ...any) error {
-	context := apiwrite.M("provider", provider, "mode", mode, "application_uuid", app.UUID(), "application_name", app.Get("name"),
+func (d *delivery) audited(provider, mode string, app *models.Application, uuid, commit string, more ...any) error {
+	context := apiwrite.M("provider", provider, "mode", mode, "application_uuid", app.UUID, "application_name", app.Name,
 		"deployment_uuid", uuid, "commit", nullable(commit))
 	for i := 0; i+1 < len(more); i += 2 {
 		context.Set(more[i].(string), more[i+1])
@@ -298,7 +312,7 @@ func (d *delivery) audited(provider, mode string, app *apiwrite.Record, uuid, co
 }
 
 // deployPreview creates the preview when it is new, and queues its deployment.
-func (d *delivery) deployPreview(app *apiwrite.Record, pr previews.PullRequest) (deployqueue.Result, error) {
+func (d *delivery) deployPreview(app *models.Application, pr previews.PullRequest) (deployqueue.Result, error) {
 	if _, err := previews.Open(d.Unit, app, pr); err != nil {
 		return deployqueue.Result{}, err
 	}
@@ -310,7 +324,7 @@ func (d *delivery) deployPreview(app *apiwrite.Record, pr previews.PullRequest) 
 }
 
 // closePreview removes the preview of a closed pull request. It reports false without a preview.
-func (d *delivery) closePreview(app *apiwrite.Record, pr int64) (bool, error) {
+func (d *delivery) closePreview(app *models.Application, pr int64) (bool, error) {
 	preview, err := previews.Find(d.Unit, app, pr)
 	if err != nil || preview == nil {
 		return false, err

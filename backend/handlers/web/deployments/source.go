@@ -24,6 +24,7 @@ import (
 	"app/internal/gitsource"
 	"app/internal/inertia"
 	"app/internal/phpserialize"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/webauth"
 	"app/internal/webplace"
@@ -48,7 +49,11 @@ func sourceProps(p *resources.Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	app, team := p.Record, p.Place.Access.Allows("write", "", "", "")
+	app, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return nil, err
+	}
+	team := p.Place.Access.Allows("write", "", "", "")
 	source, err := gitApp(p.Unit, app)
 	if err != nil {
 		return nil, err
@@ -57,7 +62,7 @@ func sourceProps(p *resources.Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	repository := app.Text("git_repository")
+	repository := app.GitRepository
 	if !update {
 		repository = urlCredentials.ReplaceAllString(repository, "$1")
 	}
@@ -72,8 +77,8 @@ func sourceProps(p *resources.Page) (inertia.Props, error) {
 			return nil, err
 		}
 	}
-	if id := app.Raw("private_key_id"); id != nil {
-		used, err := models.Find[models.PrivateKey](p.Unit.Ctx, apiwrite.Int(id))
+	if id := app.PrivateKeyID; id != nil {
+		used, err := models.Find[models.PrivateKey](p.Unit.Ctx, *id)
 		if err != nil {
 			return nil, err
 		}
@@ -81,7 +86,7 @@ func sourceProps(p *resources.Page) (inertia.Props, error) {
 		if used != nil {
 			name = used.Name
 		}
-		key = inertia.P("id", id, "name", name)
+		key = inertia.P("id", *id, "name", name)
 	}
 	keys, sources, current := []inertia.Props{}, []inertia.Props{}, any(nil)
 	if update {
@@ -98,11 +103,11 @@ func sourceProps(p *resources.Page) (inertia.Props, error) {
 		}
 	}
 	return inertia.P("canUpdate", update,
-		"form", inertia.P("gitRepository", repository, "gitBranch", app.Text("git_branch"), "gitCommitSha", app.Get("git_commit_sha"),
-			"gitSshKnownHosts", app.Get("git_ssh_known_hosts"), "gitHttpsUsername", app.Get("git_https_username"), "gitHttpsPassword", nil),
-		"hasGitHttpsPassword", resourcepage.Filled(app, "git_https_password"),
+		"form", inertia.P("gitRepository", repository, "gitBranch", app.GitBranch, "gitCommitSha", app.GitCommitSha,
+			"gitSshKnownHosts", phpvalue.Nullable(app.GitSSHKnownHosts), "gitHttpsUsername", phpvalue.Nullable(app.GitHTTPSUsername), "gitHttpsPassword", nil),
+		"hasGitHttpsPassword", resourcepage.Filled(p.Record, "git_https_password"),
 		"links", inertia.P("repository", resourcepage.OrNil(gitsource.BranchURL(app, source)), "gitApp", install, "commits", resourcepage.OrNil(gitsource.CommitsURL(app, source))),
-		"showHostKeys", host != nil || resourcepage.Filled(app, "git_ssh_known_hosts"),
+		"showHostKeys", host != nil || resourcepage.Filled(p.Record, "git_ssh_known_hosts"),
 		"fingerprints", fingerprints,
 		"showHttpsCredentials", !access.DeployKey && access.Source == nil,
 		"privateKey", key, "privateKeys", keys, "currentSource", current, "sources", sources,
@@ -115,14 +120,18 @@ func installURL(p *resources.Page, source *apiwrite.Record) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	app, err := models.Of[models.GithubApp](source)
+	if err != nil {
+		return "", err
+	}
 	state := str.Random(64)
 	sum := sha256.Sum256([]byte(state))
 	saved := phpserialize.List()
-	for _, pair := range [][2]any{{"action", "install"}, {"github_app_id", source.ID()}, {"team_id", source.Raw("team_id")}, {"user_id", p.User.ID}} {
+	for _, pair := range [][2]any{{"action", "install"}, {"github_app_id", app.ID}, {"team_id", app.TeamID}, {"user_id", p.User.ID}} {
 		saved.Set(pair[0].(string), phpserialize.From(pair[1]))
 	}
 	err = env.Cache.PutValue(p, "github-app-setup-state:"+hex.EncodeToString(sum[:]), saved, time.Hour)
-	return gitsource.InstallURL(source, application.Kebab(source.Text("name")), state), err
+	return gitsource.InstallURL(app, application.Kebab(app.Name), state), err
 }
 
 func lineID(line string) string {
@@ -252,7 +261,11 @@ func sourceErrors(errs *apiwrite.Errors) error {
 }
 
 func SaveSource(p *resources.Page) (*webauth.Response, error) {
-	if !gitsource.GitBased(p.Record) {
+	app, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return nil, err
+	}
+	if !gitsource.GitBased(app) {
 		return nil, &webauth.Abort{Status: http.StatusNotFound}
 	}
 	in, err := resourcepage.Validate(p.Context, apiwrite.F("action", "required|string|in:submit,setPrivateKey,removeHostKey,fetchHostKeys,acceptFetchedHostKeys,removeGitHttpsCredential,changeSource"))
@@ -384,8 +397,12 @@ func persistSource(p *resources.Page, values apiwrite.Input, loaded string) erro
 
 // resolveRepository asks the private Git source that the application clones from, or gives nil without one.
 func resolveRepository(p *resources.Page, repository string) (*gitsource.Resolved, error) {
-	source, err := gitApp(p.Unit, p.Record)
-	if err != nil || source == nil || apiwrite.Bool(source.Raw("is_public")) || apiwrite.Int(p.Record.Raw("private_key_id")) > 0 {
+	app, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return nil, err
+	}
+	source, err := gitApp(p.Unit, app)
+	if err != nil || source == nil || apiwrite.Bool(source.Raw("is_public")) || app.PrivateKeyID != nil && *app.PrivateKeyID > 0 {
 		return nil, err
 	}
 	found, err := gitsource.ResolveAt(resourcepage.CallOf(p), source, repository)
@@ -394,11 +411,14 @@ func resolveRepository(p *resources.Page, repository string) (*gitsource.Resolve
 
 // clonesWithKey tells if the application clones with its deploy key. The key of localhost (ID 0) counts only without a source.
 func clonesWithKey(p *resources.Page) (bool, error) {
-	key := p.Record.Raw("private_key_id")
-	if key == nil || apiwrite.Int(key) > 0 {
-		return key != nil, nil
+	app, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return false, err
 	}
-	source, err := gitApp(p.Unit, p.Record)
+	if app.PrivateKeyID == nil || *app.PrivateKeyID > 0 {
+		return app.PrivateKeyID != nil, nil
+	}
+	source, err := gitApp(p.Unit, app)
 	return source == nil, err
 }
 
@@ -607,14 +627,18 @@ func scanHostKeys(p *resources.Page, hosts []gitclone.SSHHost) ([]string, error)
 	if err != nil {
 		return nil, err
 	}
-	targets, err := deployqueue.BuildServers(p.Unit, p.Record, server.ID())
+	app, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return nil, err
+	}
+	targets, err := deployqueue.BuildServers(p.Unit, app, server.ID)
 	if err != nil {
 		return nil, err
 	}
 	if err := p.Unit.Commit(); err != nil {
 		return nil, err
 	}
-	for i, id := range append(targets, server.ID()) {
+	for i, id := range append(targets, server.ID) {
 		on := ""
 		if i == len(targets) {
 			on = network.Text("network")

@@ -54,7 +54,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	server, team := resource.Record, c.P.TeamID
-	currentKey, err := keyUUID(c, server)
+	currentKey, err := keyUUID(c, server.Raw("private_key_id"))
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +145,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, apiwrite.InvalidField("server_role", "Disable the GitHub runners before you set this server to deployments only.")
 		}
 	}
-	newProxy := apiwrite.Bool(proxyType) && !strings.EqualFold(proxyType, servers.ProxyType(server))
+	newProxy := apiwrite.Bool(proxyType) && !strings.EqualFold(proxyType, apiwrite.String(apiwrite.ServerProxy(server).Get("type")))
 	if newProxy {
 		if err := needsDeploy(c, "Changing the proxy type starts the new proxy on the server, so it needs a token with the deploy permission."); err != nil {
 			return nil, err
@@ -155,7 +155,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		// The saved login is for the old address, so there is nothing to keep. The validation shows whether the new one works.
 		validate = true
 	} else if newKey {
-		if err := checkKey(c, server, newKeyID, in.Text("user")); err != nil {
+		if err := checkKey(c, server.ID(), newKeyID, in.Text("user")); err != nil {
 			return nil, err
 		}
 	}
@@ -177,7 +177,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	if in.Has("is_terminal_enabled") {
-		if err := updateSettings(c, server, apiwrite.M("is_terminal_enabled", in.Boolean("is_terminal_enabled", false))); err != nil {
+		if err := updateSettings(c, server.ID(), apiwrite.M("is_terminal_enabled", in.Boolean("is_terminal_enabled", false))); err != nil {
 			return nil, err
 		}
 	}
@@ -188,12 +188,12 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 				values.Set(field, value)
 			}
 		}
-		if err := updateSettings(c, server, values); err != nil {
+		if err := updateSettings(c, server.ID(), values); err != nil {
 			return nil, err
 		}
 	}
 	if in.Has("wildcard_domain") {
-		if err := updateSettings(c, server, apiwrite.M("wildcard_domain", in.Get("wildcard_domain"))); err != nil {
+		if err := updateSettings(c, server.ID(), apiwrite.M("wildcard_domain", in.Get("wildcard_domain"))); err != nil {
 			return nil, err
 		}
 	}
@@ -203,12 +203,16 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	if newProxy {
-		if err := servers.ChangeProxy(c.Unit, server, settings, proxyType); err != nil {
+		current, err := models.Of[models.Server](server)
+		if err != nil {
+			return nil, err
+		}
+		if err := servers.ChangeProxy(c.Unit, current, settings, proxyType); err != nil {
 			return nil, err
 		}
 	}
 	if validate {
-		startValidation(c, server)
+		startValidation(c, server.ID())
 	}
 	if err := c.Audit("api.server.updated", apiwrite.M("team_id", team, "server_uuid", server.UUID(), "server_name", server.Get("name"),
 		"changed_fields", slices.DeleteFunc(slices.Clone(updateFields), func(field string) bool { return !in.Has(field) }))); err != nil {
@@ -238,7 +242,7 @@ func transferredChanges(in apiwrite.Input, server *apiwrite.Record, keyUUID stri
 }
 
 // checkKey refuses a private key that cannot connect, so the server keeps its key. It commits the unit.
-func checkKey(c *apiwrite.Call, server *apiwrite.Record, key int64, user string) error {
+func checkKey(c *apiwrite.Call, server, key int64, user string) error {
 	acting := c.Acting()
 	cache, ok := acting.Remote.Cache.(remote.RedisCache)
 	if !ok {
@@ -249,7 +253,7 @@ func checkKey(c *apiwrite.Call, server *apiwrite.Record, key int64, user string)
 	if err := c.Commit(); err != nil {
 		return err
 	}
-	state, err := serverstate.Load(c.Ctx, c.Tx, server.ID())
+	state, err := serverstate.Load(c.Ctx, c.Tx, server)
 	if err != nil {
 		return err
 	}

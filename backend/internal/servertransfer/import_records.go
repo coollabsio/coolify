@@ -19,15 +19,16 @@ func (i *importer) dnsZones(list []any) {
 			continue
 		}
 		provider := text1(payload.Get("provider_zone_id"))
-		zone := i.find("dns_provider_zone", "integration_token_id=$1 AND provider_zone_id=$2", token.ID(), provider)
+		zone := must(models.First[models.DnsProviderZone](i.Ctx, "id", "integration_token_id=$1 AND provider_zone_id=$2", token.ID(), provider))
 		if zone == nil {
 			values := fields(payload, "account_id", "account_name")
 			values.Set("integration_token_id", token.ID())
 			values.Set("provider_zone_id", provider)
 			values.Set("name", strings.ToLower(text1(payload.Get("name"))))
-			zone = i.create("dns_provider_zone", i.freeUUID("dns_provider_zone", i.wanted(payload), 0), values)
+			values.Set("uuid", i.freeUUID("dns_provider_zone", i.wanted(payload), 0))
+			zone = must(models.Create[models.DnsProviderZone](i.Ctx, values))
 		}
-		i.remember("dns_zone", text1(get(payload, "uuid", zone.UUID())), zone)
+		i.zones[text1(get(payload, "uuid", zone.UUID))] = zone
 	}
 }
 
@@ -41,7 +42,7 @@ func (i *importer) users(references any) []*apiwrite.Record {
 		case "application", "preview", "service_application":
 			record = i.made[kind][text1(at(reference, "uuid"))]
 		case "server":
-			record = i.server
+			record = must(models.Record(i.Ctx, i.server))
 		}
 		if record != nil {
 			list = append(list, record)
@@ -57,27 +58,28 @@ func (i *importer) dnsRecords(list []any) {
 	for _, value := range list {
 		payload := asMap(value)
 		name := text1(payload.Get("name"))
-		zone, users := i.made["dns_zone"][text1(payload.Get("dns_provider_zone_uuid"))], i.users(payload.Get("references"))
+		zone, users := i.zones[text1(payload.Get("dns_provider_zone_uuid"))], i.users(payload.Get("references"))
 		if zone == nil || len(users) == 0 {
 			i.warn("DNS record %s: its DNS zone or resources were not imported, so this instance does not manage it.", name)
 			continue
 		}
 		provider := text1(payload.Get("provider_record_id"))
-		record := i.find("managed_dns_record", "dns_provider_zone_id=$1 AND provider_record_id=$2", zone.ID(), provider)
+		record := must(models.First[models.ManagedDnsRecord](i.Ctx, "id", "dns_provider_zone_id=$1 AND provider_record_id=$2", zone.ID, provider))
 		if record == nil {
 			// Without the comment of the source there is no proof of ownership at the provider.
 			comment, _ := payload.Get("ownership_comment").(string)
 			owned := flag(payload, "owned", false) && comment != ""
-			record = i.create("managed_dns_record", i.freeUUID("managed_dns_record", i.wanted(payload), 0), apiwrite.M("team_id", i.Team,
-				"integration_token_id", zone.Raw("integration_token_id"), "dns_provider_zone_id", zone.ID(), "provider_record_id", provider,
-				"type", text1(payload.Get("type")), "name", name, "content", text1(payload.Get("content")), "owned", owned))
-			if owned && comment != dns.OwnershipComment(record.UUID()) {
+			record = must(models.Create[models.ManagedDnsRecord](i.Ctx, apiwrite.M("team_id", i.Team,
+				"integration_token_id", zone.IntegrationTokenID, "dns_provider_zone_id", zone.ID, "provider_record_id", provider,
+				"type", text1(payload.Get("type")), "name", name, "content", text1(payload.Get("content")), "owned", owned,
+				"uuid", i.freeUUID("managed_dns_record", i.wanted(payload), 0))))
+			if owned && comment != dns.OwnershipComment(record.UUID) {
 				i.adoptions = append(i.adoptions, adoption{record, comment})
 			}
 			i.count("managed_dns_records", 1)
 		}
 		for _, user := range users {
-			check1(manager.AddReference(record.ID(), user))
+			check1(manager.AddReference(record.ID, user))
 		}
 	}
 }
@@ -101,7 +103,7 @@ func (i *importer) certificates(list []any) {
 			values.Set("valid_until", i.Now().AddDate(1, 0, 0))
 		}
 		values.Set("is_ca_certificate", flag(payload, "is_ca_certificate", false))
-		values.Set("server_id", i.server.ID())
+		values.Set("server_id", i.server.ID)
 		values.Set("resource_type", nil)
 		values.Set("resource_id", nil)
 		if owner != nil {
@@ -121,7 +123,7 @@ func (i *importer) scanPolicies(list []any) {
 		label := "the server"
 		switch payload.Get("scope_kind") {
 		case "server":
-			scope = i.server
+			scope = must(models.Record(i.Ctx, i.server))
 		case "application":
 			if scope = i.made["application"][text1(payload.Get("scope_uuid"))]; scope != nil {
 				label = "application " + scope.Text("name")

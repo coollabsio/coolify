@@ -75,7 +75,15 @@ func AddDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Authorize("placeResource", &apiwrite.Resource{Record: servers[0]}); err != nil {
 		return nil, err
 	}
-	err = additionalservers.Attach(c.Unit, &c.P, app.Record, network, servers[0])
+	server, err := models.Of[models.Server](servers[0])
+	if err != nil {
+		return nil, err
+	}
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
+	err = additionalservers.Attach(c.Unit, &c.P, model, network, server)
 	if refused, ok := errors.AsType[additionalservers.Refusal](err); ok {
 		return nil, apiwrite.FailMessage(422, string(refused))
 	}
@@ -109,13 +117,17 @@ func RemoveDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	} else if !found {
 		return nil, apiwrite.NotFound("Destination")
 	}
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
 	c.SlowReply(removeLimit)
 	// A stop that started must also remove the server when the client disconnects.
 	if err := c.Detach(); err != nil {
 		return nil, err
 	}
 	env := &serverstate.Env{DB: c.DB, Remote: c.Remote, Write: c.Service, Now: c.Now, Cloud: c.Cloud}
-	responds, err := additionalservers.Detach(c.Unit, env, "api", c.P.TeamID, app.Record, network.ID, network.ServerID)
+	responds, err := additionalservers.Detach(c.Unit, env, "api", c.P.TeamID, model, network.ID, network.ServerID)
 	if failed, ok := errors.AsType[*remote.Error](err); ok {
 		return nil, apiwrite.FailMessage(409, "The containers on the server could not be stopped, so the destination stays attached. "+failed.Message)
 	}
@@ -162,11 +174,11 @@ func DeployDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if several && app.Text("docker_registry_image_name") == "" {
 		return nil, apiwrite.FailMessage(422, "A Docker registry image is required to deploy to multiple destinations.")
 	}
-	servers, err := c.List("server", "id", "id=$1", network.ServerID)
+	server, err := models.Find[models.Server](c.Ctx, network.ServerID)
 	if err != nil {
 		return nil, err
 	}
-	if ok, err := canHostResources(c.Unit, servers[0].ID()); err != nil {
+	if ok, err := canHostResources(c.Unit, server.ID); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, apiwrite.FailMessage(422, "The server of this destination cannot host resources.")
@@ -175,8 +187,12 @@ func DeployDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
 	result, uuid, err := deployresource.Queue(c, deployqueue.Request{
-		Application: app.Record, Force: force, SkipLimits: true, Server: servers[0], Destination: target, OnlyThisServer: true, RejectBusy: true,
+		Application: model, Force: force, SkipLimits: true, Server: server, Destination: target, OnlyThisServer: true, RejectBusy: true,
 	})
 	if err != nil {
 		return nil, err

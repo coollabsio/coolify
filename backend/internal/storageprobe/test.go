@@ -120,8 +120,8 @@ func probeStorage(u *apiwrite.Unit, settingsURL string, storage *apiwrite.Record
 
 // mailStorageError tells the admins of the team, only when the instance can send email. Like PHP, it only logs a failure.
 func mailStorageError(u *apiwrite.Unit, d *live.Deps, storage *apiwrite.Record, reason string) bool {
-	settings, err := notify.InstanceSettings(u.Ctx, d)
-	if err != nil || notify.Provider(settings) == "" {
+	settings, err := notify.Settings(u.Ctx, d)
+	if err != nil || notify.Provider(settings.ResendEnabled, settings.SMTPEnabled) == "" {
 		return false
 	}
 	failed := func() bool {
@@ -144,7 +144,7 @@ func mailStorageError(u *apiwrite.Unit, d *live.Deps, storage *apiwrite.Record, 
 	if rows.Err() != nil {
 		return failed()
 	}
-	mail := notify.StorageError(storage.Text("name"), notify.BaseURLOf(settings)+"/storages/"+storage.UUID(), reason)
+	mail := notify.StorageError(storage.Text("name"), notify.BaseURL(settings)+"/storages/"+storage.UUID(), reason)
 	for _, email := range emails {
 		if notify.SendInstance(u.Ctx, d, settings, mail, true, email, "") != nil {
 			return failed()

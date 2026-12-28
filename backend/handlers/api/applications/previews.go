@@ -20,7 +20,11 @@ func preview(c *apiwrite.Call, app *apiwrite.Resource) (*models.ApplicationPrevi
 	if err != nil {
 		return nil, err
 	}
-	found, err := previews.Find(c.Unit, app.Record, id)
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
+	found, err := previews.Find(c.Unit, model, id)
 	if err == nil && found == nil {
 		err = apiwrite.NotFound("Preview")
 	}
@@ -78,7 +82,11 @@ func CreatePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if text := apiwrite.Trim(in.Text("docker_tag")); apiwrite.Bool(text) {
 		tag = text
 	}
-	preview, err := previews.Find(c.Unit, app.Record, id)
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
+	preview, err := previews.Find(c.Unit, model, id)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +130,7 @@ func CreatePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 			"pull_request_html_url", apiwrite.String(url), "git_type", gitType, "docker_registry_image_tag", tag)); err != nil {
 			return nil, err
 		}
-		if err := previews.GenerateDomain(c.Unit, app.Record, preview, compose.PreviewDomains{}); err != nil {
+		if err := previews.GenerateDomain(c.Unit, model, preview, compose.PreviewDomains{}); err != nil {
 			return nil, err
 		}
 		if err := c.Audit("api.application.preview_created", apiwrite.M("team_id", c.P.TeamID, "application_uuid", app.UUID(), "pull_request_id", id)); err != nil {
@@ -151,7 +159,7 @@ func CreatePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	force := in.Boolean("force", false)
 	result, uuid, err := deployresource.Queue(c, deployqueue.Request{
-		Application: app.Record, PullRequest: id, Commit: in.Text("commit"), Force: force, GitType: preview.GitType, ImageTag: preview.DockerRegistryImageTag,
+		Application: model, PullRequest: id, Commit: in.Text("commit"), Force: force, GitType: preview.GitType, ImageTag: preview.DockerRegistryImageTag,
 	})
 	if err != nil {
 		return nil, err
@@ -234,7 +242,11 @@ func ApprovePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 	case !apiwrite.Blank(pending) || current.ApprovedCommit == nil || *current.ApprovedCommit != commit:
 		return nil, conflict
 	}
-	result, _, err := deployresource.Queue(c, deployqueue.Request{Application: app.Record, PullRequest: current.PullRequestID, Commit: commit, GitType: current.GitType})
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
+	result, _, err := deployresource.Queue(c, deployqueue.Request{Application: model, PullRequest: current.PullRequestID, Commit: commit, GitType: current.GitType})
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +285,11 @@ func DeletePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Detach(); err != nil {
 		return nil, err
 	}
-	if _, err := previews.Close(c.Unit, app.Record, preview, id); err != nil {
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := previews.Close(c.Unit, model, preview, id); err != nil {
 		return nil, err
 	}
 	if err := c.Audit("api.application.preview_deleted", apiwrite.M("team_id", c.P.TeamID, "application_uuid", app.UUID(), "pull_request_id", id)); err != nil {

@@ -14,6 +14,7 @@ import (
 	"app/internal/createapplication"
 	"app/internal/deployqueue"
 	"app/internal/gitsource"
+	"app/models"
 )
 
 // change is one update request, in the order of its checks.
@@ -357,14 +358,18 @@ func (u *change) checkSettings() error {
 			return err
 		}
 	}
-	before, err := deployqueue.BuildPlanOf(c.Unit, app.Record)
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return err
+	}
+	before, err := deployqueue.BuildPlanOf(c.Unit, model)
 	if err != nil {
 		return err
 	}
 	after := before
 	after.Pack, after.Image = requested.Text("build_pack"), requested.Text("docker_registry_image_name")
 	after.BuildServer = in.Boolean("use_build_server", before.BuildServer)
-	if err := deployqueue.AuthorizeBuildPlan(c.Unit, &c.P, app.Raw("environment_id"), before, after); err != nil {
+	if err := deployqueue.AuthorizeBuildPlan(c.Unit, &c.P, model.EnvironmentID, before, after); err != nil {
 		return err
 	}
 	if err := checkInternalName(c, u.settings, app.Server.ID, app); err != nil {

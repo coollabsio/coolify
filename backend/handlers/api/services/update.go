@@ -7,6 +7,7 @@ import (
 	"app/internal/compose"
 	"app/internal/composestore"
 	"app/internal/services"
+	"app/models"
 )
 
 var updateFields = []string{"name", "description", "instant_deploy", "docker_compose_raw", "connect_to_docker_network", "urls", "force_domain_override",
@@ -81,7 +82,11 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if _, err := composestore.ParseService(c.Unit, service.Record); err != nil || !changed {
 			return err
 		}
-		return services.EnsureAccepted(c, service.Record)
+		parsed, err := models.Of[models.Service](service.Record)
+		if err != nil {
+			return err
+		}
+		return services.EnsureAccepted(c, parsed)
 	})
 	if err != nil {
 		return rejection(c, err)

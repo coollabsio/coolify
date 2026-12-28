@@ -10,6 +10,7 @@ import (
 	"app/internal/compose"
 	"app/internal/createapplication"
 	"app/internal/sitearchive"
+	"app/models"
 )
 
 const (
@@ -144,7 +145,11 @@ func CreateArchiveSite(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if err := c.Authorize("deploy", &apiwrite.Resource{Record: app, Project: environment.Project, Environment: environment.UUID()}); err != nil {
 			return nil, err
 		}
-		_, result, err := store.Publish(app, c.P.TeamID, uploadID)
+		model, err := models.Of[models.Application](app)
+		if err != nil {
+			return nil, err
+		}
+		_, result, err := store.Publish(model, c.P.TeamID, uploadID)
 		if reason, ok := errors.AsType[*sitearchive.Refused](err); ok {
 			return nil, apiwrite.Fail(http.StatusUnprocessableEntity, apiwrite.M("message", reason.Message, "uuid", app.UUID()))
 		}
@@ -230,7 +235,7 @@ func (r *creation) archiveDomains() (any, error) {
 
 // saveArchiveSite is StaticSiteArchive::createApplication() with its DNS records.
 func (r *creation) saveArchiveSite(domains any) (*apiwrite.Record, error) {
-	app, err := createapplication.ArchiveSite(r.c, r.in, r.environment, r.destination, r.server, domains)
+	app, err := createapplication.ArchiveSite(r.c, r.in, r.environment.ID(), r.destination, r.server, domains)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +274,11 @@ func DeployArchive(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, errNoUpload()
 	}
 	c.SlowReply(inspectionTime)
-	sha, result, err := store.Publish(app.Record, c.P.TeamID, uploadID)
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
+	sha, result, err := store.Publish(model, c.P.TeamID, uploadID)
 	if reason, ok := errors.AsType[*sitearchive.Refused](err); ok {
 		return nil, apiwrite.FailMessage(http.StatusUnprocessableEntity, reason.Message)
 	}

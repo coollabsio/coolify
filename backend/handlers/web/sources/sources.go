@@ -75,17 +75,28 @@ func (p provider) source(c *webauth.Context, u *apiwrite.Unit) (*apiwrite.Record
 // managesSource is the update and delete ability of the source policies: an admin of the team of the source, or an admin of
 // the instance for a source of the whole instance.
 func managesSource(c *webauth.Context, source *apiwrite.Record) bool {
-	if apiwrite.Bool(source.Get("is_system_wide")) {
+	shared := apiwrite.Bool(source.Get("is_system_wide"))
+	return (shared || source.Raw("team_id") != nil) && manages(c, shared, apiwrite.Int(source.Raw("team_id")))
+}
+
+func manages(c *webauth.Context, shared bool, teamID int64) bool {
+	if shared {
 		return c.User.InstanceAdmin()
 	}
-	if source.Raw("team_id") == nil {
-		return false
-	}
-	team := c.User.TeamByID(apiwrite.Int(source.Raw("team_id")))
+	team := c.User.TeamByID(teamID)
 	return team != nil && team.Admin()
 }
 
-func filled(value any) bool { return !webform.Blank(value) }
+// githubApp is source for a GitHub App.
+func githubApp(c *webauth.Context, u *apiwrite.Unit) (*models.GithubApp, error) {
+	source, err := Github.source(c, u)
+	if err != nil {
+		return nil, err
+	}
+	return models.Of[models.GithubApp](source)
+}
+
+func filled(value any) bool { return !webform.Blank(phpvalue.Plain(value)) }
 
 // notEmpty is ! empty() of a text.
 func notEmpty(value any) bool {
@@ -97,8 +108,8 @@ func oauthConnected(source *apiwrite.Record) bool {
 	return notEmpty(source.Get("access_token")) && notEmpty(source.Get("refresh_token"))
 }
 
-func githubConnected(app *apiwrite.Record) bool {
-	return apiwrite.Bool(app.Get("is_public")) || filled(app.Get("app_id")) && filled(app.Get("installation_id"))
+func githubConnected(app *models.GithubApp) bool {
+	return app.IsPublic || app.AppID != nil && app.InstallationID != nil
 }
 
 // flashSessionMessages shows the messages that a redirect from a provider left in the session.
@@ -126,9 +137,13 @@ func Index(c *webauth.Context) (*webauth.Response, error) {
 			for _, source := range list {
 				owner, connected := source.Get(p.owner), false
 				if p.kind == "github" {
-					connected = githubConnected(source)
-					if account := source.Get("installation_account"); notEmpty(account) {
-						owner = account
+					app, err := models.Of[models.GithubApp](source)
+					if err != nil {
+						return err
+					}
+					connected = githubConnected(app)
+					if notEmpty(app.InstallationAccount) {
+						owner = *app.InstallationAccount
 					} else if owner, err = gitsource.NormalizeOrganization(owner); err != nil {
 						return err
 					}
@@ -347,8 +362,8 @@ func stateKey(c *webauth.Context, prefix, state string) string {
 	return fmt.Sprintf("%s%s:%x", c.App.CachePrefix, prefix, sha256.Sum256([]byte(state)))
 }
 
-func githubState(c *webauth.Context, app *apiwrite.Record, action string) (string, error) {
-	return setupState(c, "github-app-setup-state", "action", action, "github_app_id", app.ID(), "team_id", app.Get("team_id"))
+func githubState(c *webauth.Context, app *models.GithubApp, action string) (string, error) {
+	return setupState(c, "github-app-setup-state", "action", action, "github_app_id", app.ID, "team_id", app.TeamID)
 }
 
 // endpoints are the addresses at which a provider can reach this instance.
@@ -440,14 +455,14 @@ func (a use) link(c *webauth.Context) string {
 }
 
 // usesOf are the applications of the session team that the user can see and that use the source.
-func usesOf(c *webauth.Context, source *apiwrite.Record) ([]use, error) {
+func (p provider) usesOf(c *webauth.Context, id int64) ([]use, error) {
 	access, err := c.AccessTo(c.Team.ID)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := c.App.DB.QueryContext(c, `SELECT p.name,p.uuid,e.name,e.uuid,a.name,a.uuid,COALESCE(a.git_repository,''),COALESCE(a.git_branch,'') FROM applications a
  JOIN environments e ON e.id=a.environment_id JOIN projects p ON p.id=e.project_id
- WHERE a.source_type=$1 AND a.source_id=$2 AND a.deleted_at IS NULL AND p.team_id=$3 ORDER BY a.id`, source.Model.Class, source.ID(), c.Team.ID)
+ WHERE a.source_type=$1 AND a.source_id=$2 AND a.deleted_at IS NULL AND p.team_id=$3 ORDER BY a.id`, apiwrite.ModelOf(p.kind+"_app").Class, id, c.Team.ID)
 	if err != nil {
 		return nil, err
 	}

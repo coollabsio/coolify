@@ -69,9 +69,9 @@ func privateKey(c *apiwrite.Call, uuid string) (*models.PrivateKey, error) {
 	return key, err
 }
 
-// keyUUID is $server->privateKey?->uuid.
-func keyUUID(c *apiwrite.Call, server *apiwrite.Record) (string, error) {
-	keys, err := models.List[models.PrivateKey](c.Ctx, "id", "id=$1", server.Raw("private_key_id"))
+// keyUUID is $server->privateKey?->uuid. key is the private_key_id of the server.
+func keyUUID(c *apiwrite.Call, key any) (string, error) {
+	keys, err := models.List[models.PrivateKey](c.Ctx, "id", "id=$1", key)
 	if err != nil || len(keys) == 0 {
 		return "", err
 	}
@@ -95,10 +95,10 @@ func needsDeploy(c *apiwrite.Call, reason string) error {
 }
 
 // updateSettings is $server->settings()->update([...]): one query without casts and model events.
-func updateSettings(c *apiwrite.Call, server *apiwrite.Record, changes *apiwrite.Map) error {
-	return servers.UpdateSettingsQuietly(c.Unit, server.ID(), changes)
+func updateSettings(c *apiwrite.Call, server int64, changes *apiwrite.Map) error {
+	return servers.UpdateSettingsQuietly(c.Unit, server, changes)
 }
 
-func startValidation(c *apiwrite.Call, server *apiwrite.Record) {
-	c.Dispatch(handoff.Job{Class: `App\Actions\Server\ValidateServer`, Args: handoff.Args{"server": handoff.Model("Server", server.ID())}})
+func startValidation(c *apiwrite.Call, server int64) {
+	c.Dispatch(handoff.Job{Class: `App\Actions\Server\ValidateServer`, Args: handoff.Args{"server": handoff.Model("Server", server)}})
 }

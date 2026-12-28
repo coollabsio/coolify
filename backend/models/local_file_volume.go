@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"go.laravel.com/crypt"
+)
 
 // LocalFileVolume is a row of local_file_volumes.
 type LocalFileVolume struct {
@@ -27,3 +31,17 @@ type LocalFileVolume struct {
 
 func (LocalFileVolume) TableName() string  { return "local_file_volumes" }
 func (LocalFileVolume) RecordKind() string { return "local_file_volume" }
+
+// ContentText is the decrypted content. It is nil without content, and for content that cannot be decrypted.
+func (m *LocalFileVolume) ContentText(key *crypt.Encrypter) *string {
+	text, err := m.Content.Open(key)
+	if m.Content == nil || err != nil {
+		return nil
+	}
+	return &text
+}
+
+// IsDetached tells that the Compose file does not mount the storage anymore.
+func (m *LocalFileVolume) IsDetached() bool {
+	return m.ComposeStatus != nil && *m.ComposeStatus == "detached"
+}

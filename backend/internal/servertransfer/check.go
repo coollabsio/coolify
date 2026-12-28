@@ -12,6 +12,7 @@ import (
 	"app/internal/outbound"
 	"app/internal/remote"
 	"app/internal/servers"
+	"app/models"
 )
 
 // SchemaVersion is ServerTransferBundle::SCHEMA_VERSION.
@@ -29,7 +30,7 @@ func (i ImportCheck) fields() *apiwrite.Map {
 
 // ImportChecks is ServerTransferImporter::importChecks(). archive is the copy that this instance kept when it
 // transferred the server away, which the import replaces. The uuid is empty for an import with new ones.
-func ImportChecks(u *apiwrite.Unit, uuid, ip string, team, port int64) (checks []ImportCheck, archive *apiwrite.Record, err error) {
+func ImportChecks(u *apiwrite.Unit, uuid, ip string, team, port int64) (checks []ImportCheck, archive *models.Server, err error) {
 	limit, err := u.ServerLimitReached(team)
 	if err != nil {
 		return nil, nil, err
@@ -39,18 +40,17 @@ func ImportChecks(u *apiwrite.Unit, uuid, ip string, team, port int64) (checks [
 		slot.Problem = "Server limit reached for your subscription."
 	}
 	name := ImportCheck{Field: "server.uuid", Label: "no server with the same UUID exists"}
-	existing, err := u.ListTrashed("server", "id", "uuid=$1 AND uuid<>''", uuid)
+	existing, err := models.List[models.Server](models.WithTrashed(u.Ctx), "id", "uuid=$1 AND uuid<>''", uuid)
 	if err != nil {
 		return nil, nil, err
 	}
 	var except *int64
 	if len(existing) > 0 {
 		server := existing[0]
-		trashed, away := server.Raw("deleted_at") != nil, apiwrite.TransferredAway(server)
+		trashed, away := server.DeletedAt != nil, server.IsTransferredAway()
 		switch {
-		case !trashed && away && apiwrite.Int(server.Raw("team_id")) == team:
-			id := server.ID()
-			archive, except, name.Label = server, &id, "the archived copy of this server on this instance is replaced"
+		case !trashed && away && server.TeamID == team:
+			archive, except, name.Label = server, &server.ID, "the archived copy of this server on this instance is replaced"
 		case trashed:
 			name.Problem = "The server with UUID " + uuid + " is still being deleted on this instance. Wait a minute, then transfer again."
 		case away:

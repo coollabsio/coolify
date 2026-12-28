@@ -326,13 +326,17 @@ func (e *applicationEditor) fill() error {
 	if e.flag("isBuildServerEnabled") && !settings.IsBuildServerEnabled && !e.Access.Allows("write", "", "", "") {
 		return refusal(deployqueue.UseBuildServersMessage)
 	}
-	before, err := deployqueue.BuildPlanOf(e.Unit, e.Record)
+	app, err := models.Of[models.Application](e.Record)
+	if err != nil {
+		return err
+	}
+	before, err := deployqueue.BuildPlanOf(e.Unit, app)
 	if err != nil {
 		return err
 	}
 	after := before
 	after.Pack, after.Image, after.BuildServer = e.values.Text("buildPack"), e.values.Text("dockerRegistryImageName"), e.flag("isBuildServerEnabled")
-	if err := deployqueue.AuthorizeBuildPlan(e.Unit, e.Unit.Principal(), e.Record.Raw("environment_id"), before, after); apiwrite.IsDenied(err) {
+	if err := deployqueue.AuthorizeBuildPlan(e.Unit, e.Unit.Principal(), app.EnvironmentID, before, after); apiwrite.IsDenied(err) {
 		return refusal(deployqueue.UseBuildServersMessage)
 	} else if err != nil {
 		return err
@@ -631,7 +635,7 @@ func (e *applicationEditor) checkRecords(wanted []string) error {
 	if err != nil || !checks {
 		return err
 	}
-	server, err := e.Unit.Load("server", "id=$1", e.host.ID)
+	server, err := models.Lock[models.Server](e.Unit.Ctx, e.host.ID)
 	if err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@
 package composestore
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -137,12 +138,7 @@ func (s *Service) UpdateCompose(part *compose.Part) error {
 }
 
 // ParsingVersion is the compose_parsing_version of a service or an application for the parser.
-func ParsingVersion(rec *apiwrite.Record) string {
-	if version := rec.Raw("compose_parsing_version"); version != nil && String(version) != "" {
-		return String(version)
-	}
-	return "0"
-}
+func ParsingVersion(saved string) string { return cmp.Or(saved, "0") }
 
 // String is (string) $value of a raw column.
 func String(value any) string { return apiwrite.String(value) }

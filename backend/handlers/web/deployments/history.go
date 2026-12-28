@@ -222,13 +222,17 @@ func historyPage(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resourc
 	if err != nil {
 		return nil, err
 	}
-	source, err := gitApp(u, app.Record)
+	application, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
+	source, err := gitApp(u, application)
 	if err != nil {
 		return nil, err
 	}
 	rows := []inertia.Props{}
 	for _, deployment := range deployments {
-		rows = append(rows, historyRow(c, app, deployment, server, source, zone, u.Now()))
+		rows = append(rows, historyRow(c, app, application, deployment, server, source, zone, u.Now()))
 	}
 	from := s.skip + 1
 	if count == 0 {
@@ -239,12 +243,12 @@ func historyPage(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resourc
 }
 
 // gitApp is $application->source, or nil.
-func gitApp(u *apiwrite.Unit, app *apiwrite.Record) (*apiwrite.Record, error) {
+func gitApp(u *apiwrite.Unit, app *models.Application) (*apiwrite.Record, error) {
 	for _, kind := range []string{"github_app", "gitlab_app", "gitea_app"} {
-		if app.Raw("source_id") == nil || app.Text("source_type") != apiwrite.ModelOf(kind).Class {
+		if app.SourceID == nil || phpvalue.OrEmpty(app.SourceType) != apiwrite.ModelOf(kind).Class {
 			continue
 		}
-		found, err := u.List(kind, "id", "id=$1", app.Raw("source_id"))
+		found, err := u.List(kind, "id", "id=$1", *app.SourceID)
 		if err != nil || len(found) == 0 {
 			return nil, err
 		}
@@ -255,7 +259,7 @@ func gitApp(u *apiwrite.Unit, app *apiwrite.Record) (*apiwrite.Record, error) {
 
 var commitSHA = regexp.MustCompile(`(?i)^[0-9a-f]{4,64}\n?$`)
 
-func historyRow(c *webauth.Context, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue, server, source *apiwrite.Record, zone string, now time.Time) inertia.Props {
+func historyRow(c *webauth.Context, app *resourcepage.Resource, application *models.Application, d *models.ApplicationDeploymentQueue, server *models.Server, source *apiwrite.Record, zone string, now time.Time) inertia.Props {
 	status := d.Status
 	label, kind := statusView(status)
 	switch status {
@@ -305,14 +309,14 @@ func historyRow(c *webauth.Context, app *resourcepage.Resource, d *models.Applic
 	name := phpvalue.OrEmpty(d.ServerName)
 	if name == "" || name == "0" {
 		name = "-"
-		if server != nil && server.Raw("name") != nil {
-			name = server.Text("name")
+		if server != nil {
+			name = server.Name
 		}
 	}
 	if sha := d.Commit; sha != "" && sha != "0" {
 		commit = sha[:min(7, len(sha))]
 		if link := ""; commitSHA.MatchString(sha) {
-			if link = gitsource.CommitURL(app.Record, source, sha); link != "" {
+			if link = gitsource.CommitURL(application, source, sha); link != "" {
 				commitURL = link
 			}
 		}

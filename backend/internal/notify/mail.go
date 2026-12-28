@@ -2,6 +2,7 @@ package notify
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/md5"
@@ -28,6 +29,9 @@ import (
 	"app/internal/config"
 	"app/internal/live"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
+	"app/models"
+	"go.laravel.com/crypt"
 	"golang.org/x/net/idna"
 )
 
@@ -37,15 +41,52 @@ type Mail struct {
 	HTML    string
 }
 
-// Provider is enabled_email_provider(): resend, smtp or empty.
-func Provider(settings *apiwrite.Record) string {
+// Provider is enabled_email_provider(): resend, smtp or empty. It takes the columns resend_enabled and smtp_enabled of the
+// settings of the instance or of a team.
+func Provider(resend, smtp bool) string {
 	switch {
-	case apiwrite.Bool(settings.Get("resend_enabled")):
+	case resend:
 		return "resend"
-	case apiwrite.Bool(settings.Get("smtp_enabled")):
+	case smtp:
 		return "smtp"
 	}
 	return ""
+}
+
+// mailSettings are the email settings of the instance or of a team. They have decrypted secrets, so never log them.
+type mailSettings struct {
+	id       int64
+	provider string // The result of Provider.
+	// A team has no notification sender.
+	smtpSender, resendSender, notificationSender address
+	resendKey                                    string
+
+	host, encryption, username, password, ehloDomain string
+	port, timeout                                    int64
+}
+
+func ofInstance(key *crypt.Encrypter, s *models.InstanceSettings) mailSettings {
+	return mailSettings{
+		id: s.ID, provider: Provider(s.ResendEnabled, s.SMTPEnabled),
+		smtpSender:         address{s.SMTPFromName.Text(key), s.SMTPFromAddress.Text(key)},
+		resendSender:       address{s.ResendFromName.Text(key), s.ResendFromAddress.Text(key)},
+		notificationSender: address{s.NotificationFromName.Text(key), s.NotificationFromAddress.Text(key)},
+		resendKey:          s.ResendAPIKey.Text(key),
+		host:               s.SMTPHost.Text(key), encryption: phpvalue.OrEmpty(s.SMTPEncryption),
+		username: s.SMTPUsername.Text(key), password: s.SMTPPassword.Text(key), ehloDomain: phpvalue.OrEmpty(s.SMTPEhloDomain),
+		port: apiwrite.Int(s.SMTPPort), timeout: apiwrite.Int(s.SMTPTimeout),
+	}
+}
+
+func ofTeam(s *apiwrite.Record) mailSettings {
+	return mailSettings{
+		id: s.ID(), provider: Provider(apiwrite.Bool(s.Get("resend_enabled")), apiwrite.Bool(s.Get("smtp_enabled"))),
+		smtpSender:   address{s.Text("smtp_from_name"), s.Text("smtp_from_address")},
+		resendSender: address{s.Text("resend_from_name"), s.Text("resend_from_address")},
+		resendKey:    s.Text("resend_api_key"),
+		host:         s.Text("smtp_host"), encryption: s.Text("smtp_encryption"), username: s.Text("smtp_username"), password: s.Text("smtp_password"),
+		ehloDomain: s.Text("smtp_ehlo_domain"), port: apiwrite.Int(s.Get("smtp_port")), timeout: apiwrite.Int(s.Get("smtp_timeout")),
+	}
 }
 
 type address struct{ name, email string }
@@ -53,23 +94,20 @@ type address struct{ name, email string }
 func trim(value string) string { return strings.Trim(value, " \t\n\r\x00\x0B") }
 
 // sender is mail_from_identity().
-func sender(settings *apiwrite.Record, asNotification bool) (address, error) {
-	provider := func(field string) string {
-		if apiwrite.Bool(settings.Get("resend_enabled")) {
-			if value := trim(settings.Text("resend_" + field)); value != "" {
-				return value
-			}
-		}
-		return trim(settings.Text("smtp_" + field))
+func sender(settings mailSettings, asNotification bool) (address, error) {
+	provider := address{trim(settings.smtpSender.name), trim(settings.smtpSender.email)}
+	if settings.provider == "resend" {
+		provider.name = cmp.Or(trim(settings.resendSender.name), provider.name)
+		provider.email = cmp.Or(trim(settings.resendSender.email), provider.email)
 	}
 	from := address{}
-	if email := settings.Text("notification_from_address"); asNotification && trim(email) != "" {
-		from = address{trim(settings.Text("notification_from_name")), email}
-	} else if from.email = provider("from_address"); from.email == "" {
+	if own := settings.notificationSender; asNotification && trim(own.email) != "" {
+		from = address{trim(own.name), own.email}
+	} else if from.email = provider.email; from.email == "" {
 		return from, errors.New("Transactional email sender address is not configured.")
 	}
 	if from.name == "" {
-		from.name = provider("from_name")
+		from.name = provider.name
 	}
 	if from.name == "" {
 		from.name = "Coolify"
@@ -108,12 +146,13 @@ func (a address) String() string {
 }
 
 // SendInstance is send_user_an_email(): an email through the settings of the instance.
-func SendInstance(ctx context.Context, d *live.Deps, settings *apiwrite.Record, mail Mail, asNotification bool, to, cc string) error {
+func SendInstance(ctx context.Context, d *live.Deps, instance *models.InstanceSettings, mail Mail, asNotification bool, to, cc string) error {
+	settings := ofInstance(d.Write.Crypt, instance)
 	from, err := sender(settings, asNotification)
 	if err != nil {
 		return err
 	}
-	switch Provider(settings) {
+	switch settings.provider {
 	case "resend":
 		list := func(email string) []any {
 			if email == "" {
@@ -125,7 +164,7 @@ func SendInstance(ctx context.Context, d *live.Deps, settings *apiwrite.Record, 
 		if cc != "" {
 			replyTo = to
 		}
-		content, err := sendResend(ctx, d, settings.Text("resend_api_key"), apiwrite.M(
+		content, err := sendResend(ctx, d, settings.resendKey, apiwrite.M(
 			"from", from.String(), "to", list(to), "cc", list(cc), "bcc", []any{}, "reply_to", list(replyTo),
 			"headers", []any{}, "subject", mail.Subject, "html", mail.HTML, "text", nil, "attachments", []any{}, "tags", []any{},
 		))
@@ -249,10 +288,10 @@ func connectionProblem(err error, host, address string) string {
 }
 
 // sendSMTP connects to connect, or to the host of the settings when it is empty. TLS checks the name of the host.
-func sendSMTP(ctx context.Context, settings *apiwrite.Record, connect string, message envelope) error {
-	host := normalizeHost(settings.Text("smtp_host"))
-	port := int(apiwrite.Int(settings.Get("smtp_port")))
-	encryption := strings.ToLower(settings.Text("smtp_encryption"))
+func sendSMTP(ctx context.Context, settings mailSettings, connect string, message envelope) error {
+	host := normalizeHost(settings.host)
+	port := int(settings.port)
+	encryption := strings.ToLower(settings.encryption)
 	implicit := encryption == "tls" || encryption != "none" && port == 465
 	if port == 0 {
 		port = 25
@@ -261,10 +300,8 @@ func sendSMTP(ctx context.Context, settings *apiwrite.Record, connect string, me
 		}
 	}
 	timeout := time.Minute
-	if raw := settings.Get("smtp_timeout"); raw != nil {
-		if seconds := apiwrite.Int(raw); seconds > 0 {
-			timeout = time.Duration(seconds) * time.Second
-		}
+	if settings.timeout > 0 {
+		timeout = time.Duration(settings.timeout) * time.Second
 	}
 	if connect == "" {
 		connect = host
@@ -290,7 +327,7 @@ func sendSMTP(ctx context.Context, settings *apiwrite.Record, connect string, me
 		return smtpError(err)
 	}
 	defer client.Close()
-	domain := settings.Text("smtp_ehlo_domain")
+	domain := settings.ehloDomain
 	if domain == "" {
 		domain = config.Get().EHLODomain
 	}
@@ -305,7 +342,7 @@ func sendSMTP(ctx context.Context, settings *apiwrite.Record, connect string, me
 			return smtpError(err)
 		}
 	}
-	if err := login(client, settings.Text("smtp_username"), settings.Text("smtp_password")); err != nil {
+	if err := login(client, settings.username, settings.password); err != nil {
 		return err
 	}
 	recipients := message.to

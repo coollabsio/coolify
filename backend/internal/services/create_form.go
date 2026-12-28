@@ -17,8 +17,3 @@ func CreateFromForm(u *apiwrite.Unit, n NewService) (*apiwrite.Record, error) {
 	}
 	return service, nil
 }
-
-// ApplyPrerequisites is applyServiceApplicationPrerequisites().
-func ApplyPrerequisites(u *apiwrite.Unit, service *apiwrite.Record) error {
-	return applyPrerequisites(u, service)
-}

@@ -16,8 +16,7 @@ import (
 func StartChecklist(u *apiwrite.Unit, id int64) (steps []any, err error) {
 	defer caught(&err)
 	server := must(lock(u, id))
-	record := must(models.Record(u.Ctx, server))
-	steps = (&checklist{exporter: &exporter{Unit: u, server: record, team: server.TeamID, destinations: map[string]string{}}, instance: instanceURL(u)}).build()
+	steps = (&checklist{exporter: &exporter{Unit: u, server: server, team: server.TeamID, destinations: map[string]string{}}, instance: instanceURL(u)}).build()
 	atomic(u, func() {
 		metadata := Metadata(server)
 		transfer := section(metadata, "transfer")
@@ -59,8 +58,8 @@ func detail(label, value string) any { return apiwrite.M("label", label, "value"
 
 func (c *checklist) build() []any {
 	c.loadResources()
-	additional := c.list("application", "id", "id IN (SELECT application_id FROM additional_destinations WHERE server_id=$1)", c.server.ID())
-	c.applications = unique(append(c.applications, additional...))
+	additional := c.list("application", "id", "id IN (SELECT application_id FROM additional_destinations WHERE server_id=$1)", c.server.ID)
+	c.applications = unique(append(c.applications, additional...), (*apiwrite.Record).ID)
 	parts := []*apiwrite.Record{}
 	for _, service := range c.services {
 		parts = append(parts, c.parts("service_application", service)...)
@@ -73,18 +72,18 @@ func (c *checklist) build() []any {
 	c.webhooks(moved)
 	c.projectConfigs()
 	for _, record := range c.records(parts) {
-		c.add("dns_record", record.UUID(), "DNS record "+record.Text("name"), step{})
+		c.add("dns_record", record.UUID, "DNS record "+record.Name, step{})
 	}
 	for _, host := range c.hosts(parts) {
 		c.add("domain", host, "Domain "+host+" points to the server", step{})
 	}
 	for _, storage := range c.backupStorages() {
-		c.add("s3_storage", storage.UUID(), "S3 storage "+storage.Text("name")+" works from this instance", step{})
+		c.add("s3_storage", storage.UUID, "S3 storage "+storage.Name+" works from this instance", step{})
 	}
 	if c.runner != nil {
-		c.add("github_runners", c.runner.UUID(), "GitHub runners on this server", step{
+		c.add("github_runners", c.runner.UUID, "GitHub runners on this server", step{
 			hint: "Disabled after the transfer. Enable them when the GitHub App sends its webhooks here.",
-			link: "/server/" + c.server.UUID() + "/github-runners", linkLabel: "Open runners"})
+			link: "/server/" + c.server.UUID + "/github-runners", linkLabel: "Open runners"})
 	}
 	for _, application := range c.applications {
 		if slices.Contains(moved, any(application.UUID())) {
@@ -99,53 +98,54 @@ func (c *checklist) build() []any {
 // The SSH key moved with the server, so the previous instance still has a copy of it.
 func (c *checklist) previousKey() {
 	hint := "The previous instance keeps a copy of the SSH key. Open the SSH key of this server in Security > Private Keys and use Rotate key. It moves the server to a new key and removes the old public key from ~/.ssh/authorized_keys on the server."
-	if key := must(models.First[models.PrivateKey](c.Ctx, "", "id=$1", c.server.Raw("private_key_id"))); key != nil {
+	if key := must(models.Find[models.PrivateKey](c.Ctx, c.server.PrivateKeyID)); key != nil {
 		if weak := sshkeys.ValidationError(key.PrivateKey.Text(c.Crypt)); weak != "" {
 			hint += " The key is also weak: " + weak + " Rotate key replaces it with an Ed25519 key."
 		}
 	}
 	c.add("previous_ssh_key", "server", "Remove the SSH key of the previous instance from the server",
-		step{hint: hint, link: "/server/" + c.server.UUID() + "/private-key", linkLabel: "Open private key"})
+		step{hint: hint, link: "/server/" + c.server.UUID + "/private-key", linkLabel: "Open private key"})
 }
 
 func (c *checklist) gitApps() {
-	github, gitlab := []*apiwrite.Record{}, []*apiwrite.Record{}
+	github, gitlab := []*models.GitSourceColumns{}, []*models.GitSourceColumns{}
 	for _, application := range c.applications {
 		source := c.source(application)
-		if source == nil || apiwrite.Bool(source.Get("is_system_wide")) {
+		if source == nil || source.IsSystemWide {
 			continue
 		}
-		switch source.Model.Type {
+		switch source.kind {
 		case "github_app":
-			github = append(github, source)
+			github = append(github, source.GitSourceColumns)
 		case "gitlab_app":
-			gitlab = append(gitlab, source)
+			gitlab = append(gitlab, source.GitSourceColumns)
 		}
 	}
 	if c.runner != nil {
-		if app := c.find("github_app", c.runner.Raw("github_app_id")); app != nil && !apiwrite.Bool(app.Get("is_system_wide")) {
-			github = append(github, app)
+		if app := find[models.GithubApp](c.exporter, c.runner.GitHubAppID); app != nil && !app.IsSystemWide {
+			github = append(github, &app.GitSourceColumns)
 		}
 	}
-	for _, app := range unique(github) {
-		if apiwrite.Bool(app.Get("is_public")) {
+	id := func(source *models.GitSourceColumns) int64 { return source.ID }
+	for _, app := range unique(github, id) {
+		if app.IsPublic {
 			continue
 		}
-		c.add("github_app_webhook", app.UUID(), "Webhook URL of GitHub App "+app.Text("name"), step{
+		c.add("github_app_webhook", app.UUID, "Webhook URL of GitHub App "+app.Name, step{
 			hint: "GitHub must send webhooks to this instance.", details: []any{detail("Webhook URL", c.instance+"/webhooks/source/github/events")}})
-		c.add("github_app_urls", app.UUID(), "Setup and Callback URL of GitHub App "+app.Text("name"), step{
+		c.add("github_app_urls", app.UUID, "Setup and Callback URL of GitHub App "+app.Name, step{
 			hint:    "Set both in the GitHub App settings. GitHub has no API for them.",
 			details: []any{detail("Setup URL", c.instance+"/webhooks/source/github/install"), detail("Callback URL", c.instance+"/login/github/app")}})
 	}
-	for _, app := range unique(gitlab) {
-		c.add("gitlab_webhook", app.UUID(), "GitLab webhooks of GitLab App "+app.Text("name"), step{
+	for _, app := range unique(gitlab, id) {
+		c.add("gitlab_webhook", app.UUID, "GitLab webhooks of GitLab App "+app.Name, step{
 			hint: "Set the webhook URL in each GitLab project that uses it, then push once.", details: []any{detail("Webhook URL", c.instance+"/webhooks/source/gitlab/events")}})
 	}
 }
 
 // withoutSource are the applications that used a system-wide Git source, or one that this instance does not have.
 func (c *checklist) withoutSource() []any {
-	return Values(at(c.server.Get("server_metadata"), "transfer", "git_source_applications"))
+	return Values(at(c.server.ServerMetadata.Decode(), "transfer", "git_source_applications"))
 }
 
 func (c *checklist) webhooks(moved []any) {
@@ -154,7 +154,7 @@ func (c *checklist) webhooks(moved []any) {
 		if slices.Contains(moved, any(application.UUID())) || application.Text("build_pack") == "dockerimage" || !filled(application.Get("git_repository")) {
 			continue
 		}
-		if source := c.source(application); source != nil && !apiwrite.Bool(source.Get("is_public")) {
+		if source := c.source(application); source != nil && !source.IsPublic {
 			continue
 		}
 		details := []any{}
@@ -200,9 +200,9 @@ func (c *checklist) environmentPath(id any, page string) string {
 	return "/project/" + project.UUID + "/environment/" + environment.UUID + page
 }
 
-func (c *checklist) records(parts []*apiwrite.Record) []*apiwrite.Record {
-	return c.list("managed_dns_record", "name", `id IN (SELECT managed_dns_record_id FROM managed_dns_record_references
- WHERE resource_type='App\Models\Application' AND resource_id=ANY($1) OR resource_type='App\Models\ServiceApplication' AND resource_id=ANY($2))`, ids(c.applications), ids(parts))
+func (c *checklist) records(parts []*apiwrite.Record) []*models.ManagedDnsRecord {
+	return must(models.List[models.ManagedDnsRecord](c.Ctx, "name", `id IN (SELECT managed_dns_record_id FROM managed_dns_record_references
+ WHERE resource_type='App\Models\Application' AND resource_id=ANY($1) OR resource_type='App\Models\ServiceApplication' AND resource_id=ANY($2))`, ids(c.applications), ids(parts)))
 }
 
 func (c *checklist) hosts(parts []*apiwrite.Record) []string {
@@ -218,15 +218,15 @@ func (c *checklist) hosts(parts []*apiwrite.Record) []string {
 	return hosts
 }
 
-func (c *checklist) backupStorages() []*apiwrite.Record {
+func (c *checklist) backupStorages() []*models.S3Storage {
 	used := []int64{}
 	for _, database := range c.databases {
 		for _, backup := range c.databaseBackups(database) {
-			if id := backup.Raw("s3_storage_id"); id != nil {
-				used = append(used, apiwrite.Int(id))
+			if backup.S3StorageID != nil {
+				used = append(used, *backup.S3StorageID)
 			}
-			used = append(used, c.selectedIDs("database", backup)...)
+			used = append(used, c.selectedIDs("database", backup.ID)...)
 		}
 	}
-	return must(models.ListOwnedRecords[models.S3Storage](c.Unit, c.team, "id", "id=ANY($2)", used))
+	return must(models.ListOwned[models.S3Storage](c.Ctx, c.team, "id", "id=ANY($2)", used))
 }

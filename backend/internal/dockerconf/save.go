@@ -9,11 +9,11 @@ import (
 	"strconv"
 	"strings"
 
-	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/handoff"
 	"app/internal/remote"
+	"app/models"
 )
 
 const maxContentSize = 5_242_880 // LocalFileVolume::MAX_CONTENT_SIZE
@@ -21,15 +21,15 @@ const maxContentSize = 5_242_880 // LocalFileVolume::MAX_CONTENT_SIZE
 // Save is LocalFileVolume::saveStorageOnServer() for one server and a storage that waits for its first write. When the
 // server has a file at the path of a directory, adopted is the content of that file. The caller then stores the storage
 // as a file.
-func (f Files) Save(ctx context.Context, volume *apiwrite.Record) (adopted *string, err error) {
-	if apiwrite.Bool(volume.Raw("is_host_file")) || volume.Raw("compose_status") == "detached" {
+func (f Files) Save(ctx context.Context, volume *models.LocalFileVolume) (adopted *string, err error) {
+	if volume.IsHostFile || volume.IsDetached() {
 		return nil, nil
 	}
 	t, err := f.target(ctx, volume)
 	if err != nil {
 		return nil, err
 	}
-	if !apiwrite.Bool(volume.Raw("is_directory")) {
+	if !volume.IsDirectory {
 		return nil, f.write(ctx, t)
 	}
 	if t.directory != "" {

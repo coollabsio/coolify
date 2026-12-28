@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -21,8 +22,8 @@ const serverDocs = "https://coolify.io/docs/knowledge-base/server/"
 
 // missingImage finds a deployment on server that cannot work without a Docker image name. A restart and a rollback also
 // pull the image. An application without a usable build server can still build on its own server.
-func missingImage(u *apiwrite.Unit, app *apiwrite.Record, server, pullRequest int64) (*MissingImage, error) {
-	if app.Text("docker_registry_image_name") != "" {
+func missingImage(u *apiwrite.Unit, app *models.Application, server, pullRequest int64) (*MissingImage, error) {
+	if phpvalue.OrEmpty(app.DockerRegistryImageName) != "" {
 		return nil, nil
 	}
 	builders, err := BuildServers(u, app, server)
@@ -33,10 +34,10 @@ func missingImage(u *apiwrite.Unit, app *apiwrite.Record, server, pullRequest in
 		return &MissingImage{"To use a build server, you must first set a Docker image.", serverDocs + "build-server"}, nil
 	}
 	// Previews run only on the main server, and Compose applications cannot have more servers.
-	if pullRequest != 0 || app.Text("build_pack") == "dockercompose" {
+	if pullRequest != 0 || app.BuildPack == "dockercompose" {
 		return nil, nil
 	}
-	several, err := models.Exists[models.Server](u.Ctx, "deleted_at IS NULL AND id IN (SELECT server_id FROM additional_destinations WHERE application_id=$1)", app.ID())
+	several, err := models.Exists[models.Server](u.Ctx, "deleted_at IS NULL AND id IN (SELECT server_id FROM additional_destinations WHERE application_id=$1)", app.ID)
 	if err != nil || !several {
 		return nil, err
 	}

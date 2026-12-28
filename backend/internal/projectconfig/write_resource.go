@@ -21,7 +21,7 @@ import (
 )
 
 // at finds the server and the destination that the file names.
-func (w *writer) at(d Desired) (server, destination *apiwrite.Record, err error) {
+func (w *writer) at(d Desired) (server *models.Server, destination *apiwrite.Record, err error) {
 	servers, err := w.serversNamed(d.Entry.Get("server"))
 	if err != nil {
 		return nil, nil, err
@@ -189,7 +189,7 @@ func (w *writer) application(app *apiwrite.Record, d Desired, destination, old *
 	}
 	isCompose := get(d.Entry, "build", "pack") == "dockercompose"
 	if err := w.children(app, d, func(key string) bool { return !isCompose || key != "storages" && key != "files" }, func(key string) error {
-		return w.additionalServers(app, apiwrite.Int(old.Raw("server_id")), d.Entry.Get(key))
+		return w.additionalServers(app.ID(), apiwrite.Int(old.Raw("server_id")), d.Entry.Get(key))
 	}); err != nil {
 		return err
 	}
@@ -297,9 +297,9 @@ func (w *writer) labels(app, settings, destination *apiwrite.Record, d Desired) 
 	return w.SaveWithoutAudit(app)
 }
 
-func (w *writer) newService(d Desired, server, destination *apiwrite.Record) (*apiwrite.Record, error) {
+func (w *writer) newService(d Desired, server *models.Server, destination *apiwrite.Record) (*apiwrite.Record, error) {
 	source := services.NewService{
-		Environment: w.Link.Environment.ID, Server: server.ID(), Destination: destination, Compose: text(d.Entry.Get("compose")),
+		Environment: w.Link.Environment.ID, Server: server.ID, Destination: destination, Compose: text(d.Entry.Get("compose")),
 		Connect: truthy(d.Entry.Get("connect_to_docker_network")), Name: d.name(), Attributes: columns(d, "services", export.Fields("service")),
 	}
 	source.Attributes.Set("config_key", d.Key)
@@ -320,12 +320,12 @@ func (w *writer) newService(d Desired, server, destination *apiwrite.Record) (*a
 	return service, w.serviceRecords(service, d)
 }
 
-func (w *writer) service(service *apiwrite.Record, d Desired, server, destination *apiwrite.Record) error {
+func (w *writer) service(service *apiwrite.Record, d Desired, server *models.Server, destination *apiwrite.Record) error {
 	values := columns(d, "services", export.Fields("service"))
 	for _, one := range []struct {
 		column string
 		value  any
-	}{{"name", d.name()}, {"server_id", server.ID()}, {"destination_id", destination.ID()}, {"destination_type", destination.Model.Class}} {
+	}{{"name", d.name()}, {"server_id", server.ID}, {"destination_id", destination.ID()}, {"destination_type", destination.Model.Class}} {
 		values.Set(one.column, one.value)
 	}
 	template := d.Entry.Get("template")

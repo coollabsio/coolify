@@ -79,7 +79,11 @@ func (p *importPage) target() (target databaseimport.Target, err error) {
 	message := "Server not found for this database."
 	if ofService(p.Database) {
 		message = "Server not found for this service database."
-		target, err = databaseimport.OfService(p.Unit, p.Database, p.Record)
+		service, invalid := models.Of[models.Service](p.Record)
+		if invalid != nil {
+			return target, invalid
+		}
+		target, err = databaseimport.OfService(p.Unit, p.Database, service)
 	} else {
 		target, err = databaseimport.Standalone(p.Unit, p.Database)
 	}

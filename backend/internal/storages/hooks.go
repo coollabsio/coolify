@@ -30,7 +30,11 @@ func created(u *apiwrite.Unit, volume *apiwrite.Record) error {
 	if apiwrite.Bool(volume.Raw("is_host_file")) {
 		return nil
 	}
-	file, err := Of(u, volume)
+	storage, err := models.Of[models.LocalFileVolume](volume)
+	if err != nil {
+		return err
+	}
+	file, err := Of(u, storage)
 	if err != nil {
 		return err
 	}
@@ -45,12 +49,12 @@ func created(u *apiwrite.Unit, volume *apiwrite.Record) error {
 		return u.SaveQuietly(volume)
 	}
 	if !file.IsOutside() {
-		Write(u, volume)
+		Write(u, volume.ID())
 	}
 	return nil
 }
 
 // Write starts the job that writes the storage on its servers after the commit.
-func Write(u *apiwrite.Unit, volume *apiwrite.Record) {
-	u.Dispatch(handoff.Job{Class: `App\Jobs\ServerStorageSaveJob`, Args: handoff.Args{"localFileVolume": handoff.Model("LocalFileVolume", volume.ID())}})
+func Write(u *apiwrite.Unit, volume int64) {
+	u.Dispatch(handoff.Job{Class: `App\Jobs\ServerStorageSaveJob`, Args: handoff.Args{"localFileVolume": handoff.Model("LocalFileVolume", volume)}})
 }

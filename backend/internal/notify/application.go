@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/gitsource"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -25,7 +26,7 @@ const (
 )
 
 // commit is the component <x-emails.deployment-commit> with the details of the deployment.
-func (b *builder) commit(app, deployment, preview *apiwrite.Record) string {
+func (b *builder) commit(app *apiwrite.Record, deployment *models.ApplicationDeploymentQueue, preview *models.ApplicationPreview) string {
 	if deployment == nil {
 		return ""
 	}
@@ -33,7 +34,7 @@ func (b *builder) commit(app, deployment, preview *apiwrite.Record) string {
 		return ""
 	}
 	var parts []string
-	if sha := trim(deployment.Text("commit")); shaText.MatchString(sha) {
+	if sha := trim(deployment.Commit); shaText.MatchString(sha) {
 		line := "**Commit:** " + e(sha[:7])
 		if url := b.commitURL(app, sha); url != "" {
 			line = "**Commit:** [" + e(sha[:7]) + "](" + e(url) + ")"
@@ -43,7 +44,7 @@ func (b *builder) commit(app, deployment, preview *apiwrite.Record) string {
 		}
 		parts = append(parts, line)
 	}
-	if message := limit(trim(strings.ToValidUTF8(deployment.Text("commit_message"), "?")), 1000); message != "" && message != "0" {
+	if message := limit(trim(strings.ToValidUTF8(phpvalue.OrEmpty(deployment.CommitMessage), "?")), 1000); message != "" && message != "0" {
 		var paragraphs []string
 		for _, paragraph := range paragraphBreak.Split(strings.ReplaceAll(message, "\r\n", "\n"), -1) {
 			var lines []string
@@ -74,7 +75,9 @@ var (
 
 // commitURL is Application::gitCommitLink().
 func (b *builder) commitURL(app *apiwrite.Record, sha string) string {
-	return gitsource.CommitURL(app, b.source(app), sha)
+	typed, err := models.Of[models.Application](app)
+	check(err)
+	return gitsource.CommitURL(typed, b.source(app), sha)
 }
 
 func (b *builder) source(app *apiwrite.Record) *apiwrite.Record {
@@ -106,7 +109,7 @@ func (b *builder) publicURL(app *apiwrite.Record) string {
 // deployment has the values that both results of a deployment share.
 type deployment struct {
 	*subject
-	preview                         *apiwrite.Record
+	preview                         *models.ApplicationPreview
 	uuid, name, project, place, url string
 	pull                            int64
 	domain                          string // The domain of the preview.
@@ -114,13 +117,13 @@ type deployment struct {
 }
 
 func (b *builder) deployment() deployment {
-	d := deployment{subject: b.subject("application"), preview: b.model("preview"), uuid: b.text("deployment_uuid")}
-	d.name, d.project, d.place = d.Text("name"), text(d.subject.project, "name"), text(d.environment, "name")
+	d := deployment{subject: b.subject("application"), preview: arg[models.ApplicationPreview](b, "preview"), uuid: b.text("deployment_uuid")}
+	d.name, d.project, d.place = d.Text("name"), apiwrite.String(d.projectName()), apiwrite.String(d.environmentName())
 	d.url = d.page(b.base) + "/deployment/" + d.uuid
 	if d.preview != nil {
-		d.pull, d.domain = apiwrite.Int(d.preview.Raw("pull_request_id")), d.preview.Text("fqdn")
+		d.pull, d.domain = d.preview.PullRequestID, phpvalue.OrEmpty(d.preview.FQDN)
 	}
-	d.commit = b.commit(d.Record, b.model("deployment"), d.preview)
+	d.commit = b.commit(d.Record, arg[models.ApplicationDeploymentQueue](b, "deployment"), d.preview)
 	return d
 }
 
@@ -137,10 +140,10 @@ func (d deployment) slack() string {
 
 func (d deployment) webhook(success bool, message, event, fqdn string) *apiwrite.Map {
 	data := apiwrite.M("success", success, "message", message, "event", event, "application_name", d.name, "application_uuid", d.id(),
-		"deployment_uuid", d.uuid, "deployment_url", d.url, "project", value(d.subject.project, "name"), "environment", d.place)
+		"deployment_uuid", d.uuid, "deployment_url", d.url, "project", d.projectName(), "environment", d.place)
 	if d.preview != nil {
 		data.Set("pull_request_id", d.pull)
-		data.Set("preview_fqdn", d.preview.Get("fqdn"))
+		data.Set("preview_fqdn", d.preview.FQDN)
 	}
 	if fqdn != "" {
 		data.Set("fqdn", fqdn)
@@ -275,10 +278,10 @@ func deploymentSuccess(b *builder) *Notification {
 }
 
 func approvalRequired(b *builder) *Notification {
-	app, preview := b.subject("application"), b.model("preview")
-	name, commit, pull := app.Text("name"), preview.Text("pending_approval_commit"), apiwrite.Int(preview.Raw("pull_request_id"))
+	app, preview := b.subject("application"), arg[models.ApplicationPreview](b, "preview")
+	name, commit, pull := app.Text("name"), phpvalue.OrEmpty(preview.PendingApprovalCommit), preview.PullRequestID
 	page := app.page(b.base)
-	approve, project, place := page+"/preview-deployments", text(app.project, "name"), text(app.environment, "name")
+	approve, project, place := page+"/preview-deployments", apiwrite.String(app.projectName()), apiwrite.String(app.environmentName())
 	// Only a job that waited in Horizon knows the commit that it was queued for.
 	replaced := b.text("commit") != "" && b.text("commit") != commit
 	n := &Notification{event: "deployment_failure", stale: trim(commit) == "" || replaced}
@@ -293,10 +296,10 @@ func approvalRequired(b *builder) *Notification {
 	n.cards(title, "warning", text, text, link("Approve", approve))
 	n.telegram = sprint("Coolify: Pull request #%d of %s comes from a fork. Commit %s waits for an admin approval.", pull, name, commit)
 	n.webhook = apiwrite.M("success", false, "message", "Preview deployment waits for approval", "event", "preview_approval_required",
-		"application_name", name, "application_uuid", app.id(), "pull_request_id", pull, "pull_request_url", preview.Text("pull_request_html_url"), "commit", commit,
-		"approve_url", approve, "deployment_url", page+"/deployment/"+b.text("deployment_uuid"), "project", value(app.project, "name"), "environment", value(app.environment, "name"))
+		"application_name", name, "application_uuid", app.id(), "pull_request_id", pull, "pull_request_url", preview.PullRequestHTMLURL, "commit", commit,
+		"approve_url", approve, "deployment_url", page+"/deployment/"+b.text("deployment_uuid"), "project", app.projectName(), "environment", app.environmentName())
 	n.mail = email(sprint("Coolify: Pull request #%d of %s waits for approval", pull, name), "application-preview-approval-required",
-		"name", name, "pull_request_id", pull, "commit", commit, "pull_request_url", preview.Text("pull_request_html_url"), "previews_url", approve)
+		"name", name, "pull_request_id", pull, "commit", commit, "pull_request_url", preview.PullRequestHTMLURL, "previews_url", approve)
 	return n
 }
 
@@ -329,15 +332,15 @@ func restartLimit(b *builder) *Notification {
 	n := &Notification{event: "restart_limit_reached", thread: "restart_limit_reached", about: s}
 	stopped := sprint("%s has been stopped after %d restarts (limit: %d)", name, count, top)
 	n.alert(DiscordError, ":warning: Restart limit reached", stopped+".\n\n["+pageOfResource+"]("+url+")",
-		"Restart limit reached", stopped+"\n\n*Project:* "+text(s.project, "name")+"\n*Environment:* "+text(s.environment, "name")+"\n*Resource URL:* "+url)
+		"Restart limit reached", stopped+"\n\n*Project:* "+apiwrite.String(s.projectName())+"\n*Environment:* "+apiwrite.String(s.environmentName())+"\n*Resource URL:* "+url)
 	n.discord.Critical = true
 	n.telegram = "Coolify: " + stopped + "."
 	n.cards("Restart limit reached", "error", stopped+".", stopped+".", link(pageOfResource, url))
 	n.webhook = apiwrite.M("success", false, "message", "Restart limit reached", "event", "restart_limit_reached", "application_name", name, "application_uuid", s.id(),
 		"resource_name", name, "resource_uuid", s.id(), "restart_count", count, "max_restart_count", top, "url", url,
-		"project", nil, "environment", text(s.environment, "name"), "fqdn", s.domain())
+		"project", nil, "environment", apiwrite.String(s.environmentName()), "fqdn", s.domain())
 	if s.owner == nil {
-		n.webhook.Set("project", value(s.project, "name"))
+		n.webhook.Set("project", s.projectName())
 	}
 	n.mail = email(sprint("Coolify: %s stopped - restart limit reached (%d/%d)", name, count, top), "application-restart-limit-reached",
 		"name", name, "resource_url", url, "restart_count", count, "max_restart_count", top)
@@ -347,16 +350,16 @@ func restartLimit(b *builder) *Notification {
 func statusChanged(b *builder) *Notification {
 	s := b.subject("resource")
 	name, url := s.title(), s.page(b.base)
-	n := &Notification{event: "status_change", thread: "status_change", about: s, throttled: s.Record, minutes: 15}
+	n := &Notification{event: "status_change", thread: "status_change", about: s, throttled: s.throttle(), minutes: 15}
 	n.alert(DiscordError, ":cross_mark: Resource stopped", name+" has stopped.\n\n["+pageOfResource+"]("+url+")",
-		"Resource stopped", name+" has stopped\n\n*Project:* "+text(s.project, "name")+"\n*Environment:* "+text(s.environment, "name")+"\n*Resource URL:* "+url)
+		"Resource stopped", name+" has stopped\n\n*Project:* "+apiwrite.String(s.projectName())+"\n*Environment:* "+apiwrite.String(s.environmentName())+"\n*Resource URL:* "+url)
 	n.discord.Critical = true
 	n.telegram = "Coolify: " + name + " has stopped."
 	n.cards("Application stopped", "error", name+" has stopped.", name+" has been stopped.", link("Open Application in Coolify", url))
 	n.buttons = []Button{link(pageOfResource, url)}
 	n.pushover.Title, n.pushover.Buttons = "Resource stopped", n.buttons
 	n.webhook = apiwrite.M("success", false, "message", "Resource stopped", "event", "status_changed", "status", "exited", "application_name", name, "application_uuid", s.id(),
-		"resource_name", name, "resource_uuid", s.id(), "url", url, "project", value(s.project, "name"), "environment", value(s.environment, "name"), "fqdn", s.domain())
+		"resource_name", name, "resource_uuid", s.id(), "url", url, "project", s.projectName(), "environment", s.environmentName(), "fqdn", s.domain())
 	n.mail = email("Coolify: "+name+" has stopped", "application-status-changes", "name", name, "resource_url", url)
 	return n
 }
@@ -366,7 +369,7 @@ func containerRestarted(b *builder) *Notification {
 	host := server.Text("name")
 	n := &Notification{event: "status_change", thread: "status_change", about: server, minutes: 60}
 	if resource != nil {
-		n.about, n.throttled = resource, resource.Record
+		n.about, n.throttled = resource, resource.throttle()
 	}
 	text := sprint("A resource (%s) has been restarted automatically on %s", name, host)
 	slack := text

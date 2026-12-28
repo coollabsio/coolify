@@ -3,7 +3,9 @@ package cloneresource
 import (
 	"app/internal/apiwrite"
 	"app/internal/composestore"
+	"app/internal/phpvalue"
 	"app/internal/storages"
+	"app/models"
 )
 
 // Service is clone_service(). The parser makes the applications, databases and volumes of the clone, so their names are
@@ -18,7 +20,7 @@ func Service(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 	}
 	c := &copier{Unit: u, Request: r, clone: u.Replicate(r.Source, "config_key", "config_meta")}
 	if err := c.save(c.clone, c.place(apiwrite.M("name", r.Name, "uuid", uuid, "destination_id", r.Destination.ID(),
-		"destination_type", r.Destination.Model.Class, "server_id", r.Destination.Server.ID()))); err != nil {
+		"destination_type", r.Destination.Model.Class, "server_id", r.Destination.Server.ID))); err != nil {
 		return nil, err
 	}
 	if err := c.tags(); err != nil {
@@ -90,37 +92,32 @@ func (c *copier) parts(kind string) (pairs [][2]*apiwrite.Record, err error) {
 	return pairs, nil
 }
 
-func (c *copier) byMount(kind string, part *apiwrite.Record) (map[string]*apiwrite.Record, error) {
-	list, err := c.children(kind, "resource", part, "id")
-	byMount := map[string]*apiwrite.Record{}
-	for _, storage := range list {
-		byMount[storage.Text("mount_path")] = storage
-	}
-	return byMount, err
-}
-
 // partFiles copies the content. The saved Compose file has no "content:" anymore, so the parser made each bind a
 // directory.
 func (c *copier) partFiles(source, clone *apiwrite.Record) error {
-	sources, err := c.byMount("local_file_volume", source)
+	sources, err := filesOf(c.Unit, source)
 	if err != nil {
 		return err
 	}
-	files, err := c.children("local_file_volume", "resource", clone, "id")
+	byMount := map[string]*models.LocalFileVolume{}
+	for _, from := range sources {
+		byMount[phpvalue.OrEmpty(from.MountPath)] = from
+	}
+	files, err := filesOf(c.Unit, clone)
 	if err != nil {
 		return err
 	}
 	for _, file := range files {
-		from := sources[file.Text("mount_path")]
+		from := byMount[phpvalue.OrEmpty(file.MountPath)]
 		if from == nil {
 			continue
 		}
-		if !apiwrite.Bool(from.Raw("is_directory")) && from.Get("content") == nil {
+		if !from.IsDirectory && from.ContentText(c.Crypt) == nil {
 			if err := c.readContent(storages.New(c.Unit, from, source, c.Source)); err != nil {
 				return err
 			}
 		}
-		if err := c.save(file, apiwrite.M("content", from.Get("content"), "is_directory", from.Get("is_directory"), "chown", from.Get("chown"), "chmod", from.Get("chmod"))); err != nil {
+		if err := models.Update(c.Ctx, file, apiwrite.M("content", from.ContentText(c.Crypt), "is_directory", from.IsDirectory, "chown", from.Chown, "chmod", from.Chmod)); err != nil {
 			return err
 		}
 	}
@@ -141,28 +138,32 @@ func (c *copier) readContent(file *storages.File) error {
 	if err := c.Commit(); err != nil {
 		return err
 	}
-	content, err := file.On(server).Load(c.Ctx, file.Record)
+	content, err := file.On(server).Load(c.Ctx, file.LocalFileVolume)
 	if err != nil || content == nil {
 		return nil
 	}
-	return c.save(file.Record, apiwrite.M("content", *content, "is_directory", false))
+	return models.Update(c.Ctx, file.LocalFileVolume, apiwrite.M("content", *content, "is_directory", false))
 }
 
 func (c *copier) partVolumes(source, clone *apiwrite.Record) error {
 	if !c.CopyData {
 		return nil
 	}
-	targets, err := c.byMount("local_persistent_volume", clone)
+	targets, err := volumesOf(c.Unit, clone)
 	if err != nil {
 		return err
 	}
-	volumes, err := c.children("local_persistent_volume", "resource", source, "id")
+	byMount := map[string]*models.LocalPersistentVolume{}
+	for _, target := range targets {
+		byMount[target.MountPath] = target
+	}
+	volumes, err := volumesOf(c.Unit, source)
 	if err != nil {
 		return err
 	}
 	for _, volume := range volumes {
-		if target := targets[volume.Text("mount_path")]; target != nil {
-			c.copies = append(c.copies, Copy{volume.Text("name"), target.Text("name"), target})
+		if target := byMount[volume.MountPath]; target != nil {
+			c.copies = append(c.copies, Copy{volume.Name, target.Name, &target.ID})
 		}
 	}
 	return nil

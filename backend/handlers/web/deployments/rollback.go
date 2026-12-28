@@ -35,7 +35,7 @@ func rollbackProps(p *resources.Page) (inertia.Props, error) {
 		return nil, err
 	}
 	if server != nil {
-		own, err := models.First[models.ServerSetting](p.Unit.Ctx, "id", "server_id=$1", server.ID())
+		own, err := models.First[models.ServerSetting](p.Unit.Ctx, "id", "server_id=$1", server.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -54,7 +54,11 @@ func RollbackImages(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	rows := []inertia.Props{}
-	_, images, err := application.RollbackImages(p.Unit, p.Record)
+	app, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return nil, err
+	}
+	_, images, err := application.RollbackImages(p.Unit, app)
 	if err != nil {
 		if text, ok := resourcepage.Shown(err); ok {
 			return resourcepage.Answer(p.Context, inertia.P("images", rows), resourcepage.Failure(resources.E(text)))
@@ -120,7 +124,11 @@ func DeployRollback(p *resources.Page) (*webauth.Response, error) {
 	if err != nil {
 		return resourcepage.Answer(p.Context, nil, resourcepage.Failure(resources.E(err.Error())))
 	}
-	allowed, err := application.AllowsRollbackTo(p.Unit, p.Record, commit)
+	app, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return nil, err
+	}
+	allowed, err := application.AllowsRollbackTo(p.Unit, app, commit)
 	if err != nil {
 		return toastOf(p.Context, err)
 	}
@@ -131,7 +139,7 @@ func DeployRollback(p *resources.Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, err := deployqueue.Queue(p.Unit, deployqueue.Request{Application: p.Record, UUID: uuid, Commit: commit, Rollback: true})
+	result, err := deployqueue.Queue(p.Unit, deployqueue.Request{Application: app, UUID: uuid, Commit: commit, Rollback: true})
 	if err != nil {
 		return toastOf(p.Context, err)
 	}

@@ -436,11 +436,11 @@ func createInvitation(c *webauth.Context, team *webauth.Team, email, role string
 
 func mailInvitation(c *webauth.Context, team *webauth.Team, email, link string) error {
 	d := webshell.Jobs(c)
-	settings, err := notify.InstanceSettings(c, d)
+	settings, err := notify.Settings(c, d)
 	if err != nil {
 		return err
 	}
-	if notify.Provider(settings) == "" {
+	if notify.Provider(settings.ResendEnabled, settings.SMTPEnabled) == "" {
 		return webaction.Refusal("No email settings found.")
 	}
 	if err := notify.SendInstance(c, d, settings, notify.TeamInvitation(team.Name, link), false, email, ""); err != nil {

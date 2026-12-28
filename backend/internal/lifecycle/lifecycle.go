@@ -16,6 +16,7 @@ import (
 	"app/internal/secretmanager"
 	"app/internal/services"
 	"app/internal/stopping"
+	"app/models"
 )
 
 // Reason tells why an operation did not start.
@@ -52,9 +53,9 @@ func reference(r *apiwrite.Record) handoff.ModelRef {
 }
 
 // StopApplication queues the stop of the containers. It has no check of the status, because a stop also ends a crash loop.
-func StopApplication(u *apiwrite.Unit, app *apiwrite.Record, dockerCleanup bool) {
+func StopApplication(u *apiwrite.Unit, app *models.Application, dockerCleanup bool) {
 	u.Dispatch(handoff.Job{Class: `App\Actions\Application\StopApplication`, Args: handoff.Args{
-		"application": reference(app), "previewDeployments": false, "dockerCleanup": dockerCleanup}})
+		"application": handoff.Model("Application", app.ID), "previewDeployments": false, "dockerCleanup": dockerCleanup}})
 }
 
 // StartDatabase queues the start of a database that does not run.
@@ -113,7 +114,7 @@ func StopDatabase(u *apiwrite.Unit, database *apiwrite.Record, o StopOptions) er
 }
 
 // StartService pulls the images and starts a service that does not run. It returns the ID of the activity.
-func StartService(c *apiwrite.Call, service *apiwrite.Record) (int64, error) {
+func StartService(c *apiwrite.Call, service *models.Service) (int64, error) {
 	status, err := ServiceStatus(c.Unit, service)
 	if err != nil {
 		return 0, err
@@ -124,12 +125,12 @@ func StartService(c *apiwrite.Call, service *apiwrite.Record) (int64, error) {
 	return DeployService(c, service, services.Options{Pull: true})
 }
 
-func RestartService(c *apiwrite.Call, service *apiwrite.Record, pull bool) (int64, error) {
+func RestartService(c *apiwrite.Call, service *models.Service, pull bool) (int64, error) {
 	return DeployService(c, service, services.Options{Pull: pull, StopFirst: true})
 }
 
 // DeployService starts a service also when it runs.
-func DeployService(c *apiwrite.Call, service *apiwrite.Record, o services.Options) (int64, error) {
+func DeployService(c *apiwrite.Call, service *models.Service, o services.Options) (int64, error) {
 	id, err := services.Start(c, service, o)
 	if errors.Is(err, services.ErrInProgress) {
 		err = &Refusal{Busy, services.InProgress}
@@ -137,7 +138,7 @@ func DeployService(c *apiwrite.Call, service *apiwrite.Record, o services.Option
 	return id, err
 }
 
-func StopService(u *apiwrite.Unit, service *apiwrite.Record, o StopOptions) error {
+func StopService(u *apiwrite.Unit, service *models.Service, o StopOptions) error {
 	if !o.Always {
 		status, err := ServiceStatus(u, service)
 		if err != nil {
@@ -148,18 +149,18 @@ func StopService(u *apiwrite.Unit, service *apiwrite.Record, o StopOptions) erro
 		}
 	}
 	u.Dispatch(handoff.Job{Class: `App\Actions\Service\StopService`, Args: handoff.Args{
-		"service": reference(service), "deleteConnectedNetworks": false, "dockerCleanup": o.DockerCleanup}})
+		"service": handoff.Model("Service", service.ID), "deleteConnectedNetworks": false, "dockerCleanup": o.DockerCleanup}})
 	return nil
 }
 
 // ServiceStatus is $service->status: the combined status of its containers.
-func ServiceStatus(u *apiwrite.Unit, service *apiwrite.Record) (string, error) {
-	if running, err := databaseops.LatestRunning(u, service.UUID()); err != nil || running {
+func ServiceStatus(u *apiwrite.Unit, service *models.Service) (string, error) {
+	if running, err := databaseops.LatestRunning(u, service.UUID); err != nil || running {
 		return "starting:unhealthy", err
 	}
 	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT status||CASE WHEN exclude_from_status THEN ':excluded' ELSE '' END FROM (
  SELECT 1 pos,id,status,exclude_from_status FROM service_applications WHERE service_id=$1 AND deleted_at IS NULL AND NOT is_removed_from_compose
- UNION ALL SELECT 2,id,status,exclude_from_status FROM service_databases WHERE service_id=$1 AND deleted_at IS NULL AND NOT is_removed_from_compose) parts ORDER BY pos,id`, service.ID())
+ UNION ALL SELECT 2,id,status,exclude_from_status FROM service_databases WHERE service_id=$1 AND deleted_at IS NULL AND NOT is_removed_from_compose) parts ORDER BY pos,id`, service.ID)
 	if err != nil {
 		return "", err
 	}

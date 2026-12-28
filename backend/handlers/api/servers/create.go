@@ -82,7 +82,7 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Save(server); err != nil {
 		return nil, err
 	}
-	if err := updateSettings(c, server, apiwrite.M("server_role", role, "is_build_server", role == "build")); err != nil {
+	if err := updateSettings(c, server.ID(), apiwrite.M("server_role", role, "is_build_server", role == "build")); err != nil {
 		return nil, err
 	}
 	if hostKey != "" {
@@ -95,7 +95,7 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	if validate {
-		startValidation(c, server)
+		startValidation(c, server.ID())
 	}
 	if err := c.Audit("api.server.created", apiwrite.M("team_id", team, "server_uuid", server.UUID(), "server_name", server.Get("name"),
 		"ip", server.Get("ip"), "server_role", role)); err != nil {

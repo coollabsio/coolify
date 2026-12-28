@@ -54,7 +54,7 @@ func emailForm(c *webauth.Context) *apiwrite.Map {
 }
 
 func provider(settings *apiwrite.Record) string {
-	if provider := notify.Provider(settings); provider != "" {
+	if provider := notify.Provider(apiwrite.Bool(settings.Get("resend_enabled")), apiwrite.Bool(settings.Get("smtp_enabled"))); provider != "" {
 		return provider
 	}
 	return "none"
@@ -118,7 +118,7 @@ func showEmail(c *webauth.Context, form *apiwrite.Map, isNew, failed bool) (*web
 			"title", "Notifications | Coolify", "form", form, "isNewSmtpServer", isNew, "failed", failed, "activeEmailProvider", provider(settings),
 			"providerLabels", inertia.P("none", "None", "smtp", "SMTP", "resend", "Resend"), "isCloud", c.Cloud(), "canUpdate", c.Team.Admin(), "eventGroups", lists,
 			"activeSmtpServerName", smtpservers.Name(settings), "smtpServerOptions", smtpservers.Options(settings), "smtpPresets", smtpservers.PresetProps(),
-			"sendTest", inertia.P("enabled", canTest && (notify.Provider(settings) != "" || apiwrite.Bool(settings.Get("use_instance_email_settings"))), "disabledTitle", disabled),
+			"sendTest", inertia.P("enabled", canTest && (provider(settings) != "none" || apiwrite.Bool(settings.Get("use_instance_email_settings"))), "disabledTitle", disabled),
 			"searchItems", search,
 			"urls", inertia.P("save", url("save"), "instantSave", url("instant-save"), "commitDetails", url("commit-details"), "event", url("event"), "test", url("test"),
 				"switchServer", url("smtp-server.switch"), "addServer", url("smtp-server.add"), "renameServer", url("smtp-server.rename"), "deleteServer", url("smtp-server.delete")),

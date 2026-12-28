@@ -35,7 +35,7 @@ func hasPrefix(text string, prefixes []string) bool {
 type envTable struct {
 	*resources.Page
 	owner              *envvars.Owner
-	settings           *apiwrite.Record // Only an application has settings.
+	settings           *models.ApplicationSetting // Only an application has settings.
 	search, scope      string
 	sort               string
 	filters, services  []string
@@ -103,12 +103,8 @@ func openEnvTable(p *resources.Page) (*envTable, error) {
 		return nil, err
 	}
 	if p.Type == "application" {
-		list, err := p.Unit.List("application_setting", "id", "application_id=$1", p.Record.ID())
-		if err != nil {
+		if t.settings, err = models.First[models.ApplicationSetting](p.Unit.Ctx, "id", "application_id=$1", p.Record.ID()); err != nil {
 			return nil, err
-		}
-		if len(list) > 0 {
-			t.settings = list[0]
 		}
 	}
 	if t.canView, err = p.Can("viewSensitive"); err != nil {
@@ -161,18 +157,14 @@ func (t *envTable) showPreview() bool {
 	return t.Type == "application" && !php.Blank(t.Record.Raw("git_repository")) && php.Blank(t.Record.Raw("dockerfile"))
 }
 
-func (t *envTable) setting(field string) bool {
-	return t.settings != nil && apiwrite.Bool(t.settings.Raw(field))
-}
-
-func (t *envTable) sorted() bool { return t.setting("is_env_sorting_enabled") }
+func (t *envTable) sorted() bool { return t.settings != nil && t.settings.IsEnvSortingEnabled }
 
 // leavesPreviewEmpty is canLeavePreviewValueEmpty(): one new variable can leave its preview value empty.
 func (t *envTable) leavesPreviewEmpty() bool {
 	if !t.showPreview() {
 		return false
 	}
-	return t.settings == nil || t.settings.Raw("use_production_values_in_previews") == nil || t.setting("use_production_values_in_previews")
+	return t.settings == nil || t.settings.UseProductionValuesInPreviews
 }
 
 func (t *envTable) showsHardcoded() bool {

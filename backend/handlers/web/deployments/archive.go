@@ -9,6 +9,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/sitearchive"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // ArchiveAction opens the application for a user who can change and deploy it.
@@ -46,12 +47,16 @@ func DeployArchive(p *resources.Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !apiwrite.Bool(p.Record.Get("is_archive_source")) {
+	app, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return nil, err
+	}
+	if !app.IsArchiveSource {
 		return resourcepage.Answer(p.Context, nil, resourcepage.Failure(notAnArchiveSite))
 	}
 	store := sitearchive.New(p.Unit)
 	store.Page = true
-	_, result, err := store.Publish(p.Record, p.TeamID, in.Text("uploadId"))
+	_, result, err := store.Publish(app, p.TeamID, in.Text("uploadId"))
 	if err != nil {
 		return toastOf(p.Context, err)
 	}

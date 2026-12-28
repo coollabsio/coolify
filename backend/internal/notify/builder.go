@@ -32,8 +32,8 @@ type Notification struct {
 	ability string   // mailAbility(). Empty is view.
 	reduced *Mail    // toMailWithoutOutput()
 
-	throttled *apiwrite.Record // throttleSubject()
-	minutes   int              // throttleIntervalMinutes()
+	throttled *throttle // throttleSubject()
+	minutes   int       // throttleIntervalMinutes()
 
 	stale            bool   // shouldSend() refuses it.
 	test             bool   // isTestNotification
@@ -43,6 +43,16 @@ type Notification struct {
 	personal         string // The address of a user, for TransactionalEmailChannel.
 	limiter          string // The key of isEmailRateLimited(). The notification is sent once an hour.
 	requiresProvider bool   // The email of a user fails without instance email settings.
+}
+
+// throttle is the record that limits how often a notification is sent.
+type throttle struct {
+	class string
+	id    int64
+}
+
+func throttleOf[T models.Model](id int64) *throttle {
+	return &throttle{apiwrite.ModelOf((*new(T)).RecordKind()).Class, id}
 }
 
 // cards sets the message of Pushover, ntfy and Gotify, and the buttons of all channels that have them.
@@ -105,11 +115,11 @@ func render(ctx context.Context, d *live.Deps, make func(*builder) *Notification
 			}
 		}()
 		b := &builder{Unit: u, d: d, args: args}
-		settings := b.one("instance_settings", "id=$1", 0)
+		settings := first[models.InstanceSettings](b, "id=0")
 		if settings == nil {
 			return live.ErrMissingModel
 		}
-		b.base = BaseURLOf(settings)
+		b.base = BaseURL(settings)
 		b.notified = b.model("notifiable")
 		notified = b.notified
 		n = make(b)
@@ -143,7 +153,7 @@ func (b *builder) flag(name string, fallback bool) bool {
 	return fallback
 }
 
-// first is one with the model of the record.
+// first is one for a fixed kind.
 func first[T models.Model](b *builder, where string, args ...any) *T {
 	m, err := models.First[T](b.Ctx, "id", where, args...)
 	check(err)
@@ -190,12 +200,26 @@ func (b *builder) model(name string) *apiwrite.Record {
 	return b.ref(ref)
 }
 
+// arg is model for an argument of a fixed kind.
+func arg[T models.Model](b *builder, name string) *T {
+	var ref handoff.ModelRef
+	if !b.read(name, &ref) {
+		return nil
+	}
+	m, err := models.Find[T](models.WithTrashed(b.Ctx), ref.ID)
+	check(err)
+	if m == nil {
+		check(live.ErrMissingModel)
+	}
+	return m
+}
+
 // subject is a record with its place in the team.
 type subject struct {
 	*apiwrite.Record
 	owner       *apiwrite.Record // The application of a preview, or the service or application of a part of it.
-	environment *apiwrite.Record
-	project     *apiwrite.Record
+	environment *models.Environment
+	project     *models.Project
 }
 
 func (b *builder) subject(name string) *subject { return b.place(b.model(name)) }
@@ -219,8 +243,8 @@ func (b *builder) place(rec *apiwrite.Record) *subject {
 		at = s.owner
 	}
 	if at != nil && at.Has("environment_id") {
-		if s.environment = b.one("environment", "id=$1", at.Raw("environment_id")); s.environment != nil {
-			s.project = b.one("project", "id=$1", s.environment.Raw("project_id"))
+		if s.environment = first[models.Environment](b, "id=$1", at.Raw("environment_id")); s.environment != nil {
+			s.project = first[models.Project](b, "id=$1", s.environment.ProjectID)
 		}
 	}
 	return s
@@ -241,8 +265,33 @@ func value(rec *apiwrite.Record, field string) any {
 	return rec.Get(field)
 }
 
+func (s *subject) throttle() *throttle { return &throttle{s.Model.Class, s.ID()} }
+
+// projectName is null for a record without a project.
+func (s *subject) projectName() any {
+	if s.project == nil {
+		return nil
+	}
+	return s.project.Name
+}
+
+// environmentName is null for a record without an environment.
+func (s *subject) environmentName() any {
+	if s.environment == nil {
+		return nil
+	}
+	return s.environment.Name
+}
+
 func (s *subject) environmentURL(base string) string {
-	return base + "/project/" + text(s.project, "uuid") + "/environment/" + text(s.environment, "uuid")
+	project, environment := "", ""
+	if s.project != nil {
+		project = s.project.UUID
+	}
+	if s.environment != nil {
+		environment = s.environment.UUID
+	}
+	return base + "/project/" + project + "/environment/" + environment
 }
 
 // kind is the part of the URL that names the type of a resource.

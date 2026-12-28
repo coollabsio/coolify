@@ -326,11 +326,11 @@ func (d *deployment) volumeMounts() (mounts []string, names *php.Array) {
 
 func (d *deployment) fileMounts() (mounts []string) {
 	for _, volume := range d.fileStorages() {
-		source := volume.Text("fs_path")
+		source := volume.FsPath
 		if d.pullRequest != 0 {
 			source = dockerconf.PreviewStoragePath(storages.Workdir(d.application), volume, d.fileStoragePullRequest())
 		}
-		mounts = append(mounts, source+":"+volume.Text("mount_path"))
+		mounts = append(mounts, source+":"+phpvalue.OrEmpty(volume.MountPath))
 	}
 	return mounts
 }

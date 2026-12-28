@@ -1,10 +1,14 @@
 package application
 
-import "app/internal/apiwrite"
+import (
+	"app/internal/apiwrite"
+	"app/internal/phpvalue"
+	"app/models"
+)
 
 // CustomNginxConfiguration is $application->custom_nginx_configuration, "" without one.
-func CustomNginxConfiguration(app *apiwrite.Record) string {
-	return apiwrite.String(decodedNginx(app.Raw("custom_nginx_configuration")))
+func CustomNginxConfiguration(app *models.Application) string {
+	return apiwrite.String(decodedNginx(phpvalue.Nullable(app.CustomNginxConfiguration)))
 }
 
 // NginxConfiguration is defaultNginxConfiguration().

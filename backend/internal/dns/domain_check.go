@@ -4,7 +4,6 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/phpvalue"
 	"app/models"
@@ -12,14 +11,16 @@ import (
 
 // Mismatch is the end of the check in validateDNSEntry(): "" when the custom DNS servers send the domain to the server, else the
 // text that tells the user which record to add. Unlike CheckDomain, it does not ask the resolver of the system. It commits first.
-func (m *Manager) Mismatch(url string, server *apiwrite.Record) (string, error) {
-	known, err := ServerAddresses(m.u.Ctx, m.u.Tx, server.ID())
+func (m *Manager) Mismatch(url string, server *models.Server) (string, error) {
+	known, err := ServerAddresses(m.u.Ctx, m.u.Tx, server.ID)
 	if err != nil {
 		return "", err
 	}
 	target, shown := known.Target, known.Target
 	if shown == "" {
-		shown = apiwrite.ServerIP(server)
+		if shown, err = models.ServerIP(m.u.Ctx, server); err != nil {
+			return "", err
+		}
 	}
 	address, err := php.NewURL(url)
 	if err != nil {
@@ -51,7 +52,7 @@ func (m *Manager) Mismatch(url string, server *apiwrite.Record) (string, error) 
 				return "", nil
 			}
 			if isCloudflare(ip) {
-				elsewhere, err := m.SendsToAnotherServer(server.ID(), apiwrite.Int(server.Raw("team_id")), address.Host, target, 5*time.Second)
+				elsewhere, err := m.SendsToAnotherServer(server.ID, server.TeamID, address.Host, target, 5*time.Second)
 				if err != nil {
 					return "", err
 				}

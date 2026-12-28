@@ -4,8 +4,6 @@ package servicefiles
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"log"
 	"slices"
@@ -18,6 +16,7 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/envvars"
 	"app/internal/notify"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/secretmanager"
 	"app/internal/storages"
@@ -30,7 +29,7 @@ type Files struct {
 	Parts   []*apiwrite.Record // The applications, then the databases.
 	Workdir string
 
-	skip    func(part, mount *apiwrite.Record) bool // leaves a new mount for the next start
+	skip    func(part *apiwrite.Record, mount *models.LocalFileVolume) bool // leaves a new mount for the next start
 	content dockerconf.Files
 	inTx    func(context.Context, func(*apiwrite.Unit) error) error
 	names   []string // Of the Compose services.
@@ -40,8 +39,8 @@ type Files struct {
 
 // Read collects the rows of a service after its parse. The caller holds the lock of the service.
 func Read(u *apiwrite.Unit, service *apiwrite.Record, server *remote.Server) (*Files, error) {
-	f := &Files{Service: service, Workdir: composestore.Workdir(service), inTx: u.InTx, names: compose.ServiceNames(service.Text("docker_compose"))}
-	f.content = dockerconf.Files{Remote: u.Remote, Queue: u.Queue, Server: server, Directories: storages.Directories(service), Bind: f.bind}
+	f := &Files{Service: service, Workdir: composestore.Workdir(service.UUID()), inTx: u.InTx, names: compose.ServiceNames(service.Text("docker_compose"))}
+	f.content = dockerconf.Files{Remote: u.Remote, Queue: u.Queue, Crypt: u.Crypt, Server: server, Directories: storages.Directories(service), Bind: f.bind}
 	for _, kind := range []string{"service_application", "service_database"} {
 		parts, err := u.List(kind, "ctid", "service_id=$1", service.ID())
 		if err != nil {
@@ -82,7 +81,9 @@ func (f *Files) Reuse(written any) {
 func ReadForEdit(u *apiwrite.Unit, service *apiwrite.Record, server *remote.Server) (*Files, error) {
 	f, err := Read(u, service, server)
 	if err == nil {
-		f.skip = func(part, mount *apiwrite.Record) bool { return storages.New(u, mount, part, service).IsOutside() }
+		f.skip = func(part *apiwrite.Record, mount *models.LocalFileVolume) bool {
+			return storages.New(u, mount, part, service).IsOutside()
+		}
 	}
 	return f, err
 }
@@ -271,17 +272,13 @@ func (f *Files) saveMounts(ctx context.Context) error {
 			}
 			adopted, err := f.content.Save(ctx, mount)
 			if err == nil {
-				err = f.update(ctx, mount, func(u *apiwrite.Unit, row *apiwrite.Record) error {
+				err = f.update(ctx, mount, func(u *apiwrite.Unit, row *models.LocalFileVolume) error {
 					if adopted != nil {
-						if err := row.Fill(apiwrite.M("content", *adopted, "is_directory", false)); err != nil {
-							return err
-						}
-						if err := u.Save(row); err != nil {
+						if err := models.Update(u.Ctx, row, apiwrite.M("content", *adopted, "is_directory", false)); err != nil {
 							return err
 						}
 					}
-					row.SetRaw("pending_initialization", false)
-					return u.SaveQuietly(row)
+					return models.UpdateQuietly(u.Ctx, row, apiwrite.M("pending_initialization", false))
 				})
 			}
 			if err := f.skipped(ctx, "prepare", mount, err); err != nil {
@@ -301,24 +298,24 @@ func (f *Files) saveMounts(ctx context.Context) error {
 	return nil
 }
 
-func (f *Files) skipped(ctx context.Context, action string, mount *apiwrite.Record, err error) error {
+func (f *Files) skipped(ctx context.Context, action string, mount *models.LocalFileVolume, err error) error {
 	if err != nil && ctx.Err() == nil {
-		log.Printf("cannot %s storage %v of a service", action, mount.ID())
+		log.Printf("cannot %s storage %v of a service", action, mount.ID)
 	}
 	return ctx.Err()
 }
 
-func (f *Files) mounts(ctx context.Context, part *apiwrite.Record, where string) (mounts []*apiwrite.Record, err error) {
+func (f *Files) mounts(ctx context.Context, part *apiwrite.Record, where string) (mounts []*models.LocalFileVolume, err error) {
 	err = f.inTx(ctx, func(u *apiwrite.Unit) error {
-		mounts, err = u.List("local_file_volume", "id", "resource_type=$1 AND resource_id=$2"+where, part.Model.Class, part.ID())
+		mounts, err = models.List[models.LocalFileVolume](u.Ctx, "id", "resource_type=$1 AND resource_id=$2"+where, part.Model.Class, part.ID())
 		return err
 	})
 	return mounts, err
 }
 
-func (f *Files) update(ctx context.Context, mount *apiwrite.Record, change func(*apiwrite.Unit, *apiwrite.Record) error) error {
+func (f *Files) update(ctx context.Context, mount *models.LocalFileVolume, change func(*apiwrite.Unit, *models.LocalFileVolume) error) error {
 	return f.inTx(ctx, func(u *apiwrite.Unit) error {
-		row, err := u.Load("local_file_volume", "id=$1", mount.ID())
+		row, err := models.Lock[models.LocalFileVolume](u.Ctx, mount.ID)
 		if err != nil || row == nil {
 			return err
 		}
@@ -328,32 +325,28 @@ func (f *Files) update(ctx context.Context, mount *apiwrite.Record, change func(
 
 // pin is pinComposeHostPath(). Later starts mount the path that Docker Compose resolved now, also when the variable
 // changes, so the data never moves without the user.
-func (f *Files) pin(ctx context.Context, mount *apiwrite.Record) error {
-	if apiwrite.Bool(mount.Raw("is_host_file")) || !strings.Contains(mount.Text("fs_path"), "$") {
+func (f *Files) pin(ctx context.Context, mount *models.LocalFileVolume) error {
+	if mount.IsHostFile || !strings.Contains(mount.FsPath, "$") {
 		return nil
 	}
 	path, isBind, err := f.bind(ctx, mount)
 	if err != nil || !isBind {
 		return err
 	}
-	return f.update(ctx, mount, func(u *apiwrite.Unit, row *apiwrite.Record) error {
-		hash := sha256.Sum256([]byte(path))
-		row.SetRaw("fs_path", path)
-		row.SetRaw("fs_path_hash", hex.EncodeToString(hash[:]))
-		row.SetRaw("variable_fs_path", nil)
-		return u.SaveQuietly(row)
+	return f.update(ctx, mount, func(u *apiwrite.Unit, row *models.LocalFileVolume) error {
+		return models.UpdateQuietly(u.Ctx, row, apiwrite.M("fs_path", path, "variable_fs_path", nil))
 	})
 }
 
 // bind is composeBindHostPath(). It is false for a storage that the Compose file does not mount.
-func (f *Files) bind(ctx context.Context, mount *apiwrite.Record) (path string, isBind bool, err error) {
+func (f *Files) bind(ctx context.Context, mount *models.LocalFileVolume) (path string, isBind bool, err error) {
 	i := slices.IndexFunc(f.Parts, func(part *apiwrite.Record) bool {
-		return part.Model.Class == mount.Text("resource_type") && part.ID() == mount.Raw("resource_id")
+		return part.Model.Class == phpvalue.OrEmpty(mount.ResourceType) && mount.ResourceID != nil && part.ID() == *mount.ResourceID
 	})
 	if i < 0 {
 		return "", false, errors.New("the storage has no resource")
 	}
-	name, source, target := f.Parts[i].Text("name"), mount.Text("fs_path"), mount.Text("mount_path")
+	name, source, target := f.Parts[i].Text("name"), mount.FsPath, phpvalue.OrEmpty(mount.MountPath)
 	if !compose.MountsBind(f.Service.Text("docker_compose_raw"), name, target) {
 		return "", false, nil
 	}
@@ -367,7 +360,7 @@ func (f *Files) bind(ctx context.Context, mount *apiwrite.Record) (path string, 
 // EnsureContent writes the content files that are missing on the server and gives the commands that show the result in
 // the log of the start. Without a part, it checks all parts.
 func (f *Files) EnsureContent(ctx context.Context, part *apiwrite.Record) ([]string, error) {
-	var mounts []*apiwrite.Record
+	var mounts []*models.LocalFileVolume
 	for _, p := range f.Parts {
 		if part == nil || p.Model.Class == part.Model.Class && p.ID() == part.ID() {
 			rows, err := f.mounts(ctx, p, "")
@@ -378,7 +371,7 @@ func (f *Files) EnsureContent(ctx context.Context, part *apiwrite.Record) ([]str
 		}
 	}
 	if part == nil {
-		slices.SortFunc(mounts, func(a, b *apiwrite.Record) int { return int(a.ID() - b.ID()) })
+		slices.SortFunc(mounts, func(a, b *models.LocalFileVolume) int { return int(a.ID - b.ID) })
 	}
 	var commands []string
 	_, err := f.content.Ensure(ctx, mounts, func(message, _ string) { commands = append(commands, "echo "+remote.Quote(message)) })

@@ -3,6 +3,7 @@ package services
 import (
 	"app/internal/apiwrite"
 	"app/internal/databaseimport"
+	"app/models"
 )
 
 // Import restores a backup into a database of a service.
@@ -15,7 +16,11 @@ func Import(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	target, err := databaseimport.OfService(c.Unit, part.Record, part.service.Record)
+	service, err := models.Of[models.Service](part.service.Record)
+	if err != nil {
+		return nil, err
+	}
+	target, err := databaseimport.OfService(c.Unit, part.Record, service)
 	if err != nil {
 		return nil, err
 	}

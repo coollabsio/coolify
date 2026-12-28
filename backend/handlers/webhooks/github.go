@@ -8,6 +8,7 @@ import (
 	"app/internal/gitevents"
 	"app/internal/gitsource"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -79,13 +80,13 @@ func isGithubFork(p payload) (bool, error) {
 }
 
 // processPull starts ProcessGithubPullRequestWebhook. source is nil for a manual webhook.
-func (d *delivery) processPull(app *apiwrite.Record, source any, pr githubPull, name string) {
+func (d *delivery) processPull(app *models.Application, source any, pr githubPull, name string) {
 	d.Dispatch(handoff.Job{Class: `App\Jobs\ProcessGithubPullRequestWebhook`, Args: handoff.Args{
-		"applicationId": app.ID(), "githubAppId": source, "action": pr.action, "pullRequestId": pr.id, "pullRequestHtmlUrl": pr.url,
+		"applicationId": app.ID, "githubAppId": source, "action": pr.action, "pullRequestId": pr.id, "pullRequestHtmlUrl": pr.url,
 		"pullRequestTitle": d.nullableText("pull_request.title"), "beforeSha": nullable(pr.before), "afterSha": nullable(pr.after),
 		"commitSha": pr.commit, "fullName": name, "isForkPullRequest": pr.fork,
 	}})
-	d.reply("application", app.Get("name"), "status", "queued", "message", "PR webhook received, processing queued.")
+	d.reply("application", app.Name, "status", "queued", "message", "PR webhook received, processing queued.")
 }
 
 func (d *delivery) nullableText(path string) any {
@@ -157,7 +158,7 @@ func githubManual(d *delivery) (*apiwrite.Response, error) {
 		}
 		switch {
 		case !t.functional:
-			d.reply("application", app.Get("name"), "status", "failed", "message", "Server is not functional.")
+			d.reply("application", app.Name, "status", "failed", "message", "Server is not functional.")
 		case event == "push" && !t.autoDeploy:
 			d.named(app, "failed", "Deployments disabled.")
 		case event == "push":
@@ -168,16 +169,16 @@ func githubManual(d *delivery) (*apiwrite.Response, error) {
 			switch {
 			case uuid == "":
 			case result.Status == deployqueue.StatusSkipped:
-				d.reply("application", app.Get("name"), "status", "skipped", "message", result.Message)
+				d.reply("application", app.Name, "status", "skipped", "message", result.Message)
 			default:
 				if err := d.audited("github", "manual", app, result.UUID, push.commit, "repository", name); err != nil {
 					return nil, err
 				}
-				d.reply("application", app.Get("name"), "status", "success", "message", "Deployment queued.",
-					"application_uuid", app.UUID(), "application_name", app.Get("name"), "deployment_uuid", nullable(result.UUID))
+				d.reply("application", app.Name, "status", "success", "message", "Deployment queued.",
+					"application_uuid", app.UUID, "application_name", app.Name, "deployment_uuid", nullable(result.UUID))
 			}
 		case !t.previews && pr.action != "closed":
-			d.reply("application", app.Get("name"), "status", "failed", "message", "Preview deployments disabled.")
+			d.reply("application", app.Name, "status", "failed", "message", "Preview deployments disabled.")
 		default:
 			d.processPull(app, nil, pr, name)
 		}
@@ -275,16 +276,16 @@ func github(d *delivery) (*apiwrite.Response, error) {
 			where, args = "", args[:3]
 		}
 	}
-	var apps []*apiwrite.Record
+	var apps []*models.Application
 	if !source.IsPublic {
-		if apps, err = d.List("application", "id", "repository_project_id=$1 AND source_id=$2 AND source_type=$3"+where, args...); err != nil {
+		if apps, err = models.List[models.Application](d.Ctx, "id", "repository_project_id=$1 AND source_id=$2 AND source_type=$3"+where, args...); err != nil {
 			return nil, err
 		}
 	}
 	if len(apps) == 0 {
 		return say("Nothing to do. No applications found with branch '" + branch + "'.")
 	}
-	if event == "push" && slices.ContainsFunc(apps, func(app *apiwrite.Record) bool { return !apiwrite.Blank(app.Get("watch_paths")) }) {
+	if event == "push" && slices.ContainsFunc(apps, func(app *models.Application) bool { return !apiwrite.Blank(phpvalue.OrEmpty(app.WatchPaths)) }) {
 		if files, known, err := d.comparedFiles(source.ID, name); err != nil {
 			return nil, err
 		} else if known {
@@ -315,10 +316,10 @@ func github(d *delivery) (*apiwrite.Response, error) {
 					return nil, err
 				}
 			}
-			d.reply("status", string(result.Status), "message", result.Message, "application_uuid", app.UUID(), "application_name", app.Get("name"),
+			d.reply("status", string(result.Status), "message", result.Message, "application_uuid", app.UUID, "application_name", app.Name,
 				"deployment_uuid", nullable(result.UUID))
 		case !t.previews && pr.action != "closed":
-			d.reply("application", app.Get("name"), "status", "failed", "message", "Preview deployments disabled.")
+			d.reply("application", app.Name, "status", "failed", "message", "Preview deployments disabled.")
 		default:
 			d.processPull(app, source.ID, pr, name)
 		}

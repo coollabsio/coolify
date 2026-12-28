@@ -46,7 +46,7 @@ func findPlacement(call *apiwrite.Call, uuid string) (*cloneresource.Destination
 	if destination == nil || err != nil {
 		return nil, err
 	}
-	return destination, call.Authorize("placeResource", &apiwrite.Resource{Record: destination.Server})
+	return destination, cloneresource.AuthorizePlacement(call, destination.Server)
 }
 
 // loadInFull is InertiaPrefetch::loadInFull().
@@ -180,9 +180,9 @@ func createProps(c *webauth.Context, p *places.Place) (inertia.Props, error) {
 			"branch", "The URL selects the branch:"), "examples", examples), "nixpacksDeprecated", resources.NixpacksDeprecated), "mode", "select"), nil
 }
 
-func networksOf(u *apiwrite.Unit, server *apiwrite.Record) (standalone []*models.StandaloneDocker, swarm []*models.SwarmDocker, err error) {
-	if standalone, err = models.List[models.StandaloneDocker](u.Ctx, "id", "server_id=$1", server.ID()); err == nil {
-		swarm, err = models.List[models.SwarmDocker](u.Ctx, "id", "server_id=$1", server.ID())
+func networksOf(u *apiwrite.Unit, server int64) (standalone []*models.StandaloneDocker, swarm []*models.SwarmDocker, err error) {
+	if standalone, err = models.List[models.StandaloneDocker](u.Ctx, "id", "server_id=$1", server); err == nil {
+		swarm, err = models.List[models.SwarmDocker](u.Ctx, "id", "server_id=$1", server)
 	}
 	return standalone, swarm, err
 }
@@ -195,7 +195,7 @@ func selectProps(c *webauth.Context, u *apiwrite.Unit) (inertia.Props, error) {
 	offered, builds := []inertia.Props{}, []inertia.Props{}
 	var step any
 	for _, s := range servers {
-		standalone, swarm, err := networksOf(u, s.Record)
+		standalone, swarm, err := networksOf(u, s.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -206,21 +206,21 @@ func selectProps(c *webauth.Context, u *apiwrite.Unit) (inertia.Props, error) {
 		for _, network := range swarm {
 			swarms = append(swarms, inertia.P("uuid", network.UUID, "name", network.Name))
 		}
-		description := s.Record.Get("description")
+		description := any(s.Description)
 		if !apiwrite.Bool(description) {
-			description = s.Record.Get("ip")
+			description = s.IP
 		}
-		offered = append(offered, inertia.P("id", s.Record.ID(), "name", s.Record.Get("name"), "description", description, "isSwarm", s.Swarm(), "onlyStandalone", !s.Swarm(),
+		offered = append(offered, inertia.P("id", s.ID, "name", s.Name, "description", description, "isSwarm", s.Swarm(), "onlyStandalone", !s.Swarm(),
 			"standaloneDockers", dockers, "swarmDockers", swarms))
 		// A link from the global search opens on the step of the image.
-		if image := newresource.ImageSteps[c.Query("type")]; image != "" && c.Query("server_id") == strconv.FormatInt(s.Record.ID(), 10) &&
+		if image := newresource.ImageSteps[c.Query("type")]; image != "" && c.Query("server_id") == strconv.FormatInt(s.ID, 10) &&
 			(slices.ContainsFunc(standalone, func(network *models.StandaloneDocker) bool { return network.UUID == c.Query("destination") }) ||
 				slices.ContainsFunc(swarm, func(network *models.SwarmDocker) bool { return network.UUID == c.Query("destination") })) {
-			step = inertia.P("step", image, "type", c.Query("type"), "serverId", s.Record.ID(), "destination", c.Query("destination"))
+			step = inertia.P("step", image, "type", c.Query("type"), "serverId", s.ID, "destination", c.Query("destination"))
 		}
 	}
 	for _, s := range builders {
-		builds = append(builds, inertia.P("id", s.Record.ID(), "name", s.Record.Get("name"), "settingsUrl", c.Path("server.show", "server_uuid", s.Record.UUID())))
+		builds = append(builds, inertia.P("id", s.ID, "name", s.Name, "settingsUrl", c.Path("server.show", "server_uuid", s.UUID)))
 	}
 	return inertia.P("servers", offered, "buildServers", builds, "onlyBuildServerAvailable", len(servers) == 0 && len(builders) > 0, "initialStep", step), nil
 }
@@ -284,12 +284,12 @@ func Choose(c *webauth.Context) (*webauth.Response, error) {
 		}
 		standaloneOnly := databases.IsEngine(kind) || strings.HasPrefix(kind, "one-click-service") || strings.HasPrefix(kind, "docker-compose-empty")
 		selected := slices.IndexFunc(servers, func(s newresource.Server) bool {
-			return s.Record.ID() == apiwrite.Int(in.Get("server_id")) && (!standaloneOnly || !s.Swarm())
+			return s.ID == apiwrite.Int(in.Get("server_id")) && (!standaloneOnly || !s.Swarm())
 		})
 		if selected < 0 {
 			return webauth.NotFound
 		}
-		networks, err := newresource.Networks(u, servers[selected].Record.ID())
+		networks, err := newresource.Networks(u, servers[selected].ID)
 		if err != nil {
 			return err
 		}
@@ -297,7 +297,7 @@ func Choose(c *webauth.Context) (*webauth.Response, error) {
 		if network < 0 {
 			return webauth.NotFound
 		}
-		at := &cloneresource.Destination{Record: networks[network], Server: servers[selected].Record}
+		at := &cloneresource.Destination{Record: networks[network], Server: servers[selected].Server}
 		image := ""
 		if newresource.ImageSteps[kind] != "" {
 			if image = in.Text("database_image"); image == "" {
@@ -316,7 +316,7 @@ func Choose(c *webauth.Context) (*webauth.Response, error) {
 			return webauth.NotFound
 		}
 		location = c.Path("project.resource.create", p.Params()...) + "?type=" + url.PathEscape(kind) + "&destination=" + url.PathEscape(at.UUID()) +
-			"&server_id=" + strconv.FormatInt(at.Server.ID(), 10)
+			"&server_id=" + strconv.FormatInt(at.Server.ID, 10)
 		return nil
 	})
 	if err != nil {

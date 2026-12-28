@@ -223,7 +223,7 @@ func (d *deployment) composeServiceNames() *php.Array {
 	if d.pullRequest != 0 || d.setting.IsRawComposeDeploymentEnabled {
 		source = "docker_compose_raw"
 	}
-	if d.pullRequest != 0 && compose.RenamesPreviewServices(composestore.ParsingVersion(d.application), d.application.Text("docker_compose_raw"), d.setting.ConnectToDockerNetwork) {
+	if d.pullRequest != 0 && compose.RenamesPreviewServices(composestore.ParsingVersion(d.application.Text("compose_parsing_version")), d.application.Text("docker_compose_raw"), d.setting.ConnectToDockerNetwork) {
 		pullRequest = d.pullRequest
 	}
 	names, err := compose.ServiceNameVariables(d.application.Text(source), int(pullRequest))

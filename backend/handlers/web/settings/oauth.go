@@ -12,6 +12,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/models"
 )
 
 const registrationPolicy = "disable_registration_when_oauth_enabled"
@@ -89,7 +90,7 @@ func OAuth(c *webauth.Context) (*webauth.Response, error) {
 func showOAuth(c *webauth.Context, selected string, fieldErrors inertia.Props, reset any) (*webauth.Response, error) {
 	var disabled bool
 	providers, chosen := []any{}, any(nil)
-	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+	err := read(c, func(u *apiwrite.Unit, settings *models.InstanceSettings) error {
 		list, err := oauthProviders(u)
 		if err != nil {
 			return err
@@ -100,8 +101,8 @@ func showOAuth(c *webauth.Context, selected string, fieldErrors inertia.Props, r
 				return &webauth.Abort{Status: http.StatusNotFound}
 			}
 		}
-		disabled = apiwrite.Bool(settings.Get(registrationPolicy))
-		base := strings.TrimRight(notify.BaseURLOf(settings), "/")
+		disabled = settings.DisableRegistrationWhenOAuthEnabled
+		base := strings.TrimRight(notify.BaseURL(settings), "/")
 		for _, oauth := range list {
 			values, err := oauthValues(u, oauth)
 			if err != nil {
@@ -293,11 +294,8 @@ func storeOAuth(u *apiwrite.Unit, oauth *apiwrite.Record, data *apiwrite.Map) (p
 	return "", auditOAuth(u, oauth)
 }
 
-func storeRegistrationPolicy(u *apiwrite.Unit, settings *apiwrite.Record, value any) error {
-	if err := settings.Set(registrationPolicy, apiwrite.Bool(value)); err != nil {
-		return err
-	}
-	if err := u.Save(settings); err != nil {
+func storeRegistrationPolicy(u *apiwrite.Unit, settings *models.InstanceSettings, value any) error {
+	if err := models.Update(u.Ctx, settings, apiwrite.M(registrationPolicy, apiwrite.Bool(value))); err != nil {
 		return err
 	}
 	return u.Audit("ui.instance.authentication.updated", apiwrite.M("team_id", nil, "resource", "instance", "changed_fields", []string{registrationPolicy}))
@@ -311,7 +309,7 @@ func SaveRegistrationPolicy(c *webauth.Context) (*webauth.Response, error) {
 	if errs := in.Validate(nil, apiwrite.F(registrationPolicy, "boolean")); errs.Any() {
 		return answerOAuth(c, "", "", firstMessages(errs), nil)
 	}
-	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+	err := read(c, func(u *apiwrite.Unit, settings *models.InstanceSettings) error {
 		return storeRegistrationPolicy(u, settings, in.Get(registrationPolicy))
 	})
 	if err != nil {
@@ -384,7 +382,7 @@ func SaveOAuth(c *webauth.Context) (*webauth.Response, error) {
 		disabled []string
 		invalid  *apiwrite.Errors
 	)
-	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+	err := read(c, func(u *apiwrite.Unit, settings *models.InstanceSettings) error {
 		targets, err := oauthProviders(u)
 		if err != nil {
 			return err

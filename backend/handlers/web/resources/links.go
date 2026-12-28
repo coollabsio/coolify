@@ -94,7 +94,11 @@ func (p *Page) applicationLinks() (any, error) {
 				}
 			}
 		}
-		if branch := gitsource.BranchURL(p.Record, source); branch != "" {
+		app, err := models.Of[models.Application](p.Record)
+		if err != nil {
+			return nil, err
+		}
+		if branch := gitsource.BranchURL(app, source); branch != "" {
 			links = append(links, inertia.P("href", branch, "label", "Git Repository", "badge", nil, "git", class))
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -57,7 +58,7 @@ func (l *Link) Deploy(u *apiwrite.Unit, held []Held) error {
 		result, err := deployqueue.Queue(u, deployqueue.Request{
 			Application: app, UUID: uuid, Commit: apiwrite.String(h.Commit), Webhook: true,
 			// The file is applied, so no push holds this deployment.
-			WaitsForConfig: func(*apiwrite.Unit, *apiwrite.Record) (bool, error) { return false, nil },
+			WaitsForConfig: func(*apiwrite.Unit, *models.Application) (bool, error) { return false, nil },
 		})
 		if err != nil {
 			return err
@@ -71,11 +72,11 @@ func (l *Link) Deploy(u *apiwrite.Unit, held []Held) error {
 	return nil
 }
 
-func (l *Link) application(u *apiwrite.Unit, uuid string) (*apiwrite.Record, error) {
-	return u.Load("application", "environment_id=$1 AND uuid=$2", l.EnvironmentID, uuid)
+func (l *Link) application(u *apiwrite.Unit, uuid string) (*models.Application, error) {
+	return models.Load[models.Application](u.Ctx, "environment_id=$1 AND uuid=$2", l.EnvironmentID, uuid)
 }
 
-func recordFailed(u *apiwrite.Unit, app *apiwrite.Record, commit any, message string) error {
+func recordFailed(u *apiwrite.Unit, app *models.Application, commit any, message string) error {
 	uuid, err := apiwrite.NewPublicID()
 	if err != nil {
 		return err
@@ -84,15 +85,15 @@ func recordFailed(u *apiwrite.Unit, app *apiwrite.Record, commit any, message st
 		commit = "HEAD"
 	}
 	table := "standalone_dockers"
-	if app.Raw("destination_type") == `App\Models\SwarmDocker` {
+	if phpvalue.OrEmpty(app.DestinationType) == `App\Models\SwarmDocker` {
 		table = "swarm_dockers"
 	}
-	servers, err := models.List[models.Server](u.Ctx, "id", "id=(SELECT server_id FROM "+table+" WHERE id=$1)", app.Raw("destination_id"))
+	servers, err := models.List[models.Server](u.Ctx, "id", "id=(SELECT server_id FROM "+table+" WHERE id=$1)", app.DestinationID)
 	if err != nil {
 		return err
 	}
-	attributes := apiwrite.M("application_id", app.ID(), "application_name", app.Get("name"), "server_id", nil, "server_name", nil,
-		"destination_id", app.Raw("destination_id"), "deployment_uuid", uuid, "commit", commit, "is_webhook", true, "status", deployqueue.Failed)
+	attributes := apiwrite.M("application_id", app.ID, "application_name", app.Name, "server_id", nil, "server_name", nil,
+		"destination_id", phpvalue.Nullable(app.DestinationID), "deployment_uuid", uuid, "commit", commit, "is_webhook", true, "status", deployqueue.Failed)
 	if len(servers) == 1 {
 		attributes.Set("server_id", servers[0].ID)
 		attributes.Set("server_name", servers[0].Name)

@@ -12,6 +12,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/envvars"
+	"app/internal/phpvalue"
 	"app/internal/projecticon"
 	"app/models"
 )
@@ -29,16 +30,18 @@ func parseTimestamp(value any) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("invalid time %q", text)
 }
 
-func (e *exporter) privateKey(key *apiwrite.Record) *apiwrite.Map {
-	out := e.fields(key, "uuid", "name", "description", "private_key")
-	flags(out, key, "is_git_related")
-	out.Set("fingerprint", key.Get("fingerprint"))
-	return out
+func (e *exporter) privateKey(key *models.PrivateKey) *apiwrite.Map {
+	return apiwrite.M("uuid", key.UUID, "name", key.Name, "description", key.Description, "private_key", e.open(&key.PrivateKey, "private_key", "private key "+key.UUID),
+		"is_git_related", key.IsGitRelated, "fingerprint", key.Fingerprint)
 }
 
-func (e *exporter) uuidOf(kind string, id any) any {
-	if record := e.find(kind, id); record != nil {
-		return record.UUID()
+// uuidOf is the uuid of a row, or nil. The ID can be NULL.
+func uuidOf[T models.Model](e *exporter, id any) any {
+	if phpvalue.Plain(id) == nil {
+		return nil
+	}
+	for _, uuid := range must(models.Pluck[T, string](e.Ctx, "uuid", "id", "id=$1", id)) {
+		return uuid
 	}
 	return nil
 }
@@ -49,39 +52,39 @@ var notMoved = []string{"id", "server_id", "created_at", "updated_at", "is_reach
 	"auto_security_updates_last_run", "image_candidate_scans_today", "image_candidate_scans_date", "ssh_host_key_pending"}
 
 func (e *exporter) serverPayload() *apiwrite.Map {
-	settings := apiwrite.M()
-	for _, field := range e.settings.Fields() {
+	settings, columns := apiwrite.M(), must(models.Record(e.Ctx, e.settings))
+	for _, field := range columns.Fields() {
 		if !slices.Contains(notMoved, field) {
-			settings.Set(field, e.attribute(e.settings, field))
+			settings.Set(field, e.attribute(columns, field))
 		}
 	}
-	settings.Set("cloudflare_tunnel_integration_token_uuid", e.uuidOf("integration_token", e.settings.Raw("cloudflare_tunnel_integration_token_id")))
+	settings.Set("cloudflare_tunnel_integration_token_uuid", uuidOf[models.IntegrationToken](e, e.settings.CloudflareTunnelIntegrationTokenID))
 
-	port := apiwrite.ServerPort(e.server)
+	server := must(models.Record(e.Ctx, e.server)) // The accessors clean the login of older rows.
+	port := apiwrite.ServerPort(server)
 	if port == 0 {
 		port = 22
 	}
-	proxy, _ := apiwrite.Decode([]byte(text1(e.server.Raw("proxy"))))
+	proxy, _ := apiwrite.Decode([]byte(text1(server.Raw("proxy"))))
 	if proxy == nil {
 		proxy = apiwrite.M()
 	}
-	role := apiwrite.ServerRole(e.settings)
-	out := e.fields(e.server, "uuid", "name", "description")
-	for _, pair := range [][2]any{{"ip", apiwrite.ServerIP(e.server)}, {"port", port}, {"user", text1(e.attribute(e.server, "user"))}, {"proxy", proxy},
-		{"server_role", role}, {"is_build_server", role == "build"}, {"cloud_provider_token_uuid", e.uuidOf("cloud_provider_token", e.server.Raw("cloud_provider_token_id"))}} {
-		out.Set(pair[0].(string), pair[1])
-	}
-	for _, field := range []string{"hetzner_server_id", "vultr_instance_id", "digitalocean_droplet_id", "hostinger_virtual_machine_id", "proxy_error_page", "swarm_cluster"} {
-		out.Set(field, e.attribute(e.server, field))
-	}
-	out.Set("settings", settings)
-	return out
+	role := e.settings.EffectiveRole()
+	return apiwrite.M(
+		"uuid", e.server.UUID, "name", e.server.Name, "description", e.server.Description,
+		"ip", apiwrite.ServerIP(server), "port", port, "user", apiwrite.ServerUser(server), "proxy", proxy,
+		"server_role", role, "is_build_server", role == "build",
+		"cloud_provider_token_uuid", uuidOf[models.CloudProviderToken](e, e.server.CloudProviderTokenID),
+		"hetzner_server_id", e.server.HetznerServerID, "vultr_instance_id", e.server.VultrInstanceID, "digitalocean_droplet_id", e.server.DigitalOceanDropletID,
+		"hostinger_virtual_machine_id", e.server.HostingerVirtualMachineID, "proxy_error_page", e.server.ProxyErrorPage, "swarm_cluster", e.server.SwarmCluster,
+		"settings", settings,
+	)
 }
 
 func (e *exporter) destinationPayloads() []any {
 	list := []any{}
 	for _, kind := range [][2]string{{"standalone_docker", "standalone"}, {"swarm_docker", "swarm"}} {
-		for _, destination := range e.list(kind[0], "id", "server_id=$1", e.server.ID()) {
+		for _, destination := range e.list(kind[0], "id", "server_id=$1", e.server.ID) {
 			out := e.fields(destination, "uuid", "name", "network")
 			out.Set("type", kind[1])
 			list = append(list, out)
@@ -90,22 +93,21 @@ func (e *exporter) destinationPayloads() []any {
 	return list
 }
 
-func (e *exporter) project(project *apiwrite.Record) *apiwrite.Map {
-	out := e.fields(project, "uuid", "name", "description")
-	out.Set("icon", e.icon(project))
-	out.Set("shared_environment_variables", e.sharedVariables("type='project' AND project_id=$1", project.ID()))
+func (e *exporter) project(project *models.Project) *apiwrite.Map {
+	out := apiwrite.M("uuid", project.UUID, "name", project.Name, "description", project.Description, "icon", e.icon(project),
+		"shared_environment_variables", e.sharedVariables("type='project' AND project_id=$1", project.ID))
 	environments := []any{}
 	// The other environments have no resource on this server, so they stay.
-	for _, environment := range e.list("environment", "name", "project_id=$1 AND id=ANY($2)", project.ID(), e.environmentIDs()) {
+	for _, environment := range must(models.List[models.Environment](e.Ctx, "name", "project_id=$1 AND id=ANY($2)", project.ID, e.environmentIDs())) {
 		environments = append(environments, e.environment(environment))
 	}
 	out.Set("environments", environments)
 	return out
 }
 
-func (e *exporter) environment(environment *apiwrite.Record) *apiwrite.Map {
+func (e *exporter) environment(environment *models.Environment) *apiwrite.Map {
 	in := func(records []*apiwrite.Record) []*apiwrite.Record {
-		return slices.DeleteFunc(slices.Clone(records), func(r *apiwrite.Record) bool { return apiwrite.Int(r.Raw("environment_id")) != environment.ID() })
+		return slices.DeleteFunc(slices.Clone(records), func(r *apiwrite.Record) bool { return apiwrite.Int(r.Raw("environment_id")) != environment.ID })
 	}
 	applications, databases, services := in(e.applications), in(e.databases), in(e.services)
 	uuids := []string{}
@@ -113,38 +115,38 @@ func (e *exporter) environment(environment *apiwrite.Record) *apiwrite.Map {
 		uuids = append(uuids, resource.UUID())
 	}
 	positions := apiwrite.M()
-	if stored, ok := environment.Get("canvas_positions").(*apiwrite.Map); ok {
+	if stored, ok := environment.CanvasPositions.Decode().(*apiwrite.Map); ok {
 		for _, uuid := range stored.Keys() {
 			if slices.Contains(uuids, uuid) {
 				positions.Set(uuid, stored.Get(uuid))
 			}
 		}
 	}
-	out := e.fields(environment, "uuid", "name", "description")
-	out.Set("canvas_positions", positions)
-	out.Set("shared_environment_variables", e.sharedVariables("type='environment' AND environment_id=$1", environment.ID()))
-	out.Set("applications", each(applications, e.application))
-	out.Set("databases", each(databases, e.database))
-	out.Set("services", each(services, e.service))
-	out.Set("resource_links", e.links(environment, map[string][]*apiwrite.Record{"application": applications, "database": databases, "service": services}))
-	return out
+	return apiwrite.M(
+		"uuid", environment.UUID, "name", environment.Name, "description", environment.Description,
+		"canvas_positions", positions,
+		"shared_environment_variables", e.sharedVariables("type='environment' AND environment_id=$1", environment.ID),
+		"applications", each(applications, e.application),
+		"databases", each(databases, e.database),
+		"services", each(services, e.service),
+		"resource_links", e.links(environment, map[string][]*apiwrite.Record{"application": applications, "database": databases, "service": services}),
+	)
 }
 
-func (e *exporter) icon(project *apiwrite.Record) any {
-	if !filled(project.Get("icon_path")) {
+func (e *exporter) icon(project *models.Project) any {
+	if !filled(project.IconPath) {
 		return nil
 	}
-	name := project.Text("name")
-	contents, err := projecticon.Contents(e.Unit, must(models.Of[models.Project](project)))
+	contents, err := projecticon.Contents(e.Unit, project)
 	if err != nil || len(contents) == 0 {
-		e.warnings = append(e.warnings, "The icon of project "+name+" cannot be read, so it is not transferred. Upload it again on the target instance.")
+		e.warnings = append(e.warnings, "The icon of project "+project.Name+" cannot be read, so it is not transferred. Upload it again on the target instance.")
 		return nil
 	}
 	if len(contents) > maxIconBytes {
-		e.warnings = append(e.warnings, "The icon of project "+name+" is larger than 2 MB, so it is not transferred. Upload it again on the target instance.")
+		e.warnings = append(e.warnings, "The icon of project "+project.Name+" is larger than 2 MB, so it is not transferred. Upload it again on the target instance.")
 		return nil
 	}
-	extension := strings.ToLower(strings.TrimPrefix(path.Ext(project.Text("icon_path")), "."))
+	extension := strings.ToLower(strings.TrimPrefix(path.Ext(*project.IconPath), "."))
 	if extension == "" {
 		extension = "jpg"
 	}
@@ -153,46 +155,42 @@ func (e *exporter) icon(project *apiwrite.Record) any {
 }
 
 // links are the canvas links whose two resources both move.
-func (e *exporter) links(environment *apiwrite.Record, resources map[string][]*apiwrite.Record) []any {
+func (e *exporter) links(environment *models.Environment, resources map[string][]*apiwrite.Record) []any {
 	ends := map[string]*apiwrite.Map{}
 	for kind, records := range resources {
 		for _, r := range records {
-			ends[r.Model.Class+"|"+fmt.Sprint(r.ID())] = apiwrite.M("kind", kind, "uuid", r.UUID())
+			ends[morphKey(r.Model.Class, r.ID())] = apiwrite.M("kind", kind, "uuid", r.UUID())
 		}
 	}
 	list := []any{}
-	for _, link := range e.list("resource_link", "id", "environment_id=$1", environment.ID()) {
-		source, target := ends[morphKey(link, "source")], ends[morphKey(link, "target")]
+	for _, link := range must(models.List[models.ResourceLink](e.Ctx, "id", "environment_id=$1", environment.ID)) {
+		source, target := ends[morphKey(link.SourceType, link.SourceID)], ends[morphKey(link.TargetType, link.TargetID)]
 		if source == nil || target == nil {
 			e.leftOutLinks++
 			continue
 		}
-		list = append(list, apiwrite.M("uuid", link.UUID(), "label", link.Get("label"), "source", source, "target", target))
+		list = append(list, apiwrite.M("uuid", link.UUID, "label", link.Label, "source", source, "target", target))
 	}
 	return list
 }
 
-func morphKey(record *apiwrite.Record, relation string) string {
-	return record.Text(relation+"_type") + "|" + text1(record.Raw(relation+"_id"))
-}
+func morphKey(class string, id any) string { return class + "|" + text1(id) }
 
 func (e *exporter) runnerConfig() *apiwrite.Map {
 	c := e.runner
-	labels := e.attribute(c, "labels")
+	labels := c.Labels.Decode()
 	if labels == nil {
 		labels = []any{}
 	}
-	out := apiwrite.M("uuid", c.UUID(), "github_app_uuid", e.uuidOf("github_app", c.Raw("github_app_id")), "labels", labels)
-	flags(out, c, "is_enabled", "is_dedicated", "allow_pull_requests")
-	for _, field := range []string{"max_runners", "docker_mode", "runner_image", "cpu_limit", "memory_limit", "capacity_wait_timeout", "idle_timeout", "job_timeout"} {
-		out.Set(field, e.attribute(c, field))
-	}
-	return out
+	return apiwrite.M("uuid", c.UUID, "github_app_uuid", uuidOf[models.GithubApp](e, c.GitHubAppID), "labels", labels,
+		"is_enabled", c.IsEnabled, "is_dedicated", c.IsDedicated, "allow_pull_requests", c.AllowPullRequests, "max_runners", c.MaxRunners,
+		"docker_mode", c.DockerMode, "runner_image", c.RunnerImage, "cpu_limit", c.CPULimit, "memory_limit", c.MemoryLimit,
+		"capacity_wait_timeout", c.CapacityWaitTimeout, "idle_timeout", c.IdleTimeout, "job_timeout", c.JobTimeout)
 }
 
 // destinationOf is the uuid of the destination, when it is on this server.
 func (e *exporter) destinationOf(resource *apiwrite.Record) any {
-	if uuid, ok := e.destinations[morphKey(resource, "destination")]; ok {
+	if uuid, ok := e.destinations[morphKey(resource.Text("destination_type"), resource.Raw("destination_id"))]; ok {
 		return uuid
 	}
 	return nil
@@ -209,7 +207,7 @@ func (e *exporter) application(app *apiwrite.Record) *apiwrite.Map {
 	}
 	var source any
 	if origin := e.source(app); origin != nil {
-		source = apiwrite.M("type", origin.Model.Type, "uuid", origin.UUID(), "system_wide", apiwrite.Bool(origin.Get("is_system_wide")))
+		source = apiwrite.M("type", origin.kind, "uuid", origin.UUID, "system_wide", origin.IsSystemWide)
 	}
 	previews := []any{}
 	for _, preview := range e.previews(app) {
@@ -231,7 +229,7 @@ func (e *exporter) application(app *apiwrite.Record) *apiwrite.Map {
 		"databases", each(e.parts("service_database", app), e.serviceDatabase),
 		"secret_manager_links", e.secretLinks(app),
 		"source", source,
-		"private_key_uuid", e.uuidOf("private_key", app.Raw("private_key_id")),
+		"private_key_uuid", uuidOf[models.PrivateKey](e, app.Raw("private_key_id")),
 		"had_git_source", filled(app.Raw("source_id")),
 		"had_private_key", filled(app.Raw("private_key_id")),
 		"checks_health_check_response_text", true,
@@ -323,71 +321,61 @@ func (e *exporter) serviceDatabase(database *apiwrite.Record) *apiwrite.Map {
 }
 
 func (e *exporter) sharedVariables(where string, args ...any) []any {
+	return e.sharedPayloads(must(models.List[models.SharedEnvironmentVariable](e.Ctx, "id", where, args...)))
+}
+
+func (e *exporter) sharedPayloads(variables []*models.SharedEnvironmentVariable) []any {
 	list := []any{}
-	for _, variable := range e.list("shared_environment_variable", "id", where, args...) {
+	for _, variable := range variables {
 		// The target creates these two itself.
-		if slices.Contains([]string{"COOLIFY_SERVER_UUID", "COOLIFY_SERVER_NAME"}, variable.Text("key")) {
+		if slices.Contains([]string{"COOLIFY_SERVER_UUID", "COOLIFY_SERVER_NAME"}, variable.Key) {
 			continue
 		}
-		out := e.fields(variable, "key", "value")
-		flags(out, variable, "is_multiline", "is_literal", "is_shown_once")
-		out.Set("comment", variable.Get("comment"))
-		list = append(list, out)
+		list = append(list, apiwrite.M("key", variable.Key, "value", e.open(&variable.Value, "value", "shared environment variable "),
+			"is_multiline", variable.IsMultiline, "is_literal", variable.IsLiteral, "is_shown_once", variable.IsShownOnce, "comment", variable.Comment))
 	}
 	return list
 }
 
 func (e *exporter) variables(resource *apiwrite.Record, and string) []any {
 	list := []any{}
-	for _, variable := range e.list("environment_variable", "id", "resourceable_type=$1 AND resourceable_id=$2"+and, resource.Model.Class, resource.ID()) {
-		out := apiwrite.M("uuid", variable.UUID(), "key", variable.Get("key"), "value", nil)
-		value, err := envvars.RecordValue(e.Unit, variable)
+	for _, variable := range must(models.List[models.EnvironmentVariable](e.Ctx, "id", "resourceable_type=$1 AND resourceable_id=$2"+and, resource.Model.Class, resource.ID())) {
+		value, err := envvars.Value(e.Unit, variable)
 		if err != nil {
-			panic(stop{Problem("Cannot decrypt the variable " + variable.Text("key") + ". This instance APP_KEY does not match the key that encrypted the data. Restore the original APP_KEY or save the value again.")})
+			panic(stop{Problem("Cannot decrypt the variable " + variable.Key + ". This instance APP_KEY does not match the key that encrypted the data. Restore the original APP_KEY or save the value again.")})
 		}
-		if value != nil {
-			out.Set("value", *value)
-		}
-		flags(out, variable, "is_literal", "is_multiline", "is_preview", "is_production_value_copy", "is_runtime", "is_buildtime", "is_shown_once")
-		out.Set("is_shared", envvars.IsReference(value))
-		flags(out, variable, "is_required", "uses_legacy_escaping", "preserve_compose_null")
-		for _, field := range []string{"comment", "compose_services", "order", "config_meta", "version"} {
-			out.Set(field, variable.Get(field))
-		}
-		list = append(list, out)
+		list = append(list, apiwrite.M("uuid", variable.UUID, "key", variable.Key, "value", phpvalue.Plain(value),
+			"is_literal", variable.IsLiteral, "is_multiline", variable.IsMultiline, "is_preview", variable.IsPreview, "is_production_value_copy", variable.IsProductionValueCopy,
+			"is_runtime", variable.IsRuntime, "is_buildtime", variable.IsBuildtime, "is_shown_once", variable.IsShownOnce, "is_shared", envvars.IsReference(value),
+			"is_required", variable.IsRequired, "uses_legacy_escaping", variable.UsesLegacyEscaping, "preserve_compose_null", variable.PreserveComposeNull,
+			"comment", variable.Comment, "compose_services", variable.ComposeServices.Decode(), "order", variable.Order, "config_meta", variable.ConfigMeta.Decode(),
+			"version", variable.Version))
 	}
 	return list
 }
 
 func (e *exporter) persistentStorages(resource *apiwrite.Record) []any {
-	return each(e.morph("local_persistent_volume", "resource", "id", resource), func(volume *apiwrite.Record) *apiwrite.Map {
-		out := e.fields(volume, "uuid", "name", "mount_path", "host_path")
-		flags(out, volume, "is_preview_suffix_enabled", "is_external", "ignores_compose_driver_options")
-		out.Set("standalone_sqlite_uuid", e.uuidOf("standalone_sqlite", volume.Raw("standalone_sqlite_id")))
-		return out
+	return each(morph[models.LocalPersistentVolume](e, "resource", "id", resource), func(volume *models.LocalPersistentVolume) *apiwrite.Map {
+		return apiwrite.M("uuid", volume.UUID, "name", volume.Name, "mount_path", volume.MountPath, "host_path", volume.HostPath,
+			"is_preview_suffix_enabled", volume.IsPreviewSuffixEnabled, "is_external", volume.IsExternal, "ignores_compose_driver_options", volume.IgnoresComposeDriverOptions,
+			"standalone_sqlite_uuid", uuidOf[models.StandaloneSqlite](e, volume.StandaloneSqliteID))
 	})
 }
 
 func (e *exporter) fileStorages(resource *apiwrite.Record) []any {
-	return each(e.morph("local_file_volume", "resource", "id", resource), func(file *apiwrite.Record) *apiwrite.Map {
-		out := e.fields(file, "uuid", "fs_path", "mount_path", "content")
-		flags(out, file, "is_directory", "is_host_file")
-		out.Set("chown", file.Get("chown"))
-		out.Set("chmod", file.Get("chmod"))
-		flags(out, file, "is_based_on_git", "is_preview_suffix_enabled", "pending_initialization")
-		out.Set("compose_status", file.Get("compose_status"))
-		return out
+	return each(morph[models.LocalFileVolume](e, "resource", "id", resource), func(file *models.LocalFileVolume) *apiwrite.Map {
+		return apiwrite.M("uuid", file.UUID, "fs_path", file.FsPath, "mount_path", file.MountPath, "content", e.open(file.Content, "content", "local file volume "+file.UUID),
+			"is_directory", file.IsDirectory, "is_host_file", file.IsHostFile, "chown", file.Chown, "chmod", file.Chmod,
+			"is_based_on_git", file.IsBasedOnGit, "is_preview_suffix_enabled", file.IsPreviewSuffixEnabled, "pending_initialization", file.PendingInitialization,
+			"compose_status", file.ComposeStatus)
 	})
 }
 
 func (e *exporter) tasks(resource *apiwrite.Record) []any {
-	return each(e.list("scheduled_task", "name", resource.Model.Type+"_id=$1", resource.ID()), func(task *apiwrite.Record) *apiwrite.Map {
-		out := e.fields(task, "uuid", "name", "command", "frequency", "container", "timeout")
-		for _, field := range []string{"use_shell", "enabled"} {
-			out.Set(field, task.Get(field) == nil || apiwrite.Bool(task.Get(field)))
-		}
-		out.Set("disabled_reason", task.Get("disabled_reason"))
-		return out
+	tasks := must(models.List[models.ScheduledTask](e.Ctx, "name", resource.Model.Type+"_id=$1", resource.ID()))
+	return each(tasks, func(task *models.ScheduledTask) *apiwrite.Map {
+		return apiwrite.M("uuid", task.UUID, "name", task.Name, "command", task.Command, "frequency", task.Frequency, "container", task.Container,
+			"timeout", task.Timeout, "use_shell", task.UseShell, "enabled", task.Enabled, "disabled_reason", task.DisabledReason)
 	})
 }
 
@@ -400,35 +388,32 @@ func (e *exporter) tags(resource *apiwrite.Record) []any {
 }
 
 // destinationsOf sets the storages of a backup schedule: the main one, and all selected ones with the main one first.
-func (e *exporter) destinationsOf(out *apiwrite.Map, kind string, schedule *apiwrite.Record) {
-	primary := schedule.Raw("s3_storage_id")
-	main := e.uuidOf("s3_storage", primary)
+func (e *exporter) destinationsOf(out *apiwrite.Map, kind string, schedule *models.BackupScheduleColumns) {
+	main := uuidOf[models.S3Storage](e, schedule.S3StorageID)
 	uuids := []any{}
-	selected := e.list("s3_storage", "(id IS NOT DISTINCT FROM $2) DESC, name", "id=ANY($1)", e.selectedIDs(kind, schedule), primary)
+	selected := must(models.List[models.S3Storage](e.Ctx, "(id IS NOT DISTINCT FROM $2) DESC, name", "id=ANY($1)", e.selectedIDs(kind, schedule.ID), schedule.S3StorageID))
 	for _, storage := range selected {
-		uuids = append(uuids, storage.UUID())
+		uuids = append(uuids, storage.UUID)
 	}
 	if len(uuids) == 0 && main != nil {
 		uuids = append(uuids, main)
 	}
 	out.Set("s3_storage_uuid", main)
 	out.Set("s3_storage_uuids", uuids)
-	out.Set("had_s3_storage", filled(primary))
+	out.Set("had_s3_storage", schedule.S3StorageID != nil)
 }
 
-func (e *exporter) databaseBackup(backup *apiwrite.Record) *apiwrite.Map {
-	out := e.fields(backup, "uuid", "description")
-	flags(out, backup, "enabled", "save_s3")
-	out.Set("frequency", backup.Get("frequency"))
-	out.Set("databases_to_backup", backup.Get("databases_to_backup"))
-	flags(out, backup, "dump_all")
-	for _, field := range []string{"database_backup_retention_amount_locally", "database_backup_retention_days_locally", "database_backup_retention_max_storage_locally",
-		"database_backup_retention_amount_s3", "database_backup_retention_days_s3", "database_backup_retention_max_storage_s3", "timeout"} {
-		out.Set(field, backup.Get(field))
-	}
-	flags(out, backup, "disable_local_backup")
-	out.Set("missing_backup_notification_days", backup.Get("missing_backup_notification_days"))
-	e.destinationsOf(out, "database", backup)
+func (e *exporter) databaseBackup(backup *models.ScheduledDatabaseBackup) *apiwrite.Map {
+	out := apiwrite.M("uuid", backup.UUID, "description", backup.Description, "enabled", backup.Enabled, "save_s3", backup.SaveS3, "frequency", backup.Frequency,
+		"databases_to_backup", backup.DatabasesToBackup, "dump_all", backup.DumpAll,
+		"database_backup_retention_amount_locally", backup.DatabaseBackupRetentionAmountLocally,
+		"database_backup_retention_days_locally", backup.DatabaseBackupRetentionDaysLocally,
+		"database_backup_retention_max_storage_locally", apiwrite.Float(backup.DatabaseBackupRetentionMaxStorageLocally),
+		"database_backup_retention_amount_s3", backup.DatabaseBackupRetentionAmountS3,
+		"database_backup_retention_days_s3", backup.DatabaseBackupRetentionDaysS3,
+		"database_backup_retention_max_storage_s3", apiwrite.Float(backup.DatabaseBackupRetentionMaxStorageS3),
+		"timeout", backup.Timeout, "disable_local_backup", backup.DisableLocalBackup, "missing_backup_notification_days", backup.MissingBackupNotificationDays)
+	e.destinationsOf(out, "database", &backup.BackupScheduleColumns)
 	return out
 }
 
@@ -440,96 +425,88 @@ func (e *exporter) volumeBackups() []any {
 			kind = "file_volume"
 		}
 		for _, backup := range e.volumeSchedules(volume) {
-			out := apiwrite.M("uuid", backup.UUID(), "backupable_kind", kind, "backupable_uuid", volume.UUID(), "frequency", backup.Get("frequency"))
-			flags(out, backup, "enabled", "save_s3", "disable_local_backup", "stop_during_backup")
-			for _, field := range []string{"retention_amount_locally", "retention_days_locally", "retention_max_storage_locally",
-				"retention_amount_s3", "retention_days_s3", "retention_max_storage_s3", "timeout", "missing_backup_notification_days"} {
-				out.Set(field, backup.Get(field))
-			}
-			e.destinationsOf(out, "volume", backup)
+			out := apiwrite.M("uuid", backup.UUID, "backupable_kind", kind, "backupable_uuid", volume.UUID(), "frequency", backup.Frequency,
+				"enabled", backup.Enabled, "save_s3", backup.SaveS3, "disable_local_backup", backup.DisableLocalBackup, "stop_during_backup", backup.StopDuringBackup,
+				"retention_amount_locally", backup.RetentionAmountLocally, "retention_days_locally", backup.RetentionDaysLocally,
+				"retention_max_storage_locally", apiwrite.Float(backup.RetentionMaxStorageLocally),
+				"retention_amount_s3", backup.RetentionAmountS3, "retention_days_s3", backup.RetentionDaysS3,
+				"retention_max_storage_s3", apiwrite.Float(backup.RetentionMaxStorageS3),
+				"timeout", backup.Timeout, "missing_backup_notification_days", backup.MissingBackupNotificationDays)
+			e.destinationsOf(out, "volume", &backup.BackupScheduleColumns)
 			list = append(list, out)
 		}
 	}
 	return list
 }
 
-func (e *exporter) githubApp(app *apiwrite.Record) *apiwrite.Map {
-	out := e.fields(app, "uuid", "name", "organization", "api_url", "html_url", "custom_user", "custom_port", "app_id", "installation_id", "installation_account",
-		"client_id", "client_secret", "webhook_secret")
-	out.Set("is_system_wide", false)
-	flags(out, app, "is_public")
-	for _, field := range []string{"contents", "metadata", "pull_requests", "deployments", "administration", "organization_self_hosted_runners", "actions", "webhook_events", "runner_group_id"} {
-		out.Set(field, e.attribute(app, field))
-	}
-	out.Set("private_key_uuid", e.uuidOf("private_key", app.Raw("private_key_id")))
-	out.Set("webhook_url_hint", "/webhooks/source/github/events")
-	return out
+func (e *exporter) githubApp(app *models.GithubApp) *apiwrite.Map {
+	owner := "github app " + app.UUID
+	return apiwrite.M("uuid", app.UUID, "name", app.Name, "organization", app.Organization, "api_url", app.APIURL, "html_url", app.HTMLURL,
+		"custom_user", app.CustomUser, "custom_port", app.CustomPort, "app_id", app.AppID, "installation_id", app.InstallationID,
+		"installation_account", app.InstallationAccount, "client_id", app.ClientID, "client_secret", e.open(app.ClientSecret, "client_secret", owner),
+		"webhook_secret", e.open(app.WebhookSecret, "webhook_secret", owner), "is_system_wide", false, "is_public", app.IsPublic,
+		"contents", app.Contents, "metadata", app.Metadata, "pull_requests", app.PullRequests, "deployments", app.Deployments, "administration", app.Administration,
+		"organization_self_hosted_runners", app.OrganizationSelfHostedRunners, "actions", app.Actions, "webhook_events", app.WebhookEvents.Decode(),
+		"runner_group_id", app.RunnerGroupID, "private_key_uuid", uuidOf[models.PrivateKey](e, app.PrivateKeyID), "webhook_url_hint", "/webhooks/source/github/events")
 }
 
-func (e *exporter) gitlabApp(app *apiwrite.Record) *apiwrite.Map {
-	out := e.fields(app, "uuid", "name", "organization", "api_url", "html_url", "custom_port", "custom_user")
-	out.Set("is_system_wide", false)
-	flags(out, app, "is_public")
-	for _, field := range []string{"app_id", "app_secret", "oauth_id", "client_id", "client_secret", "access_token", "refresh_token", "expires_at", "redirect_uri",
-		"group_name", "public_key", "webhook_token", "deploy_key_id"} {
-		out.Set(field, e.attribute(app, field))
-	}
-	out.Set("private_key_uuid", e.uuidOf("private_key", app.Raw("private_key_id")))
-	out.Set("webhook_url_hint", "/webhooks/source/gitlab/events")
-	return out
+func (e *exporter) gitlabApp(app *models.GitlabApp) *apiwrite.Map {
+	owner := "gitlab app " + app.UUID
+	return apiwrite.M("uuid", app.UUID, "name", app.Name, "organization", app.Organization, "api_url", app.APIURL, "html_url", app.HTMLURL,
+		"custom_port", app.CustomPort, "custom_user", app.CustomUser, "is_system_wide", false, "is_public", app.IsPublic,
+		"app_id", app.AppID, "app_secret", e.open(app.AppSecret, "app_secret", owner), "oauth_id", app.OAuthID, "client_id", app.ClientID,
+		"client_secret", e.open(app.ClientSecret, "client_secret", owner), "access_token", e.open(app.AccessToken, "access_token", owner),
+		"refresh_token", e.open(app.RefreshToken, "refresh_token", owner), "expires_at", app.ExpiresAt, "redirect_uri", app.RedirectUri,
+		"group_name", app.GroupName, "public_key", app.PublicKey, "webhook_token", apiwrite.GitlabWebhookToken(e.Unit, phpvalue.Plain(app.WebhookToken)),
+		"deploy_key_id", app.DeployKeyID, "private_key_uuid", uuidOf[models.PrivateKey](e, app.PrivateKeyID), "webhook_url_hint", "/webhooks/source/gitlab/events")
 }
 
-func (e *exporter) giteaApp(app *apiwrite.Record) *apiwrite.Map {
-	out := e.fields(app, "uuid", "name", "organization", "api_url", "html_url", "custom_port", "custom_user")
-	out.Set("is_system_wide", false)
-	flags(out, app, "is_public")
-	for _, field := range []string{"client_id", "client_secret", "access_token", "refresh_token", "expires_at", "redirect_uri", "webhook_secret"} {
-		out.Set(field, e.attribute(app, field))
-	}
-	out.Set("private_key_uuid", e.uuidOf("private_key", app.Raw("private_key_id")))
-	out.Set("webhook_url_hint", "/webhooks/source/gitea/events")
-	return out
+func (e *exporter) giteaApp(app *models.GiteaApp) *apiwrite.Map {
+	owner := "gitea app " + app.UUID
+	return apiwrite.M("uuid", app.UUID, "name", app.Name, "organization", app.Organization, "api_url", app.APIURL, "html_url", app.HTMLURL,
+		"custom_port", app.CustomPort, "custom_user", app.CustomUser, "is_system_wide", false, "is_public", app.IsPublic,
+		"client_id", app.ClientID, "client_secret", e.open(app.ClientSecret, "client_secret", owner), "access_token", e.open(app.AccessToken, "access_token", owner),
+		"refresh_token", e.open(app.RefreshToken, "refresh_token", owner), "expires_at", app.ExpiresAt, "redirect_uri", app.RedirectUri,
+		"webhook_secret", e.open(app.WebhookSecret, "webhook_secret", owner),
+		"private_key_uuid", uuidOf[models.PrivateKey](e, app.PrivateKeyID), "webhook_url_hint", "/webhooks/source/gitea/events")
 }
 
-func (e *exporter) storage(storage *apiwrite.Record) *apiwrite.Map {
-	out := e.fields(storage, "uuid", "type", "name", "description", "region", "key", "secret", "bucket", "endpoint")
-	pathStyle := storage.Get("use_path_style_endpoint")
-	out.Set("use_path_style_endpoint", pathStyle == nil || apiwrite.Bool(pathStyle))
-	out.Set("private_key_uuid", e.uuidOf("private_key", storage.Raw("private_key_id")))
-	out.Set("sftp_host_key", storage.Get("sftp_host_key"))
-	flags(out, storage, "skip_tls_verification", "is_usable")
-	return out
+func (e *exporter) storage(storage *models.S3Storage) *apiwrite.Map {
+	owner := "s3 storage " + storage.UUID
+	return apiwrite.M("uuid", storage.UUID, "type", storage.Type, "name", storage.Name, "description", storage.Description, "region", storage.Region,
+		"key", e.open(&storage.Key, "key", owner), "secret", e.open(&storage.Secret, "secret", owner), "bucket", storage.Bucket, "endpoint", storage.Endpoint,
+		"use_path_style_endpoint", storage.UsePathStyleEndpoint, "private_key_uuid", uuidOf[models.PrivateKey](e, storage.PrivateKeyID),
+		"sftp_host_key", storage.SftpHostKey, "skip_tls_verification", storage.SkipTLSVerification, "is_usable", storage.IsUsable)
 }
 
-func (e *exporter) dnsZone(zone *apiwrite.Record) *apiwrite.Map {
-	out := apiwrite.M("uuid", zone.UUID(), "integration_token_uuid", e.uuidOf("integration_token", zone.Raw("integration_token_id")))
-	for _, field := range []string{"provider_zone_id", "name", "account_id", "account_name"} {
-		out.Set(field, e.attribute(zone, field))
-	}
-	return out
+func (e *exporter) dnsZone(zone *models.DnsProviderZone) *apiwrite.Map {
+	return apiwrite.M("uuid", zone.UUID, "integration_token_uuid", uuidOf[models.IntegrationToken](e, zone.IntegrationTokenID),
+		"provider_zone_id", zone.ProviderZoneID, "name", zone.Name, "account_id", zone.AccountID, "account_name", zone.AccountName)
 }
 
 // dnsRecords are the managed records that only resources of the server use. This instance keeps a record that another resource also uses.
 type dnsRecords struct {
 	*exporter
-	records    []*apiwrite.Record
+	records    []*models.ManagedDnsRecord
 	resources  map[string]*apiwrite.Map // Class|id => kind and uuid. Nil for a deleted preview.
-	references map[int64][]*apiwrite.Record
-	zoneByID   map[int64]*apiwrite.Record
+	references map[int64][]*models.ManagedDnsRecordReference
+	zoneByID   map[int64]*models.DnsProviderZone // The zone of each record.
 }
 
 func (e *exporter) dnsRecords() *dnsRecords {
-	d := &dnsRecords{exporter: e, resources: map[string]*apiwrite.Map{}, references: map[int64][]*apiwrite.Record{}, zoneByID: map[int64]*apiwrite.Record{}}
+	d := &dnsRecords{exporter: e, resources: map[string]*apiwrite.Map{}, references: map[int64][]*models.ManagedDnsRecordReference{},
+		zoneByID: map[int64]*models.DnsProviderZone{}}
 	add := func(record *apiwrite.Record, kind string) {
-		d.resources[record.Model.Class+"|"+fmt.Sprint(record.ID())] = apiwrite.M("kind", kind, "uuid", record.UUID())
+		d.resources[morphKey(record.Model.Class, record.ID())] = apiwrite.M("kind", kind, "uuid", record.UUID())
 	}
-	add(e.server, "server") // It owns the record of its Cloudflare tunnel.
+	// The server owns the record of its Cloudflare tunnel.
+	d.resources[morphKey(apiwrite.ModelOf("server").Class, e.server.ID)] = apiwrite.M("kind", "server", "uuid", e.server.UUID)
 	for _, application := range e.applications {
 		add(application, "application")
 		for _, preview := range must(e.ListTrashed("application_preview", "id", "application_id=$1", application.ID())) {
 			add(preview, "preview")
 			if preview.Raw("deleted_at") != nil {
-				d.resources[preview.Model.Class+"|"+fmt.Sprint(preview.ID())] = nil
+				d.resources[morphKey(preview.Model.Class, preview.ID())] = nil
 			}
 		}
 	}
@@ -542,86 +519,80 @@ func (e *exporter) dnsRecords() *dnsRecords {
 	for key := range d.resources {
 		keys = append(keys, key)
 	}
-	for _, record := range e.list("managed_dns_record", "name", "id IN (SELECT managed_dns_record_id FROM managed_dns_record_references WHERE resource_type||'|'||resource_id=ANY($1))", keys) {
-		zone := e.find("dns_provider_zone", record.Raw("dns_provider_zone_id"))
-		ofTeam := func(token any) bool {
-			owner := e.find("integration_token", token)
-			return owner != nil && apiwrite.Int(owner.Raw("team_id")) == e.team
+	for _, record := range must(models.List[models.ManagedDnsRecord](e.Ctx, "name",
+		"id IN (SELECT managed_dns_record_id FROM managed_dns_record_references WHERE resource_type||'|'||resource_id=ANY($1))", keys)) {
+		zone := find[models.DnsProviderZone](e, record.DNSProviderZoneID)
+		ofTeam := func(token int64) bool {
+			return must(models.ExistsOwned[models.IntegrationToken](e.Ctx, e.team, "id=$2", token))
 		}
-		if apiwrite.Int(record.Raw("team_id")) != e.team || !ofTeam(record.Raw("integration_token_id")) || zone == nil || !ofTeam(zone.Raw("integration_token_id")) {
-			e.warnings = append(e.warnings, "DNS record "+record.Text("name")+" is not transferred, because its DNS provider token belongs to another team. The target instance does not manage it.")
+		if record.TeamID != e.team || !ofTeam(record.IntegrationTokenID) || zone == nil || !ofTeam(zone.IntegrationTokenID) {
+			e.warnings = append(e.warnings, "DNS record "+record.Name+" is not transferred, because its DNS provider token belongs to another team. The target instance does not manage it.")
 			continue
 		}
-		references := e.list("managed_dns_record_reference", "id", "managed_dns_record_id=$1", record.ID())
+		references := must(models.List[models.ManagedDnsRecordReference](e.Ctx, "id", "managed_dns_record_id=$1", record.ID))
 		shared, live := false, false
 		for _, reference := range references {
-			resource, moves := d.resources[morphKey(reference, "resource")]
+			resource, moves := d.resources[morphKey(reference.ResourceType, reference.ResourceID)]
 			shared, live = shared || !moves, live || resource != nil
 		}
 		switch {
 		case shared:
-			e.warnings = append(e.warnings, "DNS record "+record.Text("name")+" stays managed by this instance, because a resource that is not transferred also uses it. The target instance does not update or delete it.")
+			e.warnings = append(e.warnings, "DNS record "+record.Name+" stays managed by this instance, because a resource that is not transferred also uses it. The target instance does not update or delete it.")
 		case live:
 			d.records = append(d.records, record)
-			d.references[record.ID()] = references
-			d.zoneByID[record.ID()] = zone
+			d.references[record.ID] = references
+			d.zoneByID[record.ID] = zone
 		}
 	}
 	return d
 }
 
-func (d *dnsRecords) zones() []*apiwrite.Record {
-	list := []*apiwrite.Record{}
+func (d *dnsRecords) zones() []*models.DnsProviderZone {
+	list := []*models.DnsProviderZone{}
 	for _, record := range d.records {
-		list = append(list, d.zoneByID[record.ID()])
+		list = append(list, d.zoneByID[record.ID])
 	}
-	return unique(list)
+	return unique(list, func(zone *models.DnsProviderZone) int64 { return zone.ID })
 }
 
-func (d *dnsRecords) record(record *apiwrite.Record) *apiwrite.Map {
-	out := apiwrite.M("uuid", record.UUID(), "integration_token_uuid", d.uuidOf("integration_token", record.Raw("integration_token_id")),
-		"dns_provider_zone_uuid", d.zoneByID[record.ID()].UUID())
-	for _, field := range []string{"provider_record_id", "type", "name", "content"} {
-		out.Set(field, d.attribute(record, field))
-	}
-	flags(out, record, "owned")
+func (d *dnsRecords) record(record *models.ManagedDnsRecord) *apiwrite.Map {
 	references := []any{}
-	for _, reference := range d.references[record.ID()] {
-		if resource := d.resources[morphKey(reference, "resource")]; resource != nil {
+	for _, reference := range d.references[record.ID] {
+		if resource := d.resources[morphKey(reference.ResourceType, reference.ResourceID)]; resource != nil {
 			references = append(references, resource)
 		}
 	}
-	out.Set("ownership_comment", dns.OwnershipComment(record.UUID()))
-	out.Set("references", references)
-	return out
+	return apiwrite.M("uuid", record.UUID, "integration_token_uuid", uuidOf[models.IntegrationToken](d.exporter, record.IntegrationTokenID),
+		"dns_provider_zone_uuid", d.zoneByID[record.ID].UUID, "provider_record_id", record.ProviderRecordID, "type", record.Type, "name", record.Name,
+		"content", record.Content, "owned", record.Owned, "ownership_comment", dns.OwnershipComment(record.UUID), "references", references)
 }
 
-func (e *exporter) integrationTokens(d *dnsRecords) []*apiwrite.Record {
-	list := []any{e.settings.Raw("cloudflare_tunnel_integration_token_id")}
+func (e *exporter) integrationTokens(d *dnsRecords) []*models.IntegrationToken {
+	list := []int64{}
+	if id := e.settings.CloudflareTunnelIntegrationTokenID; id != nil {
+		list = append(list, *id)
+	}
 	for _, resource := range e.resources() {
-		for _, link := range e.morph("secret_manager_link", "resourceable", "id", resource) {
-			list = append(list, link.Raw("integration_token_id"))
+		for _, link := range morph[models.SecretManagerLink](e, "resourceable", "id", resource) {
+			list = append(list, link.IntegrationTokenID)
 		}
 	}
 	for _, record := range d.records {
-		list = append(list, record.Raw("integration_token_id"), d.zoneByID[record.ID()].Raw("integration_token_id"))
+		list = append(list, record.IntegrationTokenID, d.zoneByID[record.ID].IntegrationTokenID)
 	}
-	tokens := []*apiwrite.Record{}
+	tokens := []*models.IntegrationToken{}
 	for _, id := range list {
-		if apiwrite.Bool(id) {
-			tokens = append(tokens, e.owned("integration_token", "integration token", id))
+		if id != 0 {
+			tokens = append(tokens, owned[models.IntegrationToken](e, "integration token", id))
 		}
 	}
-	return unique(tokens)
+	return unique(tokens, func(token *models.IntegrationToken) int64 { return token.ID })
 }
 
 func (e *exporter) secretLinks(resource *apiwrite.Record) []any {
-	return each(e.morph("secret_manager_link", "resourceable", "name", resource), func(link *apiwrite.Record) *apiwrite.Map {
-		name := link.Get("name")
-		if name == nil {
-			name = "default"
-		}
-		return apiwrite.M("uuid", link.UUID(), "name", name, "integration_token_uuid", e.uuidOf("integration_token", link.Raw("integration_token_id")), "settings", e.attribute(link, "settings"))
+	return each(morph[models.SecretManagerLink](e, "resourceable", "name", resource), func(link *models.SecretManagerLink) *apiwrite.Map {
+		return apiwrite.M("uuid", link.UUID, "name", link.Name, "integration_token_uuid", uuidOf[models.IntegrationToken](e, link.IntegrationTokenID),
+			"settings", link.Settings.Decode())
 	})
 }
 
@@ -630,22 +601,22 @@ func (e *exporter) certificates() []any {
 	for _, kind := range slices.Concat([]string{"application", "service", "service_application", "service_database", "application_preview"}, apiwrite.Databases) {
 		kinds[apiwrite.ModelOf(kind).Class] = kind
 	}
-	return each(e.list("ssl_certificate", "id", "server_id=$1", e.server.ID()), func(certificate *apiwrite.Record) *apiwrite.Map {
+	certificates := must(models.List[models.SslCertificate](e.Ctx, "id", "server_id=$1", e.server.ID))
+	return each(certificates, func(certificate *models.SslCertificate) *apiwrite.Map {
 		var kind, uuid any
-		if model, ok := kinds[certificate.Text("resource_type")]; ok && apiwrite.Bool(certificate.Raw("resource_id")) {
-			if resource := e.find(model, certificate.Raw("resource_id")); resource != nil {
+		if model, ok := kinds[phpvalue.OrEmpty(certificate.ResourceType)]; ok && apiwrite.Bool(certificate.ResourceID) {
+			if resource := first(e.list(model, "id", "id=$1", certificate.ResourceID)); resource != nil {
 				uuid, kind = resource.UUID(), model
 				if model != "application" && model != "service" {
 					kind = strings.TrimPrefix(resource.Model.Class, `App\Models\`)
 				}
 			}
 		}
-		out := e.fields(certificate, "ssl_certificate", "ssl_private_key", "configuration_dir", "mount_path", "common_name", "subject_alternative_names")
-		out.Set("valid_until", isoOf(certificate.Raw("valid_until")))
-		flags(out, certificate, "is_ca_certificate")
-		out.Set("resource_kind", kind)
-		out.Set("resource_uuid", uuid)
-		return out
+		return apiwrite.M("ssl_certificate", e.open(&certificate.SSLCertificate, "ssl_certificate", "ssl certificate "),
+			"ssl_private_key", e.open(&certificate.SSLPrivateKey, "ssl_private_key", "ssl certificate "),
+			"configuration_dir", certificate.ConfigurationDir, "mount_path", certificate.MountPath, "common_name", certificate.CommonName,
+			"subject_alternative_names", certificate.SubjectAlternativeNames.Decode(), "valid_until", certificate.ValidUntil.UTC().Format(isoTime),
+			"is_ca_certificate", certificate.IsCACertificate, "resource_kind", kind, "resource_uuid", uuid)
 	})
 }
 
@@ -666,14 +637,14 @@ func (e *exporter) scanPolicies() []any {
 	for _, application := range e.applications {
 		uuids[application.ID()] = application.UUID()
 	}
-	list, ofServer := []any{}, false
+	list, ofServer, server := []any{}, false, apiwrite.ModelOf("server").Class
 	for _, policy := range e.list("image_scan_policy", "id", "scope_type=$1 AND scope_id=$2 OR scope_type=$3 AND scope_id=ANY($4)",
-		e.server.Model.Class, e.server.ID(), apiwrite.ModelOf("application").Class, ids(e.applications)) {
-		isServer := policy.Text("scope_type") == e.server.Model.Class
+		server, e.server.ID, apiwrite.ModelOf("application").Class, ids(e.applications)) {
+		isServer := policy.Text("scope_type") == server
 		out := apiwrite.M("scope_kind", "application", "scope_uuid", uuids[apiwrite.Int(policy.Raw("scope_id"))])
 		if isServer {
 			ofServer = true
-			out = apiwrite.M("scope_kind", "server", "scope_uuid", e.server.UUID())
+			out = apiwrite.M("scope_kind", "server", "scope_uuid", e.server.UUID)
 		}
 		for _, field := range policyFields {
 			value := policy.Get(field)
@@ -685,7 +656,7 @@ func (e *exporter) scanPolicies() []any {
 		list = append(list, out)
 	}
 	if !ofServer && inherited.Len() > 0 {
-		out := apiwrite.M("scope_kind", "server", "scope_uuid", e.server.UUID())
+		out := apiwrite.M("scope_kind", "server", "scope_uuid", e.server.UUID)
 		for _, field := range policyFields {
 			out.Set(field, inherited.Get(field))
 		}
@@ -699,7 +670,7 @@ func (e *exporter) scanIgnores() []any {
 	resources := map[string][2]string{}
 	add := func(records []*apiwrite.Record, kind string) {
 		for _, r := range records {
-			resources[r.Model.Class+"|"+fmt.Sprint(r.ID())] = [2]string{kind, r.UUID()}
+			resources[morphKey(r.Model.Class, r.ID())] = [2]string{kind, r.UUID()}
 		}
 	}
 	add(e.applications, "application")
@@ -709,17 +680,17 @@ func (e *exporter) scanIgnores() []any {
 		add(e.parts("service_database", service), "service_database")
 	}
 	list := []any{}
-	for _, ignore := range must(models.ListOwnedRecords[models.ImageScanIgnore](e.Unit, e.team, "id", "resource_type IS NOT NULL")) {
-		resource, ok := resources[morphKey(ignore, "resource")]
+	for _, ignore := range must(models.ListOwned[models.ImageScanIgnore](e.Ctx, e.team, "id", "resource_type IS NOT NULL")) {
+		resource, ok := resources[morphKey(phpvalue.OrEmpty(ignore.ResourceType), ignore.ResourceID)]
 		if !ok {
 			continue
 		}
-		out := apiwrite.M("resource_kind", resource[0], "resource_uuid", resource[1])
-		for _, field := range []string{"vulnerability_id", "package", "reason"} {
-			out.Set(field, ignore.Get(field))
+		var expires any
+		if ignore.ExpiresAt != nil {
+			expires = ignore.ExpiresAt.UTC().Format(isoTime)
 		}
-		out.Set("expires_at", isoOf(ignore.Raw("expires_at")))
-		list = append(list, out)
+		list = append(list, apiwrite.M("resource_kind", resource[0], "resource_uuid", resource[1], "vulnerability_id", ignore.VulnerabilityID,
+			"package", ignore.Package, "reason", ignore.Reason, "expires_at", expires))
 	}
 	return list
 }

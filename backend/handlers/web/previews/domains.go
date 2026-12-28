@@ -18,6 +18,7 @@ import (
 	"app/internal/serverstate"
 	"app/internal/stopping"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const unreadableCompose = "Compose configuration could not be parsed. Preview domains were not changed."
@@ -128,7 +129,11 @@ func generatePreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite
 		}
 	}
 	if !editor.isCompose() || service == nil && len(rows) == 0 {
-		if err := previews.GenerateDomain(p.Unit, p.Record, editor.preview, compose.PreviewDomains{WithoutApplicationDomain: true}); err != nil {
+		app, err := models.Of[models.Application](p.Record)
+		if err != nil {
+			return nil, err
+		}
+		if err := previews.GenerateDomain(p.Unit, app, editor.preview, compose.PreviewDomains{WithoutApplicationDomain: true}); err != nil {
 			return nil, err
 		}
 		return done()
@@ -237,7 +242,11 @@ func randomHost(p *resources.Page, current string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	text, err := previews.GenerateURL(p.Unit, p.Record, id)
+	app, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return "", err
+	}
+	text, err := previews.GenerateURL(p.Unit, app, id)
 	if err != nil {
 		return "", err
 	}

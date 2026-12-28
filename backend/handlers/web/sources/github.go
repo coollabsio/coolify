@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -14,6 +15,7 @@ import (
 	"app/internal/gitsource"
 	"app/internal/inertia"
 	"app/internal/jobs/basic"
+	"app/internal/phpvalue"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webform"
@@ -22,13 +24,13 @@ import (
 )
 
 // resume sends the user back to the page of the new resource that started the setup of the app.
-func resume(c *webauth.Context, app *apiwrite.Record) *webauth.Response {
+func resume(c *webauth.Context, app *models.GithubApp) *webauth.Response {
 	from := c.Session.Get("from")
-	if !notEmpty(app.Get("installation_id")) || len(from.Items()) == 0 {
+	if !notEmpty(app.InstallationID) || len(from.Items()) == 0 {
 		return nil
 	}
 	c.Session.Forget("from")
-	if id, ok := from.Get("source_id").Integer(); !ok || id != app.ID() {
+	if id, ok := from.Get("source_id").Integer(); !ok || id != app.ID {
 		return nil
 	}
 	route, _ := from.Get("back").Str()
@@ -58,11 +60,15 @@ func GithubPage(tab string) webauth.Handler {
 }
 
 func githubPage(c *webauth.Context, tab string) (*webauth.Response, error) {
-	var app *apiwrite.Record
+	var source *apiwrite.Record
 	err := c.Write(func(u *apiwrite.Unit) (err error) {
-		app, err = Github.source(c, u)
+		source, err = Github.source(c, u)
 		return err
 	})
+	if err != nil {
+		return nil, err
+	}
+	app, err := models.Of[models.GithubApp](source)
 	if err != nil {
 		return nil, err
 	}
@@ -73,16 +79,16 @@ func githubPage(c *webauth.Context, tab string) (*webauth.Response, error) {
 	if tab == "show" {
 		tab = "general"
 	}
-	updates, name, page := managesSource(c, app), app.Text("name"), app.Text("html_url")
-	shown, uuid, registered := application.Kebab(name), app.UUID(), filled(app.Get("app_id"))
-	settings := gitsource.SettingsURL(page, app.Text("organization"), shown) + "/permissions"
+	updates, name, page := manages(c, app.IsSystemWide, app.TeamID), app.Name, app.HTMLURL
+	shown, uuid, registered := application.Kebab(name), app.UUID, app.AppID != nil
+	settings := gitsource.SettingsURL(page, phpvalue.OrEmpty(app.Organization), shown) + "/permissions"
 	var installation, rename, derived any
 	if updates {
 		state, err := githubState(c, app, "install")
 		if err != nil {
 			return nil, err
 		}
-		installation, rename = gitsource.InstallURL(app, shown, state), gitsource.SettingsURL(page, app.Text("organization"), name)
+		installation, rename = gitsource.InstallURL(app, shown, state), gitsource.SettingsURL(page, phpvalue.OrEmpty(app.Organization), name)
 	}
 	if api, err := gitsource.GithubAPIURL(page); err == nil {
 		derived = api
@@ -92,8 +98,8 @@ func githubPage(c *webauth.Context, tab string) (*webauth.Response, error) {
 		title = "GitHub App"
 	}
 	props := inertia.P("title", title+" | Sources | Coolify", "activeTab", tab, "isRegistered", registered,
-		"githubApp", inertia.P("uuid", uuid, "name", name, "displayName", shown, "derivedApiUrl", derived, "organization", app.Get("organization"),
-			"isInstalled", filled(app.Get("installation_id")), "isConnected", githubConnected(app)),
+		"githubApp", inertia.P("uuid", uuid, "name", name, "displayName", shown, "derivedApiUrl", derived, "organization", app.Organization,
+			"isInstalled", app.InstallationID != nil, "isConnected", githubConnected(app)),
 		"can", inertia.P("update", updates, "delete", updates, "create", c.Team.Admin(), "makeSystemWide", c.User.InstanceAdmin()), "isCloud", c.Cloud(),
 		"urls", inertia.P("save", Github.path(c, "save", uuid), "checkPermissions", Github.path(c, "check-permissions", uuid), "testConnection", Github.path(c, "test-connection", uuid),
 			"syncName", Github.path(c, "sync-name", uuid), "manual", Github.path(c, "manual", uuid), "delete", Github.path(c, "delete", uuid), "settings", c.Path("settings.index"),
@@ -120,7 +126,7 @@ func githubPage(c *webauth.Context, tab string) (*webauth.Response, error) {
 	}
 	applications := []inertia.Props{}
 	if tab == "resources" {
-		uses, err := usesOf(c, app)
+		uses, err := Github.usesOf(c, app.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -130,55 +136,60 @@ func githubPage(c *webauth.Context, tab string) (*webauth.Response, error) {
 	}
 	return c.Render("Source/Github", append(props, inertia.P("menu", menu, "searchItems", search,
 		"navContext", []inertia.Props{inertia.P("depth", 0, "label", "Sources", "backTitle", "Back to Integrations", "name", title)},
-		"form", githubForm(app, updates, shown), "installationAccount", app.Get("installation_account"), "privateKeys", keys,
+		"form", githubForm(c, app, updates, shown), "installationAccount", app.InstallationAccount, "privateKeys", keys,
 		"permissions", githubPermissions(app), "applications", applications)...))
 }
 
-func githubForm(app *apiwrite.Record, updates bool, name string) inertia.Props {
-	secret := func(field string) any {
-		if updates {
-			return app.Get(field)
+func githubForm(c *webauth.Context, app *models.GithubApp, updates bool, name string) inertia.Props {
+	// An unreadable secret is null.
+	secret := func(value *models.Secret) any {
+		if !updates || value == nil {
+			return nil
 		}
-		return nil
+		text, err := value.Open(c.App.Crypt)
+		if err != nil {
+			return nil
+		}
+		return text
 	}
-	return inertia.P("name", name, "organization", app.Get("organization"), "apiUrl", app.Get("api_url"), "htmlUrl", app.Get("html_url"), "customUser", app.Get("custom_user"),
-		"customPort", app.Get("custom_port"), "appId", app.Get("app_id"), "installationId", app.Get("installation_id"), "clientId", app.Get("client_id"),
-		"clientSecret", secret("client_secret"), "webhookSecret", secret("webhook_secret"), "isSystemWide", apiwrite.Bool(app.Get("is_system_wide")), "privateKeyId", app.Get("private_key_id"))
+	return inertia.P("name", name, "organization", app.Organization, "apiUrl", app.APIURL, "htmlUrl", app.HTMLURL, "customUser", app.CustomUser,
+		"customPort", app.CustomPort, "appId", app.AppID, "installationId", app.InstallationID, "clientId", app.ClientID,
+		"clientSecret", secret(app.ClientSecret), "webhookSecret", secret(app.WebhookSecret), "isSystemWide", app.IsSystemWide, "privateKeyId", app.PrivateKeyID)
 }
 
-func githubPermissions(app *apiwrite.Record) inertia.Props {
+func githubPermissions(app *models.GithubApp) inertia.Props {
 	events := []string{}
-	for _, event := range webaction.Elements(app.Get("webhook_events")) {
+	for _, event := range webaction.Elements(app.WebhookEvents.Decode()) {
 		events = append(events, apiwrite.String(event))
 	}
 	deployments, runners := []string{}, []string{}
-	if app.Get("deployments") != "write" {
+	if phpvalue.OrEmpty(app.Deployments) != "write" {
 		deployments = append(deployments, `Repository permission "Deployments": write`)
 	}
-	if webform.Blank(app.Get("organization")) {
+	if !filled(app.Organization) {
 		runners = append(runners, "An organization (runners are registered at organization level)")
 	}
-	if app.Get("organization_self_hosted_runners") != "write" {
+	if phpvalue.OrEmpty(app.OrganizationSelfHostedRunners) != "write" {
 		runners = append(runners, `Organization permission "Self-hosted runners": write`)
 	}
-	if actions := app.Get("actions"); actions != "read" && actions != "write" {
+	if actions := phpvalue.OrEmpty(app.Actions); actions != "read" && actions != "write" {
 		runners = append(runners, `Repository permission "Actions": read`)
 	}
 	if !slices.Contains(events, "workflow_job") {
 		runners = append(runners, `Webhook event "Workflow job"`)
 	}
-	return inertia.P("contents", app.Get("contents"), "metadata", app.Get("metadata"), "pullRequests", app.Get("pull_requests"), "deployments", app.Get("deployments"),
-		"organizationSelfHostedRunners", app.Get("organization_self_hosted_runners"), "actions", app.Get("actions"), "webhookEvents", strings.Join(events, ", "),
+	return inertia.P("contents", app.Contents, "metadata", app.Metadata, "pullRequests", app.PullRequests, "deployments", app.Deployments,
+		"organizationSelfHostedRunners", app.OrganizationSelfHostedRunners, "actions", app.Actions, "webhookEvents", strings.Join(events, ", "),
 		"missingDeploymentRequirements", deployments, "missingRunnerRequirements", runners)
 }
 
 // githubRegistration is the step of an app that GitHub does not know yet.
-func githubRegistration(c *webauth.Context, app *apiwrite.Record, updates bool, shown string) (inertia.Props, error) {
+func githubRegistration(c *webauth.Context, app *models.GithubApp, updates bool, shown string) (inertia.Props, error) {
 	addresses, err := readEndpoints(c, true)
 	if err != nil {
 		return nil, err
 	}
-	organization, form := app.Get("organization"), c.Form()
+	organization, form := app.Organization, c.Form()
 	var manifest, hook any
 	if updates {
 		state, err := githubState(c, app, "manifest")
@@ -188,7 +199,7 @@ func githubRegistration(c *webauth.Context, app *apiwrite.Record, updates bool, 
 		if address := config.Get().ServeoURL; address != "" {
 			hook = address
 		}
-		manifest = inertia.P("name", shown, "organization", organization, "htmlUrl", app.Get("html_url"), "state", state, "isDev", c.App.Env == "local", "devWebhook", hook)
+		manifest = inertia.P("name", shown, "organization", organization, "htmlUrl", app.HTMLURL, "state", state, "isDev", c.App.Env == "local", "devWebhook", hook)
 	}
 	return inertia.P("showEndpointChoice", choosesEndpoint(c), "endpointOptions", endpointOptions(addresses.all()), "webhookEndpoint", addresses.first(c), "hasPublicWebhookEndpoint", addresses.public(),
 		"previewDeploymentPermissions", !form.Has("previews") || webaction.Truthy(form.Get("previews")), "deploymentStatusPermissions", !form.Has("deployments") || webaction.Truthy(form.Get("deployments")),
@@ -275,10 +286,10 @@ func answerGithub(c *webauth.Context, err error) (*webauth.Response, error) {
 }
 
 // ownGithub reads an app that the user can change.
-func ownGithub(c *webauth.Context) (app *apiwrite.Record, err error) {
-	err = Github.change(c, func(_ *apiwrite.Unit, record *apiwrite.Record) error {
-		app = record
-		return nil
+func ownGithub(c *webauth.Context) (app *models.GithubApp, err error) {
+	err = Github.change(c, func(_ *apiwrite.Unit, source *apiwrite.Record) (err error) {
+		app, err = models.Of[models.GithubApp](source)
+		return err
 	})
 	return app, err
 }
@@ -289,8 +300,11 @@ func CheckGithubPermissions(c *webauth.Context) (*webauth.Response, error) {
 		return answerSource(c, err)
 	}
 	missing := []string{}
-	for _, field := range []struct{ column, label string }{{"app_id", "App ID"}, {"private_key_id", "Private Key"}} {
-		if !apiwrite.Bool(app.Get(field.column)) {
+	for _, field := range []struct {
+		value *int64
+		label string
+	}{{app.AppID, "App ID"}, {app.PrivateKeyID, "Private Key"}} {
+		if !apiwrite.Bool(field.value) {
 			missing = append(missing, field.label)
 		}
 	}
@@ -298,8 +312,8 @@ func CheckGithubPermissions(c *webauth.Context) (*webauth.Response, error) {
 		return webaction.AnswerToast(c, "error", "Cannot fetch permissions. Please set the following required fields first: "+strings.Join(missing, ", "))
 	}
 	// The name is only a label: a failure does not stop the check.
-	_, _ = syncGithubName(c, app, app.Get("app_id"), app.Get("private_key_id"))
-	if err := basic.RefreshGithubPermissions(c, webshell.Jobs(c), app.ID()); err != nil {
+	_, _ = syncGithubName(c, app, *app.AppID, *app.PrivateKeyID)
+	if err := basic.RefreshGithubPermissions(c, webshell.Jobs(c), app.ID); err != nil {
 		return answerGithub(c, err)
 	}
 	return webaction.AnswerToast(c, "success", "Github App permissions updated.")
@@ -313,11 +327,11 @@ func TestGithubConnection(c *webauth.Context) (*webauth.Response, error) {
 	if !githubConnected(app) {
 		return webaction.AnswerToast(c, "error", "GitHub App is not fully set up. Please complete installation first.")
 	}
-	if app.Get("private_key_id") == nil {
+	if app.PrivateKeyID == nil {
 		return webaction.AnswerToast(c, "error", "Private Key not found. Please select a valid private key.")
 	}
 	git := client(c)
-	source, err := git.Github(c, app.ID())
+	source, err := git.Github(c, app.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -333,9 +347,9 @@ func TestGithubConnection(c *webauth.Context) (*webauth.Response, error) {
 
 // syncGithubName is syncGithubAppName(): the app and its key get the name that GitHub knows. The app also gets the given ID
 // and key.
-func syncGithubName(c *webauth.Context, app *apiwrite.Record, appID, keyID any) (string, error) {
+func syncGithubName(c *webauth.Context, app *models.GithubApp, appID, keyID int64) (string, error) {
 	var sealed string
-	err := c.App.DB.QueryRowContext(c, `SELECT private_key FROM private_keys WHERE id=$1 AND team_id=$2`, keyID, app.Raw("team_id")).Scan(&sealed)
+	err := c.App.DB.QueryRowContext(c, `SELECT private_key FROM private_keys WHERE id=$1 AND team_id=$2`, keyID, app.TeamID).Scan(&sealed)
 	if err != nil {
 		return "", err
 	}
@@ -343,16 +357,16 @@ func syncGithubName(c *webauth.Context, app *apiwrite.Record, appID, keyID any) 
 	if err != nil {
 		return "", errors.New("The payload is invalid.")
 	}
-	token, err := gitsource.SignGithubJWT(pem, apiwrite.String(appID), c.App.Now())
+	token, err := gitsource.SignGithubJWT(pem, strconv.FormatInt(appID, 10), c.App.Now())
 	if err != nil {
 		return "", errors.New(unreadable)
 	}
-	slug, err := client(c).AppSlug(c, app.Text("api_url"), token)
+	slug, err := client(c).AppSlug(c, app.APIURL, token)
 	if err != nil || !filled(slug) {
 		return "", err
 	}
 	return slug, c.Write(func(u *apiwrite.Unit) error {
-		app, err := models.Load[models.GithubApp](u.Ctx, "id=$1", app.ID())
+		app, err := models.Load[models.GithubApp](u.Ctx, "id=$1", app.ID)
 		if err != nil || app == nil {
 			return errors.Join(err, webauth.NotFound)
 		}
@@ -368,9 +382,9 @@ func syncGithubName(c *webauth.Context, app *apiwrite.Record, appID, keyID any) 
 }
 
 func SyncGithubName(c *webauth.Context) (*webauth.Response, error) {
-	var app *apiwrite.Record
+	var app *models.GithubApp
 	err := c.Write(func(u *apiwrite.Unit) (err error) {
-		app, err = Github.source(c, u)
+		app, err = githubApp(c, u)
 		return err
 	})
 	if err != nil {
@@ -380,7 +394,7 @@ func SyncGithubName(c *webauth.Context) (*webauth.Response, error) {
 	if errs := form.Validate(nil, apiwrite.F("appId", "nullable|integer"), apiwrite.F("privateKeyId", "nullable|integer")); errs.Any() {
 		return nil, webauth.Errors(errs)
 	}
-	if !managesSource(c, app) {
+	if !manages(c, app.IsSystemWide, app.TeamID) {
 		return answerSource(c, webauth.Forbidden)
 	}
 	appID, keyID := apiwrite.Int(form.Get("appId")), apiwrite.Int(form.Get("privateKeyId"))
@@ -390,7 +404,7 @@ func SyncGithubName(c *webauth.Context) (*webauth.Response, error) {
 	if appID == 0 {
 		return answer("error", "App ID is required before synchronizing the GitHub App name.", nil)
 	}
-	known, err := models.ExistsOwned[models.PrivateKey](c, apiwrite.Int(app.Raw("team_id")), "id=$2", keyID)
+	known, err := models.ExistsOwned[models.PrivateKey](c, app.TeamID, "id=$2", keyID)
 	if err != nil {
 		return nil, err
 	}

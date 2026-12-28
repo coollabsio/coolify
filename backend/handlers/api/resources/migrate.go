@@ -29,7 +29,7 @@ func Migrate(kind string) apiwrite.Handler {
 		if to == nil {
 			return nil, apiwrite.NotFound("Destination")
 		}
-		if err := c.Authorize("placeResource", &apiwrite.Resource{Record: to.Server}); err != nil {
+		if err := cloneresource.AuthorizePlacement(c, to.Server); err != nil {
 			return nil, err
 		}
 		from, err := cloneresource.DestinationOf(c.Unit, res.Record)

@@ -159,7 +159,11 @@ func Cancel(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d 
 			return nil, err
 		}
 	}
-	if err := deployqueue.AdvanceAfterCancel(u, app.Record, server); err != nil {
+	application, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
+	if err := deployqueue.AdvanceAfterCancel(u, application, server); err != nil {
 		return nil, err
 	}
 	if failed == nil {
@@ -180,7 +184,7 @@ func cancelledOn(u *apiwrite.Unit, app *resourcepage.Resource, d *models.Applica
 		if err != nil || server == nil {
 			return nil, err
 		}
-		id = new(server.ID())
+		id = &server.ID
 	}
 	owned, err := models.ExistsOwned[models.Server](u.Ctx, app.Team, "id=$2", id)
 	if err != nil || !owned {
@@ -223,16 +227,20 @@ func DeployAnyway(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resour
 	if err != nil {
 		return nil, err
 	}
-	request := deployqueue.Request{Application: app.Record, UUID: uuid, PullRequest: d.PullRequestID, Commit: d.Commit, GitType: d.GitType,
+	application, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
+	request := deployqueue.Request{Application: application, UUID: uuid, PullRequest: d.PullRequestID, Commit: d.Commit, GitType: d.GitType,
 		OnlyThisServer: d.OnlyThisServer, ImageTag: d.DockerRegistryImageTag, BypassedBy: &c.User.ID}
-	if image, ok := gate.Get("repo_digest").(string); ok && app.Text("build_pack") == "dockerimage" {
+	if image, ok := gate.Get("repo_digest").(string); ok && application.BuildPack == "dockerimage" {
 		request.PinnedImage = image
 	}
 	if request.Server, err = deploymentServer(u, app, d); err != nil {
 		return nil, err
 	}
 	if request.Server != nil && d.DestinationID != nil {
-		if request.Destination, err = webplace.First(u, "standalone_docker", "id", "id=$1 AND server_id=$2", apiwrite.Int(*d.DestinationID), request.Server.ID()); err != nil {
+		if request.Destination, err = webplace.First(u, "standalone_docker", "id", "id=$1 AND server_id=$2", apiwrite.Int(*d.DestinationID), request.Server.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -279,7 +287,7 @@ func DownloadAll(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resourc
 }
 
 // deploymentServer is Application::deploymentServer(): the server of the deployment, or nil when the application does not run on it anymore.
-func deploymentServer(u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue) (*apiwrite.Record, error) {
+func deploymentServer(u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue) (*models.Server, error) {
 	own, err := app.Server(u)
 	if err != nil {
 		return nil, err
@@ -288,8 +296,8 @@ func deploymentServer(u *apiwrite.Unit, app *resourcepage.Resource, d *models.Ap
 	if d.ServerID != nil {
 		id = *d.ServerID
 	}
-	if own != nil && own.ID() == id {
+	if own != nil && own.ID == id {
 		return own, nil
 	}
-	return webplace.First(u, "server", "id", "id=$1 AND id IN (SELECT server_id FROM additional_destinations WHERE application_id=$2)", id, app.ID())
+	return models.First[models.Server](u.Ctx, "id", "id=$1 AND id IN (SELECT server_id FROM additional_destinations WHERE application_id=$2)", id, app.ID())
 }

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -26,15 +27,15 @@ const (
 
 type databaseBackup struct {
 	*subject
-	backup                            *apiwrite.Record
+	backup                            *models.ScheduledDatabaseBackup
 	name, kind, frequency             string
 	trigger, triggerLabel, about, url string
 	kindValue                         any
 }
 
 func (b *builder) databaseBackup() databaseBackup {
-	d := databaseBackup{subject: b.subject("database"), backup: b.model("backup"), kind: b.text("database_name"), trigger: b.text("trigger")}
-	d.name, d.frequency = d.Text("name"), d.backup.Text("frequency")
+	d := databaseBackup{subject: b.subject("database"), backup: arg[models.ScheduledDatabaseBackup](b, "backup"), kind: b.text("database_name"), trigger: b.text("trigger")}
+	d.name, d.frequency = d.Text("name"), d.backup.Frequency
 	if d.trigger == "" {
 		d.trigger = "scheduled"
 	}
@@ -75,7 +76,7 @@ func (d databaseBackup) email(subject, view string, pairs ...any) Mail {
 
 func backupFailed(b *builder) *Notification {
 	d, output := b.databaseBackup(), b.text("output")
-	n := &Notification{event: "backup_failure", thread: "backup_failure", about: d.subject, ability: "viewSensitive", throttled: d.backup, minutes: reminderMinutes}
+	n := &Notification{event: "backup_failure", thread: "backup_failure", about: d.subject, ability: "viewSensitive", throttled: throttleOf[models.ScheduledDatabaseBackup](d.backup.ID), minutes: reminderMinutes}
 	const title = "Database backup failed"
 	n.alert(DiscordError, ":cross_mark: "+title, d.about+" has FAILED.", title, d.about+" has FAILED."+d.slack()+"\n\n*Error Output:* "+output)
 	n.discord.Critical = true
@@ -119,12 +120,12 @@ func backupSuccess(b *builder) *Notification {
 
 func backupUploadFailed(b *builder) *Notification {
 	d, failure, page := b.databaseBackup(), b.text("s3_error"), ""
-	if id := d.backup.Raw("s3_storage_id"); id != nil {
-		if s3 := first[models.S3Storage](b, "id=$1", id); s3 != nil {
+	if id := d.backup.S3StorageID; id != nil {
+		if s3 := first[models.S3Storage](b, "id=$1", *id); s3 != nil {
 			page = b.base + "/storages/" + s3.UUID
 		}
 	}
-	n := &Notification{event: "backup_failure", thread: "backup_failure", about: d.subject, ability: "viewSensitive", throttled: d.backup, minutes: reminderMinutes}
+	n := &Notification{event: "backup_failure", thread: "backup_failure", about: d.subject, ability: "viewSensitive", throttled: throttleOf[models.ScheduledDatabaseBackup](d.backup.ID), minutes: reminderMinutes}
 	const title = "Database backup succeeded locally, storage upload failed"
 	created := d.about + " was created successfully on local storage, but failed to upload to "
 	slack := created + "the backup storage." + d.slack() + "\n\n*Storage Error:* " + failure
@@ -174,27 +175,27 @@ func (b *builder) moment(name string) any {
 }
 
 // resourceOf loads a morph relation of a backup or a volume.
-func (b *builder) resourceOf(rec *apiwrite.Record, relation string) *apiwrite.Record {
-	class := strings.TrimPrefix(rec.Text(relation+"_type"), `App\Models\`)
-	if class == "" || rec.Raw(relation+"_id") == nil {
+func (b *builder) resourceOf(class string, id any) *apiwrite.Record {
+	class = strings.TrimPrefix(class, `App\Models\`)
+	if class == "" || id == nil {
 		return nil
 	}
-	return b.one(kindOf(class), "id=$1", rec.Raw(relation+"_id"))
+	return b.one(kindOf(class), "id=$1", id)
 }
 
 func backupMissing(b *builder) *Notification {
-	backup := b.model("backup")
-	database := b.place(b.resourceOf(backup, "database"))
+	backup := arg[models.ScheduledDatabaseBackup](b, "backup")
+	database := b.place(b.resourceOf(backup.DatabaseType, backup.DatabaseID))
 	name := ""
 	switch {
 	case database != nil && database.Raw("name") != nil:
 		name = database.Text("name")
-	case backup.Raw("description") != nil:
-		name = backup.Text("description")
+	case backup.Description != nil:
+		name = *backup.Description
 	default:
-		name = backup.UUID()
+		name = backup.UUID
 	}
-	days, last := backup.Get("missing_backup_notification_days"), b.moment("lastExecutionAt")
+	days, last := backup.MissingBackupNotificationDays, b.moment("lastExecutionAt")
 	text := sprint("The enabled backup schedule for %s has produced no executions in the last %s day(s).", name, apiwrite.String(days))
 	n := &Notification{event: "backup_failure", thread: "backup_failure", about: database}
 	const title = "Scheduled database backup missing"
@@ -202,7 +203,7 @@ func backupMissing(b *builder) *Notification {
 	n.discord.Critical = true
 	n.cards(title, "error", text, text)
 	n.telegram = "Coolify: " + text
-	n.webhook = apiwrite.M("database_name", name, "days", days, "last_execution_at", last, "success", false, "message", title, "event", "backup_missing", "backup_uuid", backup.UUID())
+	n.webhook = apiwrite.M("database_name", name, "days", days, "last_execution_at", last, "success", false, "message", title, "event", "backup_missing", "backup_uuid", backup.UUID)
 	n.mail = email("Coolify: [ACTION REQUIRED] No recent backup for "+name, "backup-missing", "database_name", name, "days", days, "last_execution_at", last)
 	return n
 }
@@ -211,21 +212,21 @@ type volumeBackup struct {
 	about                       *subject
 	resource, target, frequency string
 	url                         string
-	backup                      *apiwrite.Record
+	backup                      *models.ScheduledVolumeBackup
 	storage                     string // "Volume name (resource)"
 }
 
-func (b *builder) volumeBackup(backup *apiwrite.Record) volumeBackup {
+func (b *builder) volumeBackup(backup *models.ScheduledVolumeBackup) volumeBackup {
 	v := volumeBackup{backup: backup, resource: "Unknown resource", target: "Volume Unknown storage"}
 	if backup != nil {
-		v.frequency = backup.Text("frequency")
-		if volume := b.resourceOf(backup, "backupable"); volume != nil {
+		v.frequency = backup.Frequency
+		if volume := b.resourceOf(backup.BackupableType, backup.BackupableID); volume != nil {
 			if volume.Model.Type == "local_file_volume" {
 				v.target = "Directory " + volume.Text("fs_path")
 			} else {
 				v.target = "Volume " + volume.Text("name")
 			}
-			if v.about = b.place(b.resourceOf(volume, "resource")); v.about != nil {
+			if v.about = b.place(b.resourceOf(volume.Text("resource_type"), volume.Raw("resource_id"))); v.about != nil {
 				if v.about.Raw("name") != nil {
 					v.resource = v.about.Text("name")
 				}
@@ -241,6 +242,13 @@ func (b *builder) volumeBackup(backup *apiwrite.Record) volumeBackup {
 	return v
 }
 
+func (v volumeBackup) throttle() *throttle {
+	if v.backup == nil {
+		return nil
+	}
+	return throttleOf[models.ScheduledVolumeBackup](v.backup.ID)
+}
+
 func (v volumeBackup) finish(n *Notification) {
 	n.about = v.about
 	n.buttons = links("Open resource in Coolify", v.url)
@@ -253,8 +261,8 @@ func (v volumeBackup) finish(n *Notification) {
 }
 
 func volumeBackupFailed(b *builder) *Notification {
-	v, output := b.volumeBackup(b.model("backup")), b.text("output")
-	n := &Notification{event: "backup_failure", thread: "backup_failure", ability: "viewSensitive", throttled: v.backup, minutes: reminderMinutes}
+	v, output := b.volumeBackup(arg[models.ScheduledVolumeBackup](b, "backup")), b.text("output")
+	n := &Notification{event: "backup_failure", thread: "backup_failure", ability: "viewSensitive", throttled: v.throttle(), minutes: reminderMinutes}
 	summary := "Storage backup of " + v.storage + " has FAILED."
 	const title = "Storage backup failed"
 	n.alert(DiscordError, ":cross_mark: "+title, summary, title, summary+"\n\n*Frequency:* "+v.frequency+"\n\n*Error Output:* "+output)
@@ -275,8 +283,8 @@ func volumeBackupFailed(b *builder) *Notification {
 }
 
 func volumeBackupMissing(b *builder) *Notification {
-	v, last := b.volumeBackup(b.model("backup")), b.moment("lastExecutionAt")
-	days := v.backup.Get("missing_backup_notification_days")
+	v, last := b.volumeBackup(arg[models.ScheduledVolumeBackup](b, "backup")), b.moment("lastExecutionAt")
+	days := v.backup.MissingBackupNotificationDays
 	summary := sprint("The enabled storage backup schedule for %s has produced no executions in the last %s day(s).", v.storage, apiwrite.String(days))
 	const title = "Scheduled storage backup missing"
 	n := &Notification{event: "backup_failure", thread: "backup_failure"}
@@ -285,19 +293,19 @@ func volumeBackupMissing(b *builder) *Notification {
 	n.cards(title, "error", summary, summary)
 	n.telegram = "Coolify: " + summary
 	n.webhook = apiwrite.M("success", false, "message", title, "event", "volume_backup_missing", "resource_name", v.resource, "storage", v.target,
-		"backup_uuid", v.backup.UUID(), "days", days, "last_execution_at", last)
+		"backup_uuid", v.backup.UUID, "days", days, "last_execution_at", last)
 	v.finish(n)
 	n.mail = email("Coolify: [ACTION REQUIRED] No recent storage backup for "+v.resource, "volume-backup-missing", "summary", summary, "last_execution_at", last, "url", v.url)
 	return n
 }
 
 func volumeBackupSuccess(b *builder) *Notification {
-	v, warning, failed := b.volumeBackup(b.model("backup")), b.text("warning"), b.flag("uploadFailed", false)
+	v, warning, failed := b.volumeBackup(arg[models.ScheduledVolumeBackup](b, "backup")), b.text("warning"), b.flag("uploadFailed", false)
 	warned := warning != "" && warning != "0"
 	n := &Notification{event: "backup_success", thread: "backup_success"}
 	cardTitle, cardLevel := "Storage backup successful", "success"
 	if warned {
-		n.event, n.thread, n.ability, n.throttled, n.minutes = "backup_failure", "backup_failure", "viewSensitive", v.backup, reminderMinutes
+		n.event, n.thread, n.ability, n.throttled, n.minutes = "backup_failure", "backup_failure", "viewSensitive", v.throttle(), reminderMinutes
 		cardTitle, cardLevel = "Storage backup succeeded with a warning", "warning"
 	}
 	summaryOf := func(warning string) string {
@@ -334,15 +342,15 @@ func volumeBackupSuccess(b *builder) *Notification {
 }
 
 func volumeRecoveryFailed(b *builder) *Notification {
-	execution := b.model("execution")
-	v := b.volumeBackup(b.one("scheduled_volume_backup", "id=$1", execution.Raw("scheduled_volume_backup_id")))
+	execution := arg[models.ScheduledVolumeBackupExecution](b, "execution")
+	v := b.volumeBackup(first[models.ScheduledVolumeBackup](b, "id=$1", execution.ScheduledVolumeBackupID))
 	reason := map[string]string{
 		"s3_auth": "S3 credentials were rejected", "s3_bucket": "S3 bucket is missing", "remote_command": "A command on the server failed",
-	}[execution.Text("recovery_error")]
+	}[phpvalue.OrEmpty(execution.RecoveryError)]
 	if reason == "" {
 		reason = "Unknown error"
 	}
-	stopped := apiwrite.Bool(execution.Get("stop_recovery_pending"))
+	stopped := execution.StopRecoveryPending
 	summary := "Recovery after the storage backup of " + v.storage + " failed: " + reason + "."
 	if stopped {
 		summary += " The containers stopped for the backup are still stopped, and new backups of this storage are skipped until you retry the recovery."
@@ -356,7 +364,7 @@ func volumeRecoveryFailed(b *builder) *Notification {
 	n.cards(title, "error", "[ACTION REQUIRED] "+summary, "[ACTION REQUIRED] "+summary)
 	n.telegram = "Coolify: [ACTION REQUIRED] " + summary
 	n.webhook = apiwrite.M("success", false, "message", title, "event", "volume_backup_recovery_failed", "resource_name", v.resource, "storage", v.target,
-		"execution_uuid", execution.UUID(), "reason", execution.Get("recovery_error"), "containers_stopped", stopped)
+		"execution_uuid", execution.UUID, "reason", execution.RecoveryError, "containers_stopped", stopped)
 	v.finish(n)
 	n.mail = email("Coolify: [ACTION REQUIRED] Storage backup recovery FAILED for "+v.resource, "volume-backup-recovery-failed", "summary", summary, "url", v.url)
 	return n

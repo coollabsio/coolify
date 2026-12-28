@@ -46,7 +46,7 @@ func (i *importer) importServer(payload *apiwrite.Map, key *apiwrite.Record) {
 	check1(server.Set("proxy", proxy))
 	check1(i.Save(server))
 	i.importSettings(must(i.ServerSettings(server.ID())), payload)
-	i.server = i.find("server", "id=$1", server.ID())
+	i.server = must(models.Find[models.Server](i.Ctx, server.ID()))
 }
 
 func (i *importer) importSettings(settings *apiwrite.Record, payload *apiwrite.Map) {
@@ -103,7 +103,7 @@ var notImported = []string{"id", "server_id", "created_at", "updated_at", "is_re
 func (i *importer) importDestinations(sent []any) {
 	existing := map[string][]*apiwrite.Record{}
 	for _, kind := range []string{"standalone_docker", "swarm_docker"} {
-		existing[kind] = must(i.List(kind, "id", "server_id=$1", i.server.ID()))
+		existing[kind] = must(i.List(kind, "id", "server_id=$1", i.server.ID))
 	}
 	if len(sent) == 0 {
 		if model := first(slices.Concat(existing["standalone_docker"], existing["swarm_docker"])); model != nil {
@@ -133,7 +133,7 @@ func (i *importer) importDestinations(sent []any) {
 		} else {
 			model = i.New(kind)
 			check1(model.Fill(apiwrite.M("uuid", i.freeUUID(kind, uuid, 0), "name", or(payload.Get("name"), fallback), "network", or(payload.Get("network"), fallback),
-				"server_id", i.server.ID())))
+				"server_id", i.server.ID)))
 		}
 		check1(i.SaveQuietly(model))
 		if original == "" {
@@ -207,7 +207,7 @@ func (i *importer) runnerConfig(value any) {
 	}
 	config := i.New("github_runner_config")
 	values := fields(payload, "docker_mode", "runner_image", "cpu_limit", "memory_limit")
-	values.Set("server_id", i.server.ID())
+	values.Set("server_id", i.server.ID)
 	values.Set("github_app_id", app.ID())
 	values.Set("labels", Values(payload.Get("labels")))
 	values.Set("is_enabled", false)

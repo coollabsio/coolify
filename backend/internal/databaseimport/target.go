@@ -9,6 +9,7 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/databaseops"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/models"
 )
@@ -51,21 +52,21 @@ func Standalone(u *apiwrite.Unit, database *apiwrite.Record) (Target, error) {
 }
 
 // OfService is a database of a service as the target of an import.
-func OfService(u *apiwrite.Unit, database, service *apiwrite.Record) (Target, error) {
-	name := database.Text("name") + "-" + service.UUID()
+func OfService(u *apiwrite.Unit, database *apiwrite.Record, service *models.Service) (Target, error) {
+	name := database.Text("name") + "-" + service.UUID
 	target := Target{
 		Database: database, Type: database.Text("custom_type"), Kind: "service_database", Image: database.Text("image"),
-		Swarm: service.Text("destination_type") == `App\Models\SwarmDocker`, Container: name, Network: "coolify", BackupName: name,
+		Swarm: phpvalue.OrEmpty(service.DestinationType) == `App\Models\SwarmDocker`, Container: name, Network: "coolify", BackupName: name,
 	}
 	if php.Blank(database.Raw("custom_type")) {
 		target.Type = compose.DatabaseTypeOfImage(target.Image)
 	}
 	var err error
-	if target.Server, err = remote.LoadServer(u.Ctx, u.Tx, apiwrite.Int(service.Raw("server_id"))); err != nil {
+	if target.Server, err = remote.LoadServer(u.Ctx, u.Tx, apiwrite.Int(service.ServerID)); err != nil {
 		return target, err
 	}
 	if !target.Swarm {
-		err = u.Tx.QueryRowContext(u.Ctx, "SELECT network FROM standalone_dockers WHERE id=$1", service.Raw("destination_id")).Scan(&target.Network)
+		err = u.Tx.QueryRowContext(u.Ctx, "SELECT network FROM standalone_dockers WHERE id=$1", service.DestinationID).Scan(&target.Network)
 		if errors.Is(err, sql.ErrNoRows) {
 			err = nil
 		}

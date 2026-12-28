@@ -81,60 +81,67 @@ func textOf(in apiwrite.Input, name string) string {
 	return text
 }
 
-func teamKey(c *webauth.Context, u *apiwrite.Unit, id int64) (*apiwrite.Record, error) {
-	keys, err := models.ListOwnedRecords[models.PrivateKey](u, c.Team.ID, "id", "id=$2", id)
-	if err != nil {
-		return nil, err
+func teamKey(c *webauth.Context, u *apiwrite.Unit, id int64) (*models.PrivateKey, error) {
+	key, err := models.FirstOwned[models.PrivateKey](u.Ctx, c.Team.ID, "id", "id=$2", id)
+	if err == nil && key == nil {
+		err = missingID("PrivateKey", id)
 	}
-	if len(keys) == 0 {
-		return nil, missingID("PrivateKey", id)
-	}
-	return keys[0], nil
+	return key, err
 }
 
-// application is an application that is not saved, only to read its repository. source is its private Git App or key.
-func (t *scanTarget) application(u *apiwrite.Unit) (app, source *apiwrite.Record, err error) {
+// application is an application that is not saved, only to read its repository. kind and uuid name its private Git App or key as
+// the source of a link.
+func (t *scanTarget) application(u *apiwrite.Unit) (app *apiwrite.Record, kind string, uuid any, err error) {
 	repository, branch := "", t.in.Text("git_branch")
-	var github, key *apiwrite.Record
+	var github, key *int64
+	kind = "public"
 	switch t.in.Get("flow") {
 	case "public":
 		at, err := createapplication.PublicRepository(u, t.in.Text("repository_url"))
 		if err != nil {
-			return nil, nil, err
+			return nil, "", nil, err
 		}
-		repository, github = at.Address, at.Github
+		repository = at.Address
+		if at.Github != nil {
+			github = &at.Github.ID
+		}
 	case "private-gh-app":
 		repository = apiwrite.Trim(t.in.Text("owner")) + "/" + apiwrite.Trim(t.in.Text("repository"))
-		if github, err = findSource(t.c, u, "github", apiwrite.Int(t.in.Get("github_app_id"))); err != nil {
-			return nil, nil, err
+		source, err := findSource(t.c, u, "github", apiwrite.Int(t.in.Get("github_app_id")))
+		if err != nil {
+			return nil, "", nil, err
 		}
-		source = github
+		github, kind, uuid = new(source.ID()), "github_app", source.UUID()
 	default:
 		at, err := createapplication.KeyRepository(u, t.in.Text("repository_url"))
 		if err != nil {
-			return nil, nil, err
+			return nil, "", nil, err
 		}
-		repository, github = at.Address, at.Github
+		repository = at.Address
+		if at.Github != nil {
+			github = &at.Github.ID
+		}
 		if branch == "" {
 			branch = "main"
 		}
-		if key, err = teamKey(t.c, u, t.key()); err != nil {
-			return nil, nil, err
+		used, err := teamKey(t.c, u, t.key())
+		if err != nil {
+			return nil, "", nil, err
 		}
-		source = key
+		key, kind, uuid = &used.ID, "deploy_key", used.UUID
 	}
 	app = u.New("application")
 	app.SetRaw("git_repository", repository)
 	app.SetRaw("git_branch", branch)
 	app.SetRaw("git_commit_sha", "HEAD")
 	if github != nil {
-		app.SetRaw("source_type", github.Model.Class)
-		app.SetRaw("source_id", github.ID())
+		app.SetRaw("source_type", apiwrite.ModelOf("github_app").Class)
+		app.SetRaw("source_id", *github)
 	}
 	if key != nil {
-		app.SetRaw("private_key_id", key.ID())
+		app.SetRaw("private_key_id", *key)
 	}
-	return app, source, nil
+	return app, kind, uuid, nil
 }
 
 func Scan(c *webauth.Context) (*webauth.Response, error) {
@@ -158,7 +165,7 @@ func (t *scanTarget) detect() (any, error) {
 	c := t.c
 	var app *apiwrite.Record
 	err := c.Write(func(u *apiwrite.Unit) (err error) {
-		app, _, err = t.application(u)
+		app, _, _, err = t.application(u)
 		return err
 	})
 	if err != nil {
@@ -176,7 +183,7 @@ func (t *scanTarget) detect() (any, error) {
 	err = c.Write(func(u *apiwrite.Unit) error {
 		at, err := findPlacement(newresource.Call(c, u), t.destination())
 		if at != nil && err == nil {
-			server, err = serverstate.Load(c, u.Tx, at.Server.ID())
+			server, err = serverstate.Load(c, u.Tx, at.Server.ID)
 		}
 		return err
 	})
@@ -242,16 +249,9 @@ var configFileRules = []apiwrite.FieldRules{apiwrite.F("config_file", "required|
 
 // linkData is RepositoryConfigFile::linkData(): the repository of the form in the shape of a link.
 func (t *scanTarget) linkData(u *apiwrite.Unit) (apiwrite.Input, error) {
-	app, source, err := t.application(u)
+	app, kind, uuid, err := t.application(u)
 	if err != nil {
 		return apiwrite.Input{}, err
-	}
-	kind, uuid := "public", any(nil)
-	if source != nil {
-		uuid = source.UUID()
-		if kind = "github_app"; source.Model.Type == "private_key" {
-			kind = "deploy_key"
-		}
 	}
 	directory := strings.Trim(t.base(), "/")
 	if directory != "" {
@@ -270,7 +270,7 @@ func (t *scanTarget) placed(u *apiwrite.Unit, data apiwrite.Input) error {
 	if at == nil {
 		return webshell.PlainText("Destination not found.")
 	}
-	data.Set("server_uuid", at.Server.UUID())
+	data.Set("server_uuid", at.Server.UUID)
 	data.Set("destination_uuid", at.UUID())
 	return nil
 }

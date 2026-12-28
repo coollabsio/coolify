@@ -345,7 +345,8 @@ func (d *deployment) transition(status string) {
 		d.sideEffectFailed("Post-"+status+" actions failed", e)
 	}
 	if e := attempt(func() {
-		d.tx(func(u *apiwrite.Unit) error { return deployqueue.Advance(u, d.application, d.row.ServerID) })
+		app := d.applicationModel()
+		d.tx(func(u *apiwrite.Unit) error { return deployqueue.Advance(u, app, d.row.ServerID) })
 	}); e != nil {
 		d.sideEffectFailed("Starting the next queued deployment failed", e)
 	}
@@ -521,7 +522,7 @@ func (d *deployment) failed(fresh core, cause *exception) {
 			return err
 		}
 		f.row = row
-		app, err := deployqueue.Application(u, f.row, true)
+		app, err := applicationOf(u, f.row, true)
 		if err != nil || app == nil {
 			return err
 		}

@@ -5,23 +5,21 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 // GitBased is Application::git_based().
-func GitBased(app *apiwrite.Record) bool {
-	return !filled(app, "dockerfile") && !apiwrite.Bool(app.Get("is_archive_source")) && app.Text("build_pack") != "dockerimage"
-}
-
-func filled(app *apiwrite.Record, field string) bool {
-	return app.Raw(field) != nil && app.Text(field) != "" && app.Text(field) != "0"
+func GitBased(app *models.Application) bool {
+	return !apiwrite.Bool(phpvalue.OrEmpty(app.Dockerfile)) && !app.IsArchiveSource && app.BuildPack != "dockerimage"
 }
 
 // CommitURL is Application::gitCommitLink() for a checked commit. The source can be nil. "" means that there is no link.
-func CommitURL(app, source *apiwrite.Record, sha string) string {
+func CommitURL(app *models.Application, source *apiwrite.Record, sha string) string {
 	if !GitBased(app) {
 		return ""
 	}
-	repository := app.Text("git_repository")
+	repository := app.GitRepository
 	path := func(host string) string {
 		if strings.Contains(host, "bitbucket") {
 			return "/commits/" + sha
@@ -29,7 +27,7 @@ func CommitURL(app, source *apiwrite.Record, sha string) string {
 		return "/commit/" + sha
 	}
 	https := HTTPSURL(repository)
-	if source != nil && source.Raw("html_url") != nil && app.Raw("git_repository") != nil && app.Raw("git_branch") != nil {
+	if source != nil && source.Raw("html_url") != nil {
 		host := source.Text("html_url")
 		if https != "" {
 			return strings.TrimSuffix(https, ".git") + path(host)
@@ -59,27 +57,27 @@ func withoutUser(text string) string {
 }
 
 // HooksURL is $application->gitWebhook: the page of the repository with its webhooks, or "".
-func HooksURL(app, source *apiwrite.Record) string {
+func HooksURL(app *models.Application, source *apiwrite.Record) string {
 	return repositoryPage(app, source, func(bool) string { return "/settings/hooks" })
 }
 
 // CommitsURL is $application->gitCommits: the commits of the branch, or "".
-func CommitsURL(app, source *apiwrite.Record) string {
+func CommitsURL(app *models.Application, source *apiwrite.Record) string {
 	return repositoryPage(app, source, func(gitea bool) string {
 		if gitea {
-			return "/commits/branch/" + app.Text("git_branch")
+			return "/commits/branch/" + app.GitBranch
 		}
-		return "/commits/" + app.Text("git_branch")
+		return "/commits/" + app.GitBranch
 	})
 }
 
-func repositoryPage(app, source *apiwrite.Record, page func(gitea bool) string) string {
+func repositoryPage(app *models.Application, source *apiwrite.Record, page func(gitea bool) string) string {
 	if !GitBased(app) {
 		return ""
 	}
-	repository := app.Text("git_repository")
+	repository := app.GitRepository
 	https := HTTPSURL(repository)
-	if source != nil && source.Raw("html_url") != nil && app.Raw("git_repository") != nil && app.Raw("git_branch") != nil {
+	if source != nil && source.Raw("html_url") != nil {
 		return sourceRepositoryURL(source, repository, https) + page(source.Model.Type == "gitea_app")
 	}
 	if https != "" {

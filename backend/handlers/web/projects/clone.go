@@ -57,12 +57,12 @@ func Clone(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		for _, server := range servers {
-			networks, err := newresource.Networks(u, server.ID())
+			networks, err := newresource.Networks(u, server.ID)
 			if err != nil {
 				return err
 			}
 			for _, network := range networks {
-				destinations = append(destinations, inertia.P("uuid", network.UUID(), "name", network.Get("name"), "serverName", server.Get("name")))
+				destinations = append(destinations, inertia.P("uuid", network.UUID(), "name", network.Get("name"), "serverName", server.Name))
 			}
 		}
 		applications, databases, services, err := clonable(u, p.Environment.ID)
@@ -181,7 +181,7 @@ func (e *environmentClone) check() error {
 		if destination == nil {
 			return webshell.PlainText("Destination not found.")
 		}
-		if err := call.Authorize("placeResource", &apiwrite.Resource{Record: destination.Server}); err != nil {
+		if err := cloneresource.AuthorizePlacement(call, destination.Server); err != nil {
 			return err
 		}
 		return u.Audit("ui.project.clone_started", apiwrite.M("team_id", e.Team, "project_uuid", e.Place.Project.UUID, "project_name", e.Place.Project.Name,

@@ -125,11 +125,15 @@ func showAdvanced(c *webauth.Context, form *apiwrite.Map, fieldErrors inertia.Pr
 	var theme, base string
 	var connect any
 	options := []any{inertia.P("value", "local", "label", "Local storage")}
-	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+	err := change(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		if form == nil {
 			form = savedAdvanced(settings)
 		}
-		theme, base = settings.Text("custom_theme"), notify.BaseURLOf(settings)
+		instance, err := models.Of[models.InstanceSettings](settings)
+		if err != nil {
+			return err
+		}
+		theme, base = settings.Text("custom_theme"), notify.BaseURL(instance)
 		if u.Cloud {
 			connect = inertia.P("keyConfigured", filled(settings.Text("domain_connect_private_key")), "envKeyConfigured", filled(config.Get().Domains.PrivateKey))
 		}
@@ -217,7 +221,7 @@ func changeAdvanced(c *webauth.Context, submit bool) (*webauth.Response, error) 
 			return err
 		}
 		form.Set("trusted_proxies", proxies)
-		return read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+		return change(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 			if submit && u.Cloud {
 				if err := fillCloud(settings, form); err != nil {
 					return err
@@ -391,7 +395,11 @@ func chooseStorages(u *apiwrite.Unit, settings *apiwrite.Record, form *apiwrite.
 			form.Set("upload_storage", storageValue(settings, uploads, "local"))
 			return nil, err
 		}
-		problems = backupstorage.PrepareUploads(u.Ctx, u.HTTP, storage, strings.TrimRight(notify.BaseURLOf(settings), "/"))
+		instance, err := models.Of[models.InstanceSettings](settings)
+		if err != nil {
+			return nil, err
+		}
+		problems = backupstorage.PrepareUploads(u.Ctx, u.HTTP, storage, strings.TrimRight(notify.BaseURL(instance), "/"))
 		return problems, settings.Set(uploads, storage.ID)
 	}
 	return nil, nil
@@ -407,7 +415,7 @@ func ClearDomainConnectKey(c *webauth.Context) (*webauth.Response, error) {
 	if !c.Cloud() {
 		return showAdvanced(c, form, nil)
 	}
-	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+	err := change(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		if err := settings.Set("domain_connect_private_key", nil); err != nil {
 			return err
 		}
@@ -465,11 +473,8 @@ func SaveCustomTheme(c *webauth.Context) (*webauth.Response, error) {
 	if valid {
 		saved, message = theme, "Default theme saved."
 	}
-	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
-		if err := settings.Set("custom_theme", saved); err != nil {
-			return err
-		}
-		if err := u.Save(settings); err != nil {
+	err := read(c, func(u *apiwrite.Unit, settings *models.InstanceSettings) error {
+		if err := models.Update(u.Ctx, settings, apiwrite.M("custom_theme", saved)); err != nil {
 			return err
 		}
 		return u.Audit(settingsUpdated, apiwrite.M("team_id", nil, "resource", "instance", "section", "appearance", "changed_fields", []string{"custom_theme"}))

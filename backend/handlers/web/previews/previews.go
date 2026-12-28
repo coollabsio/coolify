@@ -78,22 +78,26 @@ func previewsProps(p *resources.Page) (inertia.Props, error) {
 		if err != nil {
 			return nil, err
 		}
-		server = primary.Text("name")
+		server = primary.Name
 	}
 	urls := inertia.Props{}
 	for _, pair := range [][2]string{{"settings", "settings"}, {"forkApproval", "fork-approval"}, {"approve", "approve"}, {"template", "template"}, {"pullRequests", "pull-requests"},
 		{"add", "add"}, {"deploy", "deploy"}, {"manual", "manual"}, {"stop", "stop"}, {"delete", "delete"}, {"dockerTag", "docker-tag"}, {"domains", "domains"}} {
 		urls = append(urls, inertia.P(pair[0], p.Link("preview-deployments."+pair[1]))...)
 	}
-	return inertia.P("canUpdate", allowed["update"], "canDeploy", allowed["deploy"], "canDelete", allowed["delete"], "gitBased", gitsource.GitBased(p.Record),
-		"isGithubAppSource", isGithubSource(p.Record), "buildPack", p.Record.Get("build_pack"), "isPreviewDeploymentsEnabled", settings.IsPreviewDeploymentsEnabled,
+	typed, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return nil, err
+	}
+	return inertia.P("canUpdate", allowed["update"], "canDeploy", allowed["deploy"], "canDelete", allowed["delete"], "gitBased", gitsource.GitBased(typed),
+		"isGithubAppSource", isGithubSource(typed), "buildPack", typed.BuildPack, "isPreviewDeploymentsEnabled", settings.IsPreviewDeploymentsEnabled,
 		"isPrDeploymentsPublicEnabled", settings.IsPrDeploymentsPublicEnabled, "isPrDeploymentsPublicApprovalRequired", settings.IsPrDeploymentsPublicApprovalRequired,
 		"useProductionValuesInPreviews", settings.UseProductionValuesInPreviews, "previewUrlTemplate", template, "previewServerName", server,
 		"forceHttps", settings.IsForceHTTPSEnabled, "previews", rows, "urls", urls), nil
 }
 
-func isGithubSource(app *apiwrite.Record) bool {
-	return app.Text("source_type") == `App\Models\GithubApp` && app.Raw("source_id") != nil
+func isGithubSource(app *models.Application) bool {
+	return phpvalue.OrEmpty(app.SourceType) == `App\Models\GithubApp` && app.SourceID != nil
 }
 
 func httpURL(text string) bool {
@@ -271,7 +275,11 @@ func queuePreview(p *resources.Page, r deployqueue.Request) (deployqueue.Result,
 	if err != nil {
 		return deployqueue.Result{}, "", err
 	}
-	r.Application, r.UUID = p.Record, uuid
+	app, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return deployqueue.Result{}, "", err
+	}
+	r.Application, r.UUID = app, uuid
 	result, err := deployqueue.Queue(p.Unit, r)
 	return result, uuid, err
 }
@@ -373,10 +381,14 @@ func LoadPullRequests(p *resources.Page) (*webauth.Response, error) {
 
 // githubSource is isGithubAppSource(): the source exists.
 func githubSource(p *resources.Page) (bool, error) {
-	if !isGithubSource(p.Record) {
+	app, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return false, err
+	}
+	if !isGithubSource(app) {
 		return false, nil
 	}
-	return models.Exists[models.GithubApp](p.Unit.Ctx, "id=$1", p.Record.Raw("source_id"))
+	return models.Exists[models.GithubApp](p.Unit.Ctx, "id=$1", *app.SourceID)
 }
 
 // fromRepository tells whether the branch of the pull request is in the repository of the application. It is false when
@@ -469,8 +481,12 @@ func createPreview(p *resources.Page, in previewInput) error {
 	if err := in.check(); err != nil {
 		return err
 	}
-	build := p.Record.Text("build_pack")
-	preview, err := previews.Find(p.Unit, p.Record, in.number)
+	app, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return err
+	}
+	build := app.BuildPack
+	preview, err := previews.Find(p.Unit, app, in.number)
 	if err != nil {
 		return err
 	}
@@ -505,7 +521,7 @@ func createPreview(p *resources.Page, in previewInput) error {
 			return &gitsource.Error{Message: "Call to a member function generate_preview_fqdn() on null"}
 		}
 	}
-	return previews.GenerateDomain(p.Unit, p.Record, preview, options)
+	return previews.GenerateDomain(p.Unit, app, preview, options)
 }
 
 func openPreview(p *resources.Page, in previewInput, withTag bool) (*models.ApplicationPreview, error) {
@@ -557,8 +573,12 @@ func deployPullRequest(p *resources.Page, in previewInput, force bool, toasts []
 	if err := in.check(); err != nil {
 		return refused(err)
 	}
-	isImage := p.Record.Text("build_pack") == "dockerimage"
-	preview, err := previews.Find(p.Unit, p.Record, in.number)
+	app, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return nil, err
+	}
+	isImage := app.BuildPack == "dockerimage"
+	preview, err := previews.Find(p.Unit, app, in.number)
 	if err != nil {
 		return nil, err
 	}
@@ -664,7 +684,11 @@ func Delete(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	number := apiwrite.Int(in.Get("pullRequestId"))
-	preview, err := previews.Find(p.Unit, p.Record, number)
+	app, err := models.Of[models.Application](p.Record)
+	if err != nil {
+		return nil, err
+	}
+	preview, err := previews.Find(p.Unit, app, number)
 	if err != nil {
 		return nil, err
 	}

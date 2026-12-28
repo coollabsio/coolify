@@ -41,7 +41,7 @@ func Migrate(u *apiwrite.Unit, resource *apiwrite.Record, from, to *Destination,
 		DB: u.Effects.Writer, Remote: u.Remote, Queue: u.Queue, Now: u.Now,
 		Cache: remote.RedisCache{Values: u.Effects.Redis, Prefix: u.Effects.Prefix},
 	}
-	target, err := serverstate.Load(u.Ctx, u.Tx, to.Server.ID())
+	target, err := serverstate.Load(u.Ctx, u.Tx, to.Server.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -57,22 +57,26 @@ func Migrate(u *apiwrite.Unit, resource *apiwrite.Record, from, to *Destination,
 			return nil, refuse("The proxy of the target server is not running. Start it on the server page before you migrate a resource with domains.")
 		}
 	}
-	if from.Server == nil || from.Server.ID() == to.Server.ID() {
+	if from.Server == nil || from.Server.ID == to.Server.ID {
 		return nil, refuse("Migration requires a different server. Choose another server destination.")
 	}
 	if resource.Model.Type == "application" {
-		before, err := deployqueue.BuildPlanOf(u, resource)
+		app, err := models.Of[models.Application](resource)
+		if err != nil {
+			return nil, err
+		}
+		before, err := deployqueue.BuildPlanOf(u, app)
 		if err != nil {
 			return nil, err
 		}
 		after := before
-		after.Servers = []int64{to.Server.ID()} // The move removes the additional servers.
-		if err := deployqueue.AuthorizeBuildPlan(u, u.Principal(), resource.Raw("environment_id"), before, after); err != nil {
+		after.Servers = []int64{to.Server.ID} // The move removes the additional servers.
+		if err := deployqueue.AuthorizeBuildPlan(u, u.Principal(), app.EnvironmentID, before, after); err != nil {
 			return nil, err
 		}
 	}
 	if copyData {
-		source, err := serverstate.Load(u.Ctx, u.Tx, from.Server.ID())
+		source, err := serverstate.Load(u.Ctx, u.Tx, from.Server.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -146,25 +150,25 @@ func domainsOf(services any) (list []string) {
 }
 
 // dataOf lists each volume and each host path once. Coolify does not own an external volume.
-func dataOf(volumes []*apiwrite.Record) (copies []Copy) {
+func dataOf(volumes []*models.LocalPersistentVolume) (copies []Copy) {
 	seen := map[Copy]bool{}
 	for _, volume := range volumes {
-		if apiwrite.Bool(volume.Raw("is_external")) {
+		if volume.IsExternal {
 			continue
 		}
-		place, row := volume.Text("name"), volume
-		if !apiwrite.Blank(volume.Raw("host_path")) && apiwrite.Bool(volume.Raw("host_path")) {
-			place, row = volume.Text("host_path"), nil
+		place, id := volume.Name, &volume.ID
+		if !apiwrite.Blank(volume.HostPath) && apiwrite.Bool(volume.HostPath) {
+			place, id = *volume.HostPath, nil
 		}
 		key := Copy{Source: place}
-		if row != nil {
+		if id != nil {
 			key.Target = "volume"
 		}
 		if place == "" || seen[key] {
 			continue
 		}
 		seen[key] = true
-		copies = append(copies, Copy{place, place, row})
+		copies = append(copies, Copy{place, place, id})
 	}
 	return copies
 }
@@ -302,22 +306,19 @@ func regenerateLabels(u *apiwrite.Unit, app *apiwrite.Record, to *Destination) e
 // rewriteFiles writes the files of one part on the new server. A bind source of a Compose file resolves there only at
 // the next start.
 func rewriteFiles(u *apiwrite.Unit, owner, resource *apiwrite.Record) error {
-	files, err := u.List("local_file_volume", "id", "resource_type=$1 AND resource_id=$2", owner.Model.Class, owner.ID())
+	files, err := filesOf(u, owner)
 	if err != nil {
 		return err
 	}
 	for _, file := range files {
 		switch {
-		case apiwrite.Bool(file.Raw("is_host_file")):
+		case file.IsHostFile:
 		case storages.New(u, file, owner, resource).UsesBindSource():
-			if err := file.Set("pending_initialization", true); err != nil {
-				return err
-			}
-			if err := u.SaveQuietly(file); err != nil {
+			if err := models.UpdateQuietly(u.Ctx, file, apiwrite.M("pending_initialization", true)); err != nil {
 				return err
 			}
 		default:
-			storages.Write(u, file)
+			storages.Write(u, file.ID)
 		}
 	}
 	return nil

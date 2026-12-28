@@ -319,7 +319,7 @@ func (r *objectReader) Read(p []byte) (int, error) {
 // Publish moves a staged upload to the archive of a new deployment and queues
 // the deployment, which builds the image from it. Status StatusQueued with
 // another UUID is a deployment that was already in the queue.
-func (s *Store) Publish(app *apiwrite.Record, team int64, uploadID string) (sha string, result deployqueue.Result, err error) {
+func (s *Store) Publish(app *models.Application, team int64, uploadID string) (sha string, result deployqueue.Result, err error) {
 	directory, err := s.staged(team, uploadID)
 	if err != nil {
 		return "", result, err
@@ -328,7 +328,7 @@ func (s *Store) Publish(app *apiwrite.Record, team int64, uploadID string) (sha 
 	if err != nil {
 		return "", result, err
 	}
-	target, err := s.directory("applications", app.UUID(), "static-archives")
+	target, err := s.directory("applications", app.UUID, "static-archives")
 	if err != nil {
 		return "", result, err
 	}
@@ -366,10 +366,7 @@ func (s *Store) Publish(app *apiwrite.Record, team int64, uploadID string) (sha 
 		_ = os.Remove(target + ".json")
 		return sha, result, nil
 	}
-	if err := app.Set("git_commit_sha", sha); err != nil {
-		return "", result, err
-	}
-	return sha, result, s.u.Save(app)
+	return sha, result, models.Update(s.u.Ctx, app, apiwrite.M("git_commit_sha", sha))
 }
 
 func fileSHA(path string) (string, error) {

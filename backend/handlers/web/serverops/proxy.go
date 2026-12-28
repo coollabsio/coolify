@@ -120,11 +120,7 @@ func ProxySelect(c *webauth.Context, s *webservers.Server) (*webauth.Response, e
 		return nil, refusal("Invalid proxy type.")
 	}
 	err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
-		record, err := models.Record(u.Ctx, server)
-		if err != nil {
-			return err
-		}
-		return servers.ChangeProxyWith(u, record, settings, strings.ToUpper(kind), func() error {
+		return servers.ChangeProxyWith(u, server, settings, strings.ToUpper(kind), func() error {
 			p, err := proxy.Open(u, server)
 			if err != nil {
 				return err

@@ -107,7 +107,11 @@ func (c *call) secretsOf(model string, id int64) (redaction.Secrets, error) {
 	return redaction.LogSecrets(c.ctx, c.s.Write, morph(model), id, redaction.LogOptions{})
 }
 
-func controlApplication(u *apiwrite.Unit, app *apiwrite.Record, action string) (fields, error) {
+func controlApplication(u *apiwrite.Unit, record *apiwrite.Record, action string) (fields, error) {
+	app, err := models.Of[models.Application](record)
+	if err != nil {
+		return nil, err
+	}
 	if action == "stop" {
 		lifecycle.StopApplication(u, app, true)
 		return m("message", "Application stopping request queued."), nil
@@ -155,7 +159,11 @@ func controlDatabase(u *apiwrite.Unit, database *apiwrite.Record, action string)
 }
 
 // controlService writes the files of the service before the answer, as the API does. See controlDatabase.
-func (c *call) controlService(u *apiwrite.Unit, service *apiwrite.Record, action string) (result fields, err error) {
+func (c *call) controlService(u *apiwrite.Unit, record *apiwrite.Record, action string) (result fields, err error) {
+	service, err := models.Of[models.Service](record)
+	if err != nil {
+		return nil, err
+	}
 	switch request := (&apiwrite.Call{Unit: u, R: c.r}); action {
 	case "stop":
 		return m("message", "Service stopping request queued."), lifecycle.StopService(u, service, lifecycle.StopOptions{DockerCleanup: true})
@@ -245,14 +253,14 @@ func deployTool(c *call) (*response, error) {
 	var result deployqueue.Result
 	queued := false
 	if err := c.write(func(u *apiwrite.Unit) error {
-		record, err := u.Load("application", "id=$1", app.id)
+		application, err := models.Load[models.Application](u.Ctx, "id=$1", app.id)
 		if err != nil {
 			return err
 		}
-		if record == nil {
+		if application == nil {
 			return fmt.Errorf("the application was deleted during the request")
 		}
-		result, err = deployqueue.Queue(u, deployqueue.Request{Application: record, UUID: deployment, PullRequest: pullRequest, Force: force, MCP: true, CancelPrevious: cancel})
+		result, err = deployqueue.Queue(u, deployqueue.Request{Application: application, UUID: deployment, PullRequest: pullRequest, Force: force, MCP: true, CancelPrevious: cancel})
 		if err != nil {
 			return err
 		}
@@ -325,11 +333,11 @@ func cancelDeployment(c *call) (*response, error) {
 		}
 		var project, environment string
 		var team int64
-		if err := u.Tx.QueryRowContext(u.Ctx, "SELECT p.uuid,e.uuid,p.team_id FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", app.Raw("environment_id")).
+		if err := u.Tx.QueryRowContext(u.Ctx, "SELECT p.uuid,e.uuid,p.team_id FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", app.EnvironmentID).
 			Scan(&project, &environment, &team); err != nil {
 			return err
 		}
-		if found = team == c.p.TeamID && c.sees(project, environment, app.UUID()); !found {
+		if found = team == c.p.TeamID && c.sees(project, environment, app.UUID); !found {
 			return nil
 		}
 		if cancelled, err := deployqueue.MarkCancelled(u, deployment); err != nil {
@@ -351,7 +359,7 @@ func cancelDeployment(c *call) (*response, error) {
 	return c.success(c.respond(m("ok", true, "message", "Deployment cancelled successfully.", "deployment_uuid", uuid, "status", deployqueue.Cancelled), nil, nil), "resource_uuid", uuid)
 }
 
-func (c *call) finishCancel(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue, app *apiwrite.Record) error {
+func (c *call) finishCancel(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue, app *models.Application) error {
 	var server *int64
 	if owned, err := models.ExistsOwned[models.Server](u.Ctx, c.p.TeamID, "id=$2", deployment.ServerID); err != nil {
 		return err

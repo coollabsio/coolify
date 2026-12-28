@@ -8,6 +8,7 @@ import (
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/application"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -25,12 +26,12 @@ const (
 // authorizeBuildServers refuses a user without write access on the whole team when the deployment uses a build server. A
 // restart also starts its helper there, and it builds when the image is missing or the configuration changed. Webhooks and
 // jobs have no user, see UnapprovedBuild.
-func authorizeBuildServers(u *apiwrite.Unit, app *apiwrite.Record, server int64) error {
+func authorizeBuildServers(u *apiwrite.Unit, app *models.Application, server int64) error {
 	user := u.Principal()
 	if user == nil {
 		return nil
 	}
-	if wide, err := writesTeam(u, user, app.Raw("environment_id")); err != nil || wide {
+	if wide, err := writesTeam(u, user, app.EnvironmentID); err != nil || wide {
 		return err
 	}
 	builders, err := buildServers(u, app, server, false)
@@ -70,8 +71,8 @@ type BuildPlan struct {
 }
 
 // BuildPlanOf reads the plan of a stored application.
-func BuildPlanOf(u *apiwrite.Unit, app *apiwrite.Record) (BuildPlan, error) {
-	plan := BuildPlan{Pack: app.Text("build_pack"), Image: app.Text("docker_registry_image_name")}
+func BuildPlanOf(u *apiwrite.Unit, app *models.Application) (BuildPlan, error) {
+	plan := BuildPlan{Pack: app.BuildPack, Image: phpvalue.OrEmpty(app.DockerRegistryImageName)}
 	destination, err := destinationOf(u, app)
 	if err != nil {
 		return plan, err
@@ -80,7 +81,7 @@ func BuildPlanOf(u *apiwrite.Unit, app *apiwrite.Record) (BuildPlan, error) {
 	if plan.BuildServer, err = buildServerEnabled(u, app); err != nil {
 		return plan, err
 	}
-	rows, err := u.Tx.QueryContext(u.Ctx, "SELECT d.server_id FROM additional_destinations d JOIN servers s ON s.id=d.server_id AND s.deleted_at IS NULL WHERE d.application_id=$1 ORDER BY d.id", app.ID())
+	rows, err := u.Tx.QueryContext(u.Ctx, "SELECT d.server_id FROM additional_destinations d JOIN servers s ON s.id=d.server_id AND s.deleted_at IS NULL WHERE d.application_id=$1 ORDER BY d.id", app.ID)
 	if err != nil {
 		return plan, err
 	}
@@ -132,7 +133,7 @@ func AuthorizeBuildPlan(u *apiwrite.Unit, user *access.Principal, environment an
 // UnapprovedBuild tells whether a webhook deployment on server must wait for a user with write access on the whole team:
 // it builds on a build server, a member can change the application but not the whole team, and the build settings differ
 // from those of the last deployment on a build server.
-func UnapprovedBuild(u *apiwrite.Unit, app *apiwrite.Record, server int64) (bool, error) {
+func UnapprovedBuild(u *apiwrite.Unit, app *models.Application, server int64) (bool, error) {
 	builders, err := BuildServers(u, app, server)
 	if err != nil || len(builders) == 0 {
 		return false, err
@@ -140,7 +141,11 @@ func UnapprovedBuild(u *apiwrite.Unit, app *apiwrite.Record, server int64) (bool
 	if limited, err := HasLimitedWriter(u, app); err != nil || !limited {
 		return false, err
 	}
-	current, err := application.Snapshot(u, app)
+	rec, err := models.Record(u.Ctx, app)
+	if err != nil {
+		return false, err
+	}
+	current, err := application.Snapshot(u, rec)
 	if err != nil {
 		return false, err
 	}
@@ -151,7 +156,7 @@ func UnapprovedBuild(u *apiwrite.Unit, app *apiwrite.Record, server int64) (bool
 // queuedConfiguration is the configuration that a user with write access on the whole team deploys on a build server. The
 // deployment stores it for RefuseBuild. It is nil when no member can change the application but not the whole team, or
 // when the deployment uses no build server. authorizeBuildServers already refused other users.
-func queuedConfiguration(u *apiwrite.Unit, app *apiwrite.Record, server int64) (*apiwrite.Map, error) {
+func queuedConfiguration(u *apiwrite.Unit, app *models.Application, server int64) (*apiwrite.Map, error) {
 	if u.Principal() == nil {
 		return nil, nil
 	}
@@ -162,7 +167,7 @@ func queuedConfiguration(u *apiwrite.Unit, app *apiwrite.Record, server int64) (
 		return nil, err
 	}
 	// The job compares with the stored application, so unsaved values of the caller must not count here.
-	stored, err := u.List("application", "id", "id=$1", app.ID())
+	stored, err := u.List("application", "id", "id=$1", app.ID)
 	if err != nil || len(stored) == 0 {
 		return nil, err
 	}
@@ -172,7 +177,7 @@ func queuedConfiguration(u *apiwrite.Unit, app *apiwrite.Record, server int64) (
 // RefuseBuild gives the reason when a deployment must not start its build on a build server, or "". The deployment of a
 // user builds only with the build settings that the application had when the user queued it. current is the Snapshot that
 // the caller keeps for the build, and limited is the result of HasLimitedWriter.
-func RefuseBuild(u *apiwrite.Unit, app *apiwrite.Record, deployment *models.ApplicationDeploymentQueue, current *apiwrite.Map, limited bool) (string, error) {
+func RefuseBuild(u *apiwrite.Unit, app *models.Application, deployment *models.ApplicationDeploymentQueue, current *apiwrite.Map, limited bool) (string, error) {
 	if queued := application.StoredSnapshot(u, deployment); queued != nil {
 		if same, err := application.HasBuildSettings(app, current, queued); err != nil || !same {
 			return ChangedBuildMessage, err
@@ -189,9 +194,9 @@ func RefuseBuild(u *apiwrite.Unit, app *apiwrite.Record, deployment *models.Appl
 }
 
 // HasLimitedWriter tells whether a member of the team can change the application but not the whole team.
-func HasLimitedWriter(u *apiwrite.Unit, app *apiwrite.Record) (bool, error) {
+func HasLimitedWriter(u *apiwrite.Unit, app *models.Application) (bool, error) {
 	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT m.user_id,m.team_id,m.role,m.access,p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id
- JOIN team_user m ON m.team_id=p.team_id WHERE e.id=$1 AND m.role NOT IN ('admin','owner') AND m.access IS NOT NULL`, app.Raw("environment_id"))
+ JOIN team_user m ON m.team_id=p.team_id WHERE e.id=$1 AND m.role NOT IN ('admin','owner') AND m.access IS NOT NULL`, app.EnvironmentID)
 	if err != nil {
 		return false, err
 	}
@@ -204,7 +209,7 @@ func HasLimitedWriter(u *apiwrite.Unit, app *apiwrite.Record) (bool, error) {
 			return false, err
 		}
 		member := access.Member(user, team, role, grants)
-		if member.Allows("write", project, environment, app.UUID()) && !member.Allows("write", "", "", "") {
+		if member.Allows("write", project, environment, app.UUID) && !member.Allows("write", "", "", "") {
 			return true, nil
 		}
 	}
@@ -213,7 +218,7 @@ func HasLimitedWriter(u *apiwrite.Unit, app *apiwrite.Record) (bool, error) {
 
 // refuseWebhook stores a webhook deployment as failed with the reason, because the reply of a webhook reaches only the
 // Git provider.
-func refuseWebhook(u *apiwrite.Unit, app *apiwrite.Record, deployment *models.ApplicationDeploymentQueue, reason string) (Result, error) {
+func refuseWebhook(u *apiwrite.Unit, app *models.Application, deployment *models.ApplicationDeploymentQueue, reason string) (Result, error) {
 	if err := models.Update(u.Ctx, deployment, apiwrite.M("status", Failed)); err != nil {
 		return Result{}, err
 	}

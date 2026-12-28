@@ -45,9 +45,10 @@ func invalid(field string, messages ...string) error {
 type importer struct {
 	*apiwrite.Unit
 	Options
-	server       *apiwrite.Record
+	server       *models.Server
 	destinations []destination
 	made         map[string]map[string]*apiwrite.Record
+	zones        map[string]*models.DnsProviderZone // By the uuid in the bundle.
 	created      *apiwrite.Map
 	warnings     []any
 	sent         int // The number of warnings that came with the bundle.
@@ -72,7 +73,7 @@ type sqliteLink struct {
 
 // adoption is a DNS record that still has the ownership comment of the source instance at the provider.
 type adoption struct {
-	record  *apiwrite.Record
+	record  *models.ManagedDnsRecord
 	comment string
 }
 
@@ -108,7 +109,7 @@ func Import(u *apiwrite.Unit, bundle *apiwrite.Map, options Options) (result *ap
 	if options.Adopt && !options.Preserve {
 		return nil, nil, invalid("preserve_uuids", "Adopt mode keeps the running containers, so it needs the original UUIDs. Import with preserve_uuids=true.")
 	}
-	i := &importer{Unit: u, Options: options, made: map[string]map[string]*apiwrite.Record{}, created: apiwrite.M()}
+	i := &importer{Unit: u, Options: options, made: map[string]map[string]*apiwrite.Record{}, zones: map[string]*models.DnsProviderZone{}, created: apiwrite.M()}
 	for _, kind := range createdKinds {
 		i.created.Set(kind, int64(0))
 	}
@@ -151,7 +152,7 @@ func Import(u *apiwrite.Unit, bundle *apiwrite.Map, options Options) (result *ap
 		}
 		return nil, nil, err
 	}
-	result = i.result(bundle, i.server.UUID(), key.UUID())
+	result = i.result(bundle, i.server.UUID, key.UUID())
 	check1(u.Commit())
 
 	// The provider and the storage get their requests after the commit, so they cannot undo the import.
@@ -222,7 +223,7 @@ func (i *importer) dryRun(bundle *apiwrite.Map, uuid, ip string, port int64, che
 }
 
 // write creates every record of the bundle and returns the SSH key of the server.
-func (i *importer) write(bundle *apiwrite.Map, archive *apiwrite.Record) *apiwrite.Record {
+func (i *importer) write(bundle *apiwrite.Map, archive *models.Server) *apiwrite.Record {
 	if archive != nil {
 		check1(servers.DeleteArchive(i.Unit, archive, i.Principal()))
 	}
@@ -234,7 +235,7 @@ func (i *importer) write(bundle *apiwrite.Map, archive *apiwrite.Record) *apiwri
 	i.importServer(asMap(bundle.Get("server")), key)
 	i.importDestinations(Values(bundle.Get("destinations")))
 	i.runnerConfig(bundle.Get("github_runner_config"))
-	i.sharedVariables(at(bundle, "shared_environment_variables", "server"), "server", "server_id", i.server.ID())
+	i.sharedVariables(at(bundle, "shared_environment_variables", "server"), "server", "server_id", i.server.ID)
 	i.teamVariables(Values(at(bundle, "shared_environment_variables", "team")))
 	for _, project := range Values(bundle.Get("projects")) {
 		i.project(asMap(project))
@@ -247,11 +248,10 @@ func (i *importer) write(bundle *apiwrite.Map, archive *apiwrite.Record) *apiwri
 	i.scanIgnores(Values(bundle.Get("image_scan_ignores")))
 	i.volumeBackups(Values(bundle.Get("volume_backups")))
 
-	metadata := asMap(i.server.Get("server_metadata"))
+	metadata := Metadata(i.server)
 	metadata.Set("transfer", apiwrite.M("status", "imported", "export_id", bundle.Get("export_id"), "source_instance_url", at(bundle, "source_instance", "url"),
 		"imported_at", i.Now().Format(isoTime), "adopt_mode", i.Adopt, "git_source_applications", distinct(i.gitSources)))
-	check1(i.server.Set("server_metadata", metadata))
-	check1(i.Save(i.server))
+	check1(saveMetadata(i.Unit, i.server, metadata))
 	return key
 }
 
@@ -259,14 +259,13 @@ func (i *importer) write(bundle *apiwrite.Map, archive *apiwrite.Record) *apiwri
 // that it could not adopt.
 func (i *importer) adoptRecords() {
 	for _, pending := range i.adoptions {
-		adopted, err := dns.New(i.Unit).Adopt(must(models.Of[models.ManagedDnsRecord](pending.record)), pending.comment)
+		adopted, err := dns.New(i.Unit).Adopt(pending.record, pending.comment)
 		check1(i.Ctx.Err())
 		if err == nil && adopted {
 			continue
 		}
-		check1(pending.record.Set("owned", false))
-		check1(i.Save(pending.record))
-		i.warn("DNS record %s: this instance could not take ownership; it will not change or delete it.", pending.record.Text("name"))
+		check1(models.Update(i.Ctx, pending.record, apiwrite.M("owned", false)))
+		i.warn("DNS record %s: this instance could not take ownership; it will not change or delete it.", pending.record.Name)
 	}
 }
 
@@ -312,7 +311,7 @@ func decodeBase64(text string) ([]byte, bool) {
 // claim takes the management of the imported server. The import stays when the claim fails.
 func (i *importer) claim(result *apiwrite.Map) {
 	check1(i.Commit())
-	id, name := i.server.ID(), i.server.Text("name")
+	id, name := i.server.ID, i.server.Name
 	claim, err := Claim(i.Unit, id)
 	if err == nil {
 		// The same check as the Validate button. It keeps a running proxy and Docker.
@@ -329,10 +328,10 @@ func (i *importer) claim(result *apiwrite.Map) {
 	result.Set("claimed", true)
 	if err := i.startChecklist(id, name); err != nil {
 		check1(i.Ctx.Err())
-		log.Printf("servertransfer: could not start the transfer finish checklist of server %s: %v", i.server.UUID(), err)
+		log.Printf("servertransfer: could not start the transfer finish checklist of server %s: %v", i.server.UUID, err)
 		check1(i.Restart())
 	}
-	result.Set("server_url", instanceURL(i.Unit)+"/server/"+i.server.UUID())
+	result.Set("server_url", instanceURL(i.Unit)+"/server/"+i.server.UUID)
 }
 
 // claimProblem also has the text of a failed command, which the user needs to repair the connection.

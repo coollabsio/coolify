@@ -17,6 +17,7 @@ import (
 	"app/internal/schedule"
 	"app/internal/stopping"
 	"app/internal/storages"
+	"app/models"
 )
 
 const defaultVolumeTimeout = 36000
@@ -131,11 +132,15 @@ func (t *volumeTarget) source(ctx context.Context, d *live.Deps, server *remote.
 		return "", errors.New("The backup target is not a directory or persistent volume.")
 	}
 	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		file, err := storages.Of(u, t.Record)
+		volume, err := models.Of[models.LocalFileVolume](t.Record)
 		if err != nil {
 			return err
 		}
-		path = t.Text("fs_path")
+		file, err := storages.Of(u, volume)
+		if err != nil {
+			return err
+		}
+		path = volume.FsPath
 		if file != nil && file.UsesBindSource() {
 			path, err = file.BindPath(ctx, server)
 			return err

@@ -61,8 +61,8 @@ func processPullRequest(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 	return nil
 }
 
-func (pr pullRequest) application(u *apiwrite.Unit) (*apiwrite.Record, error) {
-	return first(u.List("application", "id", "id=$1", pr.Application))
+func (pr pullRequest) application(u *apiwrite.Unit) (*models.Application, error) {
+	return models.Find[models.Application](u.Ctx, pr.Application)
 }
 
 func (pr pullRequest) close(ctx context.Context, d *live.Deps) error {
@@ -95,13 +95,13 @@ func (pr pullRequest) close(ctx context.Context, d *live.Deps) error {
 }
 
 func (pr pullRequest) open(ctx context.Context, d *live.Deps) error {
-	var app *apiwrite.Record
+	var app *models.Application
 	var settings *models.ApplicationSetting
 	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
 		if app, err = pr.application(u); err != nil || app == nil {
 			return err
 		}
-		settings, err = settingsOf(u, app.ID())
+		settings, err = settingsOf(u, app.ID)
 		return err
 	})
 	if err != nil || app == nil || settings == nil || !settings.IsPreviewDeploymentsEnabled {
@@ -150,13 +150,13 @@ func (pr pullRequest) open(ctx context.Context, d *live.Deps) error {
 		if err != nil || app == nil {
 			return err
 		}
-		if !apiwrite.Blank(app.Raw("watch_paths")) {
+		if !apiwrite.Blank(phpvalue.OrEmpty(app.WatchPaths)) {
 			if !known {
 				log.Printf("pull request %d: GitHub gave no full list of changed files, so the watch paths are not checked", pr.ID)
 			} else if matches, err := gitevents.WatchPaths(u, app, files); err != nil {
 				return err
 			} else if !matches {
-				return pr.record(u, app, reasonPaths, watchedPaths(app.Text("watch_paths")), changedFiles(files))
+				return pr.record(u, app, reasonPaths, watchedPaths(phpvalue.OrEmpty(app.WatchPaths)), changedFiles(files))
 			}
 		}
 		if _, err := previews.Open(u, app, previews.PullRequest{Provider: "github", ID: pr.ID, URL: pr.URL, Commit: pr.Commit, Fork: pr.Fork}); err != nil {
@@ -205,7 +205,7 @@ func (pr pullRequest) skip(ctx context.Context, d *live.Deps, reason string) err
 
 // record is recordSkippedDeployment(). The webhook already answered "queued", so
 // a skip leaves a deployment with the reason.
-func (pr pullRequest) record(u *apiwrite.Unit, app *apiwrite.Record, reason string, details ...string) error {
+func (pr pullRequest) record(u *apiwrite.Unit, app *models.Application, reason string, details ...string) error {
 	uuid, err := apiwrite.NewPublicID()
 	if err != nil {
 		return err
@@ -216,17 +216,17 @@ func (pr pullRequest) record(u *apiwrite.Unit, app *apiwrite.Record, reason stri
  LEFT JOIN standalone_dockers d ON d.id=a.destination_id AND a.destination_type='App\Models\StandaloneDocker'
  LEFT JOIN swarm_dockers w ON w.id=a.destination_id AND a.destination_type='App\Models\SwarmDocker'
  LEFT JOIN servers s ON s.id=COALESCE(d.server_id,w.server_id) AND s.deleted_at IS NULL
- LEFT JOIN environments e ON e.id=a.environment_id LEFT JOIN projects p ON p.id=e.project_id WHERE a.id=$1`, app.ID()).
+ LEFT JOIN environments e ON e.id=a.environment_id LEFT JOIN projects p ON p.id=e.project_id WHERE a.id=$1`, app.ID).
 		Scan(&destination, &server, &serverName, &project, &environment)
 	if err != nil {
 		return err
 	}
 	path := "/deployment/" + uuid
 	if project.String != "" {
-		path = "/project/" + project.String + "/environment/" + environment.String + "/application/" + app.UUID() + path
+		path = "/project/" + project.String + "/environment/" + environment.String + "/application/" + app.UUID + path
 	}
 	deployment, err := models.Create[models.ApplicationDeploymentQueue](u.Ctx, apiwrite.M(
-		"application_id", app.ID(), "application_name", app.Get("name"), "deployment_uuid", uuid, "deployment_url", path,
+		"application_id", app.ID, "application_name", app.Name, "deployment_uuid", uuid, "deployment_url", path,
 		"server_id", number(server), "server_name", nullText(serverName), "destination_id", number(destination), "pull_request_id", pr.ID, "commit", pr.Commit,
 		"commit_message", reason, "status", "skipped", "is_webhook", true, "git_type", "github", "finished_at", u.Now(),
 	))

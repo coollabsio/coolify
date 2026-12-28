@@ -20,6 +20,7 @@ import (
 	"app/internal/servicefiles"
 	"app/internal/services"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // Configuration is the General section of a service.
@@ -117,7 +118,7 @@ func serviceDetails(p *resources.Page) (inertia.Props, error) {
 	}
 	var on any
 	if server != nil {
-		on = inertia.P("name", server.Text("name"), "uuid", server.UUID())
+		on = inertia.P("name", server.Name, "uuid", server.UUID)
 	}
 	applications, databases, err := serviceParts(p)
 	if err != nil {
@@ -199,7 +200,7 @@ func ValidateCompose(p *resources.Page) (*webauth.Response, error) {
 	if err != nil {
 		return refused(err.Error())
 	}
-	command := "docker compose --project-directory " + remote.Quote(composestore.Workdir(p.Record)) + " -f - config --no-interpolate --no-path-resolution -q"
+	command := "docker compose --project-directory " + remote.Quote(composestore.Workdir(p.Record.UUID())) + " -f - config --no-interpolate --no-path-resolution -q"
 	if server.IsNonRoot() {
 		command = "sudo " + command
 	}
@@ -318,7 +319,11 @@ func submitService(p *resources.Page, fields []serviceField, environment bool) e
 		if _, err := composestore.ParseService(p.Unit, p.Record); err != nil || !changed {
 			return err
 		}
-		return services.EnsureAccepted(resourcepage.CallOf(p), p.Record)
+		parsed, err := models.Of[models.Service](p.Record)
+		if err != nil {
+			return err
+		}
+		return services.EnsureAccepted(resourcepage.CallOf(p), parsed)
 	})
 	if err != nil {
 		return err

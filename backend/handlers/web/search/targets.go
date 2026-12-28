@@ -44,7 +44,7 @@ func Servers(c *webauth.Context) (*webauth.Response, error) {
 	err := c.Write(func(u *apiwrite.Unit) error {
 		servers, _, err := newresource.UsableServers(c, u)
 		for _, s := range servers {
-			items = append(items, inertia.P("id", s.Record.ID(), "name", s.Record.Get("name"), "description", s.Record.Get("description")))
+			items = append(items, inertia.P("id", s.ID, "name", s.Name, "description", s.Description))
 		}
 		return err
 	})
@@ -69,7 +69,7 @@ func Destinations(c *webauth.Context) (*webauth.Response, error) {
 			none = "Server not found"
 			return nil
 		}
-		networks, err := newresource.Networks(u, server.ID())
+		networks, err := newresource.Networks(u, server.ID)
 		for _, network := range networks {
 			name := network.Get("network")
 			if name == nil {
@@ -157,7 +157,7 @@ func Choose(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil || server == nil {
 			return err
 		}
-		networks, err := newresource.Networks(u, server.ID())
+		networks, err := newresource.Networks(u, server.ID)
 		if err != nil {
 			return err
 		}
@@ -174,10 +174,10 @@ func Choose(c *webauth.Context) (*webauth.Response, error) {
 				return webauth.NotFound
 			}
 			location = c.Path("project.resource.create", p.Params()...) + "?type=" + url.QueryEscape(kind) + "&destination=" + url.QueryEscape(networks[network].UUID()) +
-				"&server_id=" + strconv.FormatInt(server.ID(), 10)
+				"&server_id=" + strconv.FormatInt(server.ID, 10)
 			return nil
 		}
-		settings, err := models.SettingsOf(u.Ctx, server.ID())
+		settings, err := models.SettingsOf(u.Ctx, server.ID)
 		if err != nil {
 			return err
 		}

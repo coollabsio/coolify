@@ -106,7 +106,7 @@ func Refused(err error) (message string, ok bool) {
 }
 
 // ArchiveSite is StaticSiteArchive::createApplication().
-func ArchiveSite(c *apiwrite.Call, in apiwrite.Input, environment *apiwrite.Resource, destination *apiwrite.Record, server *application.Server, domains any) (*apiwrite.Record, error) {
+func ArchiveSite(c *apiwrite.Call, in apiwrite.Input, environment int64, destination *apiwrite.Record, server *application.Server, domains any) (*apiwrite.Record, error) {
 	name, isSPA := in.Get("name"), in.Boolean("is_spa", false)
 	if apiwrite.Blank(name) {
 		id, err := apiwrite.NewPublicID()
@@ -115,13 +115,13 @@ func ArchiveSite(c *apiwrite.Call, in apiwrite.Input, environment *apiwrite.Reso
 		}
 		name = "static-site-" + id
 	}
-	if err := AuthorizeBuildPlan(c, environment.ID(), "static", "", server.ID); err != nil {
+	if err := AuthorizeBuildPlan(c, environment, "static", "", server.ID); err != nil {
 		return nil, err
 	}
 	app, err := c.Create("application", apiwrite.M(
 		"name", name, "description", in.Get("description"), "fqdn", domains, "repository_project_id", 0, "git_repository", "coollabsio/coolify", "git_branch", "main",
 		"build_pack", "static", "static_image", "nginx:alpine", "ports_exposes", "80", "custom_nginx_configuration", application.NginxConfiguration(isSPA), "is_archive_source", true,
-		"environment_id", environment.ID(), "destination_id", destination.ID(), "destination_type", destination.Model.Class, "health_check_enabled", false,
+		"environment_id", environment, "destination_id", destination.ID(), "destination_type", destination.Model.Class, "health_check_enabled", false,
 		"source_id", 0, "source_type", apiwrite.ModelOf("github_app").Class))
 	if err != nil {
 		return nil, err
@@ -152,9 +152,9 @@ func CreateArchive(c *apiwrite.Call, at Place) (*apiwrite.Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	environment, err := c.Load("environment", "id=$1", at.Environment)
+	environment, err := models.Lock[models.Environment](c.Ctx, at.Environment)
 	if err != nil {
 		return nil, err
 	}
-	return ArchiveSite(c, apiwrite.Input{Map: apiwrite.M()}, &apiwrite.Resource{Record: environment}, at.Destination, server, nil)
+	return ArchiveSite(c, apiwrite.Input{Map: apiwrite.M()}, environment.ID, at.Destination, server, nil)
 }

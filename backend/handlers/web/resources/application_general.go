@@ -190,7 +190,11 @@ func (p *Page) applicationForm(settings *models.ApplicationSetting, labels any, 
 	}
 	nginx := secret("custom_nginx_configuration")
 	if nginx != nil {
-		nginx = application.CustomNginxConfiguration(app)
+		typed, err := models.Of[models.Application](app)
+		if err != nil {
+			return nil, err
+		}
+		nginx = application.CustomNginxConfiguration(typed)
 	}
 	algorithm := "bcrypt"
 	if app.Text("http_basic_auth_hash_algorithm") == "argon2id" && argon2id {

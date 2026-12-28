@@ -15,6 +15,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/gitsource"
 	"app/internal/phpserialize"
+	"app/internal/phpvalue"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webform"
@@ -38,7 +39,7 @@ func (p provider) show(c *webauth.Context, uuid string) *webauth.Response {
 }
 
 // githubSetup reads the app whose setup the state belongs to. Without a valid state it answers with a redirect.
-func githubSetup(c *webauth.Context, action string) (*apiwrite.Record, *webauth.Response, error) {
+func githubSetup(c *webauth.Context, action string) (*models.GithubApp, *webauth.Response, error) {
 	var entry *phpserialize.Value
 	if state := c.Input.String("state"); state != "" {
 		var err error
@@ -62,9 +63,9 @@ func githubSetup(c *webauth.Context, action string) (*apiwrite.Record, *webauth.
 		return nil, nil, webaction.Refused
 	}
 	id, _ := entry.Get("github_app_id").Integer()
-	var app *apiwrite.Record
+	var app *models.GithubApp
 	err := c.Write(func(u *apiwrite.Unit) (err error) {
-		app, err = u.Load("github_app", "id=$1 AND team_id=$2", id, team)
+		app, err = models.Load[models.GithubApp](u.Ctx, "id=$1 AND team_id=$2", id, team)
 		return err
 	})
 	switch {
@@ -72,7 +73,7 @@ func githubSetup(c *webauth.Context, action string) (*apiwrite.Record, *webauth.
 		return nil, nil, err
 	case app == nil:
 		return nil, nil, webauth.Missing("GithubApp")
-	case !managesSource(c, app):
+	case !manages(c, app.IsSystemWide, app.TeamID):
 		return nil, nil, webaction.Refused
 	}
 	if c.Team.ID != team {
@@ -93,10 +94,10 @@ func GithubRedirect(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil || answer != nil {
 		return answer, err
 	}
-	if slices.ContainsFunc([]string{"app_id", "client_id", "client_secret", "webhook_secret", "private_key_id"}, func(field string) bool { return filled(app.Get(field)) }) {
+	if app.AppID != nil || app.PrivateKeyID != nil || slices.ContainsFunc([]any{app.ClientID, app.ClientSecret.Text(c.App.Crypt), app.WebhookSecret.Text(c.App.Crypt)}, filled) {
 		return nil, &webauth.Abort{Status: http.StatusForbidden, Message: "GitHub App credentials are already configured."}
 	}
-	made, err := client(c).ConvertManifest(c, app.Text("api_url"), code)
+	made, err := client(c).ConvertManifest(c, app.APIURL, code)
 	if err != nil {
 		return nil, err
 	}
@@ -105,16 +106,16 @@ func GithubRedirect(c *webauth.Context) (*webauth.Response, error) {
 			return nil, unprocessable("GitHub App manifest conversion response is incomplete.")
 		}
 	}
-	organization, mismatch, err := githubOwner(app.Get("organization"), made.Get("owner"))
+	organization, mismatch, err := githubOwner(phpvalue.Plain(app.Organization), made.Get("owner"))
 	if err != nil {
 		return nil, err
 	}
 	err = c.Write(func(u *apiwrite.Unit) error {
-		key, err := models.Create[models.PrivateKey](u.Ctx, apiwrite.M("name", "github-app-"+apiwrite.String(made.Get("slug")), "private_key", made.Get("pem"), "team_id", app.Raw("team_id"), "is_git_related", true))
+		key, err := models.Create[models.PrivateKey](u.Ctx, apiwrite.M("name", "github-app-"+apiwrite.String(made.Get("slug")), "private_key", made.Get("pem"), "team_id", app.TeamID, "is_git_related", true))
 		if err != nil {
 			return err
 		}
-		fresh, err := models.Load[models.GithubApp](u.Ctx, "id=$1", app.ID())
+		fresh, err := models.Load[models.GithubApp](u.Ctx, "id=$1", app.ID)
 		if err != nil || fresh == nil {
 			return errors.Join(err, webauth.NotFound)
 		}
@@ -127,7 +128,7 @@ func GithubRedirect(c *webauth.Context) (*webauth.Response, error) {
 	if mismatch != "" {
 		c.Session.Flash("error", mismatch)
 	}
-	return Github.show(c, app.UUID()), nil
+	return Github.show(c, app.UUID), nil
 }
 
 func unprocessable(message string) error {
@@ -183,27 +184,27 @@ func GithubInstall(c *webauth.Context) (*webauth.Response, error) {
 		return answer, err
 	}
 	git := client(c)
-	source, err := git.Github(c, app.ID())
+	source, err := git.Github(c, app.ID)
 	if err != nil {
 		return nil, err
 	}
 	found, reason := verifyInstallation(c, git, source, installation)
 	if reason != "" {
-		log.Printf("the installation %s of the GitHub App %d could not be verified: %s", installation, app.ID(), reason)
+		log.Printf("the installation %s of the GitHub App %d could not be verified: %s", installation, app.ID, reason)
 		message := "GitHub App installation could not be verified: " + reason
 		if c.ExpectsJSON() {
 			return nil, &webauth.Abort{Status: http.StatusForbidden, Message: message}
 		}
 		c.Session.Flash("error", message)
-		return Github.show(c, app.UUID()), nil
+		return Github.show(c, app.UUID), nil
 	}
 	replaces := replacesInstallation(c, git, source, installation, found)
 	var saved *apiwrite.Record
 	err = c.Write(func(u *apiwrite.Unit) (err error) {
 		if replaces {
-			saved, err = u.Load("github_app", "id=$1", app.ID())
+			saved, err = u.Load("github_app", "id=$1", app.ID)
 		} else {
-			saved, err = installationSource(c, u, app, id)
+			saved, err = installationSource(c, u, app.ID, id)
 		}
 		if err != nil || saved == nil {
 			return errors.Join(err, webauth.NotFound)
@@ -216,7 +217,7 @@ func GithubInstall(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if saved.ID() != app.ID() {
+	if saved.ID() != app.ID {
 		c.Session.Flash("success", "Added a new source for this installation. Each account that installs the GitHub App has its own source.")
 	}
 	return Github.show(c, saved.UUID()), nil
@@ -287,8 +288,8 @@ func replacesInstallation(c *webauth.Context, git *gitsource.Client, source *git
 }
 
 // installationSource is the source of the team for an installation on another account. It can be new.
-func installationSource(c *webauth.Context, u *apiwrite.Unit, app *apiwrite.Record, installation int64) (*apiwrite.Record, error) {
-	fresh, err := u.Load("github_app", "id=$1", app.ID())
+func installationSource(c *webauth.Context, u *apiwrite.Unit, id, installation int64) (*apiwrite.Record, error) {
+	fresh, err := u.Load("github_app", "id=$1", id)
 	if err != nil || fresh == nil {
 		return nil, err
 	}

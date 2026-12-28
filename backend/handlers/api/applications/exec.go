@@ -168,7 +168,11 @@ func resolveTarget(c *apiwrite.Call, app *apiwrite.Resource, in apiwrite.Input) 
 // terminalServers are the servers of the team that run the application: the
 // primary one first.
 func terminalServers(c *apiwrite.Call, app *apiwrite.Resource) ([]*stopping.Server, error) {
-	primary, err := application.ServerOf(c.Unit, app.Record)
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
+	primary, err := application.ServerOf(c.Unit, model)
 	if err != nil {
 		return nil, err
 	}

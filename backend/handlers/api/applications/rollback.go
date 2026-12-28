@@ -5,6 +5,7 @@ import (
 	"app/internal/application"
 	"app/internal/deployqueue"
 	"app/internal/deployresource"
+	"app/models"
 )
 
 func RollbackImages(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -12,7 +13,11 @@ func RollbackImages(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	current, images, err := application.RollbackImages(c.Unit, app.Record)
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
+	current, images, err := application.RollbackImages(c.Unit, model)
 	if err != nil {
 		current, images = nil, []any{}
 	}
@@ -35,12 +40,16 @@ func Rollback(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, apiwrite.InvalidField("commit", err.Error())
 	}
-	if allowed, err := application.AllowsRollbackTo(c.Unit, app.Record, commit); err != nil {
+	model, err := models.Of[models.Application](app.Record)
+	if err != nil {
+		return nil, err
+	}
+	if allowed, err := application.AllowsRollbackTo(c.Unit, model, commit); err != nil {
 		return nil, err
 	} else if !allowed {
 		return nil, apiwrite.InvalidField("commit", "The commit is not a rollback image or a successful deployment of this application.")
 	}
-	result, uuid, err := deployresource.Queue(c, deployqueue.Request{Application: app.Record, Commit: commit, Rollback: true})
+	result, uuid, err := deployresource.Queue(c, deployqueue.Request{Application: model, Commit: commit, Rollback: true})
 	if err != nil {
 		return nil, err
 	}

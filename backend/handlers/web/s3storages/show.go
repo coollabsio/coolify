@@ -56,13 +56,10 @@ func openToChange(c *webauth.Context, fn func(u *apiwrite.Unit, storage *models.
 
 func (s section) show(c *webauth.Context) (*webauth.Response, error) {
 	var storage *models.S3Storage
-	var record *apiwrite.Record
 	var props inertia.Props
 	err := open(c, func(u *apiwrite.Unit, opened *models.S3Storage) (err error) {
 		storage = opened
 		switch s.name {
-		case "general":
-			record, err = models.Record(u.Ctx, storage)
 		case "resources":
 			var schedules inertia.Props
 			schedules, err = backupSchedules(c, u, storage)
@@ -111,13 +108,9 @@ func (s section) show(c *webauth.Context) (*webauth.Response, error) {
 				return nil, err
 			}
 		}
-		props = inertia.P("form", formState(record, admin), "hostKey", hostKey(record), "virtualHostedStyleHostSuffixes", virtualHosted, "privateKeys", keys)
+		props = inertia.P("form", formState(c, storage), "hostKey", hostKey(storage), "virtualHostedStyleHostSuffixes", virtualHosted, "privateKeys", keys)
 	}
 	return c.Render("Storage/Show", append(page, props...))
-}
-
-func pathStyle(storage *apiwrite.Record) bool {
-	return storage.Raw("use_path_style_endpoint") == nil || apiwrite.Bool(storage.Raw("use_path_style_endpoint"))
 }
 
 // acceptsPathStyle is S3Storage::detectPathStyleEndpoint().
@@ -132,24 +125,27 @@ func acceptsPathStyle(endpoint string) bool {
 	return true
 }
 
-func formState(storage *apiwrite.Record, admin bool) inertia.Props {
-	endpoint, style := storage.Text("endpoint"), pathStyle(storage)
+func formState(c *webauth.Context, storage *models.S3Storage) inertia.Props {
+	endpoint, style, admin := phpvalue.OrEmpty(storage.Endpoint), storage.UsePathStyleEndpoint, c.Team.Admin()
 	key, login := any(""), "password"
 	if admin {
-		key = storage.Get("key")
+		key = nil // For a key that cannot be decrypted.
+		if text, err := storage.Key.Open(c.App.Crypt); err == nil {
+			key = text
+		}
 	}
-	if apiwrite.Bool(storage.Raw("private_key_id")) {
+	if apiwrite.Bool(storage.PrivateKeyID) {
 		login = "key"
 	}
-	return inertia.P("name", storage.Get("name"), "description", storage.Get("description"), "endpoint", storage.Get("endpoint"), "endpointParts", splitURL(endpoint), "serverParts", splitServer(endpoint),
-		"bucket", storage.Get("bucket"), "region", storage.Get("region"), "usePathStyleEndpoint", style, "usePathStyleEndpointChanged", style != acceptsPathStyle(endpoint),
-		"skipTlsVerification", apiwrite.Bool(storage.Get("skip_tls_verification")), "key", key, "secret", "", "hasSavedSecret", admin && filled(storage.Text("secret")),
-		"privateKeyId", storage.Get("private_key_id"), "sftpAuth", login, "isUsable", storage.Get("is_usable"))
+	return inertia.P("name", storage.Name, "description", storage.Description, "endpoint", storage.Endpoint, "endpointParts", splitURL(endpoint), "serverParts", splitServer(endpoint),
+		"bucket", storage.Bucket, "region", storage.Region, "usePathStyleEndpoint", style, "usePathStyleEndpointChanged", style != acceptsPathStyle(endpoint),
+		"skipTlsVerification", storage.SkipTLSVerification, "key", key, "secret", "", "hasSavedSecret", admin && filled(storage.Secret.Text(c.App.Crypt)),
+		"privateKeyId", storage.PrivateKeyID, "sftpAuth", login, "isUsable", storage.IsUsable)
 }
 
 // hostKey has the fingerprint of the saved SFTP host key, as ssh-keygen -l prints it.
-func hostKey(storage *apiwrite.Record) inertia.Props {
-	saved := storage.Text("sftp_host_key")
+func hostKey(storage *models.S3Storage) inertia.Props {
+	saved := phpvalue.OrEmpty(storage.SftpHostKey)
 	if !apiwrite.Bool(saved) {
 		return inertia.P("fingerprint", nil, "saved", false)
 	}
@@ -169,12 +165,10 @@ const unauthorized = "This action is unauthorized."
 // goes back to the saved values.
 func Update(c *webauth.Context) (*webauth.Response, error) {
 	in := readSent(c)
-	var storage *apiwrite.Record
+	var storage *models.S3Storage
 	failure := ""
 	err := open(c, func(u *apiwrite.Unit, opened *models.S3Storage) (err error) {
-		if storage, err = models.Record(u.Ctx, opened); err != nil {
-			return err
-		}
+		storage = opened
 		if !c.Team.Admin() {
 			failure = unauthorized
 			return nil
@@ -194,32 +188,25 @@ func Update(c *webauth.Context) (*webauth.Response, error) {
 		if failure, err = storageprobe.Check(u, webshell.Jobs(c), c.RouteURL("settings.advanced"), tested); err != nil || failure != "" {
 			return err
 		}
-		if err := u.Refresh(storage); err != nil {
+		if err := models.Refresh(u.Ctx, storage); err != nil {
 			return err
 		}
 		// PHP saves the values before the test and the result after it, so the audit log has two entries.
-		if err := fill(storage, values, storage.Text("secret")); err != nil {
+		submitted := columns(storage.Type, values, storage.Secret.Text(u.Crypt))
+		submitted.Set("is_usable", values.Get("isUsable"))
+		if err := models.Update(u.Ctx, storage, submitted); err != nil {
 			return err
 		}
-		if err := storage.Set("is_usable", values.Get("isUsable")); err != nil {
-			return err
-		}
-		if err := u.Save(storage); err != nil {
-			return err
-		}
-		storage.SetRaw("sftp_host_key", tested.Raw("sftp_host_key"))
-		if err := storage.Fill(apiwrite.M("use_path_style_endpoint", tested.Raw("use_path_style_endpoint"), "is_usable", true, "unusable_email_sent", false)); err != nil {
-			return err
-		}
-		return u.Save(storage)
+		return models.Update(u.Ctx, storage, apiwrite.M("sftp_host_key", tested.Raw("sftp_host_key"), "use_path_style_endpoint", tested.Raw("use_path_style_endpoint"),
+			"is_usable", true, "unusable_email_sent", false))
 	})
 	if err != nil {
 		return nil, err
 	}
 	if failure != "" {
-		return c.JSON(200, inertia.P("ok", false, "form", formState(storage, c.Team.Admin()), "hostKey", hostKey(storage), "toasts", toasts("error", nil, webform.Escape(failure))))
+		return c.JSON(200, inertia.P("ok", false, "form", formState(c, storage), "hostKey", hostKey(storage), "toasts", toasts("error", nil, webform.Escape(failure))))
 	}
-	return c.JSON(200, inertia.P("ok", true, "name", storage.Get("name"), "isUsable", true, "hasSavedSecret", filled(storage.Text("secret")), "usePathStyleEndpoint", pathStyle(storage),
+	return c.JSON(200, inertia.P("ok", true, "name", storage.Name, "isUsable", true, "hasSavedSecret", filled(storage.Secret.Text(c.App.Crypt)), "usePathStyleEndpoint", storage.UsePathStyleEndpoint,
 		"hostKey", hostKey(storage), "toasts", toasts("success", nil, "Storage settings updated and connection verified.")))
 }
 
@@ -227,13 +214,12 @@ func Update(c *webauth.Context) (*webauth.Response, error) {
 func TestConnection(c *webauth.Context) (*webauth.Response, error) {
 	const failed = "Failed to test connection."
 	in := readSent(c)
-	var storage, tested *apiwrite.Record
+	var storage *models.S3Storage
+	var tested *apiwrite.Record
 	var asked bool
 	failure := ""
 	err := open(c, func(u *apiwrite.Unit, opened *models.S3Storage) (err error) {
-		if storage, err = models.Record(u.Ctx, opened); err != nil {
-			return err
-		}
+		storage = opened
 		if !c.Team.Admin() {
 			return nil
 		}
@@ -245,30 +231,29 @@ func TestConnection(c *webauth.Context) (*webauth.Response, error) {
 		if failure, err = storageprobe.Check(u, webshell.Jobs(c), c.RouteURL("settings.advanced"), tested); err != nil {
 			return err
 		}
-		if err := u.Refresh(storage); err != nil {
+		if err := models.Refresh(u.Ctx, storage); err != nil {
 			return err
 		}
-		if err := storage.Fill(apiwrite.M("is_usable", tested.Get("is_usable"), "unusable_email_sent", tested.Get("unusable_email_sent"))); err != nil {
-			return err
+		result := apiwrite.M("is_usable", tested.Get("is_usable"), "unusable_email_sent", tested.Get("unusable_email_sent"))
+		if failure == "" && tested.Text("endpoint") == phpvalue.OrEmpty(storage.Endpoint) {
+			result.Set("sftp_host_key", tested.Raw("sftp_host_key"))
 		}
-		if failure == "" && tested.Text("endpoint") == storage.Text("endpoint") {
-			storage.SetRaw("sftp_host_key", tested.Raw("sftp_host_key"))
-		}
-		return u.Save(storage)
+		return models.Update(u.Ctx, storage, result)
 	})
 	if err != nil {
 		return nil, err
 	}
 	if tested == nil {
-		return c.JSON(200, inertia.P("isUsable", storage.Get("is_usable"), "usePathStyleEndpoint", nil, "toasts", toasts("error", failed, unauthorized)))
+		return c.JSON(200, inertia.P("isUsable", storage.IsUsable, "usePathStyleEndpoint", nil, "toasts", toasts("error", failed, unauthorized)))
 	}
 	var style any
 	message := toasts("error", failed, webform.Escape(failure))
 	if failure == "" {
-		style = pathStyle(tested)
+		usesPathStyle := apiwrite.Bool(tested.Raw("use_path_style_endpoint"))
+		style = usesPathStyle
 		text := "Tested by listing the backup directory."
 		switch {
-		case asked && !pathStyle(tested):
+		case asked && !usesPathStyle:
 			text = `The provider rejects path-style URLs, so "Use path-style URLs" is now off. Save to keep it.`
 		case tested.Text("type") == "s3":
 			text = `Tested with "ListObjectsV2" action.`

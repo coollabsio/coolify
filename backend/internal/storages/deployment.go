@@ -9,6 +9,7 @@ import (
 	"app/internal/compose"
 	"app/internal/dockerconf"
 	"app/internal/remote"
+	"app/models"
 )
 
 // Deployment is what a running deployment knows about the storages of its application.
@@ -36,13 +37,13 @@ func ForDeployment(u *apiwrite.Unit, application int64, server *remote.Server, i
 	}
 	runner := u.Remote
 	return dockerconf.Files{
-		Remote: runner, Queue: u.Queue, Server: server, Directories: owner.Directories(), PullRequest: in.PullRequest,
-		Bind: func(ctx context.Context, volume *apiwrite.Record) (string, bool, error) {
+		Remote: runner, Queue: u.Queue, Crypt: u.Crypt, Server: server, Directories: owner.Directories(), PullRequest: in.PullRequest,
+		Bind: func(ctx context.Context, volume *models.LocalFileVolume) (string, bool, error) {
 			f := New(nil, volume, app, app)
 			if !f.UsesBindSource() {
 				return "", false, nil
 			}
-			source := f.Text("fs_path")
+			source := f.FsPath
 			if err := compose.CheckBindSource(source); err != nil {
 				return "", true, err
 			}

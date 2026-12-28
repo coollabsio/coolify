@@ -10,7 +10,9 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/composestore"
+	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
 
 // Rejected gives the message of Docker Compose that refused a file in EnsureAccepted.
@@ -24,8 +26,8 @@ func Rejected(err error) (string, bool) {
 
 // EnsureAccepted is ensureDockerComposeAccepted(): Docker Compose on the server
 // reads the parsed file. A server that cannot answer does not block the save.
-func EnsureAccepted(c *apiwrite.Call, service *apiwrite.Record) error {
-	server, err := remote.LoadServer(c.Ctx, c.Tx, apiwrite.Int(service.Raw("server_id")))
+func EnsureAccepted(c *apiwrite.Call, service *models.Service) error {
+	server, err := remote.LoadServer(c.Ctx, c.Tx, apiwrite.Int(phpvalue.Nullable(service.ServerID)))
 	if errors.Is(err, remote.ErrServerNotFound) {
 		return nil
 	}
@@ -35,11 +37,11 @@ func EnsureAccepted(c *apiwrite.Call, service *apiwrite.Record) error {
 	if !ServerFunctional(server) {
 		return nil
 	}
-	text, err := compose.FileForCheck(service.Text("docker_compose"))
+	text, err := compose.FileForCheck(phpvalue.OrEmpty(service.DockerCompose))
 	if err != nil {
 		return nil // PHP ignores every error without an exit code.
 	}
-	command := "docker compose --project-directory " + remote.Quote(composestore.Workdir(service)) + " -f - config --no-interpolate --no-path-resolution -q"
+	command := "docker compose --project-directory " + remote.Quote(composestore.Workdir(service.UUID)) + " -f - config --no-interpolate --no-path-resolution -q"
 	if server.IsNonRoot() {
 		command = "sudo " + command
 	}

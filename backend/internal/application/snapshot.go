@@ -154,9 +154,9 @@ func (a *Application) snapshot() (*apiwrite.Map, error) {
 const previewBuildKey = "preview_build_hash"
 
 // previewBuildVariables are the preview variables that can have an effect on the server that builds.
-func previewBuildVariables(u *apiwrite.Unit, app *apiwrite.Record) ([]*models.EnvironmentVariable, error) {
+func previewBuildVariables(u *apiwrite.Unit, app int64) ([]*models.EnvironmentVariable, error) {
 	return models.List[models.EnvironmentVariable](u.Ctx, `key COLLATE "C",id`, `resourceable_type=$1 AND resourceable_id=$2 AND is_preview AND key<>ALL($3)
- AND (is_buildtime OR key LIKE 'NIXPACKS%' OR key LIKE 'RAILPACK%')`, app.Model.Class, app.ID(), startVariables)
+ AND (is_buildtime OR key LIKE 'NIXPACKS%' OR key LIKE 'RAILPACK%')`, apiwrite.ModelOf("application").Class, app, startVariables)
 }
 
 // previewBuildHash covers these variables with the resolved values of shared variables. PHP makes the same hash.
@@ -165,7 +165,7 @@ func (a *Application) previewBuildHash() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	variables, err := previewBuildVariables(a.unit, a.Record)
+	variables, err := previewBuildVariables(a.unit, a.ID())
 	if err != nil {
 		return "", err
 	}
@@ -567,9 +567,9 @@ func StoredSnapshot(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQu
 	return nil
 }
 
-func lastFinished(u *apiwrite.Unit, app *apiwrite.Record, pullRequest int64, where string, args ...any) (*models.ApplicationDeploymentQueue, error) {
+func lastFinished(u *apiwrite.Unit, app, pullRequest int64, where string, args ...any) (*models.ApplicationDeploymentQueue, error) {
 	rows, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "created_at DESC,id DESC LIMIT 1", "application_id=$1 AND status='finished' AND pull_request_id=$2"+where,
-		append([]any{apiwrite.String(app.ID()), pullRequest}, args...)...)
+		append([]any{apiwrite.String(app), pullRequest}, args...)...)
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -579,7 +579,7 @@ func lastFinished(u *apiwrite.Unit, app *apiwrite.Record, pullRequest int64, whe
 // PendingChange is pendingDeploymentConfigurationDiff().
 func PendingChange(u *apiwrite.Unit, app *apiwrite.Record) (Change, error) {
 	legacy := Change{unknown: true}
-	last, err := lastFinished(u, app, 0, "")
+	last, err := lastFinished(u, app.ID(), 0, "")
 	if err != nil || last == nil {
 		return legacy, err
 	}
@@ -603,8 +603,8 @@ var startVariables = []string{"NIXPACKS_PHP_FALLBACK_PATH", "NIXPACKS_PHP_ROOT_D
 
 // BuiltWithCurrentSettings tells whether the last successful deployment that used a build server had the build settings
 // of current, the Snapshot of the application. It is false without such a deployment.
-func BuiltWithCurrentSettings(u *apiwrite.Unit, app *apiwrite.Record, current *apiwrite.Map) (bool, error) {
-	last, err := lastFinished(u, app, 0, " AND build_server_id IS NOT NULL AND NOT rollback")
+func BuiltWithCurrentSettings(u *apiwrite.Unit, app *models.Application, current *apiwrite.Map) (bool, error) {
+	last, err := lastFinished(u, app.ID, 0, " AND build_server_id IS NOT NULL AND NOT rollback")
 	if err != nil || last == nil {
 		return false, err
 	}
@@ -622,19 +622,19 @@ func BuiltWithCurrentSettings(u *apiwrite.Unit, app *apiwrite.Record, current *a
 // HasBuildSettings tells whether current still has the build settings of an earlier snapshot, for previews too: a
 // production deployment also approves the settings of the next preview. An older snapshot without the preview variables
 // proves nothing.
-func HasBuildSettings(app *apiwrite.Record, current, snapshot *apiwrite.Map) (bool, error) {
-	change, err := compareSnapshots(snapshot, current, app.UUID())
+func HasBuildSettings(app *models.Application, current, snapshot *apiwrite.Map) (bool, error) {
+	change, err := compareSnapshots(snapshot, current, app.UUID)
 	return !change.reachesBuild() && snapshot.Get(previewBuildKey) == current.Get(previewBuildKey), err
 }
 
 // previewBuildChanged compares by time. It finds a change while an earlier deployment waited in the queue. A push checks
 // the preview variables too: its deployment would become the last one, and hide the change from the next preview.
-func previewBuildChanged(u *apiwrite.Unit, app *apiwrite.Record, last *models.ApplicationDeploymentQueue) (bool, error) {
+func previewBuildChanged(u *apiwrite.Unit, app *models.Application, last *models.ApplicationDeploymentQueue) (bool, error) {
 	var since any
 	if last.CreatedAt != nil {
 		since = last.CreatedAt.Format(time.DateTime)
 	}
-	variables, err := previewBuildVariables(u, app)
+	variables, err := previewBuildVariables(u, app.ID)
 	if err != nil || len(variables) == 0 {
 		return false, err
 	}
@@ -653,7 +653,7 @@ func previewBuildChanged(u *apiwrite.Unit, app *apiwrite.Record, last *models.Ap
 		return false, nil
 	}
 	// A member with access to a project or an environment can change its shared variables.
-	return u.Exists(`shared_environment_variables v JOIN environments e ON e.id=$1 WHERE (v.project_id=e.project_id OR v.environment_id=e.id) AND v.updated_at>=$2`, app.Raw("environment_id"), since)
+	return u.Exists(`shared_environment_variables v JOIN environments e ON e.id=$1 WHERE (v.project_id=e.project_id OR v.environment_id=e.id) AND v.updated_at>=$2`, app.EnvironmentID, since)
 }
 
 // Snapshot is the configuration of an application at the start of its deployment, for MarkDeploymentApplied.
@@ -688,7 +688,7 @@ func MarkDeploymentApplied(u *apiwrite.Unit, app *apiwrite.Record, deployment *m
 	if err != nil {
 		return err
 	}
-	last, err := lastFinished(u, app, deployment.PullRequestID, " AND id<>$3 AND configuration_snapshot IS NOT NULL", deployment.ID)
+	last, err := lastFinished(u, app.ID(), deployment.PullRequestID, " AND id<>$3 AND configuration_snapshot IS NOT NULL", deployment.ID)
 	if err != nil {
 		return err
 	}

@@ -13,6 +13,7 @@ import (
 	"app/internal/dns"
 	_ "app/internal/envvars" // the model events of a variable
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/storages" // also registers the model events of a storage
 	"app/models"
@@ -22,7 +23,7 @@ import (
 // Destination is a Docker network with its server.
 type Destination struct {
 	*apiwrite.Record
-	Server *apiwrite.Record
+	Server *models.Server
 }
 
 // FindDestination returns nil for a network that is missing, of another team, or on a server that cannot host resources.
@@ -35,17 +36,26 @@ func FindDestination(c *apiwrite.Call, uuid string) (*Destination, error) {
 		if len(found) == 0 {
 			continue
 		}
-		servers, err := c.List("server", "id", "id=$1", found[0].Raw("server_id"))
+		server, err := models.FirstOrFail[models.Server](c.Ctx, "id", "id=$1", found[0].Raw("server_id"))
 		if err != nil {
 			return nil, err
 		}
-		settings, err := models.SettingsOf(c.Ctx, servers[0].ID())
+		settings, err := models.SettingsOf(c.Ctx, server.ID)
 		if err != nil || settings == nil || settings.EffectiveRole() == "build" {
 			return nil, err
 		}
-		return &Destination{found[0], servers[0]}, nil
+		return &Destination{found[0], server}, nil
 	}
 	return nil, nil
+}
+
+// AuthorizePlacement checks that the caller can place resources on a server.
+func AuthorizePlacement(c *apiwrite.Call, server *models.Server) error {
+	rec, err := models.Record(c.Ctx, server)
+	if err != nil {
+		return err
+	}
+	return c.Authorize("placeResource", &apiwrite.Resource{Record: rec})
 }
 
 // DestinationOf is $resource->destination. It is nil without one, and its server can be nil.
@@ -58,11 +68,11 @@ func DestinationOf(u *apiwrite.Unit, resource *apiwrite.Record) (*Destination, e
 		if err != nil || len(found) == 0 {
 			return nil, err
 		}
-		servers, err := u.List("server", "id", "id=$1", found[0].Raw("server_id"))
+		server, err := models.First[models.Server](u.Ctx, "id", "id=$1", found[0].Raw("server_id"))
 		if err != nil {
 			return nil, err
 		}
-		return &Destination{found[0], append(servers, nil)[0]}, nil
+		return &Destination{found[0], server}, nil
 	}
 	return nil, nil
 }
@@ -99,24 +109,24 @@ type VolumeError struct{ Message string }
 func (e *VolumeError) Error() string { return e.Message }
 
 // EnsureVolumes is ensureCloneTargetIsAvailable() for each volume: an external volume must exist on another server.
-func EnsureVolumes(u *apiwrite.Unit, volumes []*apiwrite.Record, from, to *apiwrite.Record) error {
+func EnsureVolumes(u *apiwrite.Unit, volumes []*models.LocalPersistentVolume, from, to *models.Server) error {
 	if from == nil {
 		if len(volumes) == 0 {
 			return nil
 		}
 		return ErrNoServer
 	}
-	if from.ID() == to.ID() {
+	if from.ID == to.ID {
 		return nil
 	}
 	var server *remote.Server
 	for _, volume := range volumes {
-		if !apiwrite.Bool(volume.Raw("is_external")) {
+		if !volume.IsExternal {
 			continue
 		}
 		if server == nil {
 			var err error
-			if server, err = remote.LoadServer(u.Ctx, u.Tx, to.ID()); err != nil {
+			if server, err = remote.LoadServer(u.Ctx, u.Tx, to.ID); err != nil {
 				return err
 			}
 			// No row stays locked during the SSH commands.
@@ -124,7 +134,7 @@ func EnsureVolumes(u *apiwrite.Unit, volumes []*apiwrite.Record, from, to *apiwr
 				return err
 			}
 		}
-		name := volume.Text("name")
+		name := volume.Name
 		out, err := u.Remote.Run(u.Ctx, server, []string{"if docker volume inspect " + remote.Quote(name) + " >/dev/null 2>&1; then echo __COOLIFY_VOLUME_PRESENT__; else echo __COOLIFY_VOLUME_ABSENT__; fi"}, remote.Opts{})
 		if err != nil {
 			return &VolumeError{err.Error()}
@@ -143,23 +153,19 @@ func EnsureVolumes(u *apiwrite.Unit, volumes []*apiwrite.Record, from, to *apiwr
 // Copy is one volume, or one host path when Volume is nil.
 type Copy struct {
 	Source, Target string
-	Volume         *apiwrite.Record
+	Volume         *int64 // The ID.
 }
 
 // Transfer queues the jobs that copy the data. With a destination, the resource moves there afterwards.
-func Transfer(u *apiwrite.Unit, resource, from, to *apiwrite.Record, copies []Copy, destination *Destination) {
+func Transfer(u *apiwrite.Unit, resource *apiwrite.Record, from, to *models.Server, copies []Copy, destination *Destination) {
 	if len(copies) == 0 {
 		return
 	}
 	volumes := make([]any, len(copies))
 	for i, c := range copies {
-		var id any
-		if c.Volume != nil {
-			id = c.Volume.ID()
-		}
-		volumes[i] = map[string]any{"source": c.Source, "target": c.Target, "volume": id}
+		volumes[i] = map[string]any{"source": c.Source, "target": c.Target, "volume": phpvalue.Plain(c.Volume)}
 	}
-	args := handoff.Args{"resource": reference(resource), "sourceServer": reference(from), "targetServer": reference(to), "volumes": volumes}
+	args := handoff.Args{"resource": reference(resource), "sourceServer": handoff.Model("Server", from.ID), "targetServer": handoff.Model("Server", to.ID), "volumes": volumes}
 	if destination != nil {
 		args["destination"] = reference(destination.Record)
 	}
@@ -175,7 +181,7 @@ type Request struct {
 	Team     int64
 	TeamWide bool // The caller has write access on the whole team, see dns.Resource.
 	Source   *apiwrite.Record
-	From     *apiwrite.Record // The server of the source. It can be nil.
+	From     *models.Server // The server of the source. It can be nil.
 
 	Name        string // Empty means a name after the source.
 	CopyData    bool
@@ -248,7 +254,8 @@ func (c *copier) volumes(source, clone *apiwrite.Record, name func(string) strin
 			return err
 		}
 		if c.CopyData && !external {
-			c.copies = append(c.copies, Copy{old, copied.Text("name"), copied})
+			id := copied.ID()
+			c.copies = append(c.copies, Copy{old, copied.Text("name"), &id})
 		}
 	}
 	return nil
@@ -355,8 +362,18 @@ func (c *copier) variables(source, clone *apiwrite.Record, except ...string) err
 	return nil
 }
 
+// volumesOf are the volumes of one resource or part.
+func volumesOf(u *apiwrite.Unit, owner *apiwrite.Record) ([]*models.LocalPersistentVolume, error) {
+	return models.List[models.LocalPersistentVolume](u.Ctx, "id", "resource_type=$1 AND resource_id=$2", owner.Model.Class, owner.ID())
+}
+
+// filesOf are the file mounts of one resource or part.
+func filesOf(u *apiwrite.Unit, owner *apiwrite.Record) ([]*models.LocalFileVolume, error) {
+	return models.List[models.LocalFileVolume](u.Ctx, "id", "resource_type=$1 AND resource_id=$2", owner.Model.Class, owner.ID())
+}
+
 // Volumes are the volumes of a resource, with those of the parts of a service.
-func Volumes(u *apiwrite.Unit, resource *apiwrite.Record) ([]*apiwrite.Record, error) {
+func Volumes(u *apiwrite.Unit, resource *apiwrite.Record) ([]*models.LocalPersistentVolume, error) {
 	owners := []*apiwrite.Record{resource}
 	if resource.Model.Type == "service" {
 		owners = nil
@@ -368,9 +385,9 @@ func Volumes(u *apiwrite.Unit, resource *apiwrite.Record) ([]*apiwrite.Record, e
 			owners = append(owners, parts...)
 		}
 	}
-	var out []*apiwrite.Record
+	var out []*models.LocalPersistentVolume
 	for _, owner := range owners {
-		volumes, err := u.List("local_persistent_volume", "id", "resource_type=$1 AND resource_id=$2", owner.Model.Class, owner.ID())
+		volumes, err := volumesOf(u, owner)
 		if err != nil {
 			return nil, err
 		}

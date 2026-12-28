@@ -195,7 +195,7 @@ func (i *importer) service(payload *apiwrite.Map, environment *models.Environmen
 	uuid := i.resourceUUID(payload, "service")
 	attributes := columns("service", payload.Get("attributes"), "id", "environment_id", "destination_id", "destination_type", "server_id")
 	i.place(attributes, payload, uuid, environment)
-	attributes.Set("server_id", i.server.ID())
+	attributes.Set("server_id", i.server.ID)
 	service := i.New("service")
 	check1(service.Fill(onlyFillable("service", attributes)))
 	// Maintenance mode, the switch for the default variables and the coolify.json fields are not fillable.

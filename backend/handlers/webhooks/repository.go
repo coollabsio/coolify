@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/gitevents"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 var (
@@ -58,7 +59,7 @@ func repositoryMatches(stored any, name string) bool {
 // applications is manualWebhookApplications(). where limits the branch and
 // starts at $1. The name comes from an unsigned payload, so the database already
 // matches it at the boundaries of the repository path.
-func (d *delivery) applications(name, where string, args ...any) ([]*apiwrite.Record, error) {
+func (d *delivery) applications(name, where string, args ...any) ([]*models.Application, error) {
 	like := strings.ReplaceAll(strings.ToLower(name), "_", `\_`)
 	patterns := []string{}
 	for _, before := range []string{"", "%/", "%:"} {
@@ -68,11 +69,11 @@ func (d *delivery) applications(name, where string, args ...any) ([]*apiwrite.Re
 		where += " AND "
 	}
 	args = append(args, patterns)
-	found, err := d.List("application", "id", where+`build_pack<>'dockerimage' AND (dockerfile IS NULL OR dockerfile='')
+	found, err := models.List[models.Application](d.Ctx, "id", where+`build_pack<>'dockerimage' AND (dockerfile IS NULL OR dockerfile='')
  AND RTRIM(LOWER(git_repository),'/') LIKE ANY($`+apiwrite.String(int64(len(args)))+`)`, args...)
-	out := []*apiwrite.Record{}
+	out := []*models.Application{}
 	for _, app := range found {
-		if repositoryMatches(app.Get("git_repository"), name) {
+		if repositoryMatches(app.GitRepository, name) {
 			out = append(out, app)
 		}
 	}

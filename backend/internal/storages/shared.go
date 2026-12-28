@@ -11,14 +11,14 @@ import (
 
 // IsShared is isSharedWithAnotherResource(): a volume of a SQLite database that an application mounts, or that volume in
 // the application. resource owns the volume, and team is the team of its project.
-func IsShared(u *apiwrite.Unit, resource, volume *apiwrite.Record, team int64) (bool, error) {
-	if volume.Raw("standalone_sqlite_id") != nil {
+func IsShared(u *apiwrite.Unit, resource *apiwrite.Record, volume *models.LocalPersistentVolume, team int64) (bool, error) {
+	if volume.StandaloneSqliteID != nil {
 		return true, nil
 	}
 	if resource.Model.Type != "standalone_sqlite" {
 		return false, nil
 	}
-	connected, err := models.Exists[models.LocalPersistentVolume](u.Ctx, "standalone_sqlite_id=$1 AND name=$2", resource.ID(), volume.Raw("name"))
+	connected, err := models.Exists[models.LocalPersistentVolume](u.Ctx, "standalone_sqlite_id=$1 AND name=$2", resource.ID(), volume.Name)
 	if err != nil || connected {
 		return connected, err
 	}
@@ -39,7 +39,7 @@ func IsShared(u *apiwrite.Unit, resource, volume *apiwrite.Record, team int64) (
 		if err := rows.Scan(&raw); err != nil {
 			return false, err
 		}
-		if slices.Contains(compose.ExternalVolumeNames(raw), volume.Text("name")) {
+		if slices.Contains(compose.ExternalVolumeNames(raw), volume.Name) {
 			return true, nil
 		}
 	}

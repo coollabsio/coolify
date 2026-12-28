@@ -10,6 +10,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/storages"
+	"app/models"
 )
 
 func init() {
@@ -23,14 +24,14 @@ func saveStorage(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 		return err
 	}
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		volumes, err := u.List("local_file_volume", "id", "id=$1", args.LocalFileVolume.ID)
+		volume, err := models.Find[models.LocalFileVolume](u.Ctx, args.LocalFileVolume.ID)
 		if err != nil {
 			return err
 		}
-		if len(volumes) == 0 {
+		if volume == nil {
 			return live.ErrMissingModel
 		}
-		file, err := storages.Of(u, volumes[0])
+		file, err := storages.Of(u, volume)
 		if err != nil {
 			return err
 		}
@@ -40,11 +41,10 @@ func saveStorage(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 		if err := file.Save(); err != nil {
 			return err
 		}
-		if !apiwrite.Bool(file.Raw("pending_initialization")) {
+		if !volume.PendingInitialization {
 			return nil
 		}
-		file.SetRaw("pending_initialization", false)
-		return u.SaveQuietly(file.Record)
+		return models.UpdateQuietly(u.Ctx, volume, apiwrite.M("pending_initialization", false))
 	})
 }
 

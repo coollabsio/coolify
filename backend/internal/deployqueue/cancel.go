@@ -31,25 +31,12 @@ func MarkCancelled(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQue
 
 // Application is the application of a deployment. It is nil when the row is gone,
 // or in the trash unless trashed is set.
-func Application(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue, trashed bool) (*apiwrite.Record, error) {
-	id := apiwrite.Int(deployment.ApplicationID)
-	apps, err := u.List("application", "id", "id=$1", id)
-	if err != nil {
-		return nil, err
-	}
-	if len(apps) > 0 {
-		return apps[0], nil
-	}
-	found := false
+func Application(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue, trashed bool) (*models.Application, error) {
+	ctx := u.Ctx
 	if trashed {
-		found, err = models.Exists[models.Application](models.WithTrashed(u.Ctx), "id=$1", id)
+		ctx = models.WithTrashed(ctx)
 	}
-	if err != nil || !found {
-		return nil, err
-	}
-	app := u.New("application")
-	app.SetRaw("id", id)
-	return app, u.Refresh(app)
+	return models.Find[models.Application](ctx, apiwrite.Int(deployment.ApplicationID))
 }
 
 // CleanUpCancelled is CleanupCancelledDeployment: it removes the helper container
@@ -125,7 +112,7 @@ func removeHelper(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueu
 	}
 	// A removed helper cannot stop the Railpack builder, which keeps the memory of its builds.
 	app, err := Application(u, deployment, false)
-	if err != nil || app == nil || app.Text("build_pack") != "railpack" {
+	if err != nil || app == nil || app.BuildPack != "railpack" {
 		return true, err
 	}
 	image, err := dockerconf.HelperImage(u.Ctx, u.Tx, config.Get().Paths.Root)
@@ -138,7 +125,7 @@ func removeHelper(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueu
 }
 
 // AdvanceAfterCancel is next_after_cancel(). A failure does not undo the cancel.
-func AdvanceAfterCancel(u *apiwrite.Unit, app *apiwrite.Record, server *int64) error {
+func AdvanceAfterCancel(u *apiwrite.Unit, app *models.Application, server *int64) error {
 	if err := Advance(u, app, server); err != nil {
 		log.Print("cannot advance the deployment queue after a cancelled deployment")
 		return u.Restart()
@@ -149,9 +136,9 @@ func AdvanceAfterCancel(u *apiwrite.Unit, app *apiwrite.Record, server *int64) e
 // CancelOn cancels the deployments of an application that wait or run on one network of a server, for example because the
 // application leaves the server. reason is the line in their logs, and source starts the name of the audit event. It commits the
 // unit. A failed cleanup does not undo the cancel. It reports whether it cancelled a deployment.
-func CancelOn(u *apiwrite.Unit, app *apiwrite.Record, team, network, server int64, source, reason string) (bool, error) {
+func CancelOn(u *apiwrite.Unit, app *models.Application, team, network, server int64, source, reason string) (bool, error) {
 	active, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "id", "application_id=$1 AND server_id=$2 AND destination_id=$3 AND status IN ('queued','in_progress')",
-		apiwrite.String(app.ID()), server, apiwrite.String(network))
+		apiwrite.String(app.ID), server, apiwrite.String(network))
 	if err != nil {
 		return false, err
 	}

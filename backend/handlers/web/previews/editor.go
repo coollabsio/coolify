@@ -293,12 +293,14 @@ func (e *previewEditor) queueCheck(p *resources.Page, r domainRow) error {
 	}
 	var on, address any
 	if server != nil {
-		known, err := dns.ServerAddresses(p.Unit.Ctx, p.Unit.Tx, server.ID())
+		known, err := dns.ServerAddresses(p.Unit.Ctx, p.Unit.Tx, server.ID)
 		if err != nil {
 			return err
 		}
-		if on, address = handoff.Model("Server", server.ID()), known.Target; known.Target == "" {
-			address = apiwrite.ServerIP(server)
+		if on, address = handoff.Model("Server", server.ID), known.Target; known.Target == "" {
+			if address, err = models.ServerIP(p.Unit.Ctx, server); err != nil {
+				return err
+			}
 		}
 	}
 	p.Unit.Dispatch(handoff.Job{Class: `App\Jobs\CheckDomainDnsJob`, Args: handoff.Args{
@@ -350,16 +352,20 @@ func (e *previewEditor) needsConfirmation(port, current *int, service *string) b
 
 // generatedDomains is generateComposeDomains(): it also records the port of each new domain.
 func (e *previewEditor) generatedDomains(service string) (list []string, err error) {
-	source := compose.ServiceDomainText(resourcepage.TextPointer(e.app, "docker_compose_domains"), service)
+	app, err := models.Of[models.Application](e.app)
+	if err != nil {
+		return nil, err
+	}
+	source := compose.ServiceDomainText(app.DockerComposeDomains, service)
 	if source == nil || !apiwrite.Bool(*source) {
-		url, err := previews.GenerateURL(e.u, e.app, php.Slug(service)+"-"+e.app.UUID())
+		url, err := previews.GenerateURL(e.u, app, php.Slug(service)+"-"+app.UUID)
 		if err != nil {
 			return nil, err
 		}
 		source = &url
 	}
 	for _, domain := range resourcepage.SplitDomains(source) {
-		url, port, err := previews.DomainOf(e.app, e.preview, domain)
+		url, port, err := previews.DomainOf(app, e.preview, domain)
 		if err != nil {
 			return nil, err
 		}

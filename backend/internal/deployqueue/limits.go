@@ -8,6 +8,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -21,11 +22,11 @@ func queuable(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue, c
 		return false, err
 	}
 	server := serverOf(deployment)
-	apps, err := u.List("application", "id", "id=$1 AND EXISTS(SELECT 1 FROM servers WHERE id=$2 AND deleted_at IS NULL)", apiwrite.Int(deployment.ApplicationID), server)
-	if err != nil || len(apps) == 0 {
+	app, err := models.First[models.Application](u.Ctx, "", "id=$1 AND EXISTS(SELECT 1 FROM servers WHERE id=$2 AND deleted_at IS NULL)", apiwrite.Int(deployment.ApplicationID), server)
+	if err != nil || app == nil {
 		return false, err
 	}
-	builders, err := BuildServers(u, apps[0], server)
+	builders, err := BuildServers(u, app, server)
 	if err != nil {
 		return false, err
 	}
@@ -86,7 +87,7 @@ func leastBusy(u *apiwrite.Unit, servers []int64) (*int64, error) {
 // BuildServers is Application::buildServerCandidates(): the build servers that
 // can build a deployment on server. It is empty when the deployment builds there,
 // or when server is an additional server that pulls the image.
-func BuildServers(u *apiwrite.Unit, app *apiwrite.Record, server int64) ([]int64, error) {
+func BuildServers(u *apiwrite.Unit, app *models.Application, server int64) ([]int64, error) {
 	return buildServers(u, app, server, true)
 }
 
@@ -95,12 +96,12 @@ func buildsOnServer(pack string) bool {
 }
 
 // buildServers also finds the servers that cannot build now when reachable is false.
-func buildServers(u *apiwrite.Unit, app *apiwrite.Record, server int64, reachable bool) ([]int64, error) {
-	if !buildsOnServer(app.Text("build_pack")) {
+func buildServers(u *apiwrite.Unit, app *models.Application, server int64, reachable bool) ([]int64, error) {
+	if !buildsOnServer(app.BuildPack) {
 		return nil, nil
 	}
-	if app.Text("docker_registry_image_name") != "" {
-		pulls, err := u.Exists("additional_destinations d JOIN servers s ON s.id=d.server_id AND s.deleted_at IS NULL WHERE d.application_id=$1 AND d.server_id=$2", app.ID(), server)
+	if phpvalue.OrEmpty(app.DockerRegistryImageName) != "" {
+		pulls, err := u.Exists("additional_destinations d JOIN servers s ON s.id=d.server_id AND s.deleted_at IS NULL WHERE d.application_id=$1 AND d.server_id=$2", app.ID, server)
 		if err != nil || pulls {
 			return nil, err
 		}
@@ -109,11 +110,11 @@ func buildServers(u *apiwrite.Unit, app *apiwrite.Record, server int64, reachabl
 	if err != nil {
 		return nil, err
 	}
-	return teamBuildServers(u, app.Raw("environment_id"), server, enabled, reachable)
+	return teamBuildServers(u, app.EnvironmentID, server, enabled, reachable)
 }
 
-func buildServerEnabled(u *apiwrite.Unit, app *apiwrite.Record) (bool, error) {
-	return models.Exists[models.ApplicationSetting](u.Ctx, "application_id=$1 AND is_build_server_enabled", app.ID())
+func buildServerEnabled(u *apiwrite.Unit, app *models.Application) (bool, error) {
+	return models.Exists[models.ApplicationSetting](u.Ctx, "application_id=$1 AND is_build_server_enabled", app.ID)
 }
 
 // teamBuildServers finds the build servers for a deployment on server that builds. enabled is the setting of the application.
@@ -202,7 +203,7 @@ func cancelSuperseded(u *apiwrite.Unit, deployment *models.ApplicationDeployment
 
 // report writes the reason to the logs of the cancelled deployments and stops
 // their builds on the queue.
-func (s superseded) report(u *apiwrite.Unit, app *apiwrite.Record, by, commit string) error {
+func (s superseded) report(u *apiwrite.Unit, app *models.Application, by, commit string) error {
 	for _, d := range append(slices.Clone(s.queued), s.building...) {
 		if err := LogOf(d).Add(u, Entry{Text: "Deployment cancelled: the newer deployment " + by + " (commit " + commit + ") replaces it.", Error: true}); err != nil {
 			return err
@@ -214,7 +215,7 @@ func (s superseded) report(u *apiwrite.Unit, app *apiwrite.Record, by, commit st
 	if len(s.building) == 0 {
 		return nil
 	}
-	team, err := teamOf(u, app.Raw("environment_id"))
+	team, err := teamOf(u, app.EnvironmentID)
 	if err != nil {
 		return err
 	}

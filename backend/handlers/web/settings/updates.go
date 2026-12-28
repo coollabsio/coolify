@@ -16,6 +16,7 @@ import (
 	"app/internal/webauth"
 	"app/internal/webform"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // deps are the parts that code of background jobs needs.
@@ -36,16 +37,16 @@ func Updates(c *webauth.Context) (*webauth.Response, error) {
 
 func showUpdates(c *webauth.Context, errs, values inertia.Props) (*webauth.Response, error) {
 	var form inertia.Props
-	err := read(c, func(_ *apiwrite.Unit, settings *apiwrite.Record) error {
-		registry := settings.Text("docker_registry_url")
+	err := read(c, func(_ *apiwrite.Unit, settings *models.InstanceSettings) error {
+		registry := settings.DockerRegistryURL
 		if !filled(registry) {
 			registry = "docker.io"
 		}
 		form = inertia.P(
-			"auto_update_frequency", apiwrite.TranslateCron(settings.Text("auto_update_frequency")),
-			"update_check_frequency", apiwrite.TranslateCron(settings.Text("update_check_frequency")),
-			"is_auto_update_enabled", apiwrite.Bool(settings.Get("is_auto_update_enabled")),
-			"docker_registry_url", registry, "update_channel", settings.Text("update_channel"), "update_custom_tag", settings.Get("update_custom_tag"),
+			"auto_update_frequency", apiwrite.TranslateCron(settings.AutoUpdateFrequency),
+			"update_check_frequency", apiwrite.TranslateCron(settings.UpdateCheckFrequency),
+			"is_auto_update_enabled", settings.IsAutoUpdateEnabled,
+			"docker_registry_url", registry, "update_channel", settings.UpdateChannel, "update_custom_tag", settings.UpdateCustomTag,
 		)
 		return nil
 	})
@@ -78,25 +79,22 @@ func fullUpgrade(c *webauth.Context) (any, error) {
 		return nil, err
 	}
 	dev, available, channel := c.App.Env == "local", true, ""
-	err = read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
-		channel = settings.Text("update_channel")
+	err = read(c, func(u *apiwrite.Unit, settings *models.InstanceSettings) error {
+		channel = settings.UpdateChannel
 		switch {
 		case dev:
 			return nil
 		case channel == "custom":
-			latest = settings.Text("update_custom_tag")
+			latest = phpvalue.OrEmpty(settings.UpdateCustomTag)
 			available = latest != ""
 			return nil
 		}
-		newer, flagged := phpvalue.CompareVersions(latest, c.App.Version) > 0, apiwrite.Bool(settings.Get("new_version_available"))
+		newer, flagged := phpvalue.CompareVersions(latest, c.App.Version) > 0, settings.NewVersionAvailable
 		available = newer && flagged
 		if !flagged || newer {
 			return nil
 		}
-		if err := settings.Set("new_version_available", false); err != nil {
-			return err
-		}
-		return u.Save(settings)
+		return models.Update(u.Ctx, settings, apiwrite.M("new_version_available", false))
 	})
 	return inertia.P("currentVersion", c.App.Version, "latestVersion", latest, "devMode", dev, "updateChannel", channel, "isUpgradeAvailable", available,
 		"statusUrl", c.Path("shell.upgrade.status"), "startUrl", c.Path("shell.upgrade.start"), "settingsUrl", c.Path("settings.updates")), err
@@ -173,7 +171,7 @@ func changeUpdates(c *webauth.Context, submit bool) (*webauth.Response, error) {
 		}
 	}
 	var invalid *apiwrite.Errors
-	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+	err := change(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		var rules []apiwrite.FieldRules
 		if settings.Get("is_auto_update_enabled") == true {
 			rules = append(rules, apiwrite.F("auto_update_frequency", "required|string"))

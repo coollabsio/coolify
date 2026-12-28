@@ -96,14 +96,14 @@ func RecordFailure(ctx context.Context, d *live.Deps, channel string, id int64, 
 	if team == 0 {
 		return nil
 	}
-	instance, err := InstanceSettings(ctx, d)
+	instance, err := Settings(ctx, d)
 	if err != nil {
 		return err
 	}
 	return d.Queue.Push(ctx, handoff.Job{Class: generalNotification, Args: handoff.Args{
 		"notifiable": handoff.Model("Team", team), "success": false,
 		"message": fmt.Sprintf("%s notifications were disabled after %d failed deliveries in a row.\nReason: %s\nPlease fix the settings and enable %s notifications again: %s/notifications/%s",
-			about.label, failureThreshold, reason, about.label, BaseURLOf(instance), channel),
+			about.label, failureThreshold, reason, about.label, BaseURL(instance), channel),
 	}})
 }
 
@@ -123,8 +123,8 @@ func Internal(ctx context.Context, d *live.Deps, message string) {
 }
 
 func mailAdmins(ctx context.Context, d *live.Deps, team int64, channel, reason string) error {
-	instance, err := InstanceSettings(ctx, d)
-	if err != nil || Provider(instance) == "" {
+	instance, err := Settings(ctx, d)
+	if err != nil || Provider(instance.ResendEnabled, instance.SMTPEnabled) == "" {
 		return err
 	}
 	addresses, err := emails(ctx, d.DB, "SELECT u.email FROM users u JOIN team_user m ON m.user_id = u.id WHERE m.team_id = $1 AND m.role IN ('admin', 'owner') ORDER BY u.id", team)
@@ -132,7 +132,7 @@ func mailAdmins(ctx context.Context, d *live.Deps, team int64, channel, reason s
 		return err
 	}
 	mail := email("Coolify: "+channel+" notifications were disabled", "notification-channel-disabled",
-		"channel", channel, "failures", failureThreshold, "reason", reason, "url", BaseURLOf(instance)+"/notifications/"+strings.ToLower(channel))
+		"channel", channel, "failures", failureThreshold, "reason", reason, "url", BaseURL(instance)+"/notifications/"+strings.ToLower(channel))
 	for _, address := range addresses {
 		if err := SendInstance(ctx, d, instance, mail, true, address, ""); err != nil {
 			return err

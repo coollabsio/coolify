@@ -17,6 +17,7 @@ import (
 	"app/internal/dbstart/certs"
 	"app/internal/dockerconf"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/stopping"
 	"app/models"
@@ -78,17 +79,17 @@ func (s *start) prepare(ctx context.Context) error {
 	}
 
 	var persistent []*models.LocalPersistentVolume
-	var files []*apiwrite.Record
+	var files []*models.LocalFileVolume
 	if err := s.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
 		const mine = "resource_type=$1 AND resource_id=$2"
 		if persistent, err = models.List[models.LocalPersistentVolume](u.Ctx, "id", mine, s.Model.Class, s.ID()); err == nil {
-			files, err = u.List("local_file_volume", "id", mine, s.Model.Class, s.ID())
+			files, err = models.List[models.LocalFileVolume](u.Ctx, "id", mine, s.Model.Class, s.ID())
 		}
 		return err
 	}); err != nil {
 		return err
 	}
-	content := dockerconf.Files{Remote: s.Remote, Queue: s.Queue, Server: s.server.Server.Server, Directories: []string{dir}}
+	content := dockerconf.Files{Remote: s.Remote, Queue: s.Queue, Crypt: s.Write.Crypt, Server: s.server.Server.Server, Directories: []string{dir}}
 	if _, err := content.Ensure(ctx, files, func(message, _ string) { s.add("echo " + remote.Quote(message)) }); err != nil {
 		return err
 	}
@@ -180,7 +181,7 @@ func (s *start) option(name string, fallback int) any {
 	return fallback
 }
 
-func (s *start) compose(u *apiwrite.Unit, persistent []*models.LocalPersistentVolume, files []*apiwrite.Record) (string, error) {
+func (s *start) compose(u *apiwrite.Unit, persistent []*models.LocalPersistentVolume, files []*models.LocalFileVolume) (string, error) {
 	uuid := s.UUID()
 	sqlEngine := s.is("postgresql", "mysql", "mariadb")
 	service := php.Map("image", s.Text("image"))
@@ -223,7 +224,7 @@ func (s *start) compose(u *apiwrite.Unit, persistent []*models.LocalPersistentVo
 	}
 	mounts, names := dockerconf.VolumeMounts(persistent)
 	for _, file := range files {
-		mounts = append(mounts, file.Text("fs_path")+":"+file.Text("mount_path"))
+		mounts = append(mounts, file.FsPath+":"+phpvalue.OrEmpty(file.MountPath))
 	}
 	mounts = append(mounts, s.binds...)
 	if len(mounts) > 0 || !s.is("sqlite") {

@@ -63,7 +63,11 @@ func CreateFromCompose(u *apiwrite.Unit, n NewService) (*apiwrite.Record, error)
 	if _, err := composestore.ParseService(u, service); err != nil {
 		return nil, err
 	}
-	return service, applyPrerequisites(u, service)
+	created, err := models.Of[models.Service](service)
+	if err != nil {
+		return nil, err
+	}
+	return service, ApplyPrerequisites(u, created)
 }
 
 // addTemplateVariables saves the "KEY=value" lines of a template. A value such as $SERVICE_PASSWORD_64_ADMIN is a new secret.
@@ -111,23 +115,23 @@ var (
 	withoutStripPrefix     = map[string][]string{"appwrite": {"appwrite", "appwrite-console", "appwrite-realtime"}, "rybbit": {"rybbit_backend"}}
 )
 
-// applyPrerequisites is applyServiceApplicationPrerequisites(). PHP takes the
+// ApplyPrerequisites is applyServiceApplicationPrerequisites(). PHP takes the
 // template from the name of the service.
-func applyPrerequisites(c *apiwrite.Unit, service *apiwrite.Record) error {
-	name := service.Text("name")
+func ApplyPrerequisites(u *apiwrite.Unit, service *models.Service) error {
+	name := service.Name
 	if i := strings.LastIndex(name, "-"); i >= 0 {
 		name = name[:i]
 	}
 	for field, names := range map[string][]string{"is_gzip_enabled": withoutGzip[name], "is_stripprefix_enabled": withoutStripPrefix[name]} {
 		for _, name := range names {
-			part, err := models.Load[models.ServiceApplication](c.Ctx, "service_id=$1 AND name=$2", service.ID(), name)
+			part, err := models.Load[models.ServiceApplication](u.Ctx, "service_id=$1 AND name=$2", service.ID, name)
 			if err != nil {
 				return err
 			}
 			if part == nil {
 				continue
 			}
-			if err := models.Update(c.Ctx, part, apiwrite.M(field, false)); err != nil {
+			if err := models.Update(u.Ctx, part, apiwrite.M(field, false)); err != nil {
 				return err
 			}
 		}

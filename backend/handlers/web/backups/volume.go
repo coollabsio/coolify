@@ -421,31 +421,31 @@ func VolumeForm(p *resources.Page) (inertia.Props, error) {
 // backupRow is a schedule in the table of the backups page.
 type backupRow struct {
 	key, name, kind string
-	schedule        *apiwrite.Record
+	schedule        models.BackupScheduleColumns
 	team            any
 	// bucket adds the bucket or the type of each storage to the tooltip.
 	bucket bool
 }
 
 func (r *backupRow) props(p *resources.Page) (inertia.Props, error) {
-	executions, order := backupstorage.Volume.Executions, "id DESC"
+	kind, order := backupstorage.Volume, "id DESC"
 	if r.key == "database" {
-		executions, order = backupstorage.Database.Executions, "created_at DESC"
+		kind, order = backupstorage.Database, "created_at DESC"
 	}
-	key := r.schedule.Model.Type + "_id"
+	executions, key := kind.Executions, kind.ScheduleKey
 	var count int64
 	var status sql.NullString
 	var finished sql.NullTime
 	if err := p.Unit.Tx.QueryRowContext(p, `SELECT (SELECT count(*) FROM `+executions+` WHERE `+key+`=$1),e.status,e.finished_at
- FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT status,finished_at FROM `+executions+` WHERE `+key+`=$1 ORDER BY `+order+` LIMIT 1) e ON true`, r.schedule.ID()).Scan(&count, &status, &finished); err != nil {
+ FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT status,finished_at FROM `+executions+` WHERE `+key+`=$1 ORDER BY `+order+` LIMIT 1) e ON true`, r.schedule.ID).Scan(&count, &status, &finished); err != nil {
 		return nil, err
 	}
-	storages, err := models.List[models.S3Storage](p.Unit.Ctx, "id", "id IN (SELECT s3_storage_id FROM "+r.schedule.Model.Type+"_s3_storage WHERE "+key+"=$1)", r.schedule.ID())
+	storages, err := models.List[models.S3Storage](p.Unit.Ctx, "id", "id IN (SELECT s3_storage_id FROM "+kind.Destinations+" WHERE "+kind.DestinationID+"=$1)", r.schedule.ID)
 	if err != nil {
 		return nil, err
 	}
 	if len(storages) == 0 {
-		if storages, err = models.List[models.S3Storage](p.Unit.Ctx, "id", "id=$1", r.schedule.Raw("s3_storage_id")); err != nil {
+		if storages, err = models.List[models.S3Storage](p.Unit.Ctx, "id", "id=$1", r.schedule.S3StorageID); err != nil {
 			return nil, err
 		}
 	}
@@ -461,15 +461,15 @@ func (r *backupRow) props(p *resources.Page) (inertia.Props, error) {
 		}
 		labels = append(labels, label)
 	}
-	enabled, toStorage := apiwrite.Bool(r.schedule.Raw("enabled")), apiwrite.Bool(r.schedule.Raw("save_s3"))
+	enabled, toStorage := r.schedule.Enabled, r.schedule.SaveS3
 	tooltip := "S3 storage: " + strings.Join(labels, ", ")
 	if !toStorage {
 		tooltip = "S3 storage: Not configured"
 	} else if len(labels) == 0 {
 		tooltip = "S3 storage: Unavailable"
 	}
-	return append(inertia.P("key", r.key+":"+strconv.FormatInt(r.schedule.ID(), 10), "uuid", r.schedule.UUID(), "kind", r.key, "name", r.name, "type", r.kind,
-		"frequency", r.schedule.Text("frequency"), "enabled", enabled, "saveS3", toStorage, "s3Names", names, "s3Tooltip", tooltip, "executions", count),
+	return append(inertia.P("key", r.key+":"+strconv.FormatInt(r.schedule.ID, 10), "uuid", r.schedule.UUID, "kind", r.key, "name", r.name, "type", r.kind,
+		"frequency", r.schedule.Frequency, "enabled", enabled, "saveS3", toStorage, "s3Names", names, "s3Tooltip", tooltip, "executions", count),
 		latestStatus(status.String, enabled, finished, p.App.Now())...), nil
 }
 
@@ -496,17 +496,17 @@ func latestStatus(status string, enabled bool, finished sql.NullTime, now time.T
 // backupRows are the schedules of the databases and then of the volumes, the newest first.
 func backupRows(p *resources.Page) ([]inertia.Props, error) {
 	rows := []inertia.Props{}
-	schedules, err := p.Unit.List("scheduled_database_backup", "created_at DESC,id", "database_type=$1 AND database_id IN (SELECT id FROM service_databases WHERE "+p.Type+"_id=$2 AND deleted_at IS NULL)",
+	schedules, err := models.List[models.ScheduledDatabaseBackup](p.Unit.Ctx, "created_at DESC,id", "database_type=$1 AND database_id IN (SELECT id FROM service_databases WHERE "+p.Type+"_id=$2 AND deleted_at IS NULL)",
 		apiwrite.ModelOf("service_database").Class, p.Record.ID())
 	if err != nil {
 		return nil, err
 	}
 	for _, schedule := range schedules {
-		database, err := webplace.First(p.Unit, "service_database", "id", "id=$1", schedule.Raw("database_id"))
+		database, err := webplace.First(p.Unit, "service_database", "id", "id=$1", schedule.DatabaseID)
 		if err != nil {
 			return nil, err
 		}
-		row := backupRow{key: "database", name: partName(database), kind: "Database", schedule: schedule, team: p.TeamID, bucket: true}
+		row := backupRow{key: "database", name: partName(database), kind: "Database", schedule: schedule.BackupScheduleColumns, team: p.TeamID, bucket: true}
 		props, err := row.props(p)
 		if err != nil {
 			return nil, err
@@ -522,11 +522,7 @@ func backupRows(p *resources.Page) ([]inertia.Props, error) {
 		return nil, err
 	}
 	for _, v := range volumes {
-		schedule, err := models.Record(p.Unit.Ctx, v.ScheduledVolumeBackup)
-		if err != nil {
-			return nil, err
-		}
-		row := backupRow{key: "storage", name: v.TargetName(), kind: v.TargetType(), schedule: schedule}
+		row := backupRow{key: "storage", name: v.TargetName(), kind: v.TargetType(), schedule: v.BackupScheduleColumns}
 		if p.Type == "service" {
 			row.team, row.bucket = p.TeamID, true
 		}

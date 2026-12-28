@@ -104,11 +104,7 @@ func markTransferred(u *apiwrite.Unit, server *models.Server, actor *access.Prin
 		if err != nil {
 			return err
 		}
-		record, err := models.Record(u.Ctx, server)
-		if err != nil {
-			return err
-		}
-		hosts, err := servers.DNSHosts(u, record, primary)
+		hosts, err := servers.DNSHosts(u, server, primary)
 		if err != nil {
 			return err
 		}

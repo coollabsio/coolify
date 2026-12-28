@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/gitsource"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 // RepositoryError is the reason why a repository URL cannot be used.
@@ -21,7 +22,7 @@ type Repository struct {
 	// Branch is the branch in a public URL with /tree/. It can also have the base directory.
 	Branch string
 	// Github is the public GitHub source. It is nil for another host.
-	Github *apiwrite.Record
+	Github *models.GithubApp
 }
 
 func (r Repository) IsGithub() bool { return r.Host == "github.com" }
@@ -30,8 +31,8 @@ func (r Repository) IsGithub() bool { return r.Host == "github.com" }
 func (r Repository) Attributes() *apiwrite.Map {
 	attributes := apiwrite.M("git_repository", r.Address)
 	if r.Github != nil {
-		attributes.Set("source_id", r.Github.ID())
-		attributes.Set("source_type", r.Github.Model.Class)
+		attributes.Set("source_id", r.Github.ID)
+		attributes.Set("source_type", apiwrite.ModelOf("github_app").Class)
 	}
 	return attributes
 }
@@ -98,10 +99,8 @@ func (r *Repository) useGithub(u *apiwrite.Unit, parsed phpvalue.URL) error {
 		return nil
 	}
 	r.Address = segment(parsed, 1) + "/" + segment(parsed, 2)
-	found, err := u.List("github_app", "id", "id=0 AND is_public")
-	if len(found) > 0 {
-		r.Github = found[0]
-	}
+	found, err := models.First[models.GithubApp](u.Ctx, "id", "id=0 AND is_public")
+	r.Github = found
 	return err
 }
 

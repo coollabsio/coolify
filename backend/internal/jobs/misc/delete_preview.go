@@ -165,7 +165,7 @@ func removeComposePreview(ctx context.Context, d *live.Deps, t *target, pullRequ
 		if err != nil {
 			return err
 		}
-		if php.Int(composestore.ParsingVersion(app)) < 3 {
+		if php.Int(composestore.ParsingVersion(app.Text("compose_parsing_version"))) < 3 {
 			separator = "-"
 		}
 		document, err := composestore.ParseApplication(u, app, compose.ApplicationParse{PullRequest: int(pullRequest)})

@@ -8,18 +8,16 @@ import (
 	"app/internal/apiwrite"
 	_ "app/internal/application" // WatchPaths saves an application.
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 // WatchPaths is Application::isWatchPathsTriggered(). Like PHP, it first saves
 // the normalized form of old watch paths. Call it only when the application has some.
-func WatchPaths(u *apiwrite.Unit, app *apiwrite.Record, files []string) (bool, error) {
-	stored := app.Text("watch_paths")
+func WatchPaths(u *apiwrite.Unit, app *models.Application, files []string) (bool, error) {
+	stored := phpvalue.OrEmpty(app.WatchPaths)
 	normalized := parseWatchPaths(stored)
 	if normalized != stored {
-		if err := app.Set("watch_paths", normalized); err != nil {
-			return false, err
-		}
-		if err := u.Save(app); err != nil {
+		if err := models.Update(u.Ctx, app, apiwrite.M("watch_paths", normalized)); err != nil {
 			return false, err
 		}
 	}

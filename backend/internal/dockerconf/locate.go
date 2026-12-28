@@ -3,11 +3,11 @@ package dockerconf
 import (
 	"context"
 
-	"app/internal/apiwrite"
+	"app/models"
 )
 
 // Locate is contentPathOnServer(). It does not check the path on the server.
-func (f Files) Locate(ctx context.Context, volume *apiwrite.Record) (string, error) {
+func (f Files) Locate(ctx context.Context, volume *models.LocalFileVolume) (string, error) {
 	t, err := f.target(ctx, volume)
 	return t.path, err
 }

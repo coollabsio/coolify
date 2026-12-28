@@ -195,17 +195,21 @@ func Rebuild(p *page) (toast, error) {
 		return toast{}, err
 	case server == nil:
 		return failure("The server of the running deployment is no longer one of this app."), nil
-	case apiwrite.TransferredAway(server):
+	case server.IsTransferredAway():
 		return failure(movedServer), nil
 	}
 	uuid, err := apiwrite.NewPublicID()
 	if err != nil {
 		return toast{}, err
 	}
-	request := deployqueue.Request{Application: p.Resource, UUID: uuid, Commit: deployment.Commit, Force: true, GitType: deployment.GitType, Server: server,
+	app, err := models.Of[models.Application](p.Resource)
+	if err != nil {
+		return toast{}, err
+	}
+	request := deployqueue.Request{Application: app, UUID: uuid, Commit: deployment.Commit, Force: true, GitType: deployment.GitType, Server: server,
 		OnlyThisServer: deployment.OnlyThisServer, ImageTag: deployment.DockerRegistryImageTag}
 	if network := deployment.DestinationID; network != nil {
-		if request.Destination, err = webplace.First(p.u, "standalone_docker", "id", "id=$1 AND server_id=$2", apiwrite.Int(*network), server.ID()); err != nil {
+		if request.Destination, err = webplace.First(p.u, "standalone_docker", "id", "id=$1 AND server_id=$2", apiwrite.Int(*network), server.ID); err != nil {
 			return toast{}, err
 		}
 	}
@@ -224,8 +228,8 @@ func Rebuild(p *page) (toast, error) {
 }
 
 // deploymentServer is Application::deploymentServer(). It is nil when the application does not run on the server anymore.
-func (p *page) deploymentServer(id int64) (*apiwrite.Record, error) {
-	return webplace.First(p.u, "server", "id", `id=$1 AND (id=$2 OR id IN (SELECT server_id FROM additional_destinations WHERE application_id=$3))`, id, p.Owners[0].Server, p.Resource.ID())
+func (p *page) deploymentServer(id int64) (*models.Server, error) {
+	return models.First[models.Server](p.u.Ctx, "id", `id=$1 AND (id=$2 OR id IN (SELECT server_id FROM additional_destinations WHERE application_id=$3))`, id, p.Owners[0].Server, p.Resource.ID())
 }
 
 // RemoveOverride is RemoveComposeImageOverride: the next deploy uses the image of the Compose file again.

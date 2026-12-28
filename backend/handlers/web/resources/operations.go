@@ -221,7 +221,7 @@ func (p *Page) destination(uuid string) (*cloneresource.Destination, *webauth.Re
 		refused, err := Error(p.Context, "Destination not found.")
 		return nil, refused, err
 	}
-	if err := call.Authorize("placeResource", &apiwrite.Resource{Record: to.Server}); err != nil {
+	if err := cloneresource.AuthorizePlacement(call, to.Server); err != nil {
 		refused, err := operation(p, "", err)
 		return nil, refused, err
 	}
@@ -276,7 +276,7 @@ func CloneResource(p *Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	source := (*apiwrite.Record)(nil)
+	source := (*models.Server)(nil)
 	if from != nil {
 		source = from.Server
 	}
