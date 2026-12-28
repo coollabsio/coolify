@@ -8,9 +8,11 @@ use App\Models\EnvironmentConfigLink;
 use App\Models\EnvironmentConfigRevision;
 use App\Models\StandalonePostgresql;
 use App\Models\User;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Services\ProjectConfig\RepositoryFile;
 use App\Services\ProjectConfig\RepositoryFileReader;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia;
 
@@ -265,6 +267,50 @@ it('shows the changes of an environment only to a member who can read the whole 
         ->where('environment.configStatus.state', 'waiting')
         ->where('environment.configStatus.message', $allowed ? 'Commit ccccccc removes old-db and changes 1 setting. Deploys from this push wait.' : null)
         ->where('environment.configUrl', $allowed ? $this->page : null));
+})->with([
+    'a grant on one resource' => ['resource', false],
+    'a grant on the environment' => ['environment', true],
+]);
+
+it('shows the repository details of a managed resource only to a member who can read the whole environment', function (string $scope, bool $allowed) {
+    $link = svelteConfigLink($this, ['repository' => 'https://github.com/acme/secret-infra', 'branch' => 'release-branch', 'file_path' => 'ops/coolify.json']);
+    $revision = EnvironmentConfigRevision::factory()->create(['link_id' => $link->id, 'status' => ConfigRevisionStatus::Applied, 'commit_sha' => str_repeat('d', 40)]);
+    $link->forceFill(['last_applied_revision_id' => $revision->id])->save();
+    $placement = [
+        'environment_id' => $this->fx['environment']->id,
+        'destination_id' => $this->fx['destination']->id,
+        'destination_type' => $this->fx['destination']->getMorphClass(),
+    ];
+    $application = ManagedResources::whileApplying(fn () => Application::factory()->create(['config_key' => 'web', ...$placement]));
+    $member = User::factory()->create();
+    $this->fx['team']->members()->attach($member->id, ['role' => 'member', 'access' => json_encode([
+        ['scope' => $scope, 'uuid' => $scope === 'resource' ? $application->uuid : $this->fx['environment']->uuid, 'levels' => ['write']],
+    ])]);
+    $this->actingAs($member);
+    session(['currentTeam' => $this->fx['team']]);
+    $path = "{$this->base}/application/{$application->uuid}";
+
+    $this->get("{$path}?ui=svelte")->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('layout.configLink', [
+            'isGit' => true,
+            'filePath' => $allowed ? 'ops/coolify.json' : null,
+            'repository' => $allowed ? 'https://github.com/acme/secret-infra' : null,
+            'branch' => $allowed ? 'release-branch' : null,
+            'commit' => $allowed ? 'ddddddd' : null,
+            'url' => $allowed ? $this->page : null,
+        ])
+        ->where('sectionProps.configFile.readonly', true)
+        ->where('sectionProps.configFile.readonlyBranch', $allowed ? 'release-branch' : null));
+
+    $livewire = $this->get("{$path}?ui=livewire")->assertOk()->assertSee('Managed by coolify.json');
+    foreach (['ops/coolify.json', 'acme/secret-infra', 'release-branch', 'ddddddd'] as $detail) {
+        $allowed ? $livewire->assertSee($detail) : $livewire->assertDontSee($detail);
+    }
+
+    expect($member->can('update', $application))->toBeFalse()
+        ->and(Gate::inspect('update', $application)->message())->toBe($allowed
+            ? 'Managed by coolify.json (ops/coolify.json on release-branch). Change the file, or ask a team admin to suspend the link.'
+            : 'Managed by coolify.json. Change the file, or ask a team admin to suspend the link.');
 })->with([
     'a grant on one resource' => ['resource', false],
     'a grant on the environment' => ['environment', true],

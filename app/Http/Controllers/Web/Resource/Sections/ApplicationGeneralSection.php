@@ -365,11 +365,12 @@ class ApplicationGeneralSection extends Controller implements ResourceSection, S
     private static function configFile(Application $application): array
     {
         $link = ManagedResources::link($application);
+        $configUrl = $link ? EnvironmentConfigurationPage::url($link->environment, absolute: false) : null;
 
         return [
             'readonly' => $link !== null,
-            'readonlyBranch' => $link?->isGit() ? $link->branch : null,
-            'configUrl' => $link ? EnvironmentConfigurationPage::url($link->environment, absolute: false) : null,
+            'readonlyBranch' => $configUrl !== null && $link->isGit() ? $link->branch : null,
+            'configUrl' => $configUrl,
             'unlinkedHint' => app(UnlinkedConfigFileHint::class)->shows($application),
         ];
     }

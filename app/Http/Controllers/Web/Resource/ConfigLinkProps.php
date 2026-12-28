@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Model;
 final class ConfigLinkProps
 {
     /**
+     * A user who cannot open "Config as code" gets no URL and no repository details.
+     *
      * @return array{isGit: bool, filePath: ?string, repository: ?string, branch: ?string, commit: ?string, url: ?string}|null
      */
     public static function of(Model $resource): ?array
@@ -20,6 +22,10 @@ final class ConfigLinkProps
         $configLink = ManagedResources::link($resource);
         if ($configLink === null) {
             return null;
+        }
+        $url = EnvironmentConfigurationPage::url($configLink->environment, absolute: false);
+        if ($url === null) {
+            return ['isGit' => $configLink->isGit(), 'filePath' => null, 'repository' => null, 'branch' => null, 'commit' => null, 'url' => null];
         }
         $commit = $configLink->lastAppliedRevision?->commit_sha;
 
@@ -29,7 +35,7 @@ final class ConfigLinkProps
             'repository' => $configLink->repository,
             'branch' => $configLink->branch,
             'commit' => $commit ? substr($commit, 0, 7) : null,
-            'url' => EnvironmentConfigurationPage::url($configLink->environment, absolute: false),
+            'url' => $url,
         ];
     }
 }
