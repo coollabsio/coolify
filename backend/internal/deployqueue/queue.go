@@ -227,6 +227,9 @@ func (d *dispatch) after(u *apiwrite.Unit, deployment *models.ApplicationDeploym
 		if d.err == nil {
 			return nil
 		}
+		// The push can have used all the time of ctx.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
 		return u.InTx(ctx, func(u *apiwrite.Unit) error {
 			_, err := Fail(u, deployment.ID, "Deployment could not be started: "+d.err.Error())
 			return err

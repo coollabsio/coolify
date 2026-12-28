@@ -37,11 +37,11 @@ func TestPilotCLI(t *testing.T) {
 		t.Fatal("expected the private parity schema")
 	}
 	a := &api.App{DB: db, ProjectWrites: true, Rate: 200, Failed: 30}
-	if err := EnableEffects(a, os.Getenv("COOLIFY_ROOT")); err != nil {
+	closeEffects, err := EnableEffects(a, os.Getenv("COOLIFY_ROOT"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	defer a.Effects.Redis.Close()
-	defer a.Effects.Writer.Close()
+	defer closeEffects()
 	h, err := Handler(a)
 	if err != nil {
 		t.Fatal(err)

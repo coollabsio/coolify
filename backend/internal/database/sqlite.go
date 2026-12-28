@@ -99,8 +99,9 @@ type conn struct {
 	real  remote
 	texts *texts
 	// mu protects real, because a unit of work can use the connection of the unit around it.
-	mu sync.Mutex
-	tx *transaction
+	mu     sync.Mutex
+	tx     *transaction
+	broken bool
 }
 
 type transaction struct {
@@ -122,6 +123,23 @@ func (c *conn) command(ctx context.Context, text string) error {
 	defer c.mu.Unlock()
 	_, err := c.real.ExecContext(ctx, text, nil)
 	return err
+}
+
+// boundary starts or ends a transaction. The driver can report the end of ctx although the statement ran, and the interrupt can
+// also stop the ROLLBACK after it. In the pool, the open transaction would then keep all others from writing. So the pool drops
+// the connection after an error, which ends its transaction.
+func (c *conn) boundary(ctx context.Context, text string) error {
+	err := c.command(ctx, text)
+	if err != nil {
+		c.broken = true
+	}
+	return err
+}
+
+// IsValid tells the pool whether it can use the connection again.
+func (c *conn) IsValid() bool {
+	real, ok := c.real.(driver.Validator)
+	return !c.broken && (!ok || real.IsValid())
 }
 
 func (c *conn) BeginTx(ctx context.Context, options driver.TxOptions) (driver.Tx, error) {
@@ -149,7 +167,7 @@ func (c *conn) target(ctx context.Context, s *statement) (*conn, error) {
 		return c, nil
 	case t.snapshot:
 		t.started = true
-		return c, c.command(t.ctx, "BEGIN")
+		return c, c.boundary(t.ctx, "BEGIN")
 	}
 	t.since, t.first = time.Now(), s.text
 	if host := writerOf(t.ctx); host != nil {
@@ -160,7 +178,7 @@ func (c *conn) target(ctx context.Context, s *statement) (*conn, error) {
 		t.host, t.started = host, true
 		return host, nil
 	}
-	if err := c.command(t.ctx, "BEGIN IMMEDIATE"); err != nil {
+	if err := c.boundary(t.ctx, "BEGIN IMMEDIATE"); err != nil {
 		return nil, err
 	}
 	if waited := time.Since(t.since); waited > slowWrite {
@@ -190,7 +208,7 @@ func (c *conn) end(own, nested string) error {
 	if t.host != nil {
 		return t.host.command(ctx, strings.ReplaceAll(nested, "?", t.name))
 	}
-	err := c.command(ctx, own)
+	err := c.boundary(ctx, own)
 	if kept := time.Since(t.since); !t.snapshot && kept > slowWrite {
 		log.Printf("database: a transaction kept all others from writing for %s: %.120s", kept.Round(time.Millisecond), t.first)
 	}

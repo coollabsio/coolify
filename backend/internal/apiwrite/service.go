@@ -256,13 +256,20 @@ func (u *Unit) commit() error {
 	}
 	after := u.after
 	u.after = nil
+	// The rows are saved, so each side effect runs, also after one that failed or was slow.
 	for _, fn := range after {
-		if err := fn(ctx); err != nil {
+		if failed := sideEffect(ctx, fn); failed != nil {
 			log.Print("a side effect failed after a write")
-			return errOutcomeUnknown
+			err = errOutcomeUnknown
 		}
 	}
-	return nil
+	return err
+}
+
+func sideEffect(ctx context.Context, fn func(ctx context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return fn(ctx)
 }
 
 // Commit saves the rows written so far, runs their side effects and starts the

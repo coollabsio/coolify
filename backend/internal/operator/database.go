@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"app/internal/config"
 	"app/internal/cryptreader"
@@ -75,12 +76,10 @@ func restoreSQLite(c *Console) error {
 	if size == 0 {
 		return errors.New("the standard input is empty. Use: docker exec -i coolify coolify db:restore < backup.gz")
 	}
-	previous := filepath.Join(directory, "before-restore.sqlite")
+	// A second restore must not replace the copy of the first one, which can be the only one of the original database.
+	previous := filepath.Join(directory, "before-restore-"+time.Now().UTC().Format("20060102-150405")+".sqlite")
 	err = database.ReplaceSQLite(c, address, file.Name(), func(copied *sql.DB) error {
 		if err := readable(c, copied); err != nil {
-			return err
-		}
-		if err := os.Remove(previous); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 		return database.CopySQLite(c, address, previous)

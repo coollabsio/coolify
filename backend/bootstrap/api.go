@@ -14,6 +14,7 @@ import (
 	"app/internal/api"
 	"app/internal/auditlog"
 	"app/internal/config"
+	"app/internal/database"
 	"app/internal/handoff"
 	"app/internal/ingress"
 	"app/internal/runtimestore"
@@ -23,32 +24,41 @@ import (
 )
 
 // Keep request queries on the read-only pool. Project writes require a separate opt-in.
-func EnableEffects(a *api.App, root string) error {
+// The caller calls the returned function at the end.
+func EnableEffects(a *api.App, root string) (func(), error) {
 	s := config.Get()
 	if s.RedisPrefix == "" || s.CachePrefix == s.RedisPrefix {
-		return errors.New("set REDIS_PREFIX and CACHE_PREFIX to the PHP cache prefixes")
+		return nil, errors.New("set REDIS_PREFIX and CACHE_PREFIX to the PHP cache prefixes")
 	}
 	if _, err := os.Stat(filepath.Join(root, "storage")); err != nil {
-		return errors.New("COOLIFY_ROOT must contain the storage directory of the PHP application")
+		return nil, errors.New("COOLIFY_ROOT must contain the storage directory of the PHP application")
 	}
 	file, err := auditlog.FromEnv(root, a.Cloud)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	writer, err := openDB(s.Database.URL, false)
+	transactions, err := openDB(s.Database.URL, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	// A request with an open transaction also sends single queries. With one pool, a few such requests would wait for each other
+	// forever, as in web.openPool.
+	queries, err := openDB(s.Database.URL, false)
+	if err != nil {
+		transactions.Close()
+		return nil, err
+	}
+	closeDB := func() { transactions.Close(); queries.Close() }
 	client, err := runtimestore.Open(s.CacheURL)
 	if err != nil {
-		writer.Close()
-		return fmt.Errorf("COOLIFY_API_EFFECTS requires COOLIFY_CACHE_URL, the Laravel cache database: %w", err)
+		closeDB()
+		return nil, fmt.Errorf("COOLIFY_API_EFFECTS requires COOLIFY_CACHE_URL, the Laravel cache database: %w", err)
 	}
 	a.Root, a.AuditFile = root, file
-	a.Effects = &access.Effects{Writer: writer, Redis: client, Prefix: s.CachePrefix, LogAudit: a.LogAudit}
+	a.Effects = &access.Effects{Writer: database.Late(s.Database.URL, transactions, queries), Redis: client, Prefix: s.CachePrefix, LogAudit: a.LogAudit}
 	a.Limits.Client = client
 	a.Limits.Prefix = a.Effects.Prefix
-	return nil
+	return func() { client.Close(); closeDB() }, nil
 }
 
 // Serve runs the API alone on a loopback port until ctx ends. A handler that needs more time than WriteTimeout calls SlowReply.
@@ -97,11 +107,11 @@ func connect(run func(*api.App, *routing.Router, http.Handler) error) error {
 		return errors.New("COOLIFY_GO_MCP requires COOLIFY_API_WRITES and COOLIFY_PROJECT_WRITES")
 	}
 	if effects {
-		if err := EnableEffects(a, s.Paths.Root); err != nil {
+		closeEffects, err := EnableEffects(a, s.Paths.Root)
+		if err != nil {
 			return err
 		}
-		defer a.Effects.Redis.Close()
-		defer a.Effects.Writer.Close()
+		defer closeEffects()
 	}
 	if effects {
 		queue, err := handoff.FromEnv()
