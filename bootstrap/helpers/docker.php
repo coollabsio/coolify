@@ -729,13 +729,14 @@ function getContainerStatus(Server $server, string $container_id, bool $all_data
     }
 }
 
-function generateApplicationContainerName(Application $application, $pull_request_id = 0)
+function generateApplicationContainerName(Application $application, $pull_request_id = 0, bool $isSwarm = false)
 {
     // TODO: refactor generateApplicationContainerName, we do not need $application and $pull_request_id
 
     $consistent_container_name = $application->settings->is_consistent_container_name_enabled;
     $name = $consistent_container_name ? ($application->settings->custom_internal_name ?: $application->uuid) : $application->uuid;
-    $now = now()->format('Ymd\THis');
+    // A Swarm service is named <uuid>_<name>, and Docker allows 63 characters. The ISO 8601 time makes it 65.
+    $now = now()->format($isSwarm ? 'Hisu' : 'Ymd\THis');
     if ($pull_request_id !== 0 && $pull_request_id !== null) {
         return $name.'-pr-'.$pull_request_id;
     } else {
@@ -749,15 +750,15 @@ function generateApplicationContainerName(Application $application, $pull_reques
 
 /**
  * Generated (rolling update) container names end with the timestamp from generateApplicationContainerName().
- * Drop the legacy pattern once containers created before the ISO 8601 suffix are gone.
+ * Swarm services and containers created before the ISO 8601 suffix have the short pattern.
  */
 function isGeneratedContainerName(string $containerName): bool
 {
     $isoTimestampSuffix = '/-\d{8}T\d{6}$/';
-    $legacyTimestampSuffix = '/-\d{12}$/';
+    $shortTimestampSuffix = '/-\d{12}$/';
 
     return preg_match($isoTimestampSuffix, $containerName) === 1
-        || preg_match($legacyTimestampSuffix, $containerName) === 1;
+        || preg_match($shortTimestampSuffix, $containerName) === 1;
 }
 
 function get_port_from_dockerfile($dockerfile): ?int
