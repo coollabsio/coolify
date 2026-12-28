@@ -42,7 +42,7 @@ func init() {
 		RegisterHook(kind, "saving", databaseSaving)
 		RegisterHook(kind, "created", databaseCreated)
 		RegisterHook(kind, "deleting", (*Unit).DeleteScansAndSecretLinks)
-		RegisterHook(kind, "deleted", (*Unit).DeleteStars)
+		RegisterHook(kind, "deleted", (*Unit).DeleteStarsAndLinks)
 		RegisterHook(kind, "forceDeleting", databaseForceDeleting)
 	}
 }

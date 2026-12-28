@@ -2005,6 +2005,12 @@ test('canvas links between transferred resources move with their environment and
     $appToDatabase = $link($this->application, $this->database, 'reads');
     $link($this->service, $this->application, null);
     $link($this->application, $appOnOtherServer, 'calls');
+    $deleted = Application::factory()->create(['environment_id' => $this->environment->id, 'destination_id' => $otherDestination->id, 'destination_type' => $otherDestination->getMorphClass()]);
+    $moved = $deleted->replicate(['uuid'])->fill(['environment_id' => Environment::factory()->create(['project_id' => $this->environment->project_id])->id]);
+    $moved->save();
+    $link($this->application, $moved, 'to a resource that is in another environment now');
+    $link($this->application, $deleted, 'to a resource that was deleted before links were deleted too');
+    DB::table('applications')->where('id', $deleted->id)->delete();
 
     $bundle = $this->exporter->export($this->server);
 

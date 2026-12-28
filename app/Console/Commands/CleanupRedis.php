@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Str;
 
 class CleanupRedis extends Command
 {
@@ -268,6 +269,7 @@ class CleanupRedis extends Command
 
         // Use the default Redis connection (database 0) where cache locks are stored
         $redis = Redis::connection('default');
+        $prefix = (string) config('database.redis.options.prefix');
 
         // Get all keys matching WithoutOverlapping lock pattern
         $allKeys = $redis->keys('*');
@@ -276,7 +278,8 @@ class CleanupRedis extends Command
         foreach ($allKeys as $key) {
             // Match cache lock keys: they contain 'laravel-queue-overlap'
             if (preg_match('/overlap/i', $key)) {
-                $lockKeys[] = $key;
+                // KEYS returns the full names, and the connection adds the prefix again to each other command.
+                $lockKeys[] = Str::chopStart($key, $prefix);
             }
         }
         if (empty($lockKeys)) {

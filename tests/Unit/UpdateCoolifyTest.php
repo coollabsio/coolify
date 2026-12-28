@@ -29,6 +29,8 @@ uses(TestCase::class, RefreshDatabase::class);
 
 function updateCoolifyTestCreateRootServerAndSettings(array $settings = []): void
 {
+    Storage::fake('ssh-keys');
+    fakeRemoteProcesses(['*' => '']);
     Team::factory()->create(['id' => 0]);
     Server::forceCreate([
         'id' => 0,
@@ -36,7 +38,7 @@ function updateCoolifyTestCreateRootServerAndSettings(array $settings = []): voi
         'ip' => '127.0.0.1',
         'user' => 'root',
         'team_id' => 0,
-        'private_key_id' => 1,
+        'private_key_id' => PrivateKey::factory()->create(['team_id' => 0])->id,
     ]);
     InstanceSettings::forceCreate(array_merge([
         'id' => 0,
@@ -62,10 +64,7 @@ function updateCoolifyTestActionWithStatus(string $status): UpdateCoolify
 
 function updateCoolifyTestCreateInstanceBackup(): void
 {
-    Storage::fake('ssh-keys');
     Notification::fake();
-    Server::query()->whereKey(0)->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => 0])->id]);
-    Server::flushIdentityMap();
     StandalonePostgresql::forceCreate([
         'id' => 0,
         'name' => 'coolify-db',
@@ -152,8 +151,7 @@ it('uses validated cache when CDN fails and cache is newer', function () {
     Http::fake(['*' => Http::response(null, 500)]);
 
     // Cache has newer version than current
-    Cache::shouldReceive('remember')
-        ->andReturn(['coolify' => ['version' => '4.0.10']]);
+    Cache::put('coolify:versions', ['coolify' => ['version' => '4.0.10']]);
 
     config(['constants.coolify.version' => '4.0.5']);
 
@@ -192,10 +190,8 @@ it('passes the saved registry URL to the upgrade script command', function () {
 
     (new UpdateCoolify)->handle();
 
-    expect(RemoteProcessCommand::read(Activity::query()->latest('id')->first()))->toBe(
-        "curl -fsSL https://cdn.example.com/upgrade.sh -o /data/coolify/source/upgrade.sh\n".
-        "bash /data/coolify/source/upgrade.sh '4.0.10' '1.0.14' 'ghcr.io'"
-    );
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'curl -fsSL https://cdn.example.com/upgrade.sh -o /data/coolify/source/upgrade.sh'));
+    expect(RemoteProcessCommand::read(Activity::query()->latest('id')->first()))->toBe("bash /data/coolify/source/upgrade.sh '4.0.10' '1.0.14' 'ghcr.io'");
 });
 
 it('falls back to docker io for the upgrade script command when no registry is saved', function () {
@@ -221,10 +217,8 @@ it('falls back to docker io for the upgrade script command when no registry is s
 
     (new UpdateCoolify)->handle();
 
-    expect(RemoteProcessCommand::read(Activity::query()->latest('id')->first()))->toBe(
-        "curl -fsSL https://cdn.example.com/upgrade.sh -o /data/coolify/source/upgrade.sh\n".
-        "bash /data/coolify/source/upgrade.sh '4.0.10' '1.0.14' 'docker.io'"
-    );
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'curl -fsSL https://cdn.example.com/upgrade.sh -o /data/coolify/source/upgrade.sh'));
+    expect(RemoteProcessCommand::read(Activity::query()->latest('id')->first()))->toBe("bash /data/coolify/source/upgrade.sh '4.0.10' '1.0.14' 'docker.io'");
 });
 
 it('uses the database registry for helper images when the configured helper image is default', function () {
@@ -433,6 +427,19 @@ it('does not start the update when the instance backup fails', function () {
     expect(fn () => (new UpdateCoolify)->handle(manual_update: true))
         ->toThrow(Exception::class, 'The database backup failed, so the update was not started.')
         ->and(Activity::query()->count())->toBe(0);
+});
+
+it('does not start the update when the upgrade script cannot be downloaded', function () {
+    updateCoolifyTestPrepareUpgrade();
+    fakeRemoteProcesses([
+        '*curl -fsSL https://cdn.example.com/upgrade.sh -o /data/coolify/source/upgrade.sh*' => Process::result(errorOutput: 'curl: (22) The requested URL returned error: 404', exitCode: 22),
+        '*' => '',
+    ]);
+
+    expect(fn () => (new UpdateCoolify)->handle(manual_update: true))
+        ->toThrow(Exception::class, 'The upgrade script of Coolify 4.0.10 could not be downloaded, so the update was not started. Error: curl: (22) The requested URL returned error: 404')
+        ->and(Activity::query()->count())->toBe(0)
+        ->and(InstanceSettings::findOrFail(0)->new_version_available)->toBeTruthy();
 });
 
 it('saves the automatic update attempt before it queues the upgrade script', function () {

@@ -9,7 +9,6 @@ The Dockerfile builds two images: the published PHP image, which has no Go, and 
 | `cmd/coolify server` | All requests: the pages of the Svelte interface, the REST API, webhooks, MCP, the realtime server and the terminal server | [websession](internal/websession/README.md), [apiwrite](internal/apiwrite/README.md), [remote](internal/remote/README.md) |
 | `cmd/coolify worker` | Queued jobs and the schedule | [live](internal/live/README.md) |
 | `cmd/coolify` | Schema, start and the operator commands (`coolify list`). `api`, `web`, `realtime` and `terminal` run one part of the server alone, for tests. | |
-| `cmd/maintenance` | Synthetic checks that never run on an installation | |
 
 ## Find the code
 

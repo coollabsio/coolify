@@ -119,7 +119,7 @@ func init() {
 		return u.DeleteScansAndSecretLinks(app)
 	})
 	apiwrite.RegisterHook("application", "deleted", func(u *apiwrite.Unit, app *apiwrite.Record) error {
-		if err := u.DeleteStars(app); err != nil {
+		if err := u.DeleteStarsAndLinks(app); err != nil {
 			return err
 		}
 		return u.ReleaseManagedDNS(app)

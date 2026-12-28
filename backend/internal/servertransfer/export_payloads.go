@@ -167,12 +167,24 @@ func (e *exporter) links(environment *models.Environment, resources map[string][
 	for _, link := range must(models.List[models.ResourceLink](e.Ctx, "id", "environment_id=$1", environment.ID)) {
 		source, target := ends[morphKey(link.SourceType, link.SourceID)], ends[morphKey(link.TargetType, link.TargetID)]
 		if source == nil || target == nil {
-			e.leftOutLinks++
+			// The canvas does not show a link to a resource that was deleted or moved to another environment.
+			if e.inEnvironment(environment, link.SourceType, link.SourceID) && e.inEnvironment(environment, link.TargetType, link.TargetID) {
+				e.leftOutLinks++
+			}
 			continue
 		}
 		list = append(list, apiwrite.M("uuid", link.UUID, "label", link.Label, "source", source, "target", target))
 	}
 	return list
+}
+
+func (e *exporter) inEnvironment(environment *models.Environment, class string, id int64) bool {
+	for _, kind := range append([]string{"application", "service"}, apiwrite.Databases...) {
+		if model := apiwrite.ModelOf(kind); model.Class == class {
+			return must(e.Exists(model.Table+" WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL", id, environment.ID))
+		}
+	}
+	return false
 }
 
 func morphKey(class string, id any) string { return class + "|" + apiwrite.String(id) }

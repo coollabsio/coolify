@@ -16,7 +16,7 @@ func init() {
 		_, err := u.Tx.ExecContext(u.Ctx, "DELETE FROM secret_manager_links WHERE resourceable_type=$1 AND resourceable_id=$2", service.Model.Class, service.ID())
 		return err
 	})
-	apiwrite.RegisterHook("service", "deleted", func(u *apiwrite.Unit, service *apiwrite.Record) error { return u.DeleteStars(service) })
+	apiwrite.RegisterHook("service", "deleted", func(u *apiwrite.Unit, service *apiwrite.Record) error { return u.DeleteStarsAndLinks(service) })
 	for _, kind := range []string{"service_application", "service_database"} {
 		apiwrite.RegisterAccessor(kind, "image", func(_ *apiwrite.Unit, part *apiwrite.Record, _ any) (any, error) {
 			if image := Image(part); image != nil {

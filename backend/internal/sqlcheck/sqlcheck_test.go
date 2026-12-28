@@ -138,10 +138,5 @@ func migrated(t *testing.T) *pgx.Conn {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The isolated comparison of internal/maintenance has one more table: tests/Feature/LaravelGoMaintenanceTest.php.
-	_, err = conn.Exec(t.Context(), "CREATE TABLE maintenance_pilot (task text PRIMARY KEY, owner text NOT NULL, last_run_at timestamptz)")
-	if err != nil {
-		t.Fatal(err)
-	}
 	return conn
 }

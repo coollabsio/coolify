@@ -890,7 +890,10 @@ class ServerTransferExporter
             $source = $ends->get($link->source_type.':'.$link->source_id);
             $target = $ends->get($link->target_type.':'.$link->target_id);
             if (! $source || ! $target) {
-                $leftOut++;
+                // The canvas does not show a link to a resource that was deleted or moved to another environment.
+                if ($link->source?->environment_id === $environment->id && $link->target?->environment_id === $environment->id) {
+                    $leftOut++;
+                }
 
                 continue;
             }

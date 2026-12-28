@@ -6,15 +6,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/laravel-go-containers.sh
 export LARAVEL_GO_COOLIFY="$work/coolify"
-export LARAVEL_GO_MAINTENANCE="$work/maintenance"
 (
     cd backend
     go test -race -count=1 ./...
     go build -o "$LARAVEL_GO_COOLIFY" ./cmd/coolify
-    go build -o "$LARAVEL_GO_MAINTENANCE" ./cmd/maintenance
 )
 vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoApiParityTest.php tests/Feature/ApiTokenFailureNotificationTest.php \
     tests/Feature/LaravelGoProjectPatchTest.php tests/Feature/LaravelGoProjectCrudTest.php \
-    tests/Feature/LaravelGoMaintenanceTest.php \
     tests/Feature/LaravelGoMcpMetadataTest.php tests/Feature/LaravelGoRouteAbilitiesTest.php \
     tests/Feature/LaravelGoQueuesTest.php

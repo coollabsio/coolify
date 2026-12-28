@@ -128,3 +128,30 @@ it('uses lowercase option keys for scan', function () {
     $this->artisan(CleanupRedis::class, ['--dry-run' => true, '--restart' => true, '--skip-overlapping' => true])
         ->assertSuccessful();
 });
+
+it('deletes only the overlap locks without an expiry when Redis has a key prefix', function () {
+    config(['database.redis.options.prefix' => 'coolify_database_']);
+    // phpredis returns the full names from KEYS, and adds the prefix to the key of each other command.
+    $expiries = [
+        'coolify_database_coolify_cache_laravel-queue-overlap:stale' => -1,
+        'coolify_database_coolify_cache_laravel-queue-overlap:running' => 600,
+        'coolify_database_other' => -1,
+    ];
+    $default = Mockery::mock();
+    $default->shouldReceive('keys')->andReturnUsing(fn () => array_keys($expiries));
+    $default->shouldReceive('ttl')->andReturnUsing(fn (string $key) => $expiries["coolify_database_$key"] ?? -2);
+    $default->shouldReceive('del')->andReturnUsing(function (string $key) use (&$expiries) {
+        unset($expiries["coolify_database_$key"]);
+    });
+    $horizon = Mockery::mock();
+    $horizon->shouldReceive('keys')->andReturn([]);
+    $horizon->shouldReceive('scan')->andReturn([0, []]);
+    Redis::shouldReceive('connection')->with('horizon')->andReturn($horizon);
+    Redis::shouldReceive('connection')->with('default')->andReturn($default);
+
+    $this->artisan(CleanupRedis::class, ['--clear-locks' => true])
+        ->expectsOutputToContain('Redis cleanup: deleted 1 items')
+        ->assertSuccessful();
+
+    expect(array_keys($expiries))->toBe(['coolify_database_coolify_cache_laravel-queue-overlap:running', 'coolify_database_other']);
+});

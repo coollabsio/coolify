@@ -4,6 +4,7 @@ use App\Actions\Server\UpdateCoolify;
 use App\Jobs\CheckForUpdatesJob;
 use App\Livewire\Settings\Updates;
 use App\Models\InstanceSettings;
+use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
@@ -11,7 +12,9 @@ use App\Services\CoolifyUpgradeStatus;
 use App\Support\RemoteProcessCommand;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
 use Livewire\Livewire;
 use Spatie\Activitylog\Models\Activity;
@@ -29,8 +32,10 @@ beforeEach(function () {
         'constants.coolify.upgrade_script_url' => 'https://cdn.example.com/coolify/upgrade.sh',
         'constants.ssh.mux_enabled' => false,
     ]);
+    Storage::fake('ssh-keys');
+    fakeRemoteProcesses(['*' => '']);
     Team::factory()->create(['id' => 0]);
-    Server::forceCreate(['id' => 0, 'name' => 'localhost', 'ip' => '127.0.0.1', 'user' => 'root', 'team_id' => 0, 'private_key_id' => 1]);
+    Server::forceCreate(['id' => 0, 'name' => 'localhost', 'ip' => '127.0.0.1', 'user' => 'root', 'team_id' => 0, 'private_key_id' => PrivateKey::factory()->create(['team_id' => 0])->id]);
     InstanceSettings::forceCreate(['id' => 0, 'is_auto_update_enabled' => true, 'auto_update_frequency' => '0 0 * * *', 'update_check_frequency' => '0 * * * *']);
     Once::flush();
 });
@@ -92,10 +97,8 @@ it('upgrades with the upgrade script of the channel of the newest version', func
 
     (new UpdateCoolify)->handle(manual_update: true);
 
-    expect(RemoteProcessCommand::read(Activity::query()->latest('id')->first()))->toBe(
-        "curl -fsSL https://cdn.example.com/coolify/preview/upgrade.sh -o /data/coolify/source/upgrade.sh\n".
-        "bash /data/coolify/source/upgrade.sh '4.6.0-beta.2' '1.0.19' 'docker.io'"
-    );
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'curl -fsSL https://cdn.example.com/coolify/preview/upgrade.sh -o /data/coolify/source/upgrade.sh'));
+    expect(RemoteProcessCommand::read(Activity::query()->latest('id')->first()))->toBe("bash /data/coolify/source/upgrade.sh '4.6.0-beta.2' '1.0.19' 'docker.io'");
 });
 
 it('upgrades to the custom image from ghcr.io only when asked', function () {
@@ -105,10 +108,8 @@ it('upgrades to the custom image from ghcr.io only when asked', function () {
     expect(Activity::query()->count())->toBe(0);
 
     (new UpdateCoolify)->handle(manual_update: true);
-    expect(RemoteProcessCommand::read(Activity::query()->latest('id')->first()))->toBe(
-        "curl -fsSL https://cdn.example.com/coolify/upgrade.sh -o /data/coolify/source/upgrade.sh\n".
-        "bash /data/coolify/source/upgrade.sh 'pr-1234' '1.0.19' 'ghcr.io'"
-    );
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'curl -fsSL https://cdn.example.com/coolify/upgrade.sh -o /data/coolify/source/upgrade.sh'));
+    expect(RemoteProcessCommand::read(Activity::query()->latest('id')->first()))->toBe("bash /data/coolify/source/upgrade.sh 'pr-1234' '1.0.19' 'ghcr.io'");
 });
 
 it('reports no new version while a custom image is pinned', function () {
@@ -129,6 +130,7 @@ it('accepts only an image tag for the custom image', function (?string $tag, boo
     Team::findOrFail(0)->members()->attach($user->id, ['role' => 'admin']);
     $this->actingAs($user);
     session(['currentTeam' => ['id' => 0]]);
+    updateChannelTestUse('stable');
 
     $component = Livewire::test(Updates::class)
         ->set('update_channel', 'custom')

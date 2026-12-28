@@ -149,7 +149,7 @@ func (h *horizon) deleteRedundantQueues(ctx context.Context) error {
 	return nil
 }
 
-// deleteStale deletes locks without an end. The command adds the prefix of the connection a second time to each key.
+// deleteStale deletes locks without an end.
 func (h *horizon) deleteStale(ctx context.Context, prefix string) error {
 	keys, err := h.Client.Keys(ctx, prefix+"*").Result()
 	if err != nil {
@@ -159,12 +159,12 @@ func (h *horizon) deleteStale(ctx context.Context, prefix string) error {
 		if !overlapKey.MatchString(key) {
 			continue
 		}
-		if left, err := h.Client.TTL(ctx, prefix+key).Result(); err != nil {
+		if left, err := h.Client.TTL(ctx, key).Result(); err != nil {
 			return err
 		} else if left != -1 {
 			continue
 		}
-		if err := h.delete(ctx, prefix+key); err != nil {
+		if err := h.delete(ctx, key); err != nil {
 			return err
 		}
 	}

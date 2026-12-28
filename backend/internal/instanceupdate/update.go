@@ -3,6 +3,7 @@ package instanceupdate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"time"
 
@@ -173,7 +174,6 @@ func startScript(ctx context.Context, d *live.Deps, server *remote.Server, targe
 	if script == "" {
 		script = defaultScriptURL()
 	}
-	download := "curl -fsSL " + script + " -o /data/coolify/source/upgrade.sh"
 	if database.IsSQLite(config.Get().Database.URL) {
 		// An older script starts PostgreSQL and an image that cannot open the SQLite file. It must not replace the script on the host.
 		out, err := d.Remote.Run(ctx, server, []string{"curl -fsSL " + script + " | grep -c docker-compose.sqlite.yml"}, remote.Opts{IgnoreErrors: true})
@@ -184,9 +184,12 @@ func startScript(ctx context.Context, d *live.Deps, server *remote.Server, targe
 			return errors.New("The upgrade script of Coolify " + target.Coolify + " does not support SQLite or cannot be downloaded, so the update was not started.")
 		}
 	}
+	// The download runs before the activity, so its error reaches the update dialog.
+	if _, err := d.Remote.Run(ctx, server, []string{"curl -fsSL " + script + " -o /data/coolify/source/upgrade.sh"}, remote.Opts{}); err != nil {
+		return fmt.Errorf("The upgrade script of Coolify %s could not be downloaded, so the update was not started. Error: %w", target.Coolify, err)
+	}
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		_, err := activity.Start(u, server, []string{
-			download,
 			"bash /data/coolify/source/upgrade.sh " + remote.Quote(target.Coolify) + " " + remote.Quote(helper) + " " + remote.Quote(registry),
 		}, activity.Options{})
 		return err

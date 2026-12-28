@@ -36,7 +36,7 @@ func TestFixedSQLRunsOnSQLite(t *testing.T) {
 	seen, failed := map[string]bool{}, 0
 	for _, s := range c.found {
 		at, _ := filepath.Rel(root, s.at.Filename)
-		if seen[s.text] || at == "internal/schema/schema.go" || strings.HasPrefix(at, "internal/schema/baseline/") || at == "internal/maintenance/cleanup.go" || s.text == "SHOW server_version" { // Only for PostgreSQL.
+		if seen[s.text] || at == "internal/schema/schema.go" || strings.HasPrefix(at, "internal/schema/baseline/") || s.text == "SHOW server_version" { // Only for PostgreSQL.
 			continue
 		}
 		seen[s.text] = true

@@ -167,8 +167,14 @@ class UpdateCoolify
         $upgradeScriptUrl = $this->upgradeScriptUrl ?? config('constants.coolify.upgrade_script_url');
         $registryUrl ??= coolifyRegistryUrl();
 
+        // The download runs before the activity, so its error reaches the update dialog.
+        try {
+            instant_remote_process(["curl -fsSL {$upgradeScriptUrl} -o /data/coolify/source/upgrade.sh"], $this->server);
+        } catch (\Throwable $e) {
+            throw new \Exception("The upgrade script of Coolify {$this->latestVersion} could not be downloaded, so the update was not started. Error: {$e->getMessage()}", previous: $e);
+        }
+
         remote_process([
-            "curl -fsSL {$upgradeScriptUrl} -o /data/coolify/source/upgrade.sh",
             'bash /data/coolify/source/upgrade.sh '.
                 escapeshellarg($this->latestVersion).' '.
                 escapeshellarg($latestHelperImageVersion).' '.

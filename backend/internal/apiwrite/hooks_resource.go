@@ -25,6 +25,15 @@ func (u *Unit) DeleteStars(rec *Record) error {
 	return err
 }
 
+// DeleteStarsAndLinks is the deleted event of HasStars and HasResourceLinks.
+func (u *Unit) DeleteStarsAndLinks(rec *Record) error {
+	if err := u.DeleteStars(rec); err != nil {
+		return err
+	}
+	_, err := u.Tx.ExecContext(u.Ctx, "DELETE FROM resource_links WHERE (source_type=$1 AND source_id=$2) OR (target_type=$1 AND target_id=$2)", rec.Model.Class, rec.ID())
+	return err
+}
+
 // KeepNoindexDomains is HasNoindexDomains::syncNoindexDomains().
 func (r *Record) KeepNoindexDomains() error {
 	list, _ := r.Get("noindex_domains").([]any)
