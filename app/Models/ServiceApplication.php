@@ -431,8 +431,9 @@ class ServiceApplication extends BaseModel
     /**
      * Takes over the endpoint URLs from their environment variables once, generating the empty ones.
      * The fqdn is replaced because only the environment variables were routed before.
+     * An upgrade does not generate URLs, because an existing service without a domain had it cleared.
      */
-    public function importServiceEndpoints(): void
+    public function importServiceEndpoints(bool $generateMissing = true): void
     {
         $endpoints = $this->serviceEndpoints();
         $server = $this->service?->server;
@@ -445,7 +446,7 @@ class ServiceApplication extends BaseModel
             return;
         }
         if (ServiceEndpoints::for($this) === []) {
-            $this->importComposeEndpoints($endpoints, $server);
+            $this->importComposeEndpoints($endpoints, $server, $generateMissing);
 
             return;
         }
@@ -458,7 +459,7 @@ class ServiceApplication extends BaseModel
         $map = [];
         foreach ($endpoints as $endpoint) {
             $variable = $variables->get($endpoint->envKey);
-            if ($variable === null) {
+            if ($variable === null || (blank($variable->value) && ! $generateMissing)) {
                 continue;
             }
 
@@ -479,12 +480,12 @@ class ServiceApplication extends BaseModel
 
     /**
      * The domains routed the port of the container before, so they stay on the endpoint of their port, or of the
-     * required port without one. Each endpoint without a domain gets a generated one. A domain with a port of no
-     * endpoint keeps its route, so the application stays without endpoints.
+     * required port without one. Each endpoint without a domain gets a generated one, except in an upgrade. A domain
+     * with a port of no endpoint keeps its route, so the application stays without endpoints.
      *
      * @param  list<ServiceEndpoint>  $endpoints
      */
-    protected function importComposeEndpoints(array $endpoints, Server $server): void
+    protected function importComposeEndpoints(array $endpoints, Server $server, bool $generateMissing): void
     {
         $byPort = collect($endpoints)->keyBy('port');
         $primary = $byPort->get($this->getRequiredPort() ?? 0) ?? $endpoints[0];
@@ -503,14 +504,18 @@ class ServiceApplication extends BaseModel
             $map[$withoutPort] = (filled($port) ? $byPort->get((int) $port) : $primary)->key;
         }
         foreach ($endpoints as $endpoint) {
-            if (! in_array($endpoint->key, $map, true)) {
+            if ($generateMissing && ! in_array($endpoint->key, $map, true)) {
                 $map[generateUrl(server: $server, random: $endpoint->urlPrefix.$this->service->uuid).$endpoint->path] ??= $endpoint->key;
             }
         }
 
-        $this->fqdn = implode(',', array_keys($map));
+        $this->fqdn = $map === [] ? null : implode(',', array_keys($map));
         $this->domain_port_overrides = null;
         $this->domain_endpoints = $map;
+        if ($map === []) {
+            // The parser generates a domain for an application without one, unless it was removed.
+            $this->is_domain_removed = true;
+        }
         $this->save();
     }
 

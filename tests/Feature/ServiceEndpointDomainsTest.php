@@ -548,3 +548,42 @@ it('keeps the endpoint domains that were changed after the first import', functi
     expect($this->garage->refresh()->domain_endpoints)->toBe(['https://own.example.org' => 'web'])
         ->and($this->garage->fqdn)->toBe('https://own.example.org');
 });
+
+it('does not generate domains for endpoints without a domain in an upgrade', function () {
+    $backend = convexLikeService($this->service, ['SERVICE_URL_BACKEND_3210', 'SERVICE_URL_SITE_3211']);
+    $service = $backend->service;
+    $backend->update(['fqdn' => 'https://api.example.org']);
+
+    (require database_path('migrations/2026_12_25_120000_import_missed_service_endpoint_domains.php'))->up();
+    $service->refresh()->parse();
+
+    expect($backend->refresh()->domain_endpoints)->toBe(['https://api.example.org' => 'backend'])
+        ->and($backend->fqdn)->toBe('https://api.example.org')
+        ->and(routedPorts($service, 'backend'))->toBe(['api.example.org' => 3210]);
+});
+
+it('keeps cleared domains removed in an upgrade', function () {
+    $backend = convexLikeService($this->service, ['SERVICE_URL_BACKEND_3210', 'SERVICE_URL_SITE_3211']);
+    $service = $backend->service;
+
+    (require database_path('migrations/2026_12_25_120000_import_missed_service_endpoint_domains.php'))->up();
+    $service->refresh()->parse();
+
+    expect($backend->refresh()->fqdn)->toBeNull()
+        ->and(routedPorts($service, 'backend'))->toBe([]);
+});
+
+it('keeps a cleared Garage endpoint removed in an upgrade', function () {
+    setEndpointVariables($this->service, [
+        'GARAGE_S3_API_URL' => 'https://s3.example.org',
+        'GARAGE_WEB_URL' => 'https://web.example.org',
+        'GARAGE_ADMIN_URL' => '',
+    ]);
+
+    (require database_path('migrations/2026_12_25_120000_import_missed_service_endpoint_domains.php'))->up();
+    $this->service->refresh()->parse();
+
+    expect($this->garage->refresh()->fqdn)->toBe('https://s3.example.org,https://web.example.org')
+        ->and((string) endpointVariable($this->service, 'GARAGE_ADMIN_URL'))->toBe('')
+        ->and(routedPorts($this->service, 'garage'))->toBe(['s3.example.org' => 3900, 'web.example.org' => 3902]);
+});
