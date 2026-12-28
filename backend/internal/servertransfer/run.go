@@ -203,7 +203,7 @@ func (t *Transfer) migrate(ctx context.Context) (*apiwrite.Map, error) {
 			told = "none"
 		}
 		return nil, Problem("Server was imported on " + t.target + ", but the target could not take management of it. This instance still manages the server. " +
-			"Delete the imported server on the target, fix the problem, then transfer again. Target warnings: " + told)
+			"Fix the problem, then transfer again. Target warnings: " + told)
 	}
 	if err := t.log(ctx, "success", "The target imported the server and manages it now. Disabling management on this instance."); err != nil {
 		return nil, err
@@ -339,8 +339,11 @@ func (t *Transfer) targetStatus(ctx context.Context, export string) string {
 	if phpvalue.At(reply, "transfer", "export_id") != any(export) {
 		return "absent"
 	}
-	if status := phpvalue.At(reply, "transfer", "status"); status == "claimed" || status == "imported" {
+	switch status := phpvalue.At(reply, "transfer", "status"); {
+	case status == "claimed" || status == "imported":
 		return status.(string)
+	case status == "transferred" && phpvalue.At(reply, "transfer", "claimed_at") == nil:
+		return "imported" // The target could not claim the server and keeps an archive of it.
 	}
 	return "unknown"
 }

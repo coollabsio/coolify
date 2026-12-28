@@ -309,7 +309,9 @@ func decodeBase64(text string) ([]byte, bool) {
 	return contents, err == nil
 }
 
-// claim takes the management of the imported server. The import stays when the claim fails.
+// claim takes the management of the imported server. When the claim fails, the source still manages the server, so the
+// import stays as an archive: it runs nothing on the host, its deletion keeps the containers and volumes, and the next
+// transfer replaces it.
 func (i *importer) claim(result *apiwrite.Map) {
 	check1(i.Commit())
 	id, name := i.server.ID, i.server.Name
@@ -322,6 +324,7 @@ func (i *importer) claim(result *apiwrite.Map) {
 	if err != nil {
 		check1(i.Ctx.Err())
 		check1(i.Restart())
+		must(MarkTransferred(i.Unit, i.server, nil, nil, section(Metadata(i.server), "transfer").Get("source_instance_url")))
 		result.Set("warnings", append(phpvalue.ArrayItems(result.Get("warnings")), "Server imported, but automatic claim failed: "+claimProblem(err)))
 		return
 	}

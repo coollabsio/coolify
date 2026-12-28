@@ -529,7 +529,7 @@ class ServerTransferMigrator
         if (data_get($importBody, 'claimed') !== true) {
             throw new RuntimeException(
                 "Server was imported on {$targetUrl}, but the target could not take management of it. ".
-                'This instance still manages the server. Delete the imported server on the target, fix the problem, then transfer again. '.
+                'This instance still manages the server. Fix the problem, then transfer again. '.
                 'Target warnings: '.(implode(' ', (array) data_get($importBody, 'warnings', [])) ?: 'none')
             );
         }
@@ -917,6 +917,10 @@ class ServerTransferMigrator
         }
 
         $status = data_get($response->json(), 'transfer.status');
+        // The target could not claim the server and keeps an archive of it.
+        if ($status === 'transferred' && data_get($response->json(), 'transfer.claimed_at') === null) {
+            return 'imported';
+        }
 
         return in_array($status, ['claimed', 'imported'], true) ? $status : 'unknown';
     }

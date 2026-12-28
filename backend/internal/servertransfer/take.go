@@ -22,6 +22,13 @@ func Claim(u *apiwrite.Unit, id int64) (result *apiwrite.Map, err error) {
 	if instance == "" {
 		return nil, Problem("Instance URL (FQDN or APP_URL) must be set before claiming a server.")
 	}
+	// The first commands to the host run before the lock: a host that does not answer keeps the caller waiting, but not
+	// the other writers of the database. The first connection also pins the host key over its own database connection,
+	// which would wait forever for the lock.
+	host := must(remote.LoadServer(u.Ctx, u.Tx, id))
+	host.Enabling = true
+	check1(u.Remote.LearnHostKey(u.Ctx, host, false))
+	must(u.Remote.Run(u.Ctx, host, []string{"mkdir -p " + path.Dir(serverstate.OwnerMarkerPath)}, remote.Opts{}))
 	server := must(lock(u, id))
 	metadata := Metadata(server)
 	transfer := section(metadata, "transfer")
@@ -32,9 +39,6 @@ func Claim(u *apiwrite.Unit, id int64) (result *apiwrite.Map, err error) {
 	if must(overLimit(u, server)) {
 		return nil, Problem("Your team is over its server limit. Upgrade your subscription or remove a server first.")
 	}
-	// The first connection pins the host key in the settings over its own database connection. With the settings locked
-	// below, it would wait forever.
-	check1(u.Remote.LearnHostKey(u.Ctx, must(remote.LoadServer(u.Ctx, u.Tx, id)), false))
 	atomic(u, func() {
 		if settings := must(u.ServerSettings(id)); settings != nil {
 			check1(settings.Set("sentinel_custom_url", instance))
@@ -76,9 +80,6 @@ func writeOwnerMarker(u *apiwrite.Unit, id int64, claim *apiwrite.Map) error {
 	server.Enabling = true
 	marker, err := apiwrite.Encode(apiwrite.M("claim_id", claim.Get("claim_id"), "instance_url", claim.Get("instance_url"), "server_uuid", claim.Get("server_uuid"), "claimed_at", claim.Get("claimed_at")))
 	if err != nil {
-		return err
-	}
-	if _, err := u.Remote.Run(u.Ctx, server, []string{"mkdir -p " + path.Dir(serverstate.OwnerMarkerPath)}, remote.Opts{}); err != nil {
 		return err
 	}
 	return u.Remote.WriteFile(u.Ctx, server, serverstate.OwnerMarkerPath, strings.ReplaceAll(string(marker), `\/`, "/"), remote.Opts{})

@@ -266,6 +266,24 @@ test('migrate completes when the import request times out but the target claimed
     Http::assertSent(fn ($request) => $request->url() === "https://8.8.8.8/api/v1/servers/{$this->server->uuid}/transfer");
 });
 
+test('migrate stops asking a target that keeps only an archive of the server, because it could not claim it', function () {
+    $sentExportId = null;
+    Http::fake(function ($request) use (&$sentExportId) {
+        if (str_ends_with($request->url(), '/api/v1/servers/import')) {
+            $sentExportId = data_get($request->data(), 'bundle.export_id');
+
+            return Http::response('Gateway Timeout', 504);
+        }
+
+        return Http::response(['transfer' => ['status' => 'transferred', 'export_id' => $sentExportId, 'claimed_at' => null]]);
+    });
+
+    expect(fn () => app(ServerTransferMigrator::class)->migrate($this->server, 'https://8.8.8.8', 'token'))
+        ->toThrow(RuntimeException::class, 'could not take management');
+
+    expect($this->server->fresh()->isTransferredAway())->toBeFalse();
+});
+
 test('migrate keeps the server here when the target never confirms a timed out import', function () {
     Http::fake(function ($request) {
         if (str_ends_with($request->url(), '/api/v1/servers/import')) {

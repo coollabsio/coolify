@@ -450,6 +450,39 @@ describe('POST /api/v1/servers/import claim', function () {
             ->and($server->settings->sentinel_token)->not->toBeEmpty();
     });
 
+    test('a server that this instance cannot claim stays an archive, and the next import replaces it', function () {
+        $export = transferExportForApiTest($this->server);
+        data_set($export, 'source_instance.url', 'https://coolify-source.test');
+        $this->application->forceDelete();
+        $this->server->forceDelete();
+        $this->privateKey->delete();
+        $uuid = $export['server']['uuid'];
+
+        Process::fake(['*' => Process::result(errorOutput: 'Connection refused', exitCode: 255)]);
+        $this->withHeaders(transferHeaders($this->sensitiveToken))
+            ->postJson('/api/v1/servers/import', ['bundle' => $export])
+            ->assertCreated()
+            ->assertJsonPath('claimed', false);
+
+        $server = Server::where('uuid', $uuid)->first();
+        expect($server->settings->force_disabled)->toBeTrue()
+            ->and((bool) $server->settings->is_sentinel_enabled)->toBeFalse();
+        Queue::assertNotPushed(ValidateAndInstallServerJob::class);
+        $this->withHeaders(transferHeaders($this->sensitiveToken))
+            ->getJson("/api/v1/servers/{$uuid}/transfer")
+            ->assertOk()
+            ->assertJsonPath('transfer.status', 'transferred')
+            ->assertJsonPath('transfer.export_id', $export['export_id'])
+            ->assertJsonPath('transfer.target_instance_url', 'https://coolify-source.test');
+
+        Process::fake();
+        $this->withHeaders(transferHeaders($this->sensitiveToken))
+            ->postJson('/api/v1/servers/import', ['bundle' => $export])
+            ->assertCreated()
+            ->assertJsonPath('claimed', true);
+        expect(Server::where('uuid', $uuid)->sole()->settings->force_disabled)->toBeFalse();
+    });
+
     test('claim endpoint is removed', function () {
         $this->withHeaders(transferHeaders($this->sensitiveToken))
             ->postJson("/api/v1/servers/{$this->server->uuid}/claim")
