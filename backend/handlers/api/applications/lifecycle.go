@@ -6,7 +6,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/deployresource"
-	"app/internal/handoff"
+	"app/internal/lifecycle"
 )
 
 func findApplication(c *apiwrite.Call, ability string) (*apiwrite.Resource, error) {
@@ -78,9 +78,7 @@ func Stop(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	cleanup := in.Boolean("docker_cleanup", true)
-	c.Dispatch(handoff.Job{Class: `App\Actions\Application\StopApplication`, Args: handoff.Args{
-		"application": handoff.Model("Application", app.ID()), "previewDeployments": false, "dockerCleanup": cleanup,
-	}})
+	lifecycle.StopApplication(c.Unit, app.Record, cleanup)
 	if err := c.Audit("api.application.stopped", auditContext(c, app, "docker_cleanup", cleanup)); err != nil {
 		return nil, err
 	}

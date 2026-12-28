@@ -1,13 +1,10 @@
 package services
 
 import (
-	"strings"
+	"errors"
 
-	"app/internal/apiview"
 	"app/internal/apiwrite"
-	"app/internal/databaseops"
-	"app/internal/handoff"
-	"app/internal/services"
+	"app/internal/lifecycle"
 )
 
 // Start pulls the images and starts all containers of a service.
@@ -16,16 +13,9 @@ func Start(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	status, _, err := statusOf(c, service.Record)
+	activity, err := lifecycle.StartService(c, service.Record)
 	if err != nil {
-		return nil, err
-	}
-	if strings.Contains(status, "running") {
-		return nil, apiwrite.FailMessage(400, "Service is already running.")
-	}
-	activity, err := services.Start(c, service.Record, services.Options{Pull: true})
-	if err != nil {
-		return nil, err
+		return nil, refused(err)
 	}
 	if err := audit(c, "deployed", service.Record, "activity_id", activity); err != nil {
 		return nil, err
@@ -40,9 +30,9 @@ func Restart(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	pull := in.Boolean("latest", false)
-	activity, err := services.Start(c, service.Record, services.Options{Pull: pull, StopFirst: true})
+	activity, err := lifecycle.RestartService(c, service.Record, pull)
 	if err != nil {
-		return nil, err
+		return nil, refused(err)
 	}
 	if err := audit(c, "restarted", service.Record, "pull_latest", pull, "activity_id", activity); err != nil {
 		return nil, err
@@ -50,12 +40,12 @@ func Restart(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.JSON(200, apiwrite.M("message", "Service restarting request queued.", "activity_id", activity))
 }
 
-func statusOf(c *apiwrite.Call, service *apiwrite.Record) (status string, starting bool, err error) {
-	if starting, err = databaseops.LatestRunning(c.Unit, service.UUID()); err != nil {
-		return "", false, err
+// refused answers a refused start or stop with 400.
+func refused(err error) error {
+	if refusal, ok := errors.AsType[*lifecycle.Refusal](err); ok {
+		return apiwrite.FailMessage(400, refusal.Message)
 	}
-	status, err = apiview.ServiceStatus(c.Ctx, c.DB, c.P, service.UUID(), starting)
-	return status, starting, err
+	return err
 }
 
 // Stop queues the stop of all containers of a service.
@@ -64,16 +54,10 @@ func Stop(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	status, _, err := statusOf(c, service.Record)
-	if err != nil {
-		return nil, err
-	}
-	if strings.Contains(status, "stopped") || strings.Contains(status, "exited") {
-		return nil, apiwrite.FailMessage(400, "Service is already stopped.")
-	}
 	cleanup := in.Boolean("docker_cleanup", true)
-	c.Dispatch(handoff.Job{Class: `App\Actions\Service\StopService`, Args: handoff.Args{
-		"service": model(service.Record), "deleteConnectedNetworks": false, "dockerCleanup": cleanup}})
+	if err := lifecycle.StopService(c.Unit, service.Record, lifecycle.StopOptions{DockerCleanup: cleanup}); err != nil {
+		return nil, refused(err)
+	}
 	if err := audit(c, "stopped", service.Record, "docker_cleanup", cleanup); err != nil {
 		return nil, err
 	}

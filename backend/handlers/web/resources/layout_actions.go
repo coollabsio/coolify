@@ -12,13 +12,12 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/cloneresource"
-	"app/internal/compose"
 	"app/internal/dbstart"
 	"app/internal/deployqueue"
 	"app/internal/handoff"
 	"app/internal/inertia"
+	"app/internal/lifecycle"
 	"app/internal/remote"
-	"app/internal/secretmanager"
 	"app/internal/services"
 	"app/internal/stopping"
 	"app/internal/webaction"
@@ -179,21 +178,16 @@ func headingAction(p *Page) (*webauth.Response, error) {
 func caught(err error) (text string, ok bool) {
 	var (
 		refused refusal
-		failed  *compose.Error
-		secret  *secretmanager.Error
 		start   *dbstart.StartError
 	)
+	if text, ok := lifecycle.Message(err); ok {
+		return text, true
+	}
 	switch {
 	case errors.As(err, &refused):
 		return string(refused), true
-	case errors.As(err, &failed):
-		return failed.Message, true
-	case errors.As(err, &secret):
-		return secret.Message, true
 	case errors.As(err, &start):
 		return start.Message, true
-	case errors.Is(err, stopping.ErrNoServer):
-		return err.Error(), true
 	}
 	return webaction.Message(err)
 }
@@ -314,13 +308,20 @@ func addRaw(p *Page, cache remote.Cache, key, value string, ttl time.Duration) e
 	return store.Values.SetNX(p.Unit.Ctx, store.Prefix+key, value, ttl).Err()
 }
 
-func (p *Page) stop(class string, seconds int, args handoff.Args) error {
+// stop shows the countdown of the stop and queues it.
+func (p *Page) stop(seconds int, queue func() error) error {
 	if err := p.startStop(seconds); err != nil {
 		return err
 	}
-	args[p.Type] = p.model()
-	p.Unit.Dispatch(handoff.Job{Class: `App\Actions\` + class, Args: args})
+	if err := queue(); err != nil {
+		return err
+	}
 	return p.auditUI("stopped")
+}
+
+// stopOptions also stop a stopped resource: "Force Cleanup Containers" of a service does that.
+func (p *Page) stopOptions() lifecycle.StopOptions {
+	return lifecycle.StopOptions{DockerCleanup: p.cleanup(), Always: true}
 }
 
 func (p *Page) cleanup() bool { return p.Form().Boolean("docker_cleanup", true) }
@@ -342,7 +343,10 @@ func stopApplication(p *Page) (outcome, error) {
 	if settings != nil && settings.StopGracePeriod != nil {
 		period = *settings.StopGracePeriod
 	}
-	if err := p.stop(`Application\StopApplication`, stopping.GracePeriod(period), handoff.Args{"previewDeployments": false, "dockerCleanup": p.cleanup()}); err != nil {
+	if err := p.stop(stopping.GracePeriod(period), func() error {
+		lifecycle.StopApplication(p.Unit, p.Record, p.cleanup())
+		return nil
+	}); err != nil {
 		return outcome{}, err
 	}
 	return say("info", "Info", "Gracefully stopping application.<br/>It could take a while depending on the application.")
@@ -392,7 +396,7 @@ func stopDatabase(p *Page) (outcome, error) {
 	if err := p.Authorize("deploy"); err != nil {
 		return outcome{}, err
 	}
-	if err := p.stop(`Database\StopDatabase`, 30, handoff.Args{"dockerCleanup": p.cleanup()}); err != nil {
+	if err := p.stop(30, func() error { return lifecycle.StopDatabase(p.Unit, p.Record, p.stopOptions()) }); err != nil {
 		return outcome{}, err
 	}
 	return say("info", "Info", "Gracefully stopping database.")
@@ -411,7 +415,7 @@ func stopService(p *Page) (outcome, error) {
 	if containers > 5 {
 		seconds = 10
 	}
-	return outcome{}, p.stop(`Service\StopService`, seconds, handoff.Args{"deleteConnectedNetworks": false, "dockerCleanup": p.cleanup()})
+	return outcome{}, p.stop(seconds, func() error { return lifecycle.StopService(p.Unit, p.Record, p.stopOptions()) })
 }
 
 func restartPlan(p *Page) (outcome, error) {
@@ -455,9 +459,9 @@ func (p *Page) runService(event string, o services.Options) (outcome, error) {
 	if err := p.Authorize("deploy"); err != nil {
 		return outcome{}, err
 	}
-	id, err := services.Start(&apiwrite.Call{Unit: p.Unit, R: p.R}, p.Record, o)
-	if errors.Is(err, services.ErrInProgress) {
-		return say("error", "Error", services.InProgress)
+	id, err := lifecycle.DeployService(&apiwrite.Call{Unit: p.Unit, R: p.R}, p.Record, o)
+	if refused, ok := errors.AsType[*lifecycle.Refusal](err); ok {
+		return say("error", "Error", refused.Message)
 	}
 	if err != nil {
 		return outcome{}, err

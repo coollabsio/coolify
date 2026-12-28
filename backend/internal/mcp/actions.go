@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -8,12 +9,10 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/databaseops"
 	"app/internal/deployqueue"
-	"app/internal/handoff"
+	"app/internal/lifecycle"
 	"app/internal/phpvalue"
 	"app/internal/redaction"
-	"app/internal/services"
 	"app/models"
 )
 
@@ -68,9 +67,14 @@ func controlTool(c *call) (*response, error) {
 		case "application":
 			result, err = controlApplication(u, record, action)
 		case "database":
-			result, err = controlDatabase(u, record, action, r.state())
+			result, err = controlDatabase(u, record, action)
 		default:
-			result, err = controlService(u, record, action, r.state())
+			result, err = c.controlService(u, record, action)
+		}
+		if refused, ok := errors.AsType[*lifecycle.Refusal](err); ok && refused.Reason == lifecycle.Already {
+			result, err = m("message", refused.Message), nil
+		} else if ok {
+			err = refusal(refused.Message)
 		}
 		if refused, ok := err.(refusal); ok {
 			// The rows stay, for example an old activity that is marked as failed.
@@ -103,13 +107,9 @@ func (c *call) secretsOf(model string, id int64) (redaction.Secrets, error) {
 	return redaction.LogSecrets(c.ctx, c.s.Write, morph(model), id, redaction.LogOptions{})
 }
 
-func record(r *apiwrite.Record) any {
-	return handoff.Model(strings.TrimPrefix(r.Model.Class, `App\Models\`), r.ID())
-}
-
 func controlApplication(u *apiwrite.Unit, app *apiwrite.Record, action string) (fields, error) {
 	if action == "stop" {
-		u.Dispatch(handoff.Job{Class: `App\Actions\Application\StopApplication`, Args: handoff.Args{"application": record(app), "previewDeployments": false, "dockerCleanup": true}})
+		lifecycle.StopApplication(u, app, true)
 		return m("message", "Application stopping request queued."), nil
 	}
 	uuid, err := apiwrite.NewPublicID()
@@ -140,59 +140,35 @@ func orNull(value string) any {
 	return value
 }
 
-func controlDatabase(u *apiwrite.Unit, database *apiwrite.Record, action, status string) (fields, error) {
-	if action == "stop" {
-		u.Dispatch(handoff.Job{Class: `App\Actions\Database\StopDatabase`, Args: handoff.Args{"database": record(database)}})
-		return m("message", "Database stopping request queued."), nil
+// controlDatabase returns a lifecycle.Refusal when nothing starts or stops.
+func controlDatabase(u *apiwrite.Unit, database *apiwrite.Record, action string) (fields, error) {
+	switch action {
+	case "stop":
+		return m("message", "Database stopping request queued."), lifecycle.StopDatabase(u, database, lifecycle.StopOptions{DockerCleanup: true})
+	case "restart":
+		return m("message", "Database restart request queued."), lifecycle.RestartDatabase(u, database)
 	}
-	if action == "start" && strings.Contains(status, "running") {
-		return m("message", "Database is already running."), nil
-	}
-	reason, err := databaseops.PrerequisiteError(u, database)
-	if err != nil {
-		return nil, err
-	}
-	if reason != "" {
-		return nil, refusal(reason)
-	}
-	token, err := databaseops.Reserve(u, database.UUID())
-	if err != nil {
-		return nil, err
-	}
-	if token == "" {
-		return nil, refusal(databaseops.InProgress)
-	}
-	if action == "restart" {
-		databaseops.DispatchReserved(u, `App\Actions\Database\RestartDatabase`, database, token)
-		return m("message", "Database restart request queued."), nil
-	}
-	databaseops.DispatchReserved(u, `App\Actions\Database\StartDatabase`, database, token)
-	return m("message", "Database starting request queued."), nil
+	return m("message", "Database starting request queued."), lifecycle.StartDatabase(u, database)
 }
 
-func controlService(u *apiwrite.Unit, service *apiwrite.Record, action, status string) (fields, error) {
-	queue := func(class, message string, args handoff.Args) (fields, error) {
-		args["service"] = record(service)
-		u.Dispatch(handoff.Job{Class: `App\Actions\Service\` + class, Args: args})
-		return m("message", message), nil
+// controlService writes the files of the service before the answer, as the API does. See controlDatabase.
+func (c *call) controlService(u *apiwrite.Unit, service *apiwrite.Record, action string) (result fields, err error) {
+	switch request := (&apiwrite.Call{Unit: u, R: c.r}); action {
+	case "stop":
+		return m("message", "Service stopping request queued."), lifecycle.StopService(u, service, lifecycle.StopOptions{DockerCleanup: true})
+	case "restart":
+		result = m("message", "Service restart request queued.")
+		_, err = lifecycle.RestartService(request, service, false)
+	default:
+		result = m("message", "Service starting request queued.")
+		_, err = lifecycle.StartService(request, service)
 	}
-	switch {
-	case action == "stop":
-		return queue("StopService", "Service stopping request queued.", handoff.Args{})
-	case action == "start" && strings.Contains(status, "running"):
-		return m("message", "Service is already running."), nil
+	// The start goes on when the client disconnects, so the audit event of the tool must also be written then.
+	c.ctx = u.Ctx
+	if text, ok := lifecycle.Message(err); ok {
+		err = refusal(text)
 	}
-	busy, err := databaseops.Busy(u, service.UUID(), "")
-	if err != nil {
-		return nil, err
-	}
-	if busy {
-		return nil, refusal(services.InProgress)
-	}
-	if action == "restart" {
-		return queue("RestartService", "Service restart request queued.", handoff.Args{"pullLatestImages": false})
-	}
-	return queue("StartService", "Service starting request queued.", handoff.Args{"pullLatestImages": true})
+	return result, err
 }
 
 func (c *call) controlPart(kind, part, action, uuid string) (*response, error) {

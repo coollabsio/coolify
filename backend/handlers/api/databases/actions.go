@@ -1,15 +1,14 @@
 package databases
 
 import (
+	"errors"
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/databaseops"
 	"app/internal/databases"
 	"app/internal/handoff"
+	"app/internal/lifecycle"
 )
-
-const restartDatabase = `App\Actions\Database\RestartDatabase`
 
 func findFor(c *apiwrite.Call, ability string) (*apiwrite.Resource, apiwrite.Input, error) {
 	in, err := c.All()
@@ -36,10 +35,7 @@ func Start(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if strings.Contains(status(database), "running") {
-		return nil, apiwrite.FailMessage(400, "Database is already running.")
-	}
-	return queueStart(c, database, startDatabase, "api.database.started", "Database starting request queued.")
+	return queueStart(c, database, lifecycle.StartDatabase, "api.database.started", "Database starting request queued.")
 }
 
 func Restart(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -47,37 +43,27 @@ func Restart(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return queueStart(c, database, restartDatabase, "api.database.restarted", "Database restarting request queued.")
+	return queueStart(c, database, lifecycle.RestartDatabase, "api.database.restarted", "Database restarting request queued.")
 }
 
-func queueStart(c *apiwrite.Call, database *apiwrite.Resource, class, event, message string) (*apiwrite.Response, error) {
-	token, refused, err := reserve(c, database)
-	if err != nil || refused != nil {
-		return refused, err
+func queueStart(c *apiwrite.Call, database *apiwrite.Resource, queue func(*apiwrite.Unit, *apiwrite.Record) error, event, message string) (*apiwrite.Response, error) {
+	if err := queue(c.Unit, database.Record); err != nil {
+		return refused(err)
 	}
-	databaseops.DispatchReserved(c.Unit, class, database.Record, token)
 	if err := audit(c, event, database); err != nil {
 		return nil, err
 	}
 	return apiwrite.Message(200, message)
 }
 
-// reserve checks that a start can work and reserves the database for it. A
-// refusal is a reply that keeps the stale activities marked as failed.
-func reserve(c *apiwrite.Call, database *apiwrite.Resource) (token string, refused *apiwrite.Response, err error) {
-	reason, err := databaseops.PrerequisiteError(c.Unit, database.Record)
-	if err != nil {
-		return "", nil, err
+// refused answers a refused start or stop. The reply keeps the old activities that the check marked as failed.
+func refused(err error) (*apiwrite.Response, error) {
+	refusal, ok := errors.AsType[*lifecycle.Refusal](err)
+	if !ok {
+		return nil, err
 	}
-	if reason != "" {
-		refused, err = apiwrite.Message(422, reason)
-		return "", refused, err
-	}
-	token, err = databaseops.Reserve(c.Unit, database.UUID())
-	if err == nil && token == "" {
-		refused, err = apiwrite.Message(409, databaseops.InProgress)
-	}
-	return token, refused, err
+	status := map[lifecycle.Reason]int{lifecycle.Already: 400, lifecycle.Busy: 409, lifecycle.Blocked: 422}[refusal.Reason]
+	return apiwrite.Message(status, refusal.Message)
 }
 
 func Stop(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -85,18 +71,15 @@ func Stop(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s := status(database); strings.Contains(s, "stopped") || strings.Contains(s, "exited") {
-		return nil, apiwrite.FailMessage(400, "Database is already stopped.")
-	}
 	cleanup := in.Boolean("docker_cleanup", true)
-	c.Dispatch(handoff.Job{Class: `App\Actions\Database\StopDatabase`, Args: handoff.Args{"database": model(database.Record), "dockerCleanup": cleanup}})
+	if err := lifecycle.StopDatabase(c.Unit, database.Record, lifecycle.StopOptions{DockerCleanup: cleanup}); err != nil {
+		return refused(err)
+	}
 	if err := audit(c, "api.database.stopped", database, "docker_cleanup", cleanup); err != nil {
 		return nil, err
 	}
 	return apiwrite.Message(200, "Database stopping request queued.")
 }
-
-func status(database *apiwrite.Resource) string { return apiwrite.String(database.Raw("status")) }
 
 func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 	database, in, err := findFor(c, "delete")

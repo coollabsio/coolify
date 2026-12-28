@@ -3,8 +3,6 @@ package apiview
 import (
 	"context"
 	"database/sql"
-
-	"app/internal/access"
 )
 
 // ServiceChild is removeSensitiveData() of an application or a database of a service,
@@ -24,22 +22,4 @@ func ServiceChild(ctx context.Context, db *sql.DB, team, service int64, uuid str
 		}
 	}
 	return nil, sql.ErrNoRows
-}
-
-// ServiceStatus is $service->status. starting is $service->isStarting().
-func ServiceStatus(ctx context.Context, db *sql.DB, p access.Principal, uuid string, starting bool) (string, error) {
-	services, err := ListServices(ctx, db, p, uuid, ServiceFilters{})
-	if err != nil {
-		return "", err
-	}
-	if len(services) == 0 {
-		return "", sql.ErrNoRows
-	}
-	id := services[0].ID
-	applications, err := LoadServiceChildren(ctx, db, p.TeamID, []int64{id}, true)
-	if err != nil {
-		return "", err
-	}
-	databases, err := LoadServiceChildren(ctx, db, p.TeamID, []int64{id}, false)
-	return combinedServiceStatus(starting, applications[id], databases[id]), err
 }

@@ -8,7 +8,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/application"
-	"app/internal/databaseops"
+	"app/internal/lifecycle"
 	"app/internal/resourcestatus"
 	"app/internal/servicefiles"
 )
@@ -113,25 +113,7 @@ func (p *Page) status() (string, error) {
 	case "database":
 		return resourcestatus.DestinationStatus(p.Record.Text("status"), nil), nil
 	}
-	if _, running, err := databaseops.RunningActivity(p.Unit, p.Record.UUID()); err != nil || running {
-		return "starting:unhealthy", err
-	}
-	rows, err := p.Unit.Tx.QueryContext(p.Unit.Ctx, `SELECT status||CASE WHEN exclude_from_status THEN ':excluded' ELSE '' END FROM (
- SELECT 1 pos,id,status,exclude_from_status FROM service_applications WHERE service_id=$1 AND deleted_at IS NULL AND NOT is_removed_from_compose
- UNION ALL SELECT 2,id,status,exclude_from_status FROM service_databases WHERE service_id=$1 AND deleted_at IS NULL AND NOT is_removed_from_compose) parts ORDER BY pos,id`, p.Record.ID())
-	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-	parts := []string{}
-	for rows.Next() {
-		var part string
-		if err := rows.Scan(&part); err != nil {
-			return "", err
-		}
-		parts = append(parts, part)
-	}
-	return resourcestatus.ServiceStatus(parts), rows.Err()
+	return lifecycle.ServiceStatus(p.Unit, p.Record)
 }
 
 func (p *Page) gitBased() bool {

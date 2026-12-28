@@ -24,7 +24,7 @@ type Options struct {
 	Force     bool // Start also while another start runs, which can hang.
 }
 
-// Start is StartService::run() in the request, for the API and the pages. It commits the open transaction and returns the ID of
+// Start is StartService::run() in the request, for the API, the pages and MCP. It commits the open transaction and returns the ID of
 // the activity. Without Force, only one start of a service runs at a time.
 func Start(c *apiwrite.Call, service *apiwrite.Record, o Options) (int64, error) {
 	queue, ok := c.Queue.(*handoff.Queue)
@@ -46,8 +46,9 @@ func Start(c *apiwrite.Call, service *apiwrite.Record, o Options) (int64, error)
 		}
 		defer databaseops.Release(context.WithoutCancel(c.Ctx), cache, service.UUID(), token)
 	}
-	// The start uses its own transactions, so it must not wait for the rows of this one.
-	if err := c.Commit(); err != nil {
+	// The start uses its own transactions, so it must not wait for the rows of this one. It writes files over SSH, and it must
+	// finish when the client disconnects.
+	if err := c.Detach(); err != nil {
 		return 0, err
 	}
 	return deploysvc.Start(c.Ctx, &live.Deps{

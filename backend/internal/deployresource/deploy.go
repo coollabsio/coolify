@@ -9,8 +9,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose"
-	"app/internal/databaseops"
 	"app/internal/deployqueue"
+	"app/internal/lifecycle"
 	"app/internal/previews"
 	"app/internal/services"
 	"app/models"
@@ -158,14 +158,11 @@ func deployApplication(c *apiwrite.Call, app *apiwrite.Resource, o Options) (out
 }
 
 func startService(c *apiwrite.Call, service *apiwrite.Resource) (outcome, error) {
-	// A start writes files over SSH, and it must finish when the client disconnects.
+	// A start writes files over SSH.
 	c.SlowReply(time.Hour)
-	if err := c.Detach(); err != nil {
-		return outcome{}, err
-	}
-	activity, err := services.Start(c, service.Record, services.Options{Pull: true})
-	if errors.Is(err, services.ErrInProgress) {
-		return outcome{Message: services.InProgress}, nil
+	activity, err := lifecycle.DeployService(c, service.Record, services.Options{Pull: true})
+	if refusal, ok := errors.AsType[*lifecycle.Refusal](err); ok {
+		return outcome{Message: refusal.Message}, nil
 	}
 	if err != nil {
 		return outcome{}, err
@@ -175,18 +172,12 @@ func startService(c *apiwrite.Call, service *apiwrite.Resource) (outcome, error)
 }
 
 func startDatabase(c *apiwrite.Call, database *apiwrite.Resource) (outcome, error) {
-	reason, err := databaseops.PrerequisiteError(c.Unit, database.Record)
-	if err != nil || reason != "" {
-		return outcome{Message: reason}, err
-	}
-	token, err := databaseops.Reserve(c.Unit, database.UUID())
-	if err != nil {
+	if err := lifecycle.DeployDatabase(c.Unit, database.Record); err != nil {
+		if refusal, ok := errors.AsType[*lifecycle.Refusal](err); ok {
+			return outcome{Message: refusal.Message}, nil
+		}
 		return outcome{}, err
 	}
-	if token == "" {
-		return outcome{Message: databaseops.InProgress}, nil
-	}
-	databaseops.DispatchReserved(c.Unit, `App\Actions\Database\StartDatabase`, database.Record, token)
 	if database.Get("started_at") == nil {
 		if err := database.Set("started_at", c.Now()); err != nil {
 			return outcome{}, err

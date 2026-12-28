@@ -8,6 +8,7 @@ import (
 	"app/internal/databases"
 	"app/internal/envvars"
 	"app/internal/handoff"
+	"app/internal/lifecycle"
 	"app/models"
 )
 
@@ -99,9 +100,8 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 	token := ""
 	if instantDeploy {
-		var refused *apiwrite.Response
-		if token, refused, err = reserve(c, database); err != nil || refused != nil {
-			return refused, err
+		if token, err = lifecycle.ReserveDatabase(c.Unit, database.Record); err != nil {
+			return refused(err)
 		}
 	}
 	proxy := ""
@@ -132,7 +132,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		c.Dispatch(handoff.Job{Class: proxy, Args: handoff.Args{"database": model(database.Record)}})
 	}
 	if token != "" {
-		databaseops.DispatchReserved(c.Unit, restartDatabase, database.Record, token)
+		lifecycle.RestartReserved(c.Unit, database.Record, token)
 	}
 	if err := audit(c, "api.database.updated", database, "changed_fields", append(changed, settings.Keys()...)); err != nil {
 		return nil, err
