@@ -14,7 +14,8 @@ services:
         condition: service_healthy
     environment:
       - SERVICE_URL_SUPERTOKENS_3567
-      - API_KEYS=${API_KEYS:-}
+      # Set this value as connectionInfo.apiKey in the SuperTokens SDK of your app.
+      - API_KEYS=${SERVICE_PASSWORD_SUPERTOKENS}
       - MYSQL_CONNECTION_URI=mysql://$SERVICE_USER_MYSQL:$SERVICE_PASSWORD_MYSQL@mysql:3306/${MYSQL_DATABASE:-supertokens}
       - MYSQL_USER=$SERVICE_USER_MYSQL
       - MYSQL_PASSWORD=$SERVICE_PASSWORD_MYSQL

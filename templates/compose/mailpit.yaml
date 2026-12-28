@@ -12,18 +12,13 @@ services:
       - 1025:1025
     volumes:
       - "mailpit-data:/data"
-      - type: bind
-        source: ./htpasswd
-        target: /data/htpasswd
-        isDirectory: false
-        content: ""
     environment:
       - SERVICE_URL_MAILPIT_8025
       - MP_MAX_MESSAGES=5000
       - MP_DATABASE=/data/mailpit.db
       - MP_SMTP_AUTH_ACCEPT_ANY=1
       - MP_SMTP_AUTH_ALLOW_INSECURE=1
-      - MP_UI_AUTH_FILE=/data/htpasswd
+      - MP_UI_AUTH=${SERVICE_USER_MAILPIT}:${SERVICE_PASSWORD_MAILPIT}
     healthcheck:
       test:
         [

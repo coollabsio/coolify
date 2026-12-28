@@ -13,6 +13,8 @@ services:
       - PUID=1000
       - PGID=1000
       - TZ=${TIMEZONE:-UTC}
+      - BASIC_AUTH_USERNAME=${SERVICE_USER_DASHY}
+      - BASIC_AUTH_PASSWORD=${SERVICE_PASSWORD_DASHY}
     volumes:
       - dashy-user-data:/app/user-data
     healthcheck:

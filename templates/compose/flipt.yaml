@@ -11,7 +11,9 @@ services:
     volumes:
       - 'flipt-data:/var/opt/flipt'
     environment:
-      - SERVICE_URL_FLIPT_8080
+      - FLIPT_AUTHENTICATION_REQUIRED=true
+      - FLIPT_AUTHENTICATION_METHODS_TOKEN_ENABLED=true
+      - FLIPT_AUTHENTICATION_METHODS_TOKEN_BOOTSTRAP_TOKEN=${SERVICE_PASSWORD_FLIPTTOKEN}
     healthcheck:
       test:
         - CMD
@@ -22,3 +24,57 @@ services:
       interval: 2s
       timeout: 10s
       retries: 15
+
+  # Forwards requests to flipt after a login with SERVICE_USER_FLIPT and SERVICE_PASSWORD_FLIPT.
+  # SDKs need no login. They send a Flipt client token (SERVICE_PASSWORD_FLIPTTOKEN, or one from the settings), and Flipt checks it.
+  # The gateway also uses SERVICE_PASSWORD_FLIPTTOKEN, so keep initial_bootstrap_token in the Flipt settings.
+  auth-proxy:
+    image: caddy:2.11.9-alpine
+    environment:
+      - SERVICE_URL_FLIPT_8080
+      - AUTH_USERNAME=${SERVICE_USER_FLIPT}
+      - AUTH_PASSWORD=${SERVICE_PASSWORD_FLIPT}
+      - FLIPT_TOKEN=${SERVICE_PASSWORD_FLIPTTOKEN}
+    depends_on:
+      flipt:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - '-euc'
+      - |
+        if [ -z "$${AUTH_USERNAME}" ] || [ -z "$${AUTH_PASSWORD}" ]; then
+          echo "AUTH_USERNAME and AUTH_PASSWORD must be set" >&2
+          exit 1
+        fi
+        hash="$$(caddy hash-password --plaintext "$${AUTH_PASSWORD}")"
+        cat > /etc/caddy/Caddyfile <<EOF
+        {
+          admin off
+          servers {
+            trusted_proxies static private_ranges
+          }
+        }
+        :8080 {
+          @sdk {
+            vars_regexp {http.request.uri} "^/(api/v1|evaluate/v1|internal/v1|ofrep)/"
+            header Authorization "Bearer *"
+          }
+          handle @sdk {
+            reverse_proxy flipt:8080
+          }
+          handle {
+            basic_auth {
+              $${AUTH_USERNAME} $${hash}
+            }
+            reverse_proxy flipt:8080 {
+              header_up Authorization "Bearer $${FLIPT_TOKEN}"
+            }
+          }
+        }
+        EOF
+        exec caddy run --config /etc/caddy/Caddyfile
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+      interval: 5s
+      timeout: 5s
+      retries: 10

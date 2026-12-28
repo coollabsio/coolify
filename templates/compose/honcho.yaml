@@ -15,7 +15,9 @@ services:
       - CACHE_URL=redis://redis:6379/0?suppress=true
       - CACHE_ENABLED=true
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
-      - AUTH_USE_AUTH=false
+      # Create an API key in the api container: /app/.venv/bin/python scripts/generate_jwt.py --admin
+      - AUTH_USE_AUTH=true
+      - AUTH_JWT_SECRET=${SERVICE_PASSWORD_64_HONCHO}
       - LLM_OPENAI_API_KEY=${LLM_OPENAI_API_KEY}
       - VECTOR_STORE_TYPE=pgvector
     healthcheck:
@@ -38,7 +40,8 @@ services:
       - CACHE_URL=redis://redis:6379/0?suppress=true
       - CACHE_ENABLED=true
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
-      - AUTH_USE_AUTH=false
+      - AUTH_USE_AUTH=true
+      - AUTH_JWT_SECRET=${SERVICE_PASSWORD_64_HONCHO}
       - LLM_OPENAI_API_KEY=${LLM_OPENAI_API_KEY}
       - VECTOR_STORE_TYPE=pgvector
     depends_on:

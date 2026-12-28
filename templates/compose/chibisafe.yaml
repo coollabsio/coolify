@@ -21,6 +21,9 @@ services:
 
   chibisafe-server:
     image: chibisafe/chibisafe-server:v6.7.0
+    environment:
+      # Used on the first start only. Sign in with "admin" and SERVICE_PASSWORD_CHIBISAFE.
+      - ADMIN_PASSWORD=${SERVICE_PASSWORD_CHIBISAFE}
     volumes:
       - chibisafe-database:/app/database:rw
       - chibisafe-uploads:/app/uploads:rw

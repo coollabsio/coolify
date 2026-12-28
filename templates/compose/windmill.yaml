@@ -31,6 +31,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      windmill-password:
+        condition: service_completed_successfully
     volumes:
       - worker-logs:/tmp/windmill/logs
     healthcheck:
@@ -38,6 +40,48 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+
+  # Replaces the default password before windmill-server starts. Sign in as admin@windmill.dev with SERVICE_PASSWORD_WINDMILL.
+  # It does nothing when the default password does not work any more.
+  windmill-password:
+    image: ghcr.io/windmill-labs/windmill:1.875.0
+    environment:
+      - DATABASE_URL=postgres://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@db/${POSTGRES_DB:-windmill-db}
+      - MODE=server
+      - ADMIN_PASSWORD=${SERVICE_PASSWORD_WINDMILL}
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - '-euc'
+      - |
+        if [ -z "$${ADMIN_PASSWORD}" ]; then
+          echo "ADMIN_PASSWORD must be set" >&2
+          exit 1
+        fi
+        api=http://127.0.0.1:8000/api
+        windmill &
+        pid=$$!
+        until curl -fs "$${api}/version" > /dev/null; do
+          kill -0 "$${pid}"
+          sleep 1
+        done
+        status="$$(curl -s -o /tmp/token -w '%{http_code}' -H 'Content-Type: application/json' -d '{"email":"admin@windmill.dev","password":"changeme"}' "$${api}/auth/login")"
+        case "$${status}" in
+          200)
+            curl -fsS -H "Authorization: Bearer $$(cat /tmp/token)" -H 'Content-Type: application/json' -d "{\"password\":\"$${ADMIN_PASSWORD}\"}" "$${api}/users/setpassword"
+            ;;
+          400|401)
+            echo "The default password is not in use"
+            ;;
+          *)
+            echo "The login failed with status $${status}" >&2
+            exit 1
+            ;;
+        esac
+    restart: 'no'
+    exclude_from_hc: true
 
   windmill-worker-1:
     image: ghcr.io/windmill-labs/windmill:1.875.0

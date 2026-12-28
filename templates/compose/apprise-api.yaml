@@ -13,10 +13,13 @@ services:
       - PUID=1000
       - PGID=1000
       - TZ=UTC
+      - APPRISE_AUTH_REQUIRED=yes
+      - APPRISE_USER=${SERVICE_USER_APPRISE}
+      - APPRISE_PASSWORD=${SERVICE_PASSWORD_APPRISE}
     volumes:
       - '/apprise-api/config:/config'
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/login"]
       interval: 5s
       timeout: 20s
       retries: 10

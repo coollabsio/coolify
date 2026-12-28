@@ -10,10 +10,9 @@ services:
   redisinsight:
     image: 'redis/redisinsight:2.70' # Released on Jul 11, 2025
     environment:
-      - SERVICE_URL_REDISINSIGHT_5540
       - RI_APP_HOST=0.0.0.0
       - RI_APP_PORT=5540
-      - 'RI_ENCRYPTION_KEY=${SERVICE_PASSWORD_RI_ENCRYPTION_KEY}'
+      - 'RI_ENCRYPTION_KEY=${SERVICE_PASSWORD_ENCRYPTIONKEY}'
       - 'RI_LOG_LEVEL=${RI_LOG_LEVEL:-info}'
       - 'RI_FILES_LOGGER=${RI_FILES_LOGGER:-true}'
       - 'RI_STDOUT_LOGGER=${RI_STDOUT_LOGGER:-true}'
@@ -30,3 +29,44 @@ services:
       timeout: 10s
       start_period: 10s
 
+  # Forwards requests to redisinsight after a login with SERVICE_USER_REDISINSIGHT and SERVICE_PASSWORD_REDISINSIGHT.
+  auth-proxy:
+    image: caddy:2.11.9-alpine
+    environment:
+      - SERVICE_URL_REDISINSIGHT_5540
+      - AUTH_USERNAME=${SERVICE_USER_REDISINSIGHT}
+      - AUTH_PASSWORD=${SERVICE_PASSWORD_REDISINSIGHT}
+    depends_on:
+      redisinsight:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - '-euc'
+      - |
+        if [ -z "$${AUTH_USERNAME}" ] || [ -z "$${AUTH_PASSWORD}" ]; then
+          echo "AUTH_USERNAME and AUTH_PASSWORD must be set" >&2
+          exit 1
+        fi
+        hash="$$(caddy hash-password --plaintext "$${AUTH_PASSWORD}")"
+        cat > /etc/caddy/Caddyfile <<EOF
+        {
+          admin off
+          servers {
+            trusted_proxies static private_ranges
+          }
+        }
+        :5540 {
+          basic_auth {
+            $${AUTH_USERNAME} $${hash}
+          }
+          reverse_proxy redisinsight:5540 {
+            header_up -Authorization
+          }
+        }
+        EOF
+        exec caddy run --config /etc/caddy/Caddyfile
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "5540"]
+      interval: 5s
+      timeout: 5s
+      retries: 10

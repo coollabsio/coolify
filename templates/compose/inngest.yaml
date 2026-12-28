@@ -10,7 +10,6 @@ services:
     image: 'inngest/inngest:v1.53.0'
     command: 'inngest start --host 0.0.0.0'
     environment:
-      - SERVICE_URL_INNGEST_8288
       - 'INNGEST_EVENT_KEY=${SERVICE_HEX_32_EVENTKEY}'
       - 'INNGEST_SIGNING_KEY=${SERVICE_HEX_32_SIGNINGKEY}'
       - 'INNGEST_POSTGRES_URI=postgres://inngest:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/inngest'
@@ -62,3 +61,53 @@ services:
       timeout: 3s
       retries: 5
     restart: unless-stopped
+
+  # Forwards requests to inngest after a login with SERVICE_USER_INNGEST and SERVICE_PASSWORD_INNGEST.
+  # Apps need no login. They send events with the event key and use the API with the signing key, and Inngest checks both.
+  auth-proxy:
+    image: caddy:2.11.9-alpine
+    environment:
+      - SERVICE_URL_INNGEST_8288
+      - AUTH_USERNAME=${SERVICE_USER_INNGEST}
+      - AUTH_PASSWORD=${SERVICE_PASSWORD_INNGEST}
+    depends_on:
+      inngest:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - '-euc'
+      - |
+        if [ -z "$${AUTH_USERNAME}" ] || [ -z "$${AUTH_PASSWORD}" ]; then
+          echo "AUTH_USERNAME and AUTH_PASSWORD must be set" >&2
+          exit 1
+        fi
+        hash="$$(caddy hash-password --plaintext "$${AUTH_PASSWORD}")"
+        cat > /etc/caddy/Caddyfile <<EOF
+        {
+          admin off
+          servers {
+            trusted_proxies static private_ranges
+          }
+        }
+        :8288 {
+          @login {
+            not vars_regexp {http.request.uri} "^/(e/|v1/(checkpoint|http/runs)/[^/?]+/output)"
+            not {
+              vars_regexp {http.request.uri} "^/(fn|v0/runs|v0/connect|v1|v2|api/v2)/"
+              expression "{http.request.header.Authorization}.matches('^Bearer [0-9A-Za-z_-]{32,}$$')"
+            }
+          }
+          basic_auth @login {
+            $${AUTH_USERNAME} $${hash}
+          }
+          reverse_proxy inngest:8288 {
+            header_up Authorization "^Basic .*" ""
+          }
+        }
+        EOF
+        exec caddy run --config /etc/caddy/Caddyfile
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8288"]
+      interval: 5s
+      timeout: 5s
+      retries: 10

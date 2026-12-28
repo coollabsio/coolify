@@ -12,7 +12,8 @@ services:
     environment:
       - SERVICE_URL_TRANSFORMATION_3000
       - NODE_ENV=production
-      - ALLOWED_REMOTE_DOMAINS=${ALLOWED_REMOTE_DOMAINS:-*}
+      # Comma-separated list of image domains, for example: example.com,*.example.org
+      - ALLOWED_REMOTE_DOMAINS=${ALLOWED_REMOTE_DOMAINS:?}
       - IMGPROXY_URL=${IMGPROXY_URL:-http://imgproxy:8080}
     healthcheck:
       test: "wget -qO- http://127.0.0.1:3000/health || exit 1"

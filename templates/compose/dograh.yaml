@@ -112,6 +112,23 @@ services:
       - --fingerprint
       - --no-cli
       - --no-multicast-peers
+      - --no-tcp-relay
+      - --user-quota=24
+      - --max-bps=100000
+      # Relay to public addresses only. The own address of this container stays allowed, because a call can connect two relays of this server.
+      - --allowed-peer-ip=$$(hostname -I | cut -d' ' -f1)
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.0.0.0-192.0.0.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=198.18.0.0-198.19.255.255
+      - --denied-peer-ip=::1
+      - --denied-peer-ip=::ffff:0.0.0.0-::ffff:255.255.255.255
+      - --denied-peer-ip=64:ff9b::-64:ff9b:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fc00::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
       - --log-file=stdout
     ports:
       - 3478:3478/tcp

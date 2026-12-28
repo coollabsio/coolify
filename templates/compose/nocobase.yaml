@@ -11,6 +11,9 @@ services:
     environment:
       - SERVICE_URL_NOCOBASE_13000
       - APP_KEY=${SERVICE_BASE64_64_APPKEY}
+      # Used on the first start only. Sign in with this email address and SERVICE_PASSWORD_NOCOBASE.
+      - INIT_ROOT_EMAIL=${INIT_ROOT_EMAIL:-admin@example.com}
+      - INIT_ROOT_PASSWORD=${SERVICE_PASSWORD_NOCOBASE}
       - DB_DIALECT=postgres
       - DB_HOST=postgres
       - DB_PORT=5432

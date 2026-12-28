@@ -10,6 +10,8 @@ services:
     image: jlesage/firefox:v26.09.1
     environment:
       - SERVICE_URL_FIREFOX_5800
+      # VNC uses only the first 8 characters. Paste the full password or its first 8 characters.
+      - VNC_PASSWORD=${SERVICE_PASSWORD_FIREFOX}
     volumes:
       - firefox_config:/config
     healthcheck:

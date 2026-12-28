@@ -39,7 +39,8 @@ services:
       - POSTGRES_USER=${SERVICE_USER_POSTGRES}
       - POSTGRES_PORT=5432
       - POSTGRES_HOST=postgres
-      # Default login is "admin@localhost" and password "admin"
+      # Used on the first start only. Sign in with "admin@localhost" and SERVICE_PASSWORD_JOPLIN.
+      - DEFAULT_ADMIN_PASSWORD=${SERVICE_PASSWORD_JOPLIN}
     healthcheck:
       test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/22300' || exit 1"]
       interval: 5s

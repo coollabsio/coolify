@@ -9,7 +9,6 @@ services:
   embystat:
     image: lscr.io/linuxserver/embystat:0.2.0
     environment:
-      - SERVICE_URL_EMBYSTAT_6555
       - PUID=1000
       - PGID=1000
       - TZ=Europe/Madrid
@@ -20,3 +19,49 @@ services:
       interval: 2s
       timeout: 10s
       retries: 15
+
+  # Forwards requests to embystat after a login with SERVICE_USER_EMBYSTAT and SERVICE_PASSWORD_EMBYSTAT.
+  # The login of EmbyStat sends its own Authorization header, so a cookie keeps the login of the gateway.
+  auth-proxy:
+    image: caddy:2.11.9-alpine
+    environment:
+      - SERVICE_URL_EMBYSTAT_6555
+      - AUTH_USERNAME=${SERVICE_USER_EMBYSTAT}
+      - AUTH_PASSWORD=${SERVICE_PASSWORD_EMBYSTAT}
+    depends_on:
+      embystat:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - '-euc'
+      - |
+        if [ -z "$${AUTH_USERNAME}" ] || [ -z "$${AUTH_PASSWORD}" ]; then
+          echo "AUTH_USERNAME and AUTH_PASSWORD must be set" >&2
+          exit 1
+        fi
+        hash="$$(caddy hash-password --plaintext "$${AUTH_PASSWORD}")"
+        session="$$(printf 'auth-proxy:%s' "$${AUTH_PASSWORD}" | sha256sum | cut -d ' ' -f 1)"
+        cat > /etc/caddy/Caddyfile <<EOF
+        {
+          admin off
+          servers {
+            trusted_proxies static private_ranges
+          }
+        }
+        :6555 {
+          @login not header_regexp Cookie "(^|; )auth_proxy=$${session}(;|$$)"
+          basic_auth @login {
+            $${AUTH_USERNAME} $${hash}
+          }
+          reverse_proxy embystat:6555 {
+            header_up Authorization "^Basic .*" ""
+            header_down +Set-Cookie "auth_proxy=$${session}; Path=/; HttpOnly; SameSite=Lax"
+          }
+        }
+        EOF
+        exec caddy run --config /etc/caddy/Caddyfile
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "6555"]
+      interval: 5s
+      timeout: 5s
+      retries: 10

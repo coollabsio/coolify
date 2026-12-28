@@ -8,12 +8,25 @@
 services:
   odoo:
     image: odoo:20
-    command: --proxy-mode
+    command:
+      - /bin/bash
+      - '-euc'
+      - |
+        if [ -z "$${ODOO_MASTER_PASSWORD}" ]; then
+          echo "ODOO_MASTER_PASSWORD must be set" >&2
+          exit 1
+        fi
+        config="$$(grep -v '^admin_passwd' "$${ODOO_RC}")"
+        printf '%s\nadmin_passwd = %s\n' "$${config}" "$${ODOO_MASTER_PASSWORD}" > "$${ODOO_RC}"
+        unset ODOO_MASTER_PASSWORD
+        exec /entrypoint.sh odoo --proxy-mode
     environment:
       - SERVICE_URL_ODOO_8069
       - HOST=postgresql
       - USER=$SERVICE_USER_POSTGRES
       - PASSWORD=$SERVICE_PASSWORD_POSTGRES
+      # Master password of the database manager. You need it to create the first database.
+      - ODOO_MASTER_PASSWORD=${SERVICE_PASSWORD_ODOO}
     volumes:
       - odoo-web-data:/var/lib/odoo
       - odoo-extra-addons:/mnt/extra-addons

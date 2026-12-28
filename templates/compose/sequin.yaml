@@ -21,10 +21,25 @@ services:
       - SECRET_KEY_BASE=${SERVICE_REALBASE64_64_SECRETKEY}
       - VAULT_KEY=${SERVICE_REALBASE64_VAULTKEY}
       - REDIS_URL=redis://redis:6379
-      - CONFIG_FILE_PATH=/config/playground.yml
+      - CONFIG_FILE_PATH=/config/sequin.yml
+      # Sign in with this email address and SERVICE_PASSWORD_SEQUIN.
+      - SEQUIN_ADMIN_EMAIL=${SEQUIN_ADMIN_EMAIL:-admin@example.com}
+      - SEQUIN_ADMIN_PASSWORD=${SERVICE_PASSWORD_SEQUIN}
+      - FEATURE_PROVISION_DEFAULT_USER=${FEATURE_PROVISION_DEFAULT_USER:-false}
       - FEATURE_ACCOUNT_SELF_SIGNUP=${FEATURE_ACCOUNT_SELF_SIGNUP:-false}
       - SEQUIN_TELEMETRY_DISABLED=${SEQUIN_TELEMETRY_DISABLED:-false}
       - CRASH_REPORTING_DISABLED=${CRASH_REPORTING_DISABLED:-false}
+    volumes:
+      - type: bind
+        source: ./sequin.yml
+        target: /config/sequin.yml
+        content: |
+          account:
+            name: "Default"
+          users:
+            - account: "Default"
+              email: "${SEQUIN_ADMIN_EMAIL}"
+              password: "${SEQUIN_ADMIN_PASSWORD}"
     depends_on:
       redis:
         condition: service_healthy

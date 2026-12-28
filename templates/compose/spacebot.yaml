@@ -10,7 +10,6 @@ services:
   spacebot:
     image: "ghcr.io/spacedriveapp/spacebot:v0.5.0"
     environment:
-      - SERVICE_FQDN_SPACEBOT_19898
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
@@ -30,3 +29,49 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+  # Forwards requests to spacebot after a login with SERVICE_USER_SPACEBOT and SERVICE_PASSWORD_SPACEBOT.
+  # The app can send its own Authorization header, so a cookie keeps the login of the gateway.
+  auth-proxy:
+    image: caddy:2.11.9-alpine
+    environment:
+      - SERVICE_FQDN_SPACEBOT_19898
+      - AUTH_USERNAME=${SERVICE_USER_SPACEBOT}
+      - AUTH_PASSWORD=${SERVICE_PASSWORD_SPACEBOT}
+    depends_on:
+      spacebot:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - '-euc'
+      - |
+        if [ -z "$${AUTH_USERNAME}" ] || [ -z "$${AUTH_PASSWORD}" ]; then
+          echo "AUTH_USERNAME and AUTH_PASSWORD must be set" >&2
+          exit 1
+        fi
+        hash="$$(caddy hash-password --plaintext "$${AUTH_PASSWORD}")"
+        session="$$(printf 'auth-proxy:%s' "$${AUTH_PASSWORD}" | sha256sum | cut -d ' ' -f 1)"
+        cat > /etc/caddy/Caddyfile <<EOF
+        {
+          admin off
+          servers {
+            trusted_proxies static private_ranges
+          }
+        }
+        :19898 {
+          @login not header_regexp Cookie "(^|; )auth_proxy=$${session}(;|$$)"
+          basic_auth @login {
+            $${AUTH_USERNAME} $${hash}
+          }
+          reverse_proxy spacebot:19898 {
+            header_up Authorization "^Basic .*" ""
+            header_down +Set-Cookie "auth_proxy=$${session}; Path=/; HttpOnly; SameSite=Lax"
+          }
+        }
+        EOF
+        exec caddy run --config /etc/caddy/Caddyfile
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "19898"]
+      interval: 5s
+      timeout: 5s
+      retries: 10

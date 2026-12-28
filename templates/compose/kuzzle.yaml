@@ -19,6 +19,8 @@ services:
 
   elasticsearch:
     image: kuzzleio/elasticsearch:7
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://127.0.0.1:9200" ]
       interval: 2s
@@ -27,10 +29,47 @@ services:
     ulimits:
       nofile: 65536
 
+  # Kuzzle gives all rights to everyone until an administrator exists. The first start imports an administrator
+  # (sign in with SERVICE_USER_KUZZLE and SERVICE_PASSWORD_KUZZLE) and the restricted default roles of Kuzzle.
   kuzzle:
     image: kuzzleio/kuzzle:2.61.2
+    entrypoint:
+      - /bin/sh
+      - '-euc'
+      - |
+        if [ -z "$${ADMIN_USERNAME}" ] || [ -z "$${ADMIN_PASSWORD}" ]; then
+          echo "ADMIN_USERNAME and ADMIN_PASSWORD must be set" >&2
+          exit 1
+        fi
+        cat > /tmp/securities.json <<EOF
+        {
+          "roles": {
+            "default": {
+              "controllers": {
+                "auth": { "actions": { "checkToken": true, "getCurrentUser": true, "getMyRights": true, "logout": true, "updateSelf": true } },
+                "server": { "actions": { "publicApi": true } }
+              }
+            },
+            "anonymous": {
+              "controllers": {
+                "auth": { "actions": { "checkToken": true, "getCurrentUser": true, "getMyRights": true, "login": true } },
+                "server": { "actions": { "publicApi": true, "openapi": true } }
+              }
+            }
+          },
+          "users": {
+            "admin": {
+              "content": { "profileIds": ["admin"] },
+              "credentials": { "local": { "username": "$${ADMIN_USERNAME}", "password": "$${ADMIN_PASSWORD}" } }
+            }
+          }
+        }
+        EOF
+        exec node ./bin/start-kuzzle-server --securities /tmp/securities.json
     environment:
       - SERVICE_URL_KUZZLE_7512
+      - ADMIN_USERNAME=${SERVICE_USER_KUZZLE}
+      - ADMIN_PASSWORD=${SERVICE_PASSWORD_KUZZLE}
       - kuzzle_services__storageEngine__client__node=http://elasticsearch:9200
       - kuzzle_services__storageEngine__commonMapping__dynamic=true
       - kuzzle_services__internalCache__node__host=redis

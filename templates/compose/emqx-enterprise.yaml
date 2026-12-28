@@ -11,6 +11,30 @@ services:
     environment:
       - SERVICE_URL_EMQX_18083
       - EMQX_DASHBOARD__DEFAULT_PASSWORD=${SERVICE_PASSWORD_EMQX}
+      - MQTT_USERNAME=${SERVICE_USER_MQTT}
+      - MQTT_PASSWORD=${SERVICE_PASSWORD_MQTT}
+    # MQTT clients sign in with SERVICE_USER_MQTT and SERVICE_PASSWORD_MQTT. Add more users in the dashboard.
+    command:
+      - /bin/sh
+      - '-euc'
+      - |
+        if [ -z "$${MQTT_USERNAME}" ] || [ -z "$${MQTT_PASSWORD}" ]; then
+          echo "MQTT_USERNAME and MQTT_PASSWORD must be set" >&2
+          exit 1
+        fi
+        printf 'user_id,password,is_superuser\n%s,%s,false\n' "$${MQTT_USERNAME}" "$${MQTT_PASSWORD}" > /opt/emqx/etc/mqtt-users.csv
+        if ! grep -q '^authentication' /opt/emqx/etc/base.hocon; then
+          cat >> /opt/emqx/etc/base.hocon <<'EOF'
+        authentication = [{
+          mechanism = password_based
+          backend = built_in_database
+          user_id_type = username
+          bootstrap_file = "/opt/emqx/etc/mqtt-users.csv"
+          bootstrap_type = plain
+        }]
+        EOF
+        fi
+        exec /opt/emqx/bin/emqx foreground
     ports:
       - "1883:1883"
       - "8083:8083"

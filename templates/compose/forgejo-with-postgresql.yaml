@@ -18,6 +18,7 @@ services:
       - FORGEJO__server__SSH_PORT=${FORGEJO_SSH_PORT:-22222}
       - USER_UID=1000
       - USER_GID=1000
+      - FORGEJO__service__DISABLE_REGISTRATION=${FORGEJO__service__DISABLE_REGISTRATION:-true}
       - FORGEJO__database__DB_TYPE=postgres
       - FORGEJO__database__HOST=postgresql
       - FORGEJO__database__NAME=${POSTGRESQL_DATABASE:-forgejo}

@@ -9,7 +9,6 @@ services:
   syncthing:
     image: lscr.io/linuxserver/syncthing:2.1.7
     environment:
-      - SERVICE_URL_SYNCTHING_8384
       - PUID=1000
       - PGID=1000
       - TZ=${TZ:-Etc/UTC}
@@ -25,4 +24,46 @@ services:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8384/"]
       interval: 5s
       timeout: 20s
+      retries: 10
+
+  # Forwards requests to syncthing after a login with SERVICE_USER_SYNCTHING and SERVICE_PASSWORD_SYNCTHING.
+  auth-proxy:
+    image: caddy:2.11.9-alpine
+    environment:
+      - SERVICE_URL_SYNCTHING_8384
+      - AUTH_USERNAME=${SERVICE_USER_SYNCTHING}
+      - AUTH_PASSWORD=${SERVICE_PASSWORD_SYNCTHING}
+    depends_on:
+      syncthing:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - '-euc'
+      - |
+        if [ -z "$${AUTH_USERNAME}" ] || [ -z "$${AUTH_PASSWORD}" ]; then
+          echo "AUTH_USERNAME and AUTH_PASSWORD must be set" >&2
+          exit 1
+        fi
+        hash="$$(caddy hash-password --plaintext "$${AUTH_PASSWORD}")"
+        cat > /etc/caddy/Caddyfile <<EOF
+        {
+          admin off
+          servers {
+            trusted_proxies static private_ranges
+          }
+        }
+        :8384 {
+          basic_auth {
+            $${AUTH_USERNAME} $${hash}
+          }
+          reverse_proxy syncthing:8384 {
+            header_up -Authorization
+          }
+        }
+        EOF
+        exec caddy run --config /etc/caddy/Caddyfile
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8384"]
+      interval: 5s
+      timeout: 5s
       retries: 10

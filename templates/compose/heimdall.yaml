@@ -9,7 +9,6 @@ services:
   heimdall:
     image: lscr.io/linuxserver/heimdall:2.8.4
     environment:
-      - SERVICE_URL_HEIMDALL
       - PUID=1000
       - PGID=1000
       - TZ=Europe/Madrid
@@ -20,3 +19,45 @@ services:
       interval: 2s
       timeout: 10s
       retries: 15
+
+  # Forwards requests to heimdall after a login with SERVICE_USER_HEIMDALL and SERVICE_PASSWORD_HEIMDALL.
+  auth-proxy:
+    image: caddy:2.11.9-alpine
+    environment:
+      - SERVICE_URL_HEIMDALL
+      - AUTH_USERNAME=${SERVICE_USER_HEIMDALL}
+      - AUTH_PASSWORD=${SERVICE_PASSWORD_HEIMDALL}
+    depends_on:
+      heimdall:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - '-euc'
+      - |
+        if [ -z "$${AUTH_USERNAME}" ] || [ -z "$${AUTH_PASSWORD}" ]; then
+          echo "AUTH_USERNAME and AUTH_PASSWORD must be set" >&2
+          exit 1
+        fi
+        hash="$$(caddy hash-password --plaintext "$${AUTH_PASSWORD}")"
+        cat > /etc/caddy/Caddyfile <<EOF
+        {
+          admin off
+          servers {
+            trusted_proxies static private_ranges
+          }
+        }
+        :80 {
+          basic_auth {
+            $${AUTH_USERNAME} $${hash}
+          }
+          reverse_proxy heimdall:80 {
+            header_up -Authorization
+          }
+        }
+        EOF
+        exec caddy run --config /etc/caddy/Caddyfile
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "80"]
+      interval: 5s
+      timeout: 5s
+      retries: 10

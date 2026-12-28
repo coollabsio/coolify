@@ -10,6 +10,9 @@ services:
     image: lissy93/web-check:2.4.2
     environment:
       - SERVICE_URL_WEBCHECK_3000
+      - API_DISABLED_CHECKS=${API_DISABLED_CHECKS:-ports}
+      - API_ENABLE_RATE_LIMIT=${API_ENABLE_RATE_LIMIT:-true}
+      - TRUST_PROXY=${TRUST_PROXY:-1}
     healthcheck:
       test: ["CMD", "node", "healthcheck.js"]
       interval: 5s

@@ -13,7 +13,8 @@ services:
         condition: service_healthy
     environment:
       - SERVICE_URL_SUPERTOKENS_3567
-      - API_KEYS=${API_KEYS:-}
+      # Set this value as connectionInfo.apiKey in the SuperTokens SDK of your app.
+      - API_KEYS=${SERVICE_PASSWORD_SUPERTOKENS}
       - POSTGRESQL_CONNECTION_URI="postgresql://$SERVICE_USER_POSTGRESQL:$SERVICE_PASSWORD_POSTGRESQL@postgres:5432/${POSTGRES_DB:-supertokens}"
     healthcheck:
       test: "bash -c 'exec 3<>/dev/tcp/127.0.0.1/3567 && echo -e \"GET /hello HTTP/1.1\\r\\nhost: 127.0.0.1:3567\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && cat <&3 | grep \"Hello\"'\n"

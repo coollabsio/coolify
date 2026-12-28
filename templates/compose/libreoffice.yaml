@@ -13,10 +13,13 @@ services:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
       - TZ=${TZ:-Etc/UTC}
+      - SELKIES_ENABLE_BASIC_AUTH=true
+      - CUSTOM_USER=${SERVICE_USER_LIBREOFFICE}
+      - PASSWORD=${SERVICE_PASSWORD_LIBREOFFICE}
     volumes:
       - libreoffice-config:/config
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
       interval: 30s
       timeout: 10s
       retries: 3

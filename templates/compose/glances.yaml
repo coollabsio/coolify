@@ -11,7 +11,6 @@ services:
     restart: unless-stopped
     environment:
       - GLANCES_OPT=-w
-      - SERVICE_URL_GLANCES_61208
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /run/user/1000/podman/podman.sock:/run/user/1000/podman/podman.sock:ro
@@ -30,3 +29,45 @@ services:
     #         - driver: nvidia
     #           count: 1
     #           capabilities: [gpu]
+
+  # Forwards requests to glances after a login with SERVICE_USER_GLANCES and SERVICE_PASSWORD_GLANCES.
+  auth-proxy:
+    image: caddy:2.11.9-alpine
+    environment:
+      - SERVICE_URL_GLANCES_61208
+      - AUTH_USERNAME=${SERVICE_USER_GLANCES}
+      - AUTH_PASSWORD=${SERVICE_PASSWORD_GLANCES}
+    depends_on:
+      glances:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - '-euc'
+      - |
+        if [ -z "$${AUTH_USERNAME}" ] || [ -z "$${AUTH_PASSWORD}" ]; then
+          echo "AUTH_USERNAME and AUTH_PASSWORD must be set" >&2
+          exit 1
+        fi
+        hash="$$(caddy hash-password --plaintext "$${AUTH_PASSWORD}")"
+        cat > /etc/caddy/Caddyfile <<EOF
+        {
+          admin off
+          servers {
+            trusted_proxies static private_ranges
+          }
+        }
+        :61208 {
+          basic_auth {
+            $${AUTH_USERNAME} $${hash}
+          }
+          reverse_proxy glances:61208 {
+            header_up -Authorization
+          }
+        }
+        EOF
+        exec caddy run --config /etc/caddy/Caddyfile
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "61208"]
+      interval: 5s
+      timeout: 5s
+      retries: 10

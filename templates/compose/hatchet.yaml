@@ -13,7 +13,7 @@ services:
       - DATABASE_URL=postgres://$SERVICE_USER_POSTGRES:$SERVICE_PASSWORD_POSTGRES@postgres:5432/${POSTGRES_DB:-hatchet}
       - SERVICE_URL_HATCHET_80
       - SERVER_AUTH_SET_EMAIL_VERIFIED=${SERVER_AUTH_SET_EMAIL_VERIFIED:-true}
-      # Default credentials are "admin@example.com" and "Admin123!!"
+      - SERVER_ALLOW_SIGNUP=${SERVER_ALLOW_SIGNUP:-false}
     depends_on:
       postgres:
         condition: service_healthy
@@ -96,6 +96,9 @@ services:
     restart: no
     environment:
       - DATABASE_URL=postgres://$SERVICE_USER_POSTGRES:$SERVICE_PASSWORD_POSTGRES@postgres:5432/${POSTGRES_DB:-hatchet}
+      # Used on the first start only. Sign in with this email address and SERVICE_PASSWORD_HATCHET.
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com}
+      - ADMIN_PASSWORD=${SERVICE_PASSWORD_HATCHET}
       - SERVER_TASKQUEUE_RABBITMQ_URL=amqp://$SERVICE_USER_RABBITMQ:$SERVICE_PASSWORD_RABBITMQ@rabbitmq:5672/
       - SERVER_AUTH_COOKIE_DOMAIN=${SERVER_AUTH_COOKIE_DOMAIN:-localhost:8080}
       - SERVER_AUTH_COOKIE_INSECURE=${SERVER_AUTH_COOKIE_INSECURE:-t}

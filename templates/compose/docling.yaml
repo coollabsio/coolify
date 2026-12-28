@@ -10,6 +10,7 @@ services:
     image: ghcr.io/docling-project/docling-serve-cpu:v1.38.2
     environment:
       - SERVICE_URL_DOCLING_5001
+      - DOCLING_SERVE_API_KEY=${SERVICE_PASSWORD_DOCLING}
       - DOCLING_SERVE_ENABLE_UI=${DOCLING_SERVE_ENABLE_UI:-true}
       - DOCLING_SERVE_LOG_LEVEL=${DOCLING_SERVE_LOG_LEVEL:-WARNING}
       - DOCLING_NUM_THREADS=${DOCLING_NUM_THREADS:-4}

@@ -13,6 +13,7 @@ services:
     environment:
       - SERVICE_URL_CHANGEDETECTION_5000
       - BASE_URL=${SERVICE_URL_CHANGEDETECTION}
+      - UI_PASSWORD=${SERVICE_PASSWORD_CHANGEDETECTION}
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
       - PLAYWRIGHT_DRIVER_URL=${PLAYWRIGHT_DRIVER_URL:-ws://browser-sockpuppet-chrome:3000}
@@ -23,6 +24,19 @@ services:
       - SCREENSHOT_MAX_HEIGHT=${SCREENSHOT_MAX_HEIGHT:-16000}
       - TZ=${TZ:-UTC}
       - LOGGER_LEVEL=${LOGGER_LEVEL:-DEBUG}
+    # The app accepts only a salted hash of the password. Sign in with SERVICE_PASSWORD_CHANGEDETECTION.
+    command:
+      - /bin/sh
+      - '-euc'
+      - |
+        if [ -z "$${UI_PASSWORD}" ]; then
+          echo "UI_PASSWORD must be set" >&2
+          exit 1
+        fi
+        SALTED_PASS="$$(python -c 'import base64, hashlib, os; salt = os.urandom(32); print(base64.b64encode(salt + hashlib.pbkdf2_hmac("sha256", os.environ["UI_PASSWORD"].encode(), salt, 100000)).decode())')"
+        export SALTED_PASS
+        unset UI_PASSWORD
+        exec python ./changedetection.py -d /datastore
     healthcheck:
       test: ["CMD", "echo", "ok"]
       interval: 5s

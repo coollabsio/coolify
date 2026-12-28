@@ -14,6 +14,8 @@ services:
       - SERVICE_URL_API_47335=/api
       - MINDSDB_DOCKER_ENV=true
       - MINDSDB_STORAGE_DIR=/mindsdb/var
+      - MINDSDB_USERNAME=${SERVICE_USER_MINDSDB}
+      - MINDSDB_PASSWORD=${SERVICE_PASSWORD_MINDSDB}
       - FLASK_DEBUG=${FLASK_DEBUG:-1}  # This will make sure http requests are logged regardless of log level
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - LANGFUSE_HOST=${LANGFUSE_HOST}
