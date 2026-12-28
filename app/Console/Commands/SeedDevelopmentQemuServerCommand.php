@@ -25,7 +25,8 @@ class SeedDevelopmentQemuServerCommand extends Command
         $server = SeedDevelopmentQemuServer::run($this->argument('profile'), ! $this->option('keep-others'), (bool) $this->option('as-localhost'), $this->option('ip') ?: null, (int) $this->option('port'));
         $this->info("Seeded {$server->name} at {$server->ip}.");
 
-        if ($this->option('as-localhost')) {
+        // With SQLite, the instance backup copies the file and needs no container.
+        if ($this->option('as-localhost') && config('database.default') !== 'sqlite') {
             try {
                 StartDevelopmentInstanceDatabase::run($server);
                 $this->info('Started the coolify-db container for instance backups.');

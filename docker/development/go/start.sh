@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs a development instance in Go: Go answers all requests and runs all jobs, as in the image without PHP.
-# PHP only creates and seeds the development database, and "php artisan" stays available for the development commands.
+# PHP only creates and seeds the development database (Go creates a SQLite database), and "php artisan" stays available for the development commands.
 # A change in backend/ builds the program again and restarts the server and the worker.
 set -eu
 export PATH="/usr/local/go/bin:/command:$PATH"
@@ -46,11 +46,11 @@ watch() {
     done
 }
 
-sh /etc/s6-overlay/scripts/init-setup.sh
 until build; do
     until changed; do sleep 1; done
 done
 install || true
+sh /etc/s6-overlay/scripts/init-setup.sh
 watch &
 export HOME=/home/www-data
 exec s6-setuidgid www-data coolify start --services
