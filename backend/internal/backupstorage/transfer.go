@@ -26,13 +26,16 @@ const (
 	// TimeoutCode is the exit code of a command that ran out of time.
 	TimeoutCode = 124
 
-	probeTimeout  = 5
-	statTimeout   = 60 * time.Second
-	curlConfig    = "/tmp/s3-transfer.curl"
-	curlURLTime   = 24 * time.Hour
-	mebibyte      = 1024 * 1024
-	minPartSize   = 16 * mebibyte
-	maxPartsOfOne = 1000
+	probeAttempts    = 3
+	probeTimeout     = 5
+	probeDelay       = 5
+	probeUnreachable = "unreachable"
+	statTimeout      = 60 * time.Second
+	curlConfig       = "/tmp/s3-transfer.curl"
+	curlURLTime      = 24 * time.Hour
+	mebibyte         = 1024 * 1024
+	minPartSize      = 16 * mebibyte
+	maxPartsOfOne    = 1000
 )
 
 var retryDelays = []time.Duration{10 * time.Second, 30 * time.Second}
@@ -75,35 +78,45 @@ func PartSizeOption(size int64) string {
 	return "-e MC_UPLOAD_MULTIPART_SIZE=" + strconv.FormatInt(max(minPartSize, parts*mebibyte), 10)
 }
 
-// PinAddress is minioClientResolveOptions(): mc connects only to a checked address of the endpoint. With several
-// addresses, a container on the network finds the first one that answers.
+// PinAddress is minioClientResolveOptions(): mc connects only to a checked address of the endpoint. A container on the
+// network finds the first one that answers. mc waits without an error when none does, so this fails instead. A container
+// with an HTTP proxy can reach the storage without a direct connection, and a probe that did not run says nothing: both
+// use the first address.
 func (t *Transfer) PinAddress(ctx context.Context) error {
 	host, port, ips, err := t.HTTP.StorageTarget(ctx, t.Storage.Storage)
 	if err != nil {
 		return err
 	}
 	t.Resolve = ""
+	addresses := ips
+	if len(ips) == 0 {
+		addresses = []string{strings.Trim(host, "[]")}
+	}
+	quoted := make([]string, len(addresses))
+	for i, address := range addresses {
+		quoted[i] = remote.Quote(address)
+	}
+	probe := fmt.Sprintf(`for attempt in {1..%d}; do for ip in %s; do if timeout %d bash -c "exec 3<>/dev/tcp/$ip/%d" 2>/dev/null; then echo "$ip"; exit 0; fi; done;`+
+		` if [ -n "$HTTP_PROXY$HTTPS_PROXY$http_proxy$https_proxy" ]; then exit 0; fi; sleep %d; done; echo %s`,
+		probeAttempts, strings.Join(quoted, " "), probeTimeout, port, probeDelay, probeUnreachable)
+	command := "docker run --rm"
+	if t.Network != "" {
+		command += " --network " + remote.Quote(t.Network)
+	}
+	timeout := time.Duration(probeAttempts*(len(addresses)*probeTimeout+probeDelay)+60) * time.Second
+	out, err := t.run(ctx, remote.Opts{IgnoreErrors: true, Timeout: timeout}, command+" "+remote.Quote(t.Image)+" bash -c "+remote.Quote(probe))
+	if err != nil {
+		return err
+	}
+	if out.Text == probeUnreachable {
+		return fmt.Errorf("The server cannot connect to the S3 storage at %s:%d. Check the network and the firewall between them.", host, port)
+	}
 	if len(ips) == 0 {
 		return nil
 	}
 	chosen := ips[0]
-	if len(ips) > 1 {
-		quoted := make([]string, len(ips))
-		for i, ip := range ips {
-			quoted[i] = remote.Quote(ip)
-		}
-		probe := fmt.Sprintf(`for ip in %s; do if timeout %d bash -c "exec 3<>/dev/tcp/$ip/%d" 2>/dev/null; then echo "$ip"; exit 0; fi; done`, strings.Join(quoted, " "), probeTimeout, port)
-		command := "docker run --rm"
-		if t.Network != "" {
-			command += " --network " + remote.Quote(t.Network)
-		}
-		out, err := t.run(ctx, remote.Opts{IgnoreErrors: true, Timeout: time.Duration(len(ips)*probeTimeout+60) * time.Second}, command+" "+remote.Quote(t.Image)+" bash -c "+remote.Quote(probe))
-		if err != nil {
-			return err
-		}
-		if slices.Contains(ips, out.Text) {
-			chosen = out.Text
-		}
+	if slices.Contains(ips, out.Text) {
+		chosen = out.Text
 	}
 	t.Resolve = " --resolve " + remote.Quote(fmt.Sprintf("%s:%d=%s", host, port, chosen))
 	return nil
@@ -134,7 +147,7 @@ func (t *Transfer) curl(ctx context.Context, target string, options ...string) (
 	if err != nil {
 		return "", err
 	}
-	lines := append([]string{"url = " + curlValue(target), "silent", "show-error"}, options...)
+	lines := append([]string{"url = " + curlValue(target), "silent", "show-error", "connect-timeout = 10"}, options...)
 	if len(ips) > 0 {
 		for i, ip := range ips {
 			if strings.Contains(ip, ":") {

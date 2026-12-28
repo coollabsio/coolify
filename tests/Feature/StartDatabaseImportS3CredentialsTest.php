@@ -405,6 +405,7 @@ test('s3 import downloads with curl and a presigned URL when the endpoint has a 
         'url = "https://8.8.8.8/storage/v1/s3/test-bucket/backups/restore.sql?X-Amz-Signature=presigned"',
         'silent',
         'show-error',
+        'connect-timeout = 10',
         'output = "/tmp/restore"',
         'fail',
     ])."\n")
