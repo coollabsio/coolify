@@ -2,6 +2,8 @@ package models
 
 import (
 	"context"
+
+	"app/internal/apiwrite"
 )
 
 // Owned is implemented by the models that belong to a team. TeamCondition is the SQL that keeps the rows of the team $1.
@@ -98,6 +100,16 @@ func PluckOwned[T Owned, V any](ctx context.Context, team int64, name, order, co
 // DeleteWhereOwned is DeleteWhere in one team.
 func DeleteWhereOwned[T Owned](ctx context.Context, team int64, condition string, args ...any) (int64, error) {
 	return DeleteWhere[T](ctx, inTeam[T](condition), withTeam(team, args)...)
+}
+
+// LoadOwnedRecord is LoadOwned for code that takes a record.
+func LoadOwnedRecord[T Owned](u *apiwrite.Unit, team int64, condition string, args ...any) (*apiwrite.Record, error) {
+	return u.Load((*new(T)).RecordKind(), inTeam[T](condition), withTeam(team, args)...)
+}
+
+// ListOwnedRecords is ListOwned for code that takes records.
+func ListOwnedRecords[T Owned](u *apiwrite.Unit, team int64, order, condition string, args ...any) ([]*apiwrite.Record, error) {
+	return u.List((*new(T)).RecordKind(), order, inTeam[T](condition), withTeam(team, args)...)
 }
 
 func inTeam[T Owned](condition string) string {

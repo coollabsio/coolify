@@ -709,7 +709,7 @@ func (e *exporter) scanIgnores() []any {
 		add(e.parts("service_database", service), "service_database")
 	}
 	list := []any{}
-	for _, ignore := range e.list("image_scan_ignore", "id", "team_id=$1 AND resource_type IS NOT NULL", e.team) {
+	for _, ignore := range must(models.ListOwnedRecords[models.ImageScanIgnore](e.Unit, e.team, "id", "resource_type IS NOT NULL")) {
 		resource, ok := resources[morphKey(ignore, "resource")]
 		if !ok {
 			continue

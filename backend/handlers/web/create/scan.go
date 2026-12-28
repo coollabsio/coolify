@@ -20,6 +20,7 @@ import (
 	"app/internal/serverstate"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // scanTarget is the repository that a request of Smart Scan reads.
@@ -81,7 +82,7 @@ func textOf(in apiwrite.Input, name string) string {
 }
 
 func teamKey(c *webauth.Context, u *apiwrite.Unit, id int64) (*apiwrite.Record, error) {
-	keys, err := u.List("private_key", "id", "team_id=$1 AND id=$2", c.Team.ID, id)
+	keys, err := models.ListOwnedRecords[models.PrivateKey](u, c.Team.ID, "id", "id=$2", id)
 	if err != nil {
 		return nil, err
 	}

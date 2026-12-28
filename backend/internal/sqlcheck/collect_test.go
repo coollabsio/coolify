@@ -73,6 +73,9 @@ var modelSinks = map[string]string{
 	"app/models.ValueOwned":       "SELECT {2} FROM {table} WHERE ({team} AND ({3})){live} LIMIT 1",
 	"app/models.PluckOwned":       "SELECT {2} FROM {table} WHERE ({team} AND ({4})){live}{order 3}",
 
+	"app/models.LoadOwnedRecord":  "SELECT * FROM {table} WHERE ({team} AND ({2})){live} LIMIT 1 FOR UPDATE",
+	"app/models.ListOwnedRecords": "SELECT * FROM {table} WHERE ({team} AND ({3})){live} ORDER BY {2}",
+
 	"app/models.Related":     "SELECT * FROM {table} WHERE (id=ANY($1)){live}",
 	"app/models.RelatedMany": "SELECT * FROM {table} WHERE ({2}=ANY($1)){live}{order 1}",
 

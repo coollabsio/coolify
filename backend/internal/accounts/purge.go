@@ -88,7 +88,7 @@ func purge(u *apiwrite.Unit, team int64) (count Purged, err error) {
 	if err != nil {
 		return count, err
 	}
-	projects, err := u.List("project", "id", "team_id=$1", team)
+	projects, err := models.ListOwnedRecords[models.Project](u, team, "id", "true")
 	if err != nil {
 		return count, err
 	}

@@ -6,6 +6,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/models"
 )
 
 // MemberCanReplaceImage tells if memberWhoCanReplaceImageOutsideAccess() finds a user: a member of the team who can
@@ -15,7 +16,7 @@ func MemberCanReplaceImage(u *apiwrite.Unit, app *apiwrite.Record, team int64) (
 	if !pushesImage(image, app.Text("build_pack")) {
 		return false, nil
 	}
-	others, err := u.List("application", "id", inTeam+" AND id<>$2", team, app.ID())
+	others, err := models.ListOwnedRecords[models.Application](u, team, "id", "id<>$2", app.ID())
 	if err != nil {
 		return false, err
 	}

@@ -228,5 +228,5 @@ func (c *checklist) backupStorages() []*apiwrite.Record {
 			used = append(used, c.selectedIDs("database", backup)...)
 		}
 	}
-	return c.list("s3_storage", "id", "id=ANY($1) AND team_id=$2", used, c.team)
+	return must(models.ListOwnedRecords[models.S3Storage](c.Unit, c.team, "id", "id=ANY($2)", used))
 }

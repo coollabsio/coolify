@@ -149,7 +149,7 @@ func availableNetworks(p *resources.Page, primary, primaryServer *apiwrite.Recor
 	for _, a := range added {
 		networks[a.network], servers[a.server] = true, true
 	}
-	list, err := p.Unit.List("server", "name", `team_id=$1 AND id IN (SELECT server_id FROM server_settings WHERE is_reachable AND is_usable AND NOT is_swarm_worker AND NOT force_disabled)`, p.TeamID)
+	list, err := models.ListOwnedRecords[models.Server](p.Unit, p.TeamID, "name", `id IN (SELECT server_id FROM server_settings WHERE is_reachable AND is_usable AND NOT is_swarm_worker AND NOT force_disabled)`)
 	if err != nil {
 		return nil, err
 	}
@@ -200,11 +200,14 @@ func placeOn(p *resources.Page, server *apiwrite.Record) error {
 
 // teamServer is a server of the team of the application.
 func teamServer(p *resources.Page, id int64) (*apiwrite.Record, error) {
-	server, err := webplace.First(p.Unit, "server", "id", "id=$1 AND team_id=$2", id, p.TeamID)
-	if err == nil && server == nil {
+	servers, err := models.ListOwnedRecords[models.Server](p.Unit, p.TeamID, "id", "id=$2", id)
+	if err != nil {
+		return nil, err
+	}
+	if len(servers) == 0 {
 		return nil, resourcepage.MissingID("Server", id)
 	}
-	return server, err
+	return servers[0], nil
 }
 
 // usableServer is findUsableServer(): the server, or the error toast when it cannot take a deployment now.

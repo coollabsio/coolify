@@ -403,7 +403,7 @@ func ConnectRepository(c *webauth.Context) (*webauth.Response, error) {
 type configServer struct{ uuid, server, name string }
 
 func configServers(call *apiwrite.Call) ([]configServer, error) {
-	servers, err := call.List("server", "name", "team_id=$1", call.P.TeamID)
+	servers, err := models.ListOwnedRecords[models.Server](call.Unit, call.P.TeamID, "name", "true")
 	if err != nil {
 		return nil, err
 	}

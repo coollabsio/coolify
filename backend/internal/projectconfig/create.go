@@ -70,7 +70,7 @@ func Placement(c *apiwrite.Call, data apiwrite.Input) (*apiwrite.Map, error) {
 		return apiwrite.M(), nil
 	}
 	refused := apiwrite.InvalidField("server_uuid", "Use a server of this team that you can place resources on.")
-	server, err := c.Load("server", "team_id=$1 AND uuid=$2", c.P.TeamID, data.Text("server_uuid"))
+	server, err := models.LoadOwnedRecord[models.Server](c.Unit, c.P.TeamID, "uuid=$2", data.Text("server_uuid"))
 	if err != nil {
 		return nil, err
 	}

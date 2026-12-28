@@ -57,7 +57,7 @@ func (c *Context) serversNamed(name any) ([]*apiwrite.Record, error) {
 	if !ok {
 		return nil, nil
 	}
-	return c.List("server", "id", "team_id=$1 AND name=$2", c.Link.Team, wanted)
+	return models.ListOwnedRecords[models.Server](c.Unit, c.Link.Team, "id", "name=$2", wanted)
 }
 
 // rights checks that the actor can place resources on each server and use the credentials of the team.

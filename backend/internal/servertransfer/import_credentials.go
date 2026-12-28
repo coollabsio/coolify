@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/sshkeys"
+	"app/models"
 )
 
 // get is data_get() with a default, which only counts for a missing key.
@@ -129,7 +130,7 @@ func (i *importer) privateKey(payload *apiwrite.Map) *apiwrite.Record {
 	}
 	// Keys are unique per team, so only a key of the target team can be reused.
 	if apiwrite.Bool(fingerprint) {
-		if existing := i.find("private_key", "team_id=$1 AND fingerprint=$2", i.Team, fingerprint); existing != nil {
+		if existing := first(must(models.ListOwnedRecords[models.PrivateKey](i.Unit, i.Team, "id", "fingerprint=$2", fingerprint))); existing != nil {
 			return existing
 		}
 	}
@@ -215,9 +216,9 @@ func (i *importer) storage(payload *apiwrite.Map) *apiwrite.Record {
 	// Bundles of older instances have no type: they only had S3 storages.
 	kind := storageType(payload.Get("type"))
 	// An S3 storage of the team with the same bucket and access key is the same storage. The key column is encrypted.
-	if kind == "s3" && i.find("s3_storage", "uuid=$1 AND team_id=$2 AND $3", text1(payload.Get("uuid")), i.Team, i.Preserve) == nil {
-		same := must(i.List("s3_storage", "id", "type='s3' AND team_id=$1 AND endpoint IS NOT DISTINCT FROM $2::text AND bucket IS NOT DISTINCT FROM $3::text",
-			i.Team, payload.Get("endpoint"), payload.Get("bucket")))
+	if kind == "s3" && !must(models.ExistsOwned[models.S3Storage](i.Ctx, i.Team, "uuid=$2 AND $3", text1(payload.Get("uuid")), i.Preserve)) {
+		same := must(models.ListOwnedRecords[models.S3Storage](i.Unit, i.Team, "id", "type='s3' AND endpoint IS NOT DISTINCT FROM $2::text AND bucket IS NOT DISTINCT FROM $3::text",
+			payload.Get("endpoint"), payload.Get("bucket")))
 		for _, storage := range same {
 			if storage.Get("key") == payload.Get("key") {
 				return storage

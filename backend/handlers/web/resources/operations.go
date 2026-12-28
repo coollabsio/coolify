@@ -65,7 +65,7 @@ func operationsProps(p *Page) (inertia.Props, error) {
 
 func (p *Page) targetServers() (servers, builders []inertia.Props, err error) {
 	servers, builders = []inertia.Props{}, []inertia.Props{}
-	records, err := p.Unit.List("server", "ctid", "team_id=$1", p.TeamID)
+	records, err := models.ListOwnedRecords[models.Server](p.Unit, p.TeamID, "ctid", "true")
 	if err != nil {
 		return nil, nil, err
 	}

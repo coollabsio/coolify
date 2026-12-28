@@ -9,6 +9,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/envvars"
 	"app/internal/vulnerabilities"
+	"app/models"
 )
 
 // NameInUse is ApplicationSetting::isContainerNamePrefixInUse(). It also counts
@@ -39,7 +40,7 @@ func CheckImageName(c *apiwrite.Call, app *apiwrite.Record) error {
 		return nil
 	}
 	repository := registryRepository(image)
-	applications, err := c.List("application", "id", inTeam+" AND id<>$2", c.P.TeamID, app.ID())
+	applications, err := models.ListOwnedRecords[models.Application](c.Unit, c.P.TeamID, "id", "id<>$2", app.ID())
 	if err != nil {
 		return err
 	}

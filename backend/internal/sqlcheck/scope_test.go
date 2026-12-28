@@ -5,8 +5,11 @@ import (
 	"go/constant"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"app/internal/apiwrite"
 )
 
 // requestPackages answer requests with a UUID that the caller chose.
@@ -70,8 +73,14 @@ func TestReadsByUUIDHaveATeam(t *testing.T) {
 
 var byHand = regexp.MustCompile(`\bteam_id\s*=\s*\$\d`)
 
+// recordsByHand are the reads of records with a team condition, by file and kind, each with the reason. Prefer models.LoadOwnedRecord.
+var recordsByHand = map[string]string{
+	"internal/accounts/purge.go server":                 "also reads the deleted servers",
+	"internal/apiwrite/hooks_github_app.go private_key": "apiwrite cannot import the models",
+}
+
 // A model with a TeamCondition is the only place with the SQL path to its team. A read in one team uses models.LoadOwned and the
-// functions next to it.
+// functions next to it, or models.LoadOwnedRecord for a record.
 func TestTeamConditionsAreNotWrittenByHand(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -81,34 +90,71 @@ func TestTeamConditionsAreNotWrittenByHand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	owned := map[string]bool{} // The kinds of records that belong to a team.
+	for model, table := range c.tables {
+		for _, kind := range apiwrite.Models() {
+			if kind.Table == table && c.teamConditions[model] != "" {
+				owned[kind.Type] = true
+			}
+		}
+	}
+	used := map[string]bool{}
 	for _, p := range c.packages {
 		p.calls(func(call *ast.CallExpr) {
 			key, name := p.callee(call)
-			function, _ := key.(string)
-			instance, generic := p.Instances[name]
-			if modelSinks[function] == "" || strings.HasSuffix(function, "Owned") || !generic || c.teamCondition(instance.TypeArgs.At(0)) == "" {
+			if name == nil {
 				return
 			}
-			for _, argument := range call.Args {
-				ast.Inspect(argument, func(n ast.Node) bool {
-					e, ok := n.(ast.Expr)
-					if !ok {
-						return true
-					}
-					value := p.Types[e].Value
-					if value == nil || value.Kind() != constant.String {
-						return true
-					}
-					if text := constant.StringVal(value); byHand.MatchString(text) {
-						at := c.files.Position(call.Pos())
-						file, _ := filepath.Rel(root, at.Filename)
-						t.Errorf("%s:%d: use %sOwned, and not a team in the condition %q", file, at.Line, name.Name, text)
-					}
-					return false
-				})
+			texts := p.texts(call.Args)
+			i := slices.IndexFunc(texts, byHand.MatchString)
+			if i < 0 {
+				return
+			}
+			at := c.files.Position(call.Pos())
+			file, _ := filepath.Rel(root, at.Filename)
+			if instance, generic := p.Instances[name]; generic {
+				if function, _ := key.(string); modelSinks[function] != "" && c.teamCondition(instance.TypeArgs.At(0)) != "" {
+					t.Errorf("%s:%d: use %sOwned, and not a team in the condition %q", file, at.Line, name.Name, texts[i])
+				}
+				return
+			}
+			// Any function with a kind and a condition: Unit.Load, Unit.List, and the functions that pass both on.
+			for _, text := range texts {
+				if !owned[text] {
+					continue
+				}
+				entry := file + " " + text
+				used[entry] = true
+				if recordsByHand[entry] == "" {
+					t.Errorf("%s:%d: use models.LoadOwnedRecord or models.ListOwnedRecords for the %s, and not a team in the condition %q", file, at.Line, text, texts[i])
+				}
 			}
 		})
 	}
+	for entry := range recordsByHand {
+		if !used[entry] {
+			t.Errorf("remove %q from recordsByHand: no such read", entry)
+		}
+	}
+}
+
+// texts are the constant strings in the arguments of a call, without those of a call in an argument.
+func (p *source) texts(arguments []ast.Expr) (out []string) {
+	for _, argument := range arguments {
+		ast.Inspect(argument, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.CallExpr, *ast.FuncLit:
+				return false
+			case ast.Expr:
+				if value := p.Types[n].Value; value != nil && value.Kind() == constant.String {
+					out = append(out, constant.StringVal(value))
+					return false
+				}
+			}
+			return true
+		})
+	}
+	return out
 }
 
 func inRequestPackage(file string) bool {

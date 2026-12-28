@@ -47,9 +47,8 @@ func (p *Page) neighbours(order string) ([]*webplace.Place, error) {
 	if err != nil {
 		return nil, err
 	}
-	list, err := p.Unit.List("application", order, `environment_id IN (SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1)
- AND (destination_type='App\Models\StandaloneDocker' AND destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$2)
- OR destination_type='App\Models\SwarmDocker' AND destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$2))`, p.TeamID, server)
+	list, err := models.ListOwnedRecords[models.Application](p.Unit, p.TeamID, order, `(destination_type='App\Models\StandaloneDocker' AND destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$2)
+ OR destination_type='App\Models\SwarmDocker' AND destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$2))`, server)
 	if err != nil {
 		return nil, err
 	}

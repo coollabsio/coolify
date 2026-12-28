@@ -12,6 +12,7 @@ import (
 	"app/internal/serversetup"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 func Store(c *webauth.Context) (*webauth.Response, error) {
@@ -91,7 +92,7 @@ func Icon(c *webauth.Context) (*webauth.Response, error) {
 	}
 	var contents []byte
 	err = c.Write(func(u *apiwrite.Unit) error {
-		project, err := u.Load("project", "team_id=$1 AND uuid=$2", c.Team.ID, c.Params["project_uuid"])
+		project, err := models.LoadOwnedRecord[models.Project](u, c.Team.ID, "uuid=$2", c.Params["project_uuid"])
 		if err == nil && project == nil {
 			err = webauth.Missing("Project")
 		}

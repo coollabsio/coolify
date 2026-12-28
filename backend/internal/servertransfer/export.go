@@ -296,7 +296,7 @@ func (e *exporter) loadDependencies(key *apiwrite.Record) {
 	}
 	slices.Sort(storages)
 	storages = slices.Compact(storages)
-	e.storages = e.list("s3_storage", "id", "id=ANY($1) AND team_id=$2", storages, e.team)
+	e.storages = must(models.ListOwnedRecords[models.S3Storage](e.Unit, e.team, "id", "id=ANY($2)", storages))
 	if len(e.storages) != len(storages) {
 		panic(stop{Problem("An S3 storage used by a backup on this server does not belong to the server team. Select an S3 storage of this team first.")})
 	}

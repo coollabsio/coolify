@@ -11,7 +11,7 @@ import (
 
 // PlaceableServer is a server of the team where the user can place resources, or nil.
 func PlaceableServer(c *webauth.Context, u *apiwrite.Unit, id int64) (*apiwrite.Record, error) {
-	servers, err := u.List("server", "id", "id=$1 AND team_id=$2", id, c.Team.ID)
+	servers, err := models.ListOwnedRecords[models.Server](u, c.Team.ID, "id", "id=$2", id)
 	if err != nil || len(servers) == 0 {
 		return nil, err
 	}
@@ -30,7 +30,7 @@ func Call(c *webauth.Context, u *apiwrite.Unit) *apiwrite.Call {
 
 // PlaceableServers are the servers of the current team where the user can place resources, by ID.
 func PlaceableServers(c *webauth.Context, u *apiwrite.Unit) ([]*apiwrite.Record, error) {
-	servers, err := u.List("server", "id", "team_id=$1", c.Team.ID)
+	servers, err := models.ListOwnedRecords[models.Server](u, c.Team.ID, "id", "true")
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +72,7 @@ func (s Server) Swarm() bool { return s.settings.IsSwarmManager || s.settings.Is
 
 // UsableServers are Server::isUsable() where the user can place resources, and Server::isUsableBuildServer(), by name.
 func UsableServers(c *webauth.Context, u *apiwrite.Unit) (servers, builders []Server, err error) {
-	records, err := u.List("server", "id", "team_id=$1", c.Team.ID)
+	records, err := models.ListOwnedRecords[models.Server](u, c.Team.ID, "id", "true")
 	if err != nil {
 		return nil, nil, err
 	}
