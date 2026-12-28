@@ -83,7 +83,7 @@ class Tags extends Component
 
     private function resourceTags(): Builder
     {
-        return Tag::query()->where('team_id', $this->resource->team()?->id)->orderBy('name');
+        return Tag::visibleInTeam(auth()->user(), $this->resource->team()?->id);
     }
 
     public function refresh()

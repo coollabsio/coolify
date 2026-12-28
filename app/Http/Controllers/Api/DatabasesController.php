@@ -5514,10 +5514,12 @@ class DatabasesController extends Controller
             : clone_resource_name($database->name, $uuid);
         $cloneVolumeData = $request->boolean('clone_volumes', false);
 
+        // A clone is not managed by coolify.json: config_key is unique per environment.
         $newDatabase = $database->replicate([
             'id',
             'created_at',
             'updated_at',
+            'config_key',
         ])->fill([
             'uuid' => $uuid,
             'name' => $name,
@@ -5608,6 +5610,7 @@ class DatabasesController extends Controller
                 'id',
                 'created_at',
                 'updated_at',
+                'config_meta',
             ])->fill([
                 'resourceable_id' => $newDatabase->id,
                 'resourceable_type' => $newDatabase->getMorphClass(),

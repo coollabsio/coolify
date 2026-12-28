@@ -19,6 +19,7 @@ class StopApplicationPreviewDeployment
 
     public function handle(Application $application, int $pullRequestId): void
     {
+        AddApplicationPreview::ensurePullRequestId($pullRequestId);
         $server = $application->destination->server;
 
         if ($server->isSwarm()) {

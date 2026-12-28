@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Once;
 use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
@@ -168,3 +169,17 @@ it('sends the backups page of an archive site to its configuration page in both 
 
     expect(parse_url($response->headers->get('Location'), PHP_URL_PATH))->toBe(archiveSiteUrl($application, ''));
 })->with(['svelte', 'livewire']);
+
+it('updates an archive site through the API and refuses the fields that it does not use', function () {
+    InstanceSettings::query()->sole()->update(['is_api_enabled' => true]);
+    Once::flush();
+    $application = StaticSiteArchive::createApplication($this->environment, $this->destination);
+    $token = $this->owner->createToken('archive-test', ['*'], null, $this->team->id)->plainTextToken;
+    $update = fn (array $fields) => $this->withToken($token)->patchJson("/api/v1/applications/{$application->uuid}", $fields);
+
+    $update(['name' => 'renamed-site'])->assertOk();
+    $update(['git_branch' => 'main', 'build_pack' => 'dockerfile'])->assertUnprocessable()->assertJsonValidationErrors(['git_branch', 'build_pack']);
+
+    expect($application->fresh()->name)->toBe('renamed-site')
+        ->and($application->fresh()->build_pack)->toBe('static');
+});
