@@ -7,19 +7,16 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/config"
+	"app/internal/instancesettings"
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
 	"app/internal/serverstate"
 )
-
-var releaseStart = regexp.MustCompile(`^\d+\.\d+\.\d+`)
 
 func forceInterval() time.Duration {
 	return cmp.Or(config.Get().SentinelForceInterval, defaultForceInterval*time.Second)
@@ -123,22 +120,6 @@ func publishedVersions(ctx context.Context, env *serverstate.Env) (*apiwrite.Map
 		values, _ := versions.Get("coolify").(*apiwrite.Map)
 		return apiwrite.String(values.Get("version"))
 	}
-	channels := []string{"stable", "preview", "nightly"}
-	follows, until := max(0, slices.Index(channels, follow)), -1
-	if previous != "" {
-		until = max(0, slices.Index(channels, previous))
-	}
-	release := cmp.Or(releaseStart.FindString(env.Version), env.Version)
-	newest := "stable"
-	for rank, channel := range channels {
-		version := coolify(channel)
-		if version == "" || phpvalue.CompareVersions(version, coolify(newest)) <= 0 {
-			continue
-		}
-		if rank <= follows || rank <= until && phpvalue.CompareVersions(version, release) < 0 {
-			newest = channel
-		}
-	}
-	versions, _ := published.Get(newest).(*apiwrite.Map)
+	versions, _ := published.Get(instancesettings.NewestChannel(coolify, follow, previous, env.Version)).(*apiwrite.Map)
 	return versions, nil
 }

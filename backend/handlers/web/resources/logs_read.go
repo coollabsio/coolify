@@ -229,42 +229,8 @@ func readLogs(fn func(*logReader) (*webauth.Response, error)) webauth.Handler {
 			return nil, err
 		}
 		in := p.Form()
-		return fn(&logReader{Page: p, in: in, lines: logLines(in), servers: servers})
+		return fn(&logReader{Page: p, in: in, lines: containerlogs.RequestedLines(in.Get("lines")), servers: servers})
 	})
-}
-
-// logLines is the lines input of a log viewer. -1 means all lines.
-func logLines(in apiwrite.Input) int64 {
-	lines := apiwrite.Int(integerInput(in.Get("lines")))
-	if lines == -1 {
-		return lines
-	}
-	if lines <= 0 {
-		lines = 1000
-	}
-	return min(lines, containerlogs.MaxViewerLines)
-}
-
-// integerInput is filter_var($value, FILTER_VALIDATE_INT), or 0.
-func integerInput(value any) any {
-	switch value := value.(type) {
-	case int64:
-		return value
-	case float64:
-		if value == math.Trunc(value) && math.Abs(value) < 1<<53 {
-			return int64(value)
-		}
-	case bool:
-		if value {
-			return int64(1)
-		}
-	case string:
-		text := phpvalue.Trim(value)
-		if number, err := strconv.ParseInt(text, 10, 64); err == nil && apiwrite.Regex(`/\A[+-]?(0|[1-9][0-9]*)\z/`).Match(text) {
-			return number
-		}
-	}
-	return int64(0)
 }
 
 func (l *logReader) validate(fields ...apiwrite.FieldRules) error {

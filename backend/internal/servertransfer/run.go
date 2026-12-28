@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/dockerconf"
+	"app/internal/config"
 	"app/internal/notify"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
@@ -82,7 +82,7 @@ func (t *Transfer) change(ctx context.Context, edit func(u *apiwrite.Unit, migra
 }
 
 func appendEntry(migration, line *apiwrite.Map) {
-	lines := append(slices.Clone(Values(migration.Get("log"))), line)
+	lines := append(slices.Clone(phpvalue.ArrayItems(migration.Get("log"))), line)
 	migration.Set("log", lines[max(0, len(lines)-maxLogEntries):])
 }
 
@@ -97,7 +97,7 @@ func (t *Transfer) log(ctx context.Context, level, message string, fields ...any
 
 // record is recordMigration(): the final state, which the UI and the API show.
 func (t *Transfer) record(ctx context.Context, status string, details *apiwrite.Map) error {
-	reason := text1(details.Get("error"))
+	reason := apiwrite.String(details.Get("error"))
 	return t.change(ctx, func(u *apiwrite.Unit, migration *apiwrite.Map) {
 		line := entry(u, "error", "Transfer failed: "+reason)
 		switch status {
@@ -156,10 +156,10 @@ func (t *Transfer) migrate(ctx context.Context) (*apiwrite.Map, error) {
 	}); err != nil {
 		return nil, err
 	}
-	export := text1(bundle.Get("export_id"))
-	warnings, checklist := Values(bundle.Get("warnings")), []any{}
-	for _, step := range Values(bundle.Get("post_transfer_checklist")) {
-		if step := strings.ReplaceAll(text1(step), "{target_url}", t.target); !slices.Contains(checklist, any(step)) {
+	export := apiwrite.String(bundle.Get("export_id"))
+	warnings, checklist := phpvalue.ArrayItems(bundle.Get("warnings")), []any{}
+	for _, step := range phpvalue.ArrayItems(bundle.Get("post_transfer_checklist")) {
+		if step := strings.ReplaceAll(apiwrite.String(step), "{target_url}", t.target); !slices.Contains(checklist, any(step)) {
 			checklist = append(checklist, step)
 		}
 	}
@@ -175,7 +175,7 @@ func (t *Transfer) migrate(ctx context.Context) (*apiwrite.Map, error) {
 	}
 	// The target knows its own public URL. The URL that the user typed can be an internal address.
 	targetSteps := []any{}
-	for _, step := range Values(reply.Get("checklist")) {
+	for _, step := range phpvalue.ArrayItems(reply.Get("checklist")) {
 		if _, ok := step.(string); ok {
 			targetSteps = append(targetSteps, step)
 		}
@@ -183,8 +183,8 @@ func (t *Transfer) migrate(ctx context.Context) (*apiwrite.Map, error) {
 	if len(targetSteps) > 0 {
 		checklist = targetSteps
 	}
-	targetWarnings := Values(reply.Get("warnings"))
-	if isList(reply.Get("warnings")) {
+	targetWarnings := phpvalue.ArrayItems(reply.Get("warnings"))
+	if phpvalue.IsArray(reply.Get("warnings")) {
 		all := []any{}
 		for _, warning := range slices.Concat(warnings, targetWarnings) {
 			if !slices.ContainsFunc(all, func(seen any) bool { return apiwrite.LooseEqual(seen, warning) }) {
@@ -197,7 +197,7 @@ func (t *Transfer) migrate(ctx context.Context) (*apiwrite.Map, error) {
 	if reply.Get("claimed") != true {
 		reasons := []string{}
 		for _, warning := range targetWarnings {
-			reasons = append(reasons, text1(warning))
+			reasons = append(reasons, apiwrite.String(warning))
 		}
 		told := strings.Join(reasons, " ")
 		if told == "" {
@@ -221,14 +221,6 @@ func (t *Transfer) migrate(ctx context.Context) (*apiwrite.Map, error) {
 	return apiwrite.M("export_id", export, "warnings", warnings, "checklist", checklist, "target_server_url", address), nil
 }
 
-func isList(value any) bool {
-	switch value.(type) {
-	case []any, *apiwrite.Map:
-		return true
-	}
-	return false
-}
-
 // linkable is isLinkableUrl(): the UI renders the URL as a link, and the target chooses it.
 func linkable(value any) bool {
 	address, ok := value.(string)
@@ -237,7 +229,7 @@ func linkable(value any) bool {
 	}
 	parts, ok := phpvalue.ParseURL(address)
 	scheme := strings.ToLower(parts.Scheme)
-	return ok && (scheme == "https" || scheme == "http" && dockerconf.Dev())
+	return ok && (scheme == "https" || scheme == "http" && config.Get().Local())
 }
 
 func (t *Transfer) markTransferred(ctx context.Context, export string) error {
@@ -296,14 +288,14 @@ func (t *Transfer) send(ctx context.Context, bundle *apiwrite.Map, export string
 		if message == nil {
 			message = string(response.Body)
 		}
-		if isList(message) {
+		if phpvalue.IsArray(message) {
 			raw, err := apiwrite.Encode(message)
 			if err != nil {
 				return nil, err
 			}
 			message = string(raw)
 		}
-		return nil, Problem(fmt.Sprintf("Target import failed (HTTP %d): %s", response.Status, remote.Redact(text1(message), nil, nil)))
+		return nil, Problem(fmt.Sprintf("Target import failed (HTTP %d): %s", response.Status, remote.Redact(apiwrite.String(message), nil, nil)))
 	}
 	return reply, nil
 }
@@ -345,10 +337,10 @@ func (t *Transfer) targetStatus(ctx context.Context, export string) string {
 		return "unknown"
 	}
 	reply, _ := apiwrite.Decode(response.Body)
-	if at(reply, "transfer", "export_id") != any(export) {
+	if phpvalue.At(reply, "transfer", "export_id") != any(export) {
 		return "absent"
 	}
-	if status := at(reply, "transfer", "status"); status == "claimed" || status == "imported" {
+	if status := phpvalue.At(reply, "transfer", "status"); status == "claimed" || status == "imported" {
 		return status.(string)
 	}
 	return "unknown"
@@ -366,7 +358,7 @@ func (t *Transfer) Stopped(ctx context.Context, cause error) error {
 		if err != nil || server == nil {
 			return err
 		}
-		t.serverUUID, export = server.UUID, at(Metadata(server), "migration", "export_id")
+		t.serverUUID, export = server.UUID, phpvalue.At(Metadata(server), "migration", "export_id")
 		if _, sent := export.(string); !sent {
 			return nil
 		}

@@ -23,6 +23,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/previews"
 	"app/internal/webauth"
+	"app/internal/webshell"
 
 	"app/models"
 )
@@ -206,10 +207,6 @@ func SaveForkApproval(p *resources.Page) (*webauth.Response, error) {
 	return changeSettings(p, "is_pr_deployments_public_approval_required", in.Boolean("isPrDeploymentsPublicApprovalRequired", false))
 }
 
-func confirmation(p *resources.Page, kind, title, description string) (*webauth.Response, error) {
-	return p.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", kind, "title", title, "description", description)))
-}
-
 // findPreview gives the preview of this application, or nil.
 func findPreview(p *resources.Page, id int64) (*models.ApplicationPreview, error) {
 	return models.First[models.ApplicationPreview](p.Unit.Ctx, "", "id=$1 AND application_id=$2", id, p.Record.ID())
@@ -236,7 +233,7 @@ func ApproveCommit(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	changed := func() (*webauth.Response, error) {
-		return confirmation(p, "error", "Error", "The pull request changed. Review the new commit and approve it again.")
+		return webshell.AnswerToast(p.Context, webshell.HtmlToast("error", "The pull request changed. Review the new commit and approve it again."))
 	}
 	if current == nil {
 		return changed()
@@ -259,13 +256,13 @@ func ApproveCommit(p *resources.Page) (*webauth.Response, error) {
 		if !ok {
 			return nil, err
 		}
-		return confirmation(p, "error", "Error", resources.E(text))
+		return webshell.AnswerToast(p.Context, webshell.Toast("error", text))
 	}
 	switch result.Status {
 	case deployqueue.StatusFull:
-		return confirmation(p, "error", "Deployment queue full", resources.E(result.Message))
+		return webshell.AnswerToast(p.Context, webshell.TitledToast("error", "Deployment queue full", phpvalue.EscapeHTML(result.Message)))
 	case deployqueue.StatusSkipped:
-		return confirmation(p, "success", "Deployment skipped", resources.E(result.Message))
+		return webshell.AnswerToast(p.Context, webshell.TitledToast("success", "Deployment skipped", phpvalue.EscapeHTML(result.Message)))
 	}
 	return p.JSON(http.StatusOK, inertia.P("redirect", resourcepage.DeploymentURL(p.Context, resourcepage.Of(p), uuid)))
 }
@@ -338,7 +335,7 @@ func githubMessage(err error) (string, bool) {
 
 func LoadPullRequests(p *resources.Page) (*webauth.Response, error) {
 	refused := func(message string) (*webauth.Response, error) {
-		return resourcepage.Answer(p.Context, inertia.P("rateLimitRemaining", 0), resourcepage.Failure(resources.E(message)))
+		return resourcepage.Answer(p.Context, inertia.P("rateLimitRemaining", 0), resourcepage.Failure(phpvalue.EscapeHTML(message)))
 	}
 	if found, err := githubSource(p); err != nil {
 		return nil, err
@@ -466,7 +463,7 @@ func addAndDeploy(p *resources.Page, in previewInput, deploy bool) (*webauth.Res
 		if !ok {
 			return nil, err
 		}
-		toasts = append(toasts, resourcepage.Failure(resources.E(text)))
+		toasts = append(toasts, resourcepage.Failure(phpvalue.EscapeHTML(text)))
 	} else if p.Record.Text("build_pack") != "dockercompose" {
 		toasts = append(toasts, resourcepage.Success("Preview added."))
 	}
@@ -568,7 +565,7 @@ func deployPullRequest(p *resources.Page, in previewInput, force bool, toasts []
 				return nil, err
 			}
 		}
-		return resourcepage.Answer(p.Context, nil, append(toasts, resourcepage.Failure(resources.E(text)))...)
+		return resourcepage.Answer(p.Context, nil, append(toasts, resourcepage.Failure(phpvalue.EscapeHTML(text)))...)
 	}
 	if err := in.check(); err != nil {
 		return refused(err)
@@ -604,9 +601,9 @@ func deployPullRequest(p *resources.Page, in previewInput, force bool, toasts []
 	}
 	switch result.Status {
 	case deployqueue.StatusFull:
-		return resourcepage.Answer(p.Context, nil, append(toasts, resources.Toast{Type: "error", Title: "Deployment queue full", Text: resources.E(result.Message)})...)
+		return resourcepage.Answer(p.Context, nil, append(toasts, resources.Toast{Type: "error", Title: "Deployment queue full", Text: phpvalue.EscapeHTML(result.Message)})...)
 	case deployqueue.StatusSkipped:
-		return resourcepage.Answer(p.Context, nil, append(toasts, resources.Toast{Type: "success", Title: "Deployment skipped", Text: resources.E(result.Message)})...)
+		return resourcepage.Answer(p.Context, nil, append(toasts, resources.Toast{Type: "success", Title: "Deployment skipped", Text: phpvalue.EscapeHTML(result.Message)})...)
 	}
 	return resourcepage.Answer(p.Context, inertia.P("redirect", resourcepage.DeploymentURL(p.Context, resourcepage.Of(p), uuid)), toasts...)
 }
@@ -614,7 +611,7 @@ func deployPullRequest(p *resources.Page, in previewInput, force bool, toasts []
 func DeployManually(p *resources.Page) (*webauth.Response, error) {
 	trimmed := func(field string) any {
 		if value := p.Form().Get(field); !apiwrite.Blank(value) {
-			return php.TrimSpace(apiwrite.String(value))
+			return phpvalue.Trim(apiwrite.String(value))
 		}
 		return nil
 	}
@@ -643,16 +640,16 @@ func Stop(p *resources.Page) (*webauth.Response, error) {
 	}
 	number := apiwrite.Int(in.Get("pullRequestId"))
 	if err := checkNumber(number); err != nil {
-		return confirmation(p, "error", "Error", err.Error())
+		return webshell.AnswerToast(p.Context, webshell.Toast("error", err.Error()))
 	}
 	if err := stopPullRequest(p, number); err != nil {
 		text, ok := resourcepage.Shown(err)
 		if !ok {
 			return nil, err
 		}
-		return confirmation(p, "error", "Error", text)
+		return webshell.AnswerToast(p.Context, webshell.Toast("error", text))
 	}
-	return confirmation(p, "success", "Success", "Preview Deployment stopped.")
+	return webshell.AnswerToast(p.Context, webshell.HtmlToast("success", "Preview Deployment stopped."))
 }
 
 // stopPullRequest is StopApplicationPreviewDeployment.
@@ -693,7 +690,7 @@ func Delete(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	if preview == nil {
-		return confirmation(p, "error", "Error", "Preview not found.")
+		return webshell.AnswerToast(p.Context, webshell.HtmlToast("error", "Preview not found."))
 	}
 	if err := models.Delete(p.Unit.Ctx, preview); err != nil {
 		return nil, err
@@ -702,7 +699,7 @@ func Delete(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	p.Unit.Dispatch(handoff.Job{Class: `App\Jobs\DeleteResourceJob`, Args: handoff.Args{"resource": handoff.Model("ApplicationPreview", preview.ID)}})
-	return confirmation(p, "success", "Success", "Preview deletion started. It may take a few moments to complete.")
+	return webshell.AnswerToast(p.Context, webshell.HtmlToast("success", "Preview deletion started. It may take a few moments to complete."))
 }
 
 func SaveTag(p *resources.Page) (*webauth.Response, error) {

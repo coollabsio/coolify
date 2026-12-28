@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/live"
+	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/models"
 )
@@ -32,7 +33,7 @@ func BeforeUpdate(ctx context.Context, d *live.Deps) error {
 	}
 	r := &databaseRun{databaseSchedule: b, deadline: d.Now().Add(seconds(b.timeout)), trigger: "before_update"}
 	err = r.run(ctx)
-	if updateErr := r.update(ctx, apiwrite.M("finished_at", stamp(d.Now()))); updateErr != nil {
+	if updateErr := r.update(ctx, apiwrite.M("finished_at", phptime.DateTime(d.Now()))); updateErr != nil {
 		return updateErr
 	}
 	if r.team != nil {

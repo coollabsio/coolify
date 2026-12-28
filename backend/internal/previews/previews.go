@@ -150,7 +150,7 @@ func GenerateDomain(u *apiwrite.Unit, app *models.Application, preview *models.A
 	} else {
 		a := domainsOf(app)
 		if options.WithoutApplicationDomain {
-			server, err := serverOf(u, app)
+			server, err := u.DestinationServer(phpvalue.OrEmpty(app.DestinationType), app.DestinationID)
 			if err == nil {
 				a.Server, err = composestore.LoadServer(u, server)
 			}
@@ -170,15 +170,6 @@ func GenerateDomain(u *apiwrite.Unit, app *models.Application, preview *models.A
 	return models.Update(u.Ctx, preview, changes)
 }
 
-func serverOf(u *apiwrite.Unit, app *models.Application) (id int64, err error) {
-	table := "standalone_dockers"
-	if phpvalue.OrEmpty(app.DestinationType) == `App\Models\SwarmDocker` {
-		table = "swarm_dockers"
-	}
-	err = u.Tx.QueryRowContext(u.Ctx, "SELECT server_id FROM "+table+" WHERE id=$1", app.DestinationID).Scan(&id)
-	return id, err
-}
-
 // Closed is the result of Close.
 type Closed struct {
 	CancelledDeployments, KilledContainers int
@@ -194,7 +185,7 @@ func Close(u *apiwrite.Unit, app *models.Application, preview *models.Applicatio
 	if err := deactivate(u, app, pullRequest); err != nil {
 		return result, err
 	}
-	id, err := serverOf(u, app)
+	id, err := u.DestinationServer(phpvalue.OrEmpty(app.DestinationType), app.DestinationID)
 	if err != nil {
 		return result, err
 	}

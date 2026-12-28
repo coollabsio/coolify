@@ -12,6 +12,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/vulnerabilities"
 )
 
@@ -31,7 +32,7 @@ var (
 func shorten(value string, most int) string {
 	value = plainText(value)
 	if utf8.RuneCountInString(value) > most {
-		return strings.TrimRight(clip(value, most-1), " \t\n\r\x00\x0B") + "…"
+		return phpvalue.TrimRight(clip(value, most-1)) + "…"
 	}
 	return value
 }
@@ -70,7 +71,7 @@ func reason(entry *apiwrite.Map) string {
 	case ghsaID.MatchString(id):
 		reference = "[" + reference + "](https://github.com/advisories/" + id + ")"
 	}
-	severity := ucfirst(strings.ToLower(plainText(text("severity"))))
+	severity := phpvalue.UCFirst(strings.ToLower(plainText(text("severity"))))
 	if score := entry.Get("score"); score != nil {
 		var number float64
 		_, _ = fmt.Sscan(apiwrite.String(score), &number)
@@ -93,7 +94,7 @@ func vulnerabilityDigest(b *builder) *Notification {
 	digest, page := b.data("digest"), strings.TrimRight(b.base, "/")+"/dashboard/vulnerabilities"
 	n := &Notification{event: "image_vulnerabilities", thread: "image_vulnerabilities", about: &subject{Record: b.notified}}
 
-	resources, ignores, servers := items(digest.Get("resources")), items(digest.Get("ignores")), items(digest.Get("servers"))
+	resources, ignores, servers := phpvalue.Items(digest.Get("resources")), phpvalue.Items(digest.Get("ignores")), phpvalue.Items(digest.Get("servers"))
 	budget := 10 // Vulnerability IDs in one email.
 	var mailResources []digestResource
 	hookResources, hookServers := []any{}, []any{}
@@ -101,7 +102,7 @@ func vulnerabilityDigest(b *builder) *Notification {
 		r := item.(*apiwrite.Map)
 		text := func(key string) string { return apiwrite.String(r.Get(key)) }
 		row := digestResource{Name: markdownEscape(text("name")), URL: text("url"), Summary: markdownEscape(digestSentence(r))}
-		why := items(r.Get("why"))
+		why := phpvalue.Items(r.Get("why"))
 		why = why[:min(len(why), max(0, budget))]
 		budget -= len(why)
 		for _, entry := range why {
@@ -180,7 +181,7 @@ func vulnerabilityDigest(b *builder) *Notification {
 }
 
 func digestSentence(resource *apiwrite.Map) string {
-	return shorten(trim(apiwrite.String(resource.Get("badge"))+". "+apiwrite.String(resource.Get("action"))), 500)
+	return shorten(phpvalue.Trim(apiwrite.String(resource.Get("badge"))+". "+apiwrite.String(resource.Get("action"))), 500)
 }
 
 // exploitedAction is the plain sentence that fixes the most of the problems, or nil.
@@ -227,7 +228,7 @@ func (b *builder) exploitedProblems() (p exploitedProblems) {
 	if b.read("stored", &p) { // A notification that waited in Horizon.
 		decoded, err := apiwrite.Decode(p.Why)
 		check(err)
-		p.why = items(decoded)
+		p.why = phpvalue.Items(decoded)
 		return p
 	}
 	var ref handoff.ModelRef
@@ -241,7 +242,7 @@ func (b *builder) exploitedProblems() (p exploitedProblems) {
 	b.read("problems", &raw)
 	decoded, err := apiwrite.Decode(raw)
 	check(err)
-	problems := items(decoded)
+	problems := phpvalue.Items(decoded)
 	findings := make([]any, len(problems))
 	for i, item := range problems {
 		problem := item.(*apiwrite.Map)
@@ -305,7 +306,7 @@ func exploitedProblemFound(b *builder) *Notification {
 	n.telegram = fit(4096, func(name, text string) string { return "Coolify: " + title + "\n\n" + name + ": " + text })
 	n.webhook = apiwrite.M("success", false, "message", title, "event", "image_exploited_problem", "resource_name", page.Name, "resource_uuid", page.UUID,
 		"url", url, "status", status, "text", plainText(page.Name)+": "+short, "action", action)
-	row := digestResource{Name: markdownEscape(page.Name), URL: url, Summary: markdownEscape(ucfirst(long))}
+	row := digestResource{Name: markdownEscape(page.Name), URL: url, Summary: markdownEscape(phpvalue.UCFirst(long))}
 	for _, entry := range page.why {
 		row.Why = append(row.Why, reason(entry.(*apiwrite.Map)))
 	}

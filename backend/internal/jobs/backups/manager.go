@@ -11,6 +11,8 @@ import (
 	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phptime"
+	"app/internal/remote"
 	"app/internal/schedule"
 	"app/models"
 )
@@ -82,7 +84,7 @@ func clearStaleLock(ctx context.Context, d *live.Deps, kind string) {
 // or Go that still holds the lock makes it do nothing.
 func Dispatch(ctx context.Context, d *live.Deps, kind string) error {
 	clearStaleLock(ctx, d, kind)
-	release, ok, err := cache(d).Lock(ctx, "laravel-queue-overlap:"+managerClass+":"+managerLockName(kind), managerLock)
+	release, ok, err := d.Cache().Lock(ctx, "laravel-queue-overlap:"+managerClass+":"+managerLockName(kind), managerLock)
 	if err != nil || !ok {
 		return err
 	}
@@ -143,7 +145,7 @@ func manage(ctx context.Context, d *live.Deps, kind string) error {
 		return ctx.Err()
 	}
 	log.Printf("backups: the schedules (%s) started %d jobs and skipped %d in %s", managerLockName(kind), m.dispatched, m.skipped, d.Now().Sub(m.now).Round(time.Millisecond))
-	cache(d).Put(ctx, "scheduled-job-manager:heartbeat", d.Now().UTC().Format("2006-01-02T15:04:05-07:00"), 300*time.Second)
+	d.Cache().Put(ctx, "scheduled-job-manager:heartbeat", phptime.ISO(d.Now()), 300*time.Second)
 	return nil
 }
 
@@ -163,12 +165,12 @@ func workerTimeout() time.Duration {
 
 func (m *manager) started(ctx context.Context) {
 	key := managerLockName(m.kind) + ":last-started-at"
-	if text, found, err := cache(m.Deps).Get(ctx, key); err == nil && found {
+	if text, found, err := m.Cache().Get(ctx, key); err == nil && found {
 		if last, err := time.Parse(time.RFC3339, text); err == nil && m.now.Sub(last) > schedule.CatchUpWindow {
 			log.Print("backups: the schedules started late; occurrences before the catch-up window do not run")
 		}
 	}
-	cache(m.Deps).Put(ctx, key, m.now.UTC().Format("2006-01-02T15:04:05-07:00"), 24*time.Hour)
+	m.Cache().Put(ctx, key, phptime.ISO(m.now), 24*time.Hour)
 }
 
 // server returns nil for a missing server.
@@ -190,10 +192,8 @@ func (m *manager) server(ctx context.Context, id *int64) (*target, error) {
 	return m.servers[*id], nil
 }
 
-const notPlaceholder = `s.ip IS NOT NULL AND s.ip NOT IN ('', '1.2.3.4', '0.0.0.0', '::')`
-
 func (m *manager) loadServers(ctx context.Context, where string, args ...any) ([]*target, error) {
-	rows, err := m.DB.QueryContext(ctx, `SELECT s.id, COALESCE(t.server_timezone, ''), COALESCE(t.is_reachable AND t.is_usable AND NOT t.force_disabled AND trim(s.ip) <> '' AND `+notPlaceholder+`, false),
+	rows, err := m.DB.QueryContext(ctx, `SELECT s.id, COALESCE(t.server_timezone, ''), `+remote.FunctionalServer+`,
 			team.id, COALESCE((SELECT x.stripe_invoice_paid FROM subscriptions x WHERE x.team_id = team.id ORDER BY x.id LIMIT 1), false),
 			COALESCE(t.docker_cleanup_frequency, '`+defaultCleanupTimes+`'), COALESCE(t.delete_unused_volumes, false), COALESCE(t.delete_unused_networks, false)
 		FROM servers s LEFT JOIN server_settings t ON t.server_id = s.id LEFT JOIN teams team ON team.id = s.team_id WHERE s.deleted_at IS NULL AND `+where, args...)
@@ -264,13 +264,13 @@ func occurrenceOf(prefix, jobType, frequency string, id int64, s *target) schedu
 
 // failInterruptedCleanups is DockerCleanupJob::failInterruptedExecutions().
 func (m *manager) failInterruptedCleanups(ctx context.Context) error {
-	ids, err := models.Pluck[models.DockerCleanupExecution, int64](m.Write.Context(ctx), "id", "id", "status = 'running' AND finished_at IS NULL AND created_at < $1", stamp(m.Now().Add(-dockerCleanupLock)))
+	ids, err := models.Pluck[models.DockerCleanupExecution, int64](m.Write.Context(ctx), "id", "id", "status = 'running' AND finished_at IS NULL AND created_at < $1", phptime.DateTime(m.Now().Add(-dockerCleanupLock)))
 	if err != nil {
 		return err
 	}
 	for _, id := range ids {
-		teams, err := column[cleanupOwner](ctx, m.Deps, `UPDATE docker_cleanup_executions e SET status = 'failed', message = $2, finished_at = $3::timestamp, updated_at = $3::timestamp WHERE id = $1 AND status = 'running' AND finished_at IS NULL
-			RETURNING (SELECT json_build_object('server', s.id, 'team', t.id) FROM servers s JOIN teams t ON t.id = s.team_id WHERE s.id = e.server_id AND s.deleted_at IS NULL)`, id, interruptedMessage, stamp(m.Now()))
+		teams, err := apiwrite.Column[cleanupOwner](ctx, m.DB, `UPDATE docker_cleanup_executions e SET status = 'failed', message = $2, finished_at = $3::timestamp, updated_at = $3::timestamp WHERE id = $1 AND status = 'running' AND finished_at IS NULL
+			RETURNING (SELECT json_build_object('server', s.id, 'team', t.id) FROM servers s JOIN teams t ON t.id = s.team_id WHERE s.id = e.server_id AND s.deleted_at IS NULL)`, id, interruptedMessage, phptime.DateTime(m.Now()))
 		if err != nil {
 			return err
 		}
@@ -303,7 +303,7 @@ func (o *cleanupOwner) Scan(value any) error {
 }
 
 func (m *manager) dockerCleanups(ctx context.Context) error {
-	where := notPlaceholder
+	where := `s.ip NOT IN ` + remote.PlaceholderIPs
 	if m.Instance.Cloud {
 		where += ` AND (s.team_id = 0 OR EXISTS (SELECT 1 FROM subscriptions x WHERE x.team_id = team.id AND x.stripe_invoice_paid))`
 	}

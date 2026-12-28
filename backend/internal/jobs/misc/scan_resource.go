@@ -62,7 +62,7 @@ type resourceScan struct {
 }
 
 func loadResourceScan(ctx context.Context, d *live.Deps, raw json.RawMessage) (*resourceScan, error) {
-	r := &resourceScan{d: d, env: environment(d)}
+	r := &resourceScan{d: d, env: d.ServerEnv()}
 	if err := json.Unmarshal(raw, r); err != nil {
 		return nil, err
 	}
@@ -145,7 +145,7 @@ func scanImages(ctx context.Context, d *live.Deps, server *serverstate.Server) (
 	if err != nil {
 		return nil, err
 	}
-	cache := environment(d).Cache
+	cache := d.Cache()
 	scanner.Run, scanner.Cache, scanner.Now = d.Remote, cache, d.Now
 	return &imagescan.Images{Scanner: scanner, DB: d.DB, Write: d.Write, Values: cache, Queue: d.Queue, Report: func(err error) { warn("after the scan of an image on server %d: %v", server.ID, err) }}, nil
 }

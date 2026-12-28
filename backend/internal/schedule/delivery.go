@@ -7,12 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"strings"
 	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/stopping"
 	"app/internal/throttle"
 	"app/models"
@@ -35,9 +36,7 @@ const (
 // row, so a tick that runs twice, or in PHP and Go, starts its job once.
 type Deliveries struct{ *live.Deps }
 
-func stamp(t time.Time) string { return t.UTC().Format(time.DateTime) }
-
-func (s Deliveries) stamp() string { return stamp(s.Now()) }
+func (s Deliveries) stamp() string { return phptime.DateTime(s.Now()) }
 
 func (s Deliveries) exec(ctx context.Context, query string, args ...any) (int64, error) {
 	result, err := s.DB.ExecContext(ctx, query, args...)
@@ -147,7 +146,7 @@ func (s Deliveries) record(ctx context.Context, o Occurrence, now time.Time, del
 	if last.Valid && (!last.Time.Before(at) || cron.FixedHours() && sameLocalMinute(last.Time, at, o.Zone)) {
 		return 0, nil
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE scheduled_job_states SET last_scheduled_for = $2, updated_at = $3 WHERE id = $1`, state, stamp(at), s.stamp()); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE scheduled_job_states SET last_scheduled_for = $2, updated_at = $3 WHERE id = $1`, state, phptime.DateTime(at), s.stamp()); err != nil {
 		return 0, err
 	}
 	if !deliver {
@@ -160,7 +159,7 @@ func (s Deliveries) record(ctx context.Context, o Occurrence, now time.Time, del
 		}
 	}
 	if err := tx.QueryRowContext(ctx, `INSERT INTO scheduled_job_deliveries (uuid, schedule_key, scheduled_for, job_type, resource_id, payload, status, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $7) RETURNING id`, ids[1], o.Key, stamp(at), o.JobType, o.Resource, string(payload), s.stamp()).Scan(&id); err != nil {
+		VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $7) RETURNING id`, ids[1], o.Key, phptime.DateTime(at), o.JobType, o.Resource, string(payload), s.stamp()).Scan(&id); err != nil {
 		return 0, err
 	}
 	return id, tx.Commit()
@@ -254,7 +253,7 @@ func (s Deliveries) PublishPending(ctx context.Context, types []string) error {
 // RecoverStale runs lost backups late, and reports lost tasks and Docker cleanups.
 func (s Deliveries) RecoverStale(ctx context.Context, types []string) error {
 	list, err := s.load(ctx, `status = 'enqueued' AND ($1::text[] IS NULL OR job_type = ANY($1)) AND enqueued_at < $2 ORDER BY id LIMIT $3`,
-		types, stamp(s.Now().Add(-StaleAfter)), recoveryBatch)
+		types, phptime.DateTime(s.Now().Add(-StaleAfter)), recoveryBatch)
 	if err != nil {
 		return err
 	}
@@ -271,7 +270,7 @@ func (s Deliveries) RecoverStale(ctx context.Context, types []string) error {
 func (s Deliveries) FailInterrupted(ctx context.Context, types []string, workerTimeout time.Duration) error {
 	_, err := s.exec(ctx, `UPDATE scheduled_job_deliveries SET status = 'failed', updated_at = $1 WHERE id IN (
 		SELECT id FROM scheduled_job_deliveries WHERE status = 'claimed' AND ($2::text[] IS NULL OR job_type = ANY($2)) AND started_at < $3
-		ORDER BY id LIMIT $4 FOR UPDATE SKIP LOCKED)`, s.stamp(), types, stamp(s.Now().Add(-workerTimeout-claimMargin)), recoveryBatch)
+		ORDER BY id LIMIT $4 FOR UPDATE SKIP LOCKED)`, s.stamp(), types, phptime.DateTime(s.Now().Add(-workerTimeout-claimMargin)), recoveryBatch)
 	return err
 }
 
@@ -280,7 +279,7 @@ func (s Deliveries) recover(ctx context.Context, o delivery) error {
 	now := s.Now()
 	var newer bool
 	if err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM scheduled_job_states WHERE schedule_key = $1 AND last_scheduled_for > $2)
-		OR EXISTS (SELECT 1 FROM scheduled_job_deliveries WHERE schedule_key = $1 AND scheduled_for > $2)`, o.key, stamp(o.scheduledFor)).Scan(&newer); err != nil {
+		OR EXISTS (SELECT 1 FROM scheduled_job_deliveries WHERE schedule_key = $1 AND scheduled_for > $2)`, o.key, phptime.DateTime(o.scheduledFor)).Scan(&newer); err != nil {
 		return err
 	}
 	backup := o.jobType == "database-backup" || o.jobType == "volume-backup"
@@ -294,7 +293,7 @@ func (s Deliveries) recover(ctx context.Context, o delivery) error {
 	}
 	// Only one scheduler can move the occurrence.
 	moved, err := s.exec(ctx, `UPDATE scheduled_job_deliveries SET status = $1, updated_at = $2 WHERE id = $3 AND status = $4 AND `+column+` < $5`,
-		status, s.stamp(), o.id, o.status, stamp(now.Add(-StaleAfter)))
+		status, s.stamp(), o.id, o.status, phptime.DateTime(now.Add(-StaleAfter)))
 	if err != nil || moved != 1 {
 		return err
 	}
@@ -360,8 +359,8 @@ func (s Deliveries) reportMissed(ctx context.Context, o delivery) error {
 		values.Set("database_name", nil)
 		if databases.Valid {
 			args["database_name"] = name
-			if Filled(name) {
-				values.Set("database_name", Limit(name, 250))
+			if phpvalue.Filled(name) {
+				values.Set("database_name", phpvalue.Shorten(name, 250))
 			}
 		}
 		values.Set("scheduled_database_backup_id", o.resource)
@@ -416,10 +415,10 @@ func (s Deliveries) reportMissed(ctx context.Context, o delivery) error {
 // DeleteOld removes failed and skipped occurrences after 30 days.
 func (s Deliveries) DeleteOld(ctx context.Context) error {
 	now := s.Now().UTC()
-	if _, err := s.exec(ctx, `UPDATE scheduled_job_deliveries SET status = 'failed', updated_at = $1 WHERE status = 'claimed' AND updated_at < $2`, stamp(now), stamp(now.AddDate(0, 0, -2))); err != nil {
+	if _, err := s.exec(ctx, `UPDATE scheduled_job_deliveries SET status = 'failed', updated_at = $1 WHERE status = 'claimed' AND updated_at < $2`, phptime.DateTime(now), phptime.DateTime(now.AddDate(0, 0, -2))); err != nil {
 		return err
 	}
-	_, err := s.exec(ctx, `DELETE FROM scheduled_job_deliveries WHERE status IN ('failed', 'skipped') AND created_at < $1`, stamp(now.AddDate(0, 0, -30)))
+	_, err := s.exec(ctx, `DELETE FROM scheduled_job_deliveries WHERE status IN ('failed', 'skipped') AND created_at < $1`, phptime.DateTime(now.AddDate(0, 0, -30)))
 	return err
 }
 
@@ -434,16 +433,4 @@ func Exists(ctx context.Context, db *sql.DB, model string, id int64) (found bool
 	}
 	err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` WHERE id = $1 AND deleted_at IS NULL)`, id).Scan(&found)
 	return found, err
-}
-
-// Filled is filled() of a string.
-func Filled(text string) bool { return strings.TrimSpace(text) != "" }
-
-// Limit is Str::Limit().
-func Limit(text string, length int) string {
-	runes := []rune(text)
-	if len(runes) <= length {
-		return text
-	}
-	return strings.TrimRight(string(runes[:length]), " \t\n\r\x00\v") + "..."
 }

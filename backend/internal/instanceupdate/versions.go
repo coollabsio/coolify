@@ -4,7 +4,6 @@ package instanceupdate
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,14 +14,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/config"
+	"app/internal/instancesettings"
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/outbound"
@@ -141,27 +139,10 @@ func version(channels *apiwrite.Map, channel, product string) string {
 	return apiwrite.String(values.Get("version"))
 }
 
-var releaseStart = regexp.MustCompile(`^\d+\.\d+\.\d+`)
-
 // newestChannel is newest_update_channel().
 func newestChannel(versions *apiwrite.Map, settings *models.InstanceSettings, running string) string {
-	channels := []string{"stable", "preview", "nightly"}
-	follows, until := max(0, slices.Index(channels, settings.UpdateChannel)), -1
-	if previous := phpvalue.OrEmpty(settings.PreviousUpdateChannel); previous != "" {
-		until = max(0, slices.Index(channels, previous))
-	}
-	release := cmp.Or(releaseStart.FindString(running), running)
-	newest := "stable"
-	for rank, channel := range channels {
-		v := version(versions, channel, "coolify")
-		if v == "" || phpvalue.CompareVersions(v, version(versions, newest, "coolify")) <= 0 {
-			continue
-		}
-		if rank <= follows || rank <= until && phpvalue.CompareVersions(v, release) < 0 {
-			newest = channel
-		}
-	}
-	return newest
+	return instancesettings.NewestChannel(func(channel string) string { return version(versions, channel, "coolify") },
+		settings.UpdateChannel, phpvalue.OrEmpty(settings.PreviousUpdateChannel), running)
 }
 
 // fetch is fetch_latest_versions(). The channels are nil when the CDN has no usable answer.

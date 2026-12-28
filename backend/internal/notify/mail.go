@@ -91,18 +91,16 @@ func ofTeam(s *apiwrite.Record) mailSettings {
 
 type address struct{ name, email string }
 
-func trim(value string) string { return strings.Trim(value, " \t\n\r\x00\x0B") }
-
 // sender is mail_from_identity().
 func sender(settings mailSettings, asNotification bool) (address, error) {
-	provider := address{trim(settings.smtpSender.name), trim(settings.smtpSender.email)}
+	provider := address{phpvalue.Trim(settings.smtpSender.name), phpvalue.Trim(settings.smtpSender.email)}
 	if settings.provider == "resend" {
-		provider.name = cmp.Or(trim(settings.resendSender.name), provider.name)
-		provider.email = cmp.Or(trim(settings.resendSender.email), provider.email)
+		provider.name = cmp.Or(phpvalue.Trim(settings.resendSender.name), provider.name)
+		provider.email = cmp.Or(phpvalue.Trim(settings.resendSender.email), provider.email)
 	}
 	from := address{}
-	if own := settings.notificationSender; asNotification && trim(own.email) != "" {
-		from = address{trim(own.name), own.email}
+	if own := settings.notificationSender; asNotification && phpvalue.Trim(own.email) != "" {
+		from = address{phpvalue.Trim(own.name), own.email}
 	} else if from.email = provider.email; from.email == "" {
 		return from, errors.New("Transactional email sender address is not configured.")
 	}
@@ -122,7 +120,7 @@ var (
 
 // check stops an address that could add a header or an SMTP command.
 func (a *address) check() error {
-	a.email, a.name = trim(a.email), trim(controls.ReplaceAllString(a.name, ""))
+	a.email, a.name = phpvalue.Trim(a.email), phpvalue.Trim(controls.ReplaceAllString(a.name, ""))
 	if !addrSpec.MatchString(a.email) {
 		return errors.New("The email address does not comply with addr-spec of RFC 2822.")
 	}
@@ -282,7 +280,7 @@ func connectionProblem(err error, host, address string) string {
 	}
 	if number, ok := errors.AsType[syscall.Errno](err); ok {
 		reason = number.Error()
-		reason = strings.ToUpper(reason[:1]) + reason[1:]
+		reason = phpvalue.UCFirst(reason)
 	}
 	return "stream_socket_client(): Unable to connect to " + address + " (" + reason + ")"
 }
@@ -377,7 +375,7 @@ func sendSMTP(ctx context.Context, settings mailSettings, connect string, messag
 
 // normalizeHost is SafeSmtpHost::normalizeHost().
 func normalizeHost(host string) string {
-	host = trim(host)
+	host = phpvalue.Trim(host)
 	if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
 		return ip.String()
 	}

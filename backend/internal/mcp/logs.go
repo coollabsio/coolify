@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -39,23 +38,7 @@ func (u *unavailable) Error() string { return u.message }
 
 var (
 	timestampPrefix = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z) `)
-	phpInteger      = regexp.MustCompile(`^[+-]?(0|[1-9][0-9]*)$`)
 )
-
-// validInt is filter_var($value, FILTER_VALIDATE_INT).
-func validInt(value any) (int64, bool) {
-	switch v := value.(type) {
-	case nil, fields, []any:
-		return 0, false
-	case float64:
-		if v != math.Trunc(v) {
-			return 0, false
-		}
-	}
-	text := strings.Trim(apiwrite.String(value), " \t\n\r\v\f")
-	number, err := strconv.ParseInt(text, 10, 64)
-	return number, err == nil && phpInteger.MatchString(text)
-}
 
 func getLogs(c *call) (*response, error) {
 	s := logSource{service: c.args.Get("service_name")}
@@ -79,10 +62,10 @@ func getLogs(c *call) (*response, error) {
 	if found, err := c.logOwner(&s); err != nil {
 		return nil, err
 	} else if !found {
-		return c.missing(title(strings.ReplaceAll(s.kind, "_", " ")), uuid)
+		return c.missing(phpvalue.UCFirst(strings.ReplaceAll(s.kind, "_", " ")), uuid)
 	}
 	lines := int64(100)
-	if number, ok := validInt(c.args.Get("lines")); ok && number > 0 {
+	if number, ok := apiwrite.FilterInt(c.args.Get("lines")); ok && number > 0 {
 		lines = min(number, 500)
 	}
 	bounds := map[string]string{}
@@ -149,7 +132,7 @@ func getLogs(c *call) (*response, error) {
 	if s.service != nil {
 		reply.Set("service_name", s.service)
 	}
-	for _, pair := range [][2]any{{"lines", lines}, {"since", orNull(bounds["since"])}, {"until", orNull(bounds["until"])}, {"returned_lines", len(logLines)}, {"truncated", truncated},
+	for _, pair := range [][2]any{{"lines", lines}, {"since", phpvalue.OrNil(bounds["since"])}, {"until", phpvalue.OrNil(bounds["until"])}, {"returned_lines", len(logLines)}, {"truncated", truncated},
 		{"first_timestamp", first}, {"last_timestamp", last}, {"logs", secrets.Redact(strings.Join(logLines, "\n"))}, {"redacted", true}} {
 		reply.Set(pair[0].(string), pair[1])
 	}
@@ -163,7 +146,7 @@ func (c *call) logOwner(s *logSource) (found bool, err error) {
 		if s.owner, err = c.find(s.kind, s.uuid); err != nil || s.owner == nil {
 			return false, err
 		}
-		s.name, s.status = deref(s.owner.name), s.owner.state()
+		s.name, s.status = phpvalue.OrEmpty(s.owner.name), s.owner.state()
 		return true, nil
 	}
 	parent, _ := c.args.Get("parent_uuid").(string)
@@ -238,7 +221,7 @@ func (c *call) applicationContainer(s logSource, server *serverstate.Server) (st
 	}
 	var services []string
 	for _, container := range containers {
-		if name := composeService(container.Labels); name != "" && name != "0" && !slices.Contains(services, name) {
+		if name := container.ComposeService(); name != "" && name != "0" && !slices.Contains(services, name) {
 			services = append(services, name)
 		}
 	}
@@ -249,7 +232,7 @@ func (c *call) applicationContainer(s logSource, server *serverstate.Server) (st
 	}
 	if s.service != nil {
 		for _, container := range containers {
-			if composeService(container.Labels) == s.service {
+			if container.ComposeService() == s.service {
 				return container.ID, nil
 			}
 		}
@@ -266,17 +249,6 @@ func (c *call) applicationContainer(s logSource, server *serverstate.Server) (st
 	}
 	i := max(0, slices.IndexFunc(containers, func(container stopping.Container) bool { return container.State == "running" }))
 	return containers[i].ID, nil
-}
-
-// composeService is the last label com.docker.compose.service.
-func composeService(labels string) string {
-	name := ""
-	for label := range strings.SplitSeq(labels, ",") {
-		if value, ok := strings.CutPrefix(label, "com.docker.compose.service="); ok {
-			name = value
-		}
-	}
-	return name
 }
 
 func (c *call) containerExists(server *serverstate.Server, container string) (bool, error) {

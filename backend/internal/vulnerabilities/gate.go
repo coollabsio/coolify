@@ -186,7 +186,7 @@ func (p gateProblem) stored() any {
 	if p.exploit != "" {
 		signal = p.exploit
 	}
-	return apiwrite.M("id", cleanText(p.id, 128), "display_id", cleanText(p.displayID, 128), "severity", apiwrite.Lower(cleanText(p.severity, 16)), "score", score,
+	return apiwrite.M("id", cleanText(p.id, 128), "display_id", cleanText(p.displayID, 128), "severity", phpvalue.ASCIILower(cleanText(p.severity, 16)), "score", score,
 		"package", cleanText(p.pkg, 200), "version", cleanText(p.version, 100), "fixed_in", fixed, "kev", p.kev, "signal", signal)
 }
 
@@ -198,21 +198,14 @@ func (p gateProblem) line(note string) string {
 		note = "used by attackers"
 	case p.exploit == "likely":
 		note = "likely to be exploited"
-	case !apiwrite.Blank(cleanText(deref(p.fixedIn), 100)):
-		note = "fixed in " + cleanText(deref(p.fixedIn), 100)
+	case !apiwrite.Blank(cleanText(phpvalue.OrEmpty(p.fixedIn), 100)):
+		note = "fixed in " + cleanText(phpvalue.OrEmpty(p.fixedIn), 100)
 	}
 	score := ""
 	if p.cvss != nil {
 		score = strconv.FormatFloat(phpvalue.Round(*p.cvss, 1), 'f', 1, 64) + " "
 	}
-	return strings.TrimRight("  "+cleanText(p.displayID, 128)+"  "+score+upperFirst(apiwrite.Lower(cleanText(p.severity, 16)))+"  "+cleanText(p.pkg, 200)+" "+cleanText(p.version, 100)+"  "+note, " \t\n\r\x00\v")
-}
-
-func upperFirst(text string) string {
-	if text != "" && text[0] >= 'a' && text[0] <= 'z' {
-		return string(text[0]-'a'+'A') + text[1:]
-	}
-	return text
+	return phpvalue.TrimRight("  " + cleanText(p.displayID, 128) + "  " + score + phpvalue.UCFirst(phpvalue.ASCIILower(cleanText(p.severity, 16))) + "  " + cleanText(p.pkg, 200) + " " + cleanText(p.version, 100) + "  " + note)
 }
 
 // cleanText is ScannerText::clean().
@@ -230,7 +223,7 @@ func sortProblems(list []gateProblem) {
 		return *p.cvss
 	}
 	severity := func(p gateProblem) int {
-		return max(0, slices.Index([]string{"", "high", "critical"}, apiwrite.Lower(cleanText(p.severity, 16))))
+		return max(0, slices.Index([]string{"", "high", "critical"}, phpvalue.ASCIILower(cleanText(p.severity, 16))))
 	}
 	slices.SortStableFunc(list, func(a, b gateProblem) int {
 		return cmp.Or(cmp.Compare(signal(b), signal(a)), cmp.Compare(score(b), score(a)), cmp.Compare(severity(b), severity(a)))
@@ -323,9 +316,9 @@ func CheckGate(u *apiwrite.Unit, c GateCheck) (GateResult, error) {
 	sortProblems(blocking)
 	sortProblems(carried)
 	oldSystem := ""
-	if distro := get(s.summary, "eol_distro"); strict && isArray(distro) {
+	if distro := get(s.summary, "eol_distro"); strict && phpvalue.IsArray(distro) {
 		text := func(key string, limit int) string { return cleanText(apiwrite.String(get(distro, key)), limit) }
-		oldSystem = "  " + strings.Trim("This image uses "+upperFirst(text("name", 64))+" "+text("version", 32), " \t\n\r\x00\v") + ", which no longer gets security fixes."
+		oldSystem = "  " + phpvalue.Trim("This image uses "+phpvalue.UCFirst(text("name", 64))+" "+text("version", 32)) + ", which no longer gets security fixes."
 	}
 	result := GateResult{Ran: true, Blocked: len(blocking) > 0 || oldSystem != ""}
 	count := len(blocking)

@@ -8,6 +8,7 @@ import (
 
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
+	"app/internal/phpvalue"
 )
 
 const maxAliases = 256
@@ -143,7 +144,7 @@ func removeVolumeFields(source string, cleaned any, fields []string) string {
 	for line := range strings.Lines(source) {
 		content := strings.TrimRight(line, "\r\n")
 		indent := len(content) - len(strings.TrimLeft(content, " "))
-		empty := php.TrimSpace(content) == ""
+		empty := phpvalue.Trim(content) == ""
 		if removeIndent >= 0 {
 			if empty || indent > removeIndent {
 				continue
@@ -157,7 +158,7 @@ func removeVolumeFields(source string, cleaned any, fields []string) string {
 			}
 			blockIndent = -1
 		}
-		if empty || strings.HasPrefix(php.TrimLeft(content), "#") {
+		if empty || strings.HasPrefix(phpvalue.TrimLeft(content), "#") {
 			result.WriteString(line)
 			continue
 		}
@@ -177,7 +178,7 @@ func removeVolumeFields(source string, cleaned any, fields []string) string {
 				removeIndent = indent
 				continue
 			}
-			value := php.TrimSpace(match[2])
+			value := phpvalue.Trim(match[2])
 			if value == "" || strings.HasPrefix(value, "#") {
 				context = append(context, level{indent, key})
 			} else if blockScalar.MatchString(value) {

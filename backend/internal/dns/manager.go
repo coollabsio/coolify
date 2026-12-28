@@ -19,6 +19,8 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/config"
 	"app/internal/cryptreader"
+	"app/internal/outbound"
+	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/models"
@@ -201,7 +203,7 @@ func (m *Manager) StoreZones(token *models.IntegrationToken, zones Zones) (int, 
 	for _, zone := range zones {
 		id := apiwrite.String(zone.id)
 		ids = append(ids, id)
-		name := asciiLower(apiwrite.String(zone.name))
+		name := phpvalue.ASCIILower(apiwrite.String(zone.name))
 		stored, err := models.Load[models.DnsProviderZone](m.u.Ctx, "integration_token_id=$1 AND provider_zone_id=$2", token.ID, id)
 		if err != nil {
 			return 0, err
@@ -224,12 +226,9 @@ func (m *Manager) StoreZones(token *models.IntegrationToken, zones Zones) (int, 
 	if metadata == nil {
 		metadata = apiwrite.M()
 	}
-	metadata.Set("zones_synced_at", iso(m.u.Now()))
+	metadata.Set("zones_synced_at", phptime.ISO(m.u.Now()))
 	return len(zones), models.Update(m.u.Ctx, token, apiwrite.M("metadata", metadata))
 }
-
-// iso is Carbon's toIso8601String().
-func iso(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05-07:00") }
 
 // SendsToAnotherServer is sendsHostnameToAnotherServer(): whether Cloudflare
 // sends a proxied hostname to another server. It is false when the records of
@@ -471,7 +470,7 @@ func (m *Manager) conflicting(api provider, z *Zone, hostname, kind string) ([]R
 }
 
 func recordType(content string) string {
-	ip, ok := parseIP(content)
+	ip, ok := outbound.ParseIP(content)
 	switch {
 	case !ok:
 		return "CNAME"
@@ -574,9 +573,7 @@ var serverQueries = map[string]string{
 	"service":             "SELECT coalesce(server_id,-1) FROM services WHERE id=$1",
 }
 
-const destinationServer = `SELECT coalesce(d.server_id,w.server_id,-1) FROM applications r
- LEFT JOIN standalone_dockers d ON d.id=r.destination_id AND r.destination_type='App\Models\StandaloneDocker'
- LEFT JOIN swarm_dockers w ON w.id=r.destination_id AND r.destination_type='App\Models\SwarmDocker'`
+const destinationServer = `SELECT coalesce(d.server_id,w.server_id,-1) FROM applications r` + apiwrite.DestinationJoins
 
 // serverOf is the server that runs the resource, or false.
 func (m *Manager) serverOf(rec *apiwrite.Record) (int64, bool, error) {
@@ -637,4 +634,9 @@ func (m *Manager) audit(action string, token Token, zone, hostname string, resou
 	}
 	return m.u.Audit(m.source()+".dns_record."+action, apiwrite.M("team_id", token.Team, "resource", kind, kind+"_uuid", uuid, kind+"_name", name,
 		"hostname", hostname, "provider", token.Provider, "zone", zone))
+}
+
+// BusyMessage tells that another change holds the lock of the hostname.
+func BusyMessage(hostname string) string {
+	return "Another DNS change for " + hostname + " is in progress. Try again in a few seconds."
 }

@@ -8,14 +8,6 @@ import (
 	"app/internal/phpvalue"
 )
 
-func anyList(texts []string) []any {
-	out := make([]any, len(texts))
-	for i, text := range texts {
-		out[i] = text
-	}
-	return out
-}
-
 // phpArray gives a list the keys that it has in PHP. Other values give an empty map.
 func phpArray(value any) *apiwrite.Map { return idtoken.Array(value) }
 
@@ -52,9 +44,9 @@ func looselyEqual(a, b *apiwrite.Map) bool {
 			if apiwrite.Bool(x) != apiwrite.Bool(y) {
 				return false
 			}
-		case isArray(x) != isArray(y):
+		case phpvalue.IsArray(x) != phpvalue.IsArray(y):
 			return false
-		case isArray(x):
+		case phpvalue.IsArray(x):
 			if !looselyEqual(phpArray(x), phpArray(y)) {
 				return false
 			}
@@ -63,14 +55,6 @@ func looselyEqual(a, b *apiwrite.Map) bool {
 		}
 	}
 	return true
-}
-
-func isArray(value any) bool {
-	switch value.(type) {
-	case *apiwrite.Map, []any:
-		return true
-	}
-	return false
 }
 
 // auditURL is auditUrl(): the URL without user info, query and fragment.

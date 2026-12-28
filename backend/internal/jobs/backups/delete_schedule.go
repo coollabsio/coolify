@@ -39,7 +39,7 @@ func deleteVolumeSchedule(ctx context.Context, d *live.Deps, raw json.RawMessage
 	if err != nil {
 		return err
 	}
-	files := &backupschedules.Files{Deps: d, Cache: cache(d)}
+	files := &backupschedules.Files{Deps: d, Cache: d.Cache()}
 	if id != nil {
 		if files.Server, err = remote.LoadServer(ctx, d.DB, *id); err != nil {
 			return err

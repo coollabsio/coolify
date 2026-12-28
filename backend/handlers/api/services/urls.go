@@ -8,6 +8,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/composestore"
 	"app/internal/domains"
+	"app/internal/phpvalue"
 )
 
 const (
@@ -33,10 +34,10 @@ func messages() apiwrite.Messages {
 
 // splitURLs is the list that both controllers make of a URL field.
 func splitURLs(value string) []string {
-	value = php.StrTrim(strings.TrimSuffix(strings.TrimPrefix(value, ","), ","))
+	value = phpvalue.StrTrim(strings.TrimSuffix(strings.TrimPrefix(value, ","), ","))
 	var urls []string
 	for url := range strings.SplitSeq(value, ",") {
-		if url = php.StrTrim(url); php.Truthy(url) {
+		if url = phpvalue.StrTrim(url); php.Truthy(url) {
 			urls = append(urls, url)
 		}
 	}
@@ -63,7 +64,7 @@ func (r *refusal) reply() (int, *apiwrite.Map) {
 // applyURLs is applyServiceUrls(). Containers before a refused one keep their
 // new domains, so the caller decides whether the transaction stays.
 func applyURLs(c *apiwrite.Call, service *apiwrite.Record, in apiwrite.Input) (*refusal, error) {
-	items := list(in.Get("urls"))
+	items := phpvalue.Items(in.Get("urls"))
 	force := in.Boolean("force_domain_override", false)
 	var all []string
 	for _, item := range items {
@@ -113,21 +114,6 @@ func applyURLs(c *apiwrite.Call, service *apiwrite.Record, in apiwrite.Input) (*
 		return nil, nil
 	}
 	return &out, nil
-}
-
-// list gives the values of a JSON array or object.
-func list(value any) []any {
-	switch value := value.(type) {
-	case []any:
-		return value
-	case *apiwrite.Map:
-		var items []any
-		for _, key := range value.Keys() {
-			items = append(items, value.Get(key))
-		}
-		return items
-	}
-	return nil
 }
 
 func field(item any, key string) any {

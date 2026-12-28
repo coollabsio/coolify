@@ -10,8 +10,10 @@ import (
 	"app/handlers/web/servers"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/registrylogins"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -143,10 +145,6 @@ func registryField(c *webauth.Context) (*servers.Server, string, error) {
 	return s, registrylogins.Normalize(in.Text("registry")), nil
 }
 
-func toastTitled(kind, title, html string) inertia.Props {
-	return inertia.P("type", kind, "title", title, "description", html)
-}
-
 // RegistryTest logs in with the saved credentials of a registry.
 func RegistryTest(c *webauth.Context) (*webauth.Response, error) {
 	s, registry, err := registryField(c)
@@ -162,10 +160,10 @@ func RegistryTest(c *webauth.Context) (*webauth.Response, error) {
 	if !known {
 		return c.JSON(http.StatusOK, inertia.P("registry", registry, "check", nil))
 	}
-	message, shown := "The login works.", toastTitled("success", "Success", escape("The login for "+registry+" works."))
+	message, shown := "The login works.", webshell.Toast("success", "The login for "+registry+" works.")
 	err = registrylogins.Check(c, c.App.Write.Remote, s.Server, registry)
 	if err != nil {
-		message, shown = err.Error(), toastTitled("error", "The login for "+registry+" does not work.", escape(err.Error()))
+		message, shown = err.Error(), webshell.TitledToast("error", "The login for "+registry+" does not work.", phpvalue.EscapeHTML(err.Error()))
 	}
 	return c.JSON(http.StatusOK, inertia.P("registry", registry, "check", inertia.P("ok", err == nil, "message", message), "toast", shown))
 }
@@ -179,17 +177,17 @@ func RegistryLogout(c *webauth.Context) (*webauth.Response, error) {
 	if !registrylogins.Valid(registry) {
 		refused = "The registry name is not valid."
 	} else if err := registrylogins.LogOut(c, c.App.Write.Remote, s.Server, registry); err != nil {
-		refused = escape(err.Error())
+		refused = phpvalue.EscapeHTML(err.Error())
 	}
 	if refused != "" {
-		return c.JSON(http.StatusOK, inertia.P("toast", toastTitled("error", "Logout failed.", refused)))
+		return c.JSON(http.StatusOK, inertia.P("toast", webshell.TitledToast("error", "Logout failed.", refused)))
 	}
 	if err := s.Change(c, func(u *apiwrite.Unit, _ *models.Server, _ *models.ServerSetting) error {
 		return registrylogins.Audit(u, "ui", s.Server, "logout", registry, nil)
 	}); err != nil {
 		return nil, err
 	}
-	return c.JSON(http.StatusOK, inertia.P("toast", toastTitled("success", "Success", escape("Deleted the login for "+registry+"."))))
+	return c.JSON(http.StatusOK, inertia.P("toast", webshell.Toast("success", "Deleted the login for "+registry+".")))
 }
 
 // RegistryLogin logs in on the server of a card.
@@ -290,13 +288,13 @@ func logInto(c *webauth.Context, targets []*servers.Server, edited string, isEdi
 			changed = append(changed, s.UUID)
 		}
 	}
-	shown := toastTitled("success", "Success", escape(done))
+	shown := webshell.Toast("success", done)
 	if failures.Len() > 0 {
 		details := []string{}
 		for _, name := range failures.Keys() {
-			text := escape(failures.Get(name).(string))
+			text := phpvalue.EscapeHTML(failures.Get(name).(string))
 			if len(targets) > 1 {
-				text = escape(name) + ": " + text
+				text = phpvalue.EscapeHTML(name) + ": " + text
 			}
 			details = append(details, text)
 		}
@@ -304,7 +302,7 @@ func logInto(c *webauth.Context, targets []*servers.Server, edited string, isEdi
 		if failures.Len() == len(targets) {
 			title = "Login failed."
 		}
-		shown = toastTitled("error", title, strings.Join(details, "<br>"))
+		shown = webshell.TitledToast("error", title, strings.Join(details, "<br>"))
 	}
 	return c.JSON(http.StatusOK, inertia.P("ok", failures.Len() == 0, "registry", registry, "changed", changed, "toast", shown))
 }

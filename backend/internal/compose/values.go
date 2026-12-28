@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -17,23 +18,9 @@ func text(v any) string {
 	return php.String(v)
 }
 
-func textOf(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
-}
-
+// blank is blank() of a nullable text.
 func blank(p *string) bool {
-	return p == nil || php.StrTrim(*p) == ""
-}
-
-// anyOf returns nil for a nil pointer, as a nullable column gives in PHP.
-func anyOf(p *string) any {
-	if p == nil {
-		return nil
-	}
-	return *p
+	return !phpvalue.Filled(phpvalue.OrEmpty(p))
 }
 
 // lookup is data_get() with the path split into keys. ok is false for a missing key.
@@ -102,10 +89,6 @@ func hasAnyPrefix(s string, prefixes ...string) bool {
 
 func containsAny(s string, parts ...string) bool {
 	return slices.ContainsFunc(parts, func(part string) bool { return strings.Contains(s, part) })
-}
-
-func isDigits(s string) bool {
-	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
 // isAssociative is isAssociativeArray(): the keys are not 0, 1, 2, ...

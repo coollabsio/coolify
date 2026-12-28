@@ -13,6 +13,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/envvars"
 	"app/internal/loadcompose"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 )
 
@@ -41,7 +42,7 @@ func (d *deployment) loadComposeFile() {
 	d.line("%s", "This preview uses the Docker Compose file of the "+branch+" branch, because "+reason+".")
 	d.changeSaved(func(saved *apiwrite.Record) error {
 		err := loadcompose.Load(d.ctx, &loadcompose.Deps{
-			DB: d.DB, Remote: d.Remote, HTTP: d.HTTP, Write: d.Write, Cache: remote.RedisCache{Values: d.Redis, Prefix: d.CachePrefix},
+			DB: d.DB, Remote: d.Remote, HTTP: d.HTTP, Write: d.Write, Cache: d.Cache(),
 			Credentials: d.gitCredentials(),
 		}, saved.ID())
 		if refused := (*loadcompose.Refused)(nil); errors.As(err, &refused) {
@@ -111,7 +112,7 @@ var (
 
 // readsOnlyInjectedFiles is dockerComposeCommandReadsOnlyInjectedFiles().
 func readsOnlyInjectedFiles(command string) bool {
-	words := commandSpace.Split(trim(strings.NewReplacer(`"`, " ", "'", " ").Replace(command)), -1)
+	words := commandSpace.Split(phpvalue.Trim(strings.NewReplacer(`"`, " ", "'", " ").Replace(command)), -1)
 	if len(words) < 2 || words[0] != "docker" || words[1] != "compose" || strings.Contains(command, "&&") || strings.Contains(command, "||") {
 		return false
 	}

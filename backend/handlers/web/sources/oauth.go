@@ -11,6 +11,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 )
 
 func (p provider) callback() string { return "/webhooks/source/" + p.kind + "/redirect" }
@@ -21,7 +22,7 @@ func (p provider) redirectURI(form apiwrite.Input) string {
 	if base == "" {
 		base = config.Get().App.URL
 	}
-	if custom, _ := form.Get("custom_webhook_endpoint").(string); filled(custom) && webaction.Truthy(form.Get("use_custom_webhook_endpoint")) {
+	if custom, _ := form.Get("custom_webhook_endpoint").(string); apiwrite.Filled(custom) && webaction.Truthy(form.Get("use_custom_webhook_endpoint")) {
 		base = custom
 	}
 	if base = strings.TrimRight(base, "/"); base == "" {
@@ -49,12 +50,12 @@ func (p provider) Show(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	known, endpoint, custom := addresses.all(), addresses.first(c), ""
-	if saved := source.Text("redirect_uri"); filled(saved) {
+	if saved := source.Text("redirect_uri"); apiwrite.Filled(saved) {
 		base, _, _ := strings.Cut(saved, p.callback())
 		base = strings.TrimRight(base, "/")
 		if slices.ContainsFunc(known, func(address string) bool { return strings.TrimRight(address, "/") == base }) {
 			endpoint = base
-		} else if filled(base) && choosesEndpoint(c) {
+		} else if apiwrite.Filled(base) && choosesEndpoint(c) {
 			custom = base
 		}
 	}
@@ -93,7 +94,7 @@ func (p provider) Show(c *webauth.Context) (*webauth.Response, error) {
 		applications = append(applications, inertia.P("project", a.project, "environment", a.environment, "name", a.name, "repository", a.repository+":"+a.branch, "href", a.link(c)))
 	}
 	title := source.Text("name")
-	if !notEmpty(title) {
+	if !apiwrite.Bool(title) {
 		title = p.label
 	}
 	choices := []string{}
@@ -103,7 +104,7 @@ func (p provider) Show(c *webauth.Context) (*webauth.Response, error) {
 		}
 	}
 	return c.Render("Source/GitOAuth", inertia.P("title", title+" | Sources | Coolify", "kind", p.kind,
-		"source", inertia.P("uuid", uuid, "name", source.Text("name"), "isConnected", oauthConnected(source), "hasClientSecret", filled(source.Get("client_secret"))),
+		"source", inertia.P("uuid", uuid, "name", source.Text("name"), "isConnected", oauthConnected(source), "hasClientSecret", apiwrite.Filled(source.Get("client_secret"))),
 		"form", form, "endpoint", inertia.P("webhook_endpoint", endpoint, "use_custom_webhook_endpoint", custom != "", "custom_webhook_endpoint", custom),
 		"endpointOptions", endpointOptions(choices), "redirectUri", p.redirectURI(apiwrite.Input{Map: selected}), "oauthState", state,
 		"can", inertia.P("view", true, "update", updates, "delete", updates, "makeSystemWide", c.User.InstanceAdmin()), "isCloud", c.Cloud(), "showEndpointChoice", choosesEndpoint(c),
@@ -145,10 +146,10 @@ func (p provider) Update(c *webauth.Context) (*webauth.Response, error) {
 		values.Set("redirectUri", p.redirectURI(values))
 		pairs := []string{"name", "name", "api_url", "apiUrl", "html_url", "htmlUrl", "custom_user", "customUser", "custom_port", "customPort", "client_id", "clientId"}
 		// An empty secret keeps the saved one.
-		if notEmpty(values.Get("clientSecretInput")) {
+		if apiwrite.Bool(values.Get("clientSecretInput")) {
 			pairs = append(pairs, "client_secret", "clientSecretInput")
 		}
-		if notEmpty(values.Get(secret)) {
+		if apiwrite.Bool(values.Get(secret)) {
 			pairs = append(pairs, map[string]string{"gitlab": "webhook_token", "gitea": "webhook_secret"}[p.kind], secret)
 		}
 		return saveSource(u, source, values, append(pairs, p.owner, owner, "is_system_wide", "isSystemWide", "private_key_id", "privateKeyId", "redirect_uri", "redirectUri")...)
@@ -156,7 +157,7 @@ func (p provider) Update(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return answerSource(c, err)
 	}
-	return webaction.AnswerToast(c, "success", p.label+" updated.")
+	return webshell.AnswerToast(c, webshell.Toast("success", p.label+" updated."))
 }
 
 // UpdateSystemWide saves only the checkbox for GitLab and the whole form for Gitea.
@@ -178,7 +179,7 @@ func (p provider) UpdateSystemWide(c *webauth.Context) (*webauth.Response, error
 	if err != nil {
 		return answerSource(c, err)
 	}
-	return webaction.AnswerToast(c, "success", p.label+" updated.")
+	return webshell.AnswerToast(c, webshell.Toast("success", p.label+" updated."))
 }
 
 // UpdateRedirectURI answers the callback URL of the endpoint and saves it for a user who can update the source.
@@ -194,7 +195,7 @@ func (p provider) UpdateRedirectURI(c *webauth.Context) (*webauth.Response, erro
 			return webauth.Errors(errs)
 		}
 		address = p.redirectURI(form)
-		if !filled(address) || !managesSource(c, source) || source.Get("redirect_uri") == address {
+		if !apiwrite.Filled(address) || !managesSource(c, source) || source.Get("redirect_uri") == address {
 			return nil
 		}
 		if err := source.Set("redirect_uri", address); err != nil {
@@ -224,14 +225,14 @@ func (p provider) TestConnection(c *webauth.Context) (*webauth.Response, error) 
 		return answerProvider(c, err)
 	}
 	if !source.Connected() {
-		return webaction.AnswerToast(c, "error", p.label+" is not connected. Please complete the OAuth flow first.")
+		return webshell.AnswerToast(c, webshell.Toast("error", p.label+" is not connected. Please complete the OAuth flow first."))
 	}
 	name, refused, err := git.Username(c, source)
 	switch {
 	case err != nil:
 		return answerProvider(c, err)
 	case refused != "":
-		return webaction.AnswerToast(c, "error", "Connection failed: "+refused)
+		return webshell.AnswerToast(c, webshell.Toast("error", "Connection failed: "+refused))
 	}
-	return webaction.AnswerToast(c, "success", "Connection successful! Authenticated as: "+name)
+	return webshell.AnswerToast(c, webshell.Toast("success", "Connection successful! Authenticated as: "+name))
 }

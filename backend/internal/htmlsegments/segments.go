@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"golang.org/x/net/html"
 )
 
@@ -68,7 +69,7 @@ func segments(node *html.Node) []inertia.Props {
 	case tag == "br":
 		return []inertia.Props{inertia.P("type", "break")}
 	case tag == "a":
-		address, text := strings.Trim(attribute(node, "href"), " \t\n\r\x00\v"), content(node)
+		address, text := phpvalue.Trim(attribute(node, "href")), content(node)
 		if !webLink.MatchString(address) {
 			if text == "" {
 				return nil

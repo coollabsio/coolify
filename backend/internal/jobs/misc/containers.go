@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/notify"
@@ -66,7 +67,7 @@ func cleanupHelperContainers(ctx context.Context, d *live.Deps, s *stopping.Serv
 		return err
 	}
 	// The upload and restore containers have the uuid of their backup or import in their name.
-	transfers, err := column[string](ctx, d.DB, `SELECT uuid FROM scheduled_database_backup_executions WHERE status='running'
+	transfers, err := apiwrite.Column[string](ctx, d.DB, `SELECT uuid FROM scheduled_database_backup_executions WHERE status='running'
  UNION ALL SELECT uuid FROM scheduled_volume_backup_executions WHERE status='running'
  UNION ALL SELECT properties->>'operation_uuid' FROM activity_log WHERE properties->>'operation'='database_import'
  AND properties->>'status' IN ('queued','in_progress') AND coalesce(properties->>'operation_uuid', '')<>''`)
@@ -140,7 +141,7 @@ func cleanupOrphanedPreviewContainersJob(ctx context.Context, d *live.Deps, _ js
 	if d.Instance.Cloud {
 		query += ` AND EXISTS(SELECT 1 FROM subscriptions b WHERE b.team_id=s.team_id AND b.stripe_invoice_paid)`
 	}
-	servers, err := column[int64](ctx, d.DB, query+` ORDER BY s.id`)
+	servers, err := apiwrite.Column[int64](ctx, d.DB, query+` ORDER BY s.id`)
 	if err != nil {
 		notify.Internal(ctx, d, "CleanupOrphanedPreviewContainersJob failed with error: "+err.Error())
 		return nil
@@ -158,7 +159,7 @@ func cleanupOrphanedPreviewContainersJob(ctx context.Context, d *live.Deps, _ js
 
 func cleanupOrphanedPreviews(ctx context.Context, d *live.Deps, id int64) error {
 	server, err := stopping.LoadServer(ctx, d.DB, id, false)
-	if err != nil || server == nil || !environment(d).Functional(server.Server) {
+	if err != nil || server == nil || !d.ServerEnv().Functional(server.Server) {
 		return err
 	}
 	out, err := run(ctx, d, server, true, "docker ps -a --filter 'label=coolify.pullRequestId' --format '{{json .}}'")
@@ -206,10 +207,8 @@ func isOrphaned(ctx context.Context, d *live.Deps, server int64, c dockerContain
 	if len(ids) == 0 || uuid == "" {
 		return false, nil
 	}
-	owners, err := column[int64](ctx, d.DB, `SELECT a.id FROM applications a WHERE a.uuid=$1 AND (
- a.destination_type='App\Models\StandaloneDocker' AND a.destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$2)
- OR a.destination_type='App\Models\SwarmDocker' AND a.destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$2)
- OR a.id IN (SELECT application_id FROM additional_destinations WHERE server_id=$2))`, uuid, server)
+	owners, err := apiwrite.Column[int64](ctx, d.DB, `SELECT a.id FROM applications a WHERE a.uuid=$2 AND (`+apiwrite.OnServer+`
+ OR a.id IN (SELECT application_id FROM additional_destinations WHERE server_id=$1))`, server, uuid)
 	if err != nil || len(owners) == 0 {
 		return false, err
 	}

@@ -10,8 +10,6 @@ import (
 
 	"app/internal/downtime"
 	"app/internal/live"
-	"app/internal/remote"
-	"github.com/redis/go-redis/v9"
 )
 
 const (
@@ -24,11 +22,6 @@ type Scheduler struct {
 	*live.Deps
 	Grace  time.Duration   // How long running events may continue after shutdown starts.
 	Finish <-chan struct{} // As in live.Worker: when it is closed, no new event starts and the running ones have no limit.
-}
-
-func (s *Scheduler) cache() remote.RedisCache {
-	locks, _ := s.Queue.Redis.(*redis.Client)
-	return remote.RedisCache{Values: s.Redis, Locks: locks, Prefix: s.CachePrefix}
 }
 
 // Run works until ctx ends or Finish is closed. Like schedule:work, a slow minute does not delay the next one, and
@@ -103,7 +96,7 @@ func (s *Scheduler) start(ctx context.Context, e event, now time.Time) {
 	lock := "framework/schedule-" + hex.EncodeToString(sum[:])
 	if e.oneServer {
 		// The lock stays, so that a slower server does not run the same minute again.
-		if _, ok, err := s.cache().Lock(ctx, lock+now.Format("1504"), oneServerFor); err != nil {
+		if _, ok, err := s.Cache().Lock(ctx, lock+now.Format("1504"), oneServerFor); err != nil {
 			log.Printf("scheduler: cannot lock %s", e.name)
 			return
 		} else if !ok {
@@ -111,7 +104,7 @@ func (s *Scheduler) start(ctx context.Context, e event, now time.Time) {
 		}
 	}
 	if e.overlap > 0 {
-		release, ok, err := s.cache().Lock(ctx, lock, e.overlap)
+		release, ok, err := s.Cache().Lock(ctx, lock, e.overlap)
 		if err != nil {
 			log.Printf("scheduler: cannot lock %s", e.name)
 		}

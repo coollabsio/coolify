@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"app/internal/api"
+	"app/internal/apipage"
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/live"
@@ -310,16 +311,16 @@ func ValidateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 func ListStorages(c *api.Context) {
 	items, err := storages(c, "")
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return
 	}
-	respond(c.W, 200, items)
+	apipage.Write(c.W, 200, items)
 }
 
 func ShowStorage(c *api.Context) {
 	items, err := storages(c, c.R.PathValue("uuid"))
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return
 	}
 	replyFirst(c.W, "S3 storage", items)

@@ -13,8 +13,8 @@ import (
 	"app/internal/compose/php"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/remote"
-	"app/internal/schedule"
 	"app/internal/stopping"
 	"app/internal/storages"
 	"app/models"
@@ -117,7 +117,7 @@ func (t *volumeTarget) label() string {
 
 // isDockerVolume reports a volume that Docker manages.
 func (t *volumeTarget) isDockerVolume() bool {
-	return !t.directory && !schedule.Filled(t.Text("host_path"))
+	return !t.directory && !phpvalue.Filled(t.Text("host_path"))
 }
 
 // source is sourcePath(): the volume or the path on the server.

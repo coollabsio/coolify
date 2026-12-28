@@ -51,8 +51,7 @@ func closeDataDirectory(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 	if err != nil {
 		return err
 	}
-	usable := server.Settings.Reachable && server.Settings.Usable && !server.Settings.ForceDisabled && !server.HasPlaceholderIP()
-	if server.IsTransferredAway() || !usable || server.IsNonRoot() {
+	if server.IsTransferredAway() || !server.Functional() || server.IsNonRoot() {
 		return nil
 	}
 	directory := config.Get().Paths.Data

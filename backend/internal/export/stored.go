@@ -134,9 +134,6 @@ func (s Stored) Column(name string) string { return text(s.r.row, name) }
 // Image is the image of a database, as its model gives it.
 func (s Stored) Image() any { return attribute(field{Column: "image"}, s.r.row) }
 
-// DockerfileHealthCheck tells whether a deployment found a HEALTHCHECK in the Dockerfile.
-func (s Stored) DockerfileHealthCheck() bool { return truthy(s.r.row.Get("custom_healthcheck_found")) }
-
 // Field is a column that the file manages.
 type Field struct {
 	Table, Column, Path string

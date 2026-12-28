@@ -12,6 +12,8 @@ import (
 	"app/internal/composestore"
 	"app/internal/inertia"
 	"app/internal/logos"
+	"app/internal/phpvalue"
+	"app/internal/resourcestatus"
 	"app/internal/teamresources"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
@@ -35,7 +37,7 @@ func Index(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return servers.Render(c, s, "server.resources", "Server/Resources", inertia.P("title", webshell.Limit(s.Name, 10)+" > Server Resources | Coolify",
+	return servers.Render(c, s, "server.resources", "Server/Resources", inertia.P("title", phpvalue.Shorten(s.Name, 10)+" > Server Resources | Coolify",
 		"resources", rows, "canUpdate", s.Admin(c),
 		"urls", inertia.P("list", link("server.resources"), "canvas", link("server.canvas"), "unmanaged", link("server.resources.unmanaged"),
 			"containerAction", link("server.resources.unmanaged.action"))))
@@ -80,13 +82,6 @@ func placesOf(c *webauth.Context, table string, ids []int64) (map[int64]resource
 	}, ids)
 }
 
-func orEmpty(text *string) string {
-	if text == nil {
-		return ""
-	}
-	return *text
-}
-
 func serverResourceRows(c *webauth.Context, s *servers.Server) ([]inertia.Props, error) {
 	markers, err := vulnerabilities.Markers(c.R, c.App.DB, s.TeamID, "")
 	if err != nil {
@@ -126,21 +121,17 @@ func serverResourceRows(c *webauth.Context, s *servers.Server) ([]inertia.Props,
 			var restarts, logo, url, marker any
 			switch table {
 			case "applications":
-				if len(others[r.ID]) > 0 {
-					r.Status = teamresources.CombinedStatus(r.Status, others[r.ID])
-				} else {
-					r.Status = teamresources.ReadableStatus(r.Status)
-				}
+				r.Status = resourcestatus.DestinationStatus(r.Status, others[r.ID])
 				if strings.HasPrefix(r.Status, "exited") && r.LimitReached {
 					restarts = max(r.Restarts, r.Maximum)
 				}
-				r.Logo.Domains = orEmpty(r.Domains)
+				r.Logo.Domains = phpvalue.OrEmpty(r.Domains)
 				logo = logos.Application(c, r.Logo)
 			case "services":
 				r.Status = services[r.ID]
 				logo = logos.Service(c, catalog, r.ServiceType, r.Name)
 			default:
-				r.Status = teamresources.ReadableStatus(r.Status)
+				r.Status = resourcestatus.DestinationStatus(r.Status, nil)
 				logo = logos.File(c, logos.Databases[table].Name, logos.Databases[table].Dark, nil)
 			}
 			if m, ok := markers[r.UUID]; ok {
@@ -157,7 +148,7 @@ func serverResourceRows(c *webauth.Context, s *servers.Server) ([]inertia.Props,
 			case strings.Contains(r.Status, "failed"), strings.Contains(r.Status, "exited"):
 				tone = "error"
 			}
-			out = append(out, inertia.P("key", kind+"-"+r.UUID, "name", r.Name, "url", url, "project", orEmpty(p.projectName), "environment", orEmpty(p.environmentName),
+			out = append(out, inertia.P("key", kind+"-"+r.UUID, "name", r.Name, "url", url, "project", phpvalue.OrEmpty(p.projectName), "environment", phpvalue.OrEmpty(p.environmentName),
 				"type", kind, "typeLabel", apiwrite.Headline(kind), "status", r.Status, "statusLabel", apiwrite.Headline(r.Status), "statusType", tone,
 				"restartLimitCount", restarts, "logo", logo, "icon", icon, "marker", marker))
 		}

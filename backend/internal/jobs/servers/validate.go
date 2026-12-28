@@ -10,6 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/proxy"
 	"app/internal/serversetup"
 	"app/internal/serverstate"
@@ -47,7 +48,7 @@ func validateServer(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 		return ctx.Err()
 	}
 	if err != nil {
-		return finish("An error occurred during validation: " + serversetup.EscapeHTML(err.Error()))
+		return finish("An error occurred during validation: " + phpvalue.EscapeHTML(err.Error()))
 	}
 	if message != "" {
 		return finish(message)
@@ -81,7 +82,7 @@ func validate(ctx context.Context, d *live.Deps, env *serverstate.Env, server *s
 		return "", false, err
 	}
 	if problem != "" {
-		return `Server is not reachable. Please validate your configuration and connection.<br>Check this <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help. <br><br>Error: ` + serversetup.EscapeHTML(problem), false, nil
+		return `Server is not reachable. Please validate your configuration and connection.<br>Check this <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help. <br><br>Error: ` + phpvalue.EscapeHTML(problem), false, nil
 	}
 	system, err := setup.System(ctx)
 	if err != nil {

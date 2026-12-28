@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -16,7 +17,7 @@ type reason struct {
 }
 
 func (f finding) reason() reason {
-	f.severity = apiwrite.Lower(f.severity)
+	f.severity = phpvalue.ASCIILower(f.severity)
 	return reason{title: storedTitle(f.title, f), id: f.displayID, severity: f.severity, signal: f.signal(), pkg: f.pkg, version: f.version, score: f.cvss}
 }
 
@@ -37,7 +38,7 @@ func (r reason) stored() *apiwrite.Map {
 // storedReasons is ResourceSecurity::whyEntry().
 func storedReasons(list any) []reason {
 	var reasons []reason
-	for _, row := range items(list) {
+	for _, row := range phpvalue.ArrayItems(list) {
 		text := func(key string) string { return apiwrite.String(get(row, key)) }
 		r := reason{id: text("display_id"), severity: text("severity"), signal: text("signal"), pkg: text("package"), version: text("version")}
 		if get(row, "severity") == nil {
@@ -141,7 +142,7 @@ func (l *loader) refresh(u *apiwrite.Unit, s *scan, rules relevance, count bool)
 			}
 		}
 		distro := get(s.summary, "eol_distro")
-		if !isArray(distro) {
+		if !phpvalue.IsArray(distro) {
 			distro = nil
 		}
 		summary = apiwrite.M("ignored", ignored, "eol_distro", distro, "truncated", s.truncated())
@@ -216,8 +217,8 @@ func (s security) stored(o *owner, buttons []string) *apiwrite.Map {
 		for _, id := range e.fixedIDs {
 			ids = append(ids, id)
 		}
-		actions = append(actions, apiwrite.M("type", e.Type, "sentence", e.Sentence, "target", textOrNil(e.Target), "copy", textOrNil(e.Copy), "fixed_ids", ids,
-			"button", slices.Contains(buttons, e.Type), "image", textOrNil(e.Image), "ref", textOrNil(e.Ref), "parts", []any{}))
+		actions = append(actions, apiwrite.M("type", e.Type, "sentence", e.Sentence, "target", phpvalue.Nullable(e.Target), "copy", phpvalue.Nullable(e.Copy), "fixed_ids", ids,
+			"button", slices.Contains(buttons, e.Type), "image", phpvalue.Nullable(e.Image), "ref", phpvalue.Nullable(e.Ref), "parts", []any{}))
 		stats = append(stats, apiwrite.M("owner", name, "owner_type", morph+o.model, "owner_id", o.id, "signal", e.signal, "kev", e.exploited,
 			"critical", e.critical, "high", e.high, "medium", e.medium, "relevant", e.relevant, "eol", e.leavesEOL, "why", topReasons(e.why)))
 	}
@@ -260,11 +261,4 @@ func (s security) stored(o *owner, buttons []string) *apiwrite.Map {
 			"critical_fixed", c.criticalFixed, "high_fixed", c.highFixed, "medium_fixed", c.mediumFixed, "relevant_fixed", c.relevantFixed, "builder_unfixed", c.builderUnfixed),
 			"action_stats", stats, "unfixed_why", topReasons(s.unfixed), "stale_after_days", int64(s.staleDays)),
 		"builder_image", s.builderImage)
-}
-
-func textOrNil(text *string) any {
-	if text == nil {
-		return nil
-	}
-	return *text
 }

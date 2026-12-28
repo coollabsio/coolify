@@ -11,6 +11,7 @@ import (
 	"app/internal/cloudprovider"
 	"app/internal/inertia"
 	"app/internal/phpserialize"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/webaction"
@@ -62,15 +63,6 @@ func Render(c *webauth.Context, s *Server, page, component string, props inertia
 	return c.Render(component, append(props, layout...))
 }
 
-// Toast is flashToast(). description is HTML: escape each value in it.
-func Toast(c *webauth.Context, kind, description string) {
-	title := "Error"
-	if kind == "success" {
-		title = "Success"
-	}
-	c.Flash("toast", apiwrite.M("type", kind, "title", title, "description", description))
-}
-
 // RenderAs is pageRequest(): the next Render shows the page of the server, also when a form action sends it.
 func RenderAs(c *webauth.Context, s *Server, page string) {
 	c.RenderAs(c.Path(page, "server_uuid", s.UUID))
@@ -112,7 +104,7 @@ func Status(c *webauth.Context, s *Server) (inertia.Props, error) {
 		"traefikOutdated", s.TraefikOutdated(),
 		"showSentinelStatus", functional && enabled && s.Admin(c),
 		"sentinelEnabled", enabled, "sentinelStatus", s.SentinelStatus(now), "sentinelExpiresInMilliseconds", expires,
-		"traefikDashboardUrl", dashboard, "hostKeyPending", s.PendingHostKey.Valid && filled(s.PendingHostKey.String),
+		"traefikDashboardUrl", dashboard, "hostKeyPending", s.PendingHostKey.Valid && apiwrite.Filled(s.PendingHostKey.String),
 	), nil
 }
 
@@ -199,7 +191,7 @@ func (s *Server) menu(c *webauth.Context) ([]inertia.Props, error) {
 		{key: "cloud-provider-token", label: "Cloud Token", route: "server.cloud-provider-token", icon: "subscription", group: "Settings", hidden: !cloud},
 		{key: "ca-certificate", label: "CA Certificate", route: "server.ca-certificate", icon: "file", group: "Settings", disabled: offline},
 		{key: "security", label: "Security", route: "server.security", icon: "shield-alert", group: "Security", hidden: !admin,
-			warning: mark(filled(s.PendingHostKey.String), "SSH host key change pending"), children: []menuItem{
+			warning: mark(apiwrite.Filled(s.PendingHostKey.String), "SSH host key change pending"), children: []menuItem{
 				{key: "overview", label: "General", route: "server.security", icon: "settings"},
 				{key: "patches", label: "Patching", route: "server.security.patches", icon: "refresh", hidden: offline},
 				{key: "vulnerabilities", label: "Vulnerabilities", route: "server.security.vulnerabilities", icon: "shield-alert", hidden: offline},
@@ -244,8 +236,8 @@ func (s *Server) menu(c *webauth.Context) ([]inertia.Props, error) {
 			}
 		}
 		link := inertia.P("key", item.key, "route", item.route, "label", item.label, "href", c.Path(item.route, "server_uuid", s.UUID), "icon", item.icon,
-			"group", item.group, "disabled", item.disabled, "warning", optional(item.warning), "experimental", item.experimental, "navigate", true,
-			"tracks", optional(item.tracks), "children", children)
+			"group", item.group, "disabled", item.disabled, "warning", phpvalue.OrNil(item.warning), "experimental", item.experimental, "navigate", true,
+			"tracks", phpvalue.OrNil(item.tracks), "children", children)
 		i, known := at[item.group]
 		if !known {
 			i = len(groups)
@@ -255,13 +247,6 @@ func (s *Server) menu(c *webauth.Context) ([]inertia.Props, error) {
 		groups[i] = groups[i].With("items", append(groups[i].Get("items").([]inertia.Props), link))
 	}
 	return groups, nil
-}
-
-func optional(text string) any {
-	if text == "" {
-		return nil
-	}
-	return text
 }
 
 // searchItems are the entries of the menu for the command palette.

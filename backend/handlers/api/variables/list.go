@@ -10,6 +10,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/api"
+	"app/internal/apipage"
 	"app/internal/cryptreader"
 	"go.laravel.com/crypt"
 )
@@ -65,8 +66,6 @@ func Service(c *api.Context) { list(c, "service") }
 // Resolve the parent and read its variables from one snapshot. A concurrent
 // resource transfer must not let a second query cross the team boundary.
 func list(c *api.Context, kind string) {
-	c.W.Header().Set("Content-Type", "application/json")
-	c.W.Header().Set("Cache-Control", "no-cache, private")
 	var result []map[string]any
 	tx, err := c.DB.BeginTx(c.R.Context(), &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err == nil {
@@ -80,7 +79,7 @@ func list(c *api.Context, kind string) {
 		tx.Rollback()
 	}
 	if err == nil {
-		json.NewEncoder(c.W).Encode(result)
+		apipage.Write(c.W, 200, result)
 		return
 	}
 	status := 500
@@ -97,8 +96,7 @@ func list(c *api.Context, kind string) {
 		status = 404
 		body["message"] = map[string]string{"server": "Server", "environment": "Environment", "application": "Application", "service": "Service", "database": "Database"}[kind] + " not found."
 	}
-	c.W.WriteHeader(status)
-	json.NewEncoder(c.W).Encode(body)
+	apipage.Write(c.W, status, body)
 }
 
 const timestamps = `to_char(created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,

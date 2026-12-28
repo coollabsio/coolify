@@ -3,7 +3,6 @@ package traffic
 import (
 	"cmp"
 	"fmt"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -94,12 +93,12 @@ func props(c *webauth.Context, report sentineltraffic.Report, mode, span string,
 		"latencyApproximate", *report.LatencyApproximate, "uniquesApproximate", *report.UniquesApproximate, "chart", chart, "hasRequestSeries", hasRequests,
 		"statusCodes", statusCodes(total.Status.S2, total.Status.S3, total.Status.S4, total.Status.S5),
 		"topHosts", list(hosts, (*volume).size, func(v *volume) inertia.Props {
-			return inertia.P("key", hash(v.key), "host", v.key, "pinned", v.key == "", "sort", inertia.P("name", v.key, "requests", v.requests, "bytesOut", v.bytes))
+			return inertia.P("key", phpvalue.MD5(v.key), "host", v.key, "pinned", v.key == "", "sort", inertia.P("name", v.key, "requests", v.requests, "bytesOut", v.bytes))
 		}),
 		"topApps", list(apps, (*volume).size, func(v *volume) inertia.Props {
 			name, domain, link, service := v.key, any(nil), any(nil), false
 			if v.owner != nil {
-				name, domain, link, service = v.owner.name, orNil(v.owner.primary()), v.owner.link, v.owner.service
+				name, domain, link, service = v.owner.name, phpvalue.OrNil(v.owner.primary()), v.owner.link, v.owner.service
 			}
 			return inertia.P("key", v.key, "name", name, "domain", domain, "link", link, "isService", service,
 				"sort", inertia.P("name", name, "requests", v.requests, "bytesOut", v.bytes))
@@ -137,7 +136,7 @@ func pathRows(report sentineltraffic.Report) []inertia.Props {
 			href = "https://" + domain + path.Path
 		}
 		rate := share(path.S4+path.S5, path.Requests, 1)
-		out = append(out, append(inertia.P("key", hash(domain+"\n"+path.Path), "path", path.Path, "domain", orNil(domain), "isOther", other, "pinned", other, "href", href,
+		out = append(out, append(inertia.P("key", phpvalue.MD5(domain+"\n"+path.Path), "path", path.Path, "domain", phpvalue.OrNil(domain), "isOther", other, "pinned", other, "href", href,
 			"s4xx", path.S4, "s4xxText", phpvalue.CompactNumber(path.S4), "s4xxTitle", thousands(path.S4)+" client-error responses",
 			"s5xx", path.S5, "s5xxText", phpvalue.CompactNumber(path.S5), "s5xxTitle", thousands(path.S5)+" server-error responses",
 			"errorRate", rate, "errorRateText", number(rate)+"%", "p95Text", latency(path.P95), "p95Title", "p95 latency: "+phpvalue.NumberFormat(path.P95, 1)+" ms",
@@ -266,7 +265,7 @@ func geo(rows, cities []place, attribution *string) inertia.Props {
 		}
 		return inertia.P("key", cmp.Or(p.value, "unknown"), "code", p.value, "name", name, "flag", flag(p.value, "24x18"), "flag2x", flag(p.value, "48x36"))
 	}), "cities", list(cities, place.size, func(p place) inertia.Props {
-		return inertia.P("key", hash(p.value), "name", p.name, "detail", p.detail, "label", p.label, "lat", p.lat, "lon", p.lon,
+		return inertia.P("key", phpvalue.MD5(p.value), "name", p.name, "detail", p.detail, "label", p.label, "lat", p.lat, "lon", p.lon,
 			"flag", flag(p.country, "24x18"), "flag2x", flag(p.country, "48x36"))
 	}), "markers", markers(known, cities), "attribution", attribution)
 }
@@ -342,9 +341,9 @@ func breakdowns(report sentineltraffic.Report, mode string) []inertia.Props {
 				display = "No response status (0)"
 			}
 			if host != "" {
-				icon = "https://icons.duckduckgo.com/ip3/" + strings.ReplaceAll(url.QueryEscape(host), "+", "%20") + ".ico"
+				icon = "https://icons.duckduckgo.com/ip3/" + phpvalue.RawURLEncode(host) + ".ico"
 			}
-			rows = append(rows, append(inertia.P("key", hash(row.Value), "display", display, "host", orNil(host), "favicon", icon, "pinned", row.Value == others,
+			rows = append(rows, append(inertia.P("key", phpvalue.MD5(row.Value), "display", display, "host", phpvalue.OrNil(host), "favicon", icon, "pinned", row.Value == others,
 				"hidable", section.dimension == "useragent" && containerTool.MatchString(phpvalue.Trim(row.Value)),
 				"sort", inertia.P("name", display, "requests", row.Requests, "bytesOut", row.BytesOut)), bar(row.Requests, row.BytesOut, highest)...))
 		}

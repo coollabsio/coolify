@@ -5,10 +5,11 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 )
 
 func skipMarker(message string) bool {
-	lower := apiwrite.Lower(message)
+	lower := phpvalue.ASCIILower(message)
 	return strings.Contains(lower, "[skip cd]") || strings.Contains(lower, "[skip ci]")
 }
 

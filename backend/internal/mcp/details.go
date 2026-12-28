@@ -379,7 +379,7 @@ func redactMessages(rows []any) {
 
 func listTemplates(c *call) (*response, error) {
 	search, _ := c.args.Get("search").(string)
-	search = apiwrite.Lower(phpvalue.Trim(search))
+	search = phpvalue.ASCIILower(phpvalue.Trim(search))
 	var catalog []composestore.Entry
 	if err := c.write(func(u *apiwrite.Unit) (err error) {
 		catalog, err = composestore.Catalog(u)
@@ -417,7 +417,7 @@ func listTemplates(c *call) (*response, error) {
 			for i := range tags {
 				names[i] = tags[i].(string)
 			}
-			if !strings.Contains(apiwrite.Lower(strings.Join(append(words, strings.Join(names, " ")), " ")), search) {
+			if !strings.Contains(phpvalue.ASCIILower(strings.Join(append(words, strings.Join(names, " ")), " ")), search) {
 				continue
 			}
 		}

@@ -20,7 +20,6 @@ import (
 	"app/internal/backupschedules"
 	"app/internal/backupstorage"
 	"app/internal/compose"
-	"app/internal/databaseops"
 	"app/internal/databases"
 	"app/internal/dockerconf"
 	"app/internal/handoff"
@@ -227,7 +226,7 @@ func renderBackups(p *DatabasePage, selected string, problems inertia.Props) (*w
 		return p.Path("database.backups."+name, append([]string{"uuid", p.Database.UUID()}, more...)...)
 	}
 	return p.Render("Resource/DatabaseBackups", inertia.P(
-		"title", resourcepage.Shortened(p.Database.Text("name"))+" > Backups | Coolify",
+		"title", phpvalue.Shorten(p.Database.Text("name"), 10)+" > Backups | Coolify",
 		"layout", inertia.Lazy(func() (any, error) { return resources.Layout(p.Page, databaseBackupsPage) }),
 		"navContext", resources.NavContext(p.Page),
 		"breadcrumbs", inertia.Lazy(func() (any, error) { return resources.Breadcrumbs(p.Page) }),
@@ -587,7 +586,7 @@ func (e *execution) props(p *DatabasePage, zone string, readable bool, secrets r
 }
 
 func (s *scheduleCall) flash(kind, text string) {
-	s.Flash("toast", map[string]any{"type": kind, "title": strings.ToUpper(kind[:1]) + kind[1:], "description": resources.E(text)})
+	webshell.FlashToast(s.Context, webshell.Toast(kind, text))
 }
 
 // answerSchedule shows the page again with a toast and the dialog of the schedule.
@@ -684,7 +683,7 @@ func BackupNow(s *scheduleCall) (*webauth.Response, error) {
 		kind, text = "error", refused
 	}
 	if s.R.Header.Get("X-Inertia") == "" {
-		return resources.Toasts(s.Context, nil, resourcepage.Toast(kind, resources.E(text)))
+		return resources.Toasts(s.Context, nil, resourcepage.Toast(kind, phpvalue.EscapeHTML(text)))
 	}
 	if kind == "success" && s.Type != "database" {
 		s.flash(kind, text)
@@ -742,19 +741,15 @@ func CleanFailed(p *DatabasePage) (*webauth.Response, error) {
 	return resources.Success(p.Context, "Failed backups cleaned up.")
 }
 
-func plainToast(c *webauth.Context, kind, title, text string) (*webauth.Response, error) {
-	return c.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", kind, "title", title, "description", text)))
-}
-
 func CleanDeleted(p *DatabasePage) (*webauth.Response, error) {
 	count, err := backupschedules.CleanDeleted(p.Unit, p.Database)
 	if err != nil {
 		return nil, err
 	}
 	if count == 0 {
-		return plainToast(p.Context, "info", "Info", "No backup entries found that are deleted from local storage.")
+		return webshell.AnswerToast(p.Context, webshell.HtmlToast("info", "No backup entries found that are deleted from local storage."))
 	}
-	return plainToast(p.Context, "success", "Success", "Cleaned up "+strconv.FormatInt(count, 10)+" backup entries deleted from local storage.")
+	return webshell.AnswerToast(p.Context, webshell.HtmlToast("success", "Cleaned up "+strconv.FormatInt(count, 10)+" backup entries deleted from local storage."))
 }
 
 // findExecution finds an execution of the database.
@@ -808,7 +803,7 @@ func DeleteExecution(c *webauth.Context) (*webauth.Response, error) {
 	if err := files.DeleteExecution(c, id, chosen(c, "delete_backup_s3")); err != nil {
 		return notDeleted(c, err)
 	}
-	return plainToast(c, "success", "Success", "Backup deleted.")
+	return webshell.AnswerToast(c, webshell.HtmlToast("success", "Backup deleted."))
 }
 
 // chosen tells whether the user selected a checkbox of the confirmation dialog.
@@ -900,7 +895,7 @@ func prepareDownload(c *webauth.Context, server *remote.Server, file, link strin
 	if id == "" {
 		return response, err
 	}
-	return resources.Toasts(c, inertia.P("downloadId", id), resources.Toast{Type: "info", Title: "Info", Text: resources.E("Preparing " + name + ". The download starts when it is ready.")})
+	return resources.Toasts(c, inertia.P("downloadId", id), resources.Toast{Type: "info", Title: "Info", Text: phpvalue.EscapeHTML("Preparing " + name + ". The download starts when it is ready.")})
 }
 
 // startDownload is prepareDownload without the answer for a started copy: id is empty when it did not start one.
@@ -923,7 +918,7 @@ func startDownload(c *webauth.Context, server *remote.Server, file, link string)
 	if err != nil {
 		return "", "", nil, err
 	}
-	id = databaseops.UUID()
+	id = phpvalue.UUID()
 	if ok, err := webdownload.Reserve(c, cache, id); err != nil || !ok {
 		return "", "", nil, err
 	}

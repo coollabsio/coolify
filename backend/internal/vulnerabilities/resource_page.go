@@ -199,7 +199,7 @@ func (p *ResourcePage) Rows() ([]*FindingRow, error) {
 
 // sharedWithBase are the IDs that the base image of the last base check has too.
 func (s *scan) sharedWithBase() map[string]bool {
-	from, base := deref(s.baseImage), get(s.candidates, "base")
+	from, base := phpvalue.OrEmpty(s.baseImage), get(s.candidates, "base")
 	if !phpvalue.Filled(from) || get(base, "image") != any(from) {
 		return nil
 	}
@@ -301,7 +301,7 @@ func GroupByPackage(rows []*FindingRow, natural func(a, b string) int) []*Packag
 		if severityRank(row.Level()) > severityRank(g.Severity) {
 			g.Severity = row.Level()
 		}
-		if fix := row.FixedIn; fix != nil && *fix != "" && (g.Fixed == nil || cmp.Or(compareVersions(*fix, *g.Fixed), natural(*fix, *g.Fixed)) > 0) {
+		if fix := row.FixedIn; fix != nil && *fix != "" && (g.Fixed == nil || cmp.Or(phpvalue.CompareVersions(*fix, *g.Fixed), natural(*fix, *g.Fixed)) > 0) {
 			g.Fixed = fix
 		}
 	}
@@ -402,7 +402,7 @@ func (p *ResourcePage) Packages() ([]ImagePackages, error) {
 			if err != nil {
 				return nil, err
 			}
-			i.List = items(packages)
+			i.List = phpvalue.ArrayItems(packages)
 		}
 		list = append(list, i)
 	}

@@ -3,7 +3,6 @@ package sources
 import (
 	"errors"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,7 +25,7 @@ import (
 // resume sends the user back to the page of the new resource that started the setup of the app.
 func resume(c *webauth.Context, app *models.GithubApp) *webauth.Response {
 	from := c.Session.Get("from")
-	if !notEmpty(app.InstallationID) || len(from.Items()) == 0 {
+	if !apiwrite.Bool(app.InstallationID) || len(from.Items()) == 0 {
 		return nil
 	}
 	c.Session.Forget("from")
@@ -41,7 +40,7 @@ func resume(c *webauth.Context, app *models.GithubApp) *webauth.Response {
 	target, separator := c.RouteURL(route, "project_uuid", value("project_uuid"), "environment_uuid", value("environment_uuid")), "?"
 	for _, name := range []string{"type", "destination"} {
 		if text := value(name); text != "" {
-			target, separator = target+separator+name+"="+strings.ReplaceAll(url.QueryEscape(text), "+", "%20"), "&"
+			target, separator = target+separator+name+"="+phpvalue.RawURLEncode(text), "&"
 		}
 	}
 	return c.Redirect(target)
@@ -94,7 +93,7 @@ func githubPage(c *webauth.Context, tab string) (*webauth.Response, error) {
 		derived = api
 	}
 	title := name
-	if !notEmpty(title) {
+	if !apiwrite.Bool(title) {
 		title = "GitHub App"
 	}
 	props := inertia.P("title", title+" | Sources | Coolify", "activeTab", tab, "isRegistered", registered,
@@ -159,14 +158,14 @@ func githubForm(c *webauth.Context, app *models.GithubApp, updates bool, name st
 
 func githubPermissions(app *models.GithubApp) inertia.Props {
 	events := []string{}
-	for _, event := range webaction.Elements(app.WebhookEvents.Decode()) {
+	for _, event := range phpvalue.Items(app.WebhookEvents.Decode()) {
 		events = append(events, apiwrite.String(event))
 	}
 	deployments, runners := []string{}, []string{}
 	if phpvalue.OrEmpty(app.Deployments) != "write" {
 		deployments = append(deployments, `Repository permission "Deployments": write`)
 	}
-	if !filled(app.Organization) {
+	if !apiwrite.Filled(app.Organization) {
 		runners = append(runners, "An organization (runners are registered at organization level)")
 	}
 	if phpvalue.OrEmpty(app.OrganizationSelfHostedRunners) != "write" {
@@ -203,8 +202,8 @@ func githubRegistration(c *webauth.Context, app *models.GithubApp, updates bool,
 	}
 	return inertia.P("showEndpointChoice", choosesEndpoint(c), "endpointOptions", endpointOptions(addresses.all()), "webhookEndpoint", addresses.first(c), "hasPublicWebhookEndpoint", addresses.public(),
 		"previewDeploymentPermissions", !form.Has("previews") || webaction.Truthy(form.Get("previews")), "deploymentStatusPermissions", !form.Has("deployments") || webaction.Truthy(form.Get("deployments")),
-		"githubRunners", filled(organization) && webaction.Truthy(form.Get("runners")),
-		"hasOrganization", filled(organization), "manifest", manifest), nil
+		"githubRunners", apiwrite.Filled(organization) && webaction.Truthy(form.Get("runners")),
+		"hasOrganization", apiwrite.Filled(organization), "manifest", manifest), nil
 }
 
 func UpdateGithub(c *webauth.Context) (*webauth.Response, error) {
@@ -221,7 +220,7 @@ func UpdateGithub(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	values.Set("organization", organization)
-	if webform.Blank(values.Get("apiUrl")) {
+	if apiwrite.Blank(values.Get("apiUrl")) {
 		values.Set("apiUrl", Github.apiURL(values.Text("htmlUrl")))
 	}
 	var invalid *apiwrite.Errors
@@ -247,7 +246,7 @@ func UpdateGithub(c *webauth.Context) (*webauth.Response, error) {
 	if invalid.Any() {
 		return c.JSON(http.StatusUnprocessableEntity, inertia.P("errors", webaction.FirstMessages(invalid)))
 	}
-	return webaction.AnswerToast(c, "success", "Github App updated.")
+	return webshell.AnswerToast(c, webshell.Toast("success", "Github App updated."))
 }
 
 // sharesSource refuses a user who gives a source to the whole instance without the right to do it.
@@ -280,7 +279,7 @@ func unreadableKey(err error) bool {
 
 func answerGithub(c *webauth.Context, err error) (*webauth.Response, error) {
 	if unreadableKey(err) {
-		return c.JSON(http.StatusOK, inertia.P("toast", webform.ToastJSON("error", wrongKey)))
+		return c.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast("error", wrongKey)))
 	}
 	return answerProvider(c, err)
 }
@@ -309,14 +308,14 @@ func CheckGithubPermissions(c *webauth.Context) (*webauth.Response, error) {
 		}
 	}
 	if len(missing) > 0 {
-		return webaction.AnswerToast(c, "error", "Cannot fetch permissions. Please set the following required fields first: "+strings.Join(missing, ", "))
+		return webshell.AnswerToast(c, webshell.Toast("error", "Cannot fetch permissions. Please set the following required fields first: "+strings.Join(missing, ", ")))
 	}
 	// The name is only a label: a failure does not stop the check.
 	_, _ = syncGithubName(c, app, *app.AppID, *app.PrivateKeyID)
 	if err := basic.RefreshGithubPermissions(c, webshell.Jobs(c), app.ID); err != nil {
 		return answerGithub(c, err)
 	}
-	return webaction.AnswerToast(c, "success", "Github App permissions updated.")
+	return webshell.AnswerToast(c, webshell.Toast("success", "Github App permissions updated."))
 }
 
 func TestGithubConnection(c *webauth.Context) (*webauth.Response, error) {
@@ -325,10 +324,10 @@ func TestGithubConnection(c *webauth.Context) (*webauth.Response, error) {
 		return answerSource(c, err)
 	}
 	if !githubConnected(app) {
-		return webaction.AnswerToast(c, "error", "GitHub App is not fully set up. Please complete installation first.")
+		return webshell.AnswerToast(c, webshell.Toast("error", "GitHub App is not fully set up. Please complete installation first."))
 	}
 	if app.PrivateKeyID == nil {
-		return webaction.AnswerToast(c, "error", "Private Key not found. Please select a valid private key.")
+		return webshell.AnswerToast(c, webshell.Toast("error", "Private Key not found. Please select a valid private key."))
 	}
 	git := client(c)
 	source, err := git.Github(c, app.ID)
@@ -340,9 +339,9 @@ func TestGithubConnection(c *webauth.Context) (*webauth.Response, error) {
 	case err != nil:
 		return answerGithub(c, err)
 	case refused != "":
-		return webaction.AnswerToast(c, "error", "Connection failed: "+refused)
+		return webshell.AnswerToast(c, webshell.Toast("error", "Connection failed: "+refused))
 	}
-	return webaction.AnswerToast(c, "success", "Connection successful! Authenticated as GitHub App: "+name)
+	return webshell.AnswerToast(c, webshell.Toast("success", "Connection successful! Authenticated as GitHub App: "+name))
 }
 
 // syncGithubName is syncGithubAppName(): the app and its key get the name that GitHub knows. The app also gets the given ID
@@ -362,7 +361,7 @@ func syncGithubName(c *webauth.Context, app *models.GithubApp, appID, keyID int6
 		return "", errors.New(unreadable)
 	}
 	slug, err := client(c).AppSlug(c, app.APIURL, token)
-	if err != nil || !filled(slug) {
+	if err != nil || !apiwrite.Filled(slug) {
 		return "", err
 	}
 	return slug, c.Write(func(u *apiwrite.Unit) error {
@@ -399,7 +398,7 @@ func SyncGithubName(c *webauth.Context) (*webauth.Response, error) {
 	}
 	appID, keyID := apiwrite.Int(form.Get("appId")), apiwrite.Int(form.Get("privateKeyId"))
 	answer := func(kind, text string, name any) (*webauth.Response, error) {
-		return c.JSON(http.StatusOK, inertia.P("toast", webform.ToastJSON(kind, text), "name", name))
+		return c.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast(kind, text), "name", name))
 	}
 	if appID == 0 {
 		return answer("error", "App ID is required before synchronizing the GitHub App name.", nil)
@@ -432,5 +431,5 @@ func RegisterGithubManually(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.JSON(http.StatusOK, inertia.P("redirect", Github.path(c, "show", c.Params["github_app_uuid"]), "toast", webaction.Toast("success", "Github App updated. You can now configure the details.")))
+	return c.JSON(http.StatusOK, inertia.P("redirect", Github.path(c, "show", c.Params["github_app_uuid"]), "toast", webshell.Toast("success", "Github App updated. You can now configure the details.")))
 }

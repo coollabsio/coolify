@@ -3,10 +3,10 @@ package access
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"net/http"
 	"slices"
 
+	"app/internal/apipage"
 	"app/internal/scopes"
 )
 
@@ -51,10 +51,7 @@ func (e *Effects) DenyAbility(w http.ResponseWriter, r *http.Request, db *sql.DB
 	e.audit(r, db, cloud, &p, "ability_denied", "Auth Ability Denied", map[string]any{
 		"token_id": p.tokenID(), "required_abilities": []string{ability}, "reason": "Invalid ability provided.",
 	})
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	w.WriteHeader(http.StatusForbidden)
-	_ = json.NewEncoder(w).Encode(map[string]string{"message": "Missing required permissions: " + ability})
+	apipage.Message(w, http.StatusForbidden, "Missing required permissions: "+ability)
 }
 
 // tokenID is nil for a token without a row.

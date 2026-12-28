@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // parsedVolume is "source:target:mode" of the short volume syntax.
@@ -12,7 +13,7 @@ type parsedVolume struct{ source, target, mode string }
 
 // parseVolume is parseDockerVolumeString(). It also checks each part.
 func parseVolume(volume string) parsedVolume {
-	volume = php.TrimSpace(volume)
+	volume = phpvalue.Trim(volume)
 	var parts []string
 	start, depth := 0, 0
 	for i := 0; i < len(volume); i++ {

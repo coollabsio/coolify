@@ -8,6 +8,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -67,7 +68,7 @@ func (f finding) in(set map[string]bool) bool {
 
 // hasRelevant reports a relevant finding, or a system without support.
 func (s *scan) hasRelevant(rules relevance) bool {
-	return isArray(get(s.summary, "eol_distro")) || slices.ContainsFunc(s.findings, rules.relevant)
+	return phpvalue.IsArray(get(s.summary, "eol_distro")) || slices.ContainsFunc(s.findings, rules.relevant)
 }
 
 func (s *scan) needsVersions(rules relevance) bool { return s.hasVersions() && s.hasRelevant(rules) }
@@ -223,22 +224,14 @@ func merge(names, add []string) []string {
 
 func texts(value any) []string {
 	list := []string{}
-	for _, item := range items(value) {
+	for _, item := range phpvalue.ArrayItems(value) {
 		list = append(list, apiwrite.String(item))
 	}
 	return list
 }
 
-func anys(names []string) []any {
-	list := make([]any, len(names))
-	for i, name := range names {
-		list[i] = name
-	}
-	return list
-}
-
 func encoded(names []string) (string, error) {
-	text, err := apiwrite.Encode(anys(names))
+	text, err := apiwrite.Encode(phpvalue.AnyList(names))
 	return string(text), err
 }
 
@@ -293,9 +286,9 @@ func AfterScan(u *apiwrite.Unit, id int64, event ScanEvent) error {
 			}
 		}
 		return models.Update(u.Ctx, state, apiwrite.M(
-			"notified_ids", anys(merge(texts(state.NotifiedIDs.Decode()), ids(signalFindings(now.signal)))),
-			"digest_ids", anys(merge(texts(state.DigestIDs.Decode()), ids(now.fixable))),
-			"notified_candidates", anys(capCandidates(append(texts(state.NotifiedCandidates.Decode()), now.candidateKeys...))),
+			"notified_ids", phpvalue.AnyList(merge(texts(state.NotifiedIDs.Decode()), ids(signalFindings(now.signal)))),
+			"digest_ids", phpvalue.AnyList(merge(texts(state.DigestIDs.Decode()), ids(now.fixable))),
+			"notified_candidates", phpvalue.AnyList(capCandidates(append(texts(state.NotifiedCandidates.Decode()), now.candidateKeys...))),
 		))
 	}
 
@@ -327,8 +320,8 @@ func AfterScan(u *apiwrite.Unit, id int64, event ScanEvent) error {
 	}
 	if err := models.Update(u.Ctx, state, apiwrite.M(
 		"is_baseline", false,
-		"notified_ids", anys(merge(texts(state.NotifiedIDs.Decode()), ids(signalFindings(alert)))),
-		"digest_ids", anys(merge(texts(state.DigestIDs.Decode()), ids(withAction))),
+		"notified_ids", phpvalue.AnyList(merge(texts(state.NotifiedIDs.Decode()), ids(signalFindings(alert)))),
+		"digest_ids", phpvalue.AnyList(merge(texts(state.DigestIDs.Decode()), ids(withAction))),
 	)); err != nil {
 		return err
 	}
@@ -359,8 +352,8 @@ func (n notice) problem() *apiwrite.Map {
 	if n.action != nil {
 		fix = apiwrite.M("type", n.action.Type, "sentence", n.action.Sentence)
 	}
-	return apiwrite.M("finding", apiwrite.M("id", f.id, "aliases", anys(f.aliases), "severity", f.severity, "package", f.pkg, "version", f.version, "type", f.kind,
-		"fixedIn", textOrNil(f.fixedIn), "fixState", f.fixState, "kev", f.kev, "epss", number(f.epss), "risk", number(f.risk), "cvssScore", number(f.cvss),
+	return apiwrite.M("finding", apiwrite.M("id", f.id, "aliases", phpvalue.AnyList(f.aliases), "severity", f.severity, "package", f.pkg, "version", f.version, "type", f.kind,
+		"fixedIn", phpvalue.Nullable(f.fixedIn), "fixState", f.fixState, "kev", f.kev, "epss", number(f.epss), "risk", number(f.risk), "cvssScore", number(f.cvss),
 		"title", f.title, "displayId", f.displayID, "namespace", f.namespace), "action", fix, "incomplete", n.incomplete)
 }
 

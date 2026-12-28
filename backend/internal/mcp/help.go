@@ -48,10 +48,7 @@ func help(c *call) (*response, error) {
 		}
 	}
 	for _, t := range visible {
-		text := strings.TrimRight(t.summary, ".") + "."
-		if short := phpvalue.Limit(text, 140); short != text {
-			text = short + "..."
-		}
+		text := phpvalue.Shorten(strings.TrimRight(t.summary, ".")+".", 140)
 		if t.readOnly {
 			read.Set(t.name, text)
 		} else {

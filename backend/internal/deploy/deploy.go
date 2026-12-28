@@ -43,15 +43,11 @@ type host struct {
 }
 
 func (h *host) swarm() bool {
-	return h.settings.IsSwarmManager || h.settings.IsSwarmWorker
+	return h.settings.IsSwarm()
 }
 
 // canBuild is canBuildApplications().
 func (h *host) canBuild() bool { return phpvalue.OrEmpty(h.settings.ServerRole) != "deployment" }
-
-func (h *host) functional() bool {
-	return h.Settings.Reachable && h.Settings.Usable && !h.Settings.ForceDisabled && !h.HasPlaceholderIP()
-}
 
 // core is what the constructor of the PHP job sets. failed() starts again from it.
 type core struct {
@@ -112,7 +108,6 @@ type deployment struct {
 	buildServer                 *host
 	useBuildServer              bool
 	startedWith                 *apiwrite.Map // The configuration at the start of a build on a build server, see approveBuild().
-	currentContainer            string        // currently_running_container_name
 	containersBefore            []string      // containerNamesBeforeRollingUpdate, nil when unknown
 
 	buildImageName, productionImageName string
@@ -420,9 +415,3 @@ func (d *deployment) dispatch(job handoff.Job) {
 		d.throw(err)
 	}
 }
-
-// filled is `str($value)->isNotEmpty()`.
-func filled(value string) bool { return value != "" }
-
-// trim is trim() of PHP.
-func trim(value string) string { return phpvalue.Trim(value) }

@@ -12,6 +12,7 @@ import (
 	"app/internal/access"
 	"app/internal/api"
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 )
 
 func auditValue(text *string) *string {
@@ -59,7 +60,7 @@ func writeAudit(ctx context.Context, c *api.Context, tx *sql.Tx, event, resource
 	}
 	title := strings.Split(action, "_")
 	for i, word := range title {
-		title[i] = strings.ToUpper(word[:1]) + word[1:]
+		title[i] = phpvalue.UCFirst(word)
 	}
 	metadata, err := json.Marshal(meta)
 	if err != nil {

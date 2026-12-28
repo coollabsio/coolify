@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/identity"
 	"app/internal/phpserialize"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/websession"
 
@@ -36,7 +36,7 @@ func texts(c *webauth.Context, nullable bool, names ...string) error {
 	for _, name := range names {
 		value := c.Input[name]
 		label := strings.ReplaceAll(name, "_", " ")
-		if text, ok := value.(string); !nullable && (value == nil || ok && websession.Trim(text) == "") {
+		if text, ok := value.(string); !nullable && (value == nil || ok && !phpvalue.Filled(text)) {
 			invalid.Errors = append(invalid.Errors, websession.FieldError{Field: name, Message: "The " + label + " field is required."})
 		} else if value != nil && !ok {
 			invalid.Errors = append(invalid.Errors, websession.FieldError{Field: name, Message: "The " + label + " field must be a string."})
@@ -53,7 +53,7 @@ func StoreLogin(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	started := time.Now()
-	email := apiwrite.Lower(c.Input.String("email"))
+	email := phpvalue.ASCIILower(c.Input.String("email"))
 	user, err := webauth.LoadUser(c, c.App.DB, "email=$1", email)
 	if err != nil {
 		return nil, err

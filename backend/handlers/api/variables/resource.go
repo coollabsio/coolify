@@ -8,6 +8,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/envvars"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -105,7 +106,7 @@ func (t *target) composeServices(_ *apiwrite.Validation, _ string, value any) []
 
 func normalizeKey(in apiwrite.Input) {
 	if in.Has("key") {
-		in.Set("key", apiwrite.Trim(in.Text("key")))
+		in.Set("key", phpvalue.StrTrim(in.Text("key")))
 	}
 }
 
@@ -437,19 +438,12 @@ func (t *target) serialize(c *apiwrite.Call, rec *apiwrite.Record) (*apiwrite.Ma
 		if err != nil {
 			return nil, err
 		}
-		fields["real_value"] = optional(shown)
+		fields["real_value"] = phpvalue.Nullable(shown)
 		if rec.Has("value") {
-			fields["value"] = optional(value)
+			fields["value"] = phpvalue.Nullable(value)
 		}
 	}
 	return serialize(rec, fields, "id", "resourceable_id", "resourceable_type", "uses_legacy_escaping"), nil
-}
-
-func optional(text *string) any {
-	if text == nil {
-		return nil
-	}
-	return *text
 }
 
 // serialize sorts the fields as serializeApiResponse() does. extra replaces the columns of the same

@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"app/internal/access"
 	"app/internal/cryptreader"
+	"app/internal/phpvalue"
 	"app/internal/redaction"
 )
 
@@ -163,13 +163,13 @@ func (rec DatabaseRecord) address(connection func() (user, password string, hidd
 		if ssl {
 			scheme, port = "rediss", "6380"
 		}
-		auth = ":" + databaseURLEscape(pass) + "@"
+		auth = ":" + phpvalue.RawURLEncode(pass) + "@"
 		if rec.engine.name == "redis" {
 			_, tag, _ := strings.Cut(databaseText(d, "image"), ":")
 			suffix := strings.TrimLeft(tag, "0123456789")
 			n, _ := strconv.Atoi(strings.TrimSuffix(tag, suffix))
 			if n > 6 || (n == 6 && strings.HasPrefix(suffix, ".")) {
-				auth = databaseURLEscape(username) + auth
+				auth = phpvalue.RawURLEncode(username) + auth
 			} else {
 				auth = strings.TrimPrefix(auth, ":")
 			}
@@ -179,7 +179,7 @@ func (rec DatabaseRecord) address(connection func() (user, password string, hidd
 	}
 	prefix = scheme + "://" + auth
 	if user != "" {
-		encode := func(key string) string { return databaseURLEscape(databaseText(d, key)) }
+		encode := func(key string) string { return phpvalue.RawURLEncode(databaseText(d, key)) }
 		prefix += encode(user) + ":" + encode(password) + "@"
 	}
 	return prefix, port, path, nil
@@ -198,5 +198,3 @@ func (rec DatabaseRecord) addParents(ctx context.Context, db *sql.DB) error {
 	rec.data["environment"] = json.RawMessage(raw)
 	return nil
 }
-
-func databaseURLEscape(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }

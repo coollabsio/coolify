@@ -13,6 +13,7 @@ import (
 	"app/internal/imagescan"
 	"app/internal/live"
 	"app/internal/notify"
+	"app/internal/phpvalue"
 	"app/internal/vulnerabilities"
 	"app/models"
 )
@@ -131,7 +132,7 @@ func imageScanDigestJob(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 			"digest": apiwrite.M("resources", vulnerabilities.SortDigest(entries), "ignores", ignoreRows, "servers", serverRows)}}); err != nil {
 			return err
 		}
-		cache := environment(d).Cache
+		cache := d.Cache()
 		for _, i := range ignores {
 			if err := cache.Put(ctx, i.key(), i.ends.Format(iso8601), i.ends.AddDate(0, 0, 1).Sub(d.Now())); err != nil {
 				return err
@@ -163,7 +164,7 @@ func (i endingIgnore) key() string { return "image-scan-digest:ignore:" + itoa(i
 
 // endingIgnores are the ignores that end soon and that no digest named with this date.
 func endingIgnores(ctx context.Context, d *live.Deps, team int64) (list []endingIgnore, err error) {
-	cache, now := environment(d).Cache, d.Now().UTC()
+	cache, now := d.Cache(), d.Now().UTC()
 	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		rows, err := u.Tx.QueryContext(ctx, `SELECT id,resource_type,resource_id,vulnerability_id,package,expires_at FROM image_scan_ignores
  WHERE team_id=$1 AND expires_at>$2 AND expires_at<=$3 ORDER BY expires_at,id`, team, now.Format(time.DateTime), now.AddDate(0, 0, endingIgnoreDays).Format(time.DateTime))
@@ -184,7 +185,7 @@ func endingIgnores(ctx context.Context, d *live.Deps, team int64) (list []ending
 				return err
 			}
 			i.ends = i.ends.UTC()
-			i.row = apiwrite.M("resource", nil, "id", orNil(vulnerability), "package", orNil(name), "expires_at", i.ends.Format(time.DateOnly))
+			i.row = apiwrite.M("resource", nil, "id", phpvalue.NullText(vulnerability), "package", phpvalue.NullText(name), "expires_at", i.ends.Format(time.DateOnly))
 			list, owners = append(list, i), append(owners, o)
 		}
 		if err := cmp.Or(rows.Err(), rows.Close()); err != nil {
@@ -218,13 +219,6 @@ func endingIgnores(ctx context.Context, d *live.Deps, team int64) (list []ending
 	return fresh, nil
 }
 
-func orNil(text sql.NullString) any {
-	if !text.Valid {
-		return nil
-	}
-	return text.String
-}
-
 type failingServer struct {
 	id         int64
 	uuid, name string
@@ -238,7 +232,7 @@ func failingServers(ctx context.Context, d *live.Deps, team int64) (list []faili
 		return nil, err
 	}
 	defer rows.Close()
-	cache := environment(d).Cache
+	cache := d.Cache()
 	for rows.Next() {
 		var s failingServer
 		if err := rows.Scan(&s.id, &s.uuid, &s.name); err != nil {

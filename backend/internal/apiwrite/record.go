@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"app/internal/handoff"
 )
 
 func parseModels(raw []byte) (map[string]*Model, error) {
@@ -41,6 +43,11 @@ func (r *Record) ID() int64 { return Int(r.raw.Get("id")) }
 
 // UUID returns the uuid column.
 func (r *Record) UUID() string { return String(r.raw.Get("uuid")) }
+
+// Ref is the model argument of a job.
+func (r *Record) Ref() handoff.ModelRef {
+	return handoff.Model(handoff.ShortName(r.Model.Class), r.ID())
+}
 
 // Raw is the column value without casts: nil, bool, int64, float64 or string.
 func (r *Record) Raw(field string) any { return r.raw.Get(field) }

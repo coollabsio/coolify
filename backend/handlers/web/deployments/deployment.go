@@ -100,7 +100,7 @@ func ShowState(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource,
 // toastOf answers an exception that PHP catches with an error toast.
 func toastOf(c *webauth.Context, err error) (*webauth.Response, error) {
 	if text, ok := resourcepage.Shown(err); ok {
-		return resourcepage.Answer(c, nil, resourcepage.Failure(resources.E(text)))
+		return resourcepage.Answer(c, nil, resourcepage.Failure(phpvalue.EscapeHTML(text)))
 	}
 	return nil, err
 }
@@ -130,7 +130,7 @@ func Cancel(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d 
 		if !ok {
 			return nil, err
 		}
-		return withState(c, u, app, d, resourcepage.Failure(resources.E(text)))
+		return withState(c, u, app, d, resourcepage.Failure(phpvalue.EscapeHTML(text)))
 	}
 	current, err := models.Lock[models.ApplicationDeploymentQueue](u.Ctx, d.ID)
 	if err != nil {
@@ -173,7 +173,7 @@ func Cancel(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d 
 	if !ok {
 		return nil, webauth.Keep(failed)
 	}
-	return withState(c, u, app, d, resourcepage.Failure(resources.E(text)))
+	return withState(c, u, app, d, resourcepage.Failure(phpvalue.EscapeHTML(text)))
 }
 
 // cancelledOn is the server of the team that the deployment used, or nil.
@@ -249,7 +249,7 @@ func DeployAnyway(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resour
 		return toastOf(c, err)
 	}
 	if result.Status != deployqueue.StatusQueued {
-		return resourcepage.Answer(c, nil, resources.Toast{Type: "error", Title: "Deploy did not start.", Text: resources.E(result.Message)})
+		return resourcepage.Answer(c, nil, resources.Toast{Type: "error", Title: "Deploy did not start.", Text: phpvalue.EscapeHTML(result.Message)})
 	}
 	return resourcepage.Answer(c, inertia.P("redirect", resourcepage.DeploymentURL(c, app, uuid)), resourcepage.Success("Deploy started."))
 }

@@ -14,6 +14,7 @@ import (
 	"app/internal/jobs/misc"
 	jobs "app/internal/jobs/servers"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 	"app/internal/privatekeys"
 	"app/internal/proxy"
 	"app/internal/remote"
@@ -23,12 +24,7 @@ import (
 	"app/internal/webauth"
 )
 
-// Refusal is an exception of PHP code with a text for the user.
-type Refusal string
-
-func (r Refusal) Error() string { return string(r) }
-
-// RefusedHTML is a Refusal whose text is HTML already.
+// RefusedHTML is a webauth.Refusal whose text is HTML already.
 type RefusedHTML string
 
 func (r RefusedHTML) Error() string { return string(r) }
@@ -46,11 +42,12 @@ func Validate(in apiwrite.Input, messages apiwrite.Messages, rules ...apiwrite.F
 	return nil
 }
 
-// Message is $e->getMessage() of the exceptions that PHP shows to the user. ok is false for any other error: that is a
+// Message is $e->getMessage() of the exceptions that the server and resource pages show to the user, also of remote commands, the
+// proxy and cloud providers. ok is false for any other error: that is a
 // defect or a lost connection, which gives a 500 and goes to the log.
 func Message(err error) (text string, ok bool) {
 	var (
-		refusal  Refusal
+		refusal  webauth.Refusal
 		markup   RefusedHTML
 		form     InvalidForm
 		command  *remote.Error
@@ -100,7 +97,7 @@ func Escaped(err error) (string, bool) {
 		return string(markup), true
 	}
 	text, ok := Message(err)
-	return serversetup.EscapeHTML(text), ok
+	return phpvalue.EscapeHTML(text), ok
 }
 
 func IsMissing(err error) bool { return errors.Is(err, sql.ErrNoRows) }

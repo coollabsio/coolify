@@ -6,8 +6,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/sentinelmetrics"
-	"app/internal/serversetup"
 	"app/internal/webaction"
 	"app/internal/webauth"
 )
@@ -55,7 +55,7 @@ func MetricsData(c *webauth.Context) (*webauth.Response, error) {
 		if !ok {
 			return nil, err
 		}
-		return c.JSON(http.StatusUnprocessableEntity, inertia.P("message", serversetup.EscapeHTML(text)))
+		return c.JSON(http.StatusUnprocessableEntity, inertia.P("message", phpvalue.EscapeHTML(text)))
 	}
 	// An older Sentinel does not have the other metrics: the page then shows the CPU and the memory only.
 	disk, _ := source.Disk(minutes)

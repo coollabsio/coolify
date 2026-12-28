@@ -6,6 +6,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 )
 
@@ -140,7 +141,7 @@ func (p *Page) checked(fields []checkField, order []int, toggle bool) (enabled b
 		for _, field := range errs.Fields() {
 			messages = append(messages, inertia.Prop{Name: field, Value: errs.FirstOf(field)})
 		}
-		refused, err = Toasts(p.Context, inertia.P("fieldErrors", messages), Toast{"error", "Error", E(errs.Summary())})
+		refused, err = Toasts(p.Context, inertia.P("fieldErrors", messages), Toast{"error", "Error", phpvalue.EscapeHTML(errs.Summary())})
 		return enabled, refused, err
 	}
 	for _, field := range fields {

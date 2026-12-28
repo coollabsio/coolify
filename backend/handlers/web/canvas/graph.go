@@ -12,6 +12,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/places"
+	"app/internal/resourcestatus"
 	"app/internal/teamresources"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
@@ -160,7 +161,7 @@ func (c *canvasAPI) graph(resources []*teamresources.Resource) (*graph, error) {
 		}
 		types := map[string]string{"applications": "application", "services": "service"}
 		node.props = inertia.P("id", r.UUID, "type", cmp.Or(types[r.Table], "database"), "name", r.Name, "status", d.status,
-			"zone", nullable(node.zone), "extra_zones", node.extra, "urls", d.urls, "kind", kind, "subtitle", subtitle(d.subtitle...), "children", d.children,
+			"zone", phpvalue.OrNil(node.zone), "extra_zones", node.extra, "urls", d.urls, "kind", kind, "subtitle", subtitle(d.subtitle...), "children", d.children,
 			"link", c.RouteURL(r.Page("configuration"), r.Params()...), "logo", pictures[r.Key()], "security", security, "saved", positionIn(saved[r.EnvironmentID], r.UUID))
 		out.cards = append(out.cards, node)
 	}
@@ -222,10 +223,7 @@ func (c *canvasAPI) details(table string, ids []int64, out map[string]*cardDetai
 				return err
 			}
 			d := add(id)
-			d.status, d.urls, d.kind = teamresources.ReadableStatus(status), splitURLs(domains), pack
-			if len(others[id]) > 0 {
-				d.status = teamresources.CombinedStatus(status, others[id])
-			}
+			d.status, d.urls, d.kind = resourcestatus.DestinationStatus(status, others[id]), splitURLs(domains), pack
 			build := ""
 			if pack != nil {
 				build = *pack
@@ -294,7 +292,7 @@ func (c *canvasAPI) details(table string, ids []int64, out map[string]*cardDetai
 		var status, image string
 		err := rows.Scan(&id, &status, &image)
 		d := add(id)
-		d.status, d.kind, d.subtitle = teamresources.ReadableStatus(status), &engine[0], []string{engine[1], image}
+		d.status, d.kind, d.subtitle = resourcestatus.DestinationStatus(status, nil), &engine[0], []string{engine[1], image}
 		return err
 	}, ids)
 }
@@ -315,13 +313,6 @@ func (c *canvasAPI) zones(ids []int64) (map[int64]inertia.Props, error) {
 		out[id] = inertia.P("id", uuid, "name", name, "ip", ip, "is_reachable", reachable, "is_usable", usable, "link", c.RouteURL("server.show", "server_uuid", uuid))
 		return err
 	}, ids)
-}
-
-func nullable(text string) any {
-	if text == "" {
-		return nil
-	}
-	return text
 }
 
 func splitURLs(domains string) []string {

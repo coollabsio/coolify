@@ -13,7 +13,6 @@ import (
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
-	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -138,7 +137,7 @@ func DismissTemplate(p *resources.Page) (*webauth.Response, error) {
 var acceptedRules = []apiwrite.FieldRules{apiwrite.F("accepted", "array"), apiwrite.F("accepted.*", "integer|min:0")}
 
 func acceptedHunks(in apiwrite.Input) (accepted []int64) {
-	for _, index := range webaction.Elements(in.Get("accepted")) {
+	for _, index := range phpvalue.Items(in.Get("accepted")) {
 		accepted = append(accepted, apiwrite.Int(index))
 	}
 	return accepted
@@ -228,14 +227,14 @@ func RestoreRevision(p *resources.Page) (*webauth.Response, error) {
 	if revision == nil {
 		return resources.Error(p.Context, "The revision was not found.")
 	}
-	return persistTemplate(p, revision.DockerComposeRaw, resourcepage.Pointed(revision.TemplateReferenceHash), revision, "Compose restored. Redeploy the service for it to take effect.")
+	return persistTemplate(p, revision.DockerComposeRaw, phpvalue.Nullable(revision.TemplateReferenceHash), revision, "Compose restored. Redeploy the service for it to take effect.")
 }
 
 // persistTemplate is ServiceTemplateUpdate::persist(): it saves the Compose file and keeps the previous one.
 func persistTemplate(p *resources.Page, source string, hash any, restored *models.ServiceTemplateRevision, message string) (*webauth.Response, error) {
 	if err := compose.Validate(source); err != nil {
 		if refused, ok := errors.AsType[*compose.Error](err); ok {
-			return resources.Error(p.Context, resources.E("The compose is not valid: "+refused.Message))
+			return resources.Error(p.Context, phpvalue.EscapeHTML("The compose is not valid: "+refused.Message))
 		}
 		return nil, err
 	}
@@ -268,7 +267,7 @@ func persistTemplate(p *resources.Page, source string, hash any, restored *model
 		return err
 	})
 	if refused, ok := errors.AsType[*compose.Error](err); ok {
-		return resources.Error(p.Context, resources.E(refused.Message))
+		return resources.Error(p.Context, phpvalue.EscapeHTML(refused.Message))
 	}
 	if err != nil {
 		return nil, err

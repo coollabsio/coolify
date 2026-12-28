@@ -8,6 +8,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/dockerconf"
+	"app/internal/phpvalue"
 	"app/internal/secretmanager"
 	"app/models"
 )
@@ -90,20 +91,20 @@ func (i *importer) application(payload *apiwrite.Map, environment *models.Enviro
 		attributes.Set("health_check_response_text", nil)
 	}
 	i.place(attributes, payload, uuid, environment)
-	name := text1(get(attributes, "name", uuid))
+	name := apiwrite.String(get(attributes, "name", uuid))
 
 	source := payload.Get("source")
-	kind, _ := at(source, "type").(string)
+	kind, _ := phpvalue.At(source, "type").(string)
 	var app *apiwrite.Record
-	if gitLabels[kind] != "" && filled(at(source, "uuid")) {
-		app = i.gitApp(kind, text1(at(source, "uuid")))
+	if gitLabels[kind] != "" && apiwrite.Filled(phpvalue.At(source, "uuid")) {
+		app = i.gitApp(kind, apiwrite.String(phpvalue.At(source, "uuid")))
 	}
 	if app != nil {
 		attributes.Set("source_type", app.Model.Class)
 		attributes.Set("source_id", app.ID())
 	}
 	missing := flag(payload, "had_git_source", false) && app == nil
-	if missing || at(source, "system_wide") == true {
+	if missing || phpvalue.At(source, "system_wide") == true {
 		i.gitSources = append(i.gitSources, uuid)
 	}
 	if missing {
@@ -152,14 +153,14 @@ func (i *importer) application(payload *apiwrite.Map, environment *models.Enviro
 	for _, database := range items(payload.Get("databases")) {
 		i.serviceDatabase(database.Map, application)
 	}
-	i.remember("application", text1(get(payload, "uuid", uuid)), application)
+	i.remember("application", apiwrite.String(get(payload, "uuid", uuid)), application)
 	i.count("applications", 1)
 	i.count("previews", asMap(payload.Get("previews")).Len())
 }
 
 // databaseKind is the model of a database, or empty for an unknown type.
 func databaseKind(payload *apiwrite.Map) string {
-	class := text1(get(payload, "type", "StandalonePostgresql"))
+	class := apiwrite.String(get(payload, "type", "StandalonePostgresql"))
 	at := slices.IndexFunc(apiwrite.Databases, func(kind string) bool { return apiwrite.ModelOf(kind).Class == `App\Models\`+class })
 	if at < 0 {
 		return ""
@@ -170,7 +171,7 @@ func databaseKind(payload *apiwrite.Map) string {
 func (i *importer) database(payload *apiwrite.Map, environment *models.Environment) {
 	kind := databaseKind(payload)
 	if kind == "" {
-		panic(stop{Problem("Unsupported database type: " + text1(payload.Get("type")))})
+		panic(stop{Problem("Unsupported database type: " + apiwrite.String(payload.Get("type")))})
 	}
 	uuid := i.resourceUUID(payload, "database")
 	attributes := columns(kind, payload.Get("attributes"), "id", "environment_id", "destination_id", "destination_type")
@@ -187,7 +188,7 @@ func (i *importer) database(payload *apiwrite.Map, environment *models.Environme
 	i.tags(payload.Get("tags"), database)
 	i.databaseBackups(payload.Get("scheduled_backups"), database)
 	i.secretLinks(payload, database, "Database "+database.Text("name"))
-	i.remember("database", text1(get(payload, "uuid", uuid)), database)
+	i.remember("database", apiwrite.String(get(payload, "uuid", uuid)), database)
 	i.count("databases", 1)
 }
 
@@ -216,7 +217,7 @@ func (i *importer) service(payload *apiwrite.Map, environment *models.Environmen
 	for _, sent := range items(payload.Get("databases")) {
 		i.serviceDatabase(sent.Map, service)
 	}
-	i.remember("service", text1(get(payload, "uuid", uuid)), service)
+	i.remember("service", apiwrite.String(get(payload, "uuid", uuid)), service)
 	i.count("services", 1)
 }
 
@@ -241,7 +242,7 @@ func (i *importer) part(kind, fallback string, payload *apiwrite.Map, owner *api
 	}
 	attributes.Set("status", status)
 	part := i.create(kind, uuid, attributes)
-	i.remember(kind, text1(get(payload, "uuid", uuid)), part)
+	i.remember(kind, apiwrite.String(get(payload, "uuid", uuid)), part)
 	return part
 }
 
@@ -260,13 +261,13 @@ func (i *importer) variables(list any, resource *apiwrite.Record, preview bool) 
 		if preview || flag(variable.Map, "is_preview", false) {
 			scope = "preview:"
 		}
-		last.Set(scope+text1(variable.Get("key")), variable.Map)
+		last.Set(scope+apiwrite.String(variable.Get("key")), variable.Map)
 	}
 	for _, name := range last.Keys() {
 		variable := last.Get(name).(*apiwrite.Map)
 		record := i.New("environment_variable")
 		// The mutator refuses names that only older versions accepted, such as my-var.
-		record.SetRaw("key", text1(variable.Get("key")))
+		record.SetRaw("key", apiwrite.String(variable.Get("key")))
 		values := fields(variable, "value", "config_meta", "comment", "compose_services", "order")
 		values.Set("is_preview", preview || flag(variable, "is_preview", false))
 		for _, field := range []string{"is_literal", "is_multiline", "is_production_value_copy", "is_shown_once", "is_shared", "is_required", "preserve_compose_null"} {
@@ -276,8 +277,8 @@ func (i *importer) variables(list any, resource *apiwrite.Record, preview bool) 
 		for _, field := range []string{"is_runtime", "is_buildtime", "uses_legacy_escaping"} {
 			values.Set(field, flag(variable, field, true))
 		}
-		if filled(variable.Get("version")) {
-			values.Set("version", text1(variable.Get("version")))
+		if apiwrite.Filled(variable.Get("version")) {
+			values.Set("version", apiwrite.String(variable.Get("version")))
 		}
 		values.Set("resourceable_type", resource.Model.Class)
 		values.Set("resourceable_id", resource.ID())
@@ -290,8 +291,8 @@ func (i *importer) variables(list any, resource *apiwrite.Record, preview bool) 
 // kept is the uuid of the bundle for records that keep it in every mode, or a new one when it is taken.
 func (i *importer) kept(kind string, payload *apiwrite.Map) string {
 	uuid := ""
-	if filled(payload.Get("uuid")) {
-		uuid = text1(payload.Get("uuid"))
+	if apiwrite.Filled(payload.Get("uuid")) {
+		uuid = apiwrite.String(payload.Get("uuid"))
 	}
 	return i.freeUUID(kind, uuid, 0)
 }
@@ -308,16 +309,16 @@ func (i *importer) volumes(list any, resource *apiwrite.Record) {
 		values.Set("resource_id", resource.ID())
 		volume := i.create("local_persistent_volume", i.kept("local_persistent_volume", sent.Map), values)
 		i.rememberVolume(sent.Map, volume)
-		if filled(sent.Get("standalone_sqlite_uuid")) {
-			i.sqlite = append(i.sqlite, sqliteLink{volume, text1(sent.Get("standalone_sqlite_uuid"))})
+		if apiwrite.Filled(sent.Get("standalone_sqlite_uuid")) {
+			i.sqlite = append(i.sqlite, sqliteLink{volume, apiwrite.String(sent.Get("standalone_sqlite_uuid"))})
 		}
 	}
 }
 
 func (i *importer) rememberVolume(payload *apiwrite.Map, volume *apiwrite.Record) {
 	i.remember("volume", volume.UUID(), volume)
-	if filled(payload.Get("uuid")) {
-		i.remember("volume", text1(payload.Get("uuid")), volume)
+	if apiwrite.Filled(payload.Get("uuid")) {
+		i.remember("volume", apiwrite.String(payload.Get("uuid")), volume)
 	}
 }
 
@@ -360,7 +361,7 @@ func (i *importer) files(list any, resource *apiwrite.Record) {
 			field, name string
 			pattern     *regexp.Regexp
 		}{{"chown", "owner", fileOwner}, {"chmod", "mode", fileMode}} {
-			if text, ok := sent.Get(check.field).(string); filled(sent.Get(check.field)) && (!ok || !check.pattern.MatchString(text)) {
+			if text, ok := sent.Get(check.field).(string); apiwrite.Filled(sent.Get(check.field)) && (!ok || !check.pattern.MatchString(text)) {
 				panic(stop{Problem("Invalid imported file " + check.name + ".")})
 			}
 		}
@@ -412,7 +413,7 @@ func (i *importer) tags(list any, resource *apiwrite.Record) {
 // storages are the imported storages of a backup schedule, primary first. Older bundles have only the primary one.
 func (i *importer) storages(backup *apiwrite.Map, of string) (ids []int64, primary any) {
 	ids = []int64{}
-	for _, uuid := range append([]any{backup.Get("s3_storage_uuid")}, Values(backup.Get("s3_storage_uuids"))...) {
+	for _, uuid := range append([]any{backup.Get("s3_storage_uuid")}, phpvalue.ArrayItems(backup.Get("s3_storage_uuids"))...) {
 		text, _ := uuid.(string)
 		if storage := i.made["s3_storage"][text]; storage != nil && !slices.Contains(ids, storage.ID()) {
 			ids = append(ids, storage.ID())
@@ -463,7 +464,7 @@ func (i *importer) databaseBackups(list any, database *apiwrite.Record) {
 func (i *importer) volumeBackups(list []any) {
 	for _, value := range list {
 		payload := asMap(value)
-		volume := i.made["volume"][text1(payload.Get("backupable_uuid"))]
+		volume := i.made["volume"][apiwrite.String(payload.Get("backupable_uuid"))]
 		if volume == nil {
 			continue
 		}
@@ -485,7 +486,7 @@ func (i *importer) volumeBackups(list []any) {
 // secretLinks imports the secret manager sources of a resource. Older bundles have one link, the default source.
 func (i *importer) secretLinks(payload *apiwrite.Map, resource *apiwrite.Record, label string) {
 	links := payload.Get("secret_manager_links")
-	if !isList(links) {
+	if !phpvalue.IsArray(links) {
 		links = []any{payload.Get("secret_manager_link")}
 	}
 	for _, link := range items(links) {
@@ -527,8 +528,8 @@ func (i *importer) previews(list []item, application *apiwrite.Record) {
 			except = preview.ID()
 		}
 		// A domain is unique on the instance, so only a preview of the team can lose it.
-		if fqdn := sent.Get("fqdn"); filled(fqdn) {
-			conflicts := trashed("fqdn=$1 AND id<>$2", text1(fqdn), except)
+		if fqdn := sent.Get("fqdn"); apiwrite.Filled(fqdn) {
+			conflicts := trashed("fqdn=$1 AND id<>$2", apiwrite.String(fqdn), except)
 			if slices.ContainsFunc(conflicts, func(conflict *apiwrite.Record) bool { return !i.ofTeam(conflict) }) {
 				panic(stop{invalid("previews", "An imported preview domain conflicts with a preview outside the target team.")})
 			}
@@ -558,12 +559,12 @@ func (i *importer) previews(list []item, application *apiwrite.Record) {
 				check1(i.Save(preview))
 			}
 			check1(preview.Fill(values))
-			if i.Preserve && filled(sent.Get("uuid")) {
+			if i.Preserve && apiwrite.Filled(sent.Get("uuid")) {
 				check1(preview.Set("uuid", uuid))
 			}
 			check1(i.Save(preview))
 		}
-		i.remember("preview", text1(get(sent.Map, "uuid", preview.UUID())), preview)
+		i.remember("preview", apiwrite.String(get(sent.Map, "uuid", preview.UUID())), preview)
 		// A second import of the same preview keeps its volumes.
 		if created || !must(models.Exists[models.LocalPersistentVolume](i.Ctx, "resource_type=$1 AND resource_id=$2", preview.Model.Class, preview.ID())) {
 			i.volumes(sent.Get("persistent_storages"), preview)

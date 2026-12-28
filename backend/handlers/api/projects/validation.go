@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 )
 
 // Match ValidationPatterns::nameRules(false) and descriptionRules(). Go's
@@ -99,7 +99,7 @@ func validateFields(w http.ResponseWriter, r *http.Request, requireName, allowDe
 			continue
 		}
 		text, isString := value.(string)
-		text = apiwrite.Trim(text)
+		text = phpvalue.StrTrim(text)
 		if value == nil || (isString && text == "") {
 			if key == "name" {
 				fields[key] = &text

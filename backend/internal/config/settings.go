@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 
 	laravel "go.laravel.com/config"
 )
@@ -249,7 +250,7 @@ func read(variables []string) *Settings {
 
 	s.ID, s.Port, s.UIStack = e.text("APP_ID", ""), e.filled("APP_PORT", "8000"), e.text("UI_STACK", "")
 	// Without the second condition, a program that starts without Load would open Coolify Cloud to teams without a plan.
-	s.Cloud = e.is("COOLIFY_CLOUD", false) || !truthy(e.text("SELF_HOSTED", "1"))
+	s.Cloud = e.is("COOLIFY_CLOUD", false) || !phpvalue.Truthy(e.text("SELF_HOSTED", "1"))
 	s.GoOnly, s.Headless = e.is("COOLIFY_GO_ONLY", false), e.is("COOLIFY_HEADLESS", false)
 	s.CacheURL, s.QueueURL = e.text("COOLIFY_CACHE_URL", ""), e.text("COOLIFY_QUEUE_URL", "")
 	s.RedisPrefix = e.text("REDIS_PREFIX", slug+"_database_")
@@ -259,7 +260,7 @@ func read(variables []string) *Settings {
 	root := e.filled("COOLIFY_ROOT", "..")
 	s.Paths = Paths{Root: root, Storage: e.filled("COOLIFY_STORAGE_PATH", filepath.Join(root, "storage")), WebStorage: e.filled("COOLIFY_STORAGE", filepath.Join(root, "storage")),
 		Public: e.filled("COOLIFY_PUBLIC", filepath.Join(root, "public")), Data: e.filled("BASE_CONFIG_PATH", "/data/coolify")}
-	if s.Version = strings.TrimSpace(e.text("COOLIFY_VERSION", "")); !truthy(s.Version) {
+	if s.Version = strings.TrimSpace(e.text("COOLIFY_VERSION", "")); !phpvalue.Truthy(s.Version) {
 		s.Version, _ = stableVersion(root)
 	}
 
@@ -297,7 +298,7 @@ func read(variables []string) *Settings {
 		RetryBaseDelay:        e.number("SSH_RETRY_BASE_DELAY", 2),
 		RetryMaxDelay:         e.number("SSH_RETRY_MAX_DELAY", 30),
 		RetryMultiplier:       e.number("SSH_RETRY_MULTIPLIER", 2),
-		HostKeyChecking:       strings.ToLower(strings.Trim(e.text("SSH_HOST_KEY_CHECKING", "warn"), " \n\r\t\v\x00")),
+		HostKeyChecking:       strings.ToLower(phpvalue.Trim(e.text("SSH_HOST_KEY_CHECKING", "warn"))),
 	}
 	if s.SSH.CommandTimeout <= 0 {
 		s.SSH.CommandTimeout = 3600
@@ -328,7 +329,7 @@ func read(variables []string) *Settings {
 
 	s.SeedDefaults, s.Migrate = e.is("SEEDER_ENABLED", true), e.is("MIGRATION_ENABLED", true)
 	if raw, found := e["AUTOUPDATE"]; found && raw != "null" && raw != "(null)" {
-		on := truthy(native(raw))
+		on := phpvalue.Truthy(native(raw))
 		s.AutoUpdate = &on
 	}
 	s.MemoryLimit, s.WebListen = e.text("COOLIFY_GO_MEMORY_LIMIT", ""), e.text("COOLIFY_GO_WEB_LISTEN", "")

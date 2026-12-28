@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"app/internal/phpvalue"
 	"app/internal/vulnerabilities"
 )
 
@@ -103,7 +104,7 @@ func selectTags(current *version, tags []string) newerTags {
 func tagLines(text string) []string {
 	var tags []string
 	for line := range strings.SplitSeq(text, "\n") {
-		if line = strings.Trim(line, " \t\n\r\x00\v"); line != "" {
+		if line = phpvalue.Trim(line); line != "" {
 			tags = append(tags, line)
 		}
 	}

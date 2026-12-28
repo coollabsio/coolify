@@ -3,11 +3,11 @@ package projects
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 
 	"app/internal/access"
 	"app/internal/api"
+	"app/internal/apipage"
 	"app/internal/apiview"
 )
 
@@ -40,41 +40,35 @@ func findEnvironment(environments []Environment, key string) *Environment {
 
 func ShowEnvironment(c *api.Context) {
 	w, r, db, p := c.W, c.R, c.DB, c.P
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	fail := func(code int, msg string) {
-		w.WriteHeader(code)
-		json.NewEncoder(w).Encode(map[string]string{"message": msg})
-	}
 	uuid, key := r.PathValue("uuid"), r.PathValue("environment_name_or_uuid")
 	if uuid == "" || uuid == "0" {
-		fail(422, "UUID is required.")
+		apipage.Message(w, 422, "UUID is required.")
 		return
 	}
 	if key == "" || key == "0" {
-		fail(422, "Environment name or UUID is required.")
+		apipage.Message(w, 422, "Environment name or UUID is required.")
 		return
 	}
 	project, err := Detail(r.Context(), db, p, uuid)
 	if errors.Is(err, sql.ErrNoRows) {
-		fail(404, "Project not found.")
+		apipage.Message(w, 404, "Project not found.")
 		return
 	}
 	if err != nil {
-		fail(500, "Server Error")
+		apipage.Failed(w)
 		return
 	}
 	env := findEnvironment(project.Environments, key)
 	if env == nil {
-		fail(404, "Environment not found.")
+		apipage.Message(w, 404, "Environment not found.")
 		return
 	}
 	result, err := loadEnvironment(r.Context(), db, p, *env)
 	if err != nil {
-		fail(500, "Server Error")
+		apipage.Failed(w)
 		return
 	}
-	json.NewEncoder(w).Encode(result)
+	apipage.Write(w, 200, result)
 }
 
 func loadEnvironment(ctx context.Context, db *sql.DB, p access.Principal, env Environment) (*environmentDetails, error) {

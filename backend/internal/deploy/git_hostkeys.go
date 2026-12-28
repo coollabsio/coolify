@@ -9,6 +9,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/gitclone"
+	"app/internal/phptime"
 )
 
 // The deployment page looks for this text.
@@ -89,7 +90,7 @@ func (d *deployment) saveKnownHosts() {
 		if len(added) == 0 {
 			return nil
 		}
-		_, err := u.Tx.ExecContext(u.Ctx, "UPDATE applications SET git_ssh_known_hosts=$2,updated_at=$3 WHERE id=$1 AND deleted_at IS NULL", d.application.ID(), merged, stamp(u.Now()))
+		_, err := u.Tx.ExecContext(u.Ctx, "UPDATE applications SET git_ssh_known_hosts=$2,updated_at=$3 WHERE id=$1 AND deleted_at IS NULL", d.application.ID(), merged, phptime.DateTime(u.Now()))
 		return err
 	})
 	name := func(line string) string {

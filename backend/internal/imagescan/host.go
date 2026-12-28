@@ -10,10 +10,10 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/serverupdates"
 )
 
@@ -63,7 +63,7 @@ func failureOf(err error) (known *failure, expected bool) {
 
 // tail is the last part of an output.
 func tail(output string) string {
-	output = strings.Trim(output, " \t\n\r\x00\v")
+	output = phpvalue.Trim(output)
 	if output == "" {
 		return "(no output)"
 	}
@@ -264,7 +264,7 @@ func (s *Scanner) scanHost(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	return s.storeHost(ctx, db, grype, built, strings.Trim(kernel, " \t\n\r\x00\v"))
+	return s.storeHost(ctx, db, grype, built, phpvalue.Trim(kernel))
 }
 
 // storeHost stores the relevant findings. The ones of an installed kernel that does not run come last and are only counted.

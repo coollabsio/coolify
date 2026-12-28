@@ -11,10 +11,11 @@ import (
 	"app/internal/dns"
 	"app/internal/handoff"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/servers"
-	"app/internal/serversetup"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -40,7 +41,7 @@ func (s *Server) deletion(c *webauth.Context) (d deletion, err error) {
 	if err != nil {
 		return d, err
 	}
-	err = each(c, `SELECT a.name,COALESCE(m.name,'') FROM applications a
+	err = webshell.Rows(c, `SELECT a.name,COALESCE(m.name,'') FROM applications a
  LEFT JOIN standalone_dockers d ON a.destination_type='App\Models\StandaloneDocker' AND d.id=a.destination_id
  LEFT JOIN swarm_dockers w ON a.destination_type='App\Models\SwarmDocker' AND w.id=a.destination_id
  LEFT JOIN servers m ON m.id=COALESCE(d.server_id,w.server_id) AND m.deleted_at IS NULL
@@ -165,7 +166,7 @@ func DangerDestroy(c *webauth.Context) (*webauth.Response, error) {
 		if !ok {
 			return nil, err
 		}
-		return c.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", "error", "title", "Error", "description", text)))
+		return c.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast("error", text)))
 	}
 	return c.JSON(http.StatusOK, inertia.P("redirect", c.Path("server.index")))
 }
@@ -249,7 +250,7 @@ func (s *Server) removeKey(c *webauth.Context, d deletion) error {
 				return err
 			}
 			return webauth.Keep(webaction.RefusedHTML("The SSH key was not removed from the server, so the server was not deleted. Clear the option to delete the server without removing the key.<br><br>Error: " +
-				serversetup.EscapeHTML(failure.Error())))
+				phpvalue.EscapeHTML(failure.Error())))
 		}
 		if removed {
 			return audit("removed")

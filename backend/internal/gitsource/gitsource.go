@@ -10,13 +10,13 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"go.laravel.com/crypt"
 )
@@ -123,12 +123,10 @@ func message(response *outbound.Response, fallback string) string {
 	return apiwrite.String(field(decode(response), "message", fallback))
 }
 
-func rawURLEncode(text string) string { return strings.ReplaceAll(url.QueryEscape(text), "+", "%20") }
-
 func encodePath(path string) string {
 	parts := strings.Split(path, "/")
 	for i := range parts {
-		parts[i] = rawURLEncode(parts[i])
+		parts[i] = phpvalue.RawURLEncode(parts[i])
 	}
 	return strings.Join(parts, "/")
 }

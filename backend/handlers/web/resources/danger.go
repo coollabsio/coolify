@@ -3,12 +3,12 @@ package resources
 import (
 	"net/http"
 	"slices"
-	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/databases"
 	"app/internal/handoff"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/webauth"
 	"app/internal/webplace"
@@ -59,11 +59,6 @@ func answerToast(p *Page, t Toast) (*webauth.Response, error) {
 	return p.JSON(http.StatusOK, inertia.P("toast", t.props()))
 }
 
-// model is the handoff reference of the resource.
-func (p *Page) model() handoff.ModelRef {
-	return handoff.Model(strings.TrimPrefix(p.Record.Model.Class, `App\Models\`), p.Record.ID())
-}
-
 func DeleteResource(p *Page) (*webauth.Response, error) {
 	in := p.Form()
 	if err := invalid(in.Validate(nil, apiwrite.F("selectedActions", "present|array"), apiwrite.F("selectedActions.*", "string"))); err != nil {
@@ -80,7 +75,7 @@ func DeleteResource(p *Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	if blocker != "" {
-		return answerToast(p, Toast{"error", "Error", E(blocker)})
+		return answerToast(p, Toast{"error", "Error", phpvalue.EscapeHTML(blocker)})
 	}
 	selected, _ := in.Get("selectedActions").([]any)
 	chosen := func(id string) bool { return slices.Contains(selected, any(id)) }
@@ -88,7 +83,7 @@ func DeleteResource(p *Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	p.Unit.Dispatch(handoff.Job{Class: `App\Jobs\DeleteResourceJob`, Args: handoff.Args{
-		"resource":                p.model(),
+		"resource":                p.Record.Ref(),
 		"deleteVolumes":           chosen("delete_volumes"),
 		"deleteConnectedNetworks": chosen("delete_connected_networks"),
 		"deleteConfigurations":    chosen("delete_configurations"),
@@ -120,10 +115,10 @@ func Flush(p *Page) (*webauth.Response, error) {
 		if output == "" || output == "0" {
 			output = "Failed to flush the database."
 		}
-		return answerToast(p, Toast{"error", "Error", E(output)})
+		return answerToast(p, Toast{"error", "Error", phpvalue.EscapeHTML(output)})
 	}
 	if err != nil {
-		return answerToast(p, Toast{"error", "Error", E(err.Error())})
+		return answerToast(p, Toast{"error", "Error", phpvalue.EscapeHTML(err.Error())})
 	}
 	if err := p.Unit.Audit("ui.database.flushed", apiwrite.M("team_id", p.TeamID, "database_uuid", p.Record.UUID(), "database_name", p.Record.Get("name"))); err != nil {
 		return nil, err

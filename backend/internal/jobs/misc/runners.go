@@ -78,7 +78,7 @@ func texts(raw []byte) (out []string) {
 	return out
 }
 
-func loadExecutions(ctx context.Context, db querier, where string, args ...any) ([]*runnerExecution, error) {
+func loadExecutions(ctx context.Context, db apiwrite.Querier, where string, args ...any) ([]*runnerExecution, error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, github_app_id, uuid, status, github_runner_config_id, server_id, runner_id, workflow_job_id, started_at IS NOT NULL,
  coalesce(repository_full_name, ''), labels, coalesce(is_pull_request, false), provision_attempts, ready_at, started_at, coalesce(updated_at, 'epoch') FROM github_runner_executions WHERE `+where, args...)
 	if err != nil {
@@ -107,7 +107,7 @@ func loadExecution(ctx context.Context, d *live.Deps, id int64) (*runnerExecutio
 	return found[0], nil
 }
 
-func loadRunnerConfigs(ctx context.Context, db querier, where string, args ...any) ([]*runnerConfig, error) {
+func loadRunnerConfigs(ctx context.Context, db apiwrite.Querier, where string, args ...any) ([]*runnerConfig, error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, server_id, labels, allow_pull_requests, max_runners, docker_mode, coalesce(runner_image, ''), coalesce(cpu_limit, ''), coalesce(memory_limit, '')
  FROM github_runner_configs WHERE `+where, args...)
 	if err != nil {
@@ -198,7 +198,7 @@ func reserveRunner(ctx context.Context, d *live.Deps, id int64) (execution *runn
 				return err
 			}
 			if server == nil || !c.matches(wanted.labels) || wanted.isPullRequest && !c.allowPullRequests || server.Role == "deployment" ||
-				server.IP == "host.docker.internal" || server.ID == 0 || !environment(d).Functional(server.Server) {
+				server.IP == "host.docker.internal" || server.ID == 0 || !d.ServerEnv().Functional(server.Server) {
 				continue
 			}
 			count, err := models.Count[models.GithubRunnerExecution](u.Ctx, "github_runner_config_id=$1 AND "+occupying, c.id)
@@ -456,12 +456,12 @@ func reconcileRunnersJob(ctx context.Context, d *live.Deps, raw json.RawMessage)
 	}
 	if args.ServerID != nil {
 		server, err := stopping.LoadServer(ctx, d.DB, *args.ServerID, false)
-		if err != nil || server == nil || !environment(d).Functional(server.Server) {
+		if err != nil || server == nil || !d.ServerEnv().Functional(server.Server) {
 			return err
 		}
 		return reconcileServer(ctx, d, server)
 	}
-	servers, err := column[int64](ctx, d.DB, `SELECT id FROM servers WHERE deleted_at IS NULL AND id IN (SELECT server_id FROM github_runner_configs WHERE is_enabled
+	servers, err := apiwrite.Column[int64](ctx, d.DB, `SELECT id FROM servers WHERE deleted_at IS NULL AND id IN (SELECT server_id FROM github_runner_configs WHERE is_enabled
  UNION SELECT server_id FROM github_runner_executions WHERE `+occupying+`) ORDER BY id`)
 	if err != nil {
 		return err
@@ -471,7 +471,7 @@ func reconcileRunnersJob(ctx context.Context, d *live.Deps, raw json.RawMessage)
 		if err != nil {
 			return err
 		}
-		if server != nil && environment(d).Functional(server.Server) {
+		if server != nil && d.ServerEnv().Functional(server.Server) {
 			if err := pushRunnerJob(ctx, d, "ReconcileGithubRunnersJob", 0, handoff.Args{"serverId": id}); err != nil {
 				return err
 			}
@@ -599,12 +599,12 @@ func runnerFailure(ctx context.Context, d *live.Deps, e *runnerExecution, state 
 // reconcileQueued ends the executions that waited too long for a server, and starts the others. A disabled configuration
 // also counts, because it only pauses the queue.
 func reconcileQueued(ctx context.Context, d *live.Deps) error {
-	apps, err := column[int64](ctx, d.DB, `SELECT github_app_id FROM github_runner_executions WHERE status='queued' GROUP BY github_app_id ORDER BY min(id)`)
+	apps, err := apiwrite.Column[int64](ctx, d.DB, `SELECT github_app_id FROM github_runner_executions WHERE status='queued' GROUP BY github_app_id ORDER BY min(id)`)
 	if err != nil {
 		return err
 	}
 	for _, app := range apps {
-		wait, err := column[int64](ctx, d.DB, `SELECT coalesce(max(capacity_wait_timeout), $2::bigint) FROM github_runner_configs WHERE github_app_id=$1`, app, defaultCapacityWait)
+		wait, err := apiwrite.Column[int64](ctx, d.DB, `SELECT coalesce(max(capacity_wait_timeout), $2::bigint) FROM github_runner_configs WHERE github_app_id=$1`, app, defaultCapacityWait)
 		if err != nil {
 			return err
 		}

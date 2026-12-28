@@ -17,10 +17,10 @@ import (
 	"app/internal/logos"
 	"app/internal/phpvalue"
 	"app/internal/places"
+	"app/internal/resourcestatus"
 	"app/internal/teamresources"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
-	"app/internal/webshell"
 )
 
 // configStatus is ConfigSyncStatus::forEnvironment(), or nil without a link. The message names resources of the
@@ -143,7 +143,7 @@ func Resources(c *webauth.Context) (*webauth.Response, error) {
 	}
 	e := p.Environment
 	return c.Render("Project/Resources", inertia.P(
-		"title", webshell.Limit(e.Name, 10)+" > Resources | Coolify",
+		"title", phpvalue.Shorten(e.Name, 10)+" > Resources | Coolify",
 		"project", inertia.P("uuid", p.Project.UUID, "name", p.Project.Name, "url", c.Path("project.show", "project_uuid", p.Project.UUID)),
 		"environment", inertia.P("uuid", e.UUID, "name", e.Name,
 			"editUrl", link(p.Access.Allows("write", p.Project.UUID, "", ""), "project.environment.edit"),
@@ -242,11 +242,7 @@ func resourceRows(c *webauth.Context, p *places.Place, config any) ([]inertia.Pr
 			var domains, logo any
 			switch table {
 			case "applications":
-				if len(others[r.ID]) > 0 {
-					r.Status = teamresources.CombinedStatus(r.Status, others[r.ID])
-				} else {
-					r.Status = teamresources.ReadableStatus(r.Status)
-				}
+				r.Status = resourcestatus.DestinationStatus(r.Status, others[r.ID])
 				if r.Domains != nil {
 					r.Logo.Domains = *r.Domains
 				}
@@ -255,7 +251,7 @@ func resourceRows(c *webauth.Context, p *places.Place, config any) ([]inertia.Pr
 				r.Status, update = services[r.ID], outdatedTemplate(catalog, r)
 				logo = logos.Service(c, catalog, r.ServiceType, r.Name)
 			default:
-				r.Status = teamresources.ReadableStatus(r.Status)
+				r.Status = resourcestatus.DestinationStatus(r.Status, nil)
 				logo = logos.File(c, logos.Databases[table].Name, logos.Databases[table].Dark, nil)
 			}
 			stopped := strings.HasPrefix(r.Status, "exited") && r.LimitReached

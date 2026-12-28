@@ -141,25 +141,15 @@ func same(a, b any) bool {
 	return slices.EqualFunc(entries(a), entries(b), func(x, y entry) bool { return x.key == y.key && same(x.value, y.value) })
 }
 
-func text(value any) string { return apiwrite.String(value) }
-
 func texts(list []entry) []string {
 	out := make([]string, len(list))
 	for i, e := range list {
-		out[i] = text(e.value)
+		out[i] = apiwrite.String(e.value)
 	}
 	return out
 }
 
-func anyList(list []string) []any {
-	out := make([]any, len(list))
-	for i, item := range list {
-		out[i] = item
-	}
-	return out
-}
-
-func compareText(a, b any) int { return phpvalue.Compare(text(a), text(b)) }
+func compareText(a, b any) int { return phpvalue.Compare(apiwrite.String(a), apiwrite.String(b)) }
 
 func sortTexts(list []string) []string {
 	slices.SortStableFunc(list, phpvalue.Compare)
@@ -173,13 +163,4 @@ func unique(list []string) []string {
 		seen[item] = true
 		return was
 	})
-}
-
-func filled(value any) bool { return !apiwrite.Blank(value) }
-
-func deref(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
 }

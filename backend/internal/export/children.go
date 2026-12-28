@@ -54,7 +54,7 @@ func (x Exporter) children(r resource, result *phpvalue.Map) error {
 func withoutDefaults(entry *phpvalue.Map, defaults map[string]any) *phpvalue.Map {
 	for _, key := range entry.Keys() {
 		value := entry.Get(key)
-		if value == nil || value == "" || sameScalar(defaults[key], value) {
+		if value == nil || value == "" || phpvalue.SameScalar(defaults[key], value) {
 			entry.Delete(key)
 		}
 	}

@@ -14,7 +14,7 @@ import (
 	"app/internal/cloudprovider"
 	"app/internal/cloudservers"
 	"app/internal/inertia"
-	"app/internal/serversetup"
+	"app/internal/phpvalue"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/models"
@@ -66,7 +66,7 @@ func CreateProviderData(c *webauth.Context) (*webauth.Response, error) {
 		if prefix := kind.label + " API error: "; kind.route != "hostinger" && !strings.HasPrefix(message, prefix) {
 			message = prefix + message
 		}
-		return toasts(c, inertia.P("error", message), toast{kind: "error", html: serversetup.EscapeHTML(message)})
+		return toasts(c, inertia.P("error", message), toast{kind: "error", html: phpvalue.EscapeHTML(message)})
 	}
 	data, err := apiwrite.Encode(lists)
 	if err != nil {
@@ -210,7 +210,7 @@ func CreateCloudStore(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		if reached {
-			return webaction.Refusal(overServerLimit)
+			return webauth.Refusal(overServerLimit)
 		}
 		key, err := models.LoadOwned[models.PrivateKey](u.Ctx, c.Team.ID, "id=$2", apiwrite.Int(form.Get("private_key_id")))
 		if err == nil && key == nil {
@@ -228,9 +228,9 @@ func CreateCloudStore(c *webauth.Context) (*webauth.Response, error) {
 		server, err = page.Order(&apiwrite.Call{Unit: u, R: c.R, P: *u.Principal()})
 		if cloudservers.LimitReached(err) {
 			if kind.route == "hetzner" {
-				return webaction.Refusal(overServerLimit)
+				return webauth.Refusal(overServerLimit)
 			}
-			return webaction.Refusal("Server limit reached for your subscription.")
+			return webauth.Refusal("Server limit reached for your subscription.")
 		}
 		return err
 	})
@@ -262,7 +262,7 @@ func newServerFailure(c *webauth.Context, err error) (*webauth.Response, error) 
 	}
 	if paid, ok := errors.AsType[*cloudservers.PurchaseNotSaved](err); ok {
 		log.Printf("the Hostinger VPS %d was purchased but could not be saved for the team %d: %v", paid.ID, c.Team.ID, paid.Cause)
-		shown := []toast{{kind: "error", html: serversetup.EscapeHTML(paid.Error())}}
+		shown := []toast{{kind: "error", html: phpvalue.EscapeHTML(paid.Error())}}
 		if text, ok := webaction.Escaped(paid.Cause); ok {
 			shown = append(shown, toast{kind: "error", html: text})
 		}

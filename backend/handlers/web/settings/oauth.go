@@ -8,10 +8,9 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/notify"
-	"app/internal/phpserialize"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
-	"app/internal/webform"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -58,7 +57,7 @@ func oauthValues(u *apiwrite.Unit, oauth *apiwrite.Record) (*apiwrite.Map, error
 		values.Set(field, oauth.Get(field))
 	}
 	values.Set("client_secret", secret)
-	if !filled(oauth.Text("scopes")) {
+	if !phpvalue.Truthy(oauth.Text("scopes")) {
 		values.Set("scopes", "openid email profile")
 	}
 	for field, fallback := range map[string]any{"require_email_verified": true, "use_pkce": true, "clock_skew_seconds": int64(60)} {
@@ -119,7 +118,7 @@ func showOAuth(c *webauth.Context, selected string, fieldErrors inertia.Props, r
 					props = props.With(field, values.Get(field))
 				}
 			}
-			providers = append(providers, append(props, inertia.P("label", oauthLabel(name), "hasSecret", !webform.Blank(values.Get("client_secret")),
+			providers = append(providers, append(props, inertia.P("label", oauthLabel(name), "hasSecret", !apiwrite.Blank(values.Get("client_secret")),
 				"defaultRedirectUri", base+c.Path("auth.callback", "provider", name), "iconUrl", c.URL("/svgs/"+name+".svg"),
 				"toggleUrl", c.Path("settings.oauth.toggle", "provider", name))...))
 		}
@@ -140,7 +139,7 @@ func showOAuth(c *webauth.Context, selected string, fieldErrors inertia.Props, r
 func answerOAuth(c *webauth.Context, kind, message string, fieldErrors inertia.Props, reset any) (*webauth.Response, error) {
 	c.ForgetSettings()
 	if message != "" {
-		webform.ToastHTML(c, kind, strings.ReplaceAll(webform.Escape(message), webform.Escape("<br/>"), "<br/>"))
+		webshell.FlashToast(c, webshell.HtmlToast(kind, strings.ReplaceAll(phpvalue.EscapeHTML(message), phpvalue.EscapeHTML("<br/>"), "<br/>")))
 	}
 	selected, _ := c.Form().Get("selectedProvider").(string)
 	if err := keepOAuthURL(c, selected); err != nil {
@@ -218,7 +217,7 @@ func fillOAuth(oauth *apiwrite.Record, data *apiwrite.Map) error {
 		return fallback
 	}
 	text := func(field string) any {
-		if value := trim(apiwrite.String(data.Get(field))); value != "" {
+		if value := phpvalue.Trim(apiwrite.String(data.Get(field))); value != "" {
 			return value
 		}
 		return nil
@@ -250,7 +249,7 @@ func couldBeEnabled(oauth *apiwrite.Record, data *apiwrite.Map) bool {
 	case "authentik", "clerk", "oidc":
 		needed = append(needed, oauth.Get("base_url"))
 	}
-	return !slices.ContainsFunc(needed, webform.Blank) && data.Get("client_secret") != "0"
+	return !slices.ContainsFunc(needed, apiwrite.Blank) && data.Get("client_secret") != "0"
 }
 
 // hasOpenID tells whether scopeList() has openid, or the provider does not need it.
@@ -426,7 +425,7 @@ func SaveOAuth(c *webauth.Context) (*webauth.Response, error) {
 					reason = "OIDC scopes must include 'openid'. The provider has been disabled."
 				}
 				if reason != "" {
-					disabled = append(disabled, webform.Escape(reason))
+					disabled = append(disabled, phpvalue.EscapeHTML(reason))
 					if err := oauth.Set("enabled", false); err != nil {
 						return err
 					}
@@ -450,10 +449,10 @@ func SaveOAuth(c *webauth.Context) (*webauth.Response, error) {
 	if selected != "" {
 		return oauthSaved(c, selected, problem)
 	}
-	toasts := []*phpserialize.Value{}
+	toasts := []inertia.Props{}
 	if disabled != nil {
-		toasts = append(toasts, webform.Notice("error", strings.Join(disabled, "<br/>")))
+		toasts = append(toasts, webshell.HtmlToast("error", strings.Join(disabled, "<br/>")))
 	}
-	c.Flash("toasts", phpserialize.List(append(toasts, webform.Notice("success", "Instance settings updated successfully!"))...))
+	webshell.FlashToasts(c, append(toasts, webshell.HtmlToast("success", "Instance settings updated successfully!"))...)
 	return answerOAuth(c, "", "", nil, "*")
 }

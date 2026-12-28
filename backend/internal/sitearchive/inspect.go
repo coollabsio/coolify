@@ -18,6 +18,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"app/internal/phpvalue"
 )
 
 const (
@@ -369,17 +371,13 @@ type paxHeader struct {
 	size *int64
 }
 
-func isDigits(text string) bool {
-	return text != "" && strings.Trim(text, "0123456789") == ""
-}
-
 func paxRecords(data string) (paxHeader, error) {
 	damaged := refuse("The archive has damaged extended headers.")
 	var records paxHeader
 	for data != "" {
 		digits, _, found := strings.Cut(data, " ")
 		length, err := strconv.Atoi(digits)
-		if !found || !isDigits(digits) || err != nil || length <= len(digits)+1 || length > len(data) {
+		if !found || !phpvalue.IsDigits(digits) || err != nil || length <= len(digits)+1 || length > len(data) {
 			return records, damaged
 		}
 		key, value, _ := strings.Cut(data[len(digits)+1:length-1], "=")
@@ -394,7 +392,7 @@ func paxRecords(data string) (paxHeader, error) {
 			records.path = &value
 		case key == "size":
 			size, err := strconv.ParseInt(value, 10, 64)
-			if !isDigits(value) || len(value) > 18 || err != nil {
+			if !phpvalue.IsDigits(value) || len(value) > 18 || err != nil {
 				return records, damaged
 			}
 			records.size = &size

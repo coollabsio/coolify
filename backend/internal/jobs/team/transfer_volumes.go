@@ -21,10 +21,8 @@ import (
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/resourcestatus"
-	"app/internal/serverstate"
 	"app/internal/stopping"
 	"app/models"
-	"github.com/redis/go-redis/v9"
 )
 
 func init() {
@@ -174,14 +172,6 @@ func loadSource(ctx context.Context, d *live.Deps, ref handoff.ModelRef) (*sourc
 	return &source{d, ref, resource}, err
 }
 
-func (s *source) env() *serverstate.Env {
-	locks, _ := s.Queue.Redis.(*redis.Client)
-	return &serverstate.Env{
-		DB: s.DB, Cache: remote.RedisCache{Values: s.Redis, Locks: locks, Prefix: s.CachePrefix},
-		Remote: s.Remote, Queue: s.Queue, Write: s.Write, Now: s.Now, Cloud: s.Instance.Cloud,
-	}
-}
-
 func (s *source) isApplication() bool { return s.ref.Model == "Application" }
 func (s *source) isService() bool     { return s.ref.Model == "Service" }
 
@@ -195,7 +185,7 @@ func (s *source) isRunning(ctx context.Context) (bool, error) {
 		var others []string
 		if s.isApplication() {
 			var err error
-			if others, err = s.texts(ctx, "SELECT coalesce(status,'') FROM additional_destinations WHERE application_id=$1 ORDER BY id"); err != nil {
+			if others, err = apiwrite.Column[string](ctx, s.DB, "SELECT coalesce(status,'') FROM additional_destinations WHERE application_id=$1 ORDER BY id", s.ref.ID); err != nil {
 				return false, err
 			}
 		}
@@ -209,27 +199,11 @@ func (s *source) isRunning(ctx context.Context) (bool, error) {
 	}); err != nil || starting {
 		return starting, err
 	}
-	parts, err := s.texts(ctx, `SELECT coalesce(status,'')||CASE WHEN exclude_from_status THEN ':excluded' ELSE '' END FROM (
+	parts, err := apiwrite.Column[string](ctx, s.DB, `SELECT coalesce(status,'')||CASE WHEN exclude_from_status THEN ':excluded' ELSE '' END FROM (
  SELECT 1 pos,id,status,exclude_from_status FROM service_applications WHERE service_id=$1 AND deleted_at IS NULL AND NOT is_removed_from_compose
- UNION ALL SELECT 2,id,status,exclude_from_status FROM service_databases WHERE service_id=$1 AND deleted_at IS NULL AND NOT is_removed_from_compose) parts ORDER BY pos,id`)
+ UNION ALL SELECT 2,id,status,exclude_from_status FROM service_databases WHERE service_id=$1 AND deleted_at IS NULL AND NOT is_removed_from_compose) parts ORDER BY pos,id`, s.ref.ID)
 	status := resourcestatus.ServiceStatus(parts)
 	return status != "" && !strings.Contains(status, "exited"), err
-}
-
-func (s *source) texts(ctx context.Context, query string) (texts []string, err error) {
-	rows, err := s.DB.QueryContext(ctx, query, s.ref.ID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var text string
-		if err := rows.Scan(&text); err != nil {
-			return nil, err
-		}
-		texts = append(texts, text)
-	}
-	return texts, rows.Err()
 }
 
 // containers lists the running containers on the main server. Docker Swarm removes a stack later, so it lists none.
@@ -304,7 +278,7 @@ func (s *source) stopStep(before []string, known bool, after []string) step {
 }
 
 func (s *source) stopNow(ctx context.Context) (string, error) {
-	stops := stopping.Deps{Env: s.env()}
+	stops := stopping.Deps{Env: s.ServerEnv()}
 	switch {
 	case s.isApplication():
 		application, err := stopping.LoadApplication(ctx, stops, s.ref.ID)
@@ -336,7 +310,7 @@ func (s *source) start(ctx context.Context) string {
 		_, err = deploysvc.Start(ctx, s.Deps, s.ref.ID, false, false)
 	default:
 		var database *dbstart.Database
-		starts := dbstart.Deps{Env: s.env()}
+		starts := dbstart.Deps{Env: s.ServerEnv()}
 		if database, err = dbstart.LoadWithTrashed(ctx, starts, s.ref.Model, s.ref.ID); err == nil {
 			_, reason, err = starts.StartNow(ctx, database)
 		}

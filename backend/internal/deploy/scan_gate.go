@@ -16,6 +16,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/dockerconf"
 	"app/internal/imagescan"
+	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
@@ -312,7 +313,7 @@ func (d *deployment) composeImages() (file *php.Array, images []serviceImage) {
 }
 
 func (d *deployment) usesCustomComposeCommand() bool {
-	return filled(d.composeStartCommand) || filled(d.composeBuildCommand)
+	return d.composeStartCommand != "" || d.composeBuildCommand != ""
 }
 
 // errorBeforeScan is why no scan can run: scans are off where the image is, or a custom Compose command.
@@ -496,7 +497,7 @@ func (d *deployment) linkReusedScans() {
 	}
 	d.quietly("the link of the image scans", func() {
 		_, err := d.DB.ExecContext(d.ctx, `UPDATE image_scans SET deployment_queue_id=$1,updated_at=$2 WHERE resource_type='App\Models\Application' AND resource_id=$3 AND id=ANY($4) AND deployment_queue_id IS DISTINCT FROM $1`,
-			d.id, stamp(d.Now()), d.application.ID(), d.reusedScans)
+			d.id, phptime.DateTime(d.Now()), d.application.ID(), d.reusedScans)
 		d.check(err)
 		d.reusedScans = nil
 	})

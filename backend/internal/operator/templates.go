@@ -16,6 +16,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
 	"app/internal/config"
+	"app/internal/phpvalue"
 )
 
 func init() {
@@ -46,7 +47,7 @@ func generateServices(c *Console) error {
 		}
 		settings := map[string]string{}
 		for _, line := range templateSetting.FindAllStringSubmatch(string(content), -1) {
-			settings[php.TrimSpace(line[1])] = php.TrimSpace(line[2])
+			settings[phpvalue.Trim(line[1])] = phpvalue.Trim(line[2])
 		}
 		name := filepath.Base(file)
 		if templateFlag(settings["ignore"]) {
@@ -131,8 +132,8 @@ func templateFlag(value string) bool {
 // templateTags keeps the position of each tag, because PHP does: a gap makes an object of the list.
 func templateTags(text string) any {
 	tags := php.NewArray()
-	for i, tag := range strings.Split(php.Lower(text), ",") {
-		if tag = php.TrimSpace(tag); tag != "" && tag != "0" {
+	for i, tag := range strings.Split(phpvalue.ASCIILower(text), ",") {
+		if tag = phpvalue.Trim(tag); tag != "" && tag != "0" {
 			tags.Set(i, tag)
 		}
 	}

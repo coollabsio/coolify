@@ -21,10 +21,6 @@ func SaveSetting(c *apiwrite.Call, settings *apiwrite.Record, field string, valu
 	return c.Save(settings)
 }
 
-func DNSOf(c *apiwrite.Call, app *apiwrite.Record) *dns.Resource {
-	return dns.New(c.Unit).Resource(app, c.P.TeamID, c.P.Allows("write", "", "", ""))
-}
-
 // Place is where a page creates an application.
 type Place struct {
 	Environment, Server int64
@@ -73,7 +69,7 @@ func Persist(c *apiwrite.Call, at Place, attributes *apiwrite.Map, static any, r
 	if err := c.Save(app); err != nil {
 		return nil, err
 	}
-	_, err = DNSOf(c, app).QueueAutomatic(nil)
+	_, err = dns.Of(c, app).QueueAutomatic(nil)
 	return app, err
 }
 

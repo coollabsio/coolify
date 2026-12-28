@@ -2,6 +2,7 @@ package containerstatus
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
 	"strings"
@@ -400,11 +401,11 @@ func syncApplicationDatabases(ctx context.Context, env *serverstate.Env, own []*
 		ids = append(ids, app.ID)
 	}
 	var list []*Resource
-	err := query(ctx, env.DB, `SELECT id, application_id, name, coalesce(status, '') FROM service_databases WHERE deleted_at IS NULL AND application_id = ANY($1) ORDER BY id`, []any{ids}, func(rows scanner) error {
+	err := apiwrite.Each(ctx, env.DB, `SELECT id, application_id, name, coalesce(status, '') FROM service_databases WHERE deleted_at IS NULL AND application_id = ANY($1) ORDER BY id`, func(rows *sql.Rows) error {
 		r := &Resource{Model: "ServiceDatabase", Table: "service_databases"}
 		list = append(list, r)
 		return rows.Scan(&r.ID, &r.application, &r.Name, &r.rawStatus)
-	})
+	}, ids)
 	if err != nil {
 		return err
 	}

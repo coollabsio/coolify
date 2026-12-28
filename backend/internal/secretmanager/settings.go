@@ -1,7 +1,6 @@
 package secretmanager
 
 import (
-	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -28,15 +27,4 @@ func SettingRules(provider, token string) []apiwrite.FieldRules {
 		return required("mount", "path")
 	}
 	return nil
-}
-
-// ReferencedSources are the sources that a value reads, without duplicates.
-func ReferencedSources(value string) []string {
-	var sources []string
-	for _, found := range references(value) {
-		if !slices.Contains(sources, found.source) {
-			sources = append(sources, found.source)
-		}
-	}
-	return sources
 }

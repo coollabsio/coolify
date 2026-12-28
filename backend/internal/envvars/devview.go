@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -42,10 +43,10 @@ func ParseLines(text string) []Line {
 			if at := inlineComment.FindStringIndex(rest); at != nil {
 				line.Value, after = rest[:at[0]], rest[at[0]:]
 			}
-			line.Value = php.TrimSpace(line.Value)
+			line.Value = phpvalue.Trim(line.Value)
 		}
 		if _, comment, found := strings.Cut(after, "#"); found {
-			if comment = php.TrimSpace(comment); comment != "" {
+			if comment = phpvalue.Trim(comment); comment != "" {
 				line.Comment = &comment
 			}
 		}
@@ -184,7 +185,7 @@ var keyPattern = regexp.MustCompile(`\A[A-Za-z_][A-Za-z0-9_.]*\z`)
 
 // NormalizedKey is ValidationPatterns::validatedEnvironmentVariableKey(). The error is an InvalidText.
 func NormalizedKey(key string) (string, error) {
-	if key = php.StrTrim(key); !ValidKey(key) {
+	if key = phpvalue.StrTrim(key); !ValidKey(key) {
 		return "", InvalidText("The key must start with a letter or underscore and may only contain letters, numbers, underscores, and dots.")
 	}
 	return key, nil
@@ -203,7 +204,7 @@ func DevViewValue(value string) (string, bool) {
 		spacedComment = spacedComment || value[i] == '#' && strings.IndexByte(" \t\v\f\r", value[i-1]) >= 0
 	}
 	switch {
-	case !strings.HasPrefix(value, `"`) && !strings.HasPrefix(value, "'") && !spacedComment && value == php.TrimSpace(value):
+	case !strings.HasPrefix(value, `"`) && !strings.HasPrefix(value, "'") && !spacedComment && value == phpvalue.Trim(value):
 		return value, true
 	case !strings.Contains(value, "'"):
 		return "'" + value + "'", true
@@ -228,7 +229,7 @@ func DevViewLine(u *apiwrite.Unit, variable *models.EnvironmentVariable, canView
 	if err != nil {
 		return "", err
 	}
-	value, ok := DevViewValue(deref(stored))
+	value, ok := DevViewValue(phpvalue.OrEmpty(stored))
 	if !ok {
 		return key + "=(Value cannot be shown in this view, edit in normal view)", nil
 	}

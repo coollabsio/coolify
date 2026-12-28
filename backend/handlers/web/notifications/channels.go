@@ -10,6 +10,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/jobs/messages"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/webform"
 	"app/internal/webshell"
@@ -103,7 +104,7 @@ func (ch channel) threads() (properties []inertia.Prop) {
 	}
 	for _, group := range groups {
 		for _, event := range group.events {
-			properties = append(properties, inertia.Prop{Name: event.key, Value: "telegramNotifications" + upper(event.key) + "ThreadId"})
+			properties = append(properties, inertia.Prop{Name: event.key, Value: "telegramNotifications" + phpvalue.UCFirst(event.key) + "ThreadId"})
 		}
 	}
 	return properties
@@ -240,16 +241,16 @@ func (ch channel) action(c *webauth.Context, form *apiwrite.Map, fn func(u *apiw
 		_, err = c.SwitchTeam(c.Team.ID)
 	}
 	if err != nil {
-		text, ok := webform.Message(err)
+		text, ok := webform.CommandErrorText(err)
 		if !ok {
 			return nil, err
 		}
 		if undo != nil {
 			undo(before)
 		}
-		webform.Toast(c, "error", text)
+		webshell.FlashToast(c, webshell.Toast("error", text))
 	} else {
-		webform.Toast(c, "success", "Settings saved.")
+		webshell.FlashToast(c, webshell.Toast("success", "Settings saved."))
 	}
 	c.RenderAs(c.Path("notifications." + ch.key))
 	return ch.show(c, form)
@@ -258,7 +259,7 @@ func (ch channel) action(c *webauth.Context, form *apiwrite.Map, fn func(u *apiw
 // store validates every field and saves the settings.
 func (ch channel) store(c *webauth.Context, u *apiwrite.Unit, settings *apiwrite.Record, form *apiwrite.Map) error {
 	rules := ch.rules(c)
-	if err := refused(apiwrite.Input{Map: form}.Validate(nil, rules...)); err != nil {
+	if err := webform.Refused(apiwrite.Input{Map: form}.Validate(nil, rules...)); err != nil {
 		return err
 	}
 	for _, rule := range rules {
@@ -308,7 +309,7 @@ func ToggleChannel(c *webauth.Context) (*webauth.Response, error) {
 				messages[f.property+"."+rule] = message
 			}
 		}
-		if err := refused(apiwrite.Input{Map: form}.Validate(messages, rules...)); err != nil {
+		if err := webform.Refused(apiwrite.Input{Map: form}.Validate(messages, rules...)); err != nil {
 			return err
 		}
 		return ch.store(c, u, settings, form)
@@ -320,7 +321,7 @@ func TogglePing(c *webauth.Context) (*webauth.Response, error) {
 	ch := channelOf("discord")
 	form := ch.submitted(c)
 	return ch.action(c, form, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
-		if err := refused(apiwrite.Input{Map: form}.Validate(nil, apiwrite.F(property, "required"))); err != nil {
+		if err := webform.Refused(apiwrite.Input{Map: form}.Validate(nil, apiwrite.F(property, "required"))); err != nil {
 			return err
 		}
 		return ch.store(c, u, settings, form)
@@ -375,7 +376,7 @@ func TestChannel(c *webauth.Context) (*webauth.Response, error) {
 		}
 		response, err := messages.TestTelegram(c, webshell.Jobs(c), c.Team.ID, token, chat)
 		if err != nil {
-			return webform.Refusal(err.Error())
+			return webauth.Refusal(err.Error())
 		}
 		switch {
 		case response.Status < 400:
@@ -387,21 +388,21 @@ func TestChannel(c *webauth.Context) (*webauth.Response, error) {
 		return nil
 	})
 	if err == nil && !allowed {
-		err = webform.Refusal("Too many test notifications. Wait a few seconds and try again.")
+		err = webauth.Refusal("Too many test notifications. Wait a few seconds and try again.")
 	}
 	text, shown := "", false
 	if err != nil {
-		if text, shown = webform.Message(err); !shown {
+		if text, shown = webform.CommandErrorText(err); !shown {
 			return nil, err
 		}
 	}
 	switch {
 	case shown:
-		webform.Toast(c, "error", text)
+		webshell.FlashToast(c, webshell.Toast("error", text))
 	case rejected != "":
-		webform.TitledToast(c, "error", "Telegram rejected the test notification.", webform.Escape(rejected))
+		webshell.FlashToast(c, webshell.TitledToast("error", "Telegram rejected the test notification.", phpvalue.EscapeHTML(rejected)))
 	default:
-		webform.Toast(c, "success", "Test notification sent.")
+		webshell.FlashToast(c, webshell.Toast("success", "Test notification sent."))
 	}
 	return ch.show(c, ch.submitted(c))
 }

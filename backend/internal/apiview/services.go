@@ -30,11 +30,8 @@ type ServiceRecord struct {
 // Keep the server filter separate from the service's own server. A service
 // can reach the selected server through either type of Docker destination.
 const servicesSQL = `SELECT c.id,p.id,c.uuid,c.server_id,p.uuid,e.uuid,row_to_json(data),
- COALESCE((SELECT properties->>'status' IN ('queued','in_progress') AND
-  COALESCE(updated_at,created_at) > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') -
-  CASE WHEN properties->>'status'='queued' THEN interval '600 seconds' ELSE interval '900 seconds' END
-  FROM activity_log WHERE properties->>'type_uuid'=c.uuid ORDER BY created_at DESC LIMIT 1), false)
- FROM services c JOIN environments e ON e.id=c.environment_id JOIN projects p ON p.id=e.project_id
+ COALESCE(` + resourcestatus.ServiceStartingUntil + `>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),false)
+ FROM services c CROSS JOIN LATERAL (SELECT c.uuid) r JOIN environments e ON e.id=c.environment_id JOIN projects p ON p.id=e.project_id
  CROSS JOIN LATERAL (SELECT c.id,c.uuid,c.name,c.environment_id,c.server_id,c.description,c.destination_type,
  c.destination_id,c.deleted_at,c.connect_to_docker_network,c.config_hash,c.service_type,c.is_container_label_escape_enabled,
  c.compose_parsing_version,c.template_reference_hash,c.template_dismissed_hash,c.redact_all_env_values_in_logs,
@@ -99,13 +96,6 @@ func combinedServiceStatus(starting bool, applications, databases []ServiceItem)
 		}
 	}
 	return resourcestatus.ServiceStatus(parts)
-}
-
-func serviceServerFunctional(server ServiceItem) bool {
-	settings, _ := server["settings"].(ServiceItem)
-	ip, _ := server["ip"].(string)
-	return settings["is_reachable"] == true && settings["is_usable"] == true && settings["force_disabled"] == false &&
-		strings.TrimSpace(ip) != "" && ip != "1.2.3.4" && ip != "0.0.0.0" && ip != "::"
 }
 
 func (s ServiceRecord) destination(ctx context.Context, db *sql.DB, p access.Principal) (ServiceItem, error) {
@@ -223,7 +213,7 @@ func HydrateServices(ctx context.Context, db *sql.DB, p access.Principal, servic
 				servers[s.server.Int64] = server
 			}
 		}
-		item["server"], item["server_status"] = server, serviceServerFunctional(server)
+		item["server"], item["server_status"] = server, serverFunctional(server)
 		if (nested && p.Sensitive) || (!nested && p.CanReadResourceSecrets(s.Project, s.Environment, s.UUID)) {
 			if err := s.compose(ctx, db, p); err != nil {
 				return nil, 0, err

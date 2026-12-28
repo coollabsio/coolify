@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 )
 
@@ -89,7 +90,7 @@ func (d *deployment) mainBuild() imageBuild {
 
 // prepareNixpacksBuild lets Nixpacks write its Dockerfile.
 func (d *deployment) prepareNixpacksBuild(b imageBuild) {
-	d.nixpacksPlan = encode(d.nixpacksPlan)
+	d.nixpacksPlan = phpvalue.Base64(d.nixpacksPlan)
 	d.run(command{text: d.inHelper("echo '" + d.nixpacksPlan + "' | base64 -d | tee " + nixpacksPlanPath + " > /dev/null"), hidden: true, skipLog: true})
 	cache := " --cache-key '" + d.application.UUID() + "'"
 	if d.forceRebuild {
@@ -133,7 +134,7 @@ func (d *deployment) dockerBuild(b imageBuild, args string) string {
 // buildScript has the commands that write, show and run a build script.
 func (d *deployment) buildScript(script string) []command {
 	return []command{
-		{text: d.inHelper("echo '" + encode(script) + "' | base64 -d | tee " + buildScriptPath + " > /dev/null"), hidden: true},
+		{text: d.inHelper("echo '" + phpvalue.Base64(script) + "' | base64 -d | tee " + buildScriptPath + " > /dev/null"), hidden: true},
 		{text: d.inHelper("cat " + buildScriptPath), hidden: true},
 		{text: d.inHelper("bash " + buildScriptPath), hidden: true},
 	}

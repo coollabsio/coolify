@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/redis/go-redis/v9"
+
+	"app/internal/apipage"
 )
 
 // The PHP RedisStore stores numeric values directly. Keep each timer and
@@ -63,8 +65,5 @@ func (l *limits) sharedFailure(ctx context.Context, key string, limit int, now i
 }
 
 func redisUnavailable(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	w.WriteHeader(http.StatusServiceUnavailable)
-	fmt.Fprintln(w, `{"message":"Service unavailable."}`)
+	apipage.Message(w, http.StatusServiceUnavailable, "Service unavailable.")
 }

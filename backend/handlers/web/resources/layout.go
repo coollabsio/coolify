@@ -103,7 +103,7 @@ func (p *Page) ConfigLink() (any, error) {
 			return nil, err
 		}
 		if revision != nil {
-			if sha := phpvalue.OrEmpty(revision.CommitSha); filled(sha) {
+			if sha := phpvalue.OrEmpty(revision.CommitSha); phpvalue.Truthy(sha) {
 				commit = sha[:min(7, len(sha))]
 			}
 		}
@@ -328,7 +328,7 @@ func (p *Page) serviceMenu(terminal bool, security string) ([]menuItem, error) {
 	}
 	return []menuItem{
 		{label: "General", route: "configuration", icon: "settings"},
-		{label: "Template", route: "template", icon: "server-update", hidden: strings.TrimSpace(p.Record.Text("service_type")) == "", attention: attention},
+		{label: "Template", route: "template", icon: "server-update", hidden: !phpvalue.Filled(p.Record.Text("service_type")), attention: attention},
 		{label: "Domains", route: "domains", icon: "globe"},
 		{label: "Environment Variables", route: "environment-variables", icon: "variables", badge: badge},
 		{label: "Persistent Storage", route: "storages", icon: "storages"},
@@ -409,7 +409,7 @@ func Breadcrumbs(p *Page) (inertia.Props, error) {
 		}
 	}
 	slices.SortStableFunc(resources, func(a, b inertia.Props) int {
-		return php.Compare(php.Lower(a.Get("label").(string)), php.Lower(b.Get("label").(string)))
+		return php.Compare(phpvalue.ASCIILower(a.Get("label").(string)), phpvalue.ASCIILower(b.Get("label").(string)))
 	})
 	return inertia.P("context", nil, "switchers", []inertia.Props{
 		inertia.P("title", "Projects", "label", p.Project.Name, "uuid", p.Project.UUID, "items", projectItems, "status", nil),

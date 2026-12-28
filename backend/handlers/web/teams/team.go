@@ -12,6 +12,7 @@ import (
 	"app/internal/pictures"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -97,21 +98,21 @@ func teamPage(c *webauth.Context, team *webauth.Team, failed, values inertia.Pro
 // answerTeam is the page again, at the URL of the page that sent the form, with a toast.
 func answerTeam(c *webauth.Context, team *webauth.Team, kind, text string, failed, values inertia.Props) (*webauth.Response, error) {
 	if kind != "" {
-		webaction.Flash(c, webaction.Toast(kind, text))
+		webshell.FlashToast(c, webshell.Toast(kind, text))
 	}
 	c.RenderAs(c.Path("team.index"))
 	return teamPage(c, team, failed, values)
 }
 
 func answerTeamError(c *webauth.Context, team *webauth.Team, err error, values inertia.Props) (*webauth.Response, error) {
-	text, ok := webaction.ErrorText(c, err)
+	text, ok := webaction.FormErrorText(c, err)
 	if !ok {
 		return nil, err
 	}
 	return answerTeam(c, team, "error", text, nil, values)
 }
 
-const twoFactorFirst = webaction.Refusal("Enable two-factor authentication on your profile before you require it for the team.")
+const twoFactorFirst = webauth.Refusal("Enable two-factor authentication on your profile before you require it for the team.")
 
 func Update(c *webauth.Context) (*webauth.Response, error) {
 	team, err := formTeam(c)

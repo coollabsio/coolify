@@ -227,18 +227,6 @@ func list(value any) ([]any, error) {
 	return nil, errShape
 }
 
-// Get is data_get(): the value at a dotted path, or nil.
-func Get(value any, path string) any {
-	for key := range strings.SplitSeq(path, ".") {
-		m, ok := value.(*apiwrite.Map)
-		if !ok {
-			return nil
-		}
-		value = m.Get(key)
-	}
-	return value
-}
-
 // ID is the id of a new resource. PHP fails when it is missing.
 func ID(resource *apiwrite.Map) (int64, error) {
 	if resource.Get("id") == nil {

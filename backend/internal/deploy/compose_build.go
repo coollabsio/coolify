@@ -13,6 +13,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
 	"app/internal/dockerconf"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/models"
 )
@@ -73,10 +74,10 @@ func (d *deployment) canReuseComposeImages(file *php.Array) bool {
 		return false
 	}
 	const key = "compose_image_fingerprints"
-	d.run(command{text: "docker image inspect --format " + remote.Quote(`{{ index .Config.Labels "`+buildFingerprintLabel+`" }}`) + " " + quotedWords(images) + " 2>/dev/null",
+	d.run(command{text: "docker image inspect --format " + remote.Quote(`{{ index .Config.Labels "`+buildFingerprintLabel+`" }}`) + " " + remote.QuoteAll(images) + " 2>/dev/null",
 		hidden: true, ignoreErrors: true, save: key})
 	found := strings.Split(d.savedText(key), "\n")
-	if len(found) != len(images) || slices.ContainsFunc(found, func(line string) bool { return trim(line) != d.composeBuildFingerprint }) {
+	if len(found) != len(images) || slices.ContainsFunc(found, func(line string) bool { return phpvalue.Trim(line) != d.composeBuildFingerprint }) {
 		return false
 	}
 	d.line("Images found with the same Git Commit SHA and build inputs. Build step skipped.")
@@ -192,13 +193,13 @@ func (d *deployment) ensurePreviewImagesHaveNoReservedLabels() {
 	}
 	const key = "preview_image_labels"
 	delete(d.saved, key)
-	d.run(command{text: "docker image inspect --format " + remote.Quote("{{json .Config.Labels}}") + " " + quotedWords(images) + " 2>/dev/null", hidden: true, ignoreErrors: true, save: key})
+	d.run(command{text: "docker image inspect --format " + remote.Quote("{{json .Config.Labels}}") + " " + remote.QuoteAll(images) + " 2>/dev/null", hidden: true, ignoreErrors: true, save: key})
 	// Each image has one line: its labels as a JSON object, or null without labels.
-	lines := strings.Split(php.StrTrim(d.saved[key]), "\n")
+	lines := strings.Split(phpvalue.StrTrim(d.saved[key]), "\n")
 	readable := len(lines) == len(images)
 	var reserved []string
 	for _, line := range lines {
-		if trim(line) == "null" {
+		if phpvalue.Trim(line) == "null" {
 			continue
 		}
 		labels, ok := php.DecodeJSON(line).(*php.Array)
@@ -214,7 +215,7 @@ func (d *deployment) ensurePreviewImagesHaveNoReservedLabels() {
 	}
 	reserved = reserved[:min(5, len(reserved))]
 	for i, name := range reserved {
-		reserved[i] = limited(name, 100)
+		reserved[i] = phpvalue.Shorten(name, 100)
 	}
 	switch {
 	case !readable:
@@ -226,7 +227,7 @@ func (d *deployment) ensurePreviewImagesHaveNoReservedLabels() {
 
 // reservedLabel is Application::isReservedContainerLabelKey().
 func reservedLabel(key string) bool {
-	key = strings.ToLower(php.StrTrim(key))
+	key = strings.ToLower(phpvalue.StrTrim(key))
 	return strings.HasPrefix(key, "traefik.") || strings.HasPrefix(key, "caddy") || strings.HasPrefix(key, "coolify.")
 }
 
@@ -281,7 +282,7 @@ func (d *deployment) pullComposeImages() {
 		return
 	}
 	d.line("Pulling image-based services before stopping the current deployment.")
-	pull := " pull --ignore-buildable " + quotedWords(services)
+	pull := " pull --ignore-buildable " + remote.QuoteAll(services)
 	if d.useBuildServer {
 		d.writeConfigurations(false)
 		d.server = d.mainServer

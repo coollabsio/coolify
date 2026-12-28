@@ -14,7 +14,6 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/webauth"
-	"app/internal/webform"
 	"app/internal/webshell"
 	"app/models"
 )
@@ -39,7 +38,7 @@ func showUpdates(c *webauth.Context, errs, values inertia.Props) (*webauth.Respo
 	var form inertia.Props
 	err := read(c, func(_ *apiwrite.Unit, settings *models.InstanceSettings) error {
 		registry := settings.DockerRegistryURL
-		if !filled(registry) {
+		if !phpvalue.Truthy(registry) {
 			registry = "docker.io"
 		}
 		form = inertia.P(
@@ -154,17 +153,17 @@ func changeUpdates(c *webauth.Context, submit bool) (*webauth.Response, error) {
 			return showUpdates(c, firstMessages(errs), nil)
 		}
 		if text := in.Text("auto_update_frequency"); in.Get("is_auto_update_enabled") == true && !apiwrite.ValidateCron(text) {
-			webform.Toast(c, "error", "Invalid Cron / Human expression for Auto Update Frequency.")
+			webshell.FlashToast(c, webshell.Toast("error", "Invalid Cron / Human expression for Auto Update Frequency."))
 			var values inertia.Props
-			if !filled(text) {
+			if !phpvalue.Truthy(text) {
 				values = inertia.P("auto_update_frequency", apiwrite.RandomAutoUpdateFrequency())
 			}
 			return showUpdates(c, nil, values)
 		}
 		if text := in.Text("update_check_frequency"); !apiwrite.ValidateCron(text) {
-			webform.Toast(c, "error", "Invalid Cron / Human expression for Update Check Frequency.")
+			webshell.FlashToast(c, webshell.Toast("error", "Invalid Cron / Human expression for Update Check Frequency."))
 			var values inertia.Props
-			if !filled(text) {
+			if !phpvalue.Truthy(text) {
 				values = inertia.P("update_check_frequency", "0 * * * *")
 			}
 			return showUpdates(c, nil, values)
@@ -218,7 +217,7 @@ func storeUpdates(c *webauth.Context, u *apiwrite.Unit, settings *apiwrite.Recor
 			if u.Ctx.Err() != nil {
 				return u.Ctx.Err()
 			}
-			return webform.Refusal("Failed to sync REGISTRY_URL to .env. Settings were not saved.")
+			return webauth.Refusal("Failed to sync REGISTRY_URL to .env. Settings were not saved.")
 		}
 	}
 	dirty, changed := settings.Dirty(), settings.ChangedFields()
@@ -276,11 +275,11 @@ func CheckForUpdates(c *webauth.Context) (*webauth.Response, error) {
 	}
 	switch {
 	case !done:
-		webform.Toast(c, "error", "Could not check for updates. Try again later.")
+		webshell.FlashToast(c, webshell.Toast("error", "Could not check for updates. Try again later."))
 	case settings.NewVersionAvailable:
-		webform.Toast(c, "success", "New version available!")
+		webshell.FlashToast(c, webshell.Toast("success", "New version available!"))
 	default:
-		webform.Toast(c, "success", "No new version available.")
+		webshell.FlashToast(c, webshell.Toast("success", "No new version available."))
 	}
 	return showUpdates(c, nil, nil)
 }

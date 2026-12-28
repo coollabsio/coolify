@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/internal/api"
+	"app/internal/apipage"
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/sshkeys"
@@ -160,28 +161,28 @@ func DeleteKey(c *apiwrite.Call) (*apiwrite.Response, error) {
 func ListKeys(c *api.Context) {
 	items, err := keys(c, "")
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return
 	}
-	respond(c.W, 200, items)
+	apipage.Write(c.W, 200, items)
 }
 
 func ShowKey(c *api.Context) {
 	items, err := keys(c, c.R.PathValue("uuid"))
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return
 	}
 	if len(items) == 0 {
-		missing(c.W, "Private Key")
+		apipage.Message(c.W, 404, "Private Key not found.")
 		return
 	}
 	// A key of the root team can open the Coolify host.
 	if c.P.TeamID == 0 && !c.P.Admin {
-		deny(c)
+		c.Deny()
 		return
 	}
-	respond(c.W, 200, items[0])
+	apipage.Write(c.W, 200, items[0])
 }
 
 // keys reads the private keys of the team, or the one with the uuid. It

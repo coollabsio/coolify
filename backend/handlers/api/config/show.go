@@ -6,11 +6,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"net/http"
 
 	"app/internal/access"
 	"app/internal/api"
+	"app/internal/apipage"
 )
 
 // ShowLink gives the coolify.json link of an environment.
@@ -20,18 +19,8 @@ func ShowLink(c *api.Context) { show(c, false) }
 func LinkRevisions(c *api.Context) { show(c, true) }
 
 func show(c *api.Context, revisions bool) {
-	c.W.Header().Set("Content-Type", "application/json")
-	c.W.Header().Set("Cache-Control", "no-cache, private")
 	data, err := load(c.R.Context(), c.DB, c.P, c.R.PathValue("uuid"), revisions)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		c.W.WriteHeader(http.StatusNotFound)
-		data = map[string]string{"message": "Link not found."}
-	case err != nil:
-		c.W.WriteHeader(http.StatusInternalServerError)
-		data = map[string]string{"message": "Server Error"}
-	}
-	json.NewEncoder(c.W).Encode(data)
+	apipage.Reply(c.W, data, err, "Link not found.")
 }
 
 // Never select the webhook secret, source credentials or file contents.

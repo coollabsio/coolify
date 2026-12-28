@@ -85,7 +85,7 @@ func (s section) show(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	var subtitle any = "S3-compatible backup destination"
-	if description := phpvalue.OrEmpty(storage.Description); !webform.Blank(description) {
+	if description := phpvalue.OrEmpty(storage.Description); !apiwrite.Blank(description) {
 		subtitle = description
 	}
 	title := phpvalue.Limit(storage.Name, 20)
@@ -116,7 +116,7 @@ func (s section) show(c *webauth.Context) (*webauth.Response, error) {
 // acceptsPathStyle is S3Storage::detectPathStyleEndpoint().
 func acceptsPathStyle(endpoint string) bool {
 	parsed, _ := phpvalue.ParseURL(endpoint)
-	host := lower(parsed.Host)
+	host := phpvalue.ASCIILower(parsed.Host)
 	for _, suffix := range virtualHosted {
 		if host == suffix || strings.HasSuffix(host, "."+suffix) {
 			return false
@@ -139,7 +139,7 @@ func formState(c *webauth.Context, storage *models.S3Storage) inertia.Props {
 	}
 	return inertia.P("name", storage.Name, "description", storage.Description, "endpoint", storage.Endpoint, "endpointParts", splitURL(endpoint), "serverParts", splitServer(endpoint),
 		"bucket", storage.Bucket, "region", storage.Region, "usePathStyleEndpoint", style, "usePathStyleEndpointChanged", style != acceptsPathStyle(endpoint),
-		"skipTlsVerification", storage.SkipTLSVerification, "key", key, "secret", "", "hasSavedSecret", admin && filled(storage.Secret.Text(c.App.Crypt)),
+		"skipTlsVerification", storage.SkipTLSVerification, "key", key, "secret", "", "hasSavedSecret", admin && phpvalue.Filled(storage.Secret.Text(c.App.Crypt)),
 		"privateKeyId", storage.PrivateKeyID, "sftpAuth", login, "isUsable", storage.IsUsable)
 }
 
@@ -204,9 +204,9 @@ func Update(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	if failure != "" {
-		return c.JSON(200, inertia.P("ok", false, "form", formState(c, storage), "hostKey", hostKey(storage), "toasts", toasts("error", nil, webform.Escape(failure))))
+		return c.JSON(200, inertia.P("ok", false, "form", formState(c, storage), "hostKey", hostKey(storage), "toasts", toasts("error", nil, phpvalue.EscapeHTML(failure))))
 	}
-	return c.JSON(200, inertia.P("ok", true, "name", storage.Name, "isUsable", true, "hasSavedSecret", filled(storage.Secret.Text(c.App.Crypt)), "usePathStyleEndpoint", storage.UsePathStyleEndpoint,
+	return c.JSON(200, inertia.P("ok", true, "name", storage.Name, "isUsable", true, "hasSavedSecret", phpvalue.Filled(storage.Secret.Text(c.App.Crypt)), "usePathStyleEndpoint", storage.UsePathStyleEndpoint,
 		"hostKey", hostKey(storage), "toasts", toasts("success", nil, "Storage settings updated and connection verified.")))
 }
 
@@ -247,7 +247,7 @@ func TestConnection(c *webauth.Context) (*webauth.Response, error) {
 		return c.JSON(200, inertia.P("isUsable", storage.IsUsable, "usePathStyleEndpoint", nil, "toasts", toasts("error", failed, unauthorized)))
 	}
 	var style any
-	message := toasts("error", failed, webform.Escape(failure))
+	message := toasts("error", failed, phpvalue.EscapeHTML(failure))
 	if failure == "" {
 		usesPathStyle := apiwrite.Bool(tested.Raw("use_path_style_endpoint"))
 		style = usesPathStyle
@@ -258,7 +258,7 @@ func TestConnection(c *webauth.Context) (*webauth.Response, error) {
 		case tested.Text("type") == "s3":
 			text = `Tested with "ListObjectsV2" action.`
 		}
-		message = toasts("success", "Connection is working.", webform.Escape(text))
+		message = toasts("success", "Connection is working.", phpvalue.EscapeHTML(text))
 	}
 	return c.JSON(200, inertia.P("isUsable", tested.Get("is_usable"), "usePathStyleEndpoint", style, "hostKey", hostKey(storage), "toasts", message))
 }
@@ -285,7 +285,7 @@ func Delete(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	if !c.Team.Admin() {
-		return c.JSON(200, inertia.P("toast", webform.ToastJSON("error", unauthorized)))
+		return c.JSON(200, inertia.P("toast", webshell.HtmlToast("error", unauthorized)))
 	}
 	return c.JSON(200, inertia.P("redirect", c.Path("storage.index")))
 }

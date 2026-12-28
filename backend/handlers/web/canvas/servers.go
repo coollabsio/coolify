@@ -9,8 +9,9 @@ import (
 
 	"app/handlers/web/servers"
 	"app/internal/apiwrite"
-	"app/internal/application"
 	"app/internal/inertia"
+	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/teamresources"
 	"app/internal/webauth"
@@ -208,17 +209,10 @@ func (c *canvasAPI) deployments(servers []int64, active bool) (rows []inertia.Pr
 		if app != nil && !seen[application] {
 			seen[application], running[*app] = true, summary
 		}
-		rows = append(rows, append(inertia.P("id", uuid, "application", app, "name", name, "server", server, "created_at", iso(created), "finished_at", iso(finished)), summary...))
+		rows = append(rows, append(inertia.P("id", uuid, "application", app, "name", name, "server", server, "created_at", phptime.ISOOrNil(created), "finished_at", phptime.ISOOrNil(finished)), summary...))
 		return nil
 	}, servers)
 	return rows, running, err
-}
-
-func iso(t sql.NullTime) any {
-	if !t.Valid {
-		return nil
-	}
-	return t.Time.UTC().Format("2006-01-02T15:04:05-07:00")
 }
 
 // DashboardGraph is the canvas of the servers with the deployments.
@@ -290,7 +284,7 @@ func ServerContainers(c *canvasAPI) (*webauth.Response, error) {
 			"urls", []string{}, "subtitle", text("Image"), "children", []string{}, "link", page, "context", "Unmanaged containers", "context_link", page))
 	}
 	slices.SortStableFunc(nodes, func(a, b inertia.Props) int {
-		return application.CompareNaturalCase(a.Get("name").(string), b.Get("name").(string))
+		return phpvalue.CompareNaturalCase(a.Get("name").(string), b.Get("name").(string))
 	})
 	return c.JSON(http.StatusOK, inertia.P("nodes", nodes))
 }

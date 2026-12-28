@@ -1,8 +1,6 @@
 package projectconfig
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"regexp"
 	"slices"
@@ -74,11 +72,6 @@ type Document struct {
 	hash                    string
 }
 
-func hash(raw string) string {
-	sum := sha256.Sum256([]byte(raw))
-	return hex.EncodeToString(sum[:])
-}
-
 // Parse checks the structure of a file. A template file can have no environments. Its error is Problems.
 func Parse(raw string, template bool) (*Document, error) {
 	if len(raw) > maxBytes {
@@ -104,7 +97,7 @@ func Parse(raw string, template bool) (*Document, error) {
 	if !template || has(data, "environments") {
 		environments = p.environments(get(data, "environments"))
 	}
-	doc := &Document{resources: resources, environments: environments, hash: hash(raw)}
+	doc := &Document{resources: resources, environments: environments, hash: phpvalue.SHA256(raw)}
 	doc.moved = p.moved(get(data, "moved"), resources)
 	doc.unmanage = p.unmanage(get(data, "unmanage"), resources)
 	if len(p.Problems) > 0 {
@@ -319,7 +312,7 @@ func (p *parser) environments(value any) *apiwrite.Map {
 	branches := map[string]string{}
 	for _, e := range entries(value) {
 		path := "environments." + e.key
-		if isNumber(e.key) || apiwrite.Trim(e.key) == "" {
+		if isNumber(e.key) || phpvalue.StrTrim(e.key) == "" {
 			p.add(path, "Use the environment name as the key.")
 			continue
 		}
@@ -329,7 +322,7 @@ func (p *parser) environments(value any) *apiwrite.Map {
 		}
 		p.keys(e.value, path, "branch", "resources", "import")
 		branch, _ := get(e.value, "branch").(string)
-		if owner, taken := branches[branch]; apiwrite.Trim(branch) == "" {
+		if owner, taken := branches[branch]; phpvalue.StrTrim(branch) == "" {
 			p.add(path+".branch", "Add the git branch of this environment.")
 		} else if taken {
 			p.add(path+".branch", `Branch "%s" already belongs to environment "%s".`, branch, owner)
@@ -362,7 +355,7 @@ func (p *parser) imports(value any, base string) {
 		if !isKey(get(e.value, "to")) {
 			p.add(path+".to", "Use a resource key.")
 		}
-		if uuid, _ := get(e.value, "uuid").(string); apiwrite.Trim(uuid) == "" {
+		if uuid, _ := get(e.value, "uuid").(string); phpvalue.StrTrim(uuid) == "" {
 			p.add(path+".uuid", "Add the UUID of the resource to adopt.")
 		}
 	}
@@ -400,8 +393,8 @@ func (p *parser) unmanage(value any, resources *apiwrite.Map) []entry {
 	for _, e := range entries(value) {
 		if !isKey(e.value) {
 			p.add("unmanage."+e.key, "Use a resource key.")
-		} else if resources.Has(text(e.value)) {
-			p.add("unmanage."+e.key, `"%s" is still in resources.`, text(e.value))
+		} else if resources.Has(apiwrite.String(e.value)) {
+			p.add("unmanage."+e.key, `"%s" is still in resources.`, apiwrite.String(e.value))
 		}
 	}
 	return entries(value)

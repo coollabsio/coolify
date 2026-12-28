@@ -133,7 +133,7 @@ func (c *checkout) run(u *apiwrite.Unit, server *remote.Server, id string) (stri
 }
 
 func parseRead(output string) (*RepositoryFile, error) {
-	lines := append(newLine.Split(strings.Trim(output, " \t\n\r\x00\v"), -1), "")
+	lines := append(newLine.Split(phpvalue.Trim(output), -1), "")
 	file := &RepositoryFile{Commit: strings.TrimSpace(lines[0])}
 	if !fullCommit.MatchString(file.Commit) {
 		return nil, Unreadable{"Could not read the commit of the repository."}

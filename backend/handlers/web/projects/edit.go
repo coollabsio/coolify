@@ -7,9 +7,9 @@ import (
 	"app/handlers/web/dashboard"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/pictures"
 	"app/internal/places"
-	"app/internal/serversetup"
 	"app/internal/webauth"
 	"app/internal/webshell"
 	"app/models"
@@ -74,7 +74,7 @@ func editPage(c *webauth.Context, p *places.Place, values inertia.Props) (*webau
 		return nil, err
 	}
 	return c.Render("Project/Edit", inertia.P(
-		"title", webshell.Limit(p.Project.Name, 10)+" > Edit | Coolify",
+		"title", phpvalue.Shorten(p.Project.Name, 10)+" > Edit | Coolify",
 		"project", inertia.P("uuid", p.Project.UUID, "name", p.Project.Name, "description", p.Project.Description, "iconUrl", icon),
 		"values", orNull(values),
 		"urls", inertia.P("update", c.Path("project.edit.update", p.Params()...), "icon", c.Path("project.icon.store", p.Params()...),
@@ -156,7 +156,7 @@ func changeProjectIcon(c *webauth.Context, done string, prepare func(*places.Pla
 	}
 	var refused pictures.Text
 	if errors.As(err, &refused) {
-		err = webshell.PlainText(refused)
+		err = webauth.Refusal(refused)
 	}
 	if err != nil {
 		text, err := webshell.ErrorText(c, err)
@@ -249,7 +249,7 @@ func Destroy(c *webauth.Context) (*webauth.Response, error) {
 					return err
 				}
 				if found {
-					used = "<strong>" + map[string]string{"project": "Project ", "environment": "Environment "}[kind] + serversetup.EscapeHTML(name) + "</strong> " + busy
+					used = "<strong>" + map[string]string{"project": "Project ", "environment": "Environment "}[kind] + phpvalue.EscapeHTML(name) + "</strong> " + busy
 					return nil
 				}
 			}
@@ -265,7 +265,7 @@ func Destroy(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		used = serversetup.EscapeHTML(text)
+		used = phpvalue.EscapeHTML(text)
 	}
 	if used != "" {
 		return c.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast("error", used)))
@@ -305,7 +305,7 @@ func environmentEditPage(c *webauth.Context, p *places.Place, values inertia.Pro
 	}
 	e := p.Environment
 	return c.Render("Project/EnvironmentEdit", inertia.P(
-		"title", webshell.Limit(e.Name, 10)+" > Edit | Coolify",
+		"title", phpvalue.Shorten(e.Name, 10)+" > Edit | Coolify",
 		"project", inertia.P("uuid", p.Project.UUID, "name", p.Project.Name),
 		"environment", inertia.P("uuid", e.UUID, "name", e.Name, "description", e.Description),
 		"values", orNull(values), "canUpdate", p.Allows("write"), "canDelete", p.Allows("delete"), "cloneUrl", clone,

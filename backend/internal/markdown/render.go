@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 type renderer struct {
@@ -104,7 +105,7 @@ func (r renderer) item(b *block, tight bool) string {
 func fenced(b *block) string {
 	info, content := "", ""
 	if len(b.lines) > 0 {
-		info = unescape(trim(b.lines[0]))
+		info = unescape(phpvalue.Trim(b.lines[0]))
 	}
 	if len(b.lines) > 1 {
 		content = strings.Join(b.lines[1:], "\n") + "\n"

@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // record is one parser call of PHP, written by
@@ -57,7 +58,7 @@ func (r recordedValues) PublicID(name string) string {
 	if id, ok := r.ids[name]; ok {
 		return id
 	}
-	return r.ids[php.Lower(hostOf(name))]
+	return r.ids[phpvalue.ASCIILower(hostOf(name))]
 }
 
 func hostOf(domain string) string {
@@ -259,9 +260,9 @@ func valuesOf(r *Resource, parts []*Part, previews []*Preview, result json.RawMe
 		values.ids[part.Name] = part.UUID
 	}
 	for _, preview := range previews {
-		for domain := range strings.SplitSeq(textOf(preview.FQDN), ",") {
+		for domain := range strings.SplitSeq(phpvalue.OrEmpty(preview.FQDN), ",") {
 			if id, host, ok := strings.Cut(hostOf(domain), "."); ok {
-				values.ids[php.Lower(host)] = id
+				values.ids[phpvalue.ASCIILower(host)] = id
 			}
 		}
 	}
@@ -280,7 +281,7 @@ func valuesOf(r *Resource, parts []*Part, previews []*Preview, result json.RawMe
 				values.ids["router:"+pullRequestSuffix.ReplaceAllString(php.String(service), "")+":"+router[1]] = router[2]
 			}
 			for _, generated := range generatedHost.FindAllStringSubmatch(php.String(label), -1) {
-				if host := php.Lower(generated[2]); values.ids[host] == "" || document != nil {
+				if host := phpvalue.ASCIILower(generated[2]); values.ids[host] == "" || document != nil {
 					values.ids[host] = generated[1]
 				}
 			}

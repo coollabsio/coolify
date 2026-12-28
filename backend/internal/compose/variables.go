@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // Variable is an EnvironmentVariable.
@@ -54,7 +55,8 @@ func (r *Resource) variable(key string, preview bool) *Variable {
 	return nil
 }
 
-func trimLineBreaks(value string) string {
+// WithoutEdgeLineBreaks removes the outer line breaks of a value with one line, as the get accessor of a variable does.
+func WithoutEdgeLineBreaks(value string) string {
 	trimmed := strings.Trim(value, "\r\n")
 	if strings.Contains(trimmed, "\n") {
 		return value
@@ -71,7 +73,7 @@ type newVariable struct {
 
 // addVariable is EnvironmentVariable::create() with its model events.
 func (p *parser) addVariable(key string, preview bool, attributes newVariable) *Variable {
-	key = php.StrTrim(key)
+	key = phpvalue.StrTrim(key)
 	if !variableKey.MatchString(key) {
 		failAs("InvalidArgumentException", "The key must start with a letter or underscore and may only contain letters, numbers, underscores, and dots.")
 	}
@@ -109,18 +111,18 @@ func (v *Variable) setValue(value *string) {
 		if strings.Contains(*value, "\x00") {
 			failAs("ValidationException", "The value cannot contain a NUL character.")
 		}
-		value = ptr(trimLineBreaks(*value))
+		value = ptr(WithoutEdgeLineBreaks(*value))
 	}
 	v.Value = value
 	v.IsShared = isSharedValue(value)
 }
 
 func isSharedValue(value *string) bool {
-	return !blank(value) && onlyShared.MatchString(php.TrimSpace(*value))
+	return !blank(value) && onlyShared.MatchString(phpvalue.Trim(*value))
 }
 
 func sameText(a, b *string) bool {
-	return (a == nil) == (b == nil) && textOf(a) == textOf(b)
+	return (a == nil) == (b == nil) && phpvalue.OrEmpty(a) == phpvalue.OrEmpty(b)
 }
 
 // updateValue is update(['value' => ...]) with the model events.
@@ -140,7 +142,7 @@ func (p *parser) updateValue(variable *Variable, value *string) {
 	p.Changes[len(p.Changes)-1].WritesValue = true
 	if p.service != nil && isEndpointVariable(variable.Key) {
 		for _, part := range p.service.applications() {
-			p.applyEndpointVariable(part, variable.Key, textOf(variable.Value))
+			p.applyEndpointVariable(part, variable.Key, phpvalue.OrEmpty(variable.Value))
 		}
 	}
 	if variable.IsShownOnce {
@@ -208,7 +210,7 @@ func (p *parser) realValue(variable *Variable) *string {
 	if variable.Value == nil || *variable.Value == "" {
 		return variable.Value
 	}
-	value := p.resolveShared(trimLineBreaks(*variable.Value))
+	value := p.resolveShared(WithoutEdgeLineBreaks(*variable.Value))
 	if variable.UsesLegacyEscaping && !p.useExactEscaping(variable, value) {
 		value = variable.legacyEscaped(value)
 	}
@@ -233,7 +235,7 @@ func isJSONDocument(value string) bool {
 }
 
 func (p *parser) useExactEscaping(variable *Variable, resolved string) bool {
-	if value := *variable.Value; !strings.Contains(value, "\n") && value != php.TrimSpace(value) {
+	if value := *variable.Value; !strings.Contains(value, "\n") && value != phpvalue.Trim(value) {
 		return true
 	}
 	var unreadable bool // PHP wrote a line that Docker Compose could not read
@@ -243,7 +245,7 @@ func (p *parser) useExactEscaping(variable *Variable, resolved string) bool {
 	case variable.IsLiteral || variable.IsMultiline:
 		unreadable = strings.Contains(resolved, "'")
 	default:
-		unreadable = strings.Contains(php.TrimRight(resolved), "\n")
+		unreadable = strings.Contains(phpvalue.TrimRight(resolved), "\n")
 	}
 	if unreadable {
 		return true
@@ -306,7 +308,7 @@ func (p *parser) volumeVariables(preview bool) []*Variable {
 func (p *parser) volumeValues(preview bool) map[string]string {
 	values := make(map[string]string)
 	for _, variable := range p.volumeVariables(preview) {
-		value := textOf(p.realValue(variable))
+		value := phpvalue.OrEmpty(p.realValue(variable))
 		if value == "" || strings.Contains(value, "$") || remoteReference.MatchString(value) {
 			delete(values, variable.Key)
 			continue

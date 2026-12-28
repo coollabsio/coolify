@@ -63,7 +63,7 @@ func asMap(value any) *apiwrite.Map {
 func items(value any) []item {
 	list, out := asMap(value), []item{}
 	for _, key := range list.Keys() {
-		if element := list.Get(key); isList(element) {
+		if element := list.Get(key); phpvalue.IsArray(element) {
 			out = append(out, item{key, asMap(element)})
 		}
 	}
@@ -93,7 +93,7 @@ func validate(u *apiwrite.Unit, safeURL func(outbound.Rule) apiwrite.RuleFunc, v
 	if schema := bundle.Get("schema_version"); schema == nil {
 		add("Missing schema_version.")
 	} else if apiwrite.Int(schema) != SchemaVersion {
-		add(fmt.Sprintf("Unsupported schema_version %s. Expected %d.", text1(schema), SchemaVersion))
+		add(fmt.Sprintf("Unsupported schema_version %s. Expected %d.", apiwrite.String(schema), SchemaVersion))
 	}
 	if source, _ := bundle.Get("coolify_version").(string); source == "" {
 		add("Missing coolify_version. Export the server again with Coolify " + version + " or newer.")
@@ -103,7 +103,7 @@ func validate(u *apiwrite.Unit, safeURL func(outbound.Rule) apiwrite.RuleFunc, v
 	if export, _ := bundle.Get("export_id").(string); export == "" {
 		add("Missing export_id.")
 	}
-	if server := bundle.Get("server"); !isList(server) {
+	if server := bundle.Get("server"); !phpvalue.IsArray(server) {
 		add("Missing server payload.")
 	} else {
 		for _, field := range []string{"uuid", "name", "ip", "port", "user"} {
@@ -112,17 +112,17 @@ func validate(u *apiwrite.Unit, safeURL func(outbound.Rule) apiwrite.RuleFunc, v
 			}
 		}
 	}
-	if key := bundle.Get("private_key"); !isList(key) {
+	if key := bundle.Get("private_key"); !phpvalue.IsArray(key) {
 		add("Missing private_key payload.")
-	} else if apiwrite.Blank(at(key, "private_key")) {
+	} else if apiwrite.Blank(phpvalue.At(key, "private_key")) {
 		add("Missing private_key.private_key material.")
 	}
-	if destinations := bundle.Get("destinations"); !isList(destinations) {
+	if destinations := bundle.Get("destinations"); !phpvalue.IsArray(destinations) {
 		add("Missing destinations array.")
 	} else if asMap(destinations).Len() == 0 {
 		warnings = append(warnings, "Bundle has no destinations; a default destination will be used.")
 	}
-	if !isList(bundle.Get("projects")) {
+	if !phpvalue.IsArray(bundle.Get("projects")) {
 		add("Missing projects array.")
 	}
 	v.content(bundle)
@@ -154,7 +154,7 @@ func (v *validator) content(bundle *apiwrite.Map) {
 		v.cron("volume_backups."+backup.key+".frequency", backup.Get("frequency"))
 	}
 	for _, field := range []string{"docker_cleanup_frequency", "server_disk_usage_check_frequency", "patch_check_frequency"} {
-		v.cron("server.settings."+field, at(bundle, "server", "settings", field))
+		v.cron("server.settings."+field, phpvalue.At(bundle, "server", "settings", field))
 	}
 	for _, project := range items(bundle.Get("projects")) {
 		for _, environment := range items(project.Get("environments")) {
@@ -174,7 +174,7 @@ func (v *validator) walk(node *apiwrite.Map, path string, counts *apiwrite.Map) 
 			v.id(where, value)
 		} else if strings.HasSuffix(key, "_uuids") {
 			ids := asMap(value)
-			if !isList(value) {
+			if !phpvalue.IsArray(value) {
 				ids = apiwrite.M("0", value)
 			}
 			for _, i := range ids.Keys() {
@@ -182,7 +182,7 @@ func (v *validator) walk(node *apiwrite.Map, path string, counts *apiwrite.Map) 
 			}
 			continue
 		}
-		if !isList(value) {
+		if !phpvalue.IsArray(value) {
 			continue
 		}
 		list := asMap(value)
@@ -225,7 +225,7 @@ func (v *validator) check(where string, value any, rules ...any) {
 // pattern is a regex rule with a constant of ValidationPatterns.
 func pattern(name string) apiwrite.RuleFunc {
 	return func(_ *apiwrite.Validation, _ string, value any) []string {
-		if !isList(value) && apiwrite.PatternOf(name).Match(text1(value)) {
+		if !phpvalue.IsArray(value) && apiwrite.PatternOf(name).Match(apiwrite.String(value)) {
 			return nil
 		}
 		return []string{"The :attribute field format is invalid."}
@@ -253,18 +253,18 @@ func (v *validator) stored(where string, values *apiwrite.Map, rules ...apiwrite
 const changeOnSource = " Change it on the source instance, then export the server again."
 
 func (v *validator) server(bundle *apiwrite.Map) {
-	settings := logdrain.ConvertLegacy(asMap(at(bundle, "server", "settings")))
+	settings := logdrain.ConvertLegacy(asMap(phpvalue.At(bundle, "server", "settings")))
 	v.stored("server.settings", settings, serverRules...)
 	for _, field := range logdrain.Fields {
-		v.stored("server.settings.logdrain_config."+string(field.Type), asMap(at(settings, "logdrain_config", string(field.Type))), apiwrite.F(field.Key, field.Rules...))
+		v.stored("server.settings.logdrain_config."+string(field.Type), asMap(phpvalue.At(settings, "logdrain_config", string(field.Type))), apiwrite.F(field.Key, field.Rules...))
 	}
-	if kind := at(bundle, "server", "proxy", "type"); !apiwrite.Blank(kind) && !servers.ValidProxyType(text1(kind)) {
+	if kind := phpvalue.At(bundle, "server", "proxy", "type"); !apiwrite.Blank(kind) && !servers.ValidProxyType(apiwrite.String(kind)) {
 		v.errors = append(v.errors, "The server.proxy.type is invalid.")
 	}
 	// Coolify writes an MD5 hash here, and the proxy save puts it into shell commands.
-	v.check("server.proxy.last_saved_settings", at(bundle, "server", "proxy", "last_saved_settings"), "nullable", "string", `regex:/\A[0-9a-f]{32}\z/`)
+	v.check("server.proxy.last_saved_settings", phpvalue.At(bundle, "server", "proxy", "last_saved_settings"), "nullable", "string", `regex:/\A[0-9a-f]{32}\z/`)
 	// Line breaks would add blocks to the proxy configuration. Older servers can have any other text.
-	v.check("server.proxy.redirect_url", at(bundle, "server", "proxy", "redirect_url"), "nullable", "string", `not_regex:/[\x00-\x1F\x7F]/`)
+	v.check("server.proxy.redirect_url", phpvalue.At(bundle, "server", "proxy", "redirect_url"), "nullable", "string", `not_regex:/[\x00-\x1F\x7F]/`)
 }
 
 var resolverRule = apiwrite.F("traefik_certificate_resolver", "nullable|string|max:255", `regex:/^[A-Za-z0-9_-]+$/`)
@@ -361,7 +361,7 @@ func (v *validator) storages(bundle *apiwrite.Map) {
 
 // storageType is the type of a backup storage. Bundles of older instances have none, because they had only S3.
 func storageType(value any) string {
-	if kind := text1(value); storageprobe.Label(kind) != "" {
+	if kind := apiwrite.String(value); storageprobe.Label(kind) != "" {
 		return kind
 	}
 	return "s3"
@@ -385,11 +385,11 @@ func (v *validator) certificates(bundle *apiwrite.Map) {
 			v.errors = append(v.errors, "The "+where+"common_name must be a valid DNS name for a server certificate.")
 		}
 		names := certificate.Get("subject_alternative_names")
-		if names != nil && !(isList(names) && isSequential(names)) {
+		if names != nil && !(phpvalue.IsArray(names) && isSequential(names)) {
 			v.errors = append(v.errors, "The "+where+"subject_alternative_names must be a list.")
 			continue
 		}
-		for i, name := range Values(names) {
+		for i, name := range phpvalue.ArrayItems(names) {
 			if !certs.ValidAlternativeName(name) {
 				v.errors = append(v.errors, fmt.Sprintf("The %ssubject_alternative_names.%d is not a valid subject alternative name.", where, i))
 			}
@@ -432,7 +432,7 @@ func (v *validator) environment(where string, environment item) {
 		}
 		for _, script := range items(attributes.Get("init_scripts")) {
 			where := at1 + ".attributes.init_scripts." + script.key + ".filename"
-			if err := proxy.CheckFileName(text1(script.Get("filename")), where); err != nil {
+			if err := proxy.CheckFileName(apiwrite.String(script.Get("filename")), where); err != nil {
 				v.errors = append(v.errors, err.Error()+changeOnSource)
 			}
 		}
@@ -441,7 +441,7 @@ func (v *validator) environment(where string, environment item) {
 	}
 	for _, service := range items(environment.Get("services")) {
 		at1 := where + ".services." + service.key
-		v.compose(at1+".attributes.docker_compose_raw", at(service.Map, "attributes", "docker_compose_raw"))
+		v.compose(at1+".attributes.docker_compose_raw", phpvalue.At(service.Map, "attributes", "docker_compose_raw"))
 		v.tasks(at1, service)
 		for _, app := range items(service.Get("applications")) {
 			at2 := at1 + ".applications." + app.key
@@ -488,7 +488,7 @@ func (v *validator) compose(where string, value any) {
 
 // partName is the start of a container name, which Coolify writes into Compose files, commands and the proxy configuration.
 func (v *validator) partName(where string, part item) {
-	name := at(part.Map, "attributes", "name")
+	name := phpvalue.At(part.Map, "attributes", "name")
 	if !apiwrite.Bool(name) {
 		name = part.Get("name")
 	}
@@ -515,7 +515,7 @@ func (v *validator) composeDomains(where string, value any) {
 	}
 	services := asMap(value)
 	for _, name := range services.Keys() {
-		v.domains(where+"."+name+".domain", at(services.Get(name), "domain"))
+		v.domains(where+"."+name+".domain", phpvalue.At(services.Get(name), "domain"))
 	}
 }
 
@@ -544,7 +544,7 @@ func (v *validator) mounts(where string, resource item) {
 	for _, volume := range items(resource.Get("persistent_storages")) {
 		v.path(where+".persistent_storages."+volume.key+".mount_path", volume.Get("mount_path"))
 		v.path(where+".persistent_storages."+volume.key+".host_path", volume.Get("host_path"))
-		if name := volume.Get("name"); !flag(volume.Map, "is_external", false) || !compose.ValidExternalVolumeName(text1(name)) {
+		if name := volume.Get("name"); !flag(volume.Map, "is_external", false) || !compose.ValidExternalVolumeName(apiwrite.String(name)) {
 			v.stored(where+".persistent_storages."+volume.key, volume.Map, apiwrite.F("name", apiwrite.RulesOf("volumeNameRules(required: false)")...))
 		}
 	}

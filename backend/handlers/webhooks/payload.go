@@ -38,11 +38,11 @@ type payload struct{ value any }
 // the raw body is signed.
 func readPayload(body []byte) payload {
 	value, err := apiwrite.Decode(body)
-	if form, ok := strings.CutPrefix(string(body), "payload="); (err != nil || !isArray(value)) && ok {
+	if form, ok := strings.CutPrefix(string(body), "payload="); (err != nil || !phpvalue.IsArray(value)) && ok {
 		form, _, _ = strings.Cut(form, "&")
 		value, _ = apiwrite.Decode([]byte(urlDecode(form)))
 	}
-	if !isArray(value) {
+	if !phpvalue.IsArray(value) {
 		value = nil
 	}
 	return payload{value}
@@ -67,14 +67,6 @@ func urlDecode(s string) string {
 		}
 	}
 	return string(out)
-}
-
-func isArray(value any) bool {
-	switch value.(type) {
-	case []any, *apiwrite.Map:
-		return true
-	}
-	return false
 }
 
 func (p payload) get(path string) any { return gitevents.Get(p.value, path) }
@@ -125,7 +117,7 @@ func (p payload) url(path string, required bool) (string, error) {
 		return "", err
 	}
 	parts, ok := phpvalue.ParseURL(value)
-	scheme := apiwrite.Lower(parts.Scheme)
+	scheme := phpvalue.ASCIILower(parts.Scheme)
 	if !ok || len(value) > 255 || unsafeURL.MatchString(value) || scheme != "http" && scheme != "https" || parts.Host == "" {
 		return "", invalidField(path)
 	}
@@ -150,7 +142,7 @@ func (p payload) deletesBranch() bool {
 // commits; watch paths must not skip such a push.
 func (p payload) changedFiles() (files []string, known bool) {
 	commits := p.get("commits")
-	if !isArray(commits) {
+	if !phpvalue.IsArray(commits) {
 		return nil, false
 	}
 	files = []string{}

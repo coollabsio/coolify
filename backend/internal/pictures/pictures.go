@@ -187,18 +187,36 @@ func Check(field string, upload *apiwrite.File) (contents []byte, errs *apiwrite
 	return contents, errs, err
 }
 
-// Store saves a picture that Check returned, in the storage that the instance uses for pictures. label is the name of the
-// picture in the error.
-func Store(u *apiwrite.Unit, owner *apiwrite.Record, field, path, label string, contents []byte) error {
+// current is the storage that the instance uses for pictures.
+func current(u *apiwrite.Unit) (target disk, kind string, storage any, err error) {
 	settings, err := models.Find[models.InstanceSettings](u.Ctx, 0)
 	if err != nil {
-		return err
+		return disk{}, "", nil, err
 	}
-	kind, storage := "local", any(nil)
+	kind = "local"
 	if settings != nil && settings.AvatarStorageType == "s3" && settings.AvatarS3StorageID != nil && *settings.AvatarS3StorageID != 0 {
 		kind, storage = "s3", *settings.AvatarS3StorageID
 	}
-	target, err := open(u, kind, storage)
+	target, err = open(u, kind, storage)
+	return target, kind, storage, err
+}
+
+// removeOld removes the picture that a new one replaced in another storage. The same storage has only the new one.
+func removeOld(u *apiwrite.Unit, oldKind string, oldStorage any, oldPath, kind string, storage any) error {
+	if oldPath == "" || oldKind == kind && oldStorage == storage {
+		return nil
+	}
+	old, err := open(u, oldKind, oldStorage)
+	if err != nil {
+		return err
+	}
+	return old.remove(oldPath)
+}
+
+// Store saves a picture that Check returned, in the storage that the instance uses for pictures. label is the name of the
+// picture in the error.
+func Store(u *apiwrite.Unit, owner *apiwrite.Record, field, path, label string, contents []byte) error {
+	target, kind, storage, err := current(u)
 	if err != nil {
 		return err
 	}
@@ -213,14 +231,7 @@ func Store(u *apiwrite.Unit, owner *apiwrite.Record, field, path, label string, 
 	if err := u.Save(owner); err != nil {
 		return err
 	}
-	if oldPath != "" && (oldKind != any(kind) || oldStorage != storage) {
-		old, err := open(u, apiwrite.String(oldKind), oldStorage)
-		if err != nil {
-			return err
-		}
-		return old.remove(oldPath)
-	}
-	return nil
+	return removeOld(u, apiwrite.String(oldKind), oldStorage, oldPath, kind, storage)
 }
 
 // Delete removes the picture. Without force, a storage that is gone is an error.

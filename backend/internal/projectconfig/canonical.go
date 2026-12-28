@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/export"
+	"app/internal/phpvalue"
 	"app/internal/secretmanager"
 )
 
@@ -26,10 +27,10 @@ func canonical(d Desired, current *export.Stored) *apiwrite.Map {
 			setDomains(out)
 		}
 		if list := out.Get("ip_allowlist"); list != nil {
-			out.Set("ip_allowlist", emptyToNil(strings.Join(compose.AllowlistEntries(text(list)), ",")))
+			out.Set("ip_allowlist", phpvalue.OrNil(strings.Join(compose.AllowlistEntries(apiwrite.String(list)), ",")))
 		}
 	case "service":
-		if template := out.Get("template"); template != nil && export.PredefinedNetwork(text(template)) &&
+		if template := out.Get("template"); template != nil && export.PredefinedNetwork(apiwrite.String(template)) &&
 			(out.Get("connect_to_docker_network") == nil || out.Get("connect_to_docker_network") == true) {
 			out.Delete("connect_to_docker_network")
 		}
@@ -73,7 +74,7 @@ func setDomains(entry *apiwrite.Map) {
 		entry.Delete("domains")
 		return
 	}
-	entry.Set("domains", anyList(domains))
+	entry.Set("domains", phpvalue.AnyList(domains))
 }
 
 func domainsOf(value any) []string {
@@ -82,13 +83,6 @@ func domainsOf(value any) []string {
 		domains[i] = export.NormalizeDomain(domains[i])
 	}
 	return domains
-}
-
-func emptyToNil(value string) any {
-	if value == "" {
-		return nil
-	}
-	return value
 }
 
 // clone copies the objects, so that a change does not reach the file.
@@ -120,7 +114,7 @@ func castTo(kind string, value any) any {
 		return toFloat(value)
 	case "string":
 		if !isArray(value) {
-			return text(value)
+			return apiwrite.String(value)
 		}
 	}
 	return value
@@ -151,7 +145,7 @@ func toFloat(value any) float64 {
 	case float64:
 		return v
 	}
-	f, _ := strconv.ParseFloat(text(value), 64)
+	f, _ := strconv.ParseFloat(apiwrite.String(value), 64)
 	return f
 }
 
@@ -328,7 +322,7 @@ func canonicalValue(entry *apiwrite.Map) *apiwrite.Map {
 	}
 	if containers := entry.Get("containers"); containers != nil {
 		names := sortTexts(unique(texts(entries(containers))))
-		entry.Set("containers", anyList(names))
+		entry.Set("containers", phpvalue.AnyList(names))
 		if len(names) == 0 {
 			entry.Delete("containers")
 		}
@@ -337,7 +331,7 @@ func canonicalValue(entry *apiwrite.Map) *apiwrite.Map {
 		if rotation := entry.Get("rotation"); rotation == nil || rotation == int64(0) {
 			entry.Delete("rotation")
 		}
-		if length, ok := entry.Get("length").(int64); ok && length == generatedLength[text(kind)] {
+		if length, ok := entry.Get("length").(int64); ok && length == generatedLength[apiwrite.String(kind)] {
 			entry.Delete("length")
 		}
 	}
@@ -454,7 +448,7 @@ func canonicalVolumeBackup(entry *apiwrite.Map) *apiwrite.Map {
 		entry.Set("s3_storage", storages[0])
 	default:
 		sortTexts(storages[1:])
-		entry.Set("s3_storage", anyList(storages))
+		entry.Set("s3_storage", phpvalue.AnyList(storages))
 	}
 	return entry.Sort()
 }
@@ -463,7 +457,7 @@ func canonicalTags(value any) any {
 	if !isArray(value) || isEmpty(value) {
 		return nil
 	}
-	return anyList(sortTexts(unique(texts(entries(value)))))
+	return phpvalue.AnyList(sortTexts(unique(texts(entries(value)))))
 }
 
 type source struct {
@@ -485,7 +479,7 @@ func sourcesOf(value any) []source {
 		if get(e.value, "token") == nil {
 			continue
 		}
-		next := source{text(get(e.value, "name")), text(get(e.value, "token")), cast(get(e.value, "settings"))}
+		next := source{apiwrite.String(get(e.value, "name")), apiwrite.String(get(e.value, "token")), cast(get(e.value, "settings"))}
 		if i := slices.IndexFunc(sources, func(s source) bool { return s.name == next.name }); i >= 0 {
 			sources[i] = next
 		} else {
@@ -505,7 +499,7 @@ func canonicalSources(value any) any {
 	for _, s := range sources {
 		settings := apiwrite.M()
 		for _, e := range s.settings {
-			if filled(e.value) {
+			if apiwrite.Filled(e.value) {
 				settings.Set(e.key, e.value)
 			}
 		}

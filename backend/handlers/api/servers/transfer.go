@@ -1,10 +1,10 @@
 package servers
 
 import (
-	"encoding/json"
 	"errors"
 
 	"app/internal/api"
+	"app/internal/apipage"
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 	"app/internal/servertransfer"
@@ -112,16 +112,9 @@ func Migrate(c *apiwrite.Call) (*apiwrite.Response, error) {
 // Transfer returns the saved state of a server transfer. The log and the error
 // can name hosts and credential problems, so members see only the state.
 func Transfer(c *api.Context) {
-	w := c.W
-	reply := func(status int, body any) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-cache, private")
-		w.WriteHeader(status)
-		json.NewEncoder(w).Encode(body)
-	}
 	server, err := models.FirstOwned[models.Server](c.ModelContext(), c.P.TeamID, "", "uuid=$2", c.R.PathValue("uuid"))
 	if err == nil && server == nil {
-		reply(404, map[string]string{"message": "Server not found."})
+		apipage.Message(c.W, 404, "Server not found.")
 		return
 	}
 	var decoded any
@@ -129,7 +122,7 @@ func Transfer(c *api.Context) {
 		decoded, err = phpvalue.Decode([]byte(*server.ServerMetadata))
 	}
 	if err != nil {
-		reply(500, map[string]string{"message": "Server Error"})
+		apipage.Failed(c.W)
 		return
 	}
 	metadata, _ := decoded.(*phpvalue.Map)
@@ -143,5 +136,5 @@ func Transfer(c *api.Context) {
 	if migration := metadata.Child("migration"); migration != nil && !c.P.Admin {
 		migration.Delete("log", "error")
 	}
-	reply(200, map[string]any{"server_uuid": server.UUID, "transfer": transfer, "migration": metadata.Get("migration")})
+	apipage.Write(c.W, 200, map[string]any{"server_uuid": server.UUID, "transfer": transfer, "migration": metadata.Get("migration")})
 }

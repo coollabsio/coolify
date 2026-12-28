@@ -21,6 +21,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/places"
+	"app/internal/remote"
 	"app/internal/sharedvariables"
 	"app/internal/teamresources"
 	"app/internal/webauth"
@@ -112,7 +113,7 @@ func Environments(c *webauth.Context) (*webauth.Response, error) {
 
 func Servers(c *webauth.Context) (*webauth.Response, error) {
 	servers := []inertia.Props{}
-	err := webshell.Rows(c, `SELECT s.uuid,s.name,s.description,s.ip,`+teamresources.FunctionalServer+` FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id
+	err := webshell.Rows(c, `SELECT s.uuid,s.name,s.description,s.ip,`+remote.FunctionalServer+` FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id
  WHERE s.team_id=$1 AND s.deleted_at IS NULL ORDER BY s.name`, func(rows *sql.Rows) error {
 		var uuid, name string
 		var description, ip *string
@@ -253,7 +254,7 @@ var variableRules = []apiwrite.FieldRules{
 }
 
 func variableInput(in apiwrite.Input) apiwrite.Input {
-	in.Set("key", apiwrite.Trim(in.Text("key")))
+	in.Set("key", phpvalue.StrTrim(in.Text("key")))
 	for _, field := range []string{"is_multiline", "is_literal"} {
 		in.Set(field, in.Boolean(field, false))
 	}
@@ -266,18 +267,18 @@ func createVariable(u *apiwrite.Unit, c *webauth.Context, o *sharedvariables.Own
 		return webauth.Forbidden
 	}
 	if o.Scope == "server" && slices.Contains(sharedvariables.BuiltIn, in.Text("key")) {
-		return webshell.PlainText("Cannot create predefined variable.")
+		return webauth.Refusal("Cannot create predefined variable.")
 	}
 	taken, err := models.Exists[models.SharedEnvironmentVariable](u.Ctx, "type=$1 AND "+o.Scope+"_id=$2 AND key=$3", o.Scope, o.ID, in.Text("key"))
 	if err != nil {
 		return err
 	}
 	if taken {
-		return webshell.PlainText("Variable already exists.")
+		return webauth.Refusal("Variable already exists.")
 	}
 	switch in.Get("value").(type) {
 	case []any, map[string]any:
-		return webshell.PlainText("openssl_encrypt(): Argument #1 ($data) must be of type string, array given")
+		return webauth.Refusal("openssl_encrypt(): Argument #1 ($data) must be of type string, array given")
 	}
 	attributes := apiwrite.M("key", in.Get("key"), "value", in.Get("value"), "is_multiline", in.Get("is_multiline"), "is_literal", in.Get("is_literal"),
 		"comment", in.Get("comment"), "type", o.Scope, "team_id", c.Team.ID)
@@ -306,7 +307,7 @@ func Store(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		return resources.Error(c, resources.E(text))
+		return resources.Error(c, phpvalue.EscapeHTML(text))
 	}
 	return resources.Toasts(c, inertia.P("saved", true))
 }
@@ -335,13 +336,13 @@ func SaveLines(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		var invalid envvars.InvalidText
 		if errors.As(err, &invalid) {
-			err = webshell.PlainText(invalid)
+			err = webauth.Refusal(invalid)
 		}
 		text, err := webshell.ErrorText(c, err)
 		if err != nil {
 			return nil, err
 		}
-		return resources.Toasts(c, inertia.P("saved", parsed), resources.Toast{Type: "error", Title: "Error", Text: resources.E(text)})
+		return resources.Toasts(c, inertia.P("saved", parsed), resources.Toast{Type: "error", Title: "Error", Text: phpvalue.EscapeHTML(text)})
 	}
 	if !changed {
 		return resources.Toasts(c, inertia.P("saved", true))
@@ -498,7 +499,7 @@ func WithVariable(level string, handler func(*variablePage) (*webauth.Response, 
 			if err != nil {
 				return nil, err
 			}
-			return resources.Toasts(c, inertia.P(reply.field, false), resources.Toast{Type: "error", Title: "Error", Text: resources.E(text)})
+			return resources.Toasts(c, inertia.P(reply.field, false), resources.Toast{Type: "error", Title: "Error", Text: phpvalue.EscapeHTML(text)})
 		}
 		return response, err
 	}

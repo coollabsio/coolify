@@ -284,24 +284,18 @@ func prepare(ctx context.Context, d *live.Deps, id int64) (*start, error) {
 			}
 			if mounts {
 				// The job marks each storage as a file or a directory, as it is on the server.
-				u.Dispatch(handoff.Job{Class: `App\Jobs\ServerFilesFromServerJob`, Args: handoff.Args{"resource": model(part)}})
+				u.Dispatch(handoff.Job{Class: `App\Jobs\ServerFilesFromServerJob`, Args: handoff.Args{"resource": part.Ref()}})
 			}
 		}
-		return u.Tx.QueryRowContext(ctx, `SELECT p.team_id, coalesce(sd.network, wd.network), coalesce(t.logdrain_type, 'cloudwatch') <> 'cloudwatch', coalesce(t.is_image_scan_enabled, false)
- FROM services s LEFT JOIN environments e ON e.id=s.environment_id LEFT JOIN projects p ON p.id=e.project_id
- LEFT JOIN standalone_dockers sd ON sd.id=s.destination_id AND s.destination_type='App\Models\StandaloneDocker'
- LEFT JOIN swarm_dockers wd ON wd.id=s.destination_id AND s.destination_type='App\Models\SwarmDocker'
- LEFT JOIN server_settings t ON t.server_id=coalesce(sd.server_id, wd.server_id, s.server_id) WHERE s.id=$1`, id).
+		return u.Tx.QueryRowContext(ctx, `SELECT p.team_id, coalesce(d.network, w.network), coalesce(t.logdrain_type, 'cloudwatch') <> 'cloudwatch', coalesce(t.is_image_scan_enabled, false)
+ FROM services r LEFT JOIN environments e ON e.id=r.environment_id LEFT JOIN projects p ON p.id=e.project_id`+apiwrite.DestinationJoins+`
+ LEFT JOIN server_settings t ON t.server_id=coalesce(d.server_id, w.server_id, r.server_id) WHERE r.id=$1`, id).
 			Scan(&s.team, &s.network, &s.drain, &s.scan)
 	})
 	if err == nil && unwritten != nil {
 		return s, unwritten.Err
 	}
 	return s, err
-}
-
-func model(rec *apiwrite.Record) handoff.ModelRef {
-	return handoff.Model(handoff.ShortName(rec.Model.Class), rec.ID())
 }
 
 func (s *start) add(commands ...string) { s.commands = append(s.commands, commands...) }
@@ -367,7 +361,7 @@ func (s *start) removeOldVolumes(ctx context.Context, only string) error {
 	uuid := s.service.UUID
 	mounts, err := s.Remote.Run(ctx, s.server.Server.Server, []string{"docker ps -aq --filter " + remote.Quote("label=com.docker.compose.project="+uuid) +
 		" | xargs -r docker inspect --format " + remote.Quote(imageVolume) + " 2>/dev/null || true"}, remote.Opts{IgnoreErrors: true, MaxAttempts: 1})
-	if err != nil || php.StrTrim(mounts.Text) == "" {
+	if err != nil || phpvalue.StrTrim(mounts.Text) == "" {
 		return err
 	}
 	services := compose.Services(phpvalue.OrEmpty(s.service.DockerCompose))

@@ -2,7 +2,6 @@ package serverops
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +17,7 @@ import (
 	"app/internal/schedule"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -114,7 +114,7 @@ func cleanupStatus(c *webauth.Context, s *servers.Server) (inertia.Props, error)
 func cleanupExecutions(c *webauth.Context, s *servers.Server) ([]inertia.Props, error) {
 	out := []inertia.Props{}
 	labels := map[string]string{"success": "Success", "running": "In progress", "failed": "Failed"}
-	err := scan(c, cleanupRowsQuery+fmt.Sprintf(" LIMIT %d", shownExecutions), func(rows *sql.Rows) error {
+	err := webshell.Rows(c, cleanupRowsQuery+fmt.Sprintf(" LIMIT %d", shownExecutions), func(rows *sql.Rows) error {
 		var id int64
 		var uuid, status string
 		var created, finished sql.NullTime
@@ -166,16 +166,13 @@ func DockerCleanupUpdate(c *webauth.Context) (*webauth.Response, error) {
 	switch text, ok := messageOf(err); {
 	case err == nil:
 		form = nil
-		flashToast(c, "success", "Server updated.")
+		webshell.FlashToast(c, webshell.HtmlToast("success", "Server updated."))
 	case ok:
-		var invalid invalidForm
-		if errors.As(err, &invalid) {
-			failed = firstMessages(invalid.Errors)
-		}
+		failed = webaction.InvalidFields(err)
 		if text == invalidCleanup {
 			form = form.With("dockerCleanupFrequency", cleanupFrequency(s))
 		}
-		flashToast(c, "error", escape(text))
+		webshell.FlashToast(c, webshell.Toast("error", text))
 	default:
 		return nil, err
 	}
@@ -194,10 +191,10 @@ func saveCleanup(c *webauth.Context, s *servers.Server, in apiwrite.Input) error
 	if errs := in.Validate(nil, apiwrite.F("dockerCleanupFrequency", "string", "required"), apiwrite.F("dockerCleanupThreshold", "integer", "min:1", "max:99"),
 		apiwrite.F("forceDockerCleanup", "boolean"), apiwrite.F("deleteUnusedVolumes", "boolean"), apiwrite.F("deleteUnusedNetworks", "boolean"),
 		apiwrite.F("disableApplicationImageRetention", "boolean")); errs.Any() {
-		return invalidForm{errs}
+		return webaction.InvalidForm{Errors: errs}
 	}
 	if !apiwrite.ValidateCron(in.Text("dockerCleanupFrequency")) {
-		return refusal(invalidCleanup)
+		return webauth.Refusal(invalidCleanup)
 	}
 	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		values := apiwrite.M()
@@ -223,7 +220,7 @@ func DockerCleanupRun(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return dialogError(c, err)
 	}
-	return dialog(c, "success", cleanupStarted)
+	return webshell.AnswerToast(c, webshell.HtmlToast("success", cleanupStarted))
 }
 
 // DockerCleanupExecutions is ServerDockerCleanupController::executions(): the list, and the output of the opened cleanup.

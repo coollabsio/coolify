@@ -2,9 +2,7 @@ package serverstate
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,17 +10,13 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 )
 
 var fingerprint = regexp.MustCompile(`SHA256:[A-Za-z0-9+/]+`)
 
 func subset(values, of []string) bool {
 	return !slices.ContainsFunc(values, func(value string) bool { return !slices.Contains(of, value) })
-}
-
-func digest(text string) string {
-	sum := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(sum[:])
 }
 
 // RecordHostKeyMismatch is Server::recordHostKeyMismatch(). It returns true when the server sends a key that is not
@@ -40,7 +34,7 @@ func (e *Env) RecordHostKeyMismatch(ctx context.Context, s *Server, stderr strin
 			return true, nil
 		}
 	}
-	scanned := "ssh_host_key_mismatch_scanned_" + s.UUID + "_" + digest(s.Settings.HostKey.String)
+	scanned := "ssh_host_key_mismatch_scanned_" + s.UUID + "_" + phpvalue.SHA256(s.Settings.HostKey.String)
 	if isPending {
 		if _, found, err := e.Cache.Get(ctx, scanned); err != nil || found {
 			return found, err
@@ -62,7 +56,7 @@ func (e *Env) RecordHostKeyMismatch(ctx context.Context, s *Server, stderr strin
 	if err := e.UpdateSettings(ctx, s, apiwrite.M("ssh_host_key_pending", key)); err != nil {
 		return false, err
 	}
-	if first, err := e.Cache.Add(ctx, "ssh_host_key_reported_"+s.UUID+"_"+digest(key), "1", 24*time.Hour); err != nil || !first {
+	if first, err := e.Cache.Add(ctx, "ssh_host_key_reported_"+s.UUID+"_"+phpvalue.SHA256(key), "1", 24*time.Hour); err != nil || !first {
 		return true, err
 	}
 	err = e.Write.InTx(ctx, func(u *apiwrite.Unit) error {

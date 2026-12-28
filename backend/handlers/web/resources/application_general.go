@@ -10,7 +10,6 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/application"
-	"app/internal/compose/php"
 	"app/internal/dns"
 	"app/internal/envvars"
 	"app/internal/inertia"
@@ -155,7 +154,7 @@ func (p *Page) storedLabels() (any, error) {
 			labels = stored
 		}
 	}
-	if err := p.set(p.Record, "custom_labels", base64.StdEncoding.EncodeToString([]byte(labels))); err != nil {
+	if err := p.set(p.Record, "custom_labels", phpvalue.Base64(labels)); err != nil {
 		return nil, err
 	}
 	return labels, p.save(p.Record)
@@ -350,7 +349,7 @@ func publicAccess(fqdn any) inertia.Props {
 	first, count := any(nil), 0
 	if text := apiwrite.String(fqdn); phpvalue.Filled(text) {
 		for domain := range strings.SplitSeq(text, ",") {
-			domain = php.TrimSpace(domain)
+			domain = phpvalue.Trim(domain)
 			if apiwrite.Bool(domain) {
 				count++
 			}
@@ -379,7 +378,7 @@ func (p *Page) detectedPort(settings *models.ApplicationSetting) (any, error) {
 	if err != nil || value == nil {
 		return nil, err
 	}
-	number, err := strconv.ParseFloat(php.TrimSpace(*value), 64)
+	number, err := strconv.ParseFloat(phpvalue.Trim(*value), 64)
 	if err != nil || math.IsInf(number, 0) || math.IsNaN(number) || int64(number) == 0 {
 		return nil, nil
 	}

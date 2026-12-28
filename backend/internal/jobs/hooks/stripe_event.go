@@ -43,7 +43,7 @@ func processStripe(ctx context.Context, d *live.Deps, raw json.RawMessage) error
 	if err != nil {
 		return err
 	}
-	e := stripeEvent{billing: billingOf(d), kind: apiwrite.String(member(event, "type")), data: member(event, "data", "object")}
+	e := stripeEvent{billing: billingOf(d), kind: apiwrite.String(phpvalue.At(event, "type")), data: phpvalue.At(event, "data", "object")}
 	err = e.handle(ctx)
 	var uncaught errPHP
 	if errors.As(err, &uncaught) || ctx.Err() != nil {
@@ -223,7 +223,7 @@ func (e stripeEvent) invoicePaid(ctx context.Context) error {
 	if err != nil || subscription == nil {
 		return err
 	}
-	if !truthy(subscription.StripeSubscriptionID) {
+	if !apiwrite.Bool(subscription.StripeSubscriptionID) {
 		return e.verify(ctx, subscription, checkAgain)
 	}
 	if err := e.confirmPaid(ctx, subscription); err != nil {
@@ -309,10 +309,10 @@ func (e stripeEvent) subscriptionCreated(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if anyText(subscription.StripeCustomerID) != customer {
+	if phpvalue.Nullable(subscription.StripeCustomerID) != customer {
 		return fmt.Errorf("Stripe customer ID mismatch for team %s: stored %s, event %s.", apiwrite.String(teamID), phpvalue.OrEmpty(subscription.StripeCustomerID), apiwrite.String(customer))
 	}
-	if truthy(subscription.StripeSubscriptionID) {
+	if apiwrite.Bool(subscription.StripeSubscriptionID) {
 		return nil
 	}
 	return e.update(ctx, subscription, "stripe_subscription_id", id)
@@ -357,7 +357,7 @@ func (e stripeEvent) subscriptionUpdated(ctx context.Context) error {
 		}
 	}
 	// A paying row follows only the subscription it has recorded, not another subscription of the same customer or team.
-	if isPaying(subscription) && truthy(subscription.StripeSubscriptionID) && *subscription.StripeSubscriptionID != id {
+	if isPaying(subscription) && apiwrite.Bool(subscription.StripeSubscriptionID) && *subscription.StripeSubscriptionID != id {
 		return nil
 	}
 	team, err := e.team(ctx, subscription)
@@ -373,12 +373,12 @@ func (e stripeEvent) subscriptionUpdated(ctx context.Context) error {
 		"stripe_plan_id", plan, "stripe_cancel_at_period_end", e.get("cancel_at_period_end")); err != nil {
 		return err
 	}
-	if !truthy(subscription.StripeSubscriptionID) && subscription.StripeInvoicePaid {
+	if !apiwrite.Bool(subscription.StripeSubscriptionID) && subscription.StripeInvoicePaid {
 		if err := e.verify(ctx, subscription, 0); err != nil {
 			return err
 		}
 	}
-	return e.follow(ctx, subscription, team, status, anyText(subscription.StripeSubscriptionID) == id)
+	return e.follow(ctx, subscription, team, status, phpvalue.Nullable(subscription.StripeSubscriptionID) == id)
 }
 
 // follow saves the status of the subscription. own tells that the row has recorded this subscription.
@@ -518,7 +518,7 @@ func (e stripeEvent) unrelatedTeam(ctx context.Context, subscription *apiwrite.M
 	var team int64
 	if recorded != nil {
 		team = recorded.TeamID
-	} else if team, err = strconv.ParseInt(apiwrite.String(member(subscription, "metadata", "team_id")), 10, 64); err != nil {
+	} else if team, err = strconv.ParseInt(apiwrite.String(phpvalue.At(subscription, "metadata", "team_id")), 10, 64); err != nil {
 		return false, nil
 	}
 	err = e.DB.QueryRowContext(ctx, `WITH charged AS (SELECT team_id FROM subscriptions WHERE stripe_customer_id=$2)

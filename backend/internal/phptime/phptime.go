@@ -10,6 +10,9 @@ import (
 	"app/internal/apiwrite"
 )
 
+// DateTime is the text of a time in a column without a time zone, as Eloquent writes it.
+func DateTime(t time.Time) string { return t.UTC().Format(time.DateTime) }
+
 // Parts is a DateInterval between two times.
 type Parts struct {
 	Years, Months, Days, Hours, Minutes, Seconds int
@@ -126,6 +129,9 @@ func InWords(seconds int64, parts int) string {
 	}
 	return strings.Join(words, " ")
 }
+
+// ISO is toIso8601String() in UTC.
+func ISO(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05-07:00") }
 
 // Zone is the time zone of a server, or UTC when it has none or a wrong one.
 func Zone(name string) *time.Location {

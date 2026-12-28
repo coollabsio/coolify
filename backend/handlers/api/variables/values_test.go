@@ -1,6 +1,10 @@
 package variables
 
-import "testing"
+import (
+	"testing"
+
+	"app/internal/compose"
+)
 
 func TestDisplayValues(t *testing.T) {
 	for _, tc := range []struct {
@@ -16,7 +20,7 @@ func TestDisplayValues(t *testing.T) {
 		{"[1,2]", true, true, false, "[1,2]"},
 		{"a\\b", true, false, true, "a\\\\b"},
 	} {
-		got := displayValue(trimLines(tc.stored), trimLines(tc.stored), tc.legacy, tc.literal, tc.database)
+		got := displayValue(compose.WithoutEdgeLineBreaks(tc.stored), compose.WithoutEdgeLineBreaks(tc.stored), tc.legacy, tc.literal, tc.database)
 		if got != tc.want {
 			t.Errorf("display %q: got %q", tc.stored, got)
 		}

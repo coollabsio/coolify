@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"app/internal/compose/php"
+	"app/internal/config"
 	"app/internal/deployqueue"
-	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/remote"
@@ -23,7 +23,7 @@ func (d *deployment) stopCommand(container string, timeout *int) command {
 		seconds = *timeout
 	} else if setting := d.setting.StopGracePeriod; setting != nil {
 		seconds = stopping.GracePeriod(*setting)
-	} else if !dockerconf.Dev() {
+	} else if !config.Get().Local() {
 		seconds = stopping.GracePeriod(0)
 	}
 	return command{text: stopping.StopCommand(seconds, remote.Quote(container), phpvalue.OrEmpty(d.server.settings.DockerVersion)), hidden: true, ignoreErrors: true}

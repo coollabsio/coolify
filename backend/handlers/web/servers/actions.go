@@ -9,9 +9,11 @@ import (
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/servers"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -19,7 +21,7 @@ import (
 func flashFailure(c *webauth.Context, err error) (ok bool) {
 	text, ok := webaction.Escaped(err)
 	if ok {
-		Toast(c, "error", text)
+		webshell.FlashToast(c, webshell.HtmlToast("error", text))
 	}
 	return ok
 }
@@ -31,7 +33,7 @@ type toast struct {
 func toastRows(list []toast) [][]any {
 	rows := [][]any{}
 	for _, t := range list {
-		rows = append(rows, []any{t.kind, optional(t.title), t.html})
+		rows = append(rows, []any{t.kind, phpvalue.OrNil(t.title), t.html})
 	}
 	return rows
 }
@@ -106,7 +108,7 @@ func (s *Server) throttleValidation(c *webauth.Context) error {
 			return err
 		}
 		body, _ := refused.Body.(*apiwrite.Map)
-		return webaction.Refusal(apiwrite.String(body.Get("message")))
+		return webauth.Refusal(apiwrite.String(body.Get("message")))
 	})
 }
 

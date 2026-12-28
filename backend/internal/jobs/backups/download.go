@@ -16,6 +16,7 @@ import (
 	"app/internal/live"
 	"app/internal/outbound"
 	"app/internal/phpserialize"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 
 	"go.laravel.com/str"
@@ -76,12 +77,12 @@ func prepareFileDownload(ctx context.Context, d *live.Deps, raw json.RawMessage)
 		result.Set("status", phpserialize.Text("ready"))
 		result.Set("url", phpserialize.Text(link))
 	}
-	return errors.Join(cache(d).PutValue(ctx, "file-browser-s3-download:"+a.ID, result, linkKept), a.release(ctx, d))
+	return errors.Join(d.Cache().PutValue(ctx, "file-browser-s3-download:"+a.ID, result, linkKept), a.release(ctx, d))
 }
 
 func (a fileDownload) release(ctx context.Context, d *live.Deps) (err error) {
 	for slot := 1; slot <= downloadSlots; slot++ {
-		err = errors.Join(err, cache(d).Release(ctx, fmt.Sprintf("file-download-pending:%d:%d", a.User, slot), a.ID))
+		err = errors.Join(err, d.Cache().Release(ctx, fmt.Sprintf("file-download-pending:%d:%d", a.User, slot), a.ID))
 	}
 	return err
 }
@@ -150,5 +151,5 @@ func contentDisposition(name string) string {
 	if text == "" || text == "0" {
 		text = "download"
 	}
-	return `attachment; filename="` + text + `"; filename*=UTF-8''` + rawEscape(name)
+	return `attachment; filename="` + text + `"; filename*=UTF-8''` + phpvalue.RawURLEncode(name)
 }

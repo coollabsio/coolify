@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"app/internal/access"
+	"app/internal/apipage"
 	"app/internal/apiwrite"
 
 	"go.laravel.com/routing"
@@ -25,6 +26,12 @@ type Context struct {
 
 // ModelContext is the context for reads of app/models.
 func (c *Context) ModelContext() context.Context { return apiwrite.WithReads(c.R.Context(), c.DB) }
+
+// Deny records that a policy refused the request, and answers it.
+func (c *Context) Deny() {
+	c.Effects.AuditPolicyDenied(c.R, c.DB, c.Cloud, &c.P)
+	apipage.Write(c.W, http.StatusForbidden, map[string]string{"message": "You are not authorized to perform this action.", "error": "Unauthorized"})
+}
 
 // Handler answers a request that only reads, and the project routes.
 type Handler func(*Context)

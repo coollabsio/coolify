@@ -14,10 +14,7 @@ import (
 	"app/internal/dbstart"
 	"app/internal/handoff"
 	"app/internal/live"
-	"app/internal/remote"
-	"app/internal/serverstate"
 	"app/internal/stopping"
-	"github.com/redis/go-redis/v9"
 )
 
 func init() {
@@ -29,15 +26,7 @@ func init() {
 	live.RegisterAction(`Database\StopDatabaseProxy`, stopDatabaseProxy)
 }
 
-func envOf(d *live.Deps) *serverstate.Env {
-	locks, _ := d.Queue.Redis.(*redis.Client)
-	return &serverstate.Env{
-		DB: d.DB, Cache: remote.RedisCache{Values: d.Redis, Locks: locks, Prefix: d.CachePrefix},
-		Remote: d.Remote, Queue: d.Queue, Write: d.Write, Now: d.Now, Cloud: d.Instance.Cloud,
-	}
-}
-
-func starts(d *live.Deps) dbstart.Deps { return dbstart.Deps{Env: envOf(d)} }
+func starts(d *live.Deps) dbstart.Deps { return dbstart.Deps{Env: d.ServerEnv()} }
 
 type startArgs struct {
 	DatabaseClass                  string
@@ -126,7 +115,7 @@ func Stop(ctx context.Context, d *live.Deps, raw json.RawMessage) (string, error
 		}
 		args.RemoveContainer = !unnamed
 	}
-	return stopping.Deps{Env: envOf(d)}.Database(ctx, database, stopping.DatabaseOptions{
+	return stopping.Deps{Env: d.ServerEnv()}.Database(ctx, database, stopping.DatabaseOptions{
 		DockerCleanup: args.DockerCleanup, KeepRestartCount: !args.ResetRestartCount, KeepContainer: !args.RemoveContainer,
 	})
 }
@@ -172,7 +161,7 @@ func stopDatabaseProxy(ctx context.Context, d *live.Deps, raw json.RawMessage) e
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
 	}
-	stops := stopping.Deps{Env: envOf(d)}
+	stops := stopping.Deps{Env: d.ServerEnv()}
 	if args.Database.Model != "ServiceDatabase" {
 		database, err := stopping.LoadResource(ctx, d.DB, args.Database.Model, args.Database.ID, nil)
 		if err != nil {

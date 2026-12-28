@@ -248,12 +248,9 @@ func (d *deployment) readRawComposeFile() string {
 	// PHP keeps the change for the next save of the application.
 	d.check(d.application.Set("docker_compose_raw", text))
 	var server int64
-	d.tx(func(u *apiwrite.Unit) error {
-		table := "standalone_dockers"
-		if d.application.Text("destination_type") == `App\Models\SwarmDocker` {
-			table = "swarm_dockers"
-		}
-		return u.Tx.QueryRowContext(u.Ctx, "SELECT server_id FROM "+table+" WHERE id=$1", d.application.Raw("destination_id")).Scan(&server)
+	d.tx(func(u *apiwrite.Unit) (err error) {
+		server, err = u.DestinationServer(d.application.Text("destination_type"), d.application.Raw("destination_id"))
+		return err
 	})
 	on := d.mainServer
 	if server != on.ID {

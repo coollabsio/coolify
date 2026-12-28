@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
-	"strings"
 
 	"app/internal/remote"
 )
@@ -60,13 +59,4 @@ func OwnerCommands(kind, uuid string, filters, legacyFilters []string, format st
 		commands = append(commands, list([]string{"label=coolify.applicationId", "name=" + uuid}, legacyFilters))
 	}
 	return commands
-}
-
-// QuoteAll quotes each name for a shell and joins them.
-func QuoteAll(names []string) string {
-	quoted := make([]string, len(names))
-	for i, name := range names {
-		quoted[i] = remote.Quote(name)
-	}
-	return strings.Join(quoted, " ")
 }

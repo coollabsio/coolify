@@ -284,10 +284,7 @@ func placement(u *apiwrite.Unit, r Request) (p place, err error) {
 }
 
 func destinationOf(u *apiwrite.Unit, app *models.Application) (*apiwrite.Record, error) {
-	kind := "standalone_docker"
-	if phpvalue.OrEmpty(app.DestinationType) == `App\Models\SwarmDocker` {
-		kind = "swarm_docker"
-	}
+	kind := apiwrite.Destination(phpvalue.OrEmpty(app.DestinationType)).Type
 	found, err := u.List(kind, "id", "id=$1", app.DestinationID)
 	if err == nil && len(found) == 0 {
 		err = fmt.Errorf("no %s with ID %v", kind, phpvalue.Nullable(app.DestinationID))

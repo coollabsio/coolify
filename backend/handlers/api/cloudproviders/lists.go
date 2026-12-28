@@ -11,6 +11,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/cloudprovider"
 	"app/internal/cloudservers"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -64,7 +65,7 @@ func hetznerServerTypes(ctx context.Context, c *apiwrite.Call, token string) (an
 		value := values[len(values)-1]
 		if access.BridgeOf(ctx) != nil {
 			location = &value // The middleware runs once, for the /mcp request.
-		} else if value = apiwrite.Trim(value); value != "" {
+		} else if value = phpvalue.StrTrim(value); value != "" {
 			location = &value
 		}
 	}
@@ -79,8 +80,8 @@ func hetznerImages(ctx context.Context, c *apiwrite.Call, token string) (any, er
 	}
 	kept := []any{}
 	for _, image := range images {
-		kind := cloudprovider.Get(image, "type")
-		if (kind == nil || kind == "system") && cloudprovider.Get(image, "deprecated") != true {
+		kind := phpvalue.Dig(image, "type")
+		if (kind == nil || kind == "system") && phpvalue.Dig(image, "deprecated") != true {
 			kept = append(kept, image)
 		}
 	}

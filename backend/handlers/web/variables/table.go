@@ -14,6 +14,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/composestore"
 	"app/internal/envvars"
+	"app/internal/phpvalue"
 	"app/internal/redaction"
 	"app/models"
 )
@@ -71,7 +72,7 @@ func queryInt(values url.Values, name string, fallback int) int {
 	if !values.Has(name) {
 		return fallback
 	}
-	return php.Int(php.StrTrim(values.Get(name)))
+	return php.Int(phpvalue.StrTrim(values.Get(name)))
 }
 
 func only(allowed, given []string) []string {
@@ -87,7 +88,7 @@ func only(allowed, given []string) []string {
 // openEnvTable is EnvironmentVariablesSection::table().
 func openEnvTable(p *resources.Page) (*envTable, error) {
 	query := p.R.URL.Query()
-	t := &envTable{Page: p, search: php.StrTrim(query.Get("env_search")), scope: query.Get("env_scope"), sort: query.Get("env_sort"), filters: only(envFilters, queryList(p, "env_filters")),
+	t := &envTable{Page: p, search: phpvalue.StrTrim(query.Get("env_search")), scope: query.Get("env_scope"), sort: query.Get("env_sort"), filters: only(envFilters, queryList(p, "env_filters")),
 		page: max(1, queryInt(query, "env_page", 1)), perPage: max(1, min(100, queryInt(query, "env_per_page", 10))), hardcodedCache: map[bool][]compose.Assignment{}, canUpdate: p.CanIgnoringFile()}
 	if slices.Contains(t.filters, "managed") {
 		t.filters = slices.DeleteFunc(t.filters, func(filter string) bool { return filter == "user" })

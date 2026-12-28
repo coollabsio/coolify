@@ -11,6 +11,7 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/cryptreader"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -20,15 +21,6 @@ var (
 	onlyReference = regexp.MustCompile(`(?s)^\{\{[\s\v]*(?:team|project|environment|server)\..*\}\}$`)
 	sharedTypes   = []string{"team", "project", "environment", "server"}
 )
-
-// WithoutEdgeLineBreaks removes the outer line breaks of a value with one line.
-func WithoutEdgeLineBreaks(value string) string {
-	trimmed := strings.Trim(value, "\r\n")
-	if strings.Contains(trimmed, "\n") {
-		return value
-	}
-	return trimmed
-}
 
 // Value is $variable->value. It is nil for no value.
 func Value(u *apiwrite.Unit, variable *models.EnvironmentVariable) (*string, error) {
@@ -51,7 +43,7 @@ func decrypt(u *apiwrite.Unit, raw any) (*string, error) {
 	if err != nil {
 		return nil, err
 	}
-	text = WithoutEdgeLineBreaks(text)
+	text = compose.WithoutEdgeLineBreaks(text)
 	return &text, nil
 }
 
@@ -59,19 +51,12 @@ func encrypt(u *apiwrite.Unit, value any) any {
 	if value == nil {
 		return nil
 	}
-	text := WithoutEdgeLineBreaks(apiwrite.String(value))
+	text := compose.WithoutEdgeLineBreaks(apiwrite.String(value))
 	return u.Crypt.EncryptString("s:" + strconv.Itoa(len(text)) + `:"` + text + `";`)
 }
 
-func deref(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
-}
-
 func isShared(value *string) bool {
-	return value != nil && onlyReference.MatchString(php.TrimSpace(*value))
+	return value != nil && onlyReference.MatchString(phpvalue.Trim(*value))
 }
 
 // Reveal decides which shared variables a value may contain. A reference that it refuses stays text.
@@ -108,7 +93,7 @@ func (o *Owner) Resolve(value *string, server *int64, reveal Reveal) (*string, e
 	if server == nil {
 		server = o.Server
 	}
-	text := WithoutEdgeLineBreaks(*value)
+	text := compose.WithoutEdgeLineBreaks(*value)
 	for _, match := range reference.FindAllStringSubmatch(text, -1) {
 		var scope int64
 		switch match[1] {
@@ -182,7 +167,7 @@ func (o *Owner) ResolvedWithServer(variable *models.EnvironmentVariable, server 
 		return "", err
 	}
 	resolved, err := o.Resolve(value, server, Everything)
-	return LegacyEscaped(variable, deref(resolved)), err
+	return LegacyEscaped(variable, phpvalue.OrEmpty(resolved)), err
 }
 
 func isJSONDocument(value string) bool {
@@ -215,7 +200,7 @@ func (o *Owner) UsesExactEscaping(variable *models.EnvironmentVariable) (bool, e
 	if err != nil {
 		return false, err
 	}
-	if text := deref(value); !strings.Contains(text, "\n") && text != php.TrimSpace(text) {
+	if text := phpvalue.OrEmpty(value); !strings.Contains(text, "\n") && text != phpvalue.Trim(text) {
 		return true, nil
 	}
 	if !o.isService() && !o.isApplication() {
@@ -248,7 +233,7 @@ func legacyLineIsUnreadable(variable *models.EnvironmentVariable, value string) 
 	case isQuoted(variable):
 		return strings.Contains(value, "'")
 	}
-	return strings.Contains(php.TrimRight(value), "\n")
+	return strings.Contains(phpvalue.TrimRight(value), "\n")
 }
 
 // HasSameValue is hasSameValueAs().
@@ -268,7 +253,9 @@ func (o *Owner) HasSameValue(a, b *models.EnvironmentVariable) (bool, error) {
 	return err == nil && same(left, right), err
 }
 
-func same(a, b *string) bool { return (a == nil) == (b == nil) && deref(a) == deref(b) }
+func same(a, b *string) bool {
+	return (a == nil) == (b == nil) && phpvalue.OrEmpty(a) == phpvalue.OrEmpty(b)
+}
 
 // ReferencedValue is resolveReferencedValue(): the value of the variable that "$NAME" or "${NAME}" names.
 func (o *Owner) ReferencedValue(variable *models.EnvironmentVariable) (*string, error) {

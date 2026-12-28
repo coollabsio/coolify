@@ -14,7 +14,7 @@ import (
 // NewPassword validates a new password as ['required', Password::defaults(), 'confirmed']. field names it in the messages.
 func (c *Context) NewPassword(field string, value, confirmation any) []string {
 	label := "The " + strings.ReplaceAll(field, "_", " ") + " field "
-	if text, ok := value.(string); value == nil || ok && websession.Trim(text) == "" {
+	if text, ok := value.(string); value == nil || ok && !phpvalue.Filled(text) {
 		return []string{label + "is required."}
 	}
 	var out []string

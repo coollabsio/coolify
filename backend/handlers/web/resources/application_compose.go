@@ -19,6 +19,7 @@ import (
 	"app/internal/remote"
 	"app/internal/servers"
 	"app/internal/storages"
+	"app/internal/webauth"
 	"app/models"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -179,7 +180,7 @@ func (e *applicationEditor) saveServiceDomains(force bool) error {
 		entry := e.serviceDomains.Array(name)
 		if entry == nil {
 			if e.serviceDomains.Get(name) != nil {
-				return refusal("Cannot access offset of type string on string")
+				return webauth.Refusal("Cannot access offset of type string on string")
 			}
 			entry = php.NewArray()
 			e.serviceDomains.Set(name, entry)

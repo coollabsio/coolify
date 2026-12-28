@@ -20,6 +20,7 @@ import (
 	"app/internal/newresource"
 	"app/internal/notify"
 	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/projectconfig"
 	"app/internal/webauth"
@@ -198,10 +199,10 @@ func ApproveRevision(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		if revision.Status != projectconfig.WaitingApproval {
-			return webshell.PlainText("This plan does not wait for approval.")
+			return webauth.Refusal("This plan does not wait for approval.")
 		}
 		removed, keys := configlinks.Removed(revision), []any{}
-		for _, value := range listOf(in.Get("delete_data")) {
+		for _, value := range phpvalue.ArrayItems(in.Get("delete_data")) {
 			if key, ok := value.(string); ok && slices.Contains(removed, key) {
 				keys = append(keys, key)
 			}
@@ -209,23 +210,6 @@ func ApproveRevision(c *webauth.Context) (*webauth.Response, error) {
 		return configlinks.Approve(e.call, revision, keys)
 	})
 	return answerToast(c, err, "Plan approved. Coolify applies it now.")
-}
-
-// listOf is array_values((array) $value).
-func listOf(value any) []any {
-	switch v := value.(type) {
-	case nil:
-		return nil
-	case []any:
-		return v
-	case *apiwrite.Map:
-		out := []any{}
-		for _, key := range v.Keys() {
-			out = append(out, v.Get(key))
-		}
-		return out
-	}
-	return []any{value}
 }
 
 func ExportConfiguration(c *webauth.Context) (*webauth.Response, error) {
@@ -319,14 +303,14 @@ func connectData(c *webauth.Context, call *apiwrite.Call, p *places.Place) (apiw
 	if kind == "public" {
 		source = nil
 	}
-	file := strings.TrimLeft(apiwrite.Trim(apiwrite.String(text("file_path"))), "/")
+	file := strings.TrimLeft(phpvalue.StrTrim(apiwrite.String(text("file_path"))), "/")
 	if !apiwrite.Bool(file) {
 		file = "coolify.json"
 	}
 	for _, field := range []struct {
 		name  string
 		value any
-	}{{"repository", apiwrite.Trim(apiwrite.String(text("repository")))}, {"branch", apiwrite.Trim(apiwrite.String(text("branch")))}, {"file_path", file},
+	}{{"repository", phpvalue.StrTrim(apiwrite.String(text("repository")))}, {"branch", phpvalue.StrTrim(apiwrite.String(text("branch")))}, {"file_path", file},
 		{"source_type", kind}, {"source_uuid", source}, {"destination_uuid", text("destination_uuid")}} {
 		data.Set(field.name, field.value)
 	}
@@ -698,7 +682,7 @@ func Configuration(c *webauth.Context) (*webauth.Response, error) {
 					required = inertia.Props{}
 				}
 				warnings := []string{}
-				for _, warning := range listOf(view.Get("warnings")) {
+				for _, warning := range phpvalue.ArrayItems(view.Get("warnings")) {
 					warnings = append(warnings, strings.ReplaceAll(apiwrite.String(warning), " is not managed by coolify.json.", ""))
 				}
 				latest = inertia.P("uuid", r.UUID, "error", r.Error, "canRetry", hasFile, "missingRequired", required, "warnings", warnings)
@@ -712,7 +696,7 @@ func Configuration(c *webauth.Context) (*webauth.Response, error) {
 			if created.Valid {
 				createdAt = created.Time.UTC().Format(time.DateTime)
 			}
-			revisions = append(revisions, inertia.P("uuid", r.UUID, "status", state, "statusLabel", strings.ToUpper(state[:1])+strings.ReplaceAll(state[1:], "_", " "),
+			revisions = append(revisions, inertia.P("uuid", r.UUID, "status", state, "statusLabel", phpvalue.UCFirst(strings.ReplaceAll(state, "_", " ")),
 				"statusType", cmp.Or(revisionBadges[state], "neutral"), "pulse", state == projectconfig.Applying || state == projectconfig.Planned, "commit", shortCommit(r),
 				"changeCount", count, "trigger", trigger, "createdAt", createdAt, "createdAgo", phptime.AgoOrNil(created, now), "error", r.Error, "groups", groups,
 				"canRelease", state == projectconfig.Applying && admin, "canRetry", state == projectconfig.Failed && hasFile && p.Allows("write")))
@@ -734,7 +718,7 @@ func Configuration(c *webauth.Context) (*webauth.Response, error) {
 	for _, name := range []string{"approve", "release", "retry"} {
 		urls = append(urls, inertia.Prop{Name: name, Value: c.Path(configRoute+name, append(p.Params(), "revision_uuid", "__revision__")...)})
 	}
-	return c.Render("Project/EnvironmentConfiguration", inertia.P("title", webshell.Limit(p.Environment.Name, 10)+" > Config as code | Coolify",
+	return c.Render("Project/EnvironmentConfiguration", inertia.P("title", phpvalue.Shorten(p.Environment.Name, 10)+" > Config as code | Coolify",
 		"environment", inertia.P("uuid", p.Environment.UUID, "name", p.Environment.Name), "link", shown, "status", status, "polls", polls, "latest", latest, "waiting", waiting,
 		"revisions", revisions, "isTeamAdmin", admin, "canApprove", p.Allows("delete"), "webhook", webhook, "connectServers", servers, "connectSources", sources,
 		"urls", urls, "breadcrumbs", breadcrumbs))

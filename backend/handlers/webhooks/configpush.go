@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/gitevents"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -53,7 +54,7 @@ func (d *delivery) beginConfigPush(source *gitSource, names []any, branch, commi
 		if link.Repository == nil || !matches(*link.Repository) {
 			continue
 		}
-		e := &configEntry{link: link, commit: nullable(commit)}
+		e := &configEntry{link: link, commit: phpvalue.OrNil(commit)}
 		if source != nil {
 			if link.SourceType == nil || *link.SourceType != source.class || link.SourceID == nil || *link.SourceID != source.id {
 				continue
@@ -84,13 +85,6 @@ func (d *delivery) beginConfigPush(source *gitSource, names []any, branch, commi
 		}
 	}
 	return nil
-}
-
-func nullable(s string) any {
-	if s == "" {
-		return nil
-	}
-	return s
 }
 
 func (d *delivery) addPending(e *configEntry) error {

@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"app/internal/compose"
-	"app/internal/compose/php"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/models"
 )
@@ -72,7 +72,7 @@ func (f Files) read(ctx context.Context, quoted string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if n, _ := strconv.Atoi(php.TrimSpace(size)); n > maxContentSize {
+	if n, _ := strconv.Atoi(phpvalue.Trim(size)); n > maxContentSize {
 		return largePlaceholder, nil
 	}
 	// The limit also holds for a file that grows after the check.

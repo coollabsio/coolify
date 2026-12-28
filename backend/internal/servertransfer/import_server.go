@@ -28,7 +28,7 @@ func (i *importer) importServer(payload *apiwrite.Map, key *apiwrite.Record) {
 	values.Set("private_key_id", key.ID())
 	values.Set("team_id", i.Team)
 	values.Set("cloud_provider_token_id", nil)
-	if token := i.made["cloud_provider_token"][text1(payload.Get("cloud_provider_token_uuid"))]; token != nil {
+	if token := i.made["cloud_provider_token"][apiwrite.String(payload.Get("cloud_provider_token_uuid"))]; token != nil {
 		values.Set("cloud_provider_token_id", token.ID())
 	}
 	values.Set("uuid", i.freeUUID("server", i.wanted(payload), 0))
@@ -64,7 +64,7 @@ func (i *importer) importSettings(settings *apiwrite.Record, payload *apiwrite.M
 	check1(settings.Set("is_build_server", role == "build"))
 	check1(i.Save(settings))
 
-	if sent := get(payload, "settings", []any{}); isList(sent) {
+	if sent := get(payload, "settings", []any{}); phpvalue.IsArray(sent) {
 		// Bundles of older instances have a flag and columns for each log drain.
 		values := logdrain.ConvertLegacy(asMap(sent))
 		safe := onlyFillable("server_setting", values)
@@ -73,7 +73,7 @@ func (i *importer) importSettings(settings *apiwrite.Record, payload *apiwrite.M
 		}
 		check1(settings.Fill(safe))
 		// The pinned host key moves with the server, so this instance does not trust a new key on its first connection.
-		hostKey := remote.NormalizeHostKeys(text1(values.Get("ssh_host_key")))
+		hostKey := remote.NormalizeHostKeys(apiwrite.String(values.Get("ssh_host_key")))
 		pinned := apiwrite.M("ssh_host_key", nil, "ssh_host_key_source", nil, "ssh_host_key_trusted_at", nil)
 		if hostKey != "" {
 			pinned = apiwrite.M("ssh_host_key", hostKey, "ssh_host_key_source", "transfer", "ssh_host_key_trusted_at", values.Get("ssh_host_key_trusted_at"))
@@ -118,7 +118,7 @@ func (i *importer) importDestinations(sent []any) {
 		if payload.Get("type") == "swarm" {
 			kind, fallback = "swarm_docker", "coolify-overlay"
 		}
-		original := text1(payload.Get("uuid"))
+		original := apiwrite.String(payload.Get("uuid"))
 		uuid := original
 		if !i.Preserve || uuid == "" {
 			uuid = must(apiwrite.NewPublicID())
@@ -154,7 +154,7 @@ func (i *importer) importDestinations(sent []any) {
 // destination is the imported destination of a resource. A resource without one goes to the first.
 func (i *importer) destination(uuid any) *apiwrite.Record {
 	for _, d := range i.destinations {
-		if d.uuid == text1(uuid) {
+		if d.uuid == apiwrite.String(uuid) {
 			return d.record
 		}
 	}
@@ -178,12 +178,12 @@ func (i *importer) gitApp(kind, uuid string) *apiwrite.Record {
 // runnerConfig imports the GitHub runner settings disabled: enabled ones make this instance remove every runner
 // container on the server that it does not know, also those that the source started.
 func (i *importer) runnerConfig(value any) {
-	if !isList(value) {
+	if !phpvalue.IsArray(value) {
 		return
 	}
 	payload := asMap(value)
 	var app *apiwrite.Record
-	if uuid := text1(payload.Get("github_app_uuid")); uuid != "" {
+	if uuid := apiwrite.String(payload.Get("github_app_uuid")); uuid != "" {
 		app = i.gitApp("github_app", uuid)
 	}
 	if app == nil {
@@ -209,7 +209,7 @@ func (i *importer) runnerConfig(value any) {
 	values := fields(payload, "docker_mode", "runner_image", "cpu_limit", "memory_limit")
 	values.Set("server_id", i.server.ID)
 	values.Set("github_app_id", app.ID())
-	values.Set("labels", Values(payload.Get("labels")))
+	values.Set("labels", phpvalue.ArrayItems(payload.Get("labels")))
 	values.Set("is_enabled", false)
 	values.Set("is_dedicated", flag(payload, "is_dedicated", false))
 	values.Set("allow_pull_requests", flag(payload, "allow_pull_requests", false))
@@ -224,10 +224,10 @@ func (i *importer) runnerConfig(value any) {
 // sharedVariables adds the shared variables of one server, project or environment that it does not have yet. The column
 // is the one of the scope.
 func (i *importer) sharedVariables(list any, kind, column string, id int64) {
-	for _, value := range Values(list) {
+	for _, value := range phpvalue.ArrayItems(list) {
 		variable := asMap(value)
 		if kind != "server" && variable.Get("key") != nil &&
-			must(models.Exists[models.SharedEnvironmentVariable](i.Ctx, "type=$1 AND "+column+"=$2 AND key=$3", kind, id, text1(variable.Get("key")))) {
+			must(models.Exists[models.SharedEnvironmentVariable](i.Ctx, "type=$1 AND "+column+"=$2 AND key=$3", kind, id, apiwrite.String(variable.Get("key")))) {
 			continue
 		}
 		i.sharedVariable(variable, kind, column, id)
@@ -238,7 +238,7 @@ func (i *importer) sharedVariables(list any, kind, column string, id int64) {
 func (i *importer) teamVariables(list []any) {
 	for _, value := range list {
 		variable := asMap(value)
-		key := text1(variable.Get("key"))
+		key := apiwrite.String(variable.Get("key"))
 		if must(models.ExistsOwned[models.SharedEnvironmentVariable](i.Ctx, i.Team, "type='team' AND key=$2", key)) {
 			i.warn("Team shared variable %s already exists on this instance. It keeps its value here, which can differ from the value on the source instance.", key)
 			continue
@@ -250,7 +250,7 @@ func (i *importer) teamVariables(list []any) {
 // sharedVariable keeps the name as it is. The mutator refuses names that only older versions accepted, such as my-var.
 func (i *importer) sharedVariable(variable *apiwrite.Map, kind, column string, id int64) {
 	shared := i.New("shared_environment_variable")
-	shared.SetRaw("key", text1(variable.Get("key")))
+	shared.SetRaw("key", apiwrite.String(variable.Get("key")))
 	check1(shared.Fill(apiwrite.M("value", variable.Get("value"), "is_multiline", flag(variable, "is_multiline", false), "is_literal", flag(variable, "is_literal", false),
 		"is_shown_once", flag(variable, "is_shown_once", false), "comment", variable.Get("comment"), "type", kind, "team_id", i.Team, column, id)))
 	check1(i.Save(shared))
@@ -269,35 +269,35 @@ func (i *importer) project(payload *apiwrite.Map) {
 	}
 	i.sharedVariables(payload.Get("shared_environment_variables"), "project", "project_id", project.ID)
 	// An icon that the project already has on this instance is kept.
-	if icon := payload.Get("icon"); isList(icon) && !filled(phpvalue.OrEmpty(project.IconPath)) {
+	if icon := payload.Get("icon"); phpvalue.IsArray(icon) && !apiwrite.Filled(phpvalue.OrEmpty(project.IconPath)) {
 		i.icons = append(i.icons, projectIcon{project, asMap(icon)})
 	}
-	for _, sent := range Values(payload.Get("environments")) {
+	for _, sent := range phpvalue.ArrayItems(payload.Get("environments")) {
 		payload := asMap(sent)
 		environment := i.environment(payload, project)
-		for _, application := range Values(payload.Get("applications")) {
+		for _, application := range phpvalue.ArrayItems(payload.Get("applications")) {
 			i.application(asMap(application), environment)
 		}
-		for _, database := range Values(payload.Get("databases")) {
+		for _, database := range phpvalue.ArrayItems(payload.Get("databases")) {
 			i.database(asMap(database), environment)
 		}
-		for _, service := range Values(payload.Get("services")) {
+		for _, service := range phpvalue.ArrayItems(payload.Get("services")) {
 			i.service(asMap(service), environment)
 		}
 		i.canvasPositions(asMap(payload.Get("canvas_positions")), environment)
-		i.resourceLinks(Values(payload.Get("resource_links")), environment)
+		i.resourceLinks(phpvalue.ArrayItems(payload.Get("resource_links")), environment)
 	}
 }
 
 func (i *importer) environment(payload *apiwrite.Map, project *models.Project) *models.Environment {
-	uuid, name := i.wanted(payload), text1(get(payload, "name", "production"))
+	uuid, name := i.wanted(payload), apiwrite.String(get(payload, "name", "production"))
 	environment := must(models.First[models.Environment](i.Ctx, "id", "uuid=$1 AND project_id=$2", uuid, project.ID))
 	if environment == nil {
 		if environment = must(models.First[models.Environment](i.Ctx, "id", "project_id=$1 AND name=$2", project.ID, name)); environment != nil {
 			if i.Preserve && i.freeUUID("environment", uuid, 0) == uuid {
 				check1(models.Update(i.Ctx, environment, apiwrite.M("uuid", uuid)))
 			}
-			if filled(payload.Get("description")) {
+			if apiwrite.Filled(payload.Get("description")) {
 				check1(models.Update(i.Ctx, environment, apiwrite.M("description", payload.Get("description"))))
 			}
 		} else {
@@ -337,11 +337,11 @@ func (i *importer) canvasPositions(sent *apiwrite.Map, environment *models.Envir
 // source instance, so created_by stays empty.
 func (i *importer) resourceLinks(links []any, environment *models.Environment) {
 	end := func(value any) *apiwrite.Record {
-		kind, _ := at(value, "kind").(string)
+		kind, _ := phpvalue.At(value, "kind").(string)
 		if !slices.Contains([]string{"application", "database", "service"}, kind) {
 			return nil
 		}
-		record := i.made[kind][text1(at(value, "uuid"))]
+		record := i.made[kind][apiwrite.String(phpvalue.At(value, "uuid"))]
 		if record == nil || apiwrite.Int(record.Raw("environment_id")) != environment.ID {
 			return nil
 		}
@@ -358,8 +358,8 @@ func (i *importer) resourceLinks(links []any, environment *models.Environment) {
 			continue
 		}
 		var label any
-		if text, ok := link.Get("label").(string); ok && apiwrite.Trim(text) != "" {
-			text = apiwrite.Trim(text)
+		if text, ok := link.Get("label").(string); ok && phpvalue.StrTrim(text) != "" {
+			text = phpvalue.StrTrim(text)
 			if utf8.RuneCountInString(text) > 64 {
 				text = string([]rune(text)[:64])
 			}
@@ -370,4 +370,4 @@ func (i *importer) resourceLinks(links []any, environment *models.Environment) {
 	}
 }
 
-func tagName(value any) string { return strings.ToLower(apiwrite.Trim(text1(value))) }
+func tagName(value any) string { return strings.ToLower(phpvalue.StrTrim(apiwrite.String(value))) }

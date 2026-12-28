@@ -15,6 +15,7 @@ import (
 	"app/internal/domains"
 	"app/internal/envvars"
 	"app/internal/export"
+	"app/internal/phpvalue"
 	"app/internal/secretmanager"
 	"app/internal/storages"
 	"app/models"
@@ -161,7 +162,7 @@ func (c *Context) savedValues(current *export.Stored, key string) (production, p
 		if err != nil {
 			return "", "", err
 		}
-		preview = deref(value)
+		preview = phpvalue.OrEmpty(value)
 		if !row.IsPreview {
 			production = preview
 		}
@@ -177,7 +178,7 @@ func writtenValue(variable any) string {
 	if value, ok := variable.(string); ok {
 		return value
 	}
-	return text(get(variable, "value"))
+	return apiwrite.String(get(variable, "value"))
 }
 
 func credentialPaths(entry *apiwrite.Map) []string {
@@ -240,7 +241,7 @@ func (v *checker) place() (*apiwrite.Record, error) {
 	}
 	var networks []string
 	for _, one := range all {
-		if network != nil && one.Text("network") == text(network) {
+		if network != nil && one.Text("network") == apiwrite.String(network) {
 			return one, nil
 		}
 		networks = append(networks, one.Text("network"))
@@ -252,7 +253,7 @@ func (v *checker) place() (*apiwrite.Record, error) {
 	case network == nil:
 		v.add("destination", `Server "%s" has more than one destination. Add "destination" with one of: %s.`, name, list)
 	default:
-		v.add("destination", `Server "%s" has no destination with network "%s". Use one of: %s.`, name, text(network), list)
+		v.add("destination", `Server "%s" has no destination with network "%s". Use one of: %s.`, name, apiwrite.String(network), list)
 	}
 	return nil, nil
 }
@@ -304,7 +305,7 @@ func (v *checker) application() error {
 	pack := get(v.Entry, "build", "pack")
 	if pack == nil {
 		v.add("build.pack", "Add the build pack.")
-	} else if pack == "dockerimage" && !filled(get(v.Entry, "image", "name")) {
+	} else if pack == "dockerimage" && !apiwrite.Filled(get(v.Entry, "image", "name")) {
 		v.add("image.name", "Add the image name of the Docker image application.")
 	}
 	destination, err := v.place()
@@ -326,7 +327,7 @@ func (v *checker) application() error {
 		}
 	} else {
 		for _, key := range []string{"storages", "files"} {
-			if filled(v.Entry.Get(key)) && !isEmpty(v.Entry.Get(key)) {
+			if apiwrite.Filled(v.Entry.Get(key)) && !isEmpty(v.Entry.Get(key)) {
 				v.add(key, "Declare the volumes and file mounts of a Docker Compose application in its Compose file.")
 			}
 		}
@@ -428,7 +429,7 @@ func (v *checker) conflicts(path string, wanted []string, except string) error {
 	}
 	conflicts, err := domains.Conflicts(v.Call, wanted, except)
 	for _, conflict := range conflicts {
-		v.errs.add(v.base+"."+path, "%s", text(get(conflict, "message")))
+		v.errs.add(v.base+"."+path, "%s", apiwrite.String(get(conflict, "message")))
 	}
 	return err
 }
@@ -440,7 +441,7 @@ func toStored(f export.Field, value any) any {
 	}
 	switch f.Format {
 	case "base64":
-		return base64Text(text(value))
+		return phpvalue.Base64(apiwrite.String(value))
 	case "lines":
 		return strings.Join(texts(cast(value)), "\n")
 	case "json_text":
@@ -461,7 +462,7 @@ func (v *checker) scaling(app, settings, destination *apiwrite.Record) error {
 	candidate := application.Join(v.Unit, app, settings, destination, server)
 	if apiwrite.Int(app.Raw("replicas")) > 1 {
 		reason := "Replicas run on one server. Remove the additional servers to use replicas."
-		if extra := v.Entry.Get("additional_servers"); !filled(extra) || isEmpty(extra) {
+		if extra := v.Entry.Get("additional_servers"); !apiwrite.Filled(extra) || isEmpty(extra) {
 			var err error
 			if reason, err = candidate.ReplicasUnavailable(); err != nil {
 				return err
@@ -471,7 +472,7 @@ func (v *checker) scaling(app, settings, destination *apiwrite.Record) error {
 			v.add("scaling.replicas", "%s", reason)
 		}
 	}
-	strategy := text(app.Raw("load_balancer_strategy"))
+	strategy := apiwrite.String(app.Raw("load_balancer_strategy"))
 	if strategy == "" || v.current != nil && v.current.Column("load_balancer_strategy") == strategy {
 		return nil
 	}
@@ -495,7 +496,7 @@ func (v *checker) gitSource() error {
 	if len(used) != 1 {
 		return nil
 	}
-	_, message, err := v.credential(used[0], text(get(source, used[0])))
+	_, message, err := v.credential(used[0], apiwrite.String(get(source, used[0])))
 	if message != "" {
 		v.add("source."+used[0], "%s", message)
 	}
@@ -542,10 +543,10 @@ func (v *checker) source(path string, value any, single bool, names map[string]b
 	if !single {
 		if name := get(value, "name"); !secretmanager.ValidSource(name) {
 			v.add(path+".name", "Use a name of lowercase letters, digits, - and _ (up to 63 characters), starting with a letter or digit.")
-		} else if names[text(name)] {
-			v.add(path+".name", `The source name "%s" is used twice.`, text(name))
+		} else if names[apiwrite.String(name)] {
+			v.add(path+".name", `The source name "%s" is used twice.`, apiwrite.String(name))
 		} else {
-			names[text(name)] = true
+			names[apiwrite.String(name)] = true
 		}
 	}
 	name, ok := get(value, "token").(string)
@@ -597,7 +598,7 @@ func (v *checker) vaultReferences(path string, variable any, linked []source) {
 		for _, malformed := range secretmanager.Malformed(written) {
 			v.add(path+"."+field, `"%s" is not a vault reference. Use {{vault.KEY}} or {{vault.<source>.KEY}} with a lowercase source name.`, malformed)
 		}
-		for _, name := range secretmanager.ReferencedSources(written) {
+		for _, name := range secretmanager.Sources(written) {
 			if name == secretmanager.Default && len(linked) == 0 {
 				continue
 			}
@@ -672,7 +673,7 @@ func (v *checker) volumeBackups(volumes []string) error {
 		if volumes != nil && !slices.Contains(volumes, e.key) {
 			v.add(path, "The resource has no volume with this name.")
 		}
-		if !apiwrite.ValidateCron(text(get(e.value, "frequency"))) {
+		if !apiwrite.ValidateCron(apiwrite.String(get(e.value, "frequency"))) {
 			v.add(path+".frequency", "Use a valid cron or human expression.")
 		}
 		remote := truthy(get(e.value, "save_s3"))
@@ -725,14 +726,14 @@ func (v *checker) service() error {
 	if (template == nil) == (source == nil) {
 		return only("template", `Use exactly one of "template" and "compose".`)
 	}
-	raw := text(source)
+	raw := apiwrite.String(source)
 	if template != nil {
-		found, err := v.template(text(template))
+		found, err := v.template(apiwrite.String(template))
 		if err != nil {
 			return err
 		}
 		if found == "" {
-			return only("template", `No one-click template is named "`+text(template)+`".`)
+			return only("template", `No one-click template is named "`+apiwrite.String(template)+`".`)
 		}
 		raw = found
 	}
@@ -867,7 +868,7 @@ func (c *Context) pending(d Desired, current *export.Stored) ([]string, error) {
 		if volumes, err = c.storedVolumes(current); err != nil {
 			return nil, err
 		}
-		if raw := current.Column("docker_compose_raw"); current.Type() == "application" && current.Column("build_pack") == "dockercompose" && filled(raw) {
+		if raw := current.Column("docker_compose_raw"); current.Type() == "application" && current.Column("build_pack") == "dockercompose" && apiwrite.Filled(raw) {
 			if document, err := compose.ParseDocument(raw); err == nil {
 				if fields, ok := document.(*php.Array); ok {
 					if found := fields.Array("services"); found != nil {
@@ -923,7 +924,7 @@ func (v *checker) database() error {
 		if name == nil {
 			continue
 		}
-		_, message, err := v.credential("s3_storage", text(name))
+		_, message, err := v.credential("s3_storage", apiwrite.String(name))
 		if err != nil {
 			return err
 		}
@@ -943,7 +944,7 @@ func (c *Context) losesData(kind string, d difference) (bool, error) {
 		if strings.HasPrefix(d.path, "services.") {
 			return d.to == nil, nil
 		}
-		before, after := text(d.from), text(d.to)
+		before, after := apiwrite.String(d.from), apiwrite.String(d.to)
 		switch d.path {
 		case "compose":
 		case "template":
@@ -968,7 +969,7 @@ func (c *Context) losesData(kind string, d difference) (bool, error) {
 		if value == nil {
 			value = defaultImage(kind)
 		}
-		return text(value)
+		return apiwrite.String(value)
 	}
 	return !sameMajor(image(d.from), image(d.to)), nil
 }

@@ -70,15 +70,15 @@ func answer(c *webauth.Context, err error, success string) error {
 	c.ForgetSettings()
 	if err == nil {
 		if success != "" {
-			webform.Toast(c, "success", success)
+			webshell.FlashToast(c, webshell.Toast("success", success))
 		}
 		return nil
 	}
-	text, ok := webform.Message(err)
+	text, ok := webform.CommandErrorText(err)
 	if !ok {
 		return err
 	}
-	webform.Toast(c, "error", text)
+	webshell.FlashToast(c, webshell.Toast("error", text))
 	return nil
 }
 

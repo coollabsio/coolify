@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // parseLegacyApplication is the branch of parseDockerComposeFile() for an
@@ -90,7 +91,7 @@ func (p *parser) buildLegacyApplicationService(name string, section any, top *to
 		p.declareLegacyApplicationVariable(name, containerName, key, variables.Get(key))
 	}
 	if domains := decodeDomains(a.ComposeDomains); domains.Len() > 0 {
-		if list := serviceDomains(domains, name); php.Truthy(textOf(list)) {
+		if list := serviceDomains(domains, name); php.Truthy(phpvalue.OrEmpty(list)) {
 			labels = p.addLegacyRoutes(labels, name, service, domains, strings.Split(*list, ","), options)
 		}
 	}
@@ -304,8 +305,8 @@ func (p *parser) addLegacyRoutes(labels *php.Array, name string, service, config
 func (p *parser) legacyPreviewDomains(preview *Preview, name string, domains []string) []string {
 	if own := decodeDomains(preview.ComposeDomains); own.Len() > 0 {
 		var list []string
-		for domain := range strings.SplitSeq(textOf(serviceDomains(own, name)), ",") {
-			if domain = php.StrTrim(domain); php.Truthy(domain) {
+		for domain := range strings.SplitSeq(phpvalue.OrEmpty(serviceDomains(own, name)), ",") {
+			if domain = phpvalue.StrTrim(domain); php.Truthy(domain) {
 				list = append(list, domain)
 			}
 		}

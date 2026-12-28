@@ -65,10 +65,6 @@ func (p *Page) neighbours(order string) ([]*webplace.Place, error) {
 	return out, nil
 }
 
-func usesCompose(application *apiwrite.Record) bool {
-	return application.Text("build_pack") == "dockercompose"
-}
-
 func mountsExternal(application *apiwrite.Record, volume string) bool {
 	return slices.Contains(compose.ExternalVolumeNames(application.Text("docker_compose_raw")), volume)
 }
@@ -104,7 +100,7 @@ func (p *Page) sqliteProps() (inertia.Props, error) {
 		if application.Project.Name != "" && application.Environment.Name != "" {
 			label += " (" + application.Project.Name + " / " + application.Environment.Name + ")"
 		}
-		if usesCompose(application.Resource) {
+		if composePack(application.Resource) {
 			label += " · Docker Compose"
 		}
 		options = append(options, inertia.P("value", application.Resource.UUID(), "label", label))
@@ -130,7 +126,7 @@ func (p *Page) sqliteProps() (inertia.Props, error) {
 	}
 	composed := []inertia.Props{}
 	for _, application := range applications {
-		if usesCompose(application.Resource) && mountsExternal(application.Resource, volume) {
+		if composePack(application.Resource) && mountsExternal(application.Resource, volume) {
 			composed = append(composed, inertia.P("id", application.Resource.ID(), "name", application.Resource.Text("name"), "link", link(application)))
 		}
 	}
@@ -171,9 +167,9 @@ func (e *databaseEditor) connectApplication() (*webauth.Response, error) {
 	if err := place.Authorize("update"); err != nil {
 		return nil, err
 	}
-	if usesCompose(application) {
+	if composePack(application) {
 		if mountsExternal(application, volume) {
-			return Error(e.Context, E(name+" already mounts this database volume in its compose file."))
+			return Error(e.Context, phpvalue.EscapeHTML(name+" already mounts this database volume in its compose file."))
 		}
 		return Toasts(e.Context, inertia.P("composeSnippet", volumeSnippet(application, volume, mount), "composeApplicationName", application.Get("name")))
 	}
@@ -189,7 +185,7 @@ func (e *databaseEditor) connectApplication() (*webauth.Response, error) {
 		return nil, err
 	}
 	if linked {
-		return Error(e.Context, E(name+" already mounts this database volume."))
+		return Error(e.Context, phpvalue.EscapeHTML(name+" already mounts this database volume."))
 	}
 	var created *models.LocalPersistentVolume
 	err = e.Unit.Savepoint(func() (err error) {
@@ -199,7 +195,7 @@ func (e *databaseEditor) connectApplication() (*webauth.Response, error) {
 	})
 	if apiwrite.IsUniqueViolation(err) {
 		// PHP shows the SQL text of the unique index here.
-		return Error(e.Context, E(name+" already has a volume with this name."))
+		return Error(e.Context, phpvalue.EscapeHTML(name+" already has a volume with this name."))
 	}
 	if err != nil {
 		return nil, err

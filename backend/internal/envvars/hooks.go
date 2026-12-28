@@ -11,6 +11,7 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/config"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -85,7 +86,7 @@ func init() {
 }
 
 func validKey(_ *apiwrite.Unit, _ *apiwrite.Record, value any) (any, error) {
-	key := apiwrite.Trim(apiwrite.String(value))
+	key := phpvalue.StrTrim(apiwrite.String(value))
 	if !apiwrite.PatternOf("ENVIRONMENT_VARIABLE_KEY_PATTERN").Match(key) {
 		return nil, errors.New("The key must start with a letter or underscore and may only contain letters, numbers, underscores, and dots.")
 	}
@@ -103,7 +104,7 @@ func keepLock(rec *apiwrite.Record) error {
 }
 
 func refuseNUL(value *string) error {
-	if strings.Contains(deref(value), "\x00") {
+	if strings.Contains(phpvalue.OrEmpty(value), "\x00") {
 		return &apiwrite.ValidationError{Field: "value", Message: "The value cannot contain a NUL character."}
 	}
 	return nil
@@ -134,7 +135,7 @@ func saving(u *apiwrite.Unit, rec *apiwrite.Record) error {
 		if err := refuseNUL(value); err != nil {
 			return err
 		}
-		if strings.Contains(deref(value), "{{") {
+		if strings.Contains(phpvalue.OrEmpty(value), "{{") {
 			if err := authorizeValue(u, rec, *value); err != nil {
 				return err
 			}
@@ -162,7 +163,7 @@ func authorizeValue(u *apiwrite.Unit, rec *apiwrite.Record, value string) error 
 	if owner == nil {
 		return errors.New("the environment variable has no resource")
 	}
-	return owner.AuthorizeReferences(deref(stored), value, "value", AllowWithoutUser)
+	return owner.AuthorizeReferences(phpvalue.OrEmpty(stored), value, "value", AllowWithoutUser)
 }
 
 func composeServices(value any) any {
@@ -227,7 +228,7 @@ func copyToPreview(u *apiwrite.Unit, rec *apiwrite.Record) error {
 		return err
 	}
 	keepValue := (settings == nil || settings.UseProductionValuesInPreviews) && rec.Extra["copy to preview"] != false
-	attributes := apiwrite.M("key", key, "value", "", "is_production_value_copy", keepValue && !php.Blank(deref(value)))
+	attributes := apiwrite.M("key", key, "value", "", "is_production_value_copy", keepValue && !php.Blank(phpvalue.OrEmpty(value)))
 	if keepValue {
 		attributes.Set("value", nil)
 		if value != nil {

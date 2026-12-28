@@ -48,7 +48,7 @@ func StuckResources(ctx context.Context, d *live.Deps) error {
 	// each runs fn for the rows of a table that match the condition.
 	each := func(table, where string, fn func(ctx context.Context, d *live.Deps, id int64) error) step {
 		return step{table, func(ctx context.Context, d *live.Deps) error {
-			list, err := ids(ctx, d, `SELECT r.id FROM `+table+` r WHERE `+where+` ORDER BY r.id`)
+			list, err := apiwrite.Column[int64](ctx, d.DB, `SELECT r.id FROM `+table+` r WHERE `+where+` ORDER BY r.id`)
 			for _, id := range list {
 				if err == nil {
 					err = fn(ctx, d, id)
@@ -106,23 +106,6 @@ func StuckResources(ctx context.Context, d *live.Deps) error {
 		}
 	}
 	return nil
-}
-
-func ids(ctx context.Context, d *live.Deps, query string, args ...any) ([]int64, error) {
-	rows, err := d.DB.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var list []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		list = append(list, id)
-	}
-	return list, rows.Err()
 }
 
 func deleteResource(model string) func(context.Context, *live.Deps, int64) error {

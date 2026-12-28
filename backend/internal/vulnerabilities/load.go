@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
 	"app/internal/cryptreader"
 	"app/internal/phpvalue"
-	"app/internal/redaction"
 
 	"go.laravel.com/crypt"
 )
@@ -375,7 +375,7 @@ func (l *loader) variables(model string, id int64, keys []string) (map[string]st
 				return nil, err
 			}
 		}
-		values[key] = redaction.WithoutEdgeLineBreaks(value)
+		values[key] = compose.WithoutEdgeLineBreaks(value)
 	}
 	return values, rows.Err()
 }

@@ -15,13 +15,11 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/remote"
-	"app/internal/serverstate"
 	"app/internal/stopping"
 	"app/models"
-
-	"github.com/redis/go-redis/v9"
 )
 
 // failedCleanupDelay lets the finally block of handle() finish, because failed() runs before it.
@@ -114,13 +112,13 @@ func (d *deployment) handle(fresh core) {
 	worker, err := os.Hostname()
 	d.check(err)
 	// A conditional update, so a cancel or an end after the check above is not overwritten.
-	_, err = d.DB.ExecContext(d.ctx, "UPDATE application_deployment_queues SET status='in_progress',horizon_job_worker=$2,updated_at=$3 WHERE id=$1 AND status IN ('queued','in_progress')", d.id, worker, stamp(d.Now()))
+	_, err = d.DB.ExecContext(d.ctx, "UPDATE application_deployment_queues SET status='in_progress',horizon_job_worker=$2,updated_at=$3 WHERE id=$1 AND status IN ('queued','in_progress')", d.id, worker, phptime.DateTime(d.Now()))
 	d.check(err)
 	if d.endedBeforeStart() {
 		return
 	}
 	d.recheckServer()
-	if !d.server.functional() {
+	if !d.server.Functional() {
 		d.line("Server is not functional.")
 		fail(&exception{message: "Server is not functional."})
 	}
@@ -256,7 +254,7 @@ func (d *deployment) checkForCancellation() {
 // startDeployPhase marks that the deployment starts to change containers. From here on, a newer webhook deployment does
 // not cancel it. The update is conditional, so exactly one of them wins.
 func (d *deployment) startDeployPhase() {
-	now := stamp(d.Now())
+	now := phptime.DateTime(d.Now())
 	_, err := d.DB.ExecContext(d.ctx, "UPDATE application_deployment_queues SET deploy_started_at=$2,updated_at=$2 WHERE id=$1 AND status='in_progress' AND deploy_started_at IS NULL", d.id, now)
 	d.check(err)
 	d.checkForCancellation()
@@ -615,13 +613,9 @@ func idOr(id *int64, other int64) int64 {
 }
 
 func newDeployment(ctx context.Context, deps *live.Deps, id int64) *deployment {
-	locks, _ := deps.Queue.Redis.(*redis.Client)
 	return &deployment{
 		Deps: deps, ctx: ctx, id: id, saved: map[string]string{}, buildArgs: php.NewArray(), nixpacksPlanJSON: php.NewArray(),
 		serverUser: "root", serverUserHome: "/root", customPort: "22",
-		env: &serverstate.Env{
-			DB: deps.DB, Cache: remote.RedisCache{Values: deps.Redis, Locks: locks, Prefix: deps.CachePrefix}, Remote: deps.Remote, Queue: deps.Queue,
-			Write: deps.Write, Now: deps.Now, Cloud: deps.Instance.Cloud, Version: deps.Instance.Version, Root: deps.Instance.Root,
-		},
+		env: deps.ServerEnv(),
 	}
 }

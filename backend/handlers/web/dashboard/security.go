@@ -104,14 +104,6 @@ func (d *dashboardChecks) security() ([]finding, error) {
 	return out, nil
 }
 
-// limited is Str::limit().
-func limited(text string, columns int) string {
-	if short := phpvalue.Limit(text, columns); len(short) < len(text) {
-		return short + "..."
-	}
-	return text
-}
-
 func serverFindings(c *webauth.Context, s *fleetServer, now time.Time) (out []finding, err error) {
 	page := func(route string) string { return c.Path(route, "server_uuid", s.UUID) }
 	add := func(key string, severity int, title, detail, action, url string) {
@@ -136,7 +128,7 @@ func serverFindings(c *webauth.Context, s *fleetServer, now time.Time) (out []fi
 		case status == nil:
 			title = "Packages were never checked for updates"
 		case status.failure != "":
-			title, detail = "The patch check failed", limited(status.failure, 200)
+			title, detail = "The patch check failed", phpvalue.Shorten(status.failure, 200)
 		case status.checked.Before(now.AddDate(0, 0, -7)):
 			title, detail = "Packages were not checked for updates in the last 7 days", "Last checked "+phptime.Ago(status.checked, now)+"."
 		}
@@ -303,13 +295,6 @@ func membersWithoutTwoFactor(c *webauth.Context) ([]finding, error) {
 // denied is abort(403).
 var denied = &webauth.Abort{Status: http.StatusForbidden}
 
-func orNil(text string) any {
-	if text == "" {
-		return nil
-	}
-	return text
-}
-
 func securityState(c *webauth.Context, checks *dashboardChecks) (inertia.Props, error) {
 	findings, err := checks.security()
 	if err != nil {
@@ -345,8 +330,8 @@ func securityState(c *webauth.Context, checks *dashboardChecks) (inertia.Props, 
 	for _, f := range shown[page.from:page.to] {
 		severity := severities[f.severity]
 		rows = append(rows, inertia.P("key", f.key, "severity", severity.value, "severityLabel", severity.label, "badgeType", severity.badge, "title", f.title,
-			"detail", orNil(f.detail), "subject", f.subject, "subjectUrl", orNil(f.subjectURL), "category", findingCategories[f.category][1],
-			"actionLabel", cmp.Or(f.action, "Open"), "actionUrl", orNil(f.actionURL)))
+			"detail", phpvalue.OrNil(f.detail), "subject", f.subject, "subjectUrl", phpvalue.OrNil(f.subjectURL), "category", findingCategories[f.category][1],
+			"actionLabel", cmp.Or(f.action, "Open"), "actionUrl", phpvalue.OrNil(f.actionURL)))
 	}
 	return inertia.P("state", inertia.P("search", search, "severities", chosen, "categories", categories, "page", page.page, "perPage", page.perPage),
 		"severityOptions", options, "categoryOptions", groups, "hasFilters", len(chosen) > 0 || len(categories) > 0 || phpvalue.Filled(search),

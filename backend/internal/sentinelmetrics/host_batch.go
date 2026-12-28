@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 )
 
@@ -89,7 +90,7 @@ func (h *Host) prefetch(ctx context.Context, urls []string) error {
 		return nil
 	}
 	for i, url := range wanted {
-		text := strings.Trim(answers[i], " \t\n\r\x00\v")
+		text := phpvalue.Trim(answers[i])
 		if body := answer(text); body != nil {
 			h.batch[url] = body
 			if err := h.Env.Cache.PutValue(ctx, h.cacheKey(url), text, time.Minute); err != nil {

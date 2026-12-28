@@ -77,7 +77,7 @@ func rotatePrivateKey(ctx context.Context, d *live.Deps, raw json.RawMessage) er
 	if err != nil {
 		return err
 	}
-	r := rotator{Deps: d, env: envOf(d)}
+	r := rotator{Deps: d, env: d.ServerEnv()}
 	var servers []*models.Server
 	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
 		if r.old, err = models.Load[models.PrivateKey](u.Ctx, "id=$1", args.Old); err != nil || r.old == nil {
@@ -269,7 +269,7 @@ func errorWithoutHost(server *remote.Server, failure error) string {
 	if server.IP != "" {
 		message = strings.ReplaceAll(message, server.IP, "the server")
 	}
-	return strings.Trim(sshPrefix.ReplaceAllString(message, ""), " \n\r\t\v\x00")
+	return phpvalue.Trim(sshPrefix.ReplaceAllString(message, ""))
 }
 
 func rotationFailed(ctx context.Context, d *live.Deps, raw json.RawMessage, _ error) error {
@@ -281,7 +281,7 @@ func rotationFailed(ctx context.Context, d *live.Deps, raw json.RawMessage, _ er
 	if err != nil || key == nil {
 		return err
 	}
-	env := envOf(d)
+	env := d.ServerEnv()
 	state, err := rotationState(ctx, env, key.UUID)
 	if err != nil {
 		return err
@@ -382,7 +382,7 @@ func (a removal) report(ctx context.Context, d *live.Deps, server *serverstate.S
 		"old_private_key_uuid", a.KeyUUID, "result", status); err != nil {
 		return err
 	}
-	env := envOf(d)
+	env := d.ServerEnv()
 	state, err := rotationState(ctx, env, a.KeyUUID)
 	if err != nil {
 		return err

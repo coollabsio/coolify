@@ -8,8 +8,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -107,21 +105,8 @@ func (s *Server) IsSwarm() bool     { return s.SwarmManager || s.SwarmWorker }
 func (s *Server) IsBuild() bool     { return s.Role == "build" }
 func (s *Server) ProxyType() string { return apiwrite.String(s.Proxy.Get("type")) }
 
-// Functional is isFunctional() without the removal of the SSH socket, see Env.Functional.
-func (s *Server) Functional() bool {
-	return s.Settings.Reachable && s.Settings.Usable && !s.Settings.ForceDisabled && !s.HasPlaceholderIP()
-}
-
 // Functional is isFunctional(): it also removes the SSH socket of a server that is not functional.
-func (e *Env) Functional(s *Server) bool {
-	if s.Functional() {
-		return true
-	}
-	if path := remote.MuxSocket(s.Server); os.Remove(path) == nil {
-		log.Printf("removed the SSH socket of server %d, which is not functional", s.ID)
-	}
-	return false
-}
+func (e *Env) Functional(s *Server) bool { return s.FunctionalOrClose() }
 
 // SentinelEnabled is isSentinelEnabled(). It does not read is_sentinel_enabled, as in PHP.
 func (s *Server) SentinelEnabled() bool {

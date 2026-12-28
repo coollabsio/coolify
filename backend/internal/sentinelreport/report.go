@@ -70,16 +70,7 @@ func RememberProblem(ctx context.Context, env *serverstate.Env, server int64, pr
 	if strings.TrimSpace(problem) == "" {
 		return env.Cache.Forget(ctx, key)
 	}
-	return env.Cache.Put(ctx, key, Limit(problem, 500), 24*time.Hour)
-}
-
-// Limit is Str::limit().
-func Limit(text string, length int) string {
-	runes := []rune(text)
-	if len(runes) <= length {
-		return text
-	}
-	return strings.TrimRight(string(runes[:length]), " \t\n\r\x00\v") + "..."
+	return env.Cache.Put(ctx, key, phpvalue.Shorten(problem, 500), 24*time.Hour)
 }
 
 // items are the values of a PHP array, which is a list or an object in JSON.

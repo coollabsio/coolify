@@ -13,6 +13,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/internal/webshell"
 )
 
 // resource is TrafficResource: an application or a service that Sentinel records traffic for.
@@ -57,7 +58,7 @@ func resourcesIn(c *webauth.Context, team int64, uuid string) (*resources, error
 		"SELECT true,r.id,r.uuid,r.name,p.uuid,p.name,e.uuid,COALESCE(s.uuid,ds.uuid,''),'','' FROM services r" + placed +
 			" LEFT JOIN servers s ON s.id=r.server_id AND s.deleted_at IS NULL",
 	} {
-		err := scan(c, query+" WHERE p.team_id=$1 AND ($2='' OR r.uuid=$2) AND r.deleted_at IS NULL ORDER BY r.name", func(rows *sql.Rows) error {
+		err := webshell.Rows(c, query+" WHERE p.team_id=$1 AND ($2='' OR r.uuid=$2) AND r.deleted_at IS NULL ORDER BY r.name", func(rows *sql.Rows) error {
 			r := &resource{}
 			var project, environment string
 			if err := rows.Scan(&r.service, &r.id, &r.uuid, &r.name, &project, &r.project, &environment, &r.server, &r.domains, &r.composeDomains); err != nil {
@@ -78,7 +79,7 @@ func resourcesIn(c *webauth.Context, team int64, uuid string) (*resources, error
 			return nil, err
 		}
 	}
-	return out, scan(c, `SELECT a.service_id,a.name,COALESCE(a.fqdn,'') FROM service_applications a JOIN services r ON r.id=a.service_id
+	return out, webshell.Rows(c, `SELECT a.service_id,a.name,COALESCE(a.fqdn,'') FROM service_applications a JOIN services r ON r.id=a.service_id
  JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
  WHERE p.team_id=$1 AND r.deleted_at IS NULL AND a.deleted_at IS NULL ORDER BY a.id`, func(rows *sql.Rows) error {
 		var service int64
@@ -109,7 +110,7 @@ func (t *resources) options(servers []*Server, chosen string) ([]inertia.Props, 
 	slices.SortStableFunc(names, phpvalue.Compare)
 	out := []inertia.Props{}
 	for _, name := range names {
-		out = append(out, inertia.P("value", "__group_"+hash(name), "label", name, "header", true))
+		out = append(out, inertia.P("value", "__group_"+phpvalue.MD5(name), "label", name, "header", true))
 		slices.SortStableFunc(projects[name], func(a, b *resource) int { return phpvalue.Compare(a.name, b.name) })
 		for _, r := range projects[name] {
 			label := r.name

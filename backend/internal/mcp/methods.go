@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 )
 
 var methods map[string]func(c *call, q message) (*methodResult, error)
@@ -72,7 +73,7 @@ func list(key string, items func(c *call) []any) func(*call, message) (*methodRe
 				problems = append(problems, "The per page field must be at least 1.")
 			}
 		default:
-			if text, ok := value.(string); ok && apiwrite.Trim(text) == "" {
+			if text, ok := value.(string); ok && phpvalue.StrTrim(text) == "" {
 				return nil, &rpcError{code: internalError, message: "Something went wrong while processing the request."}
 			}
 			problems = append(problems, "The per page field must be an integer.")

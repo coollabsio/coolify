@@ -12,17 +12,7 @@ import (
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/serverstate"
-	"github.com/redis/go-redis/v9"
 )
-
-func envOf(d *live.Deps) *serverstate.Env {
-	locks, _ := d.Queue.Redis.(*redis.Client)
-	return &serverstate.Env{
-		DB: d.DB, Cache: remote.RedisCache{Values: d.Redis, Locks: locks, Prefix: d.CachePrefix},
-		Remote: d.Remote, Queue: d.Queue, Write: d.Write, Now: d.Now, Cloud: d.Instance.Cloud,
-		Version: d.Instance.Version, Root: d.Instance.Root, Storage: remote.ConfigFromEnv().StorageDir,
-	}
-}
 
 func serverID(raw json.RawMessage) (int64, error) {
 	var args struct{ Server *handoff.ModelRef }
@@ -44,7 +34,7 @@ func load(ctx context.Context, d *live.Deps, raw json.RawMessage) (*serverstate.
 	if errors.Is(err, remote.ErrServerNotFound) {
 		err = live.ErrMissingModel
 	}
-	return envOf(d), server, err
+	return d.ServerEnv(), server, err
 }
 
 // oneAtATime is (new WithoutOverlapping($prefix.$server->uuid))->expireAfter($seconds)->dontRelease().

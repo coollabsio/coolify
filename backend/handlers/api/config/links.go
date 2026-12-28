@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/configlinks"
 	"app/internal/notify"
+	"app/internal/phpvalue"
 	"app/internal/projectconfig"
 	"app/models"
 )
@@ -197,7 +198,7 @@ var ApproveRevision = revisions(func(r *linkRequest) (*apiwrite.Response, error)
 	if in.Validate(nil, apiwrite.F("delete_data", "array"), apiwrite.F("delete_data.*", "string")).Any() {
 		return nil, refused
 	}
-	removed, keys := configlinks.Removed(r.revision), values(in.Get("delete_data"))
+	removed, keys := configlinks.Removed(r.revision), append([]any{}, phpvalue.Items(in.Get("delete_data"))...)
 	for _, key := range keys {
 		if !slices.Contains(removed, apiwrite.String(key)) {
 			return nil, refused
@@ -208,18 +209,3 @@ var ApproveRevision = revisions(func(r *linkRequest) (*apiwrite.Response, error)
 	}
 	return r.showRevision(200)
 })
-
-// values is array_values((array) $value).
-func values(value any) []any {
-	switch v := value.(type) {
-	case []any:
-		return v
-	case *apiwrite.Map:
-		list := []any{}
-		for _, key := range v.Keys() {
-			list = append(list, v.Get(key))
-		}
-		return list
-	}
-	return []any{}
-}

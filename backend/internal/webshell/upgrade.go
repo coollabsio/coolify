@@ -2,6 +2,7 @@ package webshell
 
 import (
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -18,7 +19,7 @@ func UpgradeTarget(c *webauth.Context) (string, error) {
 		return latest, err
 	case settings.UpdateChannel == "custom":
 		return settings.UpdateCustomTag, nil
-	case !settings.NewVersionAvailable || compareVersions(latest, c.App.Version) > 0:
+	case !settings.NewVersionAvailable || phpvalue.CompareVersions(latest, c.App.Version) > 0:
 		return latest, nil
 	}
 	return latest, c.Write(func(u *apiwrite.Unit) error {

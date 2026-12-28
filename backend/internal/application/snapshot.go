@@ -314,7 +314,7 @@ func (a *Application) environmentItems() (environment, shared []any, err error) 
 	if err != nil {
 		return nil, nil, err
 	}
-	slices.SortStableFunc(variables, func(x, y *models.EnvironmentVariable) int { return compareNatural(x.Key, y.Key) })
+	slices.SortStableFunc(variables, func(x, y *models.EnvironmentVariable) int { return phpvalue.CompareNatural(x.Key, y.Key) })
 	for _, variable := range variables {
 		value, err := envvars.Value(a.unit, variable)
 		if err != nil {
@@ -352,7 +352,7 @@ func (a *Application) environmentItems() (environment, shared []any, err error) 
 func variableItem(variable *models.EnvironmentVariable, value *string) (item, error) {
 	key := variable.Key
 	on := map[string]bool{"is_multiline": variable.IsMultiline, "is_literal": variable.IsLiteral, "is_buildtime": variable.IsBuildtime, "is_runtime": variable.IsRuntime}
-	hash, err := sensitiveHash(anyText(value))
+	hash, err := sensitiveHash(phpvalue.Nullable(value))
 	if err != nil {
 		return item{}, err
 	}
@@ -431,7 +431,7 @@ func (a *Application) storageItems() ([]any, error) {
 	}
 	preview := previewVolume(a.UUID())
 	for _, volume := range volumes {
-		label, source := "Directory mount", anyText(volume.HostPath)
+		label, source := "Directory mount", phpvalue.Nullable(volume.HostPath)
 		if apiwrite.Blank(source) {
 			if label = "Volume mount"; preview.MatchString(volume.Name) {
 				continue
@@ -453,7 +453,7 @@ func (a *Application) storageItems() ([]any, error) {
 		if file.IsDirectory {
 			label = "Directory mount"
 		}
-		if err := add("file_"+strconv.FormatInt(file.ID, 10), label, file.FsPath, anyText(file.MountPath)); err != nil {
+		if err := add("file_"+strconv.FormatInt(file.ID, 10), label, file.FsPath, phpvalue.Nullable(file.MountPath)); err != nil {
 			return nil, err
 		}
 	}

@@ -5,13 +5,12 @@ package teams
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"net/http"
 
 	"app/handlers/api/tags"
 	"app/internal/access"
 	"app/internal/api"
+	"app/internal/apipage"
 )
 
 type team struct {
@@ -35,7 +34,7 @@ type team struct {
 // Tags lists the tags of the team of the token.
 func Tags(c *api.Context) {
 	result, err := tags.List(c.ModelContext(), c.P.TeamID)
-	reply(c, result, err)
+	apipage.Reply(c.W, result, err, "Team not found.")
 }
 
 func Index(c *api.Context) {
@@ -45,27 +44,12 @@ func Index(c *api.Context) {
 	if errors.Is(err, sql.ErrNoRows) {
 		result, err = []team{}, nil
 	}
-	reply(c, result, err)
+	apipage.Reply(c.W, result, err, "Team not found.")
 }
 
 func Current(c *api.Context) {
 	current, err := TokenTeam(c.R.Context(), c.DB, c.P)
-	reply(c, current, err)
-}
-
-func reply(c *api.Context, result any, err error) {
-	w := c.W
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		w.WriteHeader(http.StatusNotFound)
-		result = map[string]string{"message": "Team not found."}
-	case err != nil:
-		w.WriteHeader(http.StatusInternalServerError)
-		result = map[string]string{"message": "Server Error"}
-	}
-	json.NewEncoder(w).Encode(result)
+	apipage.Reply(c.W, current, err, "Team not found.")
 }
 
 // TokenTeam rechecks membership and returns the public fields of the token team.

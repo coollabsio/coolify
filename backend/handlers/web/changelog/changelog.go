@@ -227,5 +227,5 @@ func Fetch(c *webauth.Context) (*webauth.Response, error) {
 	if err := webshell.Jobs(c).Queue.Push(c, handoff.Job{Class: `App\Jobs\PullChangelog`}); err != nil {
 		return nil, err
 	}
-	return c.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", "success", "title", "Success", "description", "Changelog fetch initiated! Check back in a few moments.")))
+	return c.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast("success", "Changelog fetch initiated! Check back in a few moments.")))
 }

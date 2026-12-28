@@ -7,8 +7,9 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
-	"app/internal/webform"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -112,7 +113,7 @@ func backupSchedules(c *webauth.Context, u *apiwrite.Unit, storage *models.S3Sto
 				frequency = link.(string) + "?schedule=" + backup.UUID
 			}
 			rows = append(rows, inertia.P("kind", "database", "id", backup.ID, "name", name, "subtitle", nil, "link", link, "frequency", backup.Frequency, "frequencyLink", frequency,
-				"enabled", backup.Enabled, "search", []string{lower(name), lower(backup.Frequency)}))
+				"enabled", backup.Enabled, "search", []string{phpvalue.ASCIILower(name), phpvalue.ASCIILower(backup.Frequency)}))
 		}
 	}
 	volumeBackups, err := models.List[models.ScheduledVolumeBackup](u.Ctx, "ctid", volume.where("save_s3"), storage.ID)
@@ -141,7 +142,7 @@ func backupSchedules(c *webauth.Context, u *apiwrite.Unit, storage *models.S3Sto
 			subtitle += " · " + owner
 		}
 		rows = append(rows, inertia.P("kind", "volume", "id", backup.ID, "name", name, "subtitle", subtitle, "link", nil, "frequency", backup.Frequency, "frequencyLink", nil,
-			"enabled", backup.Enabled, "search", []string{lower(name), lower(kind), lower(owner), lower(backup.Frequency)}))
+			"enabled", backup.Enabled, "search", []string{phpvalue.ASCIILower(name), phpvalue.ASCIILower(kind), phpvalue.ASCIILower(owner), phpvalue.ASCIILower(backup.Frequency)}))
 	}
 	options := []inertia.Props{}
 	storages, err := models.ListOwned[models.S3Storage](u.Ctx, storage.TeamID, "name", "true")
@@ -203,7 +204,7 @@ func MoveBackup(c *webauth.Context) (*webauth.Response, error) {
 			message = toasts("error", nil, "Storage not found.")
 			return nil
 		}
-		message = toasts("success", "Backup moved.", "Moved to "+webform.Escape(target.Name)+".")
+		message = toasts("success", "Backup moved.", "Moved to "+phpvalue.EscapeHTML(target.Name)+".")
 		return replace(u, storage, backup, target.ID)
 	})
 	if err != nil {
@@ -224,7 +225,7 @@ func RemoveBackup(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.JSON(200, inertia.P("toast", inertia.P("type", "success", "title", "Storage removed.", "description", text)))
+	return webshell.AnswerToast(c, webshell.TitledToast("success", "Storage removed.", text))
 }
 
 // replace is ReplaceBackupS3Storage: next takes the place of the storage in the destinations of the schedule. 0 removes

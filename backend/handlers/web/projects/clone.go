@@ -87,7 +87,7 @@ func Clone(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.Render("Project/Clone", inertia.P("title", webshell.Limit(p.Project.Name, 10)+" > Clone | Coolify", "project", inertia.P("name", p.Project.Name),
+	return c.Render("Project/Clone", inertia.P("title", phpvalue.Shorten(p.Project.Name, 10)+" > Clone | Coolify", "project", inertia.P("name", p.Project.Name),
 		"environment", inertia.P("name", p.Environment.Name), "newName", composephp.Slug(cloneresource.CloneName(p.Project.Name, uuid)), "destinations", destinations,
 		"resources", resources, "cloneUrl", c.Path("project.clone-me.store", p.Params()...), "breadcrumbs", breadcrumbs))
 }
@@ -116,7 +116,7 @@ func StoreClone(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		var volume *cloneresource.VolumeError
 		if errors.As(err, &volume) {
-			err = webshell.PlainText(volume.Message)
+			err = webauth.Refusal(volume.Message)
 		}
 		text, err := webshell.ErrorText(c, err)
 		if err != nil {
@@ -152,13 +152,13 @@ func (e *environmentClone) check() error {
 	e.destination, isText = e.in.Get("selectedDestination").(string)
 	e.kind, _ = e.in.Get("type").(string)
 	if e.kind != "environment" && e.kind != "project" || !isText {
-		return webshell.PlainText("Invalid clone request.")
+		return webauth.Refusal("Invalid clone request.")
 	}
 	if e.kind == "project" && !e.Access.Allows("write", "", "", "") {
 		return &webauth.Abort{Status: http.StatusForbidden, Message: "You are not allowed to create projects in this team."}
 	}
 	if e.Environment == nil {
-		return webshell.PlainText("Environment not found.")
+		return webauth.Refusal("Environment not found.")
 	}
 	e.name, e.volumes = e.in.Text("newName"), e.in.Boolean("cloneVolumeData", false)
 	return e.c.Write(func(u *apiwrite.Unit) error {
@@ -179,7 +179,7 @@ func (e *environmentClone) check() error {
 			return err
 		}
 		if destination == nil {
-			return webshell.PlainText("Destination not found.")
+			return webauth.Refusal("Destination not found.")
 		}
 		if err := cloneresource.AuthorizePlacement(call, destination.Server); err != nil {
 			return err
@@ -199,7 +199,7 @@ func (e *environmentClone) target(u *apiwrite.Unit) (environment *models.Environ
 			return nil, err
 		}
 		if taken {
-			return nil, webshell.PlainText("Project with the same name already exists.")
+			return nil, webauth.Refusal("Project with the same name already exists.")
 		}
 		project, err := models.Create[models.Project](u.Ctx, apiwrite.M("name", e.name, "team_id", e.Team, "description", phpvalue.OrEmpty(e.Place.Project.Description)+" (clone)"))
 		if err != nil {
@@ -219,7 +219,7 @@ func (e *environmentClone) target(u *apiwrite.Unit) (environment *models.Environ
 		}
 		return models.Create[models.Environment](u.Ctx, apiwrite.M("name", name, "uuid", uuid, "project_id", owner))
 	case e.kind == "environment":
-		return nil, webshell.PlainText("Environment with the same name already exists.")
+		return nil, webauth.Refusal("Environment with the same name already exists.")
 	}
 	return found[0], nil
 }
@@ -238,7 +238,7 @@ func (e *environmentClone) run(u *apiwrite.Unit) error {
 		return err
 	}
 	if destination == nil {
-		return webshell.PlainText("Destination not found.")
+		return webauth.Refusal("Destination not found.")
 	}
 	var sources []source
 	wide := e.Access.Allows("write", "", "", "")

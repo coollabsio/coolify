@@ -13,6 +13,7 @@ import (
 	"app/internal/cryptreader"
 	"app/internal/identity"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/websession"
 	"app/models"
@@ -129,9 +130,9 @@ func refuseLink(c *webauth.Context) *webauth.Response {
 func renderInvitation(c *webauth.Context, i *invitation, action, token string) (*webauth.Response, error) {
 	role := i.role
 	if role != "" {
-		role = strings.ToUpper(role[:1]) + role[1:]
+		role = phpvalue.UCFirst(role)
 	}
-	return c.Render("Invitation/Accept", inertia.P("title", "Coolify", "teamName", i.teamName, "role", role, "alreadyMember", i.alreadyMember, "formAction", action, "token", webauth.Nullable(token)))
+	return c.Render("Invitation/Accept", inertia.P("title", "Coolify", "teamName", i.teamName, "role", role, "alreadyMember", i.alreadyMember, "formAction", action, "token", phpvalue.OrNil(token)))
 }
 
 // MagicLink only shows the invitation, so that a mail scanner that opens the link does not use it.

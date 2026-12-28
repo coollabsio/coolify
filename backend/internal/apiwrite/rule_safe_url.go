@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 )
 
 // AdvancedSettingsURL is route('settings.advanced') for this request.
@@ -19,7 +20,7 @@ func requestRoot(r *http.Request) string {
 		return strings.TrimSpace(first)
 	}
 	scheme, host := "http", r.Host
-	if proto := asciiLower(forwarded("X-Forwarded-Proto")); proto == "https" || proto == "on" || proto == "ssl" || proto == "1" || proto == "" && r.TLS != nil {
+	if proto := phpvalue.ASCIILower(forwarded("X-Forwarded-Proto")); proto == "https" || proto == "on" || proto == "ssl" || proto == "1" || proto == "" && r.TLS != nil {
 		scheme = "https"
 	}
 	if name := forwarded("X-Forwarded-Host"); name != "" {

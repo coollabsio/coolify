@@ -316,14 +316,6 @@ func (s *subject) page(base string) string {
 
 func (s *subject) id() string { return s.Record.UUID() }
 
-// nullable turns an empty text into null.
-func nullable(value string) any {
-	if value == "" {
-		return nil
-	}
-	return value
-}
-
 // firstDomain is the first domain of a list.
 func firstDomain(fqdn string) string {
 	first, _, _ := strings.Cut(fqdn, ",")

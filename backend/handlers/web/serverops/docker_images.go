@@ -15,6 +15,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -191,10 +192,10 @@ func DockerImagesDelete(c *webauth.Context) (*webauth.Response, error) {
 	}
 	i := slices.IndexFunc(list.images, func(image dockerImage) bool { return image.reference == reference })
 	if i < 0 {
-		return imageFailure(c, refusal("Unknown image, refresh the page and try again."))
+		return imageFailure(c, webauth.Refusal("Unknown image, refresh the page and try again."))
 	}
 	if names := list.images[i].containers; len(names) > 0 {
-		return imageFailure(c, refusal("This image is used by "+strings.Join(names, ", ")+". Remove those containers first."))
+		return imageFailure(c, webauth.Refusal("This image is used by "+strings.Join(names, ", ")+". Remove those containers first."))
 	}
 	if _, err := run(c, s, remote.Opts{}, "docker image rm "+remote.Quote(reference)); err != nil {
 		return imageFailure(c, err)
@@ -211,5 +212,5 @@ func DockerImagesDelete(c *webauth.Context) (*webauth.Response, error) {
 		list = nil
 	}
 	images, usage := list.props()
-	return c.JSON(http.StatusOK, inertia.P("toast", toastOf("success", escape("Deleted "+reference+".")), "images", images, "usage", usage))
+	return c.JSON(http.StatusOK, inertia.P("toast", webshell.Toast("success", "Deleted "+reference+"."), "images", images, "usage", usage))
 }

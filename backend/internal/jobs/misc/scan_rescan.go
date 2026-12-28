@@ -99,7 +99,7 @@ func imageRescanJob(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 	if err != nil {
 		return err
 	}
-	if enabled, err := imagescan.Enabled(ctx, d.DB, server.ID); err != nil || !enabled || server.IsTransferredAway() || !environment(d).Functional(server.Server) {
+	if enabled, err := imagescan.Enabled(ctx, d.DB, server.ID); err != nil || !enabled || server.IsTransferredAway() || !d.ServerEnv().Functional(server.Server) {
 		return err
 	}
 	images, err := scanImages(ctx, d, server.Server)

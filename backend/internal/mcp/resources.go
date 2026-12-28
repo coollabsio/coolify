@@ -1,5 +1,7 @@
 package mcp
 
+import "app/internal/phpvalue"
+
 // overviewResource is InfrastructureOverviewResource.
 func overviewResource(c *call) (*response, error) {
 	if denied, err := c.ensureAbility("read"); denied != nil || err != nil {
@@ -31,7 +33,7 @@ func applicationResource(c *call) (*response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pretty(m("uuid", app.uuid, "name", text(app.name), "status", app.state(), "fqdn", text(app.fqdn), "git_repository", text(app.repository),
+	return pretty(m("uuid", app.uuid, "name", phpvalue.Nullable(app.name), "status", app.state(), "fqdn", phpvalue.Nullable(app.fqdn), "git_repository", phpvalue.Nullable(app.repository),
 		"git_branch", more.Get("git_branch"), "build_pack", more.Get("build_pack"), "project_uuid", app.projectUUID, "project_name", app.projectName,
 		"environment_uuid", app.environmentUUID, "environment_name", app.environmentName))
 }

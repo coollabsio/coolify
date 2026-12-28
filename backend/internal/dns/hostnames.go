@@ -10,18 +10,8 @@ import (
 	"app/internal/phpvalue"
 )
 
-func asciiLower(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if c >= 'A' && c <= 'Z' {
-			b[i] = c + 32
-		}
-	}
-	return string(b)
-}
-
 // Normalize is strtolower(rtrim($hostname, '.')).
-func Normalize(hostname string) string { return asciiLower(strings.TrimRight(hostname, ".")) }
+func Normalize(hostname string) string { return phpvalue.ASCIILower(strings.TrimRight(hostname, ".")) }
 
 // Hostnames is ManagedDnsRecordCleanup::hostnamesOf(): the hosts in a list of
 // URLs (fqdn) and in the domains per Compose service (docker_compose_domains).
@@ -102,10 +92,10 @@ func labelHostnames(customLabels string) []string {
 	enabled, _ := values.Get("traefik.enable").(string)
 	for _, key := range values.Keys() {
 		value := values.Get(key).(string)
-		if match := traefikRouter.FindStringSubmatch(key); match != nil && match[2] == "rule" && asciiLower(enabled) != "false" {
+		if match := traefikRouter.FindStringSubmatch(key); match != nil && match[2] == "rule" && phpvalue.ASCIILower(enabled) != "false" {
 			for _, rule := range hostRule.FindAllStringSubmatch(value, -1) {
 				for _, host := range quotedHost.FindAllStringSubmatch(rule[2], -1) {
-					add(asciiLower(phpvalue.Trim(host[1])))
+					add(phpvalue.ASCIILower(phpvalue.Trim(host[1])))
 				}
 			}
 		}
@@ -131,7 +121,7 @@ func labelHostnames(customLabels string) []string {
 				site = "https://" + site
 			}
 			if parsed, ok := phpvalue.ParseURL(site); ok {
-				add(asciiLower(parsed.Host))
+				add(phpvalue.ASCIILower(parsed.Host))
 			}
 		}
 	}

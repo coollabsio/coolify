@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/models"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -27,7 +28,7 @@ func swarmProps(p *Page) (inertia.Props, error) {
 		return nil, err
 	}
 	constraints := any(nil)
-	if stored := p.Record.Text("swarm_placement_constraints"); filled(stored) {
+	if stored := p.Record.Text("swarm_placement_constraints"); apiwrite.Bool(stored) {
 		constraints = decodeBase64(stored)
 	}
 	return inertia.P("canUpdate", update, "deprecation", swarmDeprecated,
@@ -49,10 +50,10 @@ func SaveSwarm(p *Page) (*webauth.Response, error) {
 	in := p.Form()
 	if errs := in.Validate(nil, apiwrite.F("swarmReplicas", "required|integer"), apiwrite.F("swarmPlacementConstraints", "nullable|string"),
 		apiwrite.F("isSwarmOnlyWorkerNodes", "required|boolean")); errs.Any() {
-		return Error(p.Context, E(errs.Summary()))
+		return Error(p.Context, phpvalue.EscapeHTML(errs.Summary()))
 	}
 	constraints := any(nil)
-	if text := in.Text("swarmPlacementConstraints"); filled(text) {
+	if text := in.Text("swarmPlacementConstraints"); apiwrite.Bool(text) {
 		constraints = base64.StdEncoding.EncodeToString([]byte(text))
 	}
 	if err := p.set(p.Record, "swarm_replicas", apiwrite.Int(in.Get("swarmReplicas")), "swarm_placement_constraints", constraints); err != nil {
@@ -84,11 +85,11 @@ func (p *Page) save(rec *apiwrite.Record) error {
 func (p *Page) saved(write func() error) error {
 	err := p.Unit.Savepoint(write)
 	if apiwrite.IsUniqueViolation(err) {
-		return refusal("Duplicate entry found. Please use a different name.")
+		return webauth.Refusal("Duplicate entry found. Please use a different name.")
 	}
 	var refused *pgconn.PgError
 	if errors.As(err, &refused) && (strings.HasPrefix(refused.Code, "22") || strings.HasPrefix(refused.Code, "23")) {
-		return refusal("The database refuses a value: " + refused.Message + ".")
+		return webauth.Refusal("The database refuses a value: " + refused.Message + ".")
 	}
 	return err
 }

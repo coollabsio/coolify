@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"app/internal/phpvalue"
 )
 
 // Rule is App\Rules\SafeWebhookUrl. The zero value allows only public addresses and the targets that
@@ -97,22 +99,20 @@ func (c *Client) loadSettings(ctx context.Context) settings {
 	}
 	for _, entry := range entries {
 		if text, ok := entry.(string); ok {
-			if text = strings.TrimRight(strings.ToLower(strings.Trim(text, phpSpace)), "."); text != "" && text != "0" {
+			if text = strings.TrimRight(strings.ToLower(phpvalue.Trim(text)), "."); text != "" && text != "0" {
 				s.allowlist = append(s.allowlist, text)
 			}
 		}
 	}
 	for server := range strings.SplitSeq(servers.String, ",") {
-		if ip, ok := parseIP(strings.Trim(strings.Trim(server, phpSpace), "[]")); ok {
+		if ip, ok := ParseIP(strings.Trim(phpvalue.Trim(server), "[]")); ok {
 			s.dnsServers = append(s.dnsServers, ip)
 		}
 	}
 	return s
 }
 
-const phpSpace = " \t\n\r\x00\x0b"
-
-func parseIP(text string) (netip.Addr, bool) {
+func ParseIP(text string) (netip.Addr, bool) {
 	ip, err := netip.ParseAddr(text)
 	return ip, err == nil && ip.Zone() == ""
 }
@@ -127,7 +127,7 @@ func (s settings) allowedHost(rule Rule, host string) bool {
 func (s settings) allowlisted(ip netip.Addr) bool {
 	return slices.ContainsFunc(s.allowlist, func(entry string) bool {
 		if network, bits, ok := strings.Cut(entry, "/"); ok {
-			address, valid := parseIP(network)
+			address, valid := ParseIP(network)
 			length, err := strconv.ParseUint(bits, 10, 16)
 			if !valid || err != nil {
 				return false
@@ -135,7 +135,7 @@ func (s settings) allowlisted(ip netip.Addr) bool {
 			prefix, err := address.Prefix(int(length))
 			return err == nil && prefix.Contains(ip)
 		}
-		address, ok := parseIP(entry)
+		address, ok := ParseIP(entry)
 		return ok && address == ip
 	})
 }
@@ -176,7 +176,7 @@ type Target struct {
 
 // address returns the addresses to connect to, IPv4 first.
 func (t Target) addresses() []netip.Addr {
-	if ip, ok := parseIP(t.Host); ok {
+	if ip, ok := ParseIP(t.Host); ok {
 		return []netip.Addr{ip}
 	}
 	out := slices.Clone(t.IPs)
@@ -217,7 +217,7 @@ func (c *Client) Resolve(ctx context.Context, rule Rule, url string) (Target, er
 		port = defaultPorts[parsed.scheme]
 	}
 	s := c.loadSettings(ctx)
-	if ip, ok := parseIP(host); ok {
+	if ip, ok := ParseIP(host); ok {
 		if !s.allowedIP(rule, ip, host) {
 			return Target{}, errors.New("Webhook URL resolved to an unsafe IP address.")
 		}
@@ -261,7 +261,7 @@ func (c *Client) Validate(ctx context.Context, rule Rule, attribute, url, settin
 		return privateTarget
 	}
 	verb, ips := "must not resolve to a link-local address.", []netip.Addr(nil)
-	if ip, ok := parseIP(host); ok {
+	if ip, ok := ParseIP(host); ok {
 		verb, ips = "must not point to link-local addresses.", []netip.Addr{ip}
 	} else if ips = c.lookup(ctx, s, rule, host); len(ips) == 0 {
 		return "The " + attribute + " host could not be resolved."
@@ -296,7 +296,7 @@ func normalizeHost(host string) string {
 var hostLabel = regexp.MustCompile(`^[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?$`)
 
 func validHost(host string) bool {
-	if _, ok := parseIP(host); ok {
+	if _, ok := ParseIP(host); ok {
 		return true
 	}
 	if host == "" || len(host) > 253 {
@@ -413,7 +413,7 @@ func parseURL(url string) (urlParts, bool) {
 		return parts, true
 	}
 	if strings.HasPrefix(parts.host, "[") && strings.HasSuffix(parts.host, "]") {
-		ip, ok := parseIP(parts.host[1 : len(parts.host)-1])
+		ip, ok := ParseIP(parts.host[1 : len(parts.host)-1])
 		return parts, ok && ip.Is6()
 	}
 	return parts, validDomain(parts.host)

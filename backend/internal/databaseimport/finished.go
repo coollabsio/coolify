@@ -16,8 +16,6 @@ import (
 	"app/internal/live"
 	"app/internal/phpvalue"
 	"app/internal/remote"
-
-	"github.com/redis/go-redis/v9"
 )
 
 // The script stops a restore that still runs in the database container. CleanupDatabaseImport explains it.
@@ -32,8 +30,7 @@ const cleanupClaim = 7 * 24 * time.Hour // DatabaseImportCleanup::CLAIM_TTL_SECO
 func Finished(ctx context.Context, d *live.Deps, data *apiwrite.Map) error {
 	operation, _ := data.Get("operationUuid").(string)
 	known := uuidPattern.MatchString(operation)
-	locks, _ := d.Queue.Redis.(*redis.Client)
-	cache := remote.RedisCache{Values: d.Redis, Locks: locks, Prefix: d.CachePrefix}
+	cache := d.Cache()
 	key := "database-import-cleanup:" + operation
 	if known {
 		if first, err := cache.Add(ctx, key, "1", cleanupClaim); err != nil || !first {

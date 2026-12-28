@@ -86,7 +86,7 @@ func cancelDeployments(ctx context.Context, d *live.Deps, t *target) error {
 		}
 	}
 	// Also for other servers of the team that wait for a build server. PHP skips the server with the id 0.
-	servers, err := column[int64](ctx, d.DB, `SELECT id FROM servers WHERE team_id=$1 AND deleted_at IS NULL AND id<>0
+	servers, err := apiwrite.Column[int64](ctx, d.DB, `SELECT id FROM servers WHERE team_id=$1 AND deleted_at IS NULL AND id<>0
  AND id IN (SELECT server_id FROM application_deployment_queues WHERE id=ANY($2)) ORDER BY id`, *t.TeamID, ids)
 	if err != nil {
 		return err
@@ -109,7 +109,7 @@ func removeHelper(ctx context.Context, d *live.Deps, deployment, team int64, t *
 	if err != nil {
 		return err
 	}
-	servers, err := column[int64](ctx, d.DB, `SELECT s.id FROM servers s JOIN application_deployment_queues q ON s.id IN (q.build_server_id, q.server_id)
+	servers, err := apiwrite.Column[int64](ctx, d.DB, `SELECT s.id FROM servers s JOIN application_deployment_queues q ON s.id IN (q.build_server_id, q.server_id)
  WHERE q.id=$1 AND s.team_id=$2 AND s.deleted_at IS NULL ORDER BY s.id IS DISTINCT FROM q.build_server_id`, deployment, team)
 	if err != nil {
 		return err

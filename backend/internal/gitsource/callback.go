@@ -10,13 +10,14 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 )
 
 // ConvertManifest exchanges the code that GitHub sends back for the credentials of the new app. api is the api_url of the
 // source. The answer is nil when it is not an object.
 func (c *Client) ConvertManifest(ctx context.Context, api, code string) (*apiwrite.Map, error) {
 	rule := c.HTTP.GitSource()
-	response, err := c.HTTP.Do(ctx, outbound.Request{Method: http.MethodPost, URL: api + "/app-manifests/" + rawURLEncode(code) + "/conversions",
+	response, err := c.HTTP.Do(ctx, outbound.Request{Method: http.MethodPost, URL: api + "/app-manifests/" + phpvalue.RawURLEncode(code) + "/conversions",
 		Header: map[string]string{"Accept": "application/vnd.github+json", "Content-Type": "application/json"}, Rule: &rule, Redirects: outbound.SameOriginRedirects, Timeout: 10 * time.Second})
 	if err != nil {
 		return nil, err
@@ -42,9 +43,6 @@ func (c *Client) Installation(ctx context.Context, g *Github, id string) (*outbo
 	}
 	return response, decode(response), nil
 }
-
-// Field is data_get() for keys of objects in an answer of a provider. It is nil when a key is missing.
-func Field(value any, path string) any { return field(value, path, nil) }
 
 // HasKey tells whether the app has a private key of its own team.
 func (g *Github) HasKey() bool { return g.privateKey.Valid }

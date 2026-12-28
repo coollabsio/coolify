@@ -15,7 +15,6 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
-	"app/internal/databaseops"
 	"app/internal/live"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
@@ -140,7 +139,7 @@ func StartS3Upload(c *apiwrite.Call, database *apiwrite.Record, file string, siz
 	if len(pending) >= s3MaxPending {
 		return nil, nil, fail("Your team has too many uploads that are not imported. Import or remove them, or try again in one day.")
 	}
-	upload := &S3Upload{Team: &c.P.TeamID, ID: databaseops.UUID(), Storage: &storageID, Resource: database.UUID(), Name: name, Size: size}
+	upload := &S3Upload{Team: &c.P.TeamID, ID: phpvalue.UUID(), Storage: &storageID, Resource: database.UUID(), Name: name, Size: size}
 	upload.Key = s3Folder + path.Join(team, upload.Resource, upload.ID, name)
 	upload.marker = path.Join(s3Markers, team, upload.ID+".json")
 	if err := c.Commit(); err != nil {

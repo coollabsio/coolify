@@ -15,7 +15,7 @@ func ReadImageHealthcheck(u *apiwrite.Unit, app *apiwrite.Record, inspected stri
 	}
 	var fields *apiwrite.Map
 	switch {
-	case test.Len() > 0 && php.Upper(php.String(test.Get(0))) != "NONE":
+	case test.Len() > 0 && phpvalue.ASCIIUpper(php.String(test.Get(0))) != "NONE":
 		seconds := func(key string, missing int) int {
 			if value := php.Int(check.Get(key)); value > 0 {
 				return max(1, value/1_000_000_000)

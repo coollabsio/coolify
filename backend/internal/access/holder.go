@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 
+	"app/internal/apipage"
 	"app/internal/scopes"
 )
 
@@ -25,10 +26,7 @@ func AllowGuest(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool) 
 	if code == http.StatusForbidden {
 		body["success"] = false
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(body)
+	apipage.Write(w, code, body)
 	return false
 }
 

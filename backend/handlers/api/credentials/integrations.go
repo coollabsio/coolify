@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"app/internal/api"
+	"app/internal/apipage"
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/idtoken"
@@ -165,15 +166,15 @@ func SyncZones(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 func ListIntegrations(c *api.Context) {
 	if !c.P.Admin {
-		deny(c)
+		c.Deny()
 		return
 	}
 	items, err := integrations(c, "")
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return
 	}
-	respond(c.W, 200, items)
+	apipage.Write(c.W, 200, items)
 }
 
 func ShowIntegration(c *api.Context) {
@@ -181,19 +182,19 @@ func ShowIntegration(c *api.Context) {
 	if !c.P.Admin {
 		found, err := models.ExistsOwned[models.IntegrationToken](c.ModelContext(), c.P.TeamID, "uuid=$2", uuid)
 		if err != nil {
-			failure(c.W)
+			apipage.Failed(c.W)
 			return
 		}
 		if !found {
-			missing(c.W, "Integration token")
+			apipage.Message(c.W, 404, "Integration token not found.")
 			return
 		}
-		deny(c)
+		c.Deny()
 		return
 	}
 	items, err := integrations(c, uuid)
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return
 	}
 	replyFirst(c.W, "Integration token", items)

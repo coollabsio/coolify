@@ -11,6 +11,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 )
 
 // OAuth is a gitlab_apps or gitea_apps row.
@@ -49,18 +50,16 @@ func (s *OAuth) APIBase() string {
 func (s *OAuth) AllowsOwner(owner string) bool {
 	empty := true
 	for organization := range strings.SplitSeq(s.Organization, ",") {
-		if organization = apiwrite.Lower(strings.Trim(organization, phpSpace)); organization == "" || organization == "0" {
+		if organization = phpvalue.ASCIILower(phpvalue.Trim(organization)); organization == "" || organization == "0" {
 			continue
 		}
-		if organization == apiwrite.Lower(owner) {
+		if organization == phpvalue.ASCIILower(owner) {
 			return true
 		}
 		empty = false
 	}
 	return empty
 }
-
-const phpSpace = " \t\n\r\x00\x0b"
 
 // Gitlab loads a GitLab source by its id, and Gitea a Gitea or Forgejo source. ErrNotFound tells that it is gone.
 func (c *Client) Gitlab(ctx context.Context, id int64) (*OAuth, error) {

@@ -8,7 +8,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
-	"app/internal/webform"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -87,7 +87,7 @@ func StoreCloudToken(c *webauth.Context) (*webauth.Response, error) {
 		token, err = cloudtokens.Create(c, in, c.Team.ID)
 	}
 	if err == nil && token == nil {
-		err = webform.Refusal("Invalid API token. Please check your token and try again.")
+		err = webauth.Refusal("Invalid API token. Please check your token and try again.")
 	}
 	if err != nil {
 		if err := flashError(c, err); err != nil {
@@ -96,7 +96,7 @@ func StoreCloudToken(c *webauth.Context) (*webauth.Response, error) {
 		return cloudTokenList(c, nil)
 	}
 	c.Flash("tokenAdded", token.ID)
-	webform.Toast(c, "success", "Cloud provider token added successfully.")
+	webshell.FlashToast(c, webshell.Toast("success", "Cloud provider token added successfully."))
 	return cloudTokenList(c, nil)
 }
 
@@ -132,7 +132,7 @@ func UpdateCloudToken(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	if !errs.Any() {
-		webform.Toast(c, "success", "Cloud provider token updated.")
+		webshell.FlashToast(c, webshell.Toast("success", "Cloud provider token updated."))
 	}
 	if fromList(c) {
 		c.RenderAs(c.Path("security.cloud-tokens"))
@@ -170,9 +170,9 @@ func ValidateCloudToken(c *webauth.Context) (*webauth.Response, error) {
 	if name == "" {
 		name = "Hetzner"
 	}
-	toast := webform.ToastJSON("error", name+" token validation failed. Please check the token.")
+	toast := webshell.HtmlToast("error", name+" token validation failed. Please check the token.")
 	if valid {
-		toast = webform.ToastJSON("success", name+" token is valid.")
+		toast = webshell.HtmlToast("success", name+" token is valid.")
 	}
 	return c.JSON(200, inertia.P("toast", toast))
 }
@@ -193,7 +193,7 @@ func DeleteCloudToken(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	if servers > 0 {
-		return c.JSON(200, inertia.P("deleted", false, "toast", webform.ToastJSON("error", fmt.Sprintf("Cannot delete this token. It is used by %d server(s), or a server delete that uses it is still running. Reassign those servers to a different token, or try again when the delete is done.", servers))))
+		return c.JSON(200, inertia.P("deleted", false, "toast", webshell.HtmlToast("error", fmt.Sprintf("Cannot delete this token. It is used by %d server(s), or a server delete that uses it is still running. Reassign those servers to a different token, or try again when the delete is done.", servers))))
 	}
 	if fromList(c) {
 		return c.JSON(200, inertia.P("deleted", true))

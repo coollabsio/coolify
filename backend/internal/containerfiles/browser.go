@@ -6,6 +6,8 @@ import (
 	"log"
 	"regexp"
 	"strings"
+
+	"app/internal/phpvalue"
 )
 
 // ErrName is the InvalidArgumentException for a name that leaves the folder.
@@ -24,17 +26,11 @@ func ChildPath(folder, name string) (string, error) {
 
 // UploadName reduces the name of an uploaded file to one safe name.
 func UploadName(name string) (string, error) {
-	name = base(strings.ReplaceAll(name, `\`, "/"))
+	name = phpvalue.Basename(strings.ReplaceAll(name, `\`, "/"))
 	if strings.Trim(name, ".") == "" {
 		return "", ErrName
 	}
 	return name, nil
-}
-
-// base is basename().
-func base(path string) string {
-	path = strings.TrimRight(path, "/")
-	return path[strings.LastIndexByte(path, '/')+1:]
 }
 
 // Crumb is a folder above the current one.
@@ -71,7 +67,7 @@ var languagesByName = map[string]string{
 
 // Language is the Monaco language of a file name, or "".
 func Language(name string) string {
-	file := lower(base(name))
+	file := phpvalue.ASCIILower(phpvalue.Basename(name))
 	if language := languagesByName[file]; language != "" {
 		return language
 	}

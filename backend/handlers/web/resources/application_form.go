@@ -321,10 +321,10 @@ func (e *applicationEditor) fill() error {
 		return err
 	}
 	if e.values.Get("httpBasicAuthHashAlgorithm") == "argon2id" && !e.server.SupportsArgon2id() {
-		return refusal("Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.")
+		return webauth.Refusal("Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.")
 	}
 	if e.flag("isBuildServerEnabled") && !settings.IsBuildServerEnabled && !e.Access.Allows("write", "", "", "") {
-		return refusal(deployqueue.UseBuildServersMessage)
+		return webauth.Refusal(deployqueue.UseBuildServersMessage)
 	}
 	app, err := models.Of[models.Application](e.Record)
 	if err != nil {
@@ -337,7 +337,7 @@ func (e *applicationEditor) fill() error {
 	after := before
 	after.Pack, after.Image, after.BuildServer = e.values.Text("buildPack"), e.values.Text("dockerRegistryImageName"), e.flag("isBuildServerEnabled")
 	if err := deployqueue.AuthorizeBuildPlan(e.Unit, e.Unit.Principal(), app.EnvironmentID, before, after); apiwrite.IsDenied(err) {
-		return refusal(deployqueue.UseBuildServersMessage)
+		return webauth.Refusal(deployqueue.UseBuildServersMessage)
 	} else if err != nil {
 		return err
 	}

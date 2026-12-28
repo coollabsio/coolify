@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"app/internal/access"
+	"app/internal/phpvalue"
 )
 
 // PHP accepts 256 MB (post_max_size). Keep room for large Compose files, but
@@ -27,7 +28,7 @@ func (in Input) Text(key string) string { return String(in.Get(key)) }
 func (in Input) Filled(key string) bool {
 	value := in.Get(key)
 	text, isText := value.(string)
-	return in.Has(key) && value != nil && !(isText && Trim(text) == "")
+	return in.Has(key) && value != nil && (!isText || phpvalue.Filled(text))
 }
 
 // Boolean is $request->boolean($key, $default).
@@ -35,7 +36,7 @@ func (in Input) Boolean(key string, fallback bool) bool {
 	if !in.Has(key) {
 		return fallback
 	}
-	switch Lower(strings.TrimSpace(String(in.Get(key)))) {
+	switch phpvalue.ASCIILower(strings.TrimSpace(String(in.Get(key)))) {
 	case "1", "true", "on", "yes":
 		return true
 	}
@@ -158,7 +159,7 @@ func clean(path string, value any) any {
 		case "current_password", "password", "password_confirmation", "value":
 		default:
 			if !strings.HasPrefix(path, "data.") || !strings.HasSuffix(path, ".value") {
-				v = Trim(v)
+				v = phpvalue.StrTrim(v)
 			}
 		}
 		if v == "" {

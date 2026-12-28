@@ -2,7 +2,6 @@ package auth
 
 import (
 	"strconv"
-	"strings"
 
 	"app/internal/apiwrite"
 	identitypkg "app/internal/identity"
@@ -24,7 +23,7 @@ type oauthResult struct {
 
 // signInWith is OauthLoginService::login().
 func signInWith(c *webauth.Context, p *oauthProvider, profile *oauthProfile) (*webauth.User, error) {
-	email := apiwrite.Lower(strings.Trim(apiwrite.String(profile.email), " \t\n\r\x00\x0b"))
+	email := phpvalue.ASCIILower(phpvalue.Trim(apiwrite.String(profile.email)))
 	if !webauth.ValidEmail(email) {
 		return nil, denyOAuth("OAuth provider did not return a valid email address")
 	}
@@ -126,12 +125,12 @@ func (p *oauthProvider) identity(profile *oauthProfile) (oauthIdentity, error) {
 }
 
 func inWorkspace(configured string, claim any) bool {
-	configured = apiwrite.Lower(phpvalue.Trim(configured))
+	configured = phpvalue.ASCIILower(phpvalue.Trim(configured))
 	if configured == "" {
 		return true
 	}
 	domain, _ := claim.(string)
-	domain = apiwrite.Lower(phpvalue.Trim(domain))
+	domain = phpvalue.ASCIILower(phpvalue.Trim(domain))
 	return domain != "" && (configured == "*" || domain == configured)
 }
 
@@ -149,7 +148,7 @@ func (p *oauthProvider) provesEmail(profile *oauthProfile, email string) bool {
 	case "discord":
 		return profile.raw.Get("verified") == true
 	case "azure":
-		return apiwrite.Lower(apiwrite.String(profile.raw.Get("userPrincipalName"))) == email
+		return phpvalue.ASCIILower(apiwrite.String(profile.raw.Get("userPrincipalName"))) == email
 	case "gitlab":
 		return !apiwrite.Blank(profile.raw.Get("confirmed_at"))
 	}
@@ -164,7 +163,7 @@ func resolveIdentity(c *webauth.Context, u *apiwrite.Unit, p *oauthProvider, pro
 		return nil, err
 	}
 	now := c.App.Timestamp()
-	rows, err := identitypkg.IDs(u, `UPDATE oauth_identities SET email=$4,raw_claims=$5::json,last_login_at=$6,updated_at=$6 WHERE provider=$1 AND issuer=$2 AND provider_user_id=$3 RETURNING user_id`,
+	rows, err := apiwrite.Column[int64](u.Ctx, u.Tx, `UPDATE oauth_identities SET email=$4,raw_claims=$5::json,last_login_at=$6,updated_at=$6 WHERE provider=$1 AND issuer=$2 AND provider_user_id=$3 RETURNING user_id`,
 		identity.provider, identity.issuer, identity.subject, email, string(claims), now)
 	if err != nil {
 		return nil, err

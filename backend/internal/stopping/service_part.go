@@ -84,7 +84,7 @@ func (d Deps) RestartServicePart(ctx context.Context, service *Resource, p *Serv
 
 // ServiceStopCommands is StopService::stopContainersCommands(): it stops and removes the containers in one script.
 func ServiceStopCommands(containers []string, dockerVersion string) []string {
-	list := QuoteAll(containers)
+	list := remote.QuoteAll(containers)
 	return []string{StopCommand(serviceStopTimeout(len(containers)), list, dockerVersion), "docker rm -f " + list}
 }
 

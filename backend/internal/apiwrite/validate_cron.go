@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"app/internal/phpvalue"
 )
 
 var (
@@ -24,7 +26,7 @@ func ValidateCron(expression string) bool {
 	}
 	segments := strings.FieldsFunc(expression, func(r rune) bool { return strings.ContainsRune(" \t\n\r\f\v", r) })
 	// trim() keeps a form feed, which then makes an empty first or last segment.
-	if len(segments) != 5 || strings.HasPrefix(strings.Trim(expression, " \t\n\r\x00\v"), "\f") || strings.HasSuffix(strings.Trim(expression, " \t\n\r\x00\v"), "\f") {
+	if len(segments) != 5 || strings.HasPrefix(phpvalue.Trim(expression), "\f") || strings.HasSuffix(phpvalue.Trim(expression), "\f") {
 		return false
 	}
 	var registers [5]map[int64]bool

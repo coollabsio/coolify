@@ -33,7 +33,7 @@ func (c digitalOcean) zones() ([]remoteZone, error) {
 			return nil, err
 		}
 		for _, item := range r.items("domains") {
-			name := apiwrite.String(dig(item, "name"))
+			name := apiwrite.String(phpvalue.Dig(item, "name"))
 			zones = append(zones, remoteZone{name, name, nil, nil})
 		}
 		url, more = r.at("links.pages.next").(string)

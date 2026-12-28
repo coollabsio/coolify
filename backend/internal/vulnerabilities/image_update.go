@@ -80,7 +80,9 @@ func (c *card) offer(e entry) *update {
 	}
 	for _, i := range c.images {
 		if i.owner.displayName() == e.owner && i.owner.model == e.ownerType &&
-			slices.ContainsFunc(i.security.entries, func(own entry) bool { return own.Type == e.Type && deref(own.Ref) == deref(e.Ref) }) {
+			slices.ContainsFunc(i.security.entries, func(own entry) bool {
+				return own.Type == e.Type && phpvalue.OrEmpty(own.Ref) == phpvalue.OrEmpty(e.Ref)
+			}) {
 			return &update{action: e.action, owner: i.owner, button: slices.Contains(i.buttons, e.Type)}
 		}
 	}
@@ -142,7 +144,7 @@ func (p *ResourcePage) MergedChanges(key string) (changes []*ImageChange, err er
 		return nil, err
 	}
 	for _, part := range offer.parts {
-		change, err := p.change(part.owner, deref(part.Ref))
+		change, err := p.change(part.owner, phpvalue.OrEmpty(part.Ref))
 		if err != nil {
 			return nil, err
 		}

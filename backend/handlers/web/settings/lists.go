@@ -7,24 +7,16 @@ import (
 	"strconv"
 	"strings"
 
-	"app/internal/webform"
+	"app/internal/outbound"
+	"app/internal/phpvalue"
+	"app/internal/webauth"
 )
-
-const phpSpace = " \t\n\r\x00\v"
-
-func trim(text string) string { return strings.Trim(text, phpSpace) }
-
-// address is filter_var($text, FILTER_VALIDATE_IP).
-func address(text string) (netip.Addr, bool) {
-	ip, err := netip.ParseAddr(text)
-	return ip, err == nil && ip.Zone() == ""
-}
 
 var number = regexp.MustCompile(`^[0-9]+$`)
 
 // network parses "ip/mask". minimum is the shortest allowed prefix.
 func network(ip, mask string, minimum int) (netip.Prefix, bool) {
-	parsed, ok := address(ip)
+	parsed, ok := outbound.ParseIP(ip)
 	if !ok || !number.MatchString(mask) {
 		return netip.Prefix{}, false
 	}
@@ -52,32 +44,30 @@ func unique(list []string) []string {
 	return out
 }
 
-func filled(text string) bool { return text != "" && text != "0" }
-
 // dnsServers is normalizeCustomDnsServers().
 func dnsServers(text string) string {
-	list := strings.Split(trim(strings.TrimSuffix(text, ",")), ",")
+	list := strings.Split(phpvalue.Trim(strings.TrimSuffix(text, ",")), ",")
 	for i := range list {
-		list[i] = strings.ToLower(trim(list[i]))
+		list[i] = strings.ToLower(phpvalue.Trim(list[i]))
 	}
 	return strings.Join(unique(list), ",")
 }
 
 // invalidEntries is the check of ValidDnsServers and ValidIpOrCidr.
 func invalidEntries(text string, valid func(string) bool) []string {
-	if !filled(text) {
+	if !phpvalue.Truthy(text) {
 		return nil
 	}
 	var out []string
 	for entry := range strings.SplitSeq(text, ",") {
-		if entry = trim(entry); filled(entry) && !valid(entry) {
+		if entry = phpvalue.Trim(entry); phpvalue.Truthy(entry) && !valid(entry) {
 			out = append(out, entry)
 		}
 	}
 	return out
 }
 
-func validDNSServer(entry string) bool { _, ok := address(entry); return ok }
+func validDNSServer(entry string) bool { _, ok := outbound.ParseIP(entry); return ok }
 
 func validSource(entry string) bool {
 	if strings.HasPrefix(entry, "0.0.0.0") {
@@ -87,7 +77,7 @@ func validSource(entry string) bool {
 		_, ok := network(ip, mask, 0)
 		return ok
 	}
-	_, ok := address(entry)
+	_, ok := outbound.ParseIP(entry)
 	return ok
 }
 
@@ -95,22 +85,22 @@ func validSource(entry string) bool {
 func allowedIPs(text string) (string, error) {
 	entries := strings.Split(text, ",")
 	for i := range entries {
-		entries[i] = trim(entries[i])
+		entries[i] = phpvalue.Trim(entries[i])
 	}
-	if !filled(text) || slices.Contains(entries, "0.0.0.0") {
+	if !phpvalue.Truthy(text) || slices.Contains(entries, "0.0.0.0") {
 		return text, nil
 	}
 	var valid, invalid []string
 	var ranges []netip.Prefix
 	for _, entry := range entries {
-		if !filled(entry) {
+		if !phpvalue.Truthy(entry) {
 			continue
 		}
 		var prefix netip.Prefix
 		ok := false
 		if parts := strings.Split(entry, "/"); len(parts) > 1 {
 			prefix, ok = network(parts[0], parts[1], 0)
-		} else if ip, isIP := address(entry); isIP {
+		} else if ip, isIP := outbound.ParseIP(entry); isIP {
 			prefix, ok = netip.PrefixFrom(ip, ip.BitLen()), true
 		}
 		if !ok {
@@ -120,10 +110,10 @@ func allowedIPs(text string) (string, error) {
 		valid, ranges = append(valid, entry), append(ranges, prefix)
 	}
 	if invalid != nil {
-		return "", webform.Refusal("Invalid IP addresses or subnets: " + strings.Join(invalid, ", "))
+		return "", webauth.Refusal("Invalid IP addresses or subnets: " + strings.Join(invalid, ", "))
 	}
 	if valid == nil {
-		return "", webform.Refusal("No valid IP addresses or subnets provided")
+		return "", webauth.Refusal("No valid IP addresses or subnets provided")
 	}
 	covered := make([]bool, len(valid))
 	for i := range valid {
@@ -148,13 +138,13 @@ var separators = regexp.MustCompile(`[,\r\n]+`)
 func hostList(text, what string, shortest int) ([]string, error) {
 	var list, invalid []string
 	for _, entry := range separators.Split(text, -1) {
-		if entry = strings.TrimRight(strings.ToLower(trim(entry)), "."); filled(entry) {
+		if entry = strings.TrimRight(strings.ToLower(phpvalue.Trim(entry)), "."); phpvalue.Truthy(entry) {
 			list = append(list, entry)
 		}
 	}
 	list = unique(list)
 	for _, entry := range list {
-		if _, isIP := address(entry); isIP {
+		if _, isIP := outbound.ParseIP(entry); isIP {
 			continue
 		}
 		if ip, mask, found := strings.Cut(entry, "/"); found {
@@ -167,7 +157,7 @@ func hostList(text, what string, shortest int) ([]string, error) {
 		invalid = append(invalid, entry)
 	}
 	if invalid != nil {
-		return nil, webform.Refusal(what + strings.Join(invalid, ", "))
+		return nil, webauth.Refusal(what + strings.Join(invalid, ", "))
 	}
 	return list, nil
 }

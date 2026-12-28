@@ -18,9 +18,9 @@ import (
 	"app/internal/databases"
 	"app/internal/inertia"
 	"app/internal/newresource"
+	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/webauth"
-	"app/internal/webshell"
 	"app/models"
 )
 
@@ -175,7 +175,7 @@ func createProps(c *webauth.Context, p *places.Place) (inertia.Props, error) {
 		{"https://gitea.com/sedlav/expressjs.git", "main"}, {"https://gitlab.com/andrasbacsai/nodejs-example.git", "main"}} {
 		examples = append(examples, inertia.P("url", example[0], "branch", example[1]))
 	}
-	return inertia.P("title", webshell.Limit(p.Project.Name, 10)+" > New | Coolify", "breadcrumbs", breadcrumbs, "urls", urls,
+	return inertia.P("title", phpvalue.Shorten(p.Project.Name, 10)+" > New | Coolify", "breadcrumbs", breadcrumbs, "urls", urls,
 		"texts", inertia.P("repositoryUrlHelper", inertia.P("labels", inertia.P("examples", "Examples", "public", "Public repository", "private", "Private repository",
 			"branch", "The URL selects the branch:"), "examples", examples), "nixpacksDeprecated", resources.NixpacksDeprecated), "mode", "select"), nil
 }
@@ -274,7 +274,7 @@ func Choose(c *webauth.Context) (*webauth.Response, error) {
 	}
 	kind := in.Text("type")
 	if !strings.HasPrefix(kind, newresource.OneClick) {
-		kind = composephp.Slug(apiwrite.Lower(kind))
+		kind = composephp.Slug(phpvalue.ASCIILower(kind))
 	}
 	location := ""
 	err = c.Write(func(u *apiwrite.Unit) error {

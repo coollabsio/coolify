@@ -29,7 +29,7 @@ func DomainParts(in apiwrite.Input) compose.DomainParts {
 	parts, _ := in.Get("parts").(*apiwrite.Map)
 	text := func(name string) string { return apiwrite.String(parts.Get(name)) }
 	scheme := "https"
-	if php.Lower(php.TrimSpace(text("scheme"))) == "http" {
+	if phpvalue.ASCIILower(phpvalue.Trim(text("scheme"))) == "http" {
 		scheme = "http"
 	}
 	return compose.DomainParts{Scheme: scheme, Host: text("host"), Port: text("port"), Path: text("path")}
@@ -69,7 +69,7 @@ func SplitDomains(domains *string) (list []string) {
 		return nil
 	}
 	for domain := range strings.SplitSeq(*domains, ",") {
-		if domain = php.TrimSpace(domain); apiwrite.Bool(domain) {
+		if domain = phpvalue.Trim(domain); apiwrite.Bool(domain) {
 			list = append(list, domain)
 		}
 	}
@@ -95,15 +95,8 @@ func TextPointer(rec *apiwrite.Record, field string) *string {
 	return new(rec.Text(field))
 }
 
-func Pointed(text *string) any {
-	if text == nil {
-		return nil
-	}
-	return *text
-}
-
 func PositivePort(text string) *int {
-	text = php.TrimSpace(text)
+	text = phpvalue.Trim(text)
 	if text == "" || strings.Trim(text, "0123456789") != "" || php.Int(text) <= 0 {
 		return nil
 	}

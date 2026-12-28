@@ -10,6 +10,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/api"
+	"app/internal/apipage"
 	"app/internal/cryptreader"
 )
 
@@ -77,12 +78,11 @@ func ShowChannel(channel string) api.Handler {
 // ShowInstanceEmail is GET /api/v1/settings/email.
 func ShowInstanceEmail(c *api.Context) {
 	if c.P.TeamID != 0 {
-		respond(c, 403, map[string]string{"message": "Instance email settings require a root-team API token."})
+		apipage.Message(c.W, 403, "Instance email settings require a root-team API token.")
 		return
 	}
 	if !c.P.Admin {
-		c.Effects.AuditPolicyDenied(c.R, c.DB, c.Cloud, &c.P)
-		respond(c, 403, map[string]string{"message": "You are not authorized to perform this action.", "error": "Unauthorized"})
+		c.Deny()
 		return
 	}
 	data, err := instanceEmail.read(c.R.Context(), c.DB, c.P.TeamID, c.P.Admin && c.P.Sensitive)
@@ -91,17 +91,10 @@ func ShowInstanceEmail(c *api.Context) {
 
 func replySettings(c *api.Context, data map[string]json.RawMessage, err error) {
 	if err != nil {
-		respond(c, 503, map[string]string{"message": "Service unavailable."})
+		apipage.Message(c.W, 503, "Service unavailable.")
 		return
 	}
-	respond(c, 200, data)
-}
-
-func respond(c *api.Context, code int, data any) {
-	c.W.Header().Set("Content-Type", "application/json")
-	c.W.Header().Set("Cache-Control", "no-cache, private")
-	c.W.WriteHeader(code)
-	json.NewEncoder(c.W).Encode(data)
+	apipage.Write(c.W, 200, data)
 }
 
 // create stores the defaults of a team without a settings row. Like PHP, the first response then holds

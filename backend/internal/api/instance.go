@@ -1,11 +1,11 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
 	"app/internal/access"
+	"app/internal/apipage"
 )
 
 // NotFound is the error of an Instance route for a 404 with "<label> not found.".
@@ -16,30 +16,24 @@ func (label NotFound) Error() string { return string(label) + " not found." }
 // instance is Protected for a route that only an instance admin with a token of the root team reads.
 func (a *App) instance(read func(*Context) (any, error)) http.HandlerFunc {
 	return a.Protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
-		reply := func(code int, body any) {
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Cache-Control", "no-cache, private")
-			w.WriteHeader(code)
-			json.NewEncoder(w).Encode(body)
-		}
+		c := &Context{a, w, r, p}
 		if p.TeamID != 0 {
-			reply(http.StatusForbidden, map[string]string{"message": "Workers require a root-team API token."})
+			apipage.Message(w, http.StatusForbidden, "Workers require a root-team API token.")
 			return
 		}
 		if !p.Admin {
-			a.Effects.AuditPolicyDenied(r, a.DB, a.Cloud, &p)
-			reply(http.StatusForbidden, map[string]string{"message": "You are not authorized to perform this action.", "error": "Unauthorized"})
+			c.Deny()
 			return
 		}
-		body, err := read(&Context{a, w, r, p})
+		body, err := read(c)
 		if missing, ok := errors.AsType[NotFound](err); ok {
-			reply(http.StatusNotFound, map[string]string{"message": missing.Error()})
+			apipage.Message(w, http.StatusNotFound, missing.Error())
 			return
 		}
 		if err != nil {
-			reply(http.StatusInternalServerError, map[string]string{"message": "Server Error"})
+			apipage.Failed(w)
 			return
 		}
-		reply(http.StatusOK, body)
+		apipage.Write(w, http.StatusOK, body)
 	})
 }

@@ -30,7 +30,7 @@ func clean(text string, limit int) string {
 }
 
 func looksLikeChangelog(text string) bool {
-	start := strings.TrimLeft(text, " \t\n\r\x00\v")
+	start := phpvalue.TrimLeft(text)
 	return strings.HasPrefix(start, "[") || strings.HasPrefix(start, "- ") || strings.Contains(text, "Orabug") || strings.Contains(text, "Resolves:")
 }
 

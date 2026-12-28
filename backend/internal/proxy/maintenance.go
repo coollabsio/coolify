@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"regexp"
@@ -56,7 +55,7 @@ func (r maintainedResource) file() string { return "maintenance-" + r.uuid + ".h
 // SyncApplicationMaintenance is Application::syncMaintenancePage(). It applies the maintenance state of the
 // application on every server that runs it.
 func SyncApplicationMaintenance(ctx context.Context, env *serverstate.Env, application int64) error {
-	ids, err := queryIDs(ctx, env.DB, `SELECT server_id FROM (
+	ids, err := apiwrite.Column[int64](ctx, env.DB, `SELECT server_id FROM (
  SELECT d.server_id, 0 AS place, 0::bigint AS position FROM applications a JOIN standalone_dockers d ON a.destination_type='App\Models\StandaloneDocker' AND d.id=a.destination_id WHERE a.id=$1
  UNION ALL SELECT d.server_id, 0, 0 FROM applications a JOIN swarm_dockers d ON a.destination_type='App\Models\SwarmDocker' AND d.id=a.destination_id WHERE a.id=$1
  UNION ALL SELECT server_id, 1, id FROM additional_destinations WHERE application_id=$1) used
@@ -94,23 +93,6 @@ func SyncMaintenance(ctx context.Context, env *serverstate.Env, servers ...*serv
 		}
 	}
 	return nil
-}
-
-func queryIDs(ctx context.Context, db *sql.DB, query string, args ...any) ([]int64, error) {
-	rows, err := db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
 }
 
 // SetupMaintenancePages is setupMaintenancePages(): it writes the maintenance pages and the proxy configuration that
@@ -161,17 +143,13 @@ func (f Files) SetupMaintenancePages(ctx context.Context) error {
 	return f.upload(ctx, file, []byte(configuration), "644")
 }
 
-type querier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-}
-
 // maintainedResources is maintenanceResources().
-func maintainedResources(ctx context.Context, db querier, server int64) ([]maintainedResource, error) {
+func maintainedResources(ctx context.Context, db apiwrite.Querier, server int64) ([]maintainedResource, error) {
 	rows, err := db.QueryContext(ctx, `SELECT a.uuid, coalesce(a.maintenance_page, ''), a.build_pack='dockercompose', coalesce(a.fqdn, ''), coalesce(a.docker_compose_domains, ''),
  coalesce(a.custom_labels, ''), coalesce(t.is_container_label_readonly_enabled, true), coalesce(t.is_force_https_enabled, false)
  FROM applications a LEFT JOIN application_settings t ON t.application_id=a.id
- WHERE a.is_maintenance_enabled AND a.deleted_at IS NULL AND (`+onServer+` OR `+additional+`)
- ORDER BY NOT `+onServer+`, a.id`, server)
+ WHERE a.is_maintenance_enabled AND a.deleted_at IS NULL AND (`+apiwrite.OnServer+` OR `+additional+`)
+ ORDER BY NOT `+apiwrite.OnServer+`, a.id`, server)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +282,7 @@ func (r maintainedResource) addTraefikRouters(routers *php.Array) bool {
 		}
 		return routers.Len() > before
 	}
-	if enabled, _ := r.labels.Get("traefik.enable").(string); php.Lower(enabled) == "false" {
+	if enabled, _ := r.labels.Get("traefik.enable").(string); phpvalue.ASCIILower(enabled) == "false" {
 		return false
 	}
 	labelled := map[string]*phpvalue.Map{}
@@ -325,12 +303,12 @@ func (r maintainedResource) addTraefikRouters(routers *php.Array) bool {
 		}
 		options, secure := map[string]string{}, false
 		for _, option := range labelled[name].Keys() {
-			key := php.Lower(option)
+			key := phpvalue.ASCIILower(option)
 			options[key] = labelled[name].Get(option).(string)
 			secure = secure || strings.HasPrefix(key, "tls.")
 		}
 		var tls, entryPoints any
-		if secure || php.Lower(options["tls"]) == "true" {
+		if secure || phpvalue.ASCIILower(options["tls"]) == "true" {
 			set, found := options["tls.options"]
 			if !found {
 				set = "default"

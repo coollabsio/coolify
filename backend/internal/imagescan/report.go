@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/vulnerabilities"
 )
 
@@ -26,13 +27,6 @@ type Finding struct {
 	Relevant bool
 }
 
-func orNull(number *float64) any {
-	if number == nil {
-		return nil
-	}
-	return *number
-}
-
 // stored is Finding::toArray().
 func (f Finding) stored() *apiwrite.Map {
 	aliases := make([]any, len(f.Aliases))
@@ -44,8 +38,8 @@ func (f Finding) stored() *apiwrite.Map {
 		fixed = f.FixedIn
 	}
 	return apiwrite.M("id", f.ID, "aliases", aliases, "severity", f.Severity, "package", f.Package, "version", f.Version, "type", f.Type,
-		"artifactId", f.Artifact, "fixedIn", fixed, "fixState", f.FixState, "kev", f.KEV, "epss", orNull(f.EPSS), "risk", orNull(f.Risk),
-		"summary", f.Summary, "layer", "app", "cvssScore", orNull(f.CVSS), "title", f.Title, "displayId", f.DisplayID,
+		"artifactId", f.Artifact, "fixedIn", fixed, "fixState", f.FixState, "kev", f.KEV, "epss", phpvalue.Nullable(f.EPSS), "risk", phpvalue.Nullable(f.Risk),
+		"summary", f.Summary, "layer", "app", "cvssScore", phpvalue.Nullable(f.CVSS), "title", f.Title, "displayId", f.DisplayID,
 		"namespace", f.Namespace, "matchType", f.MatchType)
 }
 
@@ -80,7 +74,7 @@ func parseReport(text string, limit int) Report {
 		return Report{Truncated: true}
 	}
 	for line := range strings.SplitSeq(text, "\n") {
-		if line = strings.Trim(line, " \t\n\r\x00\v"); line == "" {
+		if line = phpvalue.Trim(line); line == "" {
 			continue
 		}
 		value, err := apiwrite.Decode([]byte(line))

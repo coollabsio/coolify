@@ -10,15 +10,11 @@ import (
 
 // ServerOf is $application->destination->server. It is nil when it is gone.
 func ServerOf(u *apiwrite.Unit, app *models.Application) (*stopping.Server, error) {
-	table := "standalone_dockers"
-	if phpvalue.OrEmpty(app.DestinationType) == `App\Models\SwarmDocker` {
-		table = "swarm_dockers"
-	}
-	id := int64(-1)
-	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT COALESCE((SELECT server_id FROM "+table+" WHERE id=$1),-1)", app.DestinationID).Scan(&id); err != nil {
+	id, err := u.LiveDestinationServer(phpvalue.OrEmpty(app.DestinationType), app.DestinationID)
+	if err != nil || id == nil {
 		return nil, err
 	}
-	return stopping.LoadServer(u.Ctx, u.DB, id, false)
+	return stopping.LoadServer(u.Ctx, u.DB, *id, false)
 }
 
 // ContainersOf is getCurrentApplicationContainerStatus(). Commit the rows first.

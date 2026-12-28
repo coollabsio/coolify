@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 func newServiceParser(s *Service) *parser {
@@ -105,7 +106,7 @@ func (p *parser) savePart(name string, section any) *Part {
 // declareServiceDomains adds the SERVICE_ variables of a Compose service and the domain of its application.
 func (p *parser) declareServiceDomains(services *php.Array, name string, section any) {
 	part := p.savePart(name, section)
-	if strings.Contains(textOf(part.Image), "pocketbase") {
+	if strings.Contains(phpvalue.OrEmpty(part.Image), "pocketbase") {
 		part.Gzip = false
 	}
 	environment := environmentOf(section)
@@ -177,7 +178,7 @@ func (p *parser) declareServiceURL(part *Part, key, value string) {
 
 // declareReadURL handles "$SERVICE_URL_WEB" in a value. command is "URL" or "FQDN".
 func (p *parser) declareReadURL(part *Part, key, command string) {
-	name := php.Lower(after(key, "SERVICE_"+command+"_"))
+	name := phpvalue.ASCIILower(after(key, "SERVICE_"+command+"_"))
 	generated := strings.ReplaceAll(name, "_", "-") + "-" + p.UUID
 	url := p.Server.generateURL(generated, false)
 	values := map[string]string{"URL": url, "FQDN": p.generateFQDN(generated)}
@@ -188,10 +189,10 @@ func (p *parser) declareReadURL(part *Part, key, command string) {
 		return variable.Key == key || withPort.MatchString(variable.Key)
 	})
 	if owner := p.findPartForVariable(name); owner == part && owner != nil && !isDeclared && !owner.IsDomainRemoved &&
-		(!strings.Contains(textOf(owner.FQDN), ":") || !isDigits(afterLast(*owner.FQDN, ":"))) {
+		(!strings.Contains(phpvalue.OrEmpty(owner.FQDN), ":") || !phpvalue.IsDigits(afterLast(*owner.FQDN, ":"))) {
 		p.saveDomain(owner, &url)
 	}
-	for _, variable := range [][2]string{{key, command}, {"SERVICE_" + twin + "_" + php.Upper(name), twin}} {
+	for _, variable := range [][2]string{{key, command}, {"SERVICE_" + twin + "_" + phpvalue.ASCIIUpper(name), twin}} {
 		value := values[variable[1]]
 		p.firstOrAdd(variable[0], newVariable{value: &value, comment: p.comment(variable[0])})
 	}
@@ -247,7 +248,7 @@ func (p *parser) buildService(s *composeService, top *topLevel, names *php.Array
 			uuid: p.UUID, service: s.name, image: s.image, domains: domains, noindex: part.NoindexDomains,
 			portOverrides: part.DomainPortOverrides, port: p.partPort(part),
 			forceHTTPS: part.ForceHTTPS, permanentRedirect: part.PermanentRedirect, gzip: part.Gzip, stripPrefix: part.StripPrefix,
-			redirect: textOf(part.Redirect), certificateResolver: p.Server.resolver(part.CertificateResolver),
+			redirect: phpvalue.OrEmpty(part.Redirect), certificateResolver: p.Server.resolver(part.CertificateResolver),
 			analytics: p.Server.TrafficAnalytics, logAppend: p.Server.CaddyLogAppend,
 		}, s.networkMode, p.UUID)
 	}

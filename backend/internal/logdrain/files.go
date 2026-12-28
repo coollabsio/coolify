@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // variable is one line of the .env file. The configuration of Fluent Bit reads it as ${name}.
@@ -87,13 +87,13 @@ var gaps = regexp.MustCompile(`[\s\x00-\x1F\x7F]+`)
 // filesOf is fluentBitFiles(). config is logDrainConfig() of the settings.
 func filesOf(kind Type, config *apiwrite.Map, server string) (files, error) {
 	// Fluent Bit reads its config line by line and splits Set on spaces, so the name must be one word.
-	input := strings.Replace(pipeline, "{server}", gaps.ReplaceAllString(php.TrimSpace(server), "-"), 1)
+	input := strings.Replace(pipeline, "{server}", gaps.ReplaceAllString(phpvalue.Trim(server), "-"), 1)
 	text := func(key string) string { return apiwrite.String(config.Get(key)) }
 	switch kind {
 	case NewRelic:
 		return files{input + newRelicOutput, defaultParsers, []variable{{"LICENSE_KEY", text("license_key")}, {"BASE_URI", text("base_uri")}}}, nil
 	case Axiom:
-		domain := php.TrimSpace(text("domain"))
+		domain := phpvalue.Trim(text("domain"))
 		if domain == "0" {
 			domain = ""
 		}

@@ -27,9 +27,8 @@ func IsShared(u *apiwrite.Unit, resource *apiwrite.Record, volume *models.LocalP
 		return false, err
 	}
 	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT coalesce(a.docker_compose_raw, '') FROM applications a JOIN environments e ON e.id=a.environment_id
- JOIN projects p ON p.id=e.project_id AND p.team_id=$1 WHERE a.build_pack='dockercompose' AND a.deleted_at IS NULL
- AND (a.destination_type='App\Models\StandaloneDocker' AND a.destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$2)
- OR a.destination_type='App\Models\SwarmDocker' AND a.destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$2))`, team, server)
+ JOIN projects p ON p.id=e.project_id AND p.team_id=$2 WHERE a.build_pack='dockercompose' AND a.deleted_at IS NULL
+ AND `+apiwrite.OnServer, server, team)
 	if err != nil {
 		return false, err
 	}

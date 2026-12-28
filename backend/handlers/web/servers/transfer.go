@@ -11,8 +11,8 @@ import (
 	"app/internal/notify"
 	"app/internal/phpvalue"
 	"app/internal/servertransfer"
-	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -116,7 +116,7 @@ func textOf(value any) string {
 
 func onlyTexts(value any) []string {
 	out := []string{}
-	for _, item := range servertransfer.Values(value) {
+	for _, item := range phpvalue.ArrayItems(value) {
 		if text, ok := item.(string); ok {
 			out = append(out, text)
 		}
@@ -136,7 +136,7 @@ func migrationState(saved *apiwrite.Map) inertia.Props {
 		warnings = onlyTexts(saved.Get("warnings"))
 	}
 	lines := []inertia.Props{}
-	for i, value := range servertransfer.Values(saved.Get("log")) {
+	for i, value := range phpvalue.ArrayItems(saved.Get("log")) {
 		entry, _ := value.(*apiwrite.Map)
 		lines = append(lines, inertia.P("key", strconv.Itoa(i)+"-"+apiwrite.String(entry.Get("at")), "level", apiwrite.String(entry.Get("level")),
 			"time", isoClock(entry.Get("at"), "15:04:05"), "message", apiwrite.String(entry.Get("message"))))
@@ -176,7 +176,7 @@ func TransferMigrate(c *webauth.Context) (*webauth.Response, error) {
 		}
 	} else {
 		warnings = nil
-		Toast(c, "success", "All checks passed. The transfer started.")
+		webshell.FlashToast(c, webshell.HtmlToast("success", "All checks passed. The transfer started."))
 	}
 	RenderAs(c, s, "server.transfer")
 	return transferPage(c, form, warnings)
@@ -213,7 +213,7 @@ func TransferBack(c *webauth.Context) (*webauth.Response, error) {
 		return u.Audit("ui.server.transfer_back", apiwrite.M("team_id", s.TeamID, "server_uuid", s.UUID, "from", servertransfer.AuditURL(manager)))
 	})
 	if err == nil {
-		Toast(c, "success", "The other instance started the transfer back.")
+		webshell.FlashToast(c, webshell.HtmlToast("success", "The other instance started the transfer back."))
 	} else if !flashFailure(c, err) {
 		return nil, err
 	}
@@ -226,7 +226,7 @@ func (s *Server) migrate(c *webauth.Context, target, token string) error {
 		return webauth.Forbidden
 	}
 	if s.ID == 0 {
-		return webaction.Refusal("The Coolify host (localhost) cannot be transferred.")
+		return webauth.Refusal("The Coolify host (localhost) cannot be transferred.")
 	}
 	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		reply, err := servertransfer.Start(&apiwrite.Call{Unit: u, R: c.R, P: *u.Principal()}, server, target, token)
@@ -235,7 +235,7 @@ func (s *Server) migrate(c *webauth.Context, target, token string) error {
 		}
 		if reply != nil {
 			body, _ := reply.Body.(*apiwrite.Map)
-			return webaction.Refusal(apiwrite.String(body.Get("message")))
+			return webauth.Refusal(apiwrite.String(body.Get("message")))
 		}
 		return u.Audit("ui.server.migrate", apiwrite.M("team_id", s.TeamID, "server_uuid", s.UUID, "target_url", servertransfer.AuditURL(target)))
 	})

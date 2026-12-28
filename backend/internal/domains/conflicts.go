@@ -146,7 +146,7 @@ func applicationEntries(c *apiwrite.Call, app *models.Application) ([]entry, err
 	}
 	if len(urls) == 0 {
 		for url := range strings.SplitSeq(phpvalue.OrEmpty(app.FQDN), ",") {
-			if url = php.StrTrim(url); php.Truthy(url) {
+			if url = phpvalue.StrTrim(url); php.Truthy(url) {
 				urls = append(urls, url)
 			}
 		}

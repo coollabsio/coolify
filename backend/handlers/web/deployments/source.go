@@ -106,7 +106,7 @@ func sourceProps(p *resources.Page) (inertia.Props, error) {
 		"form", inertia.P("gitRepository", repository, "gitBranch", app.GitBranch, "gitCommitSha", app.GitCommitSha,
 			"gitSshKnownHosts", phpvalue.Nullable(app.GitSSHKnownHosts), "gitHttpsUsername", phpvalue.Nullable(app.GitHTTPSUsername), "gitHttpsPassword", nil),
 		"hasGitHttpsPassword", resourcepage.Filled(p.Record, "git_https_password"),
-		"links", inertia.P("repository", resourcepage.OrNil(gitsource.BranchURL(app, source)), "gitApp", install, "commits", resourcepage.OrNil(gitsource.CommitsURL(app, source))),
+		"links", inertia.P("repository", phpvalue.OrNil(gitsource.BranchURL(app, source)), "gitApp", install, "commits", phpvalue.OrNil(gitsource.CommitsURL(app, source))),
 		"showHostKeys", host != nil || resourcepage.Filled(p.Record, "git_ssh_known_hosts"),
 		"fingerprints", fingerprints,
 		"showHttpsCredentials", !access.DeployKey && access.Source == nil,
@@ -293,7 +293,7 @@ func SaveSource(p *resources.Page) (*webauth.Response, error) {
 	if reply, ok := apiwrite.Failure(err); ok && (reply.Status == http.StatusForbidden || reply.Status == http.StatusNotFound) {
 		return nil, err
 	}
-	return resources.Error(p.Context, resources.E(err.Error()))
+	return resources.Error(p.Context, phpvalue.EscapeHTML(err.Error()))
 }
 
 var sourceFields = []string{"gitRepository", "gitBranch", "gitCommitSha", "gitSshKnownHosts", "gitHttpsUsername", "gitHttpsPassword"}
@@ -381,7 +381,7 @@ func persistSource(p *resources.Page, values apiwrite.Input, loaded string) erro
 		}
 	}
 	if keys := gitclone.SavedHostKeys(values.Text("gitSshKnownHosts")); !slices.Equal(keys, gitclone.SavedHostKeys(loaded)) {
-		attributes.Set("git_ssh_known_hosts", resourcepage.OrNil(strings.Join(keys, "\n")))
+		attributes.Set("git_ssh_known_hosts", phpvalue.OrNil(strings.Join(keys, "\n")))
 	}
 	if !apiwrite.Blank(values.Get("gitHttpsPassword")) {
 		attributes.Set("git_https_username", values.Get("gitHttpsUsername"))
@@ -454,7 +454,7 @@ func setPrivateKey(p *resources.Page, in apiwrite.Input) (*webauth.Response, err
 }
 
 func saveHostKeys(p *resources.Page, lines []string) error {
-	if err := p.Record.Set("git_ssh_known_hosts", resourcepage.OrNil(strings.Join(lines, "\n"))); err != nil {
+	if err := p.Record.Set("git_ssh_known_hosts", phpvalue.OrNil(strings.Join(lines, "\n"))); err != nil {
 		return err
 	}
 	return p.Unit.Save(p.Record)
@@ -588,7 +588,7 @@ func fetchHostKeys(p *resources.Page, _ apiwrite.Input) (*webauth.Response, erro
 			if err != nil {
 				return nil, err
 			}
-			toasts = append(toasts, resourcepage.Success(resources.E(fmt.Sprintf("Deployments now use the %d host keys that %s publishes.", count, host.Host))))
+			toasts = append(toasts, resourcepage.Success(phpvalue.EscapeHTML(fmt.Sprintf("Deployments now use the %d host keys that %s publishes.", count, host.Host))))
 		}
 	}
 	if len(hosts) == 0 {
@@ -610,7 +610,7 @@ func fetchHostKeys(p *resources.Page, _ apiwrite.Input) (*webauth.Response, erro
 		for i, host := range hosts {
 			names[i] = fmt.Sprintf("%s (port %d)", host.Host, host.Port)
 		}
-		toasts = append(toasts, resourcepage.Failure(resources.E("Could not read the host keys of "+strings.Join(names, ", ")+". To add a key, click Edit manually and paste it.")))
+		toasts = append(toasts, resourcepage.Failure(phpvalue.EscapeHTML("Could not read the host keys of "+strings.Join(names, ", ")+". To add a key, click Edit manually and paste it.")))
 	case len(fetched) == 0:
 		toasts = append(toasts, resourcepage.Success("The host sends the built-in published keys. Nothing to accept."))
 	}

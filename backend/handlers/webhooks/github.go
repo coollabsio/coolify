@@ -76,14 +76,14 @@ func isGithubFork(p payload) (bool, error) {
 	if p.get("pull_request.head.repo.fork") == true || !headKnown || !baseKnown {
 		return true, nil
 	}
-	return apiwrite.Lower(headName) != apiwrite.Lower(baseName), nil
+	return phpvalue.ASCIILower(headName) != phpvalue.ASCIILower(baseName), nil
 }
 
 // processPull starts ProcessGithubPullRequestWebhook. source is nil for a manual webhook.
 func (d *delivery) processPull(app *models.Application, source any, pr githubPull, name string) {
 	d.Dispatch(handoff.Job{Class: `App\Jobs\ProcessGithubPullRequestWebhook`, Args: handoff.Args{
 		"applicationId": app.ID, "githubAppId": source, "action": pr.action, "pullRequestId": pr.id, "pullRequestHtmlUrl": pr.url,
-		"pullRequestTitle": d.nullableText("pull_request.title"), "beforeSha": nullable(pr.before), "afterSha": nullable(pr.after),
+		"pullRequestTitle": d.nullableText("pull_request.title"), "beforeSha": phpvalue.OrNil(pr.before), "afterSha": phpvalue.OrNil(pr.after),
 		"commitSha": pr.commit, "fullName": name, "isForkPullRequest": pr.fork,
 	}})
 	d.reply("application", app.Name, "status", "queued", "message", "PR webhook received, processing queued.")
@@ -97,7 +97,7 @@ func (d *delivery) nullableText(path string) any {
 }
 
 func githubManual(d *delivery) (*apiwrite.Response, error) {
-	event, signature := apiwrite.Lower(d.headerText("X-GitHub-Event")), d.sha256Signature()
+	event, signature := phpvalue.ASCIILower(d.headerText("X-GitHub-Event")), d.sha256Signature()
 	switch event {
 	case "ping":
 		return say("pong")
@@ -175,7 +175,7 @@ func githubManual(d *delivery) (*apiwrite.Response, error) {
 					return nil, err
 				}
 				d.reply("application", app.Name, "status", "success", "message", "Deployment queued.",
-					"application_uuid", app.UUID, "application_name", app.Name, "deployment_uuid", nullable(result.UUID))
+					"application_uuid", app.UUID, "application_name", app.Name, "deployment_uuid", phpvalue.OrNil(result.UUID))
 			}
 		case !t.previews && pr.action != "closed":
 			d.reply("application", app.Name, "status", "failed", "message", "Preview deployments disabled.")
@@ -187,7 +187,7 @@ func githubManual(d *delivery) (*apiwrite.Response, error) {
 }
 
 func github(d *delivery) (*apiwrite.Response, error) {
-	event, signature := apiwrite.Lower(d.headerText("X-GitHub-Event")), d.sha256Signature()
+	event, signature := phpvalue.ASCIILower(d.headerText("X-GitHub-Event")), d.sha256Signature()
 	if event == "ping" {
 		return say("pong")
 	}
@@ -317,7 +317,7 @@ func github(d *delivery) (*apiwrite.Response, error) {
 				}
 			}
 			d.reply("status", string(result.Status), "message", result.Message, "application_uuid", app.UUID, "application_name", app.Name,
-				"deployment_uuid", nullable(result.UUID))
+				"deployment_uuid", phpvalue.OrNil(result.UUID))
 		case !t.previews && pr.action != "closed":
 			d.reply("application", app.Name, "status", "failed", "message", "Preview deployments disabled.")
 		default:

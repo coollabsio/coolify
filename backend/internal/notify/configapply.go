@@ -27,7 +27,7 @@ func configApprovalNeeded(b *builder) *Notification {
 	revision := arg[models.EnvironmentConfigRevision](b, "revision")
 	var changes []any
 	if plan, ok := revision.Plan.Decode().(*apiwrite.Map); ok && plan != nil {
-		changes = items(plan.Get("changes"))
+		changes = phpvalue.Items(plan.Get("changes"))
 	}
 	var removed []string
 	for _, change := range changes {

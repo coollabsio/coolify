@@ -34,22 +34,22 @@ func (b *builder) commit(app *apiwrite.Record, deployment *models.ApplicationDep
 		return ""
 	}
 	var parts []string
-	if sha := trim(deployment.Commit); shaText.MatchString(sha) {
+	if sha := phpvalue.Trim(deployment.Commit); shaText.MatchString(sha) {
 		line := "**Commit:** " + e(sha[:7])
 		if url := b.commitURL(app, sha); url != "" {
 			line = "**Commit:** [" + e(sha[:7]) + "](" + e(url) + ")"
 		}
-		if branch := app.Text("git_branch"); preview == nil && trim(branch) != "" {
+		if branch := app.Text("git_branch"); preview == nil && phpvalue.Trim(branch) != "" {
 			line += " on " + e(escapeMarkdown(branch))
 		}
 		parts = append(parts, line)
 	}
-	if message := limit(trim(strings.ToValidUTF8(phpvalue.OrEmpty(deployment.CommitMessage), "?")), 1000); message != "" && message != "0" {
+	if message := phpvalue.Shorten(phpvalue.Trim(strings.ToValidUTF8(phpvalue.OrEmpty(deployment.CommitMessage), "?")), 1000); message != "" && message != "0" {
 		var paragraphs []string
 		for _, paragraph := range paragraphBreak.Split(strings.ReplaceAll(message, "\r\n", "\n"), -1) {
 			var lines []string
 			for _, line := range lineBreak.Split(paragraph, -1) {
-				if line = escapeMarkdown(trim(line)); line != "" {
+				if line = escapeMarkdown(phpvalue.Trim(line)); line != "" {
 					lines = append(lines, line)
 				}
 			}
@@ -99,7 +99,7 @@ func (b *builder) publicURL(app *apiwrite.Record) string {
 		}
 	}
 	for url := range strings.SplitSeq(app.Text("fqdn"), ",") {
-		if url = trim(url); url != "" && url != "0" {
+		if url = phpvalue.Trim(url); url != "" && url != "0" {
 			return url
 		}
 	}
@@ -284,7 +284,7 @@ func approvalRequired(b *builder) *Notification {
 	approve, project, place := page+"/preview-deployments", apiwrite.String(app.projectName()), apiwrite.String(app.environmentName())
 	// Only a job that waited in Horizon knows the commit that it was queued for.
 	replaced := b.text("commit") != "" && b.text("commit") != commit
-	n := &Notification{event: "deployment_failure", stale: trim(commit) == "" || replaced}
+	n := &Notification{event: "deployment_failure", stale: phpvalue.Trim(commit) == "" || replaced}
 	title := sprint("Pull request #%d waits for approval", pull)
 	n.alert(DiscordWarning, ":raised_hand: Preview waits for approval", sprint("Pull request #%d comes from a fork. An admin must approve commit %s.", pull, commit),
 		title, sprint("Pull request #%d of %s comes from a fork. An admin must approve commit %s.\n\n*Project:* %s\n*Environment:* %s\n*<%s|Approve>*", pull, name, commit, project, place, approve))

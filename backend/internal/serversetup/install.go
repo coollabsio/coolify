@@ -7,8 +7,8 @@ import (
 
 	"app/internal/activity"
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/dbstart/certs"
-	"app/internal/dockerconf"
 	"app/internal/remote"
 	"app/models"
 )
@@ -117,7 +117,7 @@ func (s Setup) InstallDocker(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if dockerconf.Dev() && s.Server.ID == 0 { // The machine of a developer keeps its Docker.
+	if config.Get().Local() && s.Server.ID == 0 { // The machine of a developer keeps its Docker.
 		return s.start(ctx, []string{
 			"echo 'Installing Docker Engine...'",
 			"echo 'Configuring Docker Engine (merging existing configuration with the required)...'",

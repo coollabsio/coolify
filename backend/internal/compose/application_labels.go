@@ -206,9 +206,6 @@ func NormalizeDomainPorts(domains *string, overrides *php.Array) (*string, *php.
 // DomainWithoutPort is DomainPortOverrides::withoutPort().
 func DomainWithoutPort(domain string) string { return withoutPort(domain) }
 
-// WWWCounterpart adds or removes "www." of a domain.
-func WWWCounterpart(domain string) string { return wwwCounterpart(domain) }
-
 // KeepNoindex is HasNoindexDomains::setNoindexDomains() for the current domains of the resource.
 func KeepNoindex(noindex, current []string) []string { return keepNoindex(noindex, current) }
 

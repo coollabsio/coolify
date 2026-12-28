@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // Go has no \v in \s, and no lookahead: longOption, separator and optionValue are the parts of one PHP pattern.
@@ -50,7 +51,7 @@ func RunOptions(custom string) *php.Array {
 				out.Set(key, limits)
 			}
 		case "--shm-size", "--hostname", "--runtime", "--entrypoint":
-			if first := php.String(list.Get(0)); php.Truthy(php.TrimSpace(first)) {
+			if first := php.String(list.Get(0)); php.Truthy(phpvalue.Trim(first)) {
 				out.Set(key, first)
 			}
 		case "--pids-limit":
@@ -126,7 +127,7 @@ func parseRunOptions(custom string) *php.Array {
 			options.Set(option, gpus(value))
 		case "--entrypoint":
 			if match := entrypoint.FindStringSubmatch(custom); match != nil {
-				if value := entrypointValue(match[1]); value != "0" && php.TrimSpace(value) != "" {
+				if value := entrypointValue(match[1]); value != "0" && phpvalue.Trim(value) != "" {
 					add(option, value)
 				}
 			}
@@ -134,7 +135,7 @@ func parseRunOptions(custom string) *php.Array {
 			// A boolean flag takes a value only with "=".
 			options.Set(option, gap != "=" || strings.ToLower(value) != "false")
 		default:
-			if php.TrimSpace(value) != "" {
+			if phpvalue.Trim(value) != "" {
 				add(option, value)
 			}
 		}

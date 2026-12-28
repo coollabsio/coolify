@@ -111,15 +111,14 @@ func deleteResources(ctx context.Context, d *live.Deps, s *stopping.Server, from
 	options.DockerCleanup, options.DeleteFromCoolifyOnly = false, !fromServer
 	var targets []*target
 	for _, model := range resourceModels {
-		where := `(destination_type='App\Models\StandaloneDocker' AND destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$1)
- OR destination_type='App\Models\SwarmDocker' AND destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$1))`
+		where := apiwrite.OnServer
 		switch model {
 		case "Service":
 			where = `server_id=$1`
 		case "StandalonePostgresql":
 			where += ` AND id<>0` // The database of Coolify itself.
 		}
-		ids, err := column[int64](ctx, d.DB, `SELECT id FROM `+stopping.Tables[model]+` WHERE deleted_at IS NULL AND `+where+` ORDER BY id`, s.ID)
+		ids, err := apiwrite.Column[int64](ctx, d.DB, `SELECT id FROM `+stopping.Tables[model]+` WHERE deleted_at IS NULL AND `+where+` ORDER BY id`, s.ID)
 		if err != nil {
 			return false, err
 		}
@@ -146,8 +145,8 @@ func deleteResources(ctx context.Context, d *live.Deps, s *stopping.Server, from
 
 // stopSentinel removes Sentinel. A Sentinel that keeps running would push to Coolify for a server that no longer exists.
 func stopSentinel(ctx context.Context, d *live.Deps, s *stopping.Server) error {
-	enabled, err := column[bool](ctx, d.DB, `SELECT coalesce(is_sentinel_enabled, false) FROM server_settings WHERE id=$1`, s.Settings.ID)
-	if err != nil || len(enabled) == 0 || !enabled[0] || !environment(d).Functional(s.Server) {
+	enabled, err := apiwrite.Column[bool](ctx, d.DB, `SELECT coalesce(is_sentinel_enabled, false) FROM server_settings WHERE id=$1`, s.Settings.ID)
+	if err != nil || len(enabled) == 0 || !enabled[0] || !d.ServerEnv().Functional(s.Server) {
 		return err
 	}
 	if _, err := d.Remote.Run(ctx, s.Server.Server, []string{"docker rm -f coolify-sentinel"}, remote.Opts{IgnoreErrors: true, Timeout: 30 * time.Second, MaxAttempts: 1}); err != nil {
@@ -191,7 +190,7 @@ func (a serverDeletion) deleteCloudServers(ctx context.Context, d *live.Deps) er
 				return failed
 			}
 			if known {
-				if err := environment(d).Notify(ctx, *team, `Server\HetznerDeletionFailed`, handoff.Args{
+				if err := d.ServerEnv().Notify(ctx, *team, `Server\HetznerDeletionFailed`, handoff.Args{
 					"hetznerServerId": *hetzner, "teamId": *team, "errorMessage": remote.Redact(err.Error(), nil, nil)}); err != nil {
 					return err
 				}

@@ -2,6 +2,7 @@ package credentials
 
 import (
 	"app/internal/api"
+	"app/internal/apipage"
 	"app/internal/apiview"
 )
 
@@ -47,7 +48,7 @@ func listSources(c *api.Context, query string, isGitea bool) {
 	reveal := c.P.Admin && c.P.Sensitive
 	rows, err := c.DB.QueryContext(c.R.Context(), query, c.P.TeamID, reveal)
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return
 	}
 	defer rows.Close()
@@ -57,8 +58,8 @@ func listSources(c *api.Context, query string, isGitea bool) {
 	}
 	items, err := read(rows, reveal)
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return
 	}
-	respond(c.W, 200, items)
+	apipage.Write(c.W, 200, items)
 }

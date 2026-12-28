@@ -8,7 +8,6 @@ package envvars
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -47,9 +46,7 @@ func OwnerOf(u *apiwrite.Unit, resource *apiwrite.Record) (*Owner, error) {
 		args = []any{resource.Raw("environment_id"), resource.Raw("destination_id"), resource.Raw("destination_type"), resource.Raw("server_id")}
 	}
 	err := u.Tx.QueryRowContext(u.Ctx, `SELECT p.team_id,p.id,e.id,p.uuid,e.uuid,COALESCE(own.id,target.id)
- FROM `+from+` JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
- LEFT JOIN standalone_dockers d ON d.id=r.destination_id AND r.destination_type='App\Models\StandaloneDocker'
- LEFT JOIN swarm_dockers w ON w.id=r.destination_id AND r.destination_type='App\Models\SwarmDocker'
+ FROM `+from+` JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id`+apiwrite.DestinationJoins+`
  LEFT JOIN servers own ON own.id=`+server+` AND own.deleted_at IS NULL
  LEFT JOIN servers target ON target.id=COALESCE(d.server_id,w.server_id) AND target.deleted_at IS NULL
  WHERE `+where, args...).Scan(&o.Team, &o.Project, &o.Environment, &o.ProjectUUID, &o.EnvironmentUUID, &o.Server)
@@ -224,14 +221,6 @@ func (o *Owner) UpdateOrCreate(key string, preview bool, attributes *apiwrite.Ma
 // IsBuildpackControl is EnvironmentVariable::isBuildpackControlKey().
 func IsBuildpackControl(key string) bool {
 	return strings.HasPrefix(key, "NIXPACKS_") || strings.HasPrefix(key, "RAILPACK_")
-}
-
-// ReachesContainer is the scope withoutBuildOnlyBuildpackControlVariables: false for a buildpack
-// variable that only the build reads.
-func ReachesContainer(key string) bool {
-	return !IsBuildpackControl(key) || slices.Contains([]string{
-		"NIXPACKS_PHP_ROOT_DIR", "NIXPACKS_PHP_FALLBACK_PATH", "NIXPACKS_SPA_OUTPUT_DIR", "RAILPACK_SKIP_MIGRATIONS",
-	}, key)
 }
 
 // Save is $variable->save().

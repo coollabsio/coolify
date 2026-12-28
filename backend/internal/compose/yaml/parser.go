@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 const (
@@ -353,7 +354,7 @@ func (p *parser) parse(text string) any {
 			p.failHere("A YAML file cannot contain tabs as indentation.")
 		}
 		p.state.line = p.realLine()
-		line := php.TrimRight(p.line)
+		line := phpvalue.TrimRight(p.line)
 
 		if leading, value, ok := splitSequenceItem(line); ok {
 			if context == "mapping" {
@@ -441,7 +442,7 @@ func (p *parser) plainDocument(text string) (value any) {
 	if strings.HasPrefix(p.line, "? ") {
 		p.failHere("Complex mappings are not supported.")
 	}
-	if p.lines[0] == php.TrimSpace(text) {
+	if p.lines[0] == phpvalue.Trim(text) {
 		p.located(func() { value = p.inline(p.lines[0]) })
 		return value
 	}
@@ -449,7 +450,7 @@ func (p *parser) plainDocument(text string) (value any) {
 		var joined strings.Builder
 		newline, backslash := false, false
 		for _, line := range p.lines {
-			trimmed := php.TrimSpace(line)
+			trimmed := phpvalue.Trim(line)
 			if strings.HasPrefix(trimmed, "#") {
 				continue
 			}
@@ -466,14 +467,14 @@ func (p *parser) plainDocument(text string) (value any) {
 			}
 			endsWithBackslash := strings.HasSuffix(line, `\`)
 			if trimmed != "" && endsWithBackslash {
-				joined.WriteString(php.TrimLeft(line[:len(line)-1]))
+				joined.WriteString(phpvalue.TrimLeft(line[:len(line)-1]))
 			} else {
 				joined.WriteString(trimmed)
 			}
 			newline = trimmed == ""
 			backslash = !newline && endsWithBackslash
 		}
-		if attempt(func() { value = p.inline(php.TrimSpace(joined.String())) }) == nil {
+		if attempt(func() { value = p.inline(phpvalue.Trim(joined.String())) }) == nil {
 			return value
 		}
 	}
@@ -550,7 +551,7 @@ func (p *parser) mappingItem(data *php.Array, rawKey, value string, hasValue boo
 		p.failHere("Non-string keys are not supported. Quote your evaluable mapping keys instead.")
 	}
 
-	mergeKey := php.TrimRight(rawKey) == "<<"
+	mergeKey := phpvalue.TrimRight(rawKey) == "<<"
 	match := reference.FindStringSubmatch(value)
 	if mergeKey && match == nil {
 		*allowOverwrite = true
@@ -577,7 +578,7 @@ func (p *parser) mappingItem(data *php.Array, rawKey, value string, hasValue boo
 	}
 	switch {
 	case !nested:
-		item := p.value(php.TrimRight(value), "mapping")
+		item := p.value(phpvalue.TrimRight(value), "mapping")
 		set(p.realLine(), item)
 	case !p.nextIsIndented() && !p.nextIsUnindentedCollection():
 		if tagged {
@@ -613,7 +614,7 @@ func (p *parser) mappingItem(data *php.Array, rawKey, value string, hasValue boo
 
 func (p *parser) mergeValue(data *php.Array, value string, hasValue bool) {
 	if strings.HasPrefix(value, "*") {
-		refName := stripComment(php.TrimRight(value)[1:])
+		refName := stripComment(phpvalue.TrimRight(value)[1:])
 		p.requireReference(refName, p.realLine()+1)
 		refValue := p.refs[refName]
 		p.countAlias(refValue, p.realLine()+1, p.line)
@@ -785,7 +786,7 @@ func (p *parser) value(value, context string) (result any) {
 		return Tagged{Tag: match[1][1:], Value: text}
 	}
 	p.located(func() {
-		cursor := len(php.TrimRight(p.line)) - len(php.TrimRight(value))
+		cursor := len(phpvalue.TrimRight(p.line)) - len(phpvalue.TrimRight(value))
 		switch charAt(value, 0) {
 		case '{', '[':
 			result = p.inline(p.lexStructure(&cursor, closing(value[0]), true))
@@ -810,7 +811,7 @@ func (p *parser) value(value, context string) (result any) {
 			if context == "mapping" && strings.Contains(p.line, ": ") {
 				p.failHere("A colon cannot be used in an unquoted mapping value.")
 			}
-			lines = append(lines, php.TrimSpace(p.line))
+			lines = append(lines, phpvalue.Trim(p.line))
 		}
 		blank := false
 		for _, line := range lines {
@@ -953,7 +954,7 @@ func (p *parser) isBlank() bool   { return trimSpaces(p.line) == "" }
 func (p *parser) isComment() bool { return strings.HasPrefix(trimSpaces(p.line), "#") }
 
 func (p *parser) isUnindentedItem() bool {
-	return php.TrimRight(p.line) == "-" || strings.HasPrefix(p.line, "- ")
+	return phpvalue.TrimRight(p.line) == "-" || strings.HasPrefix(p.line, "- ")
 }
 
 func (p *parser) isLastLineOfDocument() bool { return p.realLine() >= p.total-1 }
@@ -1162,7 +1163,7 @@ func (p *parser) lexStructure(cursor *int, closingTag byte, untilLineEnd bool) s
 				*cursor++
 				rest := php.Substr(p.line, *cursor)
 				if content := trimSpaces(rest); untilLineEnd && content != "" && content[0] != '#' {
-					fail(-1, "", `Unexpected token "%s".`, php.TrimSpace(rest))
+					fail(-1, "", `Unexpected token "%s".`, phpvalue.Trim(rest))
 				}
 				return value
 			case '#':

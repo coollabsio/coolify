@@ -182,9 +182,7 @@ var safeHost = regexp.MustCompile(`(?i)^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
 
 // resourceHosts are the hosts of the applications and services on the server.
 func resourceHosts(ctx context.Context, env *serverstate.Env, server int64) ([]string, error) {
-	const on = `((a.destination_type = 'App\Models\StandaloneDocker' AND a.destination_id IN (SELECT id FROM standalone_dockers WHERE server_id = $1))
-		OR (a.destination_type = 'App\Models\SwarmDocker' AND a.destination_id IN (SELECT id FROM swarm_dockers WHERE server_id = $1))
-		OR a.id IN (SELECT application_id FROM additional_destinations WHERE server_id = $1))`
+	const on = `(` + apiwrite.OnServer + ` OR a.id IN (SELECT application_id FROM additional_destinations WHERE server_id = $1))`
 	rows, err := env.DB.QueryContext(ctx, `SELECT a.build_pack = 'dockercompose', CASE WHEN a.build_pack = 'dockercompose' THEN coalesce(a.docker_compose_domains::text, '') ELSE coalesce(a.fqdn, '') END
 			FROM applications a WHERE a.deleted_at IS NULL AND `+on+`
 		UNION ALL SELECT false, coalesce(p.fqdn, '') FROM service_applications p JOIN services s ON s.id = p.service_id
@@ -214,7 +212,7 @@ func resourceHosts(ctx context.Context, env *serverstate.Env, server int64) ([]s
 				if err != nil || url.Scheme != "http" && url.Scheme != "https" || !safeHost.MatchString(url.Host) {
 					continue
 				}
-				if host := php.Lower(url.Host); !slices.Contains(hosts, host) {
+				if host := phpvalue.ASCIILower(url.Host); !slices.Contains(hosts, host) {
 					hosts = append(hosts, host)
 				}
 			}

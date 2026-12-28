@@ -2,6 +2,7 @@ package servertransfer
 
 import (
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 )
 
 // stop carries an error through the export and the import, which read and write
@@ -50,32 +51,16 @@ func wrap(u *apiwrite.Unit, version string, payload *apiwrite.Map) *apiwrite.Map
 	return bundle
 }
 
-// at is data_get() for a path of object keys and list indexes.
-func at(value any, path ...string) any {
-	for _, key := range path {
-		m, _ := value.(*apiwrite.Map)
-		if m == nil {
-			return nil
-		}
-		value = m.Get(key)
-	}
-	return value
-}
-
 // objects are the items of a decoded list that are objects themselves.
 func objects(value any) []*apiwrite.Map {
 	list := []*apiwrite.Map{}
-	for _, item := range Values(value) {
+	for _, item := range phpvalue.ArrayItems(value) {
 		if m, ok := item.(*apiwrite.Map); ok && m != nil {
 			list = append(list, m)
 		}
 	}
 	return list
 }
-
-func text1(value any) string { return apiwrite.String(value) }
-
-func filled(value any) bool { return !apiwrite.Blank(value) }
 
 // unique keeps the first row of each id. All rows are of one kind.
 func unique[T any](rows []*T, id func(*T) int64) []*T {

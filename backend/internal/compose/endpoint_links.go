@@ -1,6 +1,10 @@
 package compose
 
-import "strconv"
+import (
+	"strconv"
+
+	"app/internal/phpvalue"
+)
 
 // EndpointLinks are the URLs of generateServiceSpecificFqdns() that the Links menu shows. special is false for a part that
 // shows its domains. An empty variable gets a URL, so the caller saves the service when it has changes.
@@ -22,10 +26,10 @@ func (p *parser) endpointURLs(part *Part, endpoints []endpoint) (urls []string) 
 	}
 	for _, e := range endpoints {
 		variable := p.variable(e.variable, false)
-		if textOf(variable.Value) == "" {
+		if phpvalue.OrEmpty(variable.Value) == "" {
 			p.updateValue(variable, ptr(p.Server.generateURL(e.prefix+part.UUID, e.forceHTTPS)))
 		}
-		urls = append(urls, textOf(variable.Value)+":"+strconv.Itoa(e.port))
+		urls = append(urls, phpvalue.OrEmpty(variable.Value)+":"+strconv.Itoa(e.port))
 	}
 	return urls
 }

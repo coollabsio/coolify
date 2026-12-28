@@ -15,7 +15,7 @@ import (
 	"strings"
 
 	"app/internal/config"
-	"app/internal/vulnerabilities"
+	"app/internal/phpvalue"
 )
 
 // Querier is a database or a transaction.
@@ -23,15 +23,12 @@ type Querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// Dev is isDev().
-func Dev() bool { return config.Get().Local() }
-
 var volumeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 
 // DevHostPath is devHostDockerPath(): in development, the testing host uses the Docker daemon of the machine, which sees
 // the files of Coolify in a volume.
 func DevHostPath(ip, file string) string {
-	if !Dev() || ip != "coolify-testing-host" {
+	if !config.Get().Local() || ip != "coolify-testing-host" {
 		return file
 	}
 	volumes := config.Get().Development
@@ -59,9 +56,9 @@ func HelperImage(ctx context.Context, db Querier, root string) (string, error) {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	if Dev() && filled(dev.String) {
+	if config.Get().Local() && phpvalue.Truthy(dev.String) {
 		version = dev.String
-	} else if filled(fetched.String) && vulnerabilities.CompareVersions(fetched.String, version) > 0 {
+	} else if phpvalue.Truthy(fetched.String) && phpvalue.CompareVersions(fetched.String, version) > 0 {
 		version = fetched.String
 	}
 	images := config.Get().Images
@@ -71,9 +68,6 @@ func HelperImage(ctx context.Context, db Querier, root string) (string, error) {
 	}
 	return cmp.Or(registry.String, "docker.io") + "/coollabsio/coolify-helper:" + version, nil
 }
-
-// filled is !empty().
-func filled(s string) bool { return s != "" && s != "0" }
 
 // pinnedHelper is the version of the first helper in upstream.json.
 func pinnedHelper(root string) (string, error) {
@@ -106,7 +100,7 @@ func pinnedHelper(root string) (string, error) {
 // build uses it. localhost tells if the server runs Coolify itself.
 func RailpackBuilder(localhost bool, helperImage, command string) string {
 	metadata := "$HOME/.docker/buildx"
-	if Dev() && localhost {
+	if config.Get().Local() && localhost {
 		metadata = "coolify-buildx"
 	}
 	return "docker run --rm -v " + metadata + ":/root/.docker/buildx -v /var/run/docker.sock:/var/run/docker.sock " + helperImage + " bash -c '" + RailpackLocked(command) + "' 2>/dev/null || true"

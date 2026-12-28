@@ -220,17 +220,12 @@ func (s *Scope) inherited() (values, sources map[string]string, err error) {
 		}
 	}
 	if s.Kind == "application" {
-		table := map[string]string{morph + "StandaloneDocker": "standalone_dockers", morph + "SwarmDocker": "swarm_dockers"}[s.Record.Text("destination_type")]
-		if table != "" {
-			var server int64
-			err := s.Unit.Tx.QueryRowContext(s.Unit.Ctx, "SELECT s.id FROM "+table+" d JOIN servers s ON s.id=d.server_id AND s.deleted_at IS NULL WHERE d.id=$1",
-				s.Record.Raw("destination_id")).Scan(&server)
-			if err == nil {
-				err = level("server", morph+"Server", server)
-			}
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return nil, nil, err
-			}
+		server, err := s.Unit.LiveDestinationServer(s.Record.Text("destination_type"), s.Record.Raw("destination_id"))
+		if err == nil && server != nil {
+			err = level("server", morph+"Server", *server)
+		}
+		if err != nil {
+			return nil, nil, err
 		}
 	}
 	return values, sources, nil

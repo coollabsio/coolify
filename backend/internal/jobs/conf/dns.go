@@ -3,7 +3,6 @@ package conf
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"log"
@@ -206,11 +205,4 @@ func configureRecord(ctx context.Context, d *live.Deps, raw json.RawMessage) err
 		details = apiwrite.M("zone_id", args.Zone, "record_id", conflict.RecordID, "current", conflict.Current, "proposed", conflict.Proposed)
 	}
 	return args.finished(ctx, d, successful, credential, message, details)
-}
-
-func missing(err error) error {
-	if errors.Is(err, sql.ErrNoRows) {
-		return live.ErrMissingModel
-	}
-	return err
 }

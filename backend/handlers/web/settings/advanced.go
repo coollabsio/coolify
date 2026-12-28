@@ -14,9 +14,9 @@ import (
 	"app/internal/inertia"
 	"app/internal/live"
 	"app/internal/notify"
-	"app/internal/phpserialize"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
-	"app/internal/webform"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -63,7 +63,7 @@ func advancedForm(c *webauth.Context) (*apiwrite.Map, error) {
 	}
 	in := c.Form()
 	if errs := in.Validate(nil, rules...); errs.Any() {
-		return nil, webform.Refusal(errs.First())
+		return nil, webauth.Refusal(errs.First())
 	}
 	form := apiwrite.M()
 	for _, field := range advancedSwitches {
@@ -102,7 +102,7 @@ func savedAdvanced(settings *apiwrite.Record) *apiwrite.Map {
 	form.Set("webhook_allowed_internal_hosts", strings.Join(hosts, ","))
 	form.Set("domain_connect_private_key", nil)
 	form.Set("avatar_storage", "local")
-	if storage := apiwrite.String(settings.Get("avatar_s3_storage_id")); settings.Text("avatar_storage_type") == "s3" && filled(storage) {
+	if storage := apiwrite.String(settings.Get("avatar_s3_storage_id")); settings.Text("avatar_storage_type") == "s3" && phpvalue.Truthy(storage) {
 		form.Set("avatar_storage", "s3:"+storage)
 	}
 	form.Set("file_download_storage", storageValue(settings, "file_download_s3_storage_id", "stream"))
@@ -114,7 +114,7 @@ func savedAdvanced(settings *apiwrite.Record) *apiwrite.Map {
 }
 
 func storageValue(settings *apiwrite.Record, column, none string) string {
-	if storage := settings.Text(column); filled(storage) {
+	if storage := settings.Text(column); phpvalue.Truthy(storage) {
 		return "s3:" + storage
 	}
 	return none
@@ -135,7 +135,7 @@ func showAdvanced(c *webauth.Context, form *apiwrite.Map, fieldErrors inertia.Pr
 		}
 		theme, base = settings.Text("custom_theme"), notify.BaseURL(instance)
 		if u.Cloud {
-			connect = inertia.P("keyConfigured", filled(settings.Text("domain_connect_private_key")), "envKeyConfigured", filled(config.Get().Domains.PrivateKey))
+			connect = inertia.P("keyConfigured", phpvalue.Truthy(settings.Text("domain_connect_private_key")), "envKeyConfigured", phpvalue.Truthy(config.Get().Domains.PrivateKey))
 		}
 		storages, err := models.List[models.S3Storage](u.Ctx, "name", "type='s3' AND team_id=0 AND is_usable")
 		for _, storage := range storages {
@@ -214,7 +214,7 @@ func changeAdvanced(c *webauth.Context, submit bool) (*webauth.Response, error) 
 		}
 		if messages := allowedIPsRule(nil, "", form.Get("allowed_ips")); messages != nil {
 			fieldErrors = inertia.P("allowed_ips", messages[0])
-			return webform.Refusal(messages[0])
+			return webauth.Refusal(messages[0])
 		}
 		proxies, err := trustedProxies(apiwrite.String(form.Get("trusted_proxies")))
 		if err != nil {
@@ -240,11 +240,11 @@ func changeAdvanced(c *webauth.Context, submit bool) (*webauth.Response, error) 
 		return nil, err
 	}
 	if err == nil && problems != nil {
-		notices := phpserialize.List()
+		notices := []inertia.Props{}
 		for _, problem := range problems {
-			notices.Append(webform.Notice("warning", webform.Escape(problem)))
+			notices = append(notices, webshell.Toast("warning", problem))
 		}
-		c.Flash("toasts", notices)
+		webshell.FlashToasts(c, notices...)
 	}
 	return showAdvanced(c, form, fieldErrors)
 }
@@ -252,11 +252,11 @@ func changeAdvanced(c *webauth.Context, submit bool) (*webauth.Response, error) 
 // normalizeAdvanced changes the form step by step, so a failed step keeps the result of the steps before it.
 func normalizeAdvanced(form *apiwrite.Map) ([]string, error) {
 	if errs := (apiwrite.Input{Map: form}).Validate(nil, advancedRules...); errs.Any() {
-		return nil, webform.Refusal(errs.Summary())
+		return nil, webauth.Refusal(errs.Summary())
 	}
 	text := func(field string) string { return apiwrite.String(form.Get(field)) }
 	form.Set("custom_dns_servers", dnsServers(text("custom_dns_servers")))
-	form.Set("allowed_ips", trim(strings.TrimSuffix(text("allowed_ips"), ",")))
+	form.Set("allowed_ips", phpvalue.Trim(strings.TrimSuffix(text("allowed_ips"), ",")))
 	allowed, err := allowedIPs(text("allowed_ips"))
 	if err != nil {
 		return nil, err
@@ -278,10 +278,10 @@ func fillCloud(settings *apiwrite.Record, form *apiwrite.Map) error {
 		}
 	}
 	key := apiwrite.String(form.Get("domain_connect_private_key"))
-	if !filled(key) {
+	if !phpvalue.Truthy(key) {
 		return nil
 	}
-	if err := settings.Set("domain_connect_private_key", domainconnect.NormalizeKey(trim(key))); err != nil {
+	if err := settings.Set("domain_connect_private_key", domainconnect.NormalizeKey(phpvalue.Trim(key))); err != nil {
 		return err
 	}
 	form.Set("domain_connect_private_key", nil)
@@ -309,7 +309,7 @@ func fillAdvanced(settings *apiwrite.Record, form *apiwrite.Map, hosts []string,
 	if text := apiwrite.String(form.Get("trusted_proxies")); text != "" {
 		proxies = text
 	}
-	if text := apiwrite.String(form.Get("image_cdn_url")); trim(text) != "" {
+	if text := apiwrite.String(form.Get("image_cdn_url")); phpvalue.Trim(text) != "" {
 		cdn = strings.TrimRight(text, "/")
 	}
 	return settings.Fill(apiwrite.M("trusted_proxies", proxies, "image_cdn_url", cdn))
@@ -339,7 +339,7 @@ func rootStorage(u *apiwrite.Unit, value, refusal string) (*backupstorage.Storag
 			return append(list, nil)[0], err
 		}
 	}
-	return nil, webform.Refusal(refusal)
+	return nil, webauth.Refusal(refusal)
 }
 
 // chooseStorages changes the storages of avatars, downloads and uploads. A refused storage goes back to the value that PHP
@@ -375,7 +375,7 @@ func chooseStorages(u *apiwrite.Unit, settings *apiwrite.Record, form *apiwrite.
 		}
 		if err != nil {
 			form.Set("file_download_storage", storageValue(settings, downloads, "stream"))
-			return nil, webform.Refusal(err.Error())
+			return nil, webauth.Refusal(err.Error())
 		}
 		if err := settings.Set(downloads, storage.ID); err != nil {
 			return nil, err
@@ -388,7 +388,7 @@ func chooseStorages(u *apiwrite.Unit, settings *apiwrite.Record, form *apiwrite.
 		storage, err := rootStorage(u, value, "The selected upload storage is not available.")
 		if err == nil {
 			if refused := backupstorage.RequirePrivateBucket(u.Ctx, u.HTTP, storage); refused != nil {
-				err = webform.Refusal(refused.Error())
+				err = webauth.Refusal(refused.Error())
 			}
 		}
 		if err != nil {
@@ -482,5 +482,5 @@ func SaveCustomTheme(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.JSON(http.StatusOK, inertia.P("customTheme", saved, "toast", webform.Notice("success", message)))
+	return c.JSON(http.StatusOK, inertia.P("customTheme", saved, "toast", webshell.HtmlToast("success", message)))
 }

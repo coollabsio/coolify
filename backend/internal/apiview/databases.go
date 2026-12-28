@@ -161,9 +161,7 @@ func (rec DatabaseRecord) Payload(ctx context.Context, db *sql.DB, p access.Prin
 			servers[rec.server] = server
 		}
 		rec.dest["server"] = server
-		settings, _ := server["settings"].(map[string]any)
-		ip := strings.TrimSpace(databaseText(server, "ip"))
-		d["server_status"] = settings["is_reachable"] == true && settings["is_usable"] == true && settings["force_disabled"] == false && ip != "" && ip != "1.2.3.4" && ip != "0.0.0.0" && ip != "::"
+		d["server_status"] = serverFunctional(server)
 	}
 	if nested {
 		d["id"] = rec.ID

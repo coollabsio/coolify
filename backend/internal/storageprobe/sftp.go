@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"app/internal/phpvalue"
 )
 
 const (
@@ -135,7 +137,7 @@ func (c *sftpConnection) connect() error {
 	}
 	environment := []string{"PATH=" + cmp.Or(os.Getenv("PATH"), "/usr/local/bin:/usr/bin:/bin"), "HOME=" + cmp.Or(os.Getenv("HOME"), directory)}
 	if c.storage.PrivateKey != "" {
-		files["identity"] = strings.TrimRight(strings.ReplaceAll(c.storage.PrivateKey, "\r\n", "\n"), " \t\n\r\x00\v") + "\n"
+		files["identity"] = phpvalue.TrimRight(strings.ReplaceAll(c.storage.PrivateKey, "\r\n", "\n")) + "\n"
 	} else {
 		// ssh reads the password from this program. The password stays in the environment of the process.
 		files["askpass"] = "#!/bin/sh\nprintf '%s\\n' \"$COOLIFY_SFTP_PASSWORD\"\n"
@@ -314,7 +316,7 @@ func (c *sftpConnection) connectionLost(fallback string) error {
 			lines = append(lines, line)
 		}
 	}
-	message := strings.Trim(strings.Join(lines, "\n"), " \t\n\r\x00\v")
+	message := phpvalue.Trim(strings.Join(lines, "\n"))
 	c.disconnect()
 	if c.storage.HostKey != "" && (strings.Contains(message, "Host key verification failed") || strings.Contains(message, "no matching host key type found")) {
 		return &hostKeyChanged{c.host}

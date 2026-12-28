@@ -21,6 +21,7 @@ import (
 	"app/internal/domains"
 	"app/internal/handoff"
 	"app/internal/inertia"
+	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/models"
 )
@@ -168,7 +169,9 @@ func (s *domainSet) loadParts() error {
 		}
 		s.parts = append(s.parts, &servicePart{record, endpoints, compose.InternalPort(store.State, state)})
 	}
-	slices.SortStableFunc(s.parts, func(a, b *servicePart) int { return phpvalue.Compare(php.Lower(a.label()), php.Lower(b.label())) })
+	slices.SortStableFunc(s.parts, func(a, b *servicePart) int {
+		return phpvalue.Compare(phpvalue.ASCIILower(a.label()), phpvalue.ASCIILower(b.label()))
+	})
 	return s.build()
 }
 
@@ -217,7 +220,7 @@ func (s *domainSet) serviceNames() []string {
 }
 
 func (s *domainSet) row(owner *apiwrite.Record, url string, service *string, part *servicePart) siteRow {
-	r := siteRow{url: url, service: service, part: part, status: "pending", message: "Not checked yet.", expected: resourcepage.Pointed(s.address)}
+	r := siteRow{url: url, service: service, part: part, status: "pending", message: "Not checked yet.", expected: phpvalue.Nullable(s.address)}
 	canonical, legacy := compose.DomainWithoutPort(url), compose.SplitDomain(url).Port
 	if part != nil {
 		if part.port != nil && *part.port > 0 {
@@ -324,7 +327,7 @@ func (s *domainSet) find(key string) *siteRow {
 	return nil
 }
 
-func (s *domainSet) now() string { return s.Unit.Now().UTC().Format("2006-01-02T15:04:05-07:00") }
+func (s *domainSet) now() string { return phptime.ISO(s.Unit.Now()) }
 
 func (s *domainSet) owners() []*apiwrite.Record {
 	if !s.isService() {
@@ -354,7 +357,7 @@ func (s *domainSet) persist(starting ...string) error {
 			}
 			expected, checkedAt := r.expected, r.checkedAt
 			if expected == nil {
-				expected = resourcepage.Pointed(s.address)
+				expected = phpvalue.Nullable(s.address)
 			}
 			if checkedAt == nil {
 				checkedAt = s.now()
@@ -434,7 +437,7 @@ func (s *domainSet) queue(url string, service *string, part *servicePart, id str
 		kind = "ServiceApplication"
 	}
 	s.Unit.Dispatch(handoff.Job{Class: `App\Jobs\CheckDomainDnsJob`, Args: handoff.Args{"resource": handoff.Model(kind, owner.ID()), "statusKey": storedKey(url, service), "url": url,
-		"server": server, "expectedIp": resourcepage.Pointed(s.address), "checkId": id, "skipForMultipleServers": many}})
+		"server": server, "expectedIp": phpvalue.Nullable(s.address), "checkId": id, "skipForMultipleServers": many}})
 }
 
 // checkNew starts the checks of the domains that an action added.
@@ -488,7 +491,7 @@ func (s *domainSet) checkNow(urls []string, service *string) error {
 			reason = "No server available for DNS validation."
 		}
 		if reason != "" {
-			r.status, r.message, r.checkedAt, r.expected = "skipped", reason, s.now(), resourcepage.Pointed(s.address)
+			r.status, r.message, r.checkedAt, r.expected = "skipped", reason, s.now(), phpvalue.Nullable(s.address)
 			continue
 		}
 		found, err := dns.New(s.Unit).CheckDomain(dns.Check{URL: r.url, Server: &dns.Target{ID: s.server.ID, Team: s.server.TeamID, IP: s.server.IP},
@@ -567,7 +570,7 @@ func validList(urls []string) (text *string, refused string) {
 // counterpart is DomainUrls::wwwCounterpartUrl(), or "". Generated hosts have one only for a redirect.
 func counterpart(url string, redirect bool) string {
 	host := resourcepage.HostOf(url)
-	lower := php.Lower(host)
+	lower := phpvalue.ASCIILower(host)
 	if host == "" || net.ParseIP(strings.Trim(host, "[]")) != nil || lower == "localhost" {
 		return ""
 	}
@@ -598,7 +601,7 @@ func merged(list []string, more ...string) []string {
 func hosts(urls []string) []string {
 	list := []string{}
 	for _, url := range urls {
-		if host := php.Lower(resourcepage.HostOf(url)); host != "" && !slices.Contains(list, host) {
+		if host := phpvalue.ASCIILower(resourcepage.HostOf(url)); host != "" && !slices.Contains(list, host) {
 			list = append(list, host)
 		}
 	}
@@ -628,7 +631,7 @@ func favicon(url string, r siteRow) any {
 }
 
 func privateHost(host string) bool {
-	host = php.Lower(strings.Trim(host, "[]"))
+	host = phpvalue.ASCIILower(strings.Trim(host, "[]"))
 	if net.ParseIP(host) != nil {
 		return !dns.IsPublic(host)
 	}

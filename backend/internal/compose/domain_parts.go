@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // DomainParts are the parts of a domain in a form: DomainUrlParts. Path includes the query and the fragment.
@@ -28,7 +29,7 @@ func EditableDomains(domains *string, overrides *php.Array) *string {
 	}
 	var list []string
 	for domain := range strings.SplitSeq(*domains, ",") {
-		domain = php.TrimSpace(domain)
+		domain = phpvalue.Trim(domain)
 		if port := overridePort(overrides, withoutPort(domain)); port != nil {
 			parts := splitDomain(withoutPort(domain))
 			parts.port = php.String(port)

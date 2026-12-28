@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"app/internal/apipage"
 	"app/internal/scopes"
 )
 
@@ -46,10 +47,7 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 		if msg == disabledMessage || msg == ipDeniedMessage {
 			body["success"] = false
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-cache, private")
-		w.WriteHeader(code)
-		json.NewEncoder(w).Encode(body)
+		apipage.Write(w, code, body)
 		return Principal{}, false
 	}
 	const unavailable = "Service unavailable."

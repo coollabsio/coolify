@@ -2,13 +2,13 @@ package api
 
 import (
 	"crypto/md5"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
 	"app/internal/access"
+	"app/internal/apipage"
 	"app/internal/apiwrite"
 )
 
@@ -31,11 +31,11 @@ func (a *App) terminalEnabled(w http.ResponseWriter, r *http.Request, p access.P
  COALESCE((SELECT t.is_terminal_api_enabled FROM teams t JOIN team_user m ON m.team_id=t.id WHERE t.id=$1 AND m.user_id=$2),false)`, p.TeamID, p.UserID).Scan(&instance, &team)
 	switch {
 	case err != nil:
-		terminalReply(w, http.StatusInternalServerError, map[string]any{"message": "Server Error"})
+		apipage.Failed(w)
 	case !instance:
-		terminalReply(w, http.StatusForbidden, map[string]any{"message": "Terminal API is disabled on this instance."})
+		apipage.Message(w, http.StatusForbidden, "Terminal API is disabled on this instance.")
 	case !team:
-		terminalReply(w, http.StatusForbidden, map[string]any{"message": "Terminal API is disabled for this team."})
+		apipage.Message(w, http.StatusForbidden, "Terminal API is disabled for this team.")
 	default:
 		return true
 	}
@@ -71,15 +71,8 @@ func (a *App) allowTerminal(w http.ResponseWriter, r *http.Request, p access.Pri
 	wait := max(0, reset-at.Unix())
 	w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(reset, 10))
 	w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
-	terminalReply(w, http.StatusTooManyRequests, map[string]any{
+	apipage.Write(w, http.StatusTooManyRequests, map[string]any{
 		"message": fmt.Sprintf("Too many terminal command requests. Please retry in %d seconds.", wait), "retry_after": wait,
 	})
 	return false
-}
-
-func terminalReply(w http.ResponseWriter, status int, body map[string]any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(body)
 }

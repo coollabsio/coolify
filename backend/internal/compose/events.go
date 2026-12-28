@@ -1,6 +1,9 @@
 package compose
 
-import "app/internal/compose/php"
+import (
+	"app/internal/compose/php"
+	"app/internal/phpvalue"
+)
 
 // SyncDomains runs the saving events of a service application for its new
 // domains. old is the stored fqdn.
@@ -19,7 +22,7 @@ func ApplyEndpointVariable(s *Service, key string, value *string) (err error) {
 	s.Changes = nil
 	p := newServiceParser(s)
 	for _, part := range s.applications() {
-		p.applyEndpointVariable(part, key, textOf(value))
+		p.applyEndpointVariable(part, key, phpvalue.OrEmpty(value))
 	}
 	return nil
 }

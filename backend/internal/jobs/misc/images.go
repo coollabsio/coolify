@@ -10,7 +10,6 @@ import (
 
 	"app/internal/compose/php"
 	"app/internal/remote"
-	"app/internal/stopping"
 	"app/models"
 )
 
@@ -84,7 +83,7 @@ func (c *cleanupRun) removeApplicationImages(ctx context.Context, applications [
 		}
 	}
 	for chunk := range slices.Chunk(unique, 100) {
-		command := "docker rmi " + stopping.QuoteAll(chunk) + " 2>/dev/null || true"
+		command := "docker rmi " + remote.QuoteAll(chunk) + " 2>/dev/null || true"
 		out, err := c.run(ctx, command)
 		if err != nil {
 			return nil, err

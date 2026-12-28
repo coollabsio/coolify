@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -14,33 +15,33 @@ import (
 func (i *importer) dnsZones(list []any) {
 	for _, value := range list {
 		payload := asMap(value)
-		token := i.made["integration_token"][text1(payload.Get("integration_token_uuid"))]
+		token := i.made["integration_token"][apiwrite.String(payload.Get("integration_token_uuid"))]
 		if token == nil {
 			continue
 		}
-		provider := text1(payload.Get("provider_zone_id"))
+		provider := apiwrite.String(payload.Get("provider_zone_id"))
 		zone := must(models.First[models.DnsProviderZone](i.Ctx, "id", "integration_token_id=$1 AND provider_zone_id=$2", token.ID(), provider))
 		if zone == nil {
 			values := fields(payload, "account_id", "account_name")
 			values.Set("integration_token_id", token.ID())
 			values.Set("provider_zone_id", provider)
-			values.Set("name", strings.ToLower(text1(payload.Get("name"))))
+			values.Set("name", strings.ToLower(apiwrite.String(payload.Get("name"))))
 			values.Set("uuid", i.freeUUID("dns_provider_zone", i.wanted(payload), 0))
 			zone = must(models.Create[models.DnsProviderZone](i.Ctx, values))
 		}
-		i.zones[text1(get(payload, "uuid", zone.UUID))] = zone
+		i.zones[apiwrite.String(get(payload, "uuid", zone.UUID))] = zone
 	}
 }
 
 // users are the imported resources that need a DNS record.
 func (i *importer) users(references any) []*apiwrite.Record {
 	list := []*apiwrite.Record{}
-	for _, reference := range Values(references) {
-		kind, _ := at(reference, "kind").(string)
+	for _, reference := range phpvalue.ArrayItems(references) {
+		kind, _ := phpvalue.At(reference, "kind").(string)
 		var record *apiwrite.Record
 		switch kind {
 		case "application", "preview", "service_application":
-			record = i.made[kind][text1(at(reference, "uuid"))]
+			record = i.made[kind][apiwrite.String(phpvalue.At(reference, "uuid"))]
 		case "server":
 			record = must(models.Record(i.Ctx, i.server))
 		}
@@ -57,13 +58,13 @@ func (i *importer) dnsRecords(list []any) {
 	manager := dns.New(i.Unit)
 	for _, value := range list {
 		payload := asMap(value)
-		name := text1(payload.Get("name"))
-		zone, users := i.zones[text1(payload.Get("dns_provider_zone_uuid"))], i.users(payload.Get("references"))
+		name := apiwrite.String(payload.Get("name"))
+		zone, users := i.zones[apiwrite.String(payload.Get("dns_provider_zone_uuid"))], i.users(payload.Get("references"))
 		if zone == nil || len(users) == 0 {
 			i.warn("DNS record %s: its DNS zone or resources were not imported, so this instance does not manage it.", name)
 			continue
 		}
-		provider := text1(payload.Get("provider_record_id"))
+		provider := apiwrite.String(payload.Get("provider_record_id"))
 		record := must(models.First[models.ManagedDnsRecord](i.Ctx, "id", "dns_provider_zone_id=$1 AND provider_record_id=$2", zone.ID, provider))
 		if record == nil {
 			// Without the comment of the source there is no proof of ownership at the provider.
@@ -71,7 +72,7 @@ func (i *importer) dnsRecords(list []any) {
 			owned := flag(payload, "owned", false) && comment != ""
 			record = must(models.Create[models.ManagedDnsRecord](i.Ctx, apiwrite.M("team_id", i.Team,
 				"integration_token_id", zone.IntegrationTokenID, "dns_provider_zone_id", zone.ID, "provider_record_id", provider,
-				"type", text1(payload.Get("type")), "name", name, "content", text1(payload.Get("content")), "owned", owned,
+				"type", apiwrite.String(payload.Get("type")), "name", name, "content", apiwrite.String(payload.Get("content")), "owned", owned,
 				"uuid", i.freeUUID("managed_dns_record", i.wanted(payload), 0))))
 			if owned && comment != dns.OwnershipComment(record.UUID) {
 				i.adoptions = append(i.adoptions, adoption{record, comment})
@@ -88,7 +89,7 @@ func (i *importer) certificates(list []any) {
 	for _, value := range list {
 		payload := asMap(value)
 		group, _ := payload.Get("resource_kind").(string)
-		uuid := text1(payload.Get("resource_uuid"))
+		uuid := apiwrite.String(payload.Get("resource_uuid"))
 		var owner *apiwrite.Record
 		if group == "application" || group == "service" {
 			owner = i.made[group][uuid]
@@ -125,7 +126,7 @@ func (i *importer) scanPolicies(list []any) {
 		case "server":
 			scope = must(models.Record(i.Ctx, i.server))
 		case "application":
-			if scope = i.made["application"][text1(payload.Get("scope_uuid"))]; scope != nil {
+			if scope = i.made["application"][apiwrite.String(payload.Get("scope_uuid"))]; scope != nil {
 				label = "application " + scope.Text("name")
 			}
 		}
@@ -175,7 +176,7 @@ func (i *importer) scanIgnores(list []any) {
 		var resource *apiwrite.Record
 		switch kind, _ := payload.Get("resource_kind").(string); kind {
 		case "application", "database", "service_application", "service_database":
-			resource = i.made[kind][text1(payload.Get("resource_uuid"))]
+			resource = i.made[kind][apiwrite.String(payload.Get("resource_uuid"))]
 		}
 		ignore := fields(payload, "vulnerability_id", "package", "reason", "expires_at")
 		vulnerability, pack := ignore.Get("vulnerability_id"), ignore.Get("package")
@@ -186,10 +187,10 @@ func (i *importer) scanIgnores(list []any) {
 			apiwrite.F("expires_at", "nullable", apiwrite.RuleFunc(validDate)))
 		if resource == nil || errs.Any() {
 			label, reason := "an unknown entry", "its resource is not in the bundle"
-			if filled(vulnerability) {
-				label = text1(vulnerability)
-			} else if filled(pack) {
-				label = "package " + text1(pack)
+			if apiwrite.Filled(vulnerability) {
+				label = apiwrite.String(vulnerability)
+			} else if apiwrite.Filled(pack) {
+				label = "package " + apiwrite.String(pack)
 			}
 			if resource != nil {
 				reason = "it is not valid: " + errs.First()
@@ -197,10 +198,10 @@ func (i *importer) scanIgnores(list []any) {
 			i.warn("The vulnerability ignore for %s was not imported, because %s.", label, reason)
 			continue
 		}
-		if !filled(vulnerability) {
+		if !apiwrite.Filled(vulnerability) {
 			vulnerability = nil
 		}
-		if !filled(pack) {
+		if !apiwrite.Filled(pack) {
 			pack = nil
 		}
 		// A repeated import finds the ignore that it created before.
@@ -209,7 +210,7 @@ func (i *importer) scanIgnores(list []any) {
 			continue
 		}
 		var expires any
-		if at, ok := phptime.Parse(text1(ignore.Get("expires_at"))); ok {
+		if at, ok := phptime.Parse(apiwrite.String(ignore.Get("expires_at"))); ok {
 			expires = at.Format(time.DateTime)
 		}
 		must(models.Create[models.ImageScanIgnore](i.Ctx, apiwrite.M("team_id", i.Team, "resource_type", resource.Model.Class, "resource_id", resource.ID(), "vulnerability_id", vulnerability,

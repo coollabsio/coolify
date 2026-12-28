@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"cmp"
 	"encoding/base64"
 	"log"
 	"reflect"
@@ -256,7 +257,7 @@ func SaveAdvanced(p *Page) (*webauth.Response, error) {
 	}
 	text, err := advancedActions[action](p)
 	if text, ok := thrown(err); ok {
-		return Error(p.Context, E(text))
+		return Error(p.Context, phpvalue.EscapeHTML(text))
 	}
 	if err != nil {
 		return nil, err
@@ -282,7 +283,7 @@ func (p *Page) advancedValues(validate bool, override ...any) (*apiwrite.Map, er
 	}
 	if validate {
 		if errs := (apiwrite.Input{Map: values}).Validate(nil, advancedRules()...); errs.Any() {
-			return nil, refusal(errs.Summary())
+			return nil, webauth.Refusal(errs.Summary())
 		}
 	}
 	for _, field := range advancedColumns {
@@ -317,15 +318,15 @@ func (p *Page) saveAdvancedValues(values *apiwrite.Map) error {
 	}
 	if prefix := apiwrite.String(values.Get("customContainerNamePrefix")); !apiwrite.Blank(prefix) && phpvalue.OrEmpty(settings.CustomContainerNamePrefix) != prefix {
 		if !apiwrite.Regex(`/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/`).Match(prefix) {
-			return refusal("The container name prefix may only contain lowercase letters, numbers, and single hyphens between them.")
+			return webauth.Refusal("The container name prefix may only contain lowercase letters, numbers, and single hyphens between them.")
 		}
 		if used, err := p.nameInUse(prefix); err != nil || used {
-			return cmpError(err, refusal(prefixInUse))
+			return cmp.Or[error](err, webauth.Refusal(prefixInUse))
 		}
 	}
 	if name := apiwrite.String(values.Get("customInternalName")); !apiwrite.Blank(name) && phpvalue.OrEmpty(settings.CustomInternalName) != name {
 		if used, err := p.nameInUse(name); err != nil || used {
-			return cmpError(err, refusal(nameInUse))
+			return cmp.Or[error](err, webauth.Refusal(nameInUse))
 		}
 	}
 	if values.Get("isAutoCancelBuildingDeploymentsEnabled") == true {
@@ -348,24 +349,9 @@ func (p *Page) saveAdvancedValues(values *apiwrite.Map) error {
 
 const (
 	// errNoServer is what PHP says when the destination does not exist anymore.
-	errNoServer = refusal(`Attempt to read property "server" on null`)
-	arrayAsText = refusal("Array to string conversion")
+	errNoServer = webauth.Refusal(`Attempt to read property "server" on null`)
+	arrayAsText = webauth.Refusal("Array to string conversion")
 )
-
-func isArray(value any) bool {
-	switch value.(type) {
-	case []any, *apiwrite.Map:
-		return true
-	}
-	return false
-}
-
-func cmpError(err, fallback error) error {
-	if err != nil {
-		return err
-	}
-	return fallback
-}
 
 // resetLabels is SaveApplicationAdvancedSettings::resetDefaultLabels().
 func (p *Page) resetLabels() error {
@@ -414,7 +400,7 @@ func saveSwitches(p *Page) (string, error) {
 			if err := p.saveAdvancedValues(values); err != nil {
 				return "", err
 			}
-			return "", refusal("Log drain is not enabled on this server.")
+			return "", webauth.Refusal("Log drain is not enabled on this server.")
 		}
 	}
 	settings, err := p.Settings()
@@ -456,13 +442,13 @@ func saveGPU(p *Page) (string, error) {
 	changed := func(value any, stored *string) bool { return !reflect.DeepEqual(value, phpvalue.Nullable(stored)) }
 	switch {
 	case (changed(count, settings.GPUCount) || changed(ids, settings.GPUDeviceIDs)) && !apiwrite.Blank(count) && !apiwrite.Blank(ids):
-		return "", refusal("You cannot set both GPU count and GPU device IDs.")
-	case changed(count, settings.GPUCount) && !apiwrite.Blank(count) && isArray(count):
-		return "", refusal("trim(): Argument #1 ($string) must be of type string, array given")
-	case changed(count, settings.GPUCount) && !apiwrite.Blank(count) && !apiwrite.Regex(`/^(all|\d+)$/`).Match(php.StrTrim(apiwrite.String(count))):
-		return "", refusal(`GPU count must be a number or "all".`)
-	case changed(options, settings.GPUOptions) && options != nil && !isArray(options) && !application.ValidGPUOptions(apiwrite.String(options)):
-		return "", refusal("GPU options must be key=value pairs (one per line) or a YAML mapping.")
+		return "", webauth.Refusal("You cannot set both GPU count and GPU device IDs.")
+	case changed(count, settings.GPUCount) && !apiwrite.Blank(count) && phpvalue.IsArray(count):
+		return "", webauth.Refusal("trim(): Argument #1 ($string) must be of type string, array given")
+	case changed(count, settings.GPUCount) && !apiwrite.Blank(count) && !apiwrite.Regex(`/^(all|\d+)$/`).Match(phpvalue.StrTrim(apiwrite.String(count))):
+		return "", webauth.Refusal(`GPU count must be a number or "all".`)
+	case changed(options, settings.GPUOptions) && options != nil && !phpvalue.IsArray(options) && !application.ValidGPUOptions(apiwrite.String(options)):
+		return "", webauth.Refusal("GPU options must be key=value pairs (one per line) or a YAML mapping.")
 	}
 	if values, err = p.advancedValues(true); err != nil {
 		return "", err
@@ -472,7 +458,7 @@ func saveGPU(p *Page) (string, error) {
 
 func (p *Page) saveName(field, used, saved string) (string, error) {
 	value := p.Form().Get(field)
-	if isArray(value) {
+	if phpvalue.IsArray(value) {
 		return "", arrayAsText
 	}
 	name, text := any(nil), apiwrite.String(value)
@@ -481,7 +467,7 @@ func (p *Page) saveName(field, used, saved string) (string, error) {
 	}
 	if name != nil && name != "" {
 		if taken, err := p.nameInUse(name.(string)); err != nil || taken {
-			return "", cmpError(err, refusal(used))
+			return "", cmp.Or[error](err, webauth.Refusal(used))
 		}
 	}
 	values, err := p.advancedValues(true, field, name)
@@ -501,7 +487,7 @@ func saveNamePrefix(p *Page) (string, error) {
 
 func saveResolver(p *Page) (string, error) {
 	in := p.Form()
-	if isArray(in.Get("certificateResolverMode")) {
+	if phpvalue.IsArray(in.Get("certificateResolverMode")) {
 		return "", arrayAsText
 	}
 	mode := in.Text("certificateResolverMode")
@@ -569,7 +555,7 @@ func saveDrain(p *Page) (string, error) {
 func saveRestartLimit(p *Page) (string, error) {
 	value := p.Form().Get("maxRestartCount")
 	if errs := (apiwrite.Input{Map: apiwrite.M("maxRestartCount", value)}).Validate(nil, apiwrite.F("maxRestartCount", "required|integer|min:0")); errs.Any() {
-		return "", refusal(errs.Summary())
+		return "", webauth.Refusal(errs.Summary())
 	}
 	if err := p.set(p.Record, "max_restart_count", apiwrite.Int(value)); err != nil {
 		return "", err
@@ -585,12 +571,12 @@ func refreshGPUs(p *Page) (string, error) {
 	}
 	for _, host := range hosts {
 		if allowed, err := p.updatesServer(host.ID); err != nil || !allowed {
-			return "", cmpError(err, webauth.Forbidden)
+			return "", cmp.Or[error](err, webauth.Forbidden)
 		}
 	}
 	hosts = slices.DeleteFunc(hosts, func(h *Host) bool { return !h.Functional })
 	if len(hosts) == 0 {
-		return "", refusal("Validate the server connection before you refresh GPUs.")
+		return "", webauth.Refusal("Validate the server connection before you refresh GPUs.")
 	}
 	if err := p.Unit.Commit(); err != nil {
 		return "", err
@@ -606,7 +592,7 @@ func refreshGPUs(p *Page) (string, error) {
 		}
 	}
 	if len(failed) > 0 {
-		return "", refusal("Could not collect GPUs from " + strings.Join(failed, ", ") + ". Check the application logs for the remote command output.")
+		return "", webauth.Refusal("Could not collect GPUs from " + strings.Join(failed, ", ") + ". Check the application logs for the remote command output.")
 	}
 	return "GPUs refreshed.", p.Unit.Ctx.Err()
 }

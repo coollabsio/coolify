@@ -145,13 +145,13 @@ func (c *checklist) gitApps() {
 
 // withoutSource are the applications that used a system-wide Git source, or one that this instance does not have.
 func (c *checklist) withoutSource() []any {
-	return Values(at(c.server.ServerMetadata.Decode(), "transfer", "git_source_applications"))
+	return phpvalue.ArrayItems(phpvalue.At(c.server.ServerMetadata.Decode(), "transfer", "git_source_applications"))
 }
 
 func (c *checklist) webhooks(moved []any) {
 	for _, application := range c.applications {
 		// An application from a Docker image keeps a default repository, but it never deploys from Git.
-		if slices.Contains(moved, any(application.UUID())) || application.Text("build_pack") == "dockerimage" || !filled(application.Get("git_repository")) {
+		if slices.Contains(moved, any(application.UUID())) || application.Text("build_pack") == "dockerimage" || !apiwrite.Filled(application.Get("git_repository")) {
 			continue
 		}
 		if source := c.source(application); source != nil && !source.IsPublic {
@@ -169,7 +169,7 @@ func (c *checklist) webhooks(moved []any) {
 func (c *checklist) projectConfigs() {
 	environments := []*models.Environment{}
 	for _, resource := range slices.Concat(c.applications, c.services, c.databases) {
-		if filled(resource.Get("config_key")) {
+		if apiwrite.Filled(resource.Get("config_key")) {
 			environment := c.environment(resource.Raw("environment_id"))
 			if environment != nil && !slices.ContainsFunc(environments, func(e *models.Environment) bool { return e.ID == environment.ID }) {
 				environments = append(environments, environment)
@@ -210,7 +210,7 @@ func (c *checklist) hosts(parts []*apiwrite.Record) []string {
 	for _, resource := range slices.Concat(c.applications, parts) {
 		for address := range strings.SplitSeq(resource.Text("fqdn"), ",") {
 			parsed, _ := phpvalue.ParseURL(phpvalue.Trim(address))
-			if host := apiwrite.Lower(parsed.Host); apiwrite.Bool(host) && !slices.Contains(hosts, host) {
+			if host := phpvalue.ASCIILower(parsed.Host); apiwrite.Bool(host) && !slices.Contains(hosts, host) {
 				hosts = append(hosts, host)
 			}
 		}

@@ -5,30 +5,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"regexp"
 	"strings"
 
 	"app/internal/access"
 	"app/internal/api"
+	"app/internal/apipage"
 )
 
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
-
-func respond(w http.ResponseWriter, status int, result any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(result)
-}
-
-func failure(w http.ResponseWriter) {
-	respond(w, 500, map[string]string{"message": "Server Error"})
-}
-
-func missing(w http.ResponseWriter, kind string) {
-	respond(w, 404, map[string]string{"message": kind + " not found."})
-}
 
 type resource struct {
 	id                          int64
@@ -134,11 +119,11 @@ func show(c *api.Context, kind, label string) {
 	uuid := r.PathValue("uuid")
 	item, err := lookup(r.Context(), c.DB, kind, uuid, p.TeamID)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !p.CanReadResource(item.project, item.environment, uuid)) {
-		missing(w, label)
+		apipage.Message(w, 404, label+" not found.")
 		return
 	}
 	if err != nil {
-		failure(w)
+		apipage.Failed(w)
 		return
 	}
 	name := "default"
@@ -152,17 +137,17 @@ func show(c *api.Context, kind, label string) {
 		}
 	}
 	if !validName.MatchString(name) {
-		respond(w, 422, map[string]any{"message": "Validation failed.", "errors": map[string][]string{"name": {"Use a source name of lowercase letters, digits, - and _ (up to 63 characters), starting with a letter or digit."}}})
+		apipage.Write(w, 422, map[string]any{"message": "Validation failed.", "errors": map[string][]string{"name": {"Use a source name of lowercase letters, digits, - and _ (up to 63 characters), starting with a letter or digit."}}})
 		return
 	}
 	sources, err := item.sources(r.Context(), c.DB, p.TeamID)
 	if err != nil {
-		failure(w)
+		apipage.Failed(w)
 		return
 	}
 	choices, err := item.available(r.Context(), c.DB, p)
 	if err != nil {
-		failure(w)
+		apipage.Failed(w)
 		return
 	}
 	selected := source{Name: name}
@@ -172,5 +157,5 @@ func show(c *api.Context, kind, label string) {
 			break
 		}
 	}
-	respond(w, 200, map[string]any{"name": name, "linked": selected.Token != nil, "integration_token_uuid": selected.Token, "provider": selected.Provider, "settings": selected.Settings, "available_tokens": choices, "sources": sources})
+	apipage.Write(w, 200, map[string]any{"name": name, "linked": selected.Token != nil, "integration_token_uuid": selected.Token, "provider": selected.Provider, "settings": selected.Settings, "available_tokens": choices, "sources": sources})
 }

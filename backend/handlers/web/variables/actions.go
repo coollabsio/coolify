@@ -15,7 +15,7 @@ import (
 	"app/internal/envvars"
 	"app/internal/handoff"
 	"app/internal/inertia"
-	"app/internal/webaction"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -112,7 +112,7 @@ func keyMessages(more apiwrite.Messages) apiwrite.Messages {
 
 func Add(p *resources.Page) (*webauth.Response, error) {
 	in := p.Form()
-	in.Set("key", php.StrTrim(in.Text("key")))
+	in.Set("key", phpvalue.StrTrim(in.Text("key")))
 	messages := keyMessages(apiwrite.Messages{"attributes.is_multiline": "multiline", "attributes.is_literal": "literal", "attributes.is_runtime": "runtime", "attributes.is_buildtime": "buildtime"})
 	if errs := in.Validate(messages,
 		apiwrite.F("key", apiwrite.RulesOf("environmentVariableKeyRules()")...), apiwrite.F("value", "nullable|string"),
@@ -170,7 +170,7 @@ func SaveAvailability(p *resources.Page) (*webauth.Response, error) {
 	}
 	field, value := in.Text("field"), apiwrite.Bool(in.Get("value"))
 	var ids []int64
-	for _, id := range webaction.Elements(in.Get("ids")) {
+	for _, id := range phpvalue.Items(in.Get("ids")) {
 		switch id := id.(type) {
 		case string:
 			if id != "" && strings.Trim(id, "0123456789") == "" {
@@ -313,7 +313,7 @@ func Update(e *envCall) (*webauth.Response, error) {
 	in := form.Only("key", "value", "comment", "newLockedValue", "is_multiline", "is_literal", "is_runtime", "is_buildtime", "allContainers", "compose_services")
 	if in.Has("allContainers") {
 		in.Set("allContainers", in.Boolean("allContainers", false))
-		services := webaction.Elements(in.Get("compose_services"))
+		services := phpvalue.Items(in.Get("compose_services"))
 		if services == nil {
 			services = []any{}
 		}
@@ -328,16 +328,9 @@ func Update(e *envCall) (*webauth.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		in.Set("value", optional(value))
+		in.Set("value", phpvalue.Nullable(value))
 	}
 	return e.save(in)
-}
-
-func optional(text *string) any {
-	if text == nil {
-		return nil
-	}
-	return *text
 }
 
 // composeText is $resource->docker_compose_raw ?? $resource->docker_compose.
@@ -359,7 +352,7 @@ func UseComposeDefault(e *envCall) (*webauth.Response, error) {
 	if e.variable.IsShownOnce || info == nil || info.Default == nil || info.Required {
 		return resources.Toasts(e.Context, nil)
 	}
-	return e.save(apiwrite.Input{Map: apiwrite.M("key", e.variable.Key, "value", nil, "comment", optional(e.variable.Comment),
+	return e.save(apiwrite.Input{Map: apiwrite.M("key", e.variable.Key, "value", nil, "comment", phpvalue.Nullable(e.variable.Comment),
 		"is_multiline", e.variable.IsMultiline, "is_literal", e.variable.IsLiteral,
 		"is_runtime", e.variable.IsRuntime, "is_buildtime", e.variable.IsBuildtime)}, "preserve_compose_null", false)
 }
@@ -377,7 +370,7 @@ func (e *envCall) save(in apiwrite.Input, changes ...any) (*webauth.Response, er
 	if info != nil && key != stored {
 		return refused("Compose-linked environment variable names cannot be changed.", "key", stored)
 	}
-	if taken, err := e.duplicate(php.StrTrim(key)); err != nil {
+	if taken, err := e.duplicate(phpvalue.StrTrim(key)); err != nil {
 		return nil, err
 	} else if taken {
 		return refused("Environment variable already exists.", "key", stored)
@@ -390,7 +383,7 @@ func (e *envCall) save(in apiwrite.Input, changes ...any) (*webauth.Response, er
 	replacement := in.Get("newLockedValue")
 	next := in.Get("value")
 	if locked {
-		if next = optional(value); !apiwrite.Blank(replacement) {
+		if next = phpvalue.Nullable(value); !apiwrite.Blank(replacement) {
 			next = replacement
 		}
 	}
@@ -400,7 +393,7 @@ func (e *envCall) save(in apiwrite.Input, changes ...any) (*webauth.Response, er
 		}
 		return refused("Required environment variables cannot be empty.", "value", value)
 	}
-	in.Set("key", php.StrTrim(key))
+	in.Set("key", phpvalue.StrTrim(key))
 	in.Set("is_shown_once", locked)
 	in.Set("is_required", required)
 	rules := []apiwrite.FieldRules{

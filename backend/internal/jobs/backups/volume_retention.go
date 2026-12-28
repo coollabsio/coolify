@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"app/internal/backupstorage"
+	"app/internal/phptime"
 	"app/internal/remote"
 )
 
@@ -57,7 +58,7 @@ func (b *volumeSchedule) removeOld(ctx context.Context, server *remote.Server) e
 			if err := backupstorage.DeleteLocal(ctx, b.Deps, server, true, files...); err != nil {
 				return err
 			}
-			if _, err := b.DB.ExecContext(ctx, `UPDATE scheduled_volume_backup_executions SET local_storage_deleted = true, updated_at = $2 WHERE id = ANY($1)`, ids, stamp(b.Now())); err != nil {
+			if _, err := b.DB.ExecContext(ctx, `UPDATE scheduled_volume_backup_executions SET local_storage_deleted = true, updated_at = $2 WHERE id = ANY($1)`, ids, phptime.DateTime(b.Now())); err != nil {
 				return err
 			}
 		}

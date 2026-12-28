@@ -70,10 +70,10 @@ func (s *scan) candidateEntries() []any {
 	if fields, ok := entries.(*phpvalue.Map); ok {
 		entries = fields.Get("entries")
 	}
-	if !isArray(entries) {
+	if !phpvalue.IsArray(entries) {
 		return nil
 	}
-	return items(entries)
+	return phpvalue.ArrayItems(entries)
 }
 
 func (s *scan) candidateStatus() any {
@@ -122,12 +122,12 @@ func (s *scan) updates() (line, sameTag any) {
 
 // betterBase is BaseImageCheck::betterBase().
 func (s *scan) betterBase() (entry any, to string) {
-	from := deref(s.baseImage)
+	from := phpvalue.OrEmpty(s.baseImage)
 	base := get(s.candidates, "base")
-	if from == "" || get(base, "status") != "ok" || get(base, "image") != from || !isArray(get(base, "entries")) {
+	if from == "" || get(base, "status") != "ok" || get(base, "image") != from || !phpvalue.IsArray(get(base, "entries")) {
 		return nil, ""
 	}
-	for _, entry := range items(get(base, "entries")) {
+	for _, entry := range phpvalue.ArrayItems(get(base, "entries")) {
 		ref, ok := get(entry, "ref").(string)
 		if !ok || get(entry, "kind") != "line" || get(entry, "better") != true {
 			continue
@@ -145,7 +145,7 @@ func (s *scan) betterBase() (entry any, to string) {
 
 // baseIDs reports false while Coolify does not know which findings come from the base image.
 func (s *scan) baseIDs() (map[string]bool, bool) {
-	from := deref(s.baseImage)
+	from := phpvalue.OrEmpty(s.baseImage)
 	if !phpvalue.Filled(from) {
 		return nil, true
 	}
@@ -158,7 +158,7 @@ func (s *scan) baseIDs() (map[string]bool, bool) {
 
 func idSet(ids any) map[string]bool {
 	set := map[string]bool{}
-	for _, id := range items(ids) {
+	for _, id := range phpvalue.ArrayItems(ids) {
 		if id, ok := id.(string); ok && id != "" {
 			set[strings.ToLower(id)] = true
 		}
@@ -222,7 +222,7 @@ func (l *loader) scanActions(s *scan, rules relevance) (scanActions, error) {
 			if hits(ids, beforeRebuild) {
 				what = "upgrade_in_dockerfile"
 			}
-		case kind != "third_party" && ownFix && slices.Contains(languagePackages, apiwrite.Lower(f.kind)):
+		case kind != "third_party" && ownFix && slices.Contains(languagePackages, phpvalue.ASCIILower(f.kind)):
 			what = "upgrade_package"
 		case kind == "docker_image" && f.isOSPackage() && f.hasFix():
 			what = "rebuild_in_ci"
@@ -231,10 +231,10 @@ func (l *loader) scanActions(s *scan, rules relevance) (scanActions, error) {
 		}
 		key := what
 		if what == "upgrade_package" || what == "upgrade_in_dockerfile" {
-			key += ":" + apiwrite.Lower(f.kind) + "|" + f.pkg
+			key += ":" + phpvalue.ASCIILower(f.kind) + "|" + f.pkg
 			p := add(key, what)
 			p.pkg = f.pkg
-			p.fixedIn = higherVersion(p.fixedIn, deref(f.fixedIn))
+			p.fixedIn = higherVersion(p.fixedIn, phpvalue.OrEmpty(f.fixedIn))
 			p.versions = append(p.versions, f.version)
 		}
 		if p := add(key, what); !slices.Contains(p.ids, f.id) {
@@ -245,7 +245,7 @@ func (l *loader) scanActions(s *scan, rules relevance) (scanActions, error) {
 		}
 	}
 	eol := ""
-	if isArray(get(s.summary, "eol_distro")) {
+	if phpvalue.IsArray(get(s.summary, "eol_distro")) {
 		switch {
 		case line != nil && !apiwrite.Bool(get(line, "eol")):
 			eol = "update_image"
@@ -334,7 +334,8 @@ func higherVersion(current, candidate string) string {
 		return version
 	}
 	a, b := number(current), number(candidate)
-	if !isNumber(b) || isNumber(a) && compareVersions(b, a) <= 0 {
+	starts := func(version string) bool { return version != "" && version[0] >= '0' && version[0] <= '9' }
+	if !starts(b) || starts(a) && phpvalue.CompareVersions(b, a) <= 0 {
 		return current
 	}
 	return candidate

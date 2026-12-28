@@ -5,9 +5,10 @@ import (
 	"context"
 	"net/netip"
 	"os/exec"
-	"strings"
 	"sync"
 	"time"
+
+	"app/internal/phpvalue"
 )
 
 // PublicAddresses is detect_public_ips(): the IPv4 and the IPv6 address of this host, or "".
@@ -18,7 +19,7 @@ func PublicAddresses(ctx context.Context) (found [2]string) {
 	for i, family := range []string{"-4s", "-6s"} {
 		group.Go(func() {
 			output, _ := exec.CommandContext(ctx, "curl", family, "--max-time", "10", "https://ifconfig.io").Output()
-			text := strings.Trim(string(output), " \t\n\r\x00\v")
+			text := phpvalue.Trim(string(output))
 			if ip, err := netip.ParseAddr(text); err == nil && ip.Zone() == "" && ip.Is4() == (i == 0) {
 				found[i] = text
 			}

@@ -27,7 +27,7 @@ func (c cloudflare) zones() ([]remoteZone, error) {
 			return nil, &Error{"Cloudflare zones could not be synchronized."}
 		}
 		for _, item := range r.items("result") {
-			zones = append(zones, remoteZone{apiwrite.String(dig(item, "id")), apiwrite.String(dig(item, "name")), dig(item, "account.id"), dig(item, "account.name")})
+			zones = append(zones, remoteZone{apiwrite.String(phpvalue.Dig(item, "id")), apiwrite.String(phpvalue.Dig(item, "name")), phpvalue.Dig(item, "account.id"), phpvalue.Dig(item, "account.name")})
 		}
 		total = 1
 		if pages := r.at("result_info.total_pages"); pages != nil {
@@ -73,7 +73,7 @@ func (c cloudflare) list(z *Zone, hostname, kind string, timeout time.Duration) 
 }
 
 func (cloudflare) remote(m *phpvalue.Map, hostname, kind string) Remote {
-	out := Remote{ID: text(m, "id", ""), Type: text(m, "type", kind), Name: asciiLower(text(m, "name", hostname)), TTL: optionalInt(m.Get("ttl"))}
+	out := Remote{ID: text(m, "id", ""), Type: text(m, "type", kind), Name: phpvalue.ASCIILower(text(m, "name", hostname)), TTL: optionalInt(m.Get("ttl"))}
 	out.Content, _ = m.Get("content").(string)
 	if comment, ok := m.Get("comment").(string); ok {
 		out.Comment = &comment

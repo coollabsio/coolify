@@ -4,10 +4,9 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-)
 
-// phpSpace holds the characters that PHP trim() removes.
-const phpSpace = " \t\n\r\x00\x0b"
+	"app/internal/phpvalue"
+)
 
 // pcreSpace is PCRE's \s, which also matches a vertical tab.
 const pcreSpace = `[\s\x0b]`
@@ -30,7 +29,7 @@ func SudoLines(commands []string, user string) []string {
 }
 
 func prefixSudo(line string) string {
-	trimmed := strings.Trim(line, phpSpace)
+	trimmed := phpvalue.Trim(line)
 	if strings.HasPrefix(trimmed, "#") {
 		return line
 	}
@@ -97,7 +96,7 @@ func addOwnershipAfterMkdir(line, user string) string {
 	if match == nil {
 		return line
 	}
-	path := strings.Trim(match[2], phpSpace)
+	path := phpvalue.Trim(match[2])
 	if !strings.HasPrefix(path, "/data/coolify") && !strings.HasPrefix(path, "/tmp/coolify") {
 		return line
 	}
@@ -133,3 +132,12 @@ func addSudoAfterUnquotedPipes(line string) string {
 
 // Quote is escapeshellarg() of PHP.
 func Quote(text string) string { return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'" }
+
+// QuoteAll quotes each word and joins them with spaces.
+func QuoteAll(words []string) string {
+	quoted := make([]string, len(words))
+	for i, word := range words {
+		quoted[i] = Quote(word)
+	}
+	return strings.Join(quoted, " ")
+}

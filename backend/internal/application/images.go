@@ -8,6 +8,7 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/envvars"
+	"app/internal/phpvalue"
 	"app/internal/vulnerabilities"
 	"app/models"
 )
@@ -16,10 +17,8 @@ import (
 // the applications that the caller cannot see. except is 0 for a new application.
 func NameInUse(u *apiwrite.Unit, name string, server, except int64) (bool, error) {
 	return u.Exists(`applications a LEFT JOIN application_settings s ON s.application_id=a.id
- WHERE a.deleted_at IS NULL AND a.id<>$3 AND $1 IN (a.uuid,s.custom_container_name_prefix,s.custom_internal_name) AND (
- a.destination_type='App\Models\StandaloneDocker' AND a.destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$2)
- OR a.destination_type='App\Models\SwarmDocker' AND a.destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$2)
- OR a.id IN (SELECT application_id FROM additional_destinations WHERE server_id=$2))`, name, server, except)
+ WHERE a.deleted_at IS NULL AND a.id<>$3 AND $2 IN (a.uuid,s.custom_container_name_prefix,s.custom_internal_name) AND (`+apiwrite.OnServer+`
+ OR a.id IN (SELECT application_id FROM additional_destinations WHERE server_id=$1))`, server, name, except)
 }
 
 const (
@@ -147,7 +146,7 @@ func usingImage(u *apiwrite.Unit, team int64, applications []*apiwrite.Record, r
 
 // partImage is ResourceScans::configuredImage() of a part of a service.
 func partImage(u *apiwrite.Unit, part, service *apiwrite.Record) (string, error) {
-	image := php.StrTrim(part.Text("image"))
+	image := phpvalue.StrTrim(part.Text("image"))
 	values, err := imageValues(u, service, false, image)
 	if err != nil {
 		return "", err
@@ -223,7 +222,7 @@ func composeImages(u *apiwrite.Unit, app *apiwrite.Record) ([]string, error) {
 		}
 		for _, image := range images {
 			ref, ok := vulnerabilities.InterpolateImage(image, values)
-			if ref = php.StrTrim(ref); ok && ref != "" && len(vulnerabilities.ImageVariableKeys(ref)) == 0 {
+			if ref = phpvalue.StrTrim(ref); ok && ref != "" && len(vulnerabilities.ImageVariableKeys(ref)) == 0 {
 				out = append(out, ref)
 			}
 		}
@@ -234,7 +233,7 @@ func composeImages(u *apiwrite.Unit, app *apiwrite.Record) ([]string, error) {
 // registryRepository gives Docker Hub names the registry docker.io and the
 // namespace library/.
 func registryRepository(image string) string {
-	name := strings.ToLower(php.StrTrim(image))
+	name := strings.ToLower(phpvalue.StrTrim(image))
 	registry, path := "docker.io", name
 	if first, rest, found := strings.Cut(name, "/"); found && (strings.ContainsAny(first, ".:") || first == "localhost") {
 		registry, path = first, rest
@@ -250,7 +249,7 @@ func registryRepository(image string) string {
 }
 
 func imageRepository(image string) string {
-	name, _, _ := strings.Cut(php.StrTrim(image), "@")
+	name, _, _ := strings.Cut(phpvalue.StrTrim(image), "@")
 	if colon := strings.LastIndexByte(name, ':'); colon > strings.LastIndexByte(name, '/') {
 		name = name[:colon]
 	}
@@ -267,7 +266,7 @@ func ResolveComposeImages(u *apiwrite.Unit, app *apiwrite.Record, preview bool, 
 	for i, image := range images {
 		resolved[i] = image
 		ref, ok := vulnerabilities.InterpolateImage(image, values)
-		if ref = php.TrimSpace(ref); ok && ref != "" && !strings.Contains(ref, "$") {
+		if ref = phpvalue.Trim(ref); ok && ref != "" && !strings.Contains(ref, "$") {
 			resolved[i] = ref
 		}
 	}

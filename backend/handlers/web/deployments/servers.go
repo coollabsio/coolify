@@ -16,6 +16,7 @@ import (
 	"app/internal/serverstate"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -280,7 +281,7 @@ func StopOnServer(p *resources.Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	swarm := settings != nil && (settings.IsSwarmManager || settings.IsSwarmWorker)
+	swarm := settings != nil && (settings.IsSwarm())
 	if ready, err := functional(p, env, server); err != nil {
 		return nil, err
 	} else if !ready && !swarm {
@@ -482,15 +483,12 @@ func RemoveServer(p *resources.Page) (*webauth.Response, error) {
 	if err := p.EnsurePassword(p.Form().Text("password")); err != nil {
 		return nil, err
 	}
-	one := func(kind, title, text string) (*webauth.Response, error) {
-		return p.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", kind, "title", title, "description", text)))
-	}
 	main, mainServer, err := resourcepage.PrimaryNetwork(p)
 	if err != nil {
 		return nil, err
 	}
 	if mainServer.ID == serverID && main.ID() == networkID {
-		return one("error", "You are trying to remove the main server.", "")
+		return webshell.AnswerToast(p.Context, webshell.TitledToast("error", "You are trying to remove the main server.", ""))
 	}
 	server, err := teamServer(p, serverID)
 	if err != nil {
@@ -515,10 +513,10 @@ func RemoveServer(p *resources.Page) (*webauth.Response, error) {
 		if !ok {
 			return nil, err
 		}
-		return one("error", "Error", resources.E(text))
+		return webshell.AnswerToast(p.Context, webshell.Toast("error", text))
 	}
 	if !responds {
-		return one("warning", "Server "+server.Name+" does not respond, so the containers of this application may still run there.", "")
+		return webshell.AnswerToast(p.Context, webshell.TitledToast("warning", "Server "+server.Name+" does not respond, so the containers of this application may still run there.", ""))
 	}
 	return p.JSON(http.StatusOK, []any{})
 }

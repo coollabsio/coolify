@@ -116,6 +116,6 @@ func countTimeout(ctx context.Context, d *live.Deps, raw json.RawMessage, cause 
 	if err != nil {
 		return err
 	}
-	_, err = envOf(d).CountUnreachable(ctx, id)
+	_, err = d.ServerEnv().CountUnreachable(ctx, id)
 	return err
 }

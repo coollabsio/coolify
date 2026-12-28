@@ -210,7 +210,7 @@ func (c *card) load() (security, error) {
 	c.images = slices.Concat(c.images, unscanned, unchecked)
 	slices.SortStableFunc(c.images, func(a, b *cardImage) int {
 		return cmp.Or(slices.Index(rowOrder, a.security.status)-slices.Index(rowOrder, b.security.status),
-			phpvalue.Compare(strings.ToLower(deref(a.name)), strings.ToLower(deref(b.name))), phpvalue.Compare(a.ref, b.ref))
+			phpvalue.Compare(strings.ToLower(phpvalue.OrEmpty(a.name)), strings.ToLower(phpvalue.OrEmpty(b.name))), phpvalue.Compare(a.ref, b.ref))
 	})
 	if c.Off != "" {
 		return notChecked(c.Off), nil
@@ -256,7 +256,7 @@ func (c *card) group(a action, o *owner) *update {
 		return nil
 	}
 	for _, u := range c.merged {
-		if slices.ContainsFunc(u.parts, func(p imagePart) bool { return p.owner == o && deref(p.Ref) == deref(a.Ref) }) {
+		if slices.ContainsFunc(u.parts, func(p imagePart) bool { return p.owner == o && phpvalue.OrEmpty(p.Ref) == phpvalue.OrEmpty(a.Ref) }) {
 			return u
 		}
 	}
@@ -347,7 +347,7 @@ func (c *card) noun() string {
 
 // row is one listed problem.
 func (r reason) row() inertia.Props {
-	severity := apiwrite.Lower(r.severity)
+	severity := phpvalue.ASCIILower(r.severity)
 	score, title := "No score", ""
 	var shown, note, link, signal any
 	if r.score != nil {
@@ -417,7 +417,7 @@ func (c *card) versionNotes(s *scan) []inertia.Props {
 		}
 	}
 	note(s.imageRef, s.candidateStatus(), get(s.candidates, "error"))
-	if base := get(s.candidates, "base"); phpvalue.Filled(deref(s.baseImage)) && isArray(base) && get(base, "image") == any(*s.baseImage) {
+	if base := get(s.candidates, "base"); phpvalue.Filled(phpvalue.OrEmpty(s.baseImage)) && phpvalue.IsArray(base) && get(base, "image") == any(*s.baseImage) {
 		note(*s.baseImage, get(base, "status"), get(base, "error"))
 	}
 	return notes
@@ -450,9 +450,9 @@ func (c *card) override(service string) any {
 func (u *update) key() (string, error) {
 	parts := []any{}
 	for _, p := range u.parts {
-		parts = append(parts, []any{morph + p.owner.model, strconv.FormatInt(p.owner.id, 10), deref(p.Ref)})
+		parts = append(parts, []any{morph + p.owner.model, strconv.FormatInt(p.owner.id, 10), phpvalue.OrEmpty(p.Ref)})
 	}
-	raw, err := apiwrite.Encode([]any{u.Type, textOrNil(u.Image), textOrNil(u.Ref), textOrNil(u.Target), parts})
+	raw, err := apiwrite.Encode([]any{u.Type, phpvalue.Nullable(u.Image), phpvalue.Nullable(u.Ref), phpvalue.Nullable(u.Target), parts})
 	sum := sha1.Sum(raw)
 	return hex.EncodeToString(sum[:])[:16], err
 }
@@ -484,13 +484,13 @@ func (c *card) button(u *update, key string) inertia.Props {
 	if u.Type != "update_image" && u.Type != "pull_latest" || !c.CanUpdate {
 		return nil
 	}
-	image, ref, tag := deref(u.Image), deref(u.Ref), deref(u.Target)
+	image, ref, tag := phpvalue.OrEmpty(u.Image), phpvalue.OrEmpty(u.Ref), phpvalue.OrEmpty(u.Target)
 	if len(u.parts) > 0 {
 		var changes []string
 		var changed []*owner
 		for _, p := range u.parts {
-			for _, o := range c.using(deref(p.Image)) {
-				line := c.change(o, deref(p.Image), deref(p.Ref))
+			for _, o := range c.using(phpvalue.OrEmpty(p.Image)) {
+				line := c.change(o, phpvalue.OrEmpty(p.Image), phpvalue.OrEmpty(p.Ref))
 				if at := slices.Index(changed, o); at >= 0 {
 					changes[at] = line
 				} else {

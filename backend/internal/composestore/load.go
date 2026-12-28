@@ -27,7 +27,7 @@ func LoadService(u *apiwrite.Unit, service *apiwrite.Record) (*Service, error) {
 	}
 	resource.EscapeLabels = flagOr(service, "is_container_label_escape_enabled", true)
 	resource.IncludeDefaults = flagOr(service, "include_coolify_default_variables", true)
-	s.State = &compose.Service{Resource: *resource, Type: String(service.Raw("service_type"))}
+	s.State = &compose.Service{Resource: *resource, Type: apiwrite.String(service.Raw("service_type"))}
 	template, err := FindTemplate(u, s.State.Type)
 	if err != nil {
 		return nil, err
@@ -132,11 +132,7 @@ func (s *store) resource() (*compose.Resource, error) {
 	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT p.name,e.name FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", s.owner.Environment).Scan(&r.Project, &r.Environment); err != nil {
 		return nil, err
 	}
-	table := "standalone_dockers"
-	if rec.Text("destination_type") == `App\Models\SwarmDocker` {
-		table = "swarm_dockers"
-	}
-	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT network FROM "+table+" WHERE id=$1", rec.Raw("destination_id")).Scan(&r.Network); err != nil {
+	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT network FROM "+apiwrite.Destination(rec.Text("destination_type")).Table+" WHERE id=$1", rec.Raw("destination_id")).Scan(&r.Network); err != nil {
 		return nil, err
 	}
 	if s.owner.Server == nil {

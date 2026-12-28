@@ -1,10 +1,6 @@
 package phpvalue
 
-import (
-	"strings"
-
-	"golang.org/x/text/width"
-)
+import "golang.org/x/text/width"
 
 // Limit is Str::limit($text, $columns, ”). A wide character takes two columns.
 func Limit(text string, columns int) string {
@@ -15,8 +11,16 @@ func Limit(text string, columns int) string {
 			used++
 		}
 		if used++; used > columns {
-			return strings.TrimRight(text[:i], " \n\r\t\v\x00")
+			return TrimRight(text[:i])
 		}
+	}
+	return text
+}
+
+// Shorten is Str::limit($text, $columns).
+func Shorten(text string, columns int) string {
+	if short := Limit(text, columns); short != text {
+		return short + "..."
 	}
 	return text
 }

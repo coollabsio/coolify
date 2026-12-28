@@ -4,7 +4,6 @@ import (
 	"math/big"
 	"net/mail"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,8 +20,6 @@ var implicitRules = []string{
 	"accepted", "filled", "missing", "present", "required", "required_if", "required_unless", "required_with",
 	"required_with_all", "required_without", "required_without_all",
 }
-
-var integerPattern = regexp.MustCompile(`^[+-]?(0|[1-9]\d*)$`)
 
 type check func(v *Validation, attribute string, value any, r rule) bool
 
@@ -78,13 +75,6 @@ func digits(ok func(n int, params []string) bool) check {
 	}
 }
 
-func filled(value any) bool {
-	if s, ok := value.(string); ok {
-		return strings.Trim(s, " \t\n\r\x00\v") != ""
-	}
-	return !Blank(value)
-}
-
 // dependent reports whether the other field has one of the listed values.
 func (v *Validation) dependent(params []string) bool {
 	other := v.Value(params[0])
@@ -134,11 +124,11 @@ func looseEqual(a, b any) bool {
 }
 
 func anyMissing(v *Validation, names []string) bool {
-	return slices.ContainsFunc(names, func(name string) bool { return !filled(v.Value(name)) })
+	return slices.ContainsFunc(names, func(name string) bool { return !Filled(v.Value(name)) })
 }
 
 func allMissing(v *Validation, names []string) bool {
-	return !slices.ContainsFunc(names, func(name string) bool { return filled(v.Value(name)) })
+	return !slices.ContainsFunc(names, func(name string) bool { return Filled(v.Value(name)) })
 }
 
 func ipCheck(valid func(netip.Addr) bool) check {
@@ -229,7 +219,7 @@ func init() {
 		"exclude_unless": func(v *Validation, _ string, _ any, r rule) bool { return !v.dependent(r.params) },
 		"filled": func(v *Validation, attribute string, value any, _ rule) bool {
 			_, present := v.lookup(attribute)
-			return !present || filled(value)
+			return !present || Filled(value)
 		},
 		"in": func(v *Validation, attribute string, value any, r rule) bool {
 			return contained(v, attribute, value, r.params)
@@ -247,9 +237,8 @@ func init() {
 				_, ok := value.(int64)
 				return ok
 			}
-			s := strings.Trim(String(value), " \t\n\r\v")
-			_, err := strconv.ParseInt(s, 10, 64)
-			return err == nil && integerPattern.MatchString(s)
+			_, ok := FilterInt(value)
+			return ok
 		},
 		"numeric": func(_ *Validation, _ string, value any, _ rule) bool { return isNumeric(value) },
 		"ip":      ipCheck(anyIP),
@@ -280,13 +269,13 @@ func init() {
 			_, present := v.lookup(attribute)
 			return present
 		},
-		"prohibited":    func(_ *Validation, _ string, value any, _ rule) bool { return !filled(value) },
-		"prohibited_if": func(v *Validation, _ string, value any, r rule) bool { return !v.dependent(r.params) || !filled(value) },
+		"prohibited":    func(_ *Validation, _ string, value any, _ rule) bool { return !Filled(value) },
+		"prohibited_if": func(v *Validation, _ string, value any, r rule) bool { return !v.dependent(r.params) || !Filled(value) },
 		"prohibited_unless": func(v *Validation, _ string, value any, r rule) bool {
-			return v.dependent(r.params) || !filled(value)
+			return v.dependent(r.params) || !Filled(value)
 		},
 		"prohibits": func(v *Validation, _ string, value any, r rule) bool {
-			return !filled(value) || allMissing(v, r.params)
+			return !Filled(value) || allMissing(v, r.params)
 		},
 		"regex": func(_ *Validation, _ string, value any, r rule) bool {
 			return textual(value) && r.regex.Match(String(value))
@@ -294,19 +283,19 @@ func init() {
 		"not_regex": func(_ *Validation, _ string, value any, r rule) bool {
 			return textual(value) && !r.regex.Match(String(value))
 		},
-		"required": func(_ *Validation, _ string, value any, _ rule) bool { return filled(value) },
+		"required": func(_ *Validation, _ string, value any, _ rule) bool { return Filled(value) },
 		"required_if": func(v *Validation, _ string, value any, r rule) bool {
 			_, present := v.lookup(r.params[0])
-			return !present || !v.dependent(r.params) || filled(value)
+			return !present || !v.dependent(r.params) || Filled(value)
 		},
-		"required_unless":   func(v *Validation, _ string, value any, r rule) bool { return v.dependent(r.params) || filled(value) },
-		"required_with":     func(v *Validation, _ string, value any, r rule) bool { return allMissing(v, r.params) || filled(value) },
-		"required_with_all": func(v *Validation, _ string, value any, r rule) bool { return anyMissing(v, r.params) || filled(value) },
+		"required_unless":   func(v *Validation, _ string, value any, r rule) bool { return v.dependent(r.params) || Filled(value) },
+		"required_with":     func(v *Validation, _ string, value any, r rule) bool { return allMissing(v, r.params) || Filled(value) },
+		"required_with_all": func(v *Validation, _ string, value any, r rule) bool { return anyMissing(v, r.params) || Filled(value) },
 		"required_without": func(v *Validation, _ string, value any, r rule) bool {
-			return !anyMissing(v, r.params) || filled(value)
+			return !anyMissing(v, r.params) || Filled(value)
 		},
 		"required_without_all": func(v *Validation, _ string, value any, r rule) bool {
-			return !allMissing(v, r.params) || filled(value)
+			return !allMissing(v, r.params) || Filled(value)
 		},
 		"starts_with": func(_ *Validation, _ string, value any, r rule) bool {
 			return textual(value) && slices.ContainsFunc(r.params, func(p string) bool { return p != "" && strings.HasPrefix(String(value), p) })

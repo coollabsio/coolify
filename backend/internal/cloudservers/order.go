@@ -13,6 +13,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/cloudprovider"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/sshkeys"
 	"app/models"
 )
@@ -253,16 +254,16 @@ func createHetzner(o *Order) (*apiwrite.Response, error) {
 		}
 	}
 	params := apiwrite.M("name", o.Name, "server_type", o.In.Get("server_type"), "image", o.In.Get("image"), "location", o.In.Get("location"),
-		"start_after_create", true, "ssh_keys", cloudprovider.Keys(keyID, cloudprovider.Items(o.In.Get("hetzner_ssh_key_ids"))),
+		"start_after_create", true, "ssh_keys", cloudprovider.Keys(keyID, phpvalue.Items(o.In.Get("hetzner_ssh_key_ids"))),
 		"public_net", apiwrite.M("enable_ipv4", o.In.Get("enable_ipv4"), "enable_ipv6", o.In.Get("enable_ipv6")))
-	if ids := cloudprovider.Unique(cloudprovider.Items(o.In.Get("hetzner_firewall_ids"))); len(ids) > 0 {
+	if ids := cloudprovider.Unique(phpvalue.Items(o.In.Get("hetzner_firewall_ids"))); len(ids) > 0 {
 		firewalls := make([]any, len(ids))
 		for i, id := range ids {
 			firewalls[i] = apiwrite.M("firewall", apiwrite.Int(id))
 		}
 		params.Set("firewalls", firewalls)
 	}
-	if ids := cloudprovider.Unique(cloudprovider.Items(o.In.Get("hetzner_network_ids"))); len(ids) > 0 {
+	if ids := cloudprovider.Unique(phpvalue.Items(o.In.Get("hetzner_network_ids"))); len(ids) > 0 {
 		params.Set("networks", ids)
 	}
 	created, err := service.CreateServer(o.Ctx, o.userData(params))
@@ -275,7 +276,7 @@ func createHetzner(o *Order) (*apiwrite.Response, error) {
 	}
 	ip := ""
 	server, err := o.track(strconv.FormatInt(id, 10), func(ctx context.Context) error { return service.DeleteServer(ctx, id) }, func() (*apiwrite.Map, error) {
-		v4, v6 := cloudprovider.Get(created, "public_net.ipv4.ip"), cloudprovider.Get(created, "public_net.ipv6.ip")
+		v4, v6 := phpvalue.Dig(created, "public_net.ipv4.ip"), phpvalue.Dig(created, "public_net.ipv6.ip")
 		if apiwrite.Bool(o.In.Get("enable_ipv4")) && v4 != nil {
 			ip = apiwrite.String(v4)
 		} else if apiwrite.Bool(o.In.Get("enable_ipv6")) && v6 != nil {
@@ -301,8 +302,8 @@ func createHetzner(o *Order) (*apiwrite.Response, error) {
 
 func keyWithFingerprint(keys []any, fingerprint string) any {
 	for _, key := range keys {
-		if fingerprint != "" && cloudprovider.Get(key, "fingerprint") == fingerprint {
-			return cloudprovider.Get(key, "id")
+		if fingerprint != "" && phpvalue.Dig(key, "fingerprint") == fingerprint {
+			return phpvalue.Dig(key, "id")
 		}
 	}
 	return nil
@@ -330,7 +331,7 @@ func createDroplet(o *Order) (*apiwrite.Response, error) {
 	}
 	ipv6 := o.In.Boolean("enable_ipv6", true)
 	droplet, err := service.CreateDroplet(o.Ctx, o.userData(apiwrite.M("name", o.Name, "region", o.In.Get("region"), "size", o.In.Get("size"), "image", o.In.Get("image"),
-		"ssh_keys", cloudprovider.Keys(apiwrite.Int(keyID), cloudprovider.Items(o.In.Get("digitalocean_ssh_key_ids"))), "ipv6", ipv6, "monitoring", o.In.Boolean("monitoring", true))))
+		"ssh_keys", cloudprovider.Keys(apiwrite.Int(keyID), phpvalue.Items(o.In.Get("digitalocean_ssh_key_ids"))), "ipv6", ipv6, "monitoring", o.In.Boolean("monitoring", true))))
 	if err != nil {
 		return nil, err
 	}
@@ -383,9 +384,9 @@ func createVultr(o *Order) (*apiwrite.Response, error) {
 	}
 	var keyID any
 	if i := slices.IndexFunc(keys, func(key any) bool {
-		return keyBody(apiwrite.String(cloudprovider.Get(key, "ssh_key"))) == keyBody(public)
+		return keyBody(apiwrite.String(phpvalue.Dig(key, "ssh_key"))) == keyBody(public)
 	}); i >= 0 {
-		keyID = cloudprovider.Get(keys[i], "id")
+		keyID = phpvalue.Dig(keys[i], "id")
 	} else {
 		uploaded, err := service.UploadSSHKey(o.Ctx, o.Key.Name, public)
 		if err != nil {
@@ -398,7 +399,7 @@ func createVultr(o *Order) (*apiwrite.Response, error) {
 	}
 	disableIPv4, ipv6 := o.In.Get("disable_public_ipv4"), o.In.Get("enable_ipv6")
 	instance, err := service.CreateInstance(o.Ctx, o.userData(apiwrite.M("region", o.In.Get("region"), "plan", o.In.Get("plan"), "os_id", o.In.Get("os_id"),
-		"label", o.Name, "hostname", o.Name, "sshkey_id", cloudprovider.Keys(keyID, cloudprovider.Items(o.In.Get("vultr_ssh_key_ids"))),
+		"label", o.Name, "hostname", o.Name, "sshkey_id", cloudprovider.Keys(keyID, phpvalue.Items(o.In.Get("vultr_ssh_key_ids"))),
 		"enable_ipv6", ipv6, "disable_public_ipv4", disableIPv4)))
 	if err != nil {
 		return nil, err
@@ -469,7 +470,7 @@ func createHostinger(o *Order) (*apiwrite.Response, error) {
 		return lost()
 	}
 	attached := error(nil)
-	if keys := cloudprovider.Items(o.In.Get("public_key_ids")); len(keys) > 0 {
+	if keys := phpvalue.Items(o.In.Get("public_key_ids")); len(keys) > 0 {
 		attached = service.AttachPublicKeys(o.Ctx, id, keys)
 	}
 	if attached == nil {

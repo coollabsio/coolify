@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/resourcestatus"
 	"app/internal/scopes"
 )
@@ -50,21 +51,6 @@ type part struct {
 	Removed  bool
 }
 
-// text is a nullable column in a reply.
-func text(value *string) any {
-	if value == nil {
-		return nil
-	}
-	return *value
-}
-
-func deref(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
-}
-
 // state is $model->status.
 func (r row) state() string { return r.stateWith(false) }
 
@@ -74,7 +60,7 @@ func (r row) listState() string { return r.stateWith(true) }
 
 func (r row) stateWith(removed bool) string {
 	if r.kind != "service" {
-		return resourcestatus.DestinationStatus(deref(r.status), r.replicas)
+		return resourcestatus.DestinationStatus(phpvalue.OrEmpty(r.status), r.replicas)
 	}
 	if r.starting {
 		return "starting:unhealthy"
@@ -95,12 +81,12 @@ func (r row) stateWith(removed bool) string {
 
 // unhealthyStatus is scopeNotHealthyRunning(), for a stored status.
 func (r row) unhealthyStatus() bool {
-	status := strings.ToLower(deref(r.status))
+	status := strings.ToLower(phpvalue.OrEmpty(r.status))
 	return !strings.HasPrefix(status, "running") || strings.Contains(status, "unhealthy") || strings.Contains(status, "degraded") || strings.Contains(status, "restarting")
 }
 
 func looksHealthy(status string) bool {
-	status = apiwrite.Lower(status)
+	status = phpvalue.ASCIILower(status)
 	for _, bad := range []string{"unhealthy", "degraded", "exited", "restarting"} {
 		if strings.Contains(status, bad) {
 			return false
@@ -152,9 +138,7 @@ func (c *call) inventory(models []string, where, order string, args ...any) ([]r
  CASE WHEN r.model='service' THEN (SELECT json_agg(json_build_object('status',status,'excluded',COALESCE(exclude_from_status,false),'removed',COALESCE(is_removed_from_compose,false)) ORDER BY pos,id) FROM (
   SELECT 1 AS pos,id,status,exclude_from_status,is_removed_from_compose FROM service_applications WHERE service_id=r.id AND deleted_at IS NULL
   UNION ALL SELECT 2,id,status,exclude_from_status,is_removed_from_compose FROM service_databases WHERE service_id=r.id AND deleted_at IS NULL) x) END,
- COALESCE(r.model='service' AND (SELECT properties->>'status' IN ('queued','in_progress') AND COALESCE(updated_at,created_at) > $2::timestamp -
-  CASE WHEN properties->>'status'='queued' THEN interval '600 seconds' ELSE interval '900 seconds' END
-  FROM activity_log WHERE properties->>'type_uuid'=r.uuid ORDER BY created_at DESC LIMIT 1),false)
+ COALESCE(r.model='service' AND `+resourcestatus.ServiceStartingUntil+`>$2::timestamp,false)
  FROM (`+strings.Join(union, " UNION ALL ")+`) r(pos,model,id,uuid,name,description,status,environment_id,destination_type,destination_id,fqdn,git_repository,server_id)
  JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
  WHERE p.team_id=$1 AND (`+where+`) ORDER BY `+order, append([]any{c.p.TeamID, c.now()}, args...)...)
@@ -237,7 +221,7 @@ func (c *call) filters(names ...string) (where string, given fields, args []any,
 			continue
 		}
 		text, _ := value.(string)
-		blank := text == "" || strings.Trim(text, " \n\r\t\v\x00") == "" && !strings.HasSuffix(name, "_uuid")
+		blank := text == "" || phpvalue.Trim(text) == "" && !strings.HasSuffix(name, "_uuid")
 		if blank {
 			label := name
 			if name == "tag" || name == "name" {
@@ -250,7 +234,7 @@ func (c *call) filters(names ...string) (where string, given fields, args []any,
 			continue
 		}
 		if name == "name" {
-			text = apiwrite.Lower(text)
+			text = phpvalue.ASCIILower(text)
 		}
 		args = append(args, text)
 		parts = append(parts, fmt.Sprintf(listFilters[name], len(args)+2))

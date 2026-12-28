@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 var digest = regexp.MustCompile(`(?i)^(.+)@sha256:([a-f0-9]{64})\n?$`)
@@ -17,11 +17,11 @@ var leadingInt = regexp.MustCompile(`^[ \t\n\r\v\f]*[+-]?[0-9]+`)
 // ExposedPort is get_port_from_dockerfile(), or "80" for a Dockerfile without EXPOSE.
 func ExposedPort(dockerfile string) string {
 	for line := range strings.SplitSeq(dockerfile, "\n") {
-		line = php.TrimSpace(line)
+		line = phpvalue.Trim(line)
 		if !strings.HasPrefix(line, "EXPOSE") {
 			continue
 		}
-		port, _ := strconv.Atoi(php.TrimSpace(leadingInt.FindString(php.TrimSpace(strings.ReplaceAll(line, "EXPOSE", "")))))
+		port, _ := strconv.Atoi(phpvalue.Trim(leadingInt.FindString(phpvalue.Trim(strings.ReplaceAll(line, "EXPOSE", "")))))
 		return strconv.Itoa(port)
 	}
 	return "80"

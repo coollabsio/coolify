@@ -84,7 +84,7 @@ func (s *publicCheck) find() error {
 		return nil
 	}
 	if s.at.Github == nil {
-		return webshell.PlainText("The public GitHub source is missing.")
+		return webauth.Refusal("The public GitHub source is missing.")
 	}
 	client := gitClient(s.c)
 	source, err := client.Github(s.c, s.at.Github.ID)
@@ -113,7 +113,7 @@ func (s *publicCheck) find() error {
 			branch = branch[:strings.LastIndexByte(branch, '/')]
 			continue
 		}
-		return webshell.PlainText(err.Error())
+		return webauth.Refusal(err.Error())
 	}
 }
 
@@ -186,7 +186,7 @@ func CheckPublic(c *webauth.Context) (*webauth.Response, error) {
 // failedToast is errorToast(): the error as a toast, after more props.
 func failedToast(c *webauth.Context, err error, more inertia.Props) (*webauth.Response, error) {
 	if refused, ok := errors.AsType[createapplication.RepositoryError](err); ok {
-		err = webshell.PlainText(refused)
+		err = webauth.Refusal(refused)
 	}
 	if places.IsMissing(err) {
 		return nil, webauth.NotFound
@@ -270,17 +270,6 @@ func browse(c *webauth.Context, in apiwrite.Input) (*browsed, error) {
 
 var providerRules = []apiwrite.FieldRules{apiwrite.F("provider", "required|string|in:github,gitlab,gitea"), apiwrite.F("app_id", "required|integer")}
 
-func member(value any, path ...string) any {
-	for _, key := range path {
-		object, _ := value.(*apiwrite.Map)
-		if object == nil {
-			return nil
-		}
-		value = object.Get(key)
-	}
-	return value
-}
-
 func Repositories(c *webauth.Context) (*webauth.Response, error) {
 	in := c.Form()
 	if errs := in.Validate(nil, providerRules...); errs.Any() {
@@ -297,12 +286,12 @@ func Repositories(c *webauth.Context) (*webauth.Response, error) {
 		list, err = b.client.OAuthRepositories(c, b.oauth, b.groups)
 	}
 	if err != nil {
-		return failedToast(c, webshell.PlainText(err.Error()), nil)
+		return failedToast(c, webauth.Refusal(err.Error()), nil)
 	}
 	out := []inertia.Props{}
 	for _, item := range list {
-		repository := inertia.P("id", member(item, "id"), "name", member(item, "name"), "full_name", member(item, "full_name"),
-			"path_with_namespace", member(item, "path_with_namespace"), "owner", member(item, "owner", "login"), "default_branch", member(item, "default_branch"))
+		repository := inertia.P("id", phpvalue.At(item, "id"), "name", phpvalue.At(item, "name"), "full_name", phpvalue.At(item, "full_name"),
+			"path_with_namespace", phpvalue.At(item, "path_with_namespace"), "owner", phpvalue.At(item, "owner", "login"), "default_branch", phpvalue.At(item, "default_branch"))
 		if b.oauth != nil {
 			// The lists of GitLab and Gitea have only the fields that their form shows.
 			hidden := map[string]string{"gitlab": "full_name", "gitea": "path_with_namespace"}[b.oauth.Kind]
@@ -341,7 +330,7 @@ func Branches(c *webauth.Context) (*webauth.Response, error) {
 		list, err = b.client.OAuthBranches(c, b.oauth, in.Text("path"))
 	}
 	if err != nil {
-		return failedToast(c, webshell.PlainText(err.Error()), nil)
+		return failedToast(c, webauth.Refusal(err.Error()), nil)
 	}
 	standard := "main"
 	if in.Get("default_branch") != nil {
@@ -354,7 +343,7 @@ func Branches(c *webauth.Context) (*webauth.Response, error) {
 		}
 	}
 	for _, branch := range list {
-		if name, ok := member(branch, "name").(string); ok {
+		if name, ok := phpvalue.At(branch, "name").(string); ok {
 			if names = append(names, name); name == standard {
 				selected = standard
 			}

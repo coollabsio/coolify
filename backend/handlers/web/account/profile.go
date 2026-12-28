@@ -13,7 +13,6 @@ import (
 	"math/big"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +21,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/pictures"
 	"app/internal/webaction"
 	"app/internal/webauth"
@@ -183,18 +183,18 @@ func asciiInitial(name, instead string) string {
 // answerProfile is the page again, at the URL of the page that sent the form, with toasts.
 func answerProfile(c *webauth.Context, toasts []inertia.Props, failed inertia.Props, dialog string) (*webauth.Response, error) {
 	if len(toasts) > 0 {
-		webaction.Flash(c, toasts[0])
+		webshell.FlashToast(c, toasts[0])
 	}
 	c.RenderAs(c.Path("profile"))
 	return profilePage(c, failed, dialog)
 }
 
 func profileToast(c *webauth.Context, kind, text string) (*webauth.Response, error) {
-	return answerProfile(c, []inertia.Props{webaction.Toast(kind, text)}, nil, "")
+	return answerProfile(c, []inertia.Props{webshell.Toast(kind, text)}, nil, "")
 }
 
 func profileError(c *webauth.Context, err error) (*webauth.Response, error) {
-	text, ok := webaction.ErrorText(c, err)
+	text, ok := webaction.FormErrorText(c, err)
 	if !ok {
 		return nil, err
 	}
@@ -307,7 +307,7 @@ func EmailChange(run func(*webauth.Context) (step, error)) webauth.Handler {
 		if outcome.changed {
 			c.Flash("closeEmailDialog", true)
 		}
-		return answerProfile(c, []inertia.Props{webaction.Toast(outcome.kind, outcome.text)}, nil, outcome.dialog)
+		return answerProfile(c, []inertia.Props{webshell.Toast(outcome.kind, outcome.text)}, nil, outcome.dialog)
 	}
 }
 
@@ -338,7 +338,7 @@ func RequestEmail(c *webauth.Context) (step, error) {
 	if taken {
 		return step{}, webauth.Fail("new_email", "The new email has already been taken.")
 	}
-	address := apiwrite.Lower(form.Text("new_email"))
+	address := phpvalue.ASCIILower(form.Text("new_email"))
 	if c.App.Env != "local" {
 		if allowed, wait, err := c.Limit("email-change:user:"+strconv.FormatInt(c.User.ID, 10), 1, 120); err != nil {
 			return step{}, err
@@ -364,7 +364,7 @@ func RequestEmail(c *webauth.Context) (step, error) {
 }
 
 func limitAddress(c *webauth.Context, address string) (step, bool, error) {
-	allowed, _, err := c.Limit(fmt.Sprintf("email-change:email:%x", md5.Sum([]byte(apiwrite.Lower(address)))), 3, 3600)
+	allowed, _, err := c.Limit(fmt.Sprintf("email-change:email:%x", md5.Sum([]byte(phpvalue.ASCIILower(address)))), 3, 3600)
 	return step{kind: "error", text: "This email address has received too many verification requests. Please try again later."}, !allowed, err
 }
 
@@ -408,7 +408,7 @@ func VerifyEmail(c *webauth.Context) (step, error) {
 			return step{kind: "error", text: fmt.Sprintf("Too many verification attempts. Please wait %d minutes before trying again.", (wait+59)/60)}, nil
 		}
 	}
-	const wrong = webaction.Refusal("Invalid or expired verification code.")
+	const wrong = webauth.Refusal("Invalid or expired verification code.")
 	plan, err := c.Plan()
 	if err != nil {
 		return step{}, err
@@ -540,7 +540,7 @@ func RenamePasskey(c *webauth.Context) (*webauth.Response, error) {
 	}
 	value := c.Form().Get("name")
 	if text, ok := value.(string); ok {
-		value = strings.Trim(text, " \t\n\r\x00\x0b")
+		value = phpvalue.Trim(text)
 	}
 	form := apiwrite.Input{Map: apiwrite.M("name", value)}
 	if errs := form.Validate(nil, apiwrite.F("name", "required|string|max:255")); errs.Any() {

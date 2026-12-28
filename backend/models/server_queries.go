@@ -43,3 +43,6 @@ func (m *ServerSetting) EffectiveRole() string {
 	}
 	return "both"
 }
+
+// IsSwarm is Server::isSwarm().
+func (m *ServerSetting) IsSwarm() bool { return m.IsSwarmManager || m.IsSwarmWorker }

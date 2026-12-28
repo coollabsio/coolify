@@ -12,6 +12,7 @@ import (
 	settings "app/internal/config"
 	"app/internal/inertia"
 	"app/internal/phpserialize"
+	"app/internal/phpvalue"
 	"app/internal/proxy"
 	"app/internal/remote"
 	"app/internal/webaction"
@@ -48,19 +49,12 @@ func mode(value string) string {
 	return "shell"
 }
 
-func nullable(text string) any {
-	if text == "" {
-		return nil
-	}
-	return text
-}
-
 // newToken is TerminalSessionService::issue(). container is "" for a shell on the server.
 func newToken(c *webauth.Context, cache remote.RedisCache, s *servers.Server, container, mode string) (string, error) {
 	token := str.Random(64)
 	return token, cache.PutValue(c, tokenKey(token), apiwrite.M(
-		"user_id", c.User.ID, "team_id", c.Team.ID, "server_uuid", s.UUID, "container", nullable(container), "mode", mode,
-		"client_ip", c.ClientIP(), "user_agent", nullable(c.R.UserAgent())), tokenLifetime)
+		"user_id", c.User.ID, "team_id", c.Team.ID, "server_uuid", s.UUID, "container", phpvalue.OrNil(container), "mode", mode,
+		"client_ip", c.ClientIP(), "user_agent", phpvalue.OrNil(c.R.UserAgent())), tokenLifetime)
 }
 
 // take reads a token and deletes it, so that it works one time. It returns nil for an unknown token.
@@ -129,7 +123,7 @@ func Redeem(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	id := str.Random(64)
-	live := phpserialize.From(apiwrite.M("user_id", c.User.ID, "team_id", s.TeamID, "server_uuid", s.UUID, "server_name", s.Name, "container", nullable(container), "mode", kind,
+	live := phpserialize.From(apiwrite.M("user_id", c.User.ID, "team_id", s.TeamID, "server_uuid", s.UUID, "server_name", s.Name, "container", phpvalue.OrNil(container), "mode", kind,
 		"client_ip", payload.Get("client_ip"), "user_agent", payload.Get("user_agent"), "started_at", c.App.Now().Unix()))
 	if err := env.Cache.PutValue(c, sessionKey(id), live, sessionLifetime); err != nil {
 		return nil, err

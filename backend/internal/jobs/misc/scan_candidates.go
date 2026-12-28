@@ -52,7 +52,7 @@ func refreshCandidatesJob(ctx context.Context, d *live.Deps, raw json.RawMessage
 	if !exists {
 		return live.ErrMissingModel
 	}
-	env := environment(d)
+	env := d.ServerEnv()
 	scan, err := loadVersionScan(ctx, d, id)
 	if err != nil {
 		return err
@@ -84,7 +84,7 @@ func refreshCandidatesJob(ctx context.Context, d *live.Deps, raw json.RawMessage
 func versionCheckFailed(ctx context.Context, d *live.Deps, raw json.RawMessage, _ error) error {
 	id := checkedScan(raw)
 	scan, err := loadVersionScan(ctx, d, id)
-	if err := cmp.Or(imagescan.ForgetCheck(ctx, environment(d).Cache, id), err); err != nil || scan == nil {
+	if err := cmp.Or(imagescan.ForgetCheck(ctx, d.Cache(), id), err); err != nil || scan == nil {
 		return err
 	}
 	return cmp.Or(imagescan.GiveUpCheck(ctx, d.Write, id), d.Queue.Push(ctx, handoff.Job{Class: `App\Events\ImageScanUpdated`,

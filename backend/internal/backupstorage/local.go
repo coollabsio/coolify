@@ -12,7 +12,6 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/live"
 	"app/internal/remote"
-	"app/internal/stopping"
 )
 
 // Root is backup_dir().
@@ -33,7 +32,7 @@ func DeleteLocal(ctx context.Context, d *live.Deps, s *remote.Server, must bool,
 	if len(files) == 0 {
 		return nil
 	}
-	if _, err := d.Remote.Run(ctx, s, []string{"rm -f " + stopping.QuoteAll(files)}, remote.Opts{IgnoreErrors: !must}); err != nil {
+	if _, err := d.Remote.Run(ctx, s, []string{"rm -f " + remote.QuoteAll(files)}, remote.Opts{IgnoreErrors: !must}); err != nil {
 		return err
 	}
 	var folders []string

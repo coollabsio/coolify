@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"slices"
-	"strconv"
 
 	"app/internal/apiwrite"
 	"app/internal/cloudtokens"
@@ -13,12 +11,13 @@ import (
 	"app/internal/jobs/ops"
 	"app/internal/logdrain"
 	"app/internal/phpvalue"
+	"app/internal/places"
 	"app/internal/privatekeys"
-	"app/internal/serversetup"
 	"app/internal/serverstate"
 	"app/internal/sshkeys"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -60,7 +59,7 @@ func SwarmUpdate(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		if !uses {
-			return webaction.Refusal("Docker Swarm is deprecated and cannot be enabled for new teams.")
+			return webauth.Refusal("Docker Swarm is deprecated and cannot be enabled for new teams.")
 		}
 		return SaveSettings(u, server, settings, "ui.server.settings_updated", apiwrite.M("is_swarm_manager", manager, "is_swarm_worker", worker))
 	})
@@ -71,7 +70,7 @@ func SwarmUpdate(c *webauth.Context) (*webauth.Response, error) {
 		}
 		form = inertia.P("isSwarmManager", manager, "isSwarmWorker", worker)
 	} else {
-		Toast(c, "success", "Swarm settings updated.")
+		webshell.FlashToast(c, webshell.HtmlToast("success", "Swarm settings updated."))
 	}
 	RenderAs(c, s, "server.swarm")
 	return swarmPage(c, form)
@@ -106,7 +105,7 @@ func AdvancedUpdate(c *webauth.Context) (*webauth.Response, error) {
 		}
 		if !apiwrite.ValidateCron(in.Text("serverDiskUsageCheckFrequency")) {
 			invalidCron = true
-			return webaction.Refusal("Invalid Cron / Human expression for Disk Usage Check Frequency.")
+			return webauth.Refusal("Invalid Cron / Human expression for Disk Usage Check Frequency.")
 		}
 		values := apiwrite.M()
 		for _, field := range advancedFields {
@@ -119,16 +118,13 @@ func AdvancedUpdate(c *webauth.Context) (*webauth.Response, error) {
 		if !flashFailure(c, err) {
 			return nil, err
 		}
-		var invalid webaction.InvalidForm
-		if errors.As(err, &invalid) {
-			messages = webaction.FirstMessages(invalid.Errors)
-		}
+		messages = webaction.InvalidFields(err)
 		if invalidCron {
 			form = form.With(advancedFields[0].name, s.Settings.Get(advancedFields[0].column))
 		}
 	} else {
 		form = nil
-		Toast(c, "success", "Server updated.")
+		webshell.FlashToast(c, webshell.HtmlToast("success", "Server updated."))
 	}
 	RenderAs(c, s, "server.advanced")
 	return advancedPage(c, form, messages)
@@ -136,7 +132,7 @@ func AdvancedUpdate(c *webauth.Context) (*webauth.Response, error) {
 
 // keyAnswer shows the private key page with a toast.
 func keyAnswer(c *webauth.Context, s *Server, kind, html string) (*webauth.Response, error) {
-	Toast(c, kind, html)
+	webshell.FlashToast(c, webshell.HtmlToast(kind, html))
 	RenderAs(c, s, "server.private-key")
 	return privateKeyPage(c, nil)
 }
@@ -151,7 +147,7 @@ func keyFailure(c *webauth.Context, s *Server, err error) (*webauth.Response, er
 
 // unreachable is SetServerPrivateKey::unreachableMessage().
 func unreachable(problem string) error {
-	return webaction.RefusedHTML(`Server is not reachable.<br><br>Check this <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help.<br><br>Error: ` + serversetup.EscapeHTML(problem))
+	return webaction.RefusedHTML(`Server is not reachable.<br><br>Check this <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help.<br><br>Error: ` + phpvalue.EscapeHTML(problem))
 }
 
 // KeyUse is ServerPrivateKeyController::use().
@@ -160,7 +156,7 @@ func KeyUse(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	key, valid := integer(c.Form().Get("privateKeyId"))
+	key, valid := apiwrite.FilterInt(c.Form().Get("privateKeyId"))
 	var owned bool
 	if valid {
 		if owned, err = models.ExistsOwned[models.PrivateKey](c, s.TeamID, "id=$2", key); err != nil {
@@ -256,7 +252,7 @@ func canCreateKey(c *webauth.Context) error {
 	if _, err := Find(c, c.Params["server_uuid"]); err != nil {
 		return err
 	}
-	allowed, err := canCreateAnyResource(c)
+	allowed, err := places.WritesTeam(c)
 	if err == nil && !allowed {
 		err = webauth.Forbidden
 	}
@@ -271,7 +267,7 @@ func KeyInspect(c *webauth.Context) (*webauth.Response, error) {
 	return c.JSON(http.StatusOK, privatekeys.Inspect(c.Form().Get("value")))
 }
 
-const switchedTeam = webaction.Refusal("You switched to another team after this page was opened. Nothing was created. Reload the page and try again.")
+const switchedTeam = webauth.Refusal("You switched to another team after this page was opened. Nothing was created. Reload the page and try again.")
 
 // openedForTeam checks that the form was opened for the current team.
 func openedForTeam(c *webauth.Context) error {
@@ -341,21 +337,21 @@ func TokenValidate(c *webauth.Context) (*webauth.Response, error) {
 		}
 	}
 	if token == nil {
-		Toast(c, "error", "No "+name+" token is associated with this server.")
+		webshell.FlashToast(c, webshell.HtmlToast("error", "No "+name+" token is associated with this server."))
 		return tokenAnswer(c, s, nil)
 	}
 	response, err := c.App.Write.HTTP.Do(c, cloudtokens.Request(token.Provider, token.Token.Text(c.App.Crypt)))
 	if err != nil {
-		Toast(c, "error", serversetup.EscapeHTML(err.Error()))
+		webshell.FlashToast(c, webshell.Toast("error", err.Error()))
 		return tokenAnswer(c, s, nil)
 	}
 	if err := s.auditToken(c, "ui.server.cloud_token_validated", token, "valid", response.Successful()); err != nil {
 		return nil, err
 	}
 	if response.Successful() {
-		Toast(c, "success", name+" token is valid and working.")
+		webshell.FlashToast(c, webshell.HtmlToast("success", name+" token is valid and working."))
 	} else {
-		Toast(c, "error", name+" token is invalid or has insufficient permissions.")
+		webshell.FlashToast(c, webshell.HtmlToast("error", name+" token is invalid or has insufficient permissions."))
 	}
 	return tokenAnswer(c, s, nil)
 }
@@ -404,13 +400,13 @@ func TokenUse(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	var token *models.CloudProviderToken
-	if id, valid := integer(c.Form().Get("tokenId")); valid {
+	if id, valid := apiwrite.FilterInt(c.Form().Get("tokenId")); valid {
 		if token, err = models.FirstOwned[models.CloudProviderToken](c, s.TeamID, "", "id=$2", id); err != nil {
 			return nil, err
 		}
 	}
 	if token == nil {
-		Toast(c, "error", "You are not allowed to use this token.")
+		webshell.FlashToast(c, webshell.HtmlToast("error", "You are not allowed to use this token."))
 		return tokenAnswer(c, s, nil)
 	}
 	if err := s.Authorize(c); err != nil {
@@ -422,7 +418,7 @@ func TokenUse(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	if problem != "" {
-		Toast(c, "error", serversetup.EscapeHTML(problem))
+		webshell.FlashToast(c, webshell.Toast("error", problem))
 		return tokenAnswer(c, s, nil)
 	}
 	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
@@ -434,7 +430,7 @@ func TokenUse(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	Toast(c, "success", name+" token updated successfully.")
+	webshell.FlashToast(c, webshell.HtmlToast("success", name+" token updated successfully."))
 	return tokenAnswer(c, s, nil)
 }
 
@@ -463,10 +459,10 @@ func TokenStore(c *webauth.Context) (*webauth.Response, error) {
 			return nil, err
 		}
 	case token == nil:
-		Toast(c, "error", "Invalid API token. Please check your token and try again.")
+		webshell.FlashToast(c, webshell.HtmlToast("error", "Invalid API token. Please check your token and try again."))
 	default:
 		c.Flash("tokenAdded", token.ID)
-		Toast(c, "success", "Cloud provider token added successfully.")
+		webshell.FlashToast(c, webshell.HtmlToast("success", "Cloud provider token added successfully."))
 	}
 	return tokenAnswer(c, s, nil)
 }
@@ -548,10 +544,7 @@ func logDrainAnswer(c *webauth.Context, s *Server, form inertia.Props, err error
 		if !flashFailure(c, err) {
 			return nil, err
 		}
-		var invalid webaction.InvalidForm
-		if errors.As(err, &invalid) {
-			messages = webaction.FirstMessages(invalid.Errors)
-		}
+		messages = webaction.InvalidFields(err)
 	}
 	RenderAs(c, s, "server.log-drains")
 	return logDrainsPage(c, form, messages, selected)
@@ -578,7 +571,7 @@ func LogDrainsSubmit(c *webauth.Context) (*webauth.Response, error) {
 	})
 	if err == nil {
 		form = nil
-		Toast(c, "success", "Settings saved.")
+		webshell.FlashToast(c, webshell.HtmlToast("success", "Settings saved."))
 	}
 	return logDrainAnswer(c, s, form, err, selected)
 }
@@ -599,7 +592,7 @@ func LogDrainsToggle(c *webauth.Context) (*webauth.Response, error) {
 	case !s.Admin(c):
 		err = webauth.Forbidden
 	case kind.Label() == "":
-		err = webaction.Refusal("Unknown log drain type.")
+		err = webauth.Refusal("Unknown log drain type.")
 	case s.LogDrain.String == string(kind):
 		success = "Log drain service stopped."
 		err = s.switchLogDrain(c, nil, nil, "ui.server.log_drain.disabled", kind, logdrain.Stop)
@@ -613,7 +606,7 @@ func LogDrainsToggle(c *webauth.Context) (*webauth.Response, error) {
 		form = nil
 	}
 	if err == nil {
-		Toast(c, "success", success)
+		webshell.FlashToast(c, webshell.HtmlToast("success", success))
 	}
 	return logDrainAnswer(c, s, form, err, selected)
 }
@@ -666,7 +659,7 @@ func metricsInput(c *webauth.Context) apiwrite.Input {
 func metricsAnswer(c *webauth.Context, s *Server, form inertia.Props, err error, success string) (*webauth.Response, error) {
 	if err == nil {
 		form = nil
-		Toast(c, "success", success)
+		webshell.FlashToast(c, webshell.HtmlToast("success", success))
 	} else if !flashFailure(c, err) {
 		return nil, err
 	}
@@ -710,7 +703,7 @@ func MetricsToggle(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		if reason := s.sentinelUnavailable(); enable && reason != "" {
-			return webaction.Refusal(reason)
+			return webauth.Refusal(reason)
 		}
 		if err := models.UpdateQuietly(u.Ctx, settings, apiwrite.M("is_metrics_enabled", enable)); err != nil {
 			return err
@@ -738,14 +731,4 @@ func MetricsToggle(c *webauth.Context) (*webauth.Response, error) {
 		err = ops.StartSentinel(c, dependencies(c), env, s.ID, true)
 	}
 	return metricsAnswer(c, s, nil, err, success)
-}
-
-// integer is filter_var($value, FILTER_VALIDATE_INT) of a form value.
-func integer(value any) (int64, bool) {
-	text := phpvalue.Trim(apiwrite.String(value))
-	n, err := strconv.ParseInt(text, 10, 64)
-	if err != nil || strconv.FormatInt(n, 10) != text && !slices.Contains([]string{"+" + strconv.FormatInt(n, 10), "-0"}, text) {
-		return 0, false
-	}
-	return n, true
 }

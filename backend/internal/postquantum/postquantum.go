@@ -17,6 +17,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 )
 
 var (
@@ -64,14 +65,7 @@ func isInterim(key string) bool {
 
 // Algorithm is the name of an algorithm with its badge. An empty name is null.
 func Algorithm(name, kind string) inertia.Props {
-	return inertia.P("name", orNil(name), "badge", Badge(name, kind))
-}
-
-func orNil(text string) any {
-	if text == "" {
-		return nil
-	}
-	return text
+	return inertia.P("name", phpvalue.OrNil(name), "badge", Badge(name, kind))
 }
 
 // Hop is one checked connection. Empty texts are not known.
@@ -91,8 +85,8 @@ func (h Hop) Props() inertia.Props {
 	if h.RSAKeyExchange {
 		issues = append(issues, "no forward secrecy")
 	}
-	return inertia.P("from", h.From, "to", h.To, "error", orNil(h.Error), "keyExchange", Algorithm(h.KeyExchange, KeyExchange),
-		"certificate", Algorithm(h.Certificate, Certificate), "ca", orNil(h.CA), "tlsIssues", issues)
+	return inertia.P("from", h.From, "to", h.To, "error", phpvalue.OrNil(h.Error), "keyExchange", Algorithm(h.KeyExchange, KeyExchange),
+		"certificate", Algorithm(h.Certificate, Certificate), "ca", phpvalue.OrNil(h.CA), "tlsIssues", issues)
 }
 
 // Check is PostQuantum::checkDomains(): the TLS connections to each domain, through its DNS records and at the address of the

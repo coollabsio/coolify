@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"app/internal/canvasview"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -57,7 +57,7 @@ func Index(c *webauth.Context) (*webauth.Response, error) {
 	}
 	items := []inertia.Props{}
 	for _, p := range projects {
-		slices.SortStableFunc(p.Servers, webshell.CompareNatural)
+		slices.SortStableFunc(p.Servers, phpvalue.CompareNatural)
 		icon, err := c.ImageURL(p.Icon, "project.icon", "project_uuid", p.UUID)
 		if err != nil {
 			return nil, err
@@ -131,7 +131,7 @@ func environmentsPage(c *webauth.Context, at *places.Place) (*webauth.Response, 
 		edit, create = c.Path("project.edit", "project_uuid", p.UUID), c.Path("project.environment.store", "project_uuid", p.UUID)
 	}
 	return c.Render("Project/Show", inertia.P(
-		"title", webshell.Limit(p.Name, 10)+" > Environments | Coolify",
+		"title", phpvalue.Shorten(p.Name, 10)+" > Environments | Coolify",
 		"project", inertia.P("uuid", p.UUID, "name", p.Name, "editUrl", edit, "listUrl", c.Path("project.show", "project_uuid", p.UUID),
 			"canvasUrl", c.Path("project.canvas", "project_uuid", p.UUID)),
 		"environments", rows, "viewMode", canvasview.ShownView(c, "project", "grid"), "createEnvironmentUrl", create, "listViewUrl", c.Path("shell.list-view", "page", "project"),
@@ -141,7 +141,7 @@ func environmentsPage(c *webauth.Context, at *places.Place) (*webauth.Response, 
 // compareEnvironments is Environment::compareNames().
 func compareEnvironments(a, b string) int {
 	rank := func(name string) int {
-		if i := slices.Index([]string{"production", "staging", "development"}, strings.ToLower(name)); i >= 0 {
+		if i := slices.Index([]string{"production", "staging", "development"}, phpvalue.ASCIILower(name)); i >= 0 {
 			return i
 		}
 		return 3
@@ -149,7 +149,7 @@ func compareEnvironments(a, b string) int {
 	if n := rank(a) - rank(b); n != 0 {
 		return n
 	}
-	return webshell.CompareNatural(a, b)
+	return phpvalue.CompareNatural(a, b)
 }
 
 // syncState is the coolify.json badge of an environment, from ConfigSyncStatus and configSyncSummary().

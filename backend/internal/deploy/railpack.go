@@ -5,8 +5,10 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	settings "app/internal/config"
 	"app/internal/dockerconf"
 	"app/internal/envvars"
+	"app/internal/phpvalue"
 	"app/internal/projectconfig"
 	"app/internal/remote"
 	"app/models"
@@ -38,7 +40,7 @@ func (d *deployment) buildRailpackImage() {
 		command{text: d.inHelper("cat " + railpackPlan), hidden: true, save: "railpack_plan"},
 	)
 	if plan, printed := d.saved["railpack_plan"]; printed {
-		if dockerconf.Dev() {
+		if settings.Get().Local() {
 			d.hiddenLine("Final Railpack plan: " + plan)
 		} else if parsed, _ := decodeDocument(plan); php.IsArray(parsed) {
 			// The names of the variables stay out of the log.
@@ -129,9 +131,9 @@ func (d *deployment) writeRailpackConfig() string {
 	// The repository can have symbolic links at these names. Without the removal, Coolify would write to their targets.
 	d.run(
 		command{text: d.inHelper("if [ -L " + directory + " ]; then rm -f " + directory + "; fi; mkdir -p " + directory), hidden: true},
-		command{text: d.inHelper("rm -f " + target + " && echo '" + encode(railpackConfigFile(config)) + "' | base64 -d | tee " + target + " > /dev/null"), hidden: true},
+		command{text: d.inHelper("rm -f " + target + " && echo '" + phpvalue.Base64(railpackConfigFile(config)) + "' | base64 -d | tee " + target + " > /dev/null"), hidden: true},
 	)
-	if dockerconf.Dev() {
+	if settings.Get().Local() {
 		d.hiddenLine("Generated Railpack config: " + prettyJSON(config))
 	}
 	return railpackConfig

@@ -1,10 +1,14 @@
 package apiwrite
 
-import "strings"
+import (
+	"strings"
+
+	"app/internal/phpvalue"
+)
 
 func init() {
 	RegisterMutator("environment", "name", func(_ *Unit, _ *Record, value any) (any, error) {
-		return strings.ReplaceAll(Trim(Lower(String(value))), "/", "-"), nil
+		return strings.ReplaceAll(phpvalue.StrTrim(phpvalue.ASCIILower(String(value))), "/", "-"), nil
 	})
 	RegisterHook("project", "created", func(u *Unit, rec *Record) error {
 		if _, err := u.Create("project_setting", M("project_id", rec.ID())); err != nil {

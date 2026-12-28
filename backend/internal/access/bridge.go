@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"app/internal/apipage"
 )
 
 // Bridge marks a request that the MCP server sends to an API route in this
@@ -65,7 +67,5 @@ func denyMCP(w http.ResponseWriter, r *http.Request) {
 			request.ID = nil
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": request.ID, "error": map[string]any{"code": -32003, "message": exceedsMessage}})
+	apipage.Write(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": request.ID, "error": map[string]any{"code": -32003, "message": exceedsMessage}})
 }

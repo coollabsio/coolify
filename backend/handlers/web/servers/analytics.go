@@ -14,10 +14,12 @@ import (
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/jobs/ops"
+	"app/internal/phpvalue"
 	"app/internal/proxy"
 	"app/internal/traffic"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -119,8 +121,8 @@ func analyticsPage(c *webauth.Context, form inertia.Props) (*webauth.Response, e
 		if s.ProxyType() == proxy.Caddy {
 			note = caddyRedeployNote
 		}
-		settings = inertia.P("enabled", enabled, "unsupportedReason", optional(s.trafficUnsupported()), "caddyRedeployNote", note,
-			"outdatedCaddyImage", optional(s.outdatedCaddyImage()), "recommendedCaddyImage", recommendedCaddyImage, "form", form,
+		settings = inertia.P("enabled", enabled, "unsupportedReason", phpvalue.OrNil(s.trafficUnsupported()), "caddyRedeployNote", note,
+			"outdatedCaddyImage", phpvalue.OrNil(s.outdatedCaddyImage()), "recommendedCaddyImage", recommendedCaddyImage, "form", form,
 			"urls", inertia.P("save", c.Path("server.analytics.save", "server_uuid", s.UUID), "toggle", c.Path("server.analytics.toggle", "server_uuid", s.UUID)))
 	}
 	load := func() (any, error) {
@@ -175,7 +177,7 @@ func AnalyticsSave(c *webauth.Context) (*webauth.Response, error) {
 	form := props(in)
 	if err == nil {
 		form = nil
-		Toast(c, "success", "Traffic analytics settings updated. Restarting Sentinel.")
+		webshell.FlashToast(c, webshell.HtmlToast("success", "Traffic analytics settings updated. Restarting Sentinel."))
 	} else if !flashFailure(c, err) {
 		return nil, err
 	}
@@ -202,7 +204,7 @@ func AnalyticsToggle(c *webauth.Context) (*webauth.Response, error) {
 		})
 	}
 	if err == nil {
-		Toast(c, "success", message)
+		webshell.FlashToast(c, webshell.HtmlToast("success", message))
 	} else if !flashFailure(c, err) {
 		return nil, err
 	}
@@ -215,7 +217,7 @@ func (s *Server) toggleAnalytics(c *webauth.Context, enable bool) (message strin
 		return "", err
 	}
 	if reason := s.trafficUnsupported(); enable && reason != "" {
-		return "", webaction.Refusal(reason)
+		return "", webauth.Refusal(reason)
 	}
 	kind := s.ProxyType()
 	hasProxy := kind == proxy.Traefik || kind == proxy.Caddy

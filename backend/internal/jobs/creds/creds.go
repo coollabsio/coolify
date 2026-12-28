@@ -11,7 +11,6 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/live"
 	"app/internal/notify"
-	"app/internal/remote"
 	"app/internal/storageprobe"
 	"app/models"
 )
@@ -29,7 +28,7 @@ func init() {
 // revalidateStorages tests the storages that failed again. It stops after a time budget, and the next run continues
 // after the last storage.
 func revalidateStorages(ctx context.Context, d *live.Deps, _ json.RawMessage) error {
-	cache := remote.RedisCache{Values: d.Redis, Prefix: d.CachePrefix}
+	cache := d.Cache()
 	deadline := d.Now().Add(revalidateLimit)
 	saved, found, err := cache.Get(ctx, lastStorageKey)
 	if err != nil {

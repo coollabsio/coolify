@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"golang.org/x/text/width"
+	"app/internal/phpvalue"
 )
 
 // The escapes of App\Notifications\ImageScan\NotificationText.
@@ -14,7 +14,7 @@ var (
 	discordText  = regexp.MustCompile("([\\\\*_~`|>\\[\\]()#])")
 )
 
-func plainText(value string) string { return trim(controlText.ReplaceAllString(value, " ")) }
+func plainText(value string) string { return phpvalue.Trim(controlText.ReplaceAllString(value, " ")) }
 
 func discordEscape(value string) string {
 	return discordText.ReplaceAllString(plainText(value), `\$1`)
@@ -36,19 +36,4 @@ func markdownEscape(value string) string { return escapeMarkdown(plainText(value
 func clip(value string, length int) string {
 	runes := []rune(value)
 	return string(runes[:min(length, len(runes))])
-}
-
-// limit is Str::limit(). A wide character takes two columns.
-func limit(text string, columns int) string {
-	used := 0
-	for i, char := range text {
-		switch width.LookupRune(char).Kind() {
-		case width.EastAsianWide, width.EastAsianFullwidth:
-			used++
-		}
-		if used++; used > columns {
-			return strings.TrimRight(text[:i], " \n\r\t\v\x00") + "..."
-		}
-	}
-	return text
 }

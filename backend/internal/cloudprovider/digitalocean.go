@@ -8,6 +8,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 )
 
 // DigitalOcean is DigitalOceanService.
@@ -27,7 +28,7 @@ func (d *DigitalOcean) request(ctx context.Context, method, path string, query u
 		if failure, ok := value.(*apiwrite.Map); ok && failure.Has("message") {
 			message = failure.Get("message")
 		}
-		return nil, newAPIError("DigitalOcean", response, message, Get(value, "id"), nil)
+		return nil, newAPIError("DigitalOcean", response, message, phpvalue.Dig(value, "id"), nil)
 	}
 	return object(value)
 }
@@ -48,7 +49,7 @@ func (d *DigitalOcean) pages(ctx context.Context, path, key, kind string) ([]any
 			return nil, err
 		}
 		all = append(all, items...)
-		if apiwrite.Blank(Get(value, "links.pages.next")) {
+		if apiwrite.Blank(phpvalue.Dig(value, "links.pages.next")) {
 			return all, nil
 		}
 	}
@@ -132,7 +133,7 @@ func DropletIP(server *apiwrite.Map, ipv4, ipv6 bool) string {
 }
 
 func dropletIP(server *apiwrite.Map, version string) string {
-	networks, _ := list(Get(server, "networks."+version))
+	networks, _ := list(phpvalue.Dig(server, "networks."+version))
 	return text(find(networks, func(network *apiwrite.Map) bool {
 		return network.Get("type") == "public" && text(network.Get("ip_address")) != ""
 	}).Get("ip_address"))
@@ -146,7 +147,7 @@ func (d *DigitalOcean) FindDropletByIP(ctx context.Context, ip string) (*apiwrit
 	}
 	return find(droplets, func(server *apiwrite.Map) bool {
 		for _, version := range []string{"v4", "v6"} {
-			networks, _ := list(Get(server, "networks."+version))
+			networks, _ := list(phpvalue.Dig(server, "networks."+version))
 			if find(networks, func(network *apiwrite.Map) bool { return network.Get("ip_address") == ip }) != nil {
 				return true
 			}

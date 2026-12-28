@@ -88,11 +88,7 @@ func Open(u *apiwrite.Unit, app *apiwrite.Record) (*Application, error) {
 	if len(settings) == 0 {
 		return nil, errors.New("the application has no settings")
 	}
-	kind := "standalone_docker"
-	if app.Raw("destination_type") == apiwrite.ModelOf("swarm_docker").Class {
-		kind = "swarm_docker"
-	}
-	destinations, err := u.List(kind, "id", "id=$1", app.Raw("destination_id"))
+	destinations, err := u.List(apiwrite.Destination(app.Text("destination_type")).Type, "id", "id=$1", app.Raw("destination_id"))
 	if err != nil {
 		return nil, err
 	}

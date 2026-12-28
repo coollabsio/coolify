@@ -160,7 +160,7 @@ func (v *variables) value(entry any, row *apiwrite.Record) error {
 		value, meta, changed = "", apiwrite.M("form", "required"), !row.Exists
 	case kind != nil:
 		length := get(entry, "length")
-		if standard, ok := generatedLength[text(kind)]; ok && length == nil {
+		if standard, ok := generatedLength[apiwrite.String(kind)]; ok && length == nil {
 			length = standard
 		}
 		rotation := apiwrite.Int(or(get(entry, "rotation"), int64(0)))
@@ -175,13 +175,13 @@ func (v *variables) value(entry any, row *apiwrite.Record) error {
 			if err != nil {
 				return err
 			}
-			changed = current == nil || !filled(*current)
+			changed = current == nil || !apiwrite.Filled(*current)
 		}
 		if changed {
-			value = generate(text(kind), length)
+			value = generate(apiwrite.String(kind), length)
 		}
 	default:
-		ref := text(get(entry, "ref"))
+		ref := apiwrite.String(get(entry, "ref"))
 		meta = apiwrite.M("form", "ref", "ref", ref)
 		value = "{{" + ref + "}}"
 		if strings.HasPrefix(ref, "resource.") {
@@ -210,7 +210,7 @@ func (v *variables) follow(production *apiwrite.Record, stored *models.Environme
 			return err
 		}
 		meta := stored.ConfigMeta.Decode()
-		keeps = value != nil && filled(*value) && (required || !isCopy && (meta == nil || isEmpty(meta)))
+		keeps = value != nil && apiwrite.Filled(*value) && (required || !isCopy && (meta == nil || isEmpty(meta)))
 	}
 	copies := isCopy
 	if !copies {
@@ -259,7 +259,7 @@ func (v *variables) follow(production *apiwrite.Record, stored *models.Environme
 	}
 	// The hook of the save clears the flag when the value of a preview changes.
 	_, err = v.Tx.ExecContext(v.Ctx, "UPDATE environment_variables SET is_production_value_copy=$1, updated_at=$2 WHERE id=$3",
-		copies && value != nil && filled(*value), v.Now().UTC().Format(time.DateTime), preview.ID())
+		copies && value != nil && apiwrite.Filled(*value), v.Now().UTC().Format(time.DateTime), preview.ID())
 	return err
 }
 

@@ -21,6 +21,8 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	notices "app/internal/notify"
+	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/schedule"
 	"app/internal/stopping"
@@ -89,7 +91,7 @@ func databaseBackup(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 			return err
 		}
 	}
-	if updateErr := r.update(ctx, apiwrite.M("finished_at", stamp(d.Now()))); updateErr != nil {
+	if updateErr := r.update(ctx, apiwrite.M("finished_at", phptime.DateTime(d.Now()))); updateErr != nil {
 		return updateErr
 	}
 	if r.team != nil {
@@ -229,9 +231,9 @@ func (r *databaseRun) run(ctx context.Context) error {
 // failStale is markStaleExecutionsAsFailed().
 func (r *databaseRun) failStale(ctx context.Context) error {
 	return r.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		stale, err := models.List[models.ScheduledDatabaseBackupExecution](u.Ctx, "created_at DESC", "scheduled_database_backup_id = $1 AND status = 'running' AND created_at < $2", r.id, stamp(r.Now().Add(-2*seconds(r.timeout))))
+		stale, err := models.List[models.ScheduledDatabaseBackupExecution](u.Ctx, "created_at DESC", "scheduled_database_backup_id = $1 AND status = 'running' AND created_at < $2", r.id, phptime.DateTime(r.Now().Add(-2*seconds(r.timeout))))
 		for _, execution := range stale {
-			if err := models.Update(u.Ctx, execution, apiwrite.M("status", "failed", "message", "Marked as failed - backup execution exceeded maximum allowed time", "finished_at", stamp(r.Now()))); err != nil {
+			if err := models.Update(u.Ctx, execution, apiwrite.M("status", "failed", "message", "Marked as failed - backup execution exceeded maximum allowed time", "finished_at", phptime.DateTime(r.Now()))); err != nil {
 				return err
 			}
 		}
@@ -284,8 +286,8 @@ func (r *databaseRun) recordSkipped(ctx context.Context, message string) error {
 		names = "all"
 	}
 	var name any
-	if schedule.Filled(names) {
-		name = schedule.Limit(names, 250)
+	if phpvalue.Filled(names) {
+		name = phpvalue.Shorten(names, 250)
 	}
 	return r.create(ctx, apiwrite.M("uuid", uuid, "database_name", name, "scheduled_database_backup_id", r.id, "status", "failed", "message", message, "filename", nil, "local_storage_deleted", false))
 }
@@ -339,7 +341,7 @@ func (r *databaseRun) prepare(ctx context.Context) ([]sql.NullString, error) {
 		r.directory = php.Slug(r.source.Text("name")) + "-" + r.container
 		r.postgresUser = r.source.Text("postgres_user")
 	}
-	if !schedule.Filled(databases.String) {
+	if !phpvalue.Filled(databases.String) {
 		column := map[string]string{"postgres": "postgres_db", "mysql": "mysql_database", "mariadb": "mariadb_database", "clickhouse": "clickhouse_db", "influxdb": "influxdb_bucket", "sqlite": "sqlite_databases"}[r.engine]
 		switch {
 		case r.engine == "mongo", r.engine == "cassandra":
@@ -364,7 +366,7 @@ func (r *databaseRun) prepare(ctx context.Context) ([]sql.NullString, error) {
 			separator = "|"
 		}
 		for name := range strings.SplitSeq(databases.String, separator) {
-			list = append(list, named(trim(name)))
+			list = append(list, named(phpvalue.Trim(name)))
 		}
 	default:
 		r.skipped("no_databases_selected")
@@ -411,7 +413,7 @@ func (r *databaseRun) applicationContainer(ctx context.Context) (string, error) 
 	}
 	var names []string
 	for name := range strings.SplitSeq(out.Text, "\n") {
-		if name = trim(name); name != "" && name != "0" {
+		if name = phpvalue.Trim(name); name != "" && name != "0" {
 			names = append(names, name)
 		}
 	}
@@ -444,7 +446,7 @@ func (r *databaseRun) environment(ctx context.Context, filter string) (variables
 
 // login reads the login of a service database from its container. The configured databases go before the one that the container names.
 func (r *databaseRun) login(ctx context.Context, databases sql.NullString) (_ sql.NullString, done bool, err error) {
-	configured := schedule.Filled(databases.String)
+	configured := phpvalue.Filled(databases.String)
 	switch r.engine {
 	case "postgres":
 		env, err := r.environment(ctx, " | grep -E '^(POSTGRES|PGUSER=)'")
@@ -455,7 +457,7 @@ func (r *databaseRun) login(ctx context.Context, databases sql.NullString) (_ sq
 		r.postgresPassword, _ = env.first("POSTGRES_PASSWORD")
 		if name, ok := env.first("POSTGRES_DB"); !configured && ok {
 			// PHP then looks for the database in a column that a service database does not have.
-			databases = sql.NullString{String: name, Valid: schedule.Filled(name)}
+			databases = sql.NullString{String: name, Valid: phpvalue.Filled(name)}
 		} else if !configured {
 			databases = named(r.postgresUser)
 		}
@@ -476,7 +478,7 @@ func (r *databaseRun) login(ctx context.Context, databases sql.NullString) (_ sq
 		}
 		for _, prefix := range prefixes {
 			if name, ok := env.first(prefix + "_DATABASE"); ok {
-				return sql.NullString{String: name, Valid: schedule.Filled(name)}, false, nil
+				return sql.NullString{String: name, Valid: phpvalue.Filled(name)}, false, nil
 			}
 		}
 		return databases, true, r.undetermined(ctx, names)
@@ -498,7 +500,7 @@ func (r *databaseRun) login(ctx context.Context, databases sql.NullString) (_ sq
 func postgresUser(env variables) string {
 	values := map[string]string{}
 	for _, line := range env {
-		name, value, _ := strings.Cut(trim(line), "=")
+		name, value, _ := strings.Cut(phpvalue.Trim(line), "=")
 		values[name] = value
 	}
 	for _, name := range []string{"POSTGRES_USER", "PGUSER", "POSTGRESQL_USERNAME"} {
@@ -514,7 +516,7 @@ func postgresUser(env variables) string {
 func (r *databaseRun) findAccount(ctx context.Context, env variables, client string, prefixes []string) error {
 	value := func(name string) string {
 		for _, prefix := range prefixes {
-			if value, _ := env.first(prefix + "_" + name); schedule.Filled(value) {
+			if value, _ := env.first(prefix + "_" + name); phpvalue.Filled(value) {
 				return value
 			}
 		}
@@ -671,7 +673,7 @@ func (r *databaseRun) failed(ctx context.Context, database *string, cause error)
 	if explained := r.explain(backupstorage.Code(cause)); explained != "" {
 		message = explained + "\n\n" + message
 	}
-	if err := r.update(ctx, apiwrite.M("status", "failed", "message", message, "size", max(r.size, 0), "filename", nil, "s3_uploaded", nil, "finished_at", stamp(r.Now()))); err != nil {
+	if err := r.update(ctx, apiwrite.M("status", "failed", "message", message, "size", max(r.size, 0), "filename", nil, "s3_uploaded", nil, "finished_at", phptime.DateTime(r.Now()))); err != nil {
 		return false, err
 	}
 	if movedToOtherNode(ctx, r.Deps, "database_backup", r.id) {
@@ -739,7 +741,7 @@ func (r *databaseRun) store(ctx context.Context, database *string) (warned bool,
 		}
 		message = warning
 	}
-	values := apiwrite.M("status", "success", "message", message, "size", r.size, "s3_uploaded", nil, "local_storage_deleted", localDeleted, "finished_at", stamp(r.Now()))
+	values := apiwrite.M("status", "success", "message", message, "size", r.size, "s3_uploaded", nil, "local_storage_deleted", localDeleted, "finished_at", phptime.DateTime(r.Now()))
 	if r.saveS3 {
 		values.Set("s3_uploaded", uploaded)
 	}
@@ -921,7 +923,7 @@ func databaseBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMess
 				name = *execution.DatabaseName
 			}
 			names = append(names, name)
-			if err := models.Update(u.Ctx, execution, apiwrite.M("status", "failed", "message", text, "size", int64(0), "filename", nil, "finished_at", stamp(d.Now()))); err != nil {
+			if err := models.Update(u.Ctx, execution, apiwrite.M("status", "failed", "message", text, "size", int64(0), "filename", nil, "finished_at", phptime.DateTime(d.Now()))); err != nil {
 				return err
 			}
 		}

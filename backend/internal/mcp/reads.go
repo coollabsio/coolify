@@ -9,6 +9,7 @@ import (
 
 	"app/internal/apiview"
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 )
 
 // query gives the rows of a statement in the order of its columns. A timestamp has the format of Carbon in JSON.
@@ -82,8 +83,6 @@ func limit(p page) string {
 	return " LIMIT " + apiwrite.String(p.size) + " OFFSET " + apiwrite.String(p.offset)
 }
 
-func title(kind string) string { return strings.ToUpper(kind[:1]) + kind[1:] }
-
 func (c *call) missing(label, uuid string) (*response, error) {
 	return c.fail(label+" ["+uuid+"] not found.", "resource_uuid", uuid)
 }
@@ -115,7 +114,7 @@ func (c *call) resource(kind string) (*row, *response, error) {
 	}
 	found, err := c.find(kind, uuid)
 	if err == nil && found == nil {
-		refused, err = c.missing(title(kind), uuid)
+		refused, err = c.missing(phpvalue.UCFirst(kind), uuid)
 	}
 	return found, refused, err
 }
@@ -265,7 +264,7 @@ func getServerResources(c *call) (*response, error) {
 	}
 	resources := []any{}
 	for _, r := range found {
-		resources = append(resources, m("uuid", r.UUID, "name", r.Name, "type", r.Type, "status", r.Status, "created_at", text(r.CreatedAt), "updated_at", text(r.UpdatedAt)))
+		resources = append(resources, m("uuid", r.UUID, "name", r.Name, "type", r.Type, "status", r.Status, "created_at", phpvalue.Nullable(r.CreatedAt), "updated_at", phpvalue.Nullable(r.UpdatedAt)))
 	}
 	return c.success(c.respond(m("server_uuid", uuid, "resources", resources), nil, nil), "resource_uuid", uuid)
 }
@@ -287,13 +286,13 @@ func getServerDomains(c *call) (*response, error) {
 	domains := []any{}
 	for _, app := range apps {
 		hosts := []any{}
-		for _, fqdn := range strings.Split(deref(app.fqdn), ",") {
+		for _, fqdn := range strings.Split(phpvalue.OrEmpty(app.fqdn), ",") {
 			if host := hostOf(fqdn); host != "" {
 				hosts = append(hosts, host)
 			}
 		}
 		if len(hosts) > 0 {
-			domains = append(domains, m("resource_type", "application", "resource_uuid", app.uuid, "resource_name", text(app.name), "domains", hosts))
+			domains = append(domains, m("resource_type", "application", "resource_uuid", app.uuid, "resource_name", phpvalue.Nullable(app.name), "domains", hosts))
 		}
 	}
 	return c.success(c.respond(m("server_uuid", uuid, "domains", domains), nil, nil), "resource_uuid", uuid)

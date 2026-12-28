@@ -2,7 +2,6 @@ package sitearchive
 
 import (
 	"cmp"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/models"
 )
@@ -210,12 +210,7 @@ func (s *Store) PrepareS3(team int64) (Prepared, error) {
 	if err != nil {
 		return Prepared{}, err
 	}
-	bits := make([]byte, 16)
-	if _, err := rand.Read(bits); err != nil {
-		return Prepared{}, err
-	}
-	bits[6], bits[8] = bits[6]&0x0f|0x40, bits[8]&0x3f|0x80
-	uploadID := fmt.Sprintf("%x-%x-%x-%x-%x", bits[:4], bits[4:6], bits[6:8], bits[8:10], bits[10:])
+	uploadID := phpvalue.UUID()
 	key := fmt.Sprintf("%sstatic-archives/%d/%s", prefix, team, uploadID)
 	directory, err := s.directory("upload/static-archives", strconv.FormatInt(team, 10), uploadID)
 	if err != nil {

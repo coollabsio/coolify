@@ -15,11 +15,11 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/apiwrite"
 	"app/internal/databaseimport"
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/sitearchive"
-	"github.com/redis/go-redis/v9"
 )
 
 const (
@@ -134,8 +134,7 @@ type uploads struct {
 
 // unlessImporting holds the lock of an import, which reads the upload and then deletes it.
 func (c uploads) unlessImporting(ctx context.Context, database string, run func()) error {
-	locks, _ := c.Queue.Redis.(*redis.Client)
-	unlock, ok, err := remote.RedisCache{Values: c.Redis, Locks: locks, Prefix: c.CachePrefix}.Lock(ctx, databaseimport.ImportLock(database), time.Minute)
+	unlock, ok, err := c.Cache().Lock(ctx, databaseimport.ImportLock(database), time.Minute)
 	if err != nil || !ok {
 		return err
 	}
@@ -280,11 +279,11 @@ func (c uploads) deployments(ctx context.Context) error {
 
 func (c uploads) deployment(ctx context.Context, application, archive string) error {
 	deployment := cmp.Or(strings.TrimSuffix(path.Base(archive), ".json"), path.Base(archive))
-	waiting, err := ids(ctx, c.Deps, `SELECT id FROM application_deployment_queues WHERE deployment_uuid = $1 AND status IN ('queued', 'in_progress') LIMIT 1`, deployment)
+	waiting, err := apiwrite.Column[int64](ctx, c.DB, `SELECT id FROM application_deployment_queues WHERE deployment_uuid = $1 AND status IN ('queued', 'in_progress') LIMIT 1`, deployment)
 	if err != nil || len(waiting) > 0 {
 		return err
 	}
-	team, err := ids(ctx, c.Deps, `SELECT p.team_id FROM applications a JOIN environments e ON e.id = a.environment_id JOIN projects p ON p.id = e.project_id
+	team, err := apiwrite.Column[int64](ctx, c.DB, `SELECT p.team_id FROM applications a JOIN environments e ON e.id = a.environment_id JOIN projects p ON p.id = e.project_id
  WHERE a.uuid = $1 AND a.deleted_at IS NULL`, application)
 	if err != nil {
 		return err

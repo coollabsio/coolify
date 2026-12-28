@@ -140,7 +140,7 @@ func (pr pullRequest) open(ctx context.Context, d *live.Deps) error {
 		switch {
 		case pr.Action != "synchronize":
 			files, known = gitevents.PullRequestFiles(ctx, client, source, name, pr.ID)
-		case truthy(pr.Before) && truthy(pr.After):
+		case apiwrite.Bool(pr.Before) && apiwrite.Bool(pr.After):
 			files, known = gitevents.CommitRangeFiles(ctx, client, source, name, *pr.Before, *pr.After)
 		}
 	}
@@ -212,11 +212,9 @@ func (pr pullRequest) record(u *apiwrite.Unit, app *models.Application, reason s
 	}
 	var destination, server *int64
 	var serverName, project, environment sql.NullString
-	err = u.Tx.QueryRowContext(u.Ctx, `SELECT COALESCE(d.id,w.id),s.id,s.name,p.uuid,e.uuid FROM applications a
- LEFT JOIN standalone_dockers d ON d.id=a.destination_id AND a.destination_type='App\Models\StandaloneDocker'
- LEFT JOIN swarm_dockers w ON w.id=a.destination_id AND a.destination_type='App\Models\SwarmDocker'
+	err = u.Tx.QueryRowContext(u.Ctx, `SELECT COALESCE(d.id,w.id),s.id,s.name,p.uuid,e.uuid FROM applications r`+apiwrite.DestinationJoins+`
  LEFT JOIN servers s ON s.id=COALESCE(d.server_id,w.server_id) AND s.deleted_at IS NULL
- LEFT JOIN environments e ON e.id=a.environment_id LEFT JOIN projects p ON p.id=e.project_id WHERE a.id=$1`, app.ID).
+ LEFT JOIN environments e ON e.id=r.environment_id LEFT JOIN projects p ON p.id=e.project_id WHERE r.id=$1`, app.ID).
 		Scan(&destination, &server, &serverName, &project, &environment)
 	if err != nil {
 		return err
@@ -227,7 +225,7 @@ func (pr pullRequest) record(u *apiwrite.Unit, app *models.Application, reason s
 	}
 	deployment, err := models.Create[models.ApplicationDeploymentQueue](u.Ctx, apiwrite.M(
 		"application_id", app.ID, "application_name", app.Name, "deployment_uuid", uuid, "deployment_url", path,
-		"server_id", number(server), "server_name", nullText(serverName), "destination_id", number(destination), "pull_request_id", pr.ID, "commit", pr.Commit,
+		"server_id", phpvalue.Nullable(server), "server_name", phpvalue.NullText(serverName), "destination_id", phpvalue.Nullable(destination), "pull_request_id", pr.ID, "commit", pr.Commit,
 		"commit_message", reason, "status", "skipped", "is_webhook", true, "git_type", "github", "finished_at", u.Now(),
 	))
 	if err != nil {

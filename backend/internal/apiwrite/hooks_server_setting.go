@@ -10,6 +10,7 @@ import (
 
 	"app/internal/config"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 )
 
@@ -51,7 +52,7 @@ func TranslateCron(expression string) string {
 
 // NormalizeIPAddress is normalizeIpAddress(): an IPv6 address loses its brackets and gets its short form.
 func NormalizeIPAddress(value string) string {
-	value = strings.Trim(value, " \t\n\r\x00\v")
+	value = phpvalue.Trim(value)
 	if inner := strings.Trim(value, "[]"); strings.Contains(inner, ":") {
 		if short := remote.NormalizeIP(inner); validIP(inner, anyIP) {
 			return short
@@ -143,7 +144,7 @@ func (u *Unit) SentinelURL(server *Record) (any, error) {
 	if err != nil || parsed.Host == "" {
 		return nil, nil
 	}
-	host := NormalizeIPAddress(Lower(parsed.Hostname()))
+	host := NormalizeIPAddress(phpvalue.ASCIILower(parsed.Hostname()))
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") || host == "::1" || host == "::" || host == "0.0.0.0" || strings.HasPrefix(host, "127.") {
 		return nil, nil
 	}

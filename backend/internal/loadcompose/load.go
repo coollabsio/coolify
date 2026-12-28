@@ -203,7 +203,7 @@ func (l *load) content(ctx context.Context) (source string, err error) {
 	}
 	place := l.place()
 	if refused := (*Refused)(nil); errors.As(err, &refused) {
-		return "", &Refused{escape("The Docker Compose file at " + place + " has an include that Coolify cannot use, so Coolify did not load it. " + refused.Message)}
+		return "", &Refused{phpvalue.EscapeHTML("The Docker Compose file at " + place + " has an include that Coolify cannot use, so Coolify did not load it. " + refused.Message)}
 	}
 	text := err.Error()
 	switch {
@@ -279,7 +279,7 @@ func (l *load) check(source string) error {
 		return &unusable{errors.New("Docker Compose file at " + l.place() + " is empty.<br><br>Check that the file in the repository has content and that your changes are committed and pushed.")}
 	}
 	if err := compose.Validate(source); err != nil {
-		return &unusable{&Refused{escape("The Docker Compose file at " + l.place() + " is not safe to use, so Coolify did not load it. " + err.Error())}}
+		return &unusable{&Refused{phpvalue.EscapeHTML("The Docker Compose file at " + l.place() + " is not safe to use, so Coolify did not load it. " + err.Error())}}
 	}
 	return nil
 }
@@ -297,7 +297,7 @@ func (l *load) save(ctx context.Context, source string) (*php.Array, error) {
 		}
 		err = owner.AuthorizeComposeReferences(l.app.Text("docker_compose_raw"), source, deny)
 		if invalid := (*apiwrite.ValidationError)(nil); errors.As(err, &invalid) {
-			return &unusable{&Refused{escape("Coolify did not load the Docker Compose file at " + l.place() + ". " + invalid.Message)}}
+			return &unusable{&Refused{phpvalue.EscapeHTML("Coolify did not load the Docker Compose file at " + l.place() + ". " + invalid.Message)}}
 		}
 		return err
 	})
@@ -367,30 +367,26 @@ func lock(u *apiwrite.Unit, app *apiwrite.Record) error {
 
 var (
 	urlCredential = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^/\s\v@'"]+@`)
-	escaper       = strings.NewReplacer("&", "&amp;", `"`, "&quot;", "'", "&#039;", "<", "&lt;", ">", "&gt;")
 	// Git and SSH print these around the real cause.
 	gitNoise = []string{"Cloning into", "Warning: Permanently added", "Control socket connect(", "ControlSocket ", "mux_client_",
 		"Please make sure you have the correct access rights", "and the repository exists."}
 	brokenConnection = []string{"RPC failed", "early EOF", "unexpected disconnect while reading sideband packet"}
 )
 
-// escape is e().
-func escape(text string) string { return escaper.Replace(text) }
-
 // reason is gitFailureReason(): the last lines of the error for the user, without the credentials in URLs.
 func (l *load) reason(summary, text string) string {
-	text = urlCredential.ReplaceAllString(php.TrimSpace(text), "$1***@")
+	text = urlCredential.ReplaceAllString(phpvalue.Trim(text), "$1***@")
 	log.Printf("%s Application %s, server %s: %s", summary, l.app.UUID(), l.server.UUID, text)
 	const fetchKey = " Open Source > SSH host keys and use Fetch current host key. Compare the fingerprint with the Git host administrator before you accept it."
 	if strings.Contains(text, "you have requested strict checking") {
-		return "<br><br>Reason: " + escape("No SSH host key is saved for this Git host, and the SSH client on the server (OpenSSH older than 7.6) cannot trust a new host key on first use."+fetchKey)
+		return "<br><br>Reason: " + phpvalue.EscapeHTML("No SSH host key is saved for this Git host, and the SSH client on the server (OpenSSH older than 7.6) cannot trust a new host key on first use."+fetchKey)
 	}
 	if strings.Contains(text, "Host key verification failed") {
-		return "<br><br>Reason: " + escape("The Git host sent an SSH host key that is not the saved or published key."+fetchKey)
+		return "<br><br>Reason: " + phpvalue.EscapeHTML("The Git host sent an SSH host key that is not the saved or published key."+fetchKey)
 	}
 	var lines, shown []string
 	for line := range strings.SplitSeq(text, "\n") {
-		if line = php.TrimSpace(line); !php.Truthy(line) {
+		if line = phpvalue.Trim(line); !php.Truthy(line) {
 			continue
 		}
 		lines = append(lines, line)
@@ -408,16 +404,13 @@ func (l *load) reason(summary, text string) string {
 		if !l.shallow {
 			hint += " For a large repository, set Clone depth to Shallow clone on the Advanced page of the application."
 		}
-		hint = "<br><br>" + escape(hint)
+		hint = "<br><br>" + phpvalue.EscapeHTML(hint)
 	}
 	if len(shown) == 0 {
 		return hint
 	}
 	for i, line := range shown {
-		if limited := phpvalue.Limit(line, 300); limited != line {
-			line = limited + "..."
-		}
-		shown[i] = escape(line)
+		shown[i] = phpvalue.EscapeHTML(phpvalue.Shorten(line, 300))
 	}
 	return hint + "<br><br>Reason: " + strings.Join(shown, "<br>")
 }

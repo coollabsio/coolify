@@ -5,6 +5,7 @@ package redirects
 import (
 	"net/http"
 
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 )
 
@@ -20,7 +21,7 @@ func To(route string) webauth.Handler {
 
 // DatabaseBackup sends the old page of a backup of a database to the page with all of them.
 func DatabaseBackup(c *webauth.Context) (*webauth.Response, error) {
-	return c.Redirect(c.Path("project.database.backup.index", routeParameters(c)...) + "?schedule=" + webauth.RawEncode(c.Params["backup_uuid"])), nil
+	return c.Redirect(c.Path("project.database.backup.index", routeParameters(c)...) + "?schedule=" + phpvalue.RawURLEncode(c.Params["backup_uuid"])), nil
 }
 
 // DashboardTab sends the old page of a tab of the dashboard to the tab. Its query string holds the filters.

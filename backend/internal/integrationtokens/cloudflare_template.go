@@ -1,8 +1,7 @@
 package integrationtokens
 
 import (
-	"net/url"
-	"strings"
+	"app/internal/phpvalue"
 )
 
 // CloudflareTemplate is IntegrationToken::cloudflareTokenTemplateUrl().
@@ -12,6 +11,5 @@ func CloudflareTemplate(tunnel bool) string {
 		// argotunnel is the key of Cloudflare for the "Cloudflare Tunnel" permission group.
 		permissions, name = `[{"key":"dns","type":"edit"},{"key":"zone","type":"read"},{"key":"argotunnel","type":"edit"}]`, "Coolify DNS and Tunnel Management"
 	}
-	escape := func(text string) string { return strings.ReplaceAll(url.QueryEscape(text), "+", "%20") }
-	return "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=" + escape(permissions) + "&accountId=%2A&zoneId=all&name=" + escape(name) + "&ref=coolify.io"
+	return "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=" + phpvalue.RawURLEncode(permissions) + "&accountId=%2A&zoneId=all&name=" + phpvalue.RawURLEncode(name) + "&ref=coolify.io"
 }

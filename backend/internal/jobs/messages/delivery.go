@@ -3,7 +3,6 @@ package messages
 
 import (
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -61,7 +60,7 @@ func (t target) ready(ctx context.Context, d *live.Deps) error {
 		return nil
 	}
 	var id int64
-	return missing(d.DB.QueryRowContext(ctx, "SELECT id FROM "+t.channel+"_notification_settings WHERE id = $1", t.settings.ID).Scan(&id))
+	return live.Missing(d.DB.QueryRowContext(ctx, "SELECT id FROM "+t.channel+"_notification_settings WHERE id = $1", t.settings.ID).Scan(&id))
 }
 
 func (t target) post(ctx context.Context, d *live.Deps, payload any) (*outbound.Response, error) {
@@ -232,9 +231,9 @@ func sendNtfy(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 		return err
 	}
 	t := target{label: "Ntfy", url: strings.TrimRight(args.URL, "/"), checked: true, header: map[string]string{}}
-	if truthy(args.Token) {
+	if apiwrite.Bool(args.Token) {
 		t.header["Authorization"] = "Bearer " + strings.TrimSpace(*args.Token)
-	} else if truthy(args.Username) && truthy(args.Password) {
+	} else if apiwrite.Bool(args.Username) && apiwrite.Bool(args.Password) {
 		t.header["Authorization"] = "Basic " + base64.StdEncoding.EncodeToString([]byte(*args.Username+":"+*args.Password))
 	}
 	response, err := t.post(ctx, d, args.Message.Ntfy(args.Topic))
@@ -246,8 +245,6 @@ func sendNtfy(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 	}
 	return nil
 }
-
-func truthy(value *string) bool { return value != nil && *value != "" && *value != "0" }
 
 func sendTelegram(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 	var args struct {
@@ -278,7 +275,7 @@ func sendTelegram(ctx context.Context, d *live.Deps, raw json.RawMessage) error 
 func (t target) telegram(ctx context.Context, d *live.Deps, text string, buttons []notify.Button, chat string, thread *string) (*outbound.Response, error) {
 	payload := func(text string) *apiwrite.Map {
 		p := apiwrite.M("chat_id", phpvalue.Trim(chat), "text", text)
-		if truthy(thread) {
+		if apiwrite.Bool(thread) {
 			p.Set("message_thread_id", *thread)
 		}
 		return p
@@ -316,11 +313,4 @@ func TestTelegram(ctx context.Context, d *live.Deps, team int64, token, chat str
 func telegramTarget(token string) target {
 	// Telegram answers 404 for a token with the space or the new line of a pasted value.
 	return target{channel: "telegram", label: "Telegram", url: "https://api.telegram.org/bot" + phpvalue.Trim(token) + "/sendMessage"}
-}
-
-func missing(err error) error {
-	if errors.Is(err, sql.ErrNoRows) {
-		return live.ErrMissingModel
-	}
-	return err
 }

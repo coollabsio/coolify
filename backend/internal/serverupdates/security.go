@@ -2,7 +2,6 @@ package serverupdates
 
 import (
 	"context"
-	"encoding/base64"
 	"regexp"
 	"slices"
 	"strings"
@@ -46,10 +45,8 @@ Unattended-Upgrade::Origins-Pattern {
 	aptService = "[Service]\nExecStartPre=-/usr/bin/apt-get -qq update\n"
 )
 
-func encoded(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
-
 func timer(time string) string {
-	return encoded("[Timer]\nOnCalendar=\nOnCalendar=*-*-* " + time + "\nRandomizedDelaySec=0\n")
+	return phpvalue.Base64("[Timer]\nOnCalendar=\nOnCalendar=*-*-* " + time + "\nRandomizedDelaySec=0\n")
 }
 
 // EnsureConfigured turns the automatic security updates on again when the server does not have their configuration, for
@@ -72,9 +69,9 @@ func EnsureConfigured(ctx context.Context, env *serverstate.Env, server *servers
 
 func aptCheck(time string) string {
 	return "sh -c 'if command -v unattended-upgrade >/dev/null 2>&1" +
-		" && echo " + encoded(aptConfig) + " | base64 -d | cmp -s - " + aptConfigFile +
+		" && echo " + phpvalue.Base64(aptConfig) + " | base64 -d | cmp -s - " + aptConfigFile +
 		" && echo " + timer(time) + " | base64 -d | cmp -s - " + aptTimerDirectory + "/coolify.conf" +
-		" && echo " + encoded(aptService) + " | base64 -d | cmp -s - " + aptServiceDirectory + "/coolify.conf" +
+		" && echo " + phpvalue.Base64(aptService) + " | base64 -d | cmp -s - " + aptServiceDirectory + "/coolify.conf" +
 		" && systemctl is-enabled --quiet apt-daily.timer && systemctl is-enabled --quiet apt-daily-upgrade.timer; then echo CONFIGURED=yes; else echo CONFIGURED=no; fi'"
 }
 
@@ -86,9 +83,9 @@ func aptEnable(time string) []string {
 	return []string{
 		"sh -c 'command -v unattended-upgrade >/dev/null 2>&1 || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y unattended-upgrades; }'",
 		"mkdir -p " + aptTimerDirectory + " " + aptServiceDirectory,
-		write(encoded(aptConfig), aptConfigFile),
+		write(phpvalue.Base64(aptConfig), aptConfigFile),
 		write(timer(time), timerFile),
-		write(encoded(aptService), serviceFile),
+		write(phpvalue.Base64(aptService), serviceFile),
 		"chmod 644 " + aptConfigFile + " " + timerFile + " " + serviceFile,
 		"systemctl daemon-reload",
 		"systemctl enable --now apt-daily.timer apt-daily-upgrade.timer",

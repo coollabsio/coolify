@@ -12,7 +12,6 @@ import (
 	webservers "app/handlers/web/servers"
 	"app/internal/apiwrite"
 	settings "app/internal/config"
-	"app/internal/dockerconf"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webaction"
@@ -193,7 +192,7 @@ func AuthIPs(c *webauth.Context) (*webauth.Response, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if dockerconf.Dev() {
+	if settings.Get().Local() {
 		var unique []string
 		for _, ip := range append(addresses, "coolify-testing-host", "host.docker.internal", "localhost", "127.0.0.1") {
 			if !slices.Contains(unique, ip) {

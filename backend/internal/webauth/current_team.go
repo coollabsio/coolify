@@ -52,18 +52,6 @@ func (c *Context) LeaveDeletedTeam(id int64) error {
 	return c.App.Forget(c, "team:"+user)
 }
 
-// Summary is the message of a ValidationException.
-func Summary(e *Invalid) string {
-	text := e.Errors[0].Message
-	switch more := len(e.Errors) - 1; {
-	case more == 1:
-		text += " (and 1 more error)"
-	case more > 1:
-		text += " (and " + strconv.Itoa(more) + " more errors)"
-	}
-	return text
-}
-
 // CreateTeam is App\Actions\Team\CreateTeam: the user owns the new team, and the session opens it.
 func (c *Context) CreateTeam() error {
 	var id int64

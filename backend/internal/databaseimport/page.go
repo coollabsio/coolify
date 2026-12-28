@@ -13,7 +13,6 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
-	"app/internal/databaseops"
 	"app/internal/notify"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
@@ -272,7 +271,7 @@ func ReceiveForm(c *apiwrite.Call, database *apiwrite.Record, f FormUpload) (_ *
 	client := in.Text("dzuuid")
 	upload := fmt.Sprintf("%d:ui:%d:%s", c.P.TeamID, c.P.UserID, client)
 	if client == "" || client == "0" {
-		upload += databaseops.UUID()
+		upload += phpvalue.UUID()
 	}
 	if err := reserve(c, upload, declared, index, f.Size); err != nil {
 		return nil, err

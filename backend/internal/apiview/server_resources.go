@@ -100,12 +100,7 @@ WITH destinations AS (
 )
 SELECT r.id,r.uuid,r.name,r.kind,
     to_char(r.created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),to_char(r.updated_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
-    CASE WHEN r.kind='service' AND (
-        SELECT properties->>'status' IN ('queued','in_progress') AND
-            COALESCE(updated_at,created_at) > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') -
-                CASE WHEN properties->>'status'='queued' THEN interval '600 seconds' ELSE interval '900 seconds' END
-        FROM activity_log WHERE properties->>'type_uuid'=r.uuid ORDER BY created_at DESC LIMIT 1
-    ) THEN 'starting:unhealthy' ELSE r.status END,
+    CASE WHEN r.kind='service' AND ` + resourcestatus.ServiceStartingUntil + `>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC') THEN 'starting:unhealthy' ELSE r.status END,
     p.uuid,e.uuid,
     CASE r.kind WHEN 'application' THEN (
         SELECT json_agg(a.status) FROM additional_destinations a JOIN servers s ON s.id=a.server_id

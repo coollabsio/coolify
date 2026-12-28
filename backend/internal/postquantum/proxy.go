@@ -36,7 +36,7 @@ func ProxyOf(server *models.Server) Proxy {
 	case "TRAEFIK":
 		version := traefikVersion(server, saved)
 		p := Proxy{Label: "Traefik"}
-		p.Supported, p.Known = traefikSupports(version)
+		p.Supported, p.Known = TraefikSupports(version)
 		if version = strings.TrimLeft(version, "v"); version == "latest" {
 			p.Label = "Traefik latest"
 		} else if version != "" {
@@ -77,7 +77,8 @@ func pending(saved *apiwrite.Map) bool {
 		!apiwrite.Blank(want) && !apiwrite.Blank(applied) && apiwrite.String(want) != apiwrite.String(applied)
 }
 
-func traefikSupports(version string) (supported, known bool) {
+// TraefikSupports is Server::traefikSupportsPostQuantumTls().
+func TraefikSupports(version string) (supported, known bool) {
 	match := traefikRelease.FindStringSubmatch(version)
 	if match == nil {
 		return false, false

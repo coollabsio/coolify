@@ -19,6 +19,7 @@ import (
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 	"app/internal/serverstate"
 	"app/internal/storageprobe"
 	"app/models"
@@ -337,7 +338,7 @@ func (c *checklist) dnsRecord(ctx context.Context, uuid string) (result step, er
 		if reclaimed {
 			result = okay("This instance manages the record at " + provider + ".")
 		} else {
-			result = todo(strings.ToUpper(provider[:1])+provider[1:]+" does not confirm the record.", "The record changed at "+provider+", or "+provider+" cannot be reached with the token.")
+			result = todo(phpvalue.UCFirst(provider)+" does not confirm the record.", "The record changed at "+provider+", or "+provider+" cannot be reached with the token.")
 		}
 		return err
 	})

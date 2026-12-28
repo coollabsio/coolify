@@ -77,7 +77,7 @@ func StoreRegistration(c *webauth.Context) (*webauth.Response, error) {
 	invalid := c.Form().Validate(nil, apiwrite.F("name", "required|string|max:255"), apiwrite.F("email", "required|string|email|max:255"))
 	if email := c.Input.String("email"); !invalid.Has("email") {
 		// The column has only lower-case addresses. PHP compares the address as it was typed.
-		taken, err := models.Exists[models.User](c, "email=$1", apiwrite.Lower(email))
+		taken, err := models.Exists[models.User](c, "email=$1", phpvalue.ASCIILower(email))
 		if err != nil {
 			return nil, err
 		}

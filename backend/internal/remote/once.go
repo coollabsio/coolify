@@ -19,6 +19,3 @@ func (r *Runner) RunOnce(ctx context.Context, s *Server, commands []string, time
 	input := strings.Join(commands, "\n") + "\n"
 	return r.execute(ctx, argv, &input, int(timeout/time.Second), nil, nil)
 }
-
-// MuxSocket is the control socket of the shared connection of a server.
-func MuxSocket(s *Server) string { return muxSocket(s) }

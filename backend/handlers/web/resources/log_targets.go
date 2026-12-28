@@ -150,7 +150,7 @@ func selectLogs(servers []*logServer, deployment, service string, grouped bool) 
 			names = append(names, c.service)
 		}
 	}
-	slices.SortStableFunc(names, func(a, b string) int { return cmp.Compare(asciiLower(a), asciiLower(b)) })
+	slices.SortStableFunc(names, func(a, b string) int { return cmp.Compare(phpvalue.ASCIILower(a), phpvalue.ASCIILower(b)) })
 	picked := service
 	if service == "" || !slices.Contains(names, service) {
 		picked = names[0]

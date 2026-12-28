@@ -5,9 +5,7 @@ package traffic
 import (
 	"cmp"
 	"context"
-	"crypto/md5"
 	"database/sql"
-	"encoding/hex"
 	"slices"
 	"strings"
 
@@ -16,6 +14,7 @@ import (
 	"app/internal/sentineltraffic"
 	"app/internal/serverstate"
 	"app/internal/webauth"
+	"app/internal/webshell"
 )
 
 // Ranges are the windows of the pages.
@@ -40,7 +39,7 @@ type Server struct {
 func Servers(c *webauth.Context) ([]*Server, error) {
 	var ids []int64
 	out := []*Server{}
-	err := scan(c, `SELECT s.id,COALESCE(t.is_traffic_analytics_enabled,false),COALESCE(t.traffic_ip_mode,'full')
+	err := webshell.Rows(c, `SELECT s.id,COALESCE(t.is_traffic_analytics_enabled,false),COALESCE(t.traffic_ip_mode,'full')
  FROM servers s JOIN server_settings t ON t.server_id=s.id WHERE s.team_id=$1 AND s.deleted_at IS NULL ORDER BY s.name`, func(rows *sql.Rows) error {
 		var id int64
 		s := &Server{}
@@ -67,32 +66,6 @@ func Collecting(servers []*Server) (out []*Server) {
 		}
 	}
 	return out
-}
-
-func scan(c *webauth.Context, query string, each func(*sql.Rows) error, args ...any) error {
-	rows, err := c.App.DB.QueryContext(c, query, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		if err := each(rows); err != nil {
-			return err
-		}
-	}
-	return rows.Err()
-}
-
-func hash(text string) string {
-	sum := md5.Sum([]byte(text))
-	return hex.EncodeToString(sum[:])
-}
-
-func orNil(text string) any {
-	if text == "" {
-		return nil
-	}
-	return text
 }
 
 // State is AnalyticsController::state(): the props for the filters of the query. scoped is the UUID of the server of
@@ -165,7 +138,7 @@ func nudgeOf(c *webauth.Context, all []*Server) any {
 	if len(eligible) == 1 {
 		name, url = phpvalue.Limit(eligible[0].Name, 16), c.Path("server.analytics", "server_uuid", eligible[0].UUID)
 	}
-	return inertia.P("key", hash(strings.Join(uuids, ","))[:12], "count", len(eligible), "name", name, "url", url)
+	return inertia.P("key", phpvalue.MD5(strings.Join(uuids, ","))[:12], "count", len(eligible), "name", name, "url", url)
 }
 
 // mergedMode is TrafficIpMode::forServers().

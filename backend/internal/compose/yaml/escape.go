@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 var (
@@ -24,7 +24,7 @@ var (
 )
 
 func requiresSingleQuotes(value string) bool {
-	switch php.Lower(value) {
+	switch phpvalue.ASCIILower(value) {
 	case "null", "~", "true", "false", "y", "n", "yes", "no", "on", "off", ".inf", ".nan", "...":
 		return true
 	}

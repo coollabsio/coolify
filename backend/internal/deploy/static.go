@@ -6,6 +6,7 @@ import (
 
 	"app/internal/application"
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 )
 
@@ -37,7 +38,7 @@ func (d *deployment) nginxWorkersStep() string {
 }
 
 func (d *deployment) nginxConfiguration() string {
-	if custom := application.CustomNginxConfiguration(d.applicationModel()); filled(custom) {
+	if custom := application.CustomNginxConfiguration(d.applicationModel()); custom != "" {
 		return custom
 	}
 	return application.NginxConfiguration(d.setting.IsSpa)
@@ -108,7 +109,7 @@ func (d *deployment) plainStaticBuild() string {
 // go away first.
 func (d *deployment) nginxFiles(dockerfile string) []command {
 	write := func(path, content string) command {
-		return command{text: d.inHelper("rm -f " + path + " && echo '" + encode(content) + "' | base64 -d | tee " + path + " > /dev/null")}
+		return command{text: d.inHelper("rm -f " + path + " && echo '" + phpvalue.Base64(content) + "' | base64 -d | tee " + path + " > /dev/null")}
 	}
 	return []command{write(d.workdir+"/Dockerfile", dockerfile), write(d.workdir+"/nginx.conf", d.nginxConfiguration())}
 }

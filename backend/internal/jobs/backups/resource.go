@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"app/internal/apiwrite"
 	"app/internal/remote"
 	"app/internal/stopping"
 )
@@ -23,9 +24,7 @@ func loadServer(ctx context.Context, db *sql.DB, id int64) (*remote.Server, erro
 // selects the row with the alias r.
 func serverOf(ctx context.Context, db *sql.DB, from string, args ...any) (*int64, error) {
 	var id sql.NullInt64
-	err := db.QueryRowContext(ctx, `SELECT s.id FROM `+from+`
-		LEFT JOIN standalone_dockers d ON d.id = r.destination_id AND r.destination_type = 'App\Models\StandaloneDocker'
-		LEFT JOIN swarm_dockers w ON w.id = r.destination_id AND r.destination_type = 'App\Models\SwarmDocker'
+	err := db.QueryRowContext(ctx, `SELECT s.id FROM `+from+apiwrite.DestinationJoins+`
 		LEFT JOIN servers s ON s.id = COALESCE(d.server_id, w.server_id) AND s.deleted_at IS NULL LIMIT 1`, args...).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !id.Valid {
 		return nil, nil

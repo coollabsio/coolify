@@ -10,6 +10,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/phpserialize"
+	"app/internal/phpvalue"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/models"
@@ -81,7 +82,7 @@ func Sentinel(c *webauth.Context) (*webauth.Response, error) {
 			build = s.Is("is_build_server_sentinel_enabled")
 		}
 		link := func(route string) string { return c.Path("server.sentinel."+route, "server_uuid", s.UUID) }
-		settings = inertia.P("unavailableReason", optional(s.sentinelUnavailable()), "buildServerSentinelEnabled", build, "isLocalhost", s.IsLocalhost(),
+		settings = inertia.P("unavailableReason", phpvalue.OrNil(s.sentinelUnavailable()), "buildServerSentinelEnabled", build, "isLocalhost", s.IsLocalhost(),
 			"isDev", s.local(c), "canUpdate", s.Admin(c), "canManage", s.Admin(c), "form", form, "state", state, "restartTimeoutSeconds", int(s.firstReport().Seconds()),
 			"urls", inertia.P("save", link("save"), "instantSave", link("instant-save"), "command", link("command"),
 				"status", c.Path("server.sentinel.status", "uuid", s.UUID), "logs", link("logs")))
@@ -121,7 +122,7 @@ func SentinelLogs(c *webauth.Context) (*webauth.Response, error) {
 		status = inertia.P("label", label, "type", kind)
 	}
 	link := func(route string) string { return c.Path("server.sentinel-logs."+route, "uuid", s.UUID) }
-	return Render(c, s, "server.sentinel.logs", "Server/SentinelLogs", inertia.P("title", "Sentinel Logs | Coolify", "unavailableReason", optional(reason), "status", status,
+	return Render(c, s, "server.sentinel.logs", "Server/SentinelLogs", inertia.P("title", "Sentinel Logs | Coolify", "unavailableReason", phpvalue.OrNil(reason), "status", status,
 		"canReadLogs", s.Admin(c), "canExportRawLogs", s.Admin(c), "container", sentinelContainer, "timezone", s.Settings.Get("server_timezone"),
 		"maxLines", containerlogs.MaxViewerLines, "urls", inertia.P("logs", link("logs"), "copy", link("copy"), "download", link("download"))))
 }
@@ -246,7 +247,7 @@ func SentinelCommand(c *webauth.Context) (*webauth.Response, error) {
 		return s.sentinelFailure(c, false, webauth.Forbidden)
 	}
 	if reason := s.sentinelUnavailable(); command == "restart" && reason != "" {
-		return s.sentinelFailure(c, false, webaction.Refusal(reason))
+		return s.sentinelFailure(c, false, webauth.Refusal(reason))
 	}
 	event, answer, restarting := "restarted", toast{kind: "info", html: "Restarting Sentinel."}, true
 	run := func(u *apiwrite.Unit, _ *models.Server, _ *models.ServerSetting) error {

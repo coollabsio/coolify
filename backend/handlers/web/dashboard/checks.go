@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/application"
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
@@ -202,7 +201,7 @@ func (d *dashboardChecks) urgent(limit int) ([]inertia.Props, error) {
 	}
 	all := slices.Concat(groups...)
 	slices.SortStableFunc(all, func(a, b attention) int {
-		return cmp.Or(a.urgency-b.urgency, badgeRank(a.badge)-badgeRank(b.badge), application.CompareNatural(a.title, b.title))
+		return cmp.Or(a.urgency-b.urgency, badgeRank(a.badge)-badgeRank(b.badge), phpvalue.CompareNatural(a.title, b.title))
 	})
 	all = all[:min(limit, len(all))]
 	var resources []*teamresources.Resource

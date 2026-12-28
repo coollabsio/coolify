@@ -3,24 +3,8 @@
 package serverops
 
 import (
-	"database/sql"
-
 	"app/internal/webauth"
 )
-
-func scan(c *webauth.Context, query string, each func(*sql.Rows) error, args ...any) error {
-	rows, err := c.App.DB.QueryContext(c, query, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		if err := each(rows); err != nil {
-			return err
-		}
-	}
-	return rows.Err()
-}
 
 // adminOf is $user->isAdminOfTeam().
 func adminOf(c *webauth.Context, team int64) bool {

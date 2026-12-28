@@ -1,6 +1,9 @@
 package vulnerabilities
 
-import "app/internal/apiwrite"
+import (
+	"app/internal/apiwrite"
+	"app/internal/phpvalue"
+)
 
 // HostFinding is a finding in the packages of the operating system of a server.
 type HostFinding struct {
@@ -24,7 +27,7 @@ func HostFindings(raw []byte) ([]HostFinding, error) {
 		return nil, err
 	}
 	var found []HostFinding
-	for _, row := range items(data) {
+	for _, row := range phpvalue.ArrayItems(data) {
 		f := readFinding(row)
 		found = append(found, HostFinding{ID: f.id, DisplayID: f.displayID, Package: f.pkg, Version: f.version, Type: f.kind,
 			ArtifactID: apiwrite.String(get(row, "artifactId")), Severity: f.severity, Title: f.title, Summary: apiwrite.String(get(row, "summary")),

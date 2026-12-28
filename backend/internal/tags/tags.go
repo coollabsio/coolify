@@ -3,7 +3,9 @@ package tags
 
 import (
 	"database/sql"
+	"errors"
 	"slices"
+	"unicode/utf8"
 
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
@@ -52,10 +54,29 @@ func AttachNames(c *apiwrite.Call, resource *apiwrite.Resource, names []string) 
 	return nil
 }
 
-// Missing reports that the team has not all of the tags, so that the request would create one.
-func Missing(c *apiwrite.Call, names []string) (bool, error) {
+// Names is validateTagsParameter().
+func Names(c *apiwrite.Call, in apiwrite.Input) ([]string, error) {
+	if !in.Has("tags") {
+		return nil, nil
+	}
+	if in.Get("tags") == nil {
+		return nil, errors.New("PHP cannot normalize null tags")
+	}
+	names := Normalize(in.Get("tags"), nil)
+	if slices.ContainsFunc(names, func(name string) bool { return utf8.RuneCountInString(name) < 2 }) {
+		return nil, apiwrite.InvalidField("tags", "Each tag name must be at least 2 characters after sanitization.")
+	}
 	found, err := models.CountOwned[models.Tag](c.Ctx, c.P.TeamID, "name=ANY($2)", names)
-	return found < len(names), err
+	if err != nil {
+		return nil, err
+	}
+	if found < len(names) {
+		// The request creates a tag.
+		if err := c.AuthorizeTeam("write", ""); err != nil {
+			return nil, err
+		}
+	}
+	return names, nil
 }
 
 // Normalize is normalizeTagNames() for a list, or for one name without a list.
@@ -79,5 +100,5 @@ func Normalize(list, single any) []string {
 }
 
 func NormalizeName(name any) string {
-	return apiwrite.Lower(phpvalue.Trim(apiwrite.StripTags(apiwrite.String(name))))
+	return phpvalue.ASCIILower(phpvalue.Trim(apiwrite.StripTags(apiwrite.String(name))))
 }

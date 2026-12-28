@@ -11,6 +11,7 @@ import (
 	"app/internal/compose"
 	"app/internal/deployqueue"
 	"app/internal/lifecycle"
+	"app/internal/phpvalue"
 	"app/internal/previews"
 	"app/internal/services"
 	"app/models"
@@ -25,13 +26,6 @@ func Queue(c *apiwrite.Call, r deployqueue.Request) (deployqueue.Result, string,
 	r.UUID, r.API = uuid, true
 	result, err := deployqueue.Queue(c.Unit, r)
 	return result, uuid, err
-}
-
-func NullableUUID(text string) any {
-	if text == "" {
-		return nil
-	}
-	return text
 }
 
 // QueueFull is the 429 of the preview and deploy routes.
@@ -161,7 +155,7 @@ func deployApplication(c *apiwrite.Call, resource *apiwrite.Resource, o Options)
 	case deployqueue.StatusFull:
 		return outcome{Message: result.Message, Full: true}, nil
 	case deployqueue.StatusSkipped:
-		return outcome{Message: result.Message, Deployment: NullableUUID(result.UUID)}, nil
+		return outcome{Message: result.Message, Deployment: phpvalue.OrNil(result.UUID)}, nil
 	}
 	return outcome{Message: "Application " + app.Name + " deployment queued.", Deployment: uuid},
 		c.Audit("api.deployment.triggered", apiwrite.M("resource_type", "application", "application_uuid", app.UUID, "application_name", app.Name,

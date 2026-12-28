@@ -345,6 +345,21 @@ func isNumeric(value any) bool {
 	return false
 }
 
+var integerPattern = regexp.MustCompile(`^[+-]?(0|[1-9]\d*)$`)
+
+// Filled is the filled() helper.
+func Filled(value any) bool { return !Blank(value) }
+
+// FilterInt is filter_var($value, FILTER_VALIDATE_INT). ok is false for a value that is not an integer.
+func FilterInt(value any) (number int64, ok bool) {
+	text := strings.Trim(String(value), " \t\n\r\v")
+	number, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || !integerPattern.MatchString(text) {
+		return 0, false
+	}
+	return number, true
+}
+
 // Blank is the blank() helper: null, whitespace, or an empty array.
 func Blank(value any) bool {
 	switch v := phpvalue.Plain(value).(type) {
@@ -358,24 +373,6 @@ func Blank(value any) bool {
 		return v.Len() == 0
 	}
 	return false
-}
-
-// Lower is strtolower(), which changes only ASCII letters.
-func Lower(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'A' && r <= 'Z' {
-			return r + 32
-		}
-		return r
-	}, s)
-}
-
-// Trim is Str::trim(), which TrimStrings uses. It also removes invisible characters.
-func Trim(value string) string {
-	const invisible = "\x00\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b\u200c\u200d\u200e\u200f" +
-		"\u2060\u2061\u2062\u2063\u2064\u2065\u206a\u206b\u206c\u206d\u206e\u206f\u2800\u3164\ufeff\uffa0" +
-		"\U0001d159\U0001d173\U0001d174\U0001d175\U0001d176\U0001d177\U0001d178\U0001d179\U0001d17a\U000e0020"
-	return strings.TrimFunc(value, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(invisible, r) })
 }
 
 // StripTags is strip_tags() without allowed tags. It ports the state machine

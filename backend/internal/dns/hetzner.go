@@ -31,8 +31,8 @@ func (c hetzner) zones() ([]remoteZone, error) {
 			return nil, err
 		}
 		for _, item := range r.items("zones") {
-			if mode := dig(item, "mode"); mode == nil || mode == "primary" {
-				zones = append(zones, remoteZone{apiwrite.String(dig(item, "id")), apiwrite.String(dig(item, "name")), nil, nil})
+			if mode := phpvalue.Dig(item, "mode"); mode == nil || mode == "primary" {
+				zones = append(zones, remoteZone{apiwrite.String(phpvalue.Dig(item, "id")), apiwrite.String(phpvalue.Dig(item, "name")), nil, nil})
 			}
 		}
 		page, more = r.at("meta.pagination.next_page").(int64)
@@ -142,11 +142,11 @@ func (c hetzner) change(url string, body any, message string) (*reply, error) {
 		return r, err
 	}
 	action := r.at("action")
-	for waited := 0; dig(action, "status") == "running" && waited < hetznerActionWait; waited++ {
+	for waited := 0; phpvalue.Dig(action, "status") == "running" && waited < hetznerActionWait; waited++ {
 		if err := c.u.HTTP.Sleep(c.u.Ctx, time.Second); err != nil {
 			return r, err
 		}
-		poll, err := c.get(hetznerAPI+"/zones/actions/"+apiwrite.String(dig(action, "id")), 0)
+		poll, err := c.get(hetznerAPI+"/zones/actions/"+apiwrite.String(phpvalue.Dig(action, "id")), 0)
 		if err != nil {
 			return r, err
 		}
@@ -155,11 +155,11 @@ func (c hetzner) change(url string, body any, message string) (*reply, error) {
 		}
 		action = poll.at("action")
 	}
-	switch dig(action, "status") {
+	switch phpvalue.Dig(action, "status") {
 	case "success":
 		return r, nil
 	case "error":
-		cause := dig(action, "error.message")
+		cause := phpvalue.Dig(action, "error.message")
 		if cause == nil {
 			cause = "unknown error"
 		}
@@ -168,13 +168,6 @@ func (c hetzner) change(url string, body any, message string) (*reply, error) {
 		return r, &Error{fmt.Sprintf("Hetzner did not finish the DNS change in %d seconds. Check the record in the Hetzner Console.", hetznerActionWait)}
 	}
 	return r, &Error{"Hetzner did not report the state of the DNS change."}
-}
-
-func commentText(comment *string) string {
-	if comment == nil {
-		return ""
-	}
-	return *comment
 }
 
 func (c hetzner) create(z *Zone, kind, hostname, content string, _ bool, comment string) (string, error) {
@@ -187,7 +180,7 @@ func (c hetzner) create(z *Zone, kind, hostname, content string, _ bool, comment
 func (c hetzner) update(z *Zone, remote Remote, kind, content string, _ bool) (string, error) {
 	const message = "Hetzner could not replace the conflicting DNS record."
 	name := relativeName(z, remote.Name)
-	records := []any{apiwrite.M("value", recordValue(kind, content), "comment", commentText(remote.Comment))}
+	records := []any{apiwrite.M("value", recordValue(kind, content), "comment", phpvalue.OrEmpty(remote.Comment))}
 	if remote.Type == kind {
 		_, err := c.change(c.url(z, remote.ID)+"/actions/set_records", apiwrite.M("records", records), message)
 		return hetznerID(name, kind, content), err
@@ -198,7 +191,7 @@ func (c hetzner) update(z *Zone, remote Remote, kind, content string, _ bool) (s
 		return "", err
 	}
 	if _, err := c.change(c.url(z, ""), apiwrite.M("name", name, "type", kind, "ttl", remote.TTL, "records", records), message); err != nil {
-		old := []any{apiwrite.M("value", recordValue(remote.Type, remote.Content), "comment", commentText(remote.Comment))}
+		old := []any{apiwrite.M("value", recordValue(remote.Type, remote.Content), "comment", phpvalue.OrEmpty(remote.Comment))}
 		if _, failed := c.change(c.url(z, remote.ID)+"/actions/add_records", apiwrite.M("ttl", remote.TTL, "records", old),
 			"Hetzner could not replace the conflicting DNS record or restore the old DNS record."); failed != nil {
 			return "", failed

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"app/internal/access"
-	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/phpvalue"
 )
@@ -234,7 +233,7 @@ func (l *loader) rows(s *scan, rules relevance) ([]row, error) {
 	}
 	rows := make([]row, len(s.findings))
 	for i, f := range s.findings {
-		severity := apiwrite.Lower(f.severity)
+		severity := phpvalue.ASCIILower(f.severity)
 		if !slices.Contains(severities, severity) {
 			severity = "unknown"
 		}

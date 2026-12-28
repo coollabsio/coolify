@@ -3,6 +3,8 @@ package markdown
 import (
 	"strings"
 	"unicode/utf8"
+
+	"app/internal/phpvalue"
 )
 
 type referenceState int
@@ -114,7 +116,7 @@ func (r *references) label(line string, i int) (int, bool) {
 		r.current.label += "\n"
 		return i, true
 	}
-	if !strings.HasPrefix(line[i:], "]:") || utf8.RuneCountInString(r.current.label) > 999 || trim(r.current.label) == "" {
+	if !strings.HasPrefix(line[i:], "]:") || utf8.RuneCountInString(r.current.label) > 999 || phpvalue.Trim(r.current.label) == "" {
 		return 0, false
 	}
 	r.state = inDestination

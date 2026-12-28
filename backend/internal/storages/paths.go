@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apiwrite"
 	"app/internal/dockerconf"
+	"app/internal/phpvalue"
 )
 
 var slashes = regexp.MustCompile(`/+`)
@@ -38,7 +38,7 @@ func MountPath(input, context string) (string, error) {
 	if err := safePath(input, context, " Null bytes are not allowed in file mount paths for security reasons."); err != nil {
 		return "", err
 	}
-	path := slashes.ReplaceAllString("/"+strings.TrimLeft(apiwrite.Trim(input), "/"), "/")
+	path := slashes.ReplaceAllString("/"+strings.TrimLeft(phpvalue.StrTrim(input), "/"), "/")
 	return path, withoutDots(path, context)
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/sentinelreport"
 	"app/internal/serverstate"
@@ -33,7 +34,7 @@ func pullReport(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 		return ctx.Err()
 	}
 	if err != nil {
-		return problem("Coolify could not read the Sentinel report over SSH: " + sentinelreport.Limit(strings.TrimSpace(err.Error()), 200))
+		return problem("Coolify could not read the Sentinel report over SSH: " + phpvalue.Shorten(strings.TrimSpace(err.Error()), 200))
 	}
 	if status == 404 {
 		return problem("Sentinel is too old for pull mode. Update Sentinel.")
@@ -45,7 +46,7 @@ func pullReport(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 		if !isText {
 			reason = "HTTP " + strconv.Itoa(status)
 		}
-		return problem("Sentinel refused the pull request: " + sentinelreport.Limit(reason, 200))
+		return problem("Sentinel refused the pull request: " + phpvalue.Shorten(reason, 200))
 	}
 	var report *apiwrite.Map
 	switch payload := reply.Get("payload").(type) {

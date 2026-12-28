@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/phptime"
 )
 
 // OwnerMarkerPath is ServerTransferClaimer::OWNER_MARKER_PATH.
@@ -51,7 +52,7 @@ func (e *Env) ClaimedElsewhere(ctx context.Context, s *Server, markerJSON string
 		letters := []rune(text)
 		shown = string(letters[:min(len(letters), 255)])
 	}
-	return "", e.recordConflict(ctx, s, apiwrite.M("claim_id", claim, "instance_url", shown, "seen_at", e.Now().UTC().Format("2006-01-02T15:04:05-07:00")))
+	return "", e.recordConflict(ctx, s, apiwrite.M("claim_id", claim, "instance_url", shown, "seen_at", phptime.ISO(e.Now())))
 }
 
 func (e *Env) recordConflict(ctx context.Context, s *Server, conflict *apiwrite.Map) error {

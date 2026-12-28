@@ -11,6 +11,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/deployresource"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -33,9 +34,9 @@ func Deploy(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	o := deployresource.Options{Force: in.Boolean("force", false), PullRequest: max(apiwrite.Int(number), 0), Cancel: deployqueue.CancelNone}
 	if in.Has("cancel_previous") {
-		o.Cancel = deployqueue.Cancel(apiwrite.Lower(apiwrite.Trim(in.Text("cancel_previous"))))
+		o.Cancel = deployqueue.Cancel(phpvalue.ASCIILower(phpvalue.StrTrim(in.Text("cancel_previous"))))
 	}
-	if text := apiwrite.Trim(in.Text("docker_tag")); apiwrite.Bool(text) {
+	if text := phpvalue.StrTrim(in.Text("docker_tag")); apiwrite.Bool(text) {
 		o.Tag = &text
 	}
 	byUUID, byTag := apiwrite.Bool(uuids), apiwrite.Bool(tags)

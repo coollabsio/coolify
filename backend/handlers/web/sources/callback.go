@@ -18,7 +18,6 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webform"
 	"app/models"
 )
 
@@ -87,14 +86,14 @@ func githubSetup(c *webauth.Context, action string) (*models.GithubApp, *webauth
 // GithubRedirect stores the credentials of the GitHub App that the user made from the manifest of the page.
 func GithubRedirect(c *webauth.Context) (*webauth.Response, error) {
 	code := c.Input.String("code")
-	if webform.Blank(code) {
+	if apiwrite.Blank(code) {
 		return nil, unprocessable("Missing GitHub App manifest code.")
 	}
 	app, answer, err := githubSetup(c, "manifest")
 	if err != nil || answer != nil {
 		return answer, err
 	}
-	if app.AppID != nil || app.PrivateKeyID != nil || slices.ContainsFunc([]any{app.ClientID, app.ClientSecret.Text(c.App.Crypt), app.WebhookSecret.Text(c.App.Crypt)}, filled) {
+	if app.AppID != nil || app.PrivateKeyID != nil || slices.ContainsFunc([]any{app.ClientID, app.ClientSecret.Text(c.App.Crypt), app.WebhookSecret.Text(c.App.Crypt)}, apiwrite.Filled) {
 		return nil, &webauth.Abort{Status: http.StatusForbidden, Message: "GitHub App credentials are already configured."}
 	}
 	made, err := client(c).ConvertManifest(c, app.APIURL, code)
@@ -102,7 +101,7 @@ func GithubRedirect(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	for _, field := range []string{"id", "slug", "client_id", "client_secret", "pem", "webhook_secret"} {
-		if made == nil || !filled(made.Get(field)) {
+		if made == nil || !apiwrite.Filled(made.Get(field)) {
 			return nil, unprocessable("GitHub App manifest conversion response is incomplete.")
 		}
 	}
@@ -138,8 +137,8 @@ func unprocessable(message string) error {
 // githubOwner is the organization that owns a new app, and a warning when it is not the wanted one: GitHub makes the app on
 // the account in its form, which can be another one.
 func githubOwner(wanted, owner any) (organization any, warning string, err error) {
-	login, kind := gitsource.Field(owner, "login"), gitsource.Field(owner, "type")
-	if !filled(login) {
+	login, kind := phpvalue.Dig(owner, "login"), phpvalue.Dig(owner, "type")
+	if !apiwrite.Filled(login) {
 		return wanted, "", nil
 	}
 	requested, err := gitsource.NormalizeOrganization(wanted)
@@ -149,10 +148,10 @@ func githubOwner(wanted, owner any) (organization any, warning string, err error
 	if kind == "Organization" {
 		organization = login
 	}
-	if !filled(requested) || organization != nil && strings.EqualFold(apiwrite.String(requested), apiwrite.String(login)) {
+	if !apiwrite.Filled(requested) || organization != nil && strings.EqualFold(apiwrite.String(requested), apiwrite.String(login)) {
 		return organization, "", nil
 	}
-	name, other := webform.Escape(apiwrite.String(login)), webform.Escape(apiwrite.String(requested))
+	name, other := phpvalue.EscapeHTML(apiwrite.String(login)), phpvalue.EscapeHTML(apiwrite.String(requested))
 	account := "account " + name
 	if kind == "User" {
 		account = "personal " + account
@@ -209,7 +208,7 @@ func GithubInstall(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil || saved == nil {
 			return errors.Join(err, webauth.NotFound)
 		}
-		if err := saved.Fill(apiwrite.M("installation_id", id, "installation_account", gitsource.Field(found, "account.login"), "deployments", gitsource.Field(found, "permissions.deployments"))); err != nil {
+		if err := saved.Fill(apiwrite.M("installation_id", id, "installation_account", phpvalue.Dig(found, "account.login"), "deployments", phpvalue.Dig(found, "permissions.deployments"))); err != nil {
 			return err
 		}
 		return u.Save(saved)
@@ -257,13 +256,13 @@ func verifyInstallation(c *webauth.Context, git *gitsource.Client, source *gitso
 		return nil, tag.ReplaceAllString(strings.ReplaceAll(err.Error(), "<br>", " "), "")
 	}
 	if !response.Successful() {
-		message := gitsource.Field(found, "message")
+		message := phpvalue.Dig(found, "message")
 		if message == nil {
 			message = "no error message found"
 		}
 		return nil, fmt.Sprintf("GitHub API returned HTTP %d: %s", response.Status, apiwrite.String(message))
 	}
-	if apiwrite.String(gitsource.Field(found, "app_id")) != strconv.FormatInt(source.AppID.Int64, 10) {
+	if apiwrite.String(phpvalue.Dig(found, "app_id")) != strconv.FormatInt(source.AppID.Int64, 10) {
 		return nil, "The installation belongs to a different GitHub App."
 	}
 	return found, ""
@@ -283,7 +282,7 @@ func replacesInstallation(c *webauth.Context, git *gitsource.Client, source *git
 	if response.Status == http.StatusNotFound {
 		return true
 	}
-	was, is := gitsource.Field(old, "account.id"), gitsource.Field(found, "account.id")
+	was, is := phpvalue.Dig(old, "account.id"), phpvalue.Dig(found, "account.id")
 	return response.Successful() && (was == nil) == (is == nil) && apiwrite.String(was) == apiwrite.String(is)
 }
 
@@ -313,7 +312,7 @@ func (p provider) Redirect(c *webauth.Context) (*webauth.Response, error) {
 	}
 	name := map[string]string{"gitlab": "GitLab", "gitea": "Gitea"}[p.kind]
 	code, state := c.Input.String("code"), c.Input.String("state")
-	if !notEmpty(code) || !notEmpty(state) {
+	if !apiwrite.Bool(code) || !apiwrite.Bool(state) {
 		return refuse("Invalid " + name + " OAuth callback. Missing code or state.")
 	}
 	entry, err := pullState(c, p.kind+"-app-oauth-state", state)

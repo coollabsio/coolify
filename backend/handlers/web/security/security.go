@@ -4,7 +4,6 @@ package security
 
 import (
 	"errors"
-	"fmt"
 	"time"
 
 	"app/internal/apiwrite"
@@ -12,8 +11,10 @@ import (
 	"app/internal/inertia"
 	"app/internal/outbound"
 	"app/internal/phptime"
+	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -36,12 +37,12 @@ func render(c *webauth.Context, component, title string, props inertia.Props, er
 	}
 	props = append(inertia.P("title", title+" | Coolify", "securityLayout", layout), props...)
 	if errs != nil && errs.Any() {
-		props = props.With("errors", webform.Errors(errs))
+		props = props.With("errors", webaction.FirstMessages(errs))
 	}
 	return c.Render(component, props)
 }
 
-const otherTeam = webform.Refusal("You switched to another team after this page was opened. Nothing was created. Reload the page and try again.")
+const otherTeam = webauth.Refusal("You switched to another team after this page was opened. Nothing was created. Reload the page and try again.")
 
 // sameTeam refuses a form that the page of another team sent.
 func sameTeam(c *webauth.Context) error {
@@ -67,19 +68,12 @@ func message(err error) (string, bool) {
 		refused    *dns.Error
 		connection *outbound.ConnectionError
 	)
-	if text, ok := webform.Message(err); ok {
+	if text, ok := webform.CommandErrorText(err); ok {
 		return text, true
 	}
 	switch {
 	case errors.As(err, &invalid) && len(invalid.Errors) > 0:
-		text := invalid.Errors[0].Message
-		switch more := len(invalid.Errors) - 1; {
-		case more == 1:
-			text += " (and 1 more error)"
-		case more > 1:
-			text += fmt.Sprintf(" (and %d more errors)", more)
-		}
-		return text, true
+		return invalid.Summary(), true
 	case errors.As(err, &abort) && abort.Status != 404:
 		return abort.Message, true
 	case errors.As(err, &refused):
@@ -96,7 +90,7 @@ func flashError(c *webauth.Context, err error) error {
 	if !ok {
 		return err
 	}
-	webform.Toast(c, "error", text)
+	webshell.FlashToast(c, webshell.Toast("error", text))
 	return nil
 }
 

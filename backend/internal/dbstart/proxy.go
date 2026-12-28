@@ -14,6 +14,7 @@ import (
 	"app/internal/compose/yaml"
 	"app/internal/dockerconf"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/stopping"
 )
@@ -43,11 +44,9 @@ func LoadServiceDatabase(ctx context.Context, d Deps, id int64) (*Public, error)
 			return errors.Join(err, ErrMissing)
 		}
 		p.Record = rows[0]
-		err = u.Tx.QueryRowContext(ctx, `SELECT s.uuid, p.team_id, coalesce(d.server_id, w.server_id) FROM services s
- JOIN environments e ON e.id=s.environment_id JOIN projects p ON p.id=e.project_id
- LEFT JOIN standalone_dockers d ON d.id=s.destination_id AND s.destination_type='App\Models\StandaloneDocker'
- LEFT JOIN swarm_dockers w ON w.id=s.destination_id AND s.destination_type='App\Models\SwarmDocker'
- WHERE s.id=$1 AND s.deleted_at IS NULL`, p.Raw("service_id")).Scan(&p.network, &p.team, &server)
+		err = u.Tx.QueryRowContext(ctx, `SELECT r.uuid, p.team_id, coalesce(d.server_id, w.server_id) FROM services r
+ JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id`+apiwrite.DestinationJoins+`
+ WHERE r.id=$1 AND r.deleted_at IS NULL`, p.Raw("service_id")).Scan(&p.network, &p.team, &server)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errors.New("the database has no service")
 		}
@@ -115,7 +114,7 @@ func (d Deps) StartProxy(ctx context.Context, p *Public) error {
 	docker := "docker compose --project-directory " + dir + " -f " + dir + "/docker-compose.yaml"
 	_, err = d.Remote.Run(ctx, server, []string{
 		"mkdir -p " + dir,
-		writeFile(dir+"/nginx.conf", p.nginx(upstream, php.TrimSpace(out.Text) == "true")),
+		writeFile(dir+"/nginx.conf", p.nginx(upstream, phpvalue.Trim(out.Text) == "true")),
 		writeFile(dir+"/docker-compose.yaml", p.proxyCompose(name, dockerconf.DevHostPath(server.IP, dir))),
 		docker + " pull",
 		// After the pull, so a failed pull keeps the old proxy.

@@ -5,16 +5,15 @@ package databaseops
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
-	"fmt"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 )
 
@@ -45,18 +44,10 @@ const (
 
 func key(uuid string) string { return "database-operation-pending:" + uuid }
 
-// UUID is Str::uuid().
-func UUID() string {
-	var b [16]byte
-	rand.Read(b[:])
-	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
-}
-
 // Acquire reserves a database for one operation. The token is empty when
 // another operation holds the reservation.
 func Acquire(ctx context.Context, cache remote.Cache, uuid string) (string, error) {
-	token := UUID()
+	token := phpvalue.UUID()
 	ok, err := cache.Add(ctx, key(uuid), token, reservationTTL)
 	if err != nil || !ok {
 		return "", err
@@ -137,7 +128,7 @@ func Reserve(u *apiwrite.Unit, uuid string) (string, error) {
 // after the commit, and releases the reservation when that fails.
 func DispatchReserved(u *apiwrite.Unit, class string, database *apiwrite.Record, token string) {
 	job := handoff.Job{Class: class, Args: handoff.Args{
-		"database": handoff.Model(strings.TrimPrefix(database.Model.Class, `App\Models\`), database.ID()), "reservation": token,
+		"database": database.Ref(), "reservation": token,
 	}}
 	uuid := database.UUID()
 	u.AfterCommit(func(ctx context.Context) error {
@@ -261,7 +252,7 @@ func (a *activity) fail(u *apiwrite.Unit, reason string) error {
 	if cleanup == nil {
 		return a.markFailed(u, reason+" "+importUnstoppedMessage)
 	}
-	a.properties.Set("stop_requested_at", iso8601(u.Now()))
+	a.properties.Set("stop_requested_at", phptime.ISO(u.Now()))
 	if err := a.markFailed(u, reason+" "+importStoppedMessage); err != nil {
 		return err
 	}
@@ -286,12 +277,10 @@ func FinishStop(u *apiwrite.Unit, operation string) error {
 	return nil
 }
 
-func iso8601(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05-07:00") }
-
 func (a *activity) markFailed(u *apiwrite.Unit, message string) error {
 	a.properties.Set("status", "error")
 	a.properties.Set("error", message)
-	a.properties.Set("failed_at", iso8601(u.Now()))
+	a.properties.Set("failed_at", phptime.ISO(u.Now()))
 	if a.properties.Get("exitCode") == nil {
 		a.properties.Set("exitCode", int64(1))
 	}

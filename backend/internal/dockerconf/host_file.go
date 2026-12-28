@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 )
 
 var repeatedSlash = regexp.MustCompile(`/+`)
@@ -16,7 +16,7 @@ func HostFilePath(input, context string) (string, error) {
 	if err := ShellSafePath(input, context); err != nil {
 		return "", err
 	}
-	path := repeatedSlash.ReplaceAllString(apiwrite.Trim(input), "/")
+	path := repeatedSlash.ReplaceAllString(phpvalue.StrTrim(input), "/")
 	switch segments := strings.Split(path, "/"); {
 	case strings.Contains(input, "\x00"):
 		return "", fmt.Errorf("Invalid %s: contains null byte.", context)

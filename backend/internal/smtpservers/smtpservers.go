@@ -5,12 +5,14 @@
 package smtpservers
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/databaseops"
 	"app/internal/inertia"
+	"app/internal/notify"
+	"app/internal/phpvalue"
 )
 
 const defaultName = "Default"
@@ -55,7 +57,7 @@ func PresetProps() []any {
 
 // requiresLogin tells whether the host belongs to a provider of the presets. All of them need a username and a password.
 func requiresLogin(host string) bool {
-	host = apiwrite.Lower(apiwrite.Trim(host))
+	host = phpvalue.ASCIILower(phpvalue.StrTrim(host))
 	return slices.ContainsFunc(Presets, func(p Preset) bool { return p.Host == host })
 }
 
@@ -67,14 +69,14 @@ func loginRule(host string) string {
 	return "nullable"
 }
 
-func blank(value any) bool {
-	text, isText := value.(string)
-	return value == nil || isText && apiwrite.Trim(text) == ""
+// Provider is the active email provider: "smtp", "resend" or "none".
+func Provider(settings *apiwrite.Record) string {
+	return cmp.Or(notify.Provider(apiwrite.Bool(settings.Get("resend_enabled")), apiwrite.Bool(settings.Get("smtp_enabled"))), "none")
 }
 
 // Name is smtpServerName().
 func Name(settings *apiwrite.Record) string {
-	if name := settings.Get("smtp_server_name"); !blank(name) {
+	if name := settings.Get("smtp_server_name"); !apiwrite.Blank(name) {
 		return apiwrite.String(name)
 	}
 	return defaultName
@@ -110,10 +112,10 @@ func Options(settings *apiwrite.Record) []any {
 
 // KeepActive puts the server in use in the saved list, so that new values can replace it. A server without a host is not kept.
 func KeepActive(settings *apiwrite.Record) error {
-	if blank(settings.Get("smtp_host")) {
+	if apiwrite.Blank(settings.Get("smtp_host")) {
 		return nil
 	}
-	server := apiwrite.M("id", databaseops.UUID(), "name", Name(settings))
+	server := apiwrite.M("id", phpvalue.UUID(), "name", Name(settings))
 	for _, column := range columns {
 		server.Set(column, settings.Get(column))
 	}

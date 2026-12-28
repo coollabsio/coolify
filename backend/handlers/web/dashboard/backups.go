@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/application"
 	"app/internal/compose"
 	"app/internal/inertia"
 	"app/internal/phptime"
@@ -540,7 +539,7 @@ func teamBackups(c *webauth.Context, resources []*teamresources.Resource) ([]*ba
 		}
 	}
 	slices.SortStableFunc(out, func(a, b *backupRow) int {
-		return cmp.Or(cmp.Compare(a.status, b.status), application.CompareNatural(a.name, b.name))
+		return cmp.Or(cmp.Compare(a.status, b.status), phpvalue.CompareNatural(a.name, b.name))
 	})
 	return out, nil
 }
@@ -563,7 +562,7 @@ func queryList(c *webauth.Context, name string) []string {
 		values = v
 	case map[string]any:
 		// PHP keeps the order of the query, which this map does not have. Clients send the keys in ascending order.
-		for _, key := range slices.SortedFunc(maps.Keys(v), application.CompareNatural) {
+		for _, key := range slices.SortedFunc(maps.Keys(v), phpvalue.CompareNatural) {
 			values = append(values, v[key])
 		}
 	}
@@ -610,7 +609,7 @@ func (p pageOf) props() inertia.Props {
 
 // namedOptions are the options of a filter, sorted by their label like PHP with SORT_NATURAL | SORT_FLAG_CASE.
 func namedOptions(names map[string]string, order []string) []inertia.Props {
-	slices.SortStableFunc(order, func(a, b string) int { return application.CompareNatural(names[a], names[b]) })
+	slices.SortStableFunc(order, func(a, b string) int { return phpvalue.CompareNatural(names[a], names[b]) })
 	out := []inertia.Props{}
 	for _, uuid := range order {
 		out = append(out, option(uuid, names[uuid]))

@@ -30,7 +30,7 @@ func (e *eraser) ids(query string, args ...any) []int64 {
 	if e.err != nil {
 		return nil
 	}
-	ids, err := column[int64](e.Ctx, e.Tx, query, args...)
+	ids, err := apiwrite.Column[int64](e.Ctx, e.Tx, query, args...)
 	e.err = err
 	return ids
 }

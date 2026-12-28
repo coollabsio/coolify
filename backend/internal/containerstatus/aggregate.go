@@ -8,96 +8,29 @@ import (
 
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
+	"app/internal/resourcestatus"
 )
-
-type flags struct {
-	running, restarting, unhealthy, unknown, healthStarting, exited, starting, paused, dead, degraded bool
-}
-
-// Aggregate is aggregateFromStrings(). keepRestarting shows a restarting container as such, not as degraded.
-func Aggregate(statuses []string, keepRestarting bool) string {
-	var f flags
-	for _, status := range statuses {
-		has := func(word string) bool { return strings.Contains(status, word) }
-		switch {
-		case has("degraded"):
-			f.degraded = true
-		case has("restarting"):
-			f.restarting = true
-		case has("running"):
-			f.running = true
-			f.unhealthy = f.unhealthy || has("unhealthy")
-			f.unknown = f.unknown || has("unknown")
-			f.healthStarting = f.healthStarting || has("starting")
-		case has("exited"):
-			f.exited = true
-		case has("created"), has("starting"):
-			f.starting = true
-		case has("paused"):
-			f.paused = true
-		case has("dead"), has("removing"):
-			f.dead = true
-		}
-	}
-	return f.resolve(keepRestarting)
-}
 
 // aggregateContainers is aggregateFromContainers() for the output of docker inspect.
 func aggregateContainers(containers []Container) string {
-	var f flags
-	for _, c := range containers {
+	statuses := make([]string, len(containers))
+	for i, c := range containers {
 		state, found := c.path("State", "Status").(string)
 		if !found {
 			state = "exited"
 		}
-		health := c.path("State", "Health", "Status")
-		switch state {
-		case "restarting":
-			f.restarting = true
-		case "running":
-			f.running = true
-			f.unhealthy = f.unhealthy || health == "unhealthy"
-			f.healthStarting = f.healthStarting || health == "starting"
-			f.unknown = f.unknown || health == nil
-		case "exited":
-			f.exited = true
-		case "created", "starting":
-			f.starting = true
-		case "paused":
-			f.paused = true
-		case "dead", "removing":
-			f.dead = true
+		// The health counts only for a running container.
+		if state == "running" {
+			switch health := c.path("State", "Health", "Status"); health {
+			case nil:
+				state += ":unknown"
+			case "unhealthy", "starting":
+				state += ":" + health.(string)
+			}
 		}
+		statuses[i] = state
 	}
-	return f.resolve(false)
-}
-
-func (f flags) resolve(keepRestarting bool) string {
-	switch {
-	case f.degraded:
-		return "degraded:unhealthy"
-	case f.restarting && keepRestarting:
-		return "restarting:unknown"
-	case f.restarting, f.running && f.exited:
-		return "degraded:unhealthy"
-	case f.running && f.starting:
-		return "starting:unknown"
-	case f.running && f.unhealthy:
-		return "running:unhealthy"
-	case f.running && f.healthStarting:
-		return "running:starting"
-	case f.running && f.unknown:
-		return "running:unknown"
-	case f.running:
-		return "running:healthy"
-	case f.dead:
-		return "degraded:unhealthy"
-	case f.paused:
-		return "paused:unknown"
-	case f.starting:
-		return "starting:unknown"
-	}
-	return "exited"
+	return resourcestatus.Aggregate(statuses, false)
 }
 
 // excludedSuffix marks the status of a resource whose containers are all excluded from the health check.
@@ -180,7 +113,7 @@ func (s *containerStatuses) aggregate(composeFile string) string {
 		return !excluded[service]
 	})
 	if len(relevant) == 0 {
-		return excludedSuffix(Aggregate(s.all(nil), false))
+		return excludedSuffix(resourcestatus.Aggregate(s.all(nil), false))
 	}
-	return Aggregate(relevant, true)
+	return resourcestatus.Aggregate(relevant, true)
 }

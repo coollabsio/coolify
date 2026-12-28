@@ -3,7 +3,6 @@ package projects
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/api"
+	"app/internal/apipage"
 	"app/internal/apiwrite"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -115,13 +115,10 @@ func DeleteEnvironment(c *api.Context) {
 }
 
 func respond(c *api.Context, result outcome) {
-	c.W.Header().Set("Content-Type", "application/json")
-	c.W.Header().Set("Cache-Control", "no-cache, private")
 	if result.status == 403 {
 		c.Effects.AuditPolicyDenied(c.R, c.DB, c.Cloud, &c.P)
 	}
-	c.W.WriteHeader(result.status)
-	json.NewEncoder(c.W).Encode(result.body)
+	apipage.Write(c.W, result.status, result.body)
 }
 
 // mutate runs a change in a transaction and answers the request.

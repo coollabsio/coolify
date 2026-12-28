@@ -3,13 +3,13 @@ package applications
 import (
 	"errors"
 	"slices"
-	"unicode/utf8"
 
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/compose"
 	"app/internal/createapplication"
 	"app/internal/deployqueue"
+	"app/internal/dns"
 	"app/internal/handoff"
 	"app/internal/tags"
 	"app/models"
@@ -161,25 +161,9 @@ func (r *creation) buildPack() any {
 	return string(r.kind)
 }
 
-func (r *creation) checkTags() error {
-	if !r.in.Has("tags") {
-		return nil
-	}
-	if r.in.Get("tags") == nil {
-		return errors.New("PHP cannot normalize null tags")
-	}
-	r.tags = tags.Normalize(r.in.Get("tags"), nil)
-	if slices.ContainsFunc(r.tags, func(name string) bool { return utf8.RuneCountInString(name) < 2 }) {
-		return apiwrite.InvalidField("tags", "Each tag name must be at least 2 characters after sanitization.")
-	}
-	missing, err := tags.Missing(r.c, r.tags)
-	if err != nil {
-		return err
-	}
-	if missing {
-		return r.c.AuthorizeTeam("write", "")
-	}
-	return nil
+func (r *creation) checkTags() (err error) {
+	r.tags, err = tags.Names(r.c, r.in)
+	return err
 }
 
 func (r *creation) findPlace() error {
@@ -565,7 +549,7 @@ func (r *creation) save(app *apiwrite.Record, request apiwrite.Input) (*apiwrite
 			return nil, err
 		}
 	}
-	if _, err := createapplication.DNSOf(c, app).QueueAutomatic(nil); err != nil {
+	if _, err := dns.Of(c, app).QueueAutomatic(nil); err != nil {
 		return nil, err
 	}
 	if err := application.MarkConfigurationApplied(c.Unit, app); err != nil {

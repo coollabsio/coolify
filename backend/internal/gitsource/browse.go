@@ -28,19 +28,6 @@ func pageQuery(size string, count, page int) url.Values {
 	return url.Values{size: {strconv.Itoa(count)}, "page": {strconv.Itoa(page)}}
 }
 
-// items are the values of a decoded list or object.
-func items(value any) []any {
-	if object, ok := value.(*apiwrite.Map); ok {
-		var out []any
-		for _, key := range object.Keys() {
-			out = append(out, object.Get(key))
-		}
-		return out
-	}
-	list, _ := value.([]any)
-	return list
-}
-
 func byName(rank func(name any) string) func(a, b any) int {
 	return func(a, b any) int { return phpvalue.Compare(rank(field(a, "name", nil)), rank(field(b, "name", nil))) }
 }
@@ -76,7 +63,7 @@ func (c *Client) GithubRepositories(ctx context.Context, g *Github) ([]any, erro
 		}
 		body := decode(response)
 		total = apiwrite.Int(field(body, "total_count", nil))
-		list := items(field(body, "repositories", nil))
+		list := phpvalue.Items(field(body, "repositories", nil))
 		if total == 0 || len(list) == 0 {
 			break
 		}
@@ -98,7 +85,7 @@ func (c *Client) GithubBranches(ctx context.Context, g *Github, owner, repositor
 		if response.Status != http.StatusOK {
 			return nil, errors.New("Failed to load branches of " + owner + "/" + repository + " with error: " + message(response, fmt.Sprintf("HTTP %d", response.Status)))
 		}
-		list := items(decode(response))
+		list := phpvalue.Items(decode(response))
 		if all = append(all, list...); len(list) != pageSize {
 			break
 		}
@@ -125,7 +112,7 @@ func (c *Client) pages(ctx context.Context, s *OAuth, endpoint string, more url.
 		if !response.Successful() {
 			break
 		}
-		list := items(decode(response))
+		list := phpvalue.Items(decode(response))
 		if all = append(all, list...); len(list) != count {
 			break
 		}
@@ -155,7 +142,7 @@ func inGroups(names string) func(any) bool {
 	}
 	var groups []string
 	for name := range strings.SplitSeq(names, ",") {
-		if name = strings.ToLower(strings.Trim(name, phpSpace)); name != "" && name != "0" {
+		if name = strings.ToLower(phpvalue.Trim(name)); name != "" && name != "0" {
 			groups = append(groups, name)
 		}
 	}
@@ -171,9 +158,9 @@ func (c *Client) OAuthBranches(ctx context.Context, s *OAuth, repository string)
 	endpoint := "/projects/" + repository + "/repository/branches"
 	if s.Kind == "gitea" {
 		owner, name, nested := strings.Cut(repository, "/")
-		endpoint = "/repos/" + rawURLEncode(owner)
+		endpoint = "/repos/" + phpvalue.RawURLEncode(owner)
 		if nested {
-			endpoint += "/" + rawURLEncode(name)
+			endpoint += "/" + phpvalue.RawURLEncode(name)
 		}
 		endpoint += "/branches"
 	}

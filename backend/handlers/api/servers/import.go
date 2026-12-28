@@ -6,6 +6,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/config"
+	"app/internal/phpvalue"
 	"app/internal/servers"
 	"app/internal/servertransfer"
 )
@@ -79,7 +80,7 @@ func CheckImport(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	missing := apiwrite.M()
 	for _, kind := range []string{"github", "gitlab"} {
-		uuids, err := servertransfer.MissingSystemSources(c.Unit, kind+"_apps", servertransfer.Values(in.Get("system_"+kind+"_apps")))
+		uuids, err := servertransfer.MissingSystemSources(c.Unit, kind+"_apps", phpvalue.ArrayItems(in.Get("system_"+kind+"_apps")))
 		if err != nil {
 			return nil, err
 		}

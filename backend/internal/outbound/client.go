@@ -28,6 +28,7 @@ import (
 	"unicode/utf8"
 
 	"app/internal/config"
+	"app/internal/phpvalue"
 )
 
 const defaultMaxBytes = 64 << 20
@@ -48,7 +49,7 @@ type Client struct {
 // With APP_ENV=testing and COOLIFY_OUTBOUND_FIXTURE=http://127.0.0.1:<port>, every request goes to that
 // server instead, with the original URL in X-Fixture-Url, and no DNS query is sent.
 func New(db *sql.DB, cloud bool) *Client {
-	c := &Client{DB: db, Cloud: cloud, Sleep: sleep}
+	c := &Client{DB: db, Cloud: cloud, Sleep: phpvalue.Sleep}
 	if settings := config.Get(); settings.Testing.OutboundFixture != "" && settings.App.Env == "testing" {
 		if fixture, err := url.Parse(settings.Testing.OutboundFixture); err == nil && fixture.Scheme == "http" && fixture.Hostname() == "127.0.0.1" {
 			c.fixture, c.LookupHost = fixture, fixtureLookup
@@ -68,17 +69,6 @@ func fixtureLookup(host string) []netip.Addr {
 		}
 	}
 	return []netip.Addr{netip.MustParseAddr("93.184.216.34")}
-}
-
-func sleep(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 }
 
 // Redirects tells which redirects a request follows.
@@ -351,13 +341,11 @@ func encodeQuery(query url.Values) string {
 	var pairs []string
 	for _, name := range slices.Sorted(maps.Keys(query)) {
 		for _, value := range query[name] {
-			pairs = append(pairs, escape(name)+"="+escape(value))
+			pairs = append(pairs, phpvalue.RawURLEncode(name)+"="+phpvalue.RawURLEncode(value))
 		}
 	}
 	return strings.Join(pairs, "&")
 }
-
-func escape(text string) string { return strings.ReplaceAll(url.QueryEscape(text), "+", "%20") }
 
 func origin(u *url.URL) string {
 	port := u.Port()

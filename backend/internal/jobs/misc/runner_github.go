@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"app/internal/gitsource"
 	"app/internal/live"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -27,12 +27,10 @@ type runnerAPI struct {
 }
 
 func newRunnerAPI(ctx context.Context, d *live.Deps, app int64) (*runnerAPI, error) {
-	client := gitsource.ForJob(d.Write, d.HTTP, environment(d).Cache)
+	client := gitsource.ForJob(d.Write, d.HTTP, d.Cache())
 	source, err := client.Github(ctx, app)
 	return &runnerAPI{d, client, source}, err
 }
-
-func rawURLEncode(text string) string { return strings.ReplaceAll(url.QueryEscape(text), "+", "%20") }
 
 // object is $response->json() of a reply that is an object.
 func object(r *outbound.Response) *apiwrite.Map {
@@ -64,11 +62,11 @@ func (a *runnerAPI) organization(ctx context.Context) (string, error) {
 	if _, err := a.client.InstallationToken(ctx, a.app, 0); err != nil {
 		return "", err
 	}
-	name := apiwrite.Trim(a.app.Organization)
+	name := phpvalue.StrTrim(a.app.Organization)
 	if name == "" {
 		return "", errors.New("GitHub Actions runners need a GitHub App that belongs to an organization.")
 	}
-	return rawURLEncode(name), nil
+	return phpvalue.RawURLEncode(name), nil
 }
 
 // createGroup creates the runner group of the app. Coolify never uses the default group, because that group can give the
@@ -138,9 +136,9 @@ func (a *runnerAPI) register(ctx context.Context, name string, labels []string, 
 // gone. GitHub cannot cancel one job.
 func (a *runnerAPI) cancelRun(ctx context.Context, repository string, job int64) error {
 	owner, name, found := strings.Cut(repository, "/")
-	path := "/repos/" + rawURLEncode(owner)
+	path := "/repos/" + phpvalue.RawURLEncode(owner)
 	if found {
-		path += "/" + rawURLEncode(name)
+		path += "/" + phpvalue.RawURLEncode(name)
 	}
 	reply, err := a.do(ctx, http.MethodGet, path+"/actions/jobs/"+itoa(job), nil)
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 func (s *Service) applications() []*Part { return s.parts(false) }
@@ -105,7 +106,7 @@ func (p *parser) moveRenamedDomains(before, activeBefore []*Part) {
 	var images []string
 	added, removed := make(map[string][]*Part), make(map[string][]*Part)
 	for _, part := range p.service.applications() {
-		image := imageTag.ReplaceAllString(textOf(sanitized(part.Image)), "")
+		image := imageTag.ReplaceAllString(phpvalue.OrEmpty(sanitized(part.Image)), "")
 		if !slices.Contains(before, part) {
 			added[image] = append(added[image], part)
 			images = append(images, image)
@@ -142,7 +143,7 @@ func sanitized(value *string) *string {
 	}
 	clean := html.EscapeString(htmlTag.ReplaceAllString(*value, ""))
 	clean = strings.NewReplacer("&#34;", "&quot;", "&#39;", "&apos;").Replace(clean)
-	return ptr(php.TrimSpace(controlCharacters.ReplaceAllString(clean, "")))
+	return ptr(phpvalue.Trim(controlCharacters.ReplaceAllString(clean, "")))
 }
 
 // findPartForVariable is findServiceApplicationForEnvName().
@@ -244,7 +245,7 @@ func serviceURLKeys(environment any) []string {
 	for _, key := range section.Keys() {
 		name, isName := key.(string)
 		if item, isItem := section.Get(key).(string); !isName && isItem {
-			name = php.StrTrim(before(item, "="))
+			name = phpvalue.StrTrim(before(item, "="))
 		}
 		if isServiceURLKey(name) {
 			keys = append(keys, name)
@@ -285,7 +286,7 @@ var (
 
 // savedRoutingPort is getSavedLegacyRoutingPort(): the port in the labels of the last parse, for the same image.
 func (p *parser) savedRoutingPort(part *Part, service any) *int {
-	saved := get(mustParse(textOf(p.Compose)), "services", part.Name)
+	saved := get(mustParse(phpvalue.OrEmpty(p.Compose)), "services", part.Name)
 	image, ok := get(service, "image").(string)
 	labels, isSection := get(saved, "labels").(*php.Array)
 	if !ok || image == "" || get(saved, "image") != image || !isSection {
@@ -318,7 +319,7 @@ func (p *parser) savedRoutingPort(part *Part, service any) *int {
 			continue
 		}
 		port := php.Int(value)
-		if (!php.IsString(value) && !php.IsInt(value)) || !isDigits(php.String(value)) || port < 1 || port > 65535 ||
+		if (!php.IsString(value) && !php.IsInt(value)) || !phpvalue.IsDigits(php.String(value)) || port < 1 || port > 65535 ||
 			(found != nil && *found != port) {
 			return nil
 		}

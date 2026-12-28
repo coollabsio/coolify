@@ -131,16 +131,8 @@ func (s *Server) Functional() bool { return state.Functional(s.Server) }
 // ProxySet is proxySet().
 func (s *Server) ProxySet() bool { return state.ProxySet(s.Server) }
 
-// CanHostResources is canHostResources().
-func (s *Server) CanHostResources() bool { return !s.IsBuild() }
-
 // IsLocalhost is isLocalhost().
 func (s *Server) IsLocalhost() bool { return s.IP == "host.docker.internal" || s.ID == 0 }
-
-func filled(value any) bool {
-	text, isText := value.(string)
-	return value != nil && (!isText || strings.TrimSpace(text) != "")
-}
 
 // TraefikOutdated is hasCurrentTraefikOutdatedInfo().
 func (s *Server) TraefikOutdated() bool {
@@ -149,7 +141,7 @@ func (s *Server) TraefikOutdated() bool {
 		return false
 	}
 	version := strings.TrimLeft(s.Text("detected_traefik_version"), "v")
-	return filled(version) && strings.TrimLeft(apiwrite.String(info.Get("current")), "v") == version &&
+	return apiwrite.Filled(version) && strings.TrimLeft(apiwrite.String(info.Get("current")), "v") == version &&
 		slices.Contains([]any{"patch_update", "minor_upgrade"}, info.Get("type"))
 }
 
@@ -180,7 +172,7 @@ func (s *Server) pendingProxyConfiguration() bool {
 		return true
 	}
 	saved, applied := s.Proxy.Get("last_saved_settings"), s.Proxy.Get("last_applied_settings")
-	return filled(saved) && filled(applied) && saved != applied
+	return apiwrite.Filled(saved) && apiwrite.Filled(applied) && saved != applied
 }
 
 // p384Certificates is proxyRequestsP384Certificates(). known is false when the configuration does not tell it.

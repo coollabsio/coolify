@@ -13,6 +13,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/htmlsegments"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/proxy"
 	"app/internal/remote"
 	"app/internal/serversetup"
@@ -209,7 +210,7 @@ func (v *validation) connection() (validationResult, error) {
 		return validationResult{passed: err == nil}, err
 	}
 	return validationResult{problem: `Server is not reachable. Please validate your configuration and connection.<br>Check this <a target="_blank" class="text-black underline dark:text-white" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help. <br><br><div class="text-error">Error: ` +
-		serversetup.EscapeHTML(problem) + `</div>`}, nil
+		phpvalue.EscapeHTML(problem) + `</div>`}, nil
 }
 
 func (v *validation) prerequisites() (validationResult, error) {

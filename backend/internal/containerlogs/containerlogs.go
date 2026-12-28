@@ -13,6 +13,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/redaction"
 	"app/internal/remote"
 	"app/internal/serverstate"
@@ -35,7 +36,6 @@ const (
 var (
 	timeBound = regexp.MustCompile(`\A(` + timestampBound + `|` + unixBound + `|` + durationBound + `)\z`)
 	ansiColor = regexp.MustCompile(`\x1b\[[A-Za-z0-9];?[0-9]*m?`)
-	integer   = regexp.MustCompile(`\A[+-]?(0|[1-9][0-9]*)\z`)
 )
 
 // Query is $request->query(). TrimStrings trims it, and an empty text is null.
@@ -45,7 +45,7 @@ func Query(c *apiwrite.Call, key string) string {
 	if access.BridgeOf(c.Ctx) != nil {
 		return values.Get(key) // The middleware runs once, for the /mcp request.
 	}
-	return apiwrite.Trim(values.Get(key))
+	return phpvalue.StrTrim(values.Get(key))
 }
 
 // Parse reads the options of a request. Its error is the 422 reply.
@@ -72,9 +72,9 @@ func lines(value string) string {
 	if value == "all" {
 		return value
 	}
-	number, err := strconv.ParseInt(value, 10, 64)
+	number, ok := apiwrite.FilterInt(value)
 	switch {
-	case !integer.MatchString(value) || err != nil || number < -1:
+	case !ok || number < -1:
 		return "100"
 	case number == -1:
 		return "all"

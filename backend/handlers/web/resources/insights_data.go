@@ -112,7 +112,7 @@ func MetricsData(c *webauth.Context) (*webauth.Response, error) {
 
 func (ch *chart) read(c *webauth.Context, minutes int, requested string) (inertia.Props, error) {
 	if ch == nil {
-		return nil, webaction.Refusal("Call to a member function isMetricsEnabled() on null")
+		return nil, webauth.Refusal("Call to a member function isMetricsEnabled() on null")
 	}
 	env, err := webaction.Environment(c)
 	if err != nil {
@@ -225,7 +225,7 @@ func AnalyticsData(c *webauth.Context) (*webauth.Response, error) {
 		return answer(data, nil)
 	}
 	if problem, ok := errors.AsType[sentineltraffic.Problem](err); ok {
-		return answer(nil, E(string(problem)))
+		return answer(nil, phpvalue.EscapeHTML(string(problem)))
 	}
 	text, ok := webaction.Escaped(err)
 	if !ok {

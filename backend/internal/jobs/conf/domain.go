@@ -50,7 +50,7 @@ func checkDomain(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 			check.Server = &dns.Target{ID: args.Server.ID}
 			err := u.Tx.QueryRowContext(ctx, "SELECT team_id,ip FROM servers WHERE id=$1", args.Server.ID).Scan(&check.Server.Team, &check.Server.IP)
 			if err != nil {
-				return missing(err)
+				return live.Missing(err)
 			}
 		}
 		result, err := dns.New(u).CheckDomain(check)

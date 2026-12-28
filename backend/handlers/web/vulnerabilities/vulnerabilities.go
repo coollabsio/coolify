@@ -4,12 +4,11 @@ package vulnerabilities
 
 import (
 	"errors"
-	"html"
 	"net/http"
-	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
@@ -73,10 +72,6 @@ type refused struct {
 func (r *refused) Error() string { return r.text }
 func (r *refused) Unwrap() error { return r.cause }
 
-func escape(text string) string {
-	return strings.NewReplacer("&#34;", "&quot;", "&#39;", "&#039;").Replace(html.EscapeString(strings.ToValidUTF8(text, "�")))
-}
-
 func Action(action func(*page) (toast, error)) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		var t toast
@@ -105,9 +100,9 @@ func Action(action func(*page) (toast, error)) webauth.Handler {
 		if t.kind != "" {
 			var title any
 			if t.title != "" {
-				title = escape(t.title)
+				title = phpvalue.EscapeHTML(t.title)
 			}
-			toasts = append(toasts, []any{t.kind, title, escape(t.text)})
+			toasts = append(toasts, []any{t.kind, title, phpvalue.EscapeHTML(t.text)})
 		}
 		return c.JSON(http.StatusOK, inertia.P("toasts", toasts))
 	}

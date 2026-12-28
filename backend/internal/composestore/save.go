@@ -9,6 +9,7 @@ import (
 	"app/internal/compose"
 	"app/internal/envvars"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 )
 
 // Workdir is $service->workdir().
@@ -100,7 +101,7 @@ func (s *store) replay(changes []compose.Change, directory string, owner func(an
 				resource = s.rows[part]
 			}
 			s.unit.Dispatch(handoff.Job{Class: `App\Jobs\ServerFilesFromServerJob`, Args: handoff.Args{
-				"resource": handoff.Model(handoff.ShortName(resource.Model.Class), resource.ID())}})
+				"resource": resource.Ref()}})
 			continue
 		}
 		var err error
@@ -179,7 +180,7 @@ func (s *store) update(row any) error {
 			"is_preview_suffix_enabled", v.PreviewSuffix, "ignores_compose_driver_options", v.IgnoreDriverOptions)
 	case *compose.File:
 		touched = v.Touched
-		set(rec, "fs_path", v.FsPath, "fs_path_hash", hash(v.FsPath), "mount_path", v.MountPath, "variable_fs_path", v.VariableFsPath,
+		set(rec, "fs_path", v.FsPath, "fs_path_hash", phpvalue.SHA256(v.FsPath), "mount_path", v.MountPath, "variable_fs_path", v.VariableFsPath,
 			"is_directory", v.IsDirectory, "is_host_file", v.IsHostFile, "is_preview_suffix_enabled", v.PreviewSuffix,
 			"compose_status", v.ComposeStatus, "pending_initialization", v.Pending)
 		if stored := text(rec, "content"); (stored == nil) != (v.Content == nil) || v.Content != nil && *stored != *v.Content {

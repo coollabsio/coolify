@@ -1,6 +1,6 @@
 package apiview
 
-import "strings"
+import "app/internal/remote"
 
 // Match both destination type and ID. IDs overlap between Docker and Swarm.
 // A stale or inconsistent pivot must never join a destination on another team.
@@ -27,8 +27,9 @@ type applicationDestination struct {
 	status       *string
 }
 
-func applicationServerFunctional(server map[string]any) bool {
+// serverFunctional is isFunctional() for a server of NestedServer.
+func serverFunctional(server map[string]any) bool {
 	settings, _ := server["settings"].(map[string]any)
 	ip, _ := server["ip"].(string)
-	return settings["is_reachable"] == true && settings["is_usable"] == true && settings["force_disabled"] == false && strings.TrimSpace(ip) != "" && ip != "1.2.3.4" && ip != "0.0.0.0" && ip != "::"
+	return settings["is_reachable"] == true && settings["is_usable"] == true && settings["force_disabled"] == false && !(&remote.Server{IP: ip}).HasPlaceholderIP()
 }

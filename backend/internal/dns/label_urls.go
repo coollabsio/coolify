@@ -38,19 +38,19 @@ func LabelURLs(customLabels string) []string {
 			routers[match[1]][match[2]] = values.Get(key).(string)
 		}
 	}
-	if enabled, _ := values.Get("traefik.enable").(string); asciiLower(enabled) == "false" {
+	if enabled, _ := values.Get("traefik.enable").(string); phpvalue.ASCIILower(enabled) == "false" {
 		names = nil
 	}
 	for _, name := range names {
 		https := false
 		for option, value := range routers[name] {
-			option = asciiLower(option)
-			https = https || strings.HasPrefix(option, "tls.") || option == "tls" && asciiLower(value) == "true"
+			option = phpvalue.ASCIILower(option)
+			https = https || strings.HasPrefix(option, "tls.") || option == "tls" && phpvalue.ASCIILower(value) == "true"
 		}
 		if rule := routers[name]["rule"]; phpvalue.Filled(rule) {
 			for _, arguments := range hostRule.FindAllStringSubmatch(rule, -1) {
 				for _, host := range quotedHost.FindAllStringSubmatch(arguments[2], -1) {
-					add(asciiLower(phpvalue.Trim(host[1])), https)
+					add(phpvalue.ASCIILower(phpvalue.Trim(host[1])), https)
 				}
 			}
 		}
@@ -79,7 +79,7 @@ func LabelURLs(customLabels string) []string {
 				site = "https://" + site
 			}
 			if parsed, ok := phpvalue.ParseURL(site); ok && parsed.Host != "" {
-				add(asciiLower(parsed.Host), https)
+				add(phpvalue.ASCIILower(parsed.Host), https)
 			}
 		}
 	}

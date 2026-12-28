@@ -10,6 +10,7 @@ import (
 	"app/internal/compose"
 	"app/internal/envvars"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/sharedvariables"
 	"app/internal/teamresources"
@@ -289,7 +290,7 @@ func (o *connector) reference(key string) string { return "{{" + o.Scope + "." +
 // exact tells whether the value is the reference and nothing else.
 func (o *connector) exact(key, value string) bool {
 	const spaces = " \t\n\v\f\r"
-	inner, opened := strings.CutPrefix(apiwrite.Trim(value), "{{")
+	inner, opened := strings.CutPrefix(phpvalue.StrTrim(value), "{{")
 	inner, closed := strings.CutSuffix(inner, "}}")
 	return opened && closed && strings.TrimRight(strings.TrimLeft(inner, spaces), spaces) == o.Scope+"."+strings.TrimRight(key, spaces)
 }

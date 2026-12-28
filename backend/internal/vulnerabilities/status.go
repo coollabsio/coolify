@@ -103,7 +103,7 @@ func (l *loader) scanSecurity(s *scan, rules relevance) (security, error) {
 			if signal == "exploited" {
 				p.counts.kevUnfixed++
 			}
-			if signal != "" && s.imageKind() == "builder" && f.isOSPackage() && f.fixState == "fixed" && deref(f.fixedIn) != "" {
+			if signal != "" && s.imageKind() == "builder" && f.isOSPackage() && f.fixState == "fixed" && phpvalue.OrEmpty(f.fixedIn) != "" {
 				p.counts.builderUnfixed++
 			}
 			continue
@@ -120,7 +120,7 @@ func (l *loader) scanSecurity(s *scan, rules relevance) (security, error) {
 			e.exploited++
 			p.counts.kevFixed++
 		}
-		switch apiwrite.Lower(f.severity) {
+		switch phpvalue.ASCIILower(f.severity) {
 		case "critical":
 			e.critical++
 			p.counts.criticalFixed++
@@ -140,7 +140,7 @@ func (l *loader) scanSecurity(s *scan, rules relevance) (security, error) {
 		p.counts.criticalFixed++
 		p.counts.relevantFixed++
 	}
-	if distro := get(s.summary, "eol_distro"); isArray(distro) {
+	if distro := get(s.summary, "eol_distro"); phpvalue.IsArray(distro) {
 		p.eol = &endOfLife{apiwrite.String(get(distro, "name")), apiwrite.String(get(distro, "version")), result.eol >= 0}
 	}
 	if s.truncated() {
@@ -189,13 +189,13 @@ func (s *scan) hasVersions() bool {
 
 func (s *scan) hasBase() bool {
 	app := s.owner.app
-	return app != nil && app.buildPack == "dockerfile" && phpvalue.Filled(deref(s.baseImage))
+	return app != nil && app.buildPack == "dockerfile" && phpvalue.Filled(phpvalue.OrEmpty(s.baseImage))
 }
 
 // storedSecurity reads the part that PHP saved with the scan.
 func (s *scan) storedSecurity() *part {
 	data := get(s.summary, "security")
-	if !isArray(data) {
+	if !phpvalue.IsArray(data) {
 		return nil
 	}
 	facts := get(data, "facts")
@@ -208,7 +208,7 @@ func (s *scan) storedSecurity() *part {
 	if days := get(facts, "stale_after_days"); days != nil {
 		p.staleDays = int(apiwrite.Int(days))
 	}
-	for i, data := range items(get(data, "actions")) {
+	for i, data := range phpvalue.ArrayItems(get(data, "actions")) {
 		kind := apiwrite.String(get(data, "type"))
 		if !slices.Contains(actionTypes, kind) {
 			continue
@@ -223,12 +223,12 @@ func (s *scan) storedSecurity() *part {
 		})
 	}
 	p.unfixed = storedReasons(get(facts, "unfixed_why"))
-	for _, reason := range items(get(facts, "reasons")) {
+	for _, reason := range phpvalue.ArrayItems(get(facts, "reasons")) {
 		if reason, ok := reason.(string); ok {
 			p.reasons = append(p.reasons, reason)
 		}
 	}
-	if eol := get(data, "eol"); isArray(eol) {
+	if eol := get(data, "eol"); phpvalue.IsArray(eol) {
 		p.eol = &endOfLife{apiwrite.String(get(eol, "name")), apiwrite.String(get(eol, "version")), apiwrite.Bool(get(eol, "fixed"))}
 	}
 	if text, ok := get(data, "checked_at").(string); ok {
@@ -357,7 +357,7 @@ func mergeUpdates(entries []entry) []entry {
 		first := group[0]
 		last := len(names) - 1
 		joined := entry{action: action{
-			Type: "update_image", Sentence: "Update " + strings.Join(names[:last], ", ") + " and " + names[last] + " to " + deref(first.Target) + ".",
+			Type: "update_image", Sentence: "Update " + strings.Join(names[:last], ", ") + " and " + names[last] + " to " + phpvalue.OrEmpty(first.Target) + ".",
 			Target: first.Target, Image: first.Image, Ref: first.Ref,
 		}}
 		for _, e := range group {
@@ -373,7 +373,7 @@ func mergeUpdates(entries []entry) []entry {
 }
 
 func (e entry) updateKey() string {
-	if e.Type != "update_image" || e.Sentence == coolifyText || !phpvalue.Filled(deref(e.Target)) || !phpvalue.Filled(deref(e.Image)) ||
+	if e.Type != "update_image" || e.Sentence == coolifyText || !phpvalue.Filled(phpvalue.OrEmpty(e.Target)) || !phpvalue.Filled(phpvalue.OrEmpty(e.Image)) ||
 		!phpvalue.Filled(e.owner) || !phpvalue.Filled(e.ownerType) {
 		return ""
 	}

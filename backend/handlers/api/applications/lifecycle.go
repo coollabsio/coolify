@@ -7,6 +7,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/deployresource"
 	"app/internal/lifecycle"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -72,7 +73,7 @@ func refused(result deployqueue.Result) *apiwrite.Response {
 	case deployqueue.StatusFull:
 		return &apiwrite.Response{Status: http.StatusTooManyRequests, Body: apiwrite.M("message", result.Message)}
 	case deployqueue.StatusSkipped:
-		return &apiwrite.Response{Status: http.StatusOK, Body: apiwrite.M("message", result.Message, "deployment_uuid", deployresource.NullableUUID(result.UUID))}
+		return &apiwrite.Response{Status: http.StatusOK, Body: apiwrite.M("message", result.Message, "deployment_uuid", phpvalue.OrNil(result.UUID))}
 	}
 	return nil
 }

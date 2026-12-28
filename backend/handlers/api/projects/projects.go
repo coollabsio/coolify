@@ -11,6 +11,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/api"
+	"app/internal/apipage"
 	"app/internal/scopes"
 )
 
@@ -65,20 +66,11 @@ func Show(c *api.Context) {
 }
 
 func writeResponse(w http.ResponseWriter, result any, err error) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	switch {
-	case errors.Is(err, errMissingUUID):
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		result = map[string]string{"message": "Project UUID is required."}
-	case errors.Is(err, sql.ErrNoRows):
-		w.WriteHeader(http.StatusNotFound)
-		result = map[string]string{"message": "Project not found."}
-	case err != nil:
-		w.WriteHeader(http.StatusInternalServerError)
-		result = map[string]string{"message": "Server Error"}
+	if errors.Is(err, errMissingUUID) {
+		apipage.Message(w, http.StatusUnprocessableEntity, "Project UUID is required.")
+		return
 	}
-	json.NewEncoder(w).Encode(result)
+	apipage.Reply(w, result, err, "Project not found.")
 }
 
 func list(ctx context.Context, db *sql.DB, p access.Principal) ([]summary, error) {

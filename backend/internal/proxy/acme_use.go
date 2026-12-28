@@ -11,7 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/apiwrite"
 	"app/internal/dns"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 )
 
@@ -65,7 +67,7 @@ func (c Certificate) KeyType() any {
 // UsedBy tells whether a host matches a domain of the certificate.
 func (c Certificate) UsedBy(hosts map[string]bool) bool {
 	for _, domain := range append([]string{c.Domain}, c.SANs...) {
-		domain = asciiLower(domain)
+		domain = phpvalue.ASCIILower(domain)
 		if hosts[domain] {
 			return true
 		}
@@ -82,20 +84,11 @@ func (c Certificate) UsedBy(hosts map[string]bool) bool {
 	return false
 }
 
-func asciiLower(text string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'A' && r <= 'Z' {
-			return r + 'a' - 'A'
-		}
-		return r
-	}, text)
-}
-
 func hostByte(b byte) bool { return b == '-' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' }
 
 // hostnames is TraefikAcmeService::hostnames(): every host name in the text.
 func hostnames(text string) map[string]bool {
-	text = asciiLower(text)
+	text = phpvalue.ASCIILower(text)
 	found := map[string]bool{}
 	for i := 0; i < len(text); {
 		end := 0
@@ -149,9 +142,9 @@ func (f Files) Hosts(ctx context.Context) (hosts map[string]bool, ok bool, err e
 	}
 	rows, err := f.Env.DB.QueryContext(ctx, `SELECT COALESCE(a.fqdn,''),COALESCE(a.docker_compose_domains,''),
  CASE WHEN a.build_pack<>'dockercompose' AND t.is_container_label_readonly_enabled=false THEN COALESCE(a.custom_labels,'') ELSE '' END
- FROM applications a LEFT JOIN application_settings t ON t.application_id=a.id WHERE a.deleted_at IS NULL AND (`+onServer+` OR `+additional+`)
+ FROM applications a LEFT JOIN application_settings t ON t.application_id=a.id WHERE a.deleted_at IS NULL AND (`+apiwrite.OnServer+` OR `+additional+`)
  UNION ALL SELECT COALESCE(p.fqdn,''),COALESCE(p.docker_compose_domains,''),'' FROM application_previews p JOIN applications a ON a.id=p.application_id
- WHERE p.deleted_at IS NULL AND a.deleted_at IS NULL AND `+onServer+`
+ WHERE p.deleted_at IS NULL AND a.deleted_at IS NULL AND `+apiwrite.OnServer+`
  UNION ALL SELECT COALESCE(x.fqdn,''),'','' FROM service_applications x JOIN services s ON s.id=x.service_id
  WHERE x.deleted_at IS NULL AND s.deleted_at IS NULL AND s.server_id=$1
  UNION ALL SELECT COALESCE(fqdn,''),'','' FROM instance_settings WHERE id=0 AND ($1=0 OR $2='host.docker.internal')`, f.Server.ID, f.Server.IP)

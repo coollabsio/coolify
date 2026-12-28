@@ -2,7 +2,6 @@ package instanceupdate
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"log"
 	"regexp"
@@ -12,6 +11,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/live"
+	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/remote"
 )
@@ -121,10 +121,10 @@ func writeError(ctx context.Context, d *live.Deps, message string) error {
 	if err != nil || isRunning(current, d.Now()) {
 		return err
 	}
-	line := "error|" + phpvalue.Trim(lineBreaks.ReplaceAllString(message, " ")) + "|" + d.Now().UTC().Format("2006-01-02T15:04:05-07:00")
+	line := "error|" + phpvalue.Trim(lineBreaks.ReplaceAllString(message, " ")) + "|" + phptime.ISO(d.Now())
 	script := `if command -v flock >/dev/null 2>&1; then exec 9>"$2"; flock -w 10 9 || exit 1; fi; ` +
 		`if [ "$(cat "$1" 2>/dev/null)" = "$(printf %s "$3" | base64 -d)" ]; then printf %s "$4" | base64 -d > "$1"; echo >> "$1"; fi`
-	encode := func(text string) string { return remote.Quote(base64.StdEncoding.EncodeToString([]byte(text))) }
+	encode := func(text string) string { return remote.Quote(phpvalue.Base64(text)) }
 	command := "sh -c " + remote.Quote(script) + " _ " + remote.Quote(statusFile) + " " + remote.Quote(statusLock) + " " +
 		encode(phpvalue.Trim(current)) + " " + encode(line)
 	_, err = d.Remote.Run(ctx, server, []string{command}, remote.Opts{IgnoreErrors: true})

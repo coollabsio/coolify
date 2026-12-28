@@ -10,6 +10,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/privatekeys"
 	"app/internal/remote"
 	"app/internal/servers"
@@ -17,6 +18,7 @@ import (
 	"app/internal/sshkeys"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -33,14 +35,8 @@ type onboardingState struct {
 
 // wholeNumber is filter_var() with FILTER_VALIDATE_INT. It is nil for anything else.
 func wholeNumber(value any) *int64 {
-	switch value.(type) {
-	case nil, []any, *apiwrite.Map:
-		return nil
-	}
-	text := strings.TrimSpace(apiwrite.String(value))
-	n, err := strconv.ParseInt(text, 10, 64)
-	digits := strings.TrimLeft(text, "+-")
-	if err != nil || len(digits) > 1 && digits[0] == '0' {
+	n, ok := apiwrite.FilterInt(value)
+	if !ok {
 		return nil
 	}
 	return &n
@@ -59,13 +55,6 @@ func newOnboardingState(get func(string) any) onboardingState {
 	return s
 }
 
-func orNull(text string) any {
-	if text == "" {
-		return nil
-	}
-	return text
-}
-
 func (s onboardingState) props() inertia.Props {
 	number := func(n *int64) any {
 		if n == nil {
@@ -73,7 +62,7 @@ func (s onboardingState) props() inertia.Props {
 		}
 		return *n
 	}
-	return inertia.P("step", s.step, "selectedServerType", orNull(s.serverType), "selectedExistingPrivateKey", number(s.key), "privateKeyType", orNull(s.keyType),
+	return inertia.P("step", s.step, "selectedServerType", phpvalue.OrNil(s.serverType), "selectedExistingPrivateKey", number(s.key), "privateKeyType", phpvalue.OrNil(s.keyType),
 		"selectedExistingServer", number(s.server), "selectedProject", number(s.project))
 }
 
@@ -165,7 +154,7 @@ func (o *onboarding) next() (*webauth.Response, error) { return o.c.Redirect(o.s
 // failed shows the page again with the messages. The address keeps the progress.
 func (o *onboarding) failed(message string, errors, validation inertia.Props, keepKeyFields bool) (*webauth.Response, error) {
 	if message != "" {
-		Toast(o.c, "error", serversetup.EscapeHTML(message))
+		webshell.FlashToast(o.c, webshell.Toast("error", message))
 	}
 	o.c.RenderAt(o.state.url(o.c))
 	return o.show(errors, validation, keepKeyFields)
@@ -482,7 +471,7 @@ func (o *onboarding) saveServer(form apiwrite.Input) (*webauth.Response, error) 
 	var server *apiwrite.Record
 	err = o.c.Write(func(u *apiwrite.Unit) (err error) {
 		server, err = u.CreateServerWithinLimit(o.c.Team.ID, apiwrite.M("name", form.Get("remoteServerName"), "ip", ip, "port", port, "user", form.Get("remoteServerUser"),
-			"description", orNull(description), "private_key_id", key.ID, "team_id", o.c.Team.ID))
+			"description", phpvalue.OrNil(description), "private_key_id", key.ID, "team_id", o.c.Team.ID))
 		return err
 	})
 	if err != nil {
@@ -523,7 +512,7 @@ func (o *onboarding) validate(form apiwrite.Input) (*webauth.Response, error) {
 	if err == nil {
 		var reason string
 		if reason, err = env.ValidateConnection(o.c, s.Server); err == nil && reason != "" {
-			err = webaction.Refusal(reason)
+			err = webauth.Refusal(reason)
 		}
 	}
 	if saved := env.UpdateSettings(o.c, s.Server, apiwrite.M("is_reachable", err == nil)); saved != nil {
@@ -558,7 +547,7 @@ func (o *onboarding) afterConnection(s *Server, form apiwrite.Input) (*webauth.R
 	missing, err := setup.MissingCommands(o.c)
 	if err == nil && len(missing) > 0 {
 		if attempts >= maxInstalls {
-			err = webaction.Refusal("Prerequisites (" + strings.Join(missing, ", ") + ") could not be installed after 3 attempts. Please install them manually.")
+			err = webauth.Refusal("Prerequisites (" + strings.Join(missing, ", ") + ") could not be installed after 3 attempts. Please install them manually.")
 		} else {
 			err = setup.InstallCommands(o.c)
 		}

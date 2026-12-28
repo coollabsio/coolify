@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // domainParts is the result of DomainUrlParts::split(). path includes the query and the fragment.
@@ -17,8 +18,8 @@ func splitDomain(domain string) domainParts {
 	if blank(&domain) || !ok || blank(parts.Host) {
 		return domainParts{scheme: "https"}
 	}
-	result := domainParts{scheme: "https", host: *parts.Host, path: textOf(parts.Path)}
-	if scheme := php.Lower(textOf(parts.Scheme)); scheme == "http" {
+	result := domainParts{scheme: "https", host: *parts.Host, path: phpvalue.OrEmpty(parts.Path)}
+	if scheme := phpvalue.ASCIILower(phpvalue.OrEmpty(parts.Scheme)); scheme == "http" {
 		result.scheme = scheme
 	}
 	if parts.Port != nil {
@@ -34,11 +35,11 @@ func splitDomain(domain string) domainParts {
 }
 
 func (d domainParts) String() string {
-	path := php.TrimSpace(d.path)
+	path := phpvalue.Trim(d.path)
 	if path != "" && !hasAnyPrefix(path, "/", "?", "#") {
 		path = "/" + path
 	}
-	host := php.TrimSpace(d.host)
+	host := phpvalue.Trim(d.host)
 	if d.port != "" {
 		host += ":" + d.port
 	}
@@ -58,7 +59,7 @@ func wwwCounterpart(domain string) string {
 	if parts.host == "" {
 		return ""
 	}
-	if strings.HasPrefix(php.Lower(parts.host), "www.") {
+	if strings.HasPrefix(phpvalue.ASCIILower(parts.host), "www.") {
 		parts.host = parts.host[4:]
 	} else {
 		parts.host = "www." + parts.host
@@ -68,7 +69,7 @@ func wwwCounterpart(domain string) string {
 
 func isValidDomain(domain string) bool {
 	parts, ok := php.ParseURL(domain)
-	if !ok || textOf(parts.Host) == "" || !slices.Contains([]string{"http", "https"}, php.Lower(textOf(parts.Scheme))) {
+	if !ok || phpvalue.OrEmpty(parts.Host) == "" || !slices.Contains([]string{"http", "https"}, phpvalue.ASCIILower(phpvalue.OrEmpty(parts.Scheme))) {
 		return false
 	}
 	host := strings.ReplaceAll(*parts.Host, "_", "-")
@@ -83,9 +84,9 @@ func normalizeDomain(domain string) string {
 	}
 	scheme := ""
 	if parts.Scheme != nil {
-		scheme = php.Lower(*parts.Scheme) + "://"
+		scheme = phpvalue.ASCIILower(*parts.Scheme) + "://"
 	}
-	return joinURL(parts, scheme, php.Lower(textOf(parts.Host)))
+	return joinURL(parts, scheme, phpvalue.ASCIILower(phpvalue.OrEmpty(parts.Host)))
 }
 
 func joinURL(parts php.URLParts, scheme, host string) string {
@@ -102,7 +103,7 @@ func joinURL(parts php.URLParts, scheme, host string) string {
 	if parts.Port != nil {
 		b.WriteString(":" + strconv.Itoa(*parts.Port))
 	}
-	b.WriteString(textOf(parts.Path))
+	b.WriteString(phpvalue.OrEmpty(parts.Path))
 	if parts.Query != nil {
 		b.WriteString("?" + *parts.Query)
 	}
@@ -116,7 +117,7 @@ func joinURL(parts php.URLParts, scheme, host string) string {
 func splitDomains(domains string) []string {
 	var list []string
 	for domain := range strings.SplitSeq(domains, ",") {
-		if domain = php.TrimSpace(domain); domain != "" {
+		if domain = phpvalue.Trim(domain); domain != "" {
 			list = append(list, domain)
 		}
 	}
@@ -209,7 +210,7 @@ func hostWithoutPort(domain string) string {
 }
 
 func firstDomain(domains *string) string {
-	return php.TrimSpace(before(textOf(domains), ","))
+	return phpvalue.Trim(before(phpvalue.OrEmpty(domains), ","))
 }
 
 // domainForPort returns the first domain that routes to the port, or the first domain.
@@ -297,7 +298,7 @@ func domainList(domains *string) []string {
 	if blank(domains) {
 		return nil
 	}
-	return splitDomains(php.StrTrim(strings.TrimSuffix(strings.TrimPrefix(*domains, ","), ",")))
+	return splitDomains(phpvalue.StrTrim(strings.TrimSuffix(strings.TrimPrefix(*domains, ","), ",")))
 }
 
 func normalizeServiceName(name string) string {
@@ -323,7 +324,7 @@ func findServiceName(candidate string, names []string) (string, bool) {
 
 // decodeDomains reads docker_compose_domains.
 func decodeDomains(domains *string) *php.Array {
-	if decoded, ok := php.DecodeJSON(textOf(domains)).(*php.Array); ok {
+	if decoded, ok := php.DecodeJSON(phpvalue.OrEmpty(domains)).(*php.Array); ok {
 		return decoded
 	}
 	return php.NewArray()

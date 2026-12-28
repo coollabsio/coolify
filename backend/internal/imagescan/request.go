@@ -4,8 +4,8 @@ import (
 	"context"
 	"strconv"
 
-	"app/internal/databaseops"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/serverstate"
 )
 
@@ -20,7 +20,7 @@ func RequestHostScan(ctx context.Context, env *serverstate.Env, server *serverst
 	if err != nil {
 		return err
 	}
-	if err := env.Cache.Put(ctx, HostScanKey(server.ID), databaseops.UUID(), 2*scanner.LockTime()); err != nil {
+	if err := env.Cache.Put(ctx, HostScanKey(server.ID), phpvalue.UUID(), 2*scanner.LockTime()); err != nil {
 		return err
 	}
 	return env.Push(ctx, `App\Jobs\ScanHostPackagesJob`, handoff.Args{"server": handoff.Model("Server", server.ID)})

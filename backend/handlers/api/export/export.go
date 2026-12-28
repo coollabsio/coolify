@@ -3,10 +3,10 @@ package export
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 
 	"app/internal/api"
+	"app/internal/apipage"
 	"app/internal/config"
 	"app/internal/cryptreader"
 	"app/internal/export"
@@ -23,16 +23,9 @@ func Application(c *api.Context) {
 }
 
 func serve(c *api.Context, where, only, missing string) {
-	reply := func(status int, body any) {
-		c.W.Header().Set("Content-Type", "application/json")
-		c.W.Header().Set("Cache-Control", "no-cache, private")
-		c.W.WriteHeader(status)
-		json.NewEncoder(c.W).Encode(body)
-	}
-	message := func(status int, text string) { reply(status, map[string]string{"message": text}) }
 	tx, err := c.DB.BeginTx(c.R.Context(), &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
-		message(500, "Server Error")
+		apipage.Failed(c.W)
 		return
 	}
 	defer tx.Rollback()
@@ -43,18 +36,18 @@ func serve(c *api.Context, where, only, missing string) {
 		only != "" && c.P.CanReadResource(s.ProjectUUID, s.EnvironmentUUID, only))
 	switch {
 	case err != nil && !errors.Is(err, sql.ErrNoRows):
-		message(500, "Server Error")
+		apipage.Failed(c.W)
 		return
 	case !visible:
-		message(404, missing)
+		apipage.Message(c.W, 404, missing)
 		return
 	case !c.P.Sensitive:
-		message(403, "Exporting needs the read:sensitive ability.")
+		apipage.Message(c.W, 403, "Exporting needs the read:sensitive ability.")
 		return
 	}
 	enc, err := cryptreader.New()
 	if err != nil {
-		message(500, "Server Error")
+		apipage.Failed(c.W)
 		return
 	}
 	// The directory of the PHP application has the service templates.
@@ -62,8 +55,8 @@ func serve(c *api.Context, where, only, missing string) {
 	x := export.Exporter{Ctx: c.R.Context(), Tx: tx, Crypt: enc, Root: root}
 	file, err := x.Export(s, c.P, only)
 	if err != nil {
-		message(500, "Server Error")
+		apipage.Failed(c.W)
 		return
 	}
-	reply(200, file)
+	apipage.Write(c.W, 200, file)
 }

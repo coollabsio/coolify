@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"app/internal/phpvalue"
 )
 
 // HostKeyChangedMessage replaces the ssh error when enforce mode refuses a changed host key.
@@ -102,12 +104,12 @@ func (r *Runner) hostKeyOptions(ctx context.Context, s *Server) ([]string, error
 	if mode == "off" {
 		return unchecked, nil
 	}
-	if blank(s.Settings.HostKey.String) {
+	if !phpvalue.Filled(s.Settings.HostKey.String) {
 		if mode != "enforce" {
 			return unchecked, nil
 		}
 		message := "SSH connection failed: Coolify could not read the SSH host key of the server"
-		if reason, _, _ := r.Cache.Get(ctx, r.scanFailedKey(s)); !blank(reason) {
+		if reason, _, _ := r.Cache.Get(ctx, r.scanFailedKey(s)); phpvalue.Filled(reason) {
 			return nil, &Error{message + ": " + reason, 255}
 		}
 		return nil, &Error{message + ".", 255}
@@ -123,8 +125,6 @@ func (r *Runner) hostKeyOptions(ctx context.Context, s *Server) ([]string, error
 	return []string{"-o", "HostKeyAlias=" + hostKeyAlias(s), "-o", "UserKnownHostsFile=" + path, "-o", "StrictHostKeyChecking=" + strict}, nil
 }
 
-func blank(text string) bool { return strings.TrimSpace(text) == "" }
-
 func (r *Runner) scanFailedKey(s *Server) string {
 	return "ssh_host_key_scan_failed_" + r.HostKeyMode(s) + "_" + s.UUID
 }
@@ -133,7 +133,7 @@ func (r *Runner) scanFailedKey(s *Server) string {
 // before it scans again. The connection check passes evenIfUnreachable, commands do not.
 func (r *Runner) LearnHostKey(ctx context.Context, s *Server, evenIfUnreachable bool) error {
 	mode := r.HostKeyMode(s)
-	if mode == "off" || !blank(s.Settings.HostKey.String) {
+	if mode == "off" || phpvalue.Filled(s.Settings.HostKey.String) {
 		return nil
 	}
 	if _, failed, err := r.Cache.Get(ctx, r.scanFailedKey(s)); err != nil {
@@ -197,7 +197,7 @@ func (r *Runner) loadPinned(ctx context.Context, s *Server) (bool, error) {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, fmt.Errorf("read pinned host key: %w", err)
 	}
-	if blank(key.String) {
+	if !phpvalue.Filled(key.String) {
 		return false, nil
 	}
 	s.Settings.HostKey = key
@@ -237,14 +237,7 @@ func (r *Runner) ScanHostKey(ctx context.Context, s *Server) (key, reason string
 	if err != nil {
 		return key, "The connection timed out.", nil
 	}
-	return key, limit(strings.Trim(result.Stderr, phpSpace), 300), nil
-}
-
-func limit(text string, length int) string {
-	if characters := []rune(text); len(characters) > length {
-		return strings.TrimRight(string(characters[:length]), " \t\n\r") + "..."
-	}
-	return text
+	return key, phpvalue.Shorten(phpvalue.Trim(result.Stderr), 300), nil
 }
 
 var (

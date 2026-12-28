@@ -17,7 +17,6 @@ import (
 	"app/internal/remote"
 	"app/internal/storages" // also registers the model events of a storage
 	"app/models"
-	"golang.org/x/text/width"
 )
 
 // Destination is a Docker network with its server.
@@ -82,22 +81,7 @@ var cloneSuffix = regexp.MustCompile(`(?i)(-clone-[a-z0-9]{7,})+$`)
 // CloneName is clone_resource_name(): the name without the suffixes of earlier clones, then a new suffix.
 func CloneName(name, uuid string) string {
 	suffix := "-clone-" + uuid
-	return limit(cloneSuffix.ReplaceAllString(name, ""), 255-len(suffix)) + suffix
-}
-
-// limit is Str::limit($text, $columns, ”). A wide character takes two columns.
-func limit(text string, columns int) string {
-	used := 0
-	for i, char := range text {
-		switch width.LookupRune(char).Kind() {
-		case width.EastAsianWide, width.EastAsianFullwidth:
-			used++
-		}
-		if used++; used > columns {
-			return strings.TrimRight(text[:i], " \n\r\t\v\x00")
-		}
-	}
-	return text
+	return phpvalue.Limit(cloneSuffix.ReplaceAllString(name, ""), 255-len(suffix)) + suffix
 }
 
 // ErrNoServer is returned for a resource with volumes whose server is not known.
@@ -165,15 +149,11 @@ func Transfer(u *apiwrite.Unit, resource *apiwrite.Record, from, to *models.Serv
 	for i, c := range copies {
 		volumes[i] = map[string]any{"source": c.Source, "target": c.Target, "volume": phpvalue.Plain(c.Volume)}
 	}
-	args := handoff.Args{"resource": reference(resource), "sourceServer": handoff.Model("Server", from.ID), "targetServer": handoff.Model("Server", to.ID), "volumes": volumes}
+	args := handoff.Args{"resource": resource.Ref(), "sourceServer": handoff.Model("Server", from.ID), "targetServer": handoff.Model("Server", to.ID), "volumes": volumes}
 	if destination != nil {
-		args["destination"] = reference(destination.Record)
+		args["destination"] = destination.Record.Ref()
 	}
 	u.Dispatch(handoff.Job{Class: `App\Queue\GoVolumeTransfer`, Args: args})
-}
-
-func reference(rec *apiwrite.Record) handoff.ModelRef {
-	return handoff.Model(rec.Model.Class[strings.LastIndexByte(rec.Model.Class, '\\')+1:], rec.ID())
 }
 
 // Request is a clone of one resource. The team owns the source and the destination.

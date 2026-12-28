@@ -3,8 +3,6 @@ package services
 
 import (
 	"errors"
-	"log"
-	"os"
 	"slices"
 
 	"app/internal/apiwrite"
@@ -34,7 +32,7 @@ func EnsureAccepted(c *apiwrite.Call, service *models.Service) error {
 	if err != nil {
 		return err
 	}
-	if !ServerFunctional(server) {
+	if !server.FunctionalOrClose() {
 		return nil
 	}
 	text, err := compose.FileForCheck(phpvalue.OrEmpty(service.DockerCompose))
@@ -57,15 +55,3 @@ func EnsureAccepted(c *apiwrite.Call, service *models.Service) error {
 type ComposeRejected struct{ Message string }
 
 func (e *ComposeRejected) Error() string { return e.Message }
-
-// ServerFunctional is isFunctional(): it also removes the SSH socket of a server that
-// is not functional.
-func ServerFunctional(server *remote.Server) bool {
-	if server.Settings.Reachable && server.Settings.Usable && !server.Settings.ForceDisabled && !server.HasPlaceholderIP() {
-		return true
-	}
-	if os.Remove(remote.MuxSocket(server)) == nil {
-		log.Printf("removed the SSH socket of server %d, which is not functional", server.ID)
-	}
-	return false
-}

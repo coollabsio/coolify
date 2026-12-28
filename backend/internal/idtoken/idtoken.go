@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/phptime"
 )
 
 const rsaMinimumLen = 2048
@@ -274,7 +275,7 @@ func verifySignature(segments []string, key verificationKey, claims *apiwrite.Ma
 			continue
 		}
 		if start = math.Floor(start); start > float64(now+skew) {
-			return errors.New("Cannot handle token with " + name + " prior to " + time.Unix(int64(start), 0).UTC().Format("2006-01-02T15:04:05-07:00"))
+			return errors.New("Cannot handle token with " + name + " prior to " + phptime.ISO(time.Unix(int64(start), 0)))
 		}
 		break
 	}

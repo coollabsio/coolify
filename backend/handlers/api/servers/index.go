@@ -5,11 +5,11 @@ package servers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 
 	"app/internal/access"
 	"app/internal/api"
+	"app/internal/apipage"
 	"app/internal/apiview"
 )
 
@@ -50,28 +50,17 @@ func showSetting(c *api.Context, action string) {
 	})
 }
 
-// answer sets the headers, reads the result and writes it or its error.
+// answer reads the result and writes it or its error.
 func answer(c *api.Context, read func() (any, error)) {
-	w := c.W
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
 	result, err := read()
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		w.WriteHeader(404)
-		result = object{"message": "Server not found."}
 	case errors.Is(err, errAppNotFound):
-		w.WriteHeader(404)
-		result = object{"message": "Application not found."}
+		apipage.Message(c.W, 404, "Application not found.")
 	case errors.Is(err, errForbidden):
-		c.Effects.AuditPolicyDenied(c.R, c.DB, c.Cloud, &c.P)
-		w.WriteHeader(403)
-		result = object{"message": "You are not authorized to perform this action.", "error": "Unauthorized"}
-	case err != nil:
-		w.WriteHeader(500)
-		result = object{"message": "Server Error"}
+		c.Deny()
+	default:
+		apipage.Reply(c.W, result, err, "Server not found.")
 	}
-	json.NewEncoder(w).Encode(result)
 }
 
 type object = map[string]any

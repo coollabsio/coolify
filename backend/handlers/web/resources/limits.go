@@ -3,6 +3,7 @@ package resources
 import (
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 )
 
@@ -84,7 +85,9 @@ func SaveLimits(p *Page) (*webauth.Response, error) {
 	}
 	if errs := (apiwrite.Input{Map: fields}).Validate(limitMessages, limitRules...); errs.Any() {
 		var toasts []Toast
-		errs.All(func(_, message string) { toasts = append(toasts, Toast{"error", "Error", E(message)}) })
+		errs.All(func(_, message string) {
+			toasts = append(toasts, Toast{"error", "Error", phpvalue.EscapeHTML(message)})
+		})
 		return Toasts(p.Context, inertia.P("form", fields), toasts...)
 	}
 	for _, field := range limitFields {

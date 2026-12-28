@@ -1,9 +1,7 @@
 package serverops
 
 import (
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/hex"
 	"net/http"
 	"regexp"
 	"strings"
@@ -21,19 +19,11 @@ import (
 	"app/internal/sshkeys"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
 const hostKeySaved = "The host key settings were saved. Coolify now checks the connection again."
-
-// toastOf is the value of the toast prop in a JSON answer. html is HTML.
-func toastOf(kind, html string) inertia.Props {
-	title := "Error"
-	if kind == "success" {
-		title = "Success"
-	}
-	return inertia.P("type", kind, "title", title, "description", html)
-}
 
 // SecurityPage is ServerSecurityController::show().
 func SecurityPage(c *webauth.Context) (*webauth.Response, error) {
@@ -68,7 +58,7 @@ func hostKey(c *webauth.Context, s *webservers.Server) inertia.Props {
 	pinned, pending := apiwrite.HostKeyFingerprints(s.Setting("ssh_host_key")), s.Setting("ssh_host_key_pending")
 	var hash any
 	if apiwrite.Bool(pending) {
-		hash = sha256Hex(pending)
+		hash = phpvalue.SHA256(pending)
 	}
 	check := "warn"
 	if s.Is("is_ssh_host_key_check_enforced") {
@@ -94,11 +84,6 @@ func hostKey(c *webauth.Context, s *webservers.Server) inertia.Props {
 	return inertia.P("mode", mode, "instanceMode", instance, "fingerprints", pinned, "pendingFingerprints", apiwrite.HostKeyFingerprints(pending),
 		"pendingKeyHash", hash, "checkDisabled", disabled, "checkMode", check, "showModeChoice", instance != "enforce" && instance != "off" && !disabled,
 		"details", details, "modeLabel", label)
-}
-
-func sha256Hex(text string) string {
-	sum := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(sum[:])
 }
 
 var quantumName = regexp.MustCompile(`(?i)ml-?kem|ml-?dsa|slh-?dsa|sntrup`)
@@ -188,7 +173,7 @@ func throttleValidation(u *apiwrite.Unit, s *webservers.Server) error {
 		return err
 	}
 	body, _ := refused.Body.(*apiwrite.Map)
-	return refusal(apiwrite.String(body.Get("message")))
+	return webauth.Refusal(apiwrite.String(body.Get("message")))
 }
 
 // ChangeHostKey is ServerSecurityController::changeHostKey().
@@ -211,10 +196,10 @@ func ChangeHostKey(c *webauth.Context) (*webauth.Response, error) {
 		if !ok {
 			return nil, err
 		}
-		return c.JSON(http.StatusOK, inertia.P("changed", false, "toast", toastOf("error", escape(text))))
+		return c.JSON(http.StatusOK, inertia.P("changed", false, "toast", webshell.Toast("error", text)))
 	}
 	if s.IsTransferredAway() {
-		return refused(refusal("This server was transferred to another Coolify instance."))
+		return refused(webauth.Refusal("This server was transferred to another Coolify instance."))
 	}
 	change := in.Text("change")
 	if change != "mode" {
@@ -228,7 +213,7 @@ func ChangeHostKey(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return refused(err)
 	}
-	return c.JSON(http.StatusOK, inertia.P("changed", true, "toast", toastOf("success", hostKeySaved)))
+	return c.JSON(http.StatusOK, inertia.P("changed", true, "toast", webshell.HtmlToast("success", hostKeySaved)))
 }
 
 // setHostKeyTrust is ChangeServerHostKey::handle().
@@ -243,10 +228,10 @@ func setHostKeyTrust(u *apiwrite.Unit, s *webservers.Server, server *models.Serv
 	case "trust":
 		pending := phpvalue.OrEmpty(settings.SSHHostKeyPending)
 		if apiwrite.Blank(pending) {
-			return refusal("There is no new host key to trust.")
+			return webauth.Refusal("There is no new host key to trust.")
 		}
-		if subtle.ConstantTimeCompare([]byte(sha256Hex(pending)), []byte(in.Text("pendingKeyHash"))) != 1 {
-			return refusal("The server sent another new host key. Reload the page and compare the key again.")
+		if subtle.ConstantTimeCompare([]byte(phpvalue.SHA256(pending)), []byte(in.Text("pendingKeyHash"))) != 1 {
+			return webauth.Refusal("The server sent another new host key. Reload the page and compare the key again.")
 		}
 		action, columns = "trusted", apiwrite.M("ssh_host_key", pending, "ssh_host_key_source", "manual", "ssh_host_key_trusted_at", u.Now(), "ssh_host_key_pending", nil)
 	case "reset":
@@ -259,7 +244,7 @@ func setHostKeyTrust(u *apiwrite.Unit, s *webservers.Server, server *models.Serv
 		}
 	case "mode":
 		if settings.IsSSHHostKeyCheckDisabled {
-			return refusal("The host key check is disabled for this server. Reload the page and enable the check first.")
+			return webauth.Refusal("The host key check is disabled for this server. Reload the page and enable the check first.")
 		}
 		enforce := in.Text("mode") == "enforce"
 		if action = "check_not_enforced"; enforce {
@@ -302,7 +287,7 @@ func ToggleTerminal(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return dialogError(c, err)
 	}
-	return dialog(c, "success", "Terminal access has been "+status+".")
+	return webshell.AnswerToast(c, webshell.HtmlToast("success", "Terminal access has been "+status+"."))
 }
 
 // SecurityConnection is ServerSecurityController::connection().
@@ -332,13 +317,13 @@ func CheckPostQuantum(c *webauth.Context) (*webauth.Response, error) {
 		if !ok {
 			return nil, err
 		}
-		shown = toastOf("error", escape(text))
+		shown = webshell.Toast("error", text)
 	} else if found, err := gatherDetails(c, s); err != nil {
 		return nil, err
 	} else if found {
-		shown = toastOf("success", "SSH checked.")
+		shown = webshell.HtmlToast("success", "SSH checked.")
 	} else {
-		shown = toastOf("error", "Could not connect to the server.")
+		shown = webshell.HtmlToast("error", "Could not connect to the server.")
 	}
 	if s, err = webservers.Load(c, c.App.DB, s.ID); err != nil {
 		return nil, err

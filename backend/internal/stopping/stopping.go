@@ -278,7 +278,7 @@ func (d Deps) stopService(ctx context.Context, r *Resource, networks, dockerClea
 		}
 	}
 	timeout := serviceStopTimeout(len(containers))
-	list := QuoteAll(containers)
+	list := remote.QuoteAll(containers)
 	if len(containers) > 0 {
 		if err := d.startProgress(ctx, r, timeout); err != nil {
 			return err
@@ -349,6 +349,17 @@ type Container struct {
 	ID, Names, Labels string
 	State, Status     string
 	CreatedAt, Image  string
+}
+
+// ComposeService is the last label com.docker.compose.service, as in format_docker_labels_to_json().
+func (c Container) ComposeService() string {
+	name := ""
+	for label := range strings.SplitSeq(c.Labels, ",") {
+		if value, ok := strings.CutPrefix(label, "com.docker.compose.service="); ok {
+			name = value
+		}
+	}
+	return name
 }
 
 // ApplicationContainers is getCurrentApplicationContainerStatus(). all includes the containers of every pull request.

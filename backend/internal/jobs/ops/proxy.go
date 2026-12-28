@@ -15,8 +15,6 @@ import (
 	"app/internal/sentinelreport"
 	"app/internal/serverstate"
 	"app/models"
-
-	"github.com/redis/go-redis/v9"
 )
 
 func init() {
@@ -36,15 +34,6 @@ func init() {
 	live.Register("RefreshDefaultRedirectJob", refreshDefaultRedirect, live.Options{Tries: 1, Timeout: 2 * time.Minute})
 }
 
-func envOf(d *live.Deps) *serverstate.Env {
-	locks, _ := d.Queue.Redis.(*redis.Client)
-	return &serverstate.Env{
-		DB: d.DB, Cache: remote.RedisCache{Values: d.Redis, Locks: locks, Prefix: d.CachePrefix},
-		Remote: d.Remote, Queue: d.Queue, Write: d.Write, Now: d.Now, Cloud: d.Instance.Cloud,
-		Version: d.Instance.Version, Root: d.Instance.Root, Storage: remote.ConfigFromEnv().StorageDir,
-	}
-}
-
 // load reads the server argument, also a deleted server, as Laravel does for a queued job.
 func load(ctx context.Context, d *live.Deps, raw json.RawMessage) (*serverstate.Env, *serverstate.Server, error) {
 	var args struct{ Server *handoff.ModelRef }
@@ -58,7 +47,7 @@ func load(ctx context.Context, d *live.Deps, raw json.RawMessage) (*serverstate.
 	if errors.Is(err, remote.ErrServerNotFound) {
 		err = live.ErrMissingModel
 	}
-	return envOf(d), server, err
+	return d.ServerEnv(), server, err
 }
 
 func withProxy(ctx context.Context, d *live.Deps, raw json.RawMessage, run func(p *proxy.Proxy) error) error {
@@ -130,7 +119,7 @@ func proxyChanged(ctx context.Context, d *live.Deps, raw json.RawMessage) error 
 		if err != nil {
 			return err
 		}
-		env := envOf(d)
+		env := d.ServerEnv()
 		return p.Changed(ctx, proxy.Files{Env: env, Server: p.State}, func() error {
 			versions, err := sentinelreport.TraefikVersions(ctx, env)
 			if err != nil {

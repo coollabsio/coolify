@@ -4,10 +4,10 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"unicode/utf8"
 
 	"app/internal/apiwrite"
 	"app/internal/composestore"
+	"app/internal/dns"
 	"app/internal/services"
 	tagspkg "app/internal/tags"
 	"app/models"
@@ -16,7 +16,7 @@ import (
 )
 
 func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
-	if fields, err := c.All(); err == nil && fields.Boolean("instant_deploy", false) && !canDeploy(c) {
+	if fields, err := c.All(); err == nil && fields.Boolean("instant_deploy", false) && !c.P.HasAbility("deploy") {
 		return nil, apiwrite.FailMessage(403, missingDeploy)
 	}
 	in, err := c.Body()
@@ -48,7 +48,7 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	tags, err := tagNames(c, in)
+	tags, err := tagspkg.Names(c, in)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +101,7 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
-	if _, err := dnsOf(c, service).QueueAutomatic(nil); err != nil {
+	if _, err := dns.Of(c, service).QueueAutomatic(nil); err != nil {
 		return nil, err
 	}
 	instantDeploy := apiwrite.Bool(in.Get("instant_deploy"))
@@ -206,28 +206,4 @@ func createFromTemplate(c *apiwrite.Call, in apiwrite.Input, at place, template 
 		Environment: at.environment.ID(), Server: at.server.ID(), Destination: at.destination, Compose: template.Compose, Template: template,
 		Connect: in.Boolean("connect_to_docker_network", false), Name: in.Get("name"), Attributes: attributes,
 	})
-}
-
-// tagNames is validateTagsParameter().
-func tagNames(c *apiwrite.Call, in apiwrite.Input) ([]string, error) {
-	if !in.Has("tags") {
-		return nil, nil
-	}
-	if in.Get("tags") == nil {
-		return nil, errors.New("PHP cannot normalize null tags")
-	}
-	names := tagspkg.Normalize(in.Get("tags"), nil)
-	if slices.ContainsFunc(names, func(name string) bool { return utf8.RuneCountInString(name) < 2 }) {
-		return nil, apiwrite.InvalidField("tags", "Each tag name must be at least 2 characters after sanitization.")
-	}
-	missing, err := tagspkg.Missing(c, names)
-	if err != nil {
-		return nil, err
-	}
-	if missing {
-		if err := c.AuthorizeTeam("write", ""); err != nil {
-			return nil, err
-		}
-	}
-	return names, nil
 }

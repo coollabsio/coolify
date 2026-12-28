@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // databaseImages are the last segments of DATABASE_DOCKER_IMAGES.
@@ -58,7 +59,7 @@ func looksLikeDatabase(service any) bool {
 	hasDatabaseVariables, hasApplicationVariables := false, false
 	if environment, ok := get(service, "environment").(*php.Array); ok {
 		for _, value := range environment.Values() {
-			variable := php.Upper(text(value))
+			variable := phpvalue.ASCIIUpper(text(value))
 			hasDatabaseVariables = hasDatabaseVariables ||
 				containsAny(variable, "MYSQL_ROOT_PASSWORD", "POSTGRES_PASSWORD", "MONGO_INITDB_ROOT_PASSWORD", "REDIS_PASSWORD")
 			hasApplicationVariables = hasApplicationVariables ||
@@ -68,13 +69,13 @@ func looksLikeDatabase(service any) bool {
 	healthcheck := ""
 	switch test := get(service, "healthcheck", "test").(type) {
 	case string:
-		healthcheck = php.Upper(test)
+		healthcheck = phpvalue.ASCIIUpper(test)
 	case *php.Array:
 		var words []string
 		for _, word := range test.Values() {
 			words = append(words, text(word))
 		}
-		healthcheck = php.Upper(strings.Join(words, " "))
+		healthcheck = phpvalue.ASCIIUpper(strings.Join(words, " "))
 	}
 	dependsOnDatabase := false
 	if dependencies, ok := get(service, "depends_on").(*php.Array); ok {
@@ -119,7 +120,7 @@ var imageVariable = regexp.MustCompile(`\$\$|\$\{(` + namePattern + `)(?:(:?[-?+
 // resolveImage replaces the variables of an image. ok is false when one has no value.
 func resolveImage(image string, value func(key string) string) (resolved string, ok bool) {
 	ok = true
-	resolved = imageVariable.ReplaceAllStringFunc(php.TrimSpace(image), func(reference string) string {
+	resolved = imageVariable.ReplaceAllStringFunc(phpvalue.Trim(image), func(reference string) string {
 		if reference == "$$" {
 			return "$"
 		}
@@ -139,6 +140,6 @@ func resolveImage(image string, value func(key string) string) (resolved string,
 		ok = false
 		return ""
 	})
-	resolved = php.TrimSpace(resolved)
+	resolved = phpvalue.Trim(resolved)
 	return resolved, ok && resolved != "" && !strings.Contains(resolved, "$")
 }

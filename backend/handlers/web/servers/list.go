@@ -9,6 +9,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -59,20 +60,6 @@ func teamServers(c *webauth.Context) ([]*Server, error) {
 	return servers, nil
 }
 
-func each(c *webauth.Context, query string, scan func(*sql.Rows) error, args ...any) error {
-	rows, err := c.App.DB.QueryContext(c, query, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		if err := scan(rows); err != nil {
-			return err
-		}
-	}
-	return rows.Err()
-}
-
 // resourceCounts is Server::definedResourceCounts().
 func resourceCounts(c *webauth.Context, servers []*Server) (map[int64]int64, error) {
 	ids, counts := []int64{}, map[int64]int64{}
@@ -88,7 +75,7 @@ func resourceCounts(c *webauth.Context, servers []*Server) (map[int64]int64, err
 		}
 		placed += "SELECT destination_type,destination_id FROM " + table + " WHERE " + where + " UNION ALL "
 	}
-	return counts, each(c, `SELECT server_id,count(*) FROM (
+	return counts, webshell.Rows(c, `SELECT server_id,count(*) FROM (
  SELECT d.server_id FROM (`+placed+`SELECT '',0 WHERE FALSE) r JOIN (SELECT 'App\Models\StandaloneDocker' AS kind,id,server_id FROM standalone_dockers
  UNION ALL SELECT 'App\Models\SwarmDocker',id,server_id FROM swarm_dockers) d ON d.kind=r.destination_type AND d.id=r.destination_id
  UNION ALL SELECT a.server_id FROM additional_destinations a JOIN applications p ON p.id=a.application_id AND p.deleted_at IS NULL
@@ -122,7 +109,7 @@ func (s *Server) listRow(c *webauth.Context, resources int64) inertia.Props {
 	badges := []inertia.Props{}
 	if at := Time(s.Settings.Get("patch_checked_at")); s.Admin(c) && !at.IsZero() {
 		var updates, security int64
-		reboot, failed := false, filled(s.Settings.Get("patch_check_error"))
+		reboot, failed := false, apiwrite.Filled(s.Settings.Get("patch_check_error"))
 		if result, _ := decoded(s.Settings.Get("patch_check_result")).(*apiwrite.Map); result != nil && !failed {
 			updates, security = apiwrite.Int(result.Get("total_updates")), apiwrite.Int(result.Get("security_updates"))
 			reboot = result.Get("reboot_required") == true

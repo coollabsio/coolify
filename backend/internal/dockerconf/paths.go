@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/compose/php"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -76,7 +76,7 @@ func HostPath(directories []string, path string) (resolved, directory string, er
 			return "", "", err
 		}
 	}
-	path = php.TrimSpace(path)
+	path = phpvalue.Trim(path)
 	if path == "" {
 		return "", "", errors.New("Invalid storage path: the path is empty.")
 	}
@@ -115,7 +115,7 @@ func HostPath(directories []string, path string) (resolved, directory string, er
 
 // StoragePath is LocalFileVolume::resolvedFsPath(): a relative path is inside the resource directory.
 func StoragePath(directory, path string) string {
-	path = php.TrimSpace(path)
+	path = phpvalue.Trim(path)
 	if strings.HasPrefix(path, "/") || strings.HasPrefix(path, "~") {
 		return path
 	}

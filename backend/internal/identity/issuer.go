@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 )
 
@@ -21,7 +20,7 @@ func Issuer(provider, base, tenant string) string {
 	case "authentik", "clerk", "zitadel":
 		return normalizeBaseURL(base)
 	case "azure":
-		tenant = apiwrite.Lower(phpvalue.Trim(tenant))
+		tenant = phpvalue.ASCIILower(phpvalue.Trim(tenant))
 		if tenant == "" || slices.Contains([]string{"common", "organizations", "consumers"}, tenant) {
 			return "azure"
 		}
@@ -42,11 +41,11 @@ func normalizeBaseURL(address string) string {
 	if !ok || !phpvalue.Filled(u.Host) || !phpvalue.Filled(u.Scheme) {
 		return ""
 	}
-	scheme, port := apiwrite.Lower(u.Scheme), ""
+	scheme, port := phpvalue.ASCIILower(u.Scheme), ""
 	if u.Port != 0 && !(scheme == "https" && u.Port == 443) && !(scheme == "http" && u.Port == 80) {
 		port = fmt.Sprintf(":%d", u.Port)
 	}
-	return scheme + "://" + apiwrite.Lower(u.Host) + port + strings.TrimRight(u.Path, "/")
+	return scheme + "://" + phpvalue.ASCIILower(u.Host) + port + strings.TrimRight(u.Path, "/")
 }
 
 // IdentityIssuer is OauthIdentityIssuer::forProvider(), for the database migrations. It is empty when PHP returns null.

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/handoff"
 	"app/internal/live"
@@ -99,7 +100,7 @@ func loadTarget(ctx context.Context, d *live.Deps, model string, id int64, on *s
 		}
 	}
 	if model == "Application" {
-		if t.app, err = stopping.LoadApplication(ctx, stopping.Deps{Env: environment(d)}, id); err != nil {
+		if t.app, err = stopping.LoadApplication(ctx, stopping.Deps{Env: d.ServerEnv()}, id); err != nil {
 			return nil, err
 		}
 		t.app.Server = t.Server
@@ -153,7 +154,7 @@ func (t *target) delete(ctx context.Context, d *live.Deps, o deletion) error {
 		return err
 	}
 	// Removes the maintenance route of the resource.
-	if err := t.syncMaintenance(ctx, environment(d)); ctx.Err() != nil {
+	if err := t.syncMaintenance(ctx, d.ServerEnv()); ctx.Err() != nil {
 		return ctx.Err()
 	} else if err != nil {
 		warn("maintenance page cleanup of %s %d failed", t.Class, t.ID)
@@ -178,7 +179,7 @@ func (t *target) syncMaintenance(ctx context.Context, env *serverstate.Env) erro
 
 // cleanUp removes what the resource has on its servers.
 func (t *target) cleanUp(ctx context.Context, d *live.Deps, o deletion) error {
-	stops := stopping.Deps{Env: environment(d)}
+	stops := stopping.Deps{Env: d.ServerEnv()}
 	switch {
 	case t.app != nil:
 		return t.cleanUpApplication(ctx, d, stops, o)
@@ -252,7 +253,7 @@ func (t *target) cleanUpApplication(ctx context.Context, d *live.Deps, stops sto
 			for _, id := range previews {
 				folders = append(folders, withPreview(folder, id))
 			}
-			if _, err := run(ctx, d, s, true, "rm -rf "+stopping.QuoteAll(folders)); err != nil {
+			if _, err := run(ctx, d, s, true, "rm -rf "+remote.QuoteAll(folders)); err != nil {
 				return err
 			}
 		}
@@ -329,10 +330,9 @@ func (t *target) usedByOthers(ctx context.Context, d *live.Deps, name string) (f
 	if err != nil || found || t.Server == nil || t.TeamID == nil {
 		return found, err
 	}
-	files, err := column[string](ctx, d.DB, `SELECT coalesce(a.docker_compose_raw, '') FROM applications a JOIN environments e ON e.id=a.environment_id
- JOIN projects p ON p.id=e.project_id LEFT JOIN standalone_dockers s ON s.id=a.destination_id AND a.destination_type='App\Models\StandaloneDocker'
- LEFT JOIN swarm_dockers w ON w.id=a.destination_id AND a.destination_type='App\Models\SwarmDocker'
- WHERE a.build_pack='dockercompose' AND a.deleted_at IS NULL AND p.team_id=$1 AND coalesce(s.server_id, w.server_id)=$2`, *t.TeamID, t.Server.ID)
+	files, err := apiwrite.Column[string](ctx, d.DB, `SELECT coalesce(r.docker_compose_raw, '') FROM applications r JOIN environments e ON e.id=r.environment_id
+ JOIN projects p ON p.id=e.project_id`+apiwrite.DestinationJoins+`
+ WHERE r.build_pack='dockercompose' AND r.deleted_at IS NULL AND p.team_id=$1 AND coalesce(d.server_id, w.server_id)=$2`, *t.TeamID, t.Server.ID)
 	return slices.ContainsFunc(files, func(raw string) bool { return slices.Contains(compose.ExternalVolumeNames(raw), name) }), err
 }
 

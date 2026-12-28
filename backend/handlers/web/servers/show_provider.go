@@ -9,6 +9,7 @@ import (
 	"app/internal/cloudprovider"
 
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/servertransfer"
 	"app/internal/webaction"
 	"app/internal/webauth"
@@ -148,7 +149,7 @@ func ShowProviderSearch(c *webauth.Context) (*webauth.Response, error) {
 		apiwrite.F("id", "nullable", "string", "max:255"), apiwrite.F("byId", "boolean")); errs.Any() {
 		return nil, webauth.Errors(errs)
 	}
-	p, byID, id := providerByKey(in.Text("provider")), apiwrite.Bool(in.Get("byId")), strings.Trim(in.Text("id"), " \t\n\r\x00\v")
+	p, byID, id := providerByKey(in.Text("provider")), apiwrite.Bool(in.Get("byId")), phpvalue.Trim(in.Text("id"))
 	if !apiwrite.Bool(in.Get("token")) {
 		text := "Please select a " + p.label + " token"
 		if byID {
@@ -240,7 +241,7 @@ func ShowProviderLink(c *webauth.Context) (*webauth.Response, error) {
 	}
 	found, err := s.machine(c, p.key, token.value, id)
 	if err == nil && found.Len() == 0 {
-		err = webaction.Refusal("Could not find " + p.resource + " with ID: " + id)
+		err = webauth.Refusal("Could not find " + p.resource + " with ID: " + id)
 	}
 	if err == nil {
 		err = s.link(c, p, token.id, id, found)

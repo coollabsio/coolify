@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/deployqueue"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -45,7 +46,7 @@ func Application(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 	labels := server.ProxyType != "NONE" && len(settings) > 0 && apiwrite.Bool(settings[0].Raw("is_container_label_readonly_enabled"))
 
 	if r.Name == "" {
-		r.Name = "clone-of-" + shorten(source.Text("name"), 20) + "-" + uuid
+		r.Name = "clone-of-" + phpvalue.Shorten(source.Text("name"), 20) + "-" + uuid
 	}
 	values := apiwrite.M("uuid", uuid, "name", r.Name, "fqdn", source.Raw("fqdn"), "status", "exited",
 		"destination_id", target.ID(), "destination_type", target.Model.Class)
@@ -97,14 +98,6 @@ func Application(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 		return c.clone, err
 	}
 	return c.clone, c.dnsRecords()
-}
-
-// shorten is Str::limit().
-func shorten(text string, columns int) string {
-	if short := limit(text, columns); short != text {
-		return short + "..."
-	}
-	return text
 }
 
 // settings replaces the settings that the clone got from its created event.

@@ -6,19 +6,14 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"app/internal/phpvalue"
 )
 
 // URLParts is the result of parse_url(). A nil field is a missing key.
 type URLParts struct {
 	Scheme, Host, User, Pass, Path, Query, Fragment *string
 	Port                                            *int
-}
-
-func text(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
 }
 
 func isAlnum(c byte) bool {
@@ -211,8 +206,8 @@ func NewURL(s string) (*URL, error) {
 		return nil, errors.New("The string `" + s + "` is no valid url.")
 	}
 	u := &URL{
-		Scheme: Lower(text(parts.Scheme)), Host: text(parts.Host), Path: "/", Fragment: text(parts.Fragment),
-		user: text(parts.User), pass: parts.Pass, query: normalizeQuery(text(parts.Query)), Port: parts.Port,
+		Scheme: phpvalue.ASCIILower(phpvalue.OrEmpty(parts.Scheme)), Host: phpvalue.OrEmpty(parts.Host), Path: "/", Fragment: phpvalue.OrEmpty(parts.Fragment),
+		user: phpvalue.OrEmpty(parts.User), pass: parts.Pass, query: normalizeQuery(phpvalue.OrEmpty(parts.Query)), Port: parts.Port,
 	}
 	if parts.Path != nil {
 		u.Path = *parts.Path
@@ -234,7 +229,7 @@ func normalizeQuery(query string) string {
 	var parts []string
 	for _, key := range values.Keys() {
 		if value := values.Get(key); value != "" {
-			parts = append(parts, buildQuery(escapeQuery(String(key)), value)...)
+			parts = append(parts, buildQuery(phpvalue.RawURLEncode(String(key)), value)...)
 		}
 	}
 	return strings.Join(parts, "&")
@@ -292,11 +287,11 @@ func setOrAppend(target *Array, key, value any) {
 func buildQuery(name string, value any) []string {
 	array, ok := value.(*Array)
 	if !ok {
-		return []string{name + "=" + escapeQuery(String(value))}
+		return []string{name + "=" + phpvalue.RawURLEncode(String(value))}
 	}
 	var parts []string
 	for _, key := range array.Keys() {
-		parts = append(parts, buildQuery(name+"%5B"+escapeQuery(String(key))+"%5D", array.Get(key))...)
+		parts = append(parts, buildQuery(name+"%5B"+phpvalue.RawURLEncode(String(key))+"%5D", array.Get(key))...)
 	}
 	return parts
 }
@@ -306,10 +301,6 @@ func unescapeQuery(s string) string {
 		return decoded
 	}
 	return s
-}
-
-func escapeQuery(s string) string {
-	return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
 }
 
 // WithoutPort returns a copy without a port.
@@ -379,7 +370,7 @@ func ValidURL(s string) bool {
 }
 
 func validUserInfo(info *string) bool {
-	s := text(info)
+	s := phpvalue.OrEmpty(info)
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; {
 		case isAlnum(c) || strings.IndexByte("-._~!$&'()*+,;=:", c) >= 0:

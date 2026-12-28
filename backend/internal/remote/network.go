@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+
+	"app/internal/phpvalue"
 )
 
 // NetworkEnsureCommand is dockerProxyNetworkEnsureCommand(): it creates the network of a destination if it does
@@ -34,7 +36,7 @@ var knownHostsSum = regexp.MustCompile(`_[0-9a-f]{16}$`)
 // server. An empty pinnedKey deletes every file of the server.
 func (r *Runner) DeleteStaleKnownHosts(_ context.Context, serverUUID, pinnedKey string) {
 	keep := ""
-	if !blank(pinnedKey) {
+	if phpvalue.Filled(pinnedKey) {
 		keep, _ = r.knownHostsFile(serverUUID, pinnedKey)
 	}
 	files, _ := filepath.Glob(filepath.Join(r.sshDir("known_hosts"), "known_hosts_"+serverUUID+"_*"))

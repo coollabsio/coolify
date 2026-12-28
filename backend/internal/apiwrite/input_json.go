@@ -15,18 +15,22 @@ func (c *Call) JSONFields() Input {
 	return Input{out}
 }
 
-// Summary is the message of a ValidationException.
+// Summary is the message of a ValidationException with the first of total messages.
+func Summary(first string, total int) string {
+	switch {
+	case total == 2:
+		return first + " (and 1 more error)"
+	case total > 2:
+		return fmt.Sprintf("%s (and %d more errors)", first, total-1)
+	}
+	return first
+}
+
+// Summary is the message of the ValidationException.
 func (e *Errors) Summary() string {
 	total := 0
 	for _, key := range e.fields.Keys() {
 		total += len(e.fields.Get(key).([]string))
 	}
-	text := e.First()
-	switch {
-	case total == 2:
-		text += " (and 1 more error)"
-	case total > 2:
-		text += fmt.Sprintf(" (and %d more errors)", total-1)
-	}
-	return text
+	return Summary(e.First(), total)
 }

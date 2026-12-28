@@ -181,7 +181,7 @@ func (s *Storage) rcloneConfig() (string, error) {
 	options = append(options, [2]string{"user", s.Key})
 	if s.privateKey != "" {
 		// rclone reads key_pem from one line, with \n for each line break.
-		key := strings.Trim(strings.ReplaceAll(s.privateKey, "\r\n", "\n"), " \t\n\r\x00\v")
+		key := phpvalue.Trim(strings.ReplaceAll(s.privateKey, "\r\n", "\n"))
 		options = append(options, [2]string{"key_pem", strings.ReplaceAll(key, "\n", `\n`)})
 	} else {
 		password, err := obscure(s.Secret)

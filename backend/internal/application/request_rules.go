@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 const BuildPacks = "in:nixpacks,static,dockerfile,dockercompose,railpack"
@@ -142,7 +143,7 @@ func healthCheckHost(_ *apiwrite.Validation, _ string, value any) []string {
 // gpuOptions accepts what ApplicationSetting::parseGpuOptions() can read.
 func gpuOptions(_ *apiwrite.Validation, _ string, value any) []string {
 	invalid := []string{"The gpu_options must be key=value pairs or a YAML mapping."}
-	text := php.StrTrim(apiwrite.String(value))
+	text := phpvalue.StrTrim(apiwrite.String(value))
 	if text == "" {
 		return nil
 	}
@@ -154,10 +155,10 @@ func gpuOptions(_ *apiwrite.Validation, _ string, value any) []string {
 		return nil
 	}
 	for _, pair := range lineBreak.Split(text, -1) {
-		if pair = php.StrTrim(pair); pair == "" {
+		if pair = phpvalue.StrTrim(pair); pair == "" {
 			continue
 		}
-		if key, _, found := strings.Cut(pair, "="); !found || php.StrTrim(key) == "" {
+		if key, _, found := strings.Cut(pair, "="); !found || phpvalue.StrTrim(key) == "" {
 			return invalid
 		}
 	}

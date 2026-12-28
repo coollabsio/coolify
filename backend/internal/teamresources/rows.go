@@ -4,11 +4,13 @@ import (
 	"database/sql"
 	"strings"
 
+	"app/internal/apiwrite"
 	composephp "app/internal/compose/php"
 	"app/internal/dns"
 	"app/internal/inertia"
 	"app/internal/logos"
 	"app/internal/phpvalue"
+	"app/internal/remote"
 	"app/internal/webauth"
 	"app/internal/webshell"
 )
@@ -27,12 +29,6 @@ type Row struct {
 	Hash, Dismissed           *string
 }
 
-// FunctionalServer is Server::isFunctional() for the alias s with its settings t.
-const FunctionalServer = `COALESCE(t.is_reachable AND t.is_usable AND t.force_disabled=false AND btrim(COALESCE(s.ip,'')) NOT IN ('','1.2.3.4','0.0.0.0','::'),false)`
-
-const destinationServer = ` LEFT JOIN standalone_dockers d ON d.id=r.destination_id AND r.destination_type='App\Models\StandaloneDocker'
- LEFT JOIN swarm_dockers w ON w.id=r.destination_id AND r.destination_type='App\Models\SwarmDocker'`
-
 // Rows reads the rows of a resource table. where can use r, and d and w for the Docker and Swarm destination.
 func Rows(c *webauth.Context, table, where string, args ...any) ([]*Row, error) {
 	joined := ` LEFT JOIN servers s ON s.id=COALESCE(d.server_id,w.server_id) AND s.deleted_at IS NULL LEFT JOIN server_settings t ON t.server_id=s.id`
@@ -42,20 +38,20 @@ func Rows(c *webauth.Context, table, where string, args ...any) ([]*Row, error) 
 	}
 	switch table {
 	case "applications":
-		columns += FunctionalServer + ` AND NOT EXISTS(SELECT 1 FROM additional_destinations a JOIN servers s ON s.id=a.server_id AND s.deleted_at IS NULL
- LEFT JOIN server_settings t ON t.server_id=s.id WHERE a.application_id=r.id AND NOT ` + FunctionalServer + `),
+		columns += remote.FunctionalServer + ` AND NOT EXISTS(SELECT 1 FROM additional_destinations a JOIN servers s ON s.id=a.server_id AND s.deleted_at IS NULL
+ LEFT JOIN server_settings t ON t.server_id=s.id WHERE a.application_id=r.id AND NOT ` + remote.FunctionalServer + `),
  COALESCE(r.status,''),COALESCE(r.restart_count,0),COALESCE(r.max_restart_count,0),COALESCE(r.restart_limit_reached AND r.container_present,false),
  r.fqdn,COALESCE(r.is_archive_source,false),COALESCE(r.is_http_basic_auth_enabled,false),COALESCE(r.build_pack,''),COALESCE(r.source_type,''),
  CASE WHEN r.build_pack<>'dockercompose' AND a.is_container_label_readonly_enabled=false THEN COALESCE(r.custom_labels,'') ELSE '' END`
 		joined += ` LEFT JOIN application_settings a ON a.application_id=r.id`
 	case "services":
-		columns += `COALESCE((SELECT ` + FunctionalServer + ` FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id WHERE s.id=r.server_id AND s.deleted_at IS NULL),false),
+		columns += `COALESCE((SELECT ` + remote.FunctionalServer + ` FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id WHERE s.id=r.server_id AND s.deleted_at IS NULL),false),
  '',0,0,false,COALESCE(r.service_type,''),r.template_reference_hash,r.template_dismissed_hash`
 	default:
-		columns += FunctionalServer + `,COALESCE(r.status,''),COALESCE(r.restart_count,0),0,false`
+		columns += remote.FunctionalServer + `,COALESCE(r.status,''),COALESCE(r.restart_count,0),0,false`
 	}
 	out := []*Row{}
-	err := webshell.Rows(c, `SELECT `+columns+` FROM `+table+` r`+destinationServer+joined+` WHERE r.deleted_at IS NULL AND `+where+` ORDER BY r.id`, func(rows *sql.Rows) error {
+	err := webshell.Rows(c, `SELECT `+columns+` FROM `+table+` r`+apiwrite.DestinationJoins+joined+` WHERE r.deleted_at IS NULL AND `+where+` ORDER BY r.id`, func(rows *sql.Rows) error {
 		r := &Row{table: table}
 		into := []any{&r.ID, &r.UUID, &r.Name, &r.Description, &r.Key, &r.Server, &r.Functional, &r.Status, &r.Restarts, &r.Maximum, &r.LimitReached}
 		switch table {

@@ -11,7 +11,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/live"
 	"app/internal/webauth"
-	"app/internal/webform"
+	"app/internal/webshell"
 )
 
 // Workers shows the Go worker nodes. The page reads the workers prop again every second.
@@ -80,7 +80,7 @@ func setPaused(c *webauth.Context, paused bool, event, done string) (*webauth.Re
 	if err != nil {
 		return nil, err
 	}
-	return c.JSON(http.StatusOK, inertia.P("toast", webform.Notice("success", done)))
+	return c.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast("success", done)))
 }
 
 // SetWorkerSlots changes how many jobs a pool of a worker runs at the same time.
@@ -109,7 +109,7 @@ func SetWorkerSlots(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.JSON(http.StatusOK, inertia.P("toast", webform.Notice("success", live.SlotsSaved)))
+	return c.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast("success", live.SlotsSaved)))
 }
 
 func RetryFailedJob(c *webauth.Context) (*webauth.Response, error) {
@@ -146,5 +146,5 @@ func failedJob(c *webauth.Context, event, done string, change func(u *apiwrite.U
 	case err != nil:
 		return nil, err
 	}
-	return c.JSON(http.StatusOK, inertia.P("toast", webform.Notice("success", done)))
+	return c.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast("success", done)))
 }

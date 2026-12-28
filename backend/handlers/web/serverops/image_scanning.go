@@ -14,6 +14,7 @@ import (
 	"app/internal/imagescan"
 	"app/internal/inertia"
 	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/scansettings"
 	"app/internal/serverupdates"
@@ -248,7 +249,7 @@ func ScanAction(prefix string, fn func(*webauth.Context, *servers.Server) (strin
 		if err != nil {
 			return nil, err
 		}
-		return c.JSON(http.StatusOK, inertia.P("toasts", [][]any{{kind, nil, escape(message)}}, "scanning", state))
+		return c.JSON(http.StatusOK, inertia.P("toasts", [][]any{{kind, nil, phpvalue.EscapeHTML(message)}}, "scanning", state))
 	}
 }
 
@@ -263,7 +264,7 @@ func prepareScanner(c *webauth.Context, u *apiwrite.Unit, cache remote.Cache, se
 
 func ImageScanningEnable(c *webauth.Context, s *servers.Server) (string, error) {
 	if s.IsTransferredAway() {
-		return "", refusal(managedElsewhere)
+		return "", webauth.Refusal(managedElsewhere)
 	}
 	env, err := webaction.Environment(c)
 	if err != nil {
@@ -298,10 +299,10 @@ func ImageScanningDisable(c *webauth.Context, s *servers.Server) (string, error)
 
 func ImageScanningPrepare(c *webauth.Context, s *servers.Server) (string, error) {
 	if s.IsTransferredAway() {
-		return "", refusal(managedElsewhere)
+		return "", webauth.Refusal(managedElsewhere)
 	}
 	if !s.Is("is_image_scan_enabled") {
-		return "", refusal("Turn on image scanning first.")
+		return "", webauth.Refusal("Turn on image scanning first.")
 	}
 	env, err := webaction.Environment(c)
 	if err != nil {
@@ -321,14 +322,14 @@ func ImageScanningDeleteData(c *webauth.Context) (*webauth.Response, error) {
 	const busy = "A scan or a scanner update is running on this server. Try again when it is complete."
 	response, err := ScanAction(deleteFailed, deleteScannerData)(c)
 	if errors.Is(err, scannerBusy{}) {
-		return ScanAction("", func(*webauth.Context, *servers.Server) (string, error) { return "", refusal(busy) })(c)
+		return ScanAction("", func(*webauth.Context, *servers.Server) (string, error) { return "", webauth.Refusal(busy) })(c)
 	}
 	return response, err
 }
 
 func deleteScannerData(c *webauth.Context, s *servers.Server) (string, error) {
 	if s.IsTransferredAway() {
-		return "", refusal(managedElsewhere)
+		return "", webauth.Refusal(managedElsewhere)
 	}
 	env, err := webaction.Environment(c)
 	if err != nil {
@@ -380,7 +381,7 @@ func ImageScanningLimit(c *webauth.Context) (*webauth.Response, error) {
 	}
 	return ScanAction("", func(c *webauth.Context, s *servers.Server) (string, error) {
 		if s.IsTransferredAway() {
-			return "", refusal(managedElsewhere)
+			return "", webauth.Refusal(managedElsewhere)
 		}
 		var value any = apiwrite.Int(form.Text(limit.field))
 		if limit.column == "image_scan_cpus" {
@@ -464,7 +465,7 @@ func ImageScanningUpdatePackage(c *webauth.Context) (*webauth.Response, error) {
 		if !known {
 			return nil, err
 		}
-		return refused(escape(text))
+		return refused(phpvalue.EscapeHTML(text))
 	}
 	return c.JSON(http.StatusOK, inertia.P("activityId", started))
 }

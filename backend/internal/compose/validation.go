@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 const (
@@ -149,7 +150,7 @@ func checkContentSource(volume *php.Array) {
 		return
 	}
 	source, ok := volume.Get("source").(string)
-	if !ok || php.TrimSpace(source) == "" {
+	if !ok || phpvalue.Trim(source) == "" {
 		fail("Invalid Docker volume definition (array syntax): A bind volume with content needs a source path.")
 	}
 	checkBindSource(source)

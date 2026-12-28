@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 var forbiddenInDomain = regexp.MustCompile("[`$;&|<>()\\\\\r\n]|\\{\\{|\\}\\}")
@@ -18,7 +19,7 @@ func DomainErrors(value string) []string {
 	errs := []string{}
 	for _, url := range domainList(&value) {
 		parts, _ := php.ParseURL(url)
-		switch host := strings.Trim(textOf(parts.Host), "[]"); {
+		switch host := strings.Trim(phpvalue.OrEmpty(parts.Host), "[]"); {
 		case forbiddenInDomain.MatchString(url), !isValidDomain(url), blank(parts.Host):
 			errs = append(errs, "Invalid URL: "+url)
 		case parts.Port != nil && (*parts.Port < 1 || *parts.Port > 65535):
@@ -108,7 +109,7 @@ func HasNewFileContent(s *Service, source string) (found bool, err error) {
 
 // Fingerprint is TemplateFingerprint::hash().
 func Fingerprint(source string) string {
-	text := php.StrTrim(source)
+	text := phpvalue.StrTrim(source)
 	if document, err := ParseDocument(source); err == nil {
 		if array, ok := document.(*php.Array); ok {
 			text = php.EncodeJSON(sortedByKey(array))

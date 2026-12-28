@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // parseLegacyService is the branch of parseDockerComposeFile() for a service.
@@ -84,7 +85,7 @@ func (p *parser) buildLegacyService(name string, section any, top *topLevel, hos
 		case *php.Array:
 			if php.IsNumeric(key) {
 				name, assigned := legacyVariable(key, value)
-				environment.Set(key, name+"="+textOf(assigned))
+				environment.Set(key, name+"="+phpvalue.OrEmpty(assigned))
 				continue
 			}
 			environment.Set(key, value)
@@ -110,7 +111,7 @@ func (p *parser) buildLegacyService(name string, section any, top *topLevel, hos
 			uuid: p.UUID, service: name, image: getText(service, "image"), domains: domains, noindex: part.NoindexDomains,
 			portOverrides: part.DomainPortOverrides, port: p.partPort(part),
 			forceHTTPS: part.ForceHTTPS, permanentRedirect: part.PermanentRedirect, gzip: part.Gzip, stripPrefix: part.StripPrefix,
-			redirect: textOf(part.Redirect), certificateResolver: p.Server.resolver(part.CertificateResolver),
+			redirect: phpvalue.OrEmpty(part.Redirect), certificateResolver: p.Server.resolver(part.CertificateResolver),
 			analytics: p.Server.TrafficAnalytics, logAppend: p.Server.CaddyLogAppend,
 		}
 		labels = p.mergeProxyLabels(labels, route, route)
@@ -158,7 +159,7 @@ func (p *parser) mountLegacyVolume(part *Part, top *topLevel, volume any) any {
 		}
 		isDirectory = php.Truthy(long.Get("isDirectory")) || php.Truthy(long.Get("is_directory"))
 		checkContentSource(long)
-		if saved := part.fileAt(target); saved != nil && php.Truthy(textOf(saved.Content)) {
+		if saved := part.fileAt(target); saved != nil && php.Truthy(phpvalue.OrEmpty(saved.Content)) {
 			content = saved.Content
 		}
 	default:
@@ -263,7 +264,7 @@ func (p *parser) declareLegacyVariable(part *Part, environment *php.Array, entry
 // declareLegacyDomain handles "SERVICE_FQDN_WEB_3000=/path" in the environment of the service.
 func (p *parser) declareLegacyDomain(part *Part, key string, value *string, hosts map[string]string) {
 	if part.FQDN == nil {
-		host := p.Server.generateHost(php.Lower(beforeLast(after(key, "SERVICE_FQDN_"), "_")) + "-" + p.UUID)
+		host := p.Server.generateHost(phpvalue.ASCIILower(beforeLast(after(key, "SERVICE_FQDN_"), "_")) + "-" + p.UUID)
 		underscores := strings.Count(key, "_")
 		if last := afterLast(key, "_"); underscores == 3 || php.IsNumeric(last) {
 			host += ":" + last
@@ -274,7 +275,7 @@ func (p *parser) declareLegacyDomain(part *Part, key string, value *string, host
 			} else {
 				hosts[key] = host
 			}
-			host += textOf(value)
+			host += phpvalue.OrEmpty(value)
 		}
 		if !part.IsDatabase {
 			p.saveDomain(part, &host)
@@ -289,7 +290,7 @@ func (p *parser) declareLegacyDomain(part *Part, key string, value *string, host
 // needsLegacyPort tells whether the only domain of the part must have the port of the template.
 func (p *parser) needsLegacyPort(part *Part, key string) bool {
 	port := p.templatePort()
-	return port != nil && *port != 0 && !strings.HasSuffix(key, "_"+strconv.Itoa(*port)) && !strings.Contains(textOf(part.FQDN), ",")
+	return port != nil && *port != 0 && !strings.HasSuffix(key, "_"+strconv.Itoa(*port)) && !strings.Contains(phpvalue.OrEmpty(part.FQDN), ",")
 }
 
 func (p *parser) routeLegacyPort(part *Part, domain *string) {
@@ -310,7 +311,7 @@ func (p *parser) fillLegacyEnvironment(name string, service *php.Array) {
 		value := written.Get(key)
 		if php.IsNumeric(key) {
 			name, assigned := legacyVariable(key, value)
-			environment.Set(name, anyOf(assigned))
+			environment.Set(name, phpvalue.Nullable(assigned))
 			continue
 		}
 		environment.Set(key, value)
@@ -329,7 +330,7 @@ func (p *parser) fillLegacyEnvironment(name string, service *php.Array) {
 			continue
 		}
 		if variable := p.variable(php.String(key), false); variable != nil {
-			environment.Set(key, anyOf(variable.Value))
+			environment.Set(key, phpvalue.Nullable(variable.Value))
 		}
 	}
 	service.Set("environment", environment)

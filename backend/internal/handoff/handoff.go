@@ -10,7 +10,6 @@ package handoff
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 	"app/internal/config"
 	"app/internal/cryptreader"
 	"app/internal/nophp"
+	"app/internal/phpvalue"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/crypt"
 	"go.laravel.com/queue"
@@ -141,7 +141,7 @@ func (q *Queue) Push(ctx context.Context, job Job) error {
 // PushSealed starts a job that has the form of Seal. It counts as a new job.
 func (q *Queue) PushSealed(ctx context.Context, e Envelope) error {
 	if q.RunsInGo(e.Class) {
-		e.ID, e.CreatedAt, e.Lock, e.Copy, e.FromPHP, e.Before = uuid(), q.Now().Unix(), "", "", false, 0
+		e.ID, e.CreatedAt, e.Lock, e.Copy, e.FromPHP, e.Before = phpvalue.UUID(), q.Now().Unix(), "", "", false, 0
 		return q.PushInbox(ctx, e)
 	}
 	return q.PushPHP(ctx, e)
@@ -260,7 +260,7 @@ type payload struct {
 // writes for a string job. A failed_jobs row with it can use queue:retry. The
 // tags name the records of the job.
 func (q *Queue) Payload(e Envelope, tags ...string) (string, []byte, error) {
-	now, id := q.Now(), uuid()
+	now, id := q.Now(), phpvalue.UUID()
 	e.ID, e.CreatedAt, e.Lock, e.Copy, e.FromPHP, e.Before = "", 0, "", "", false, 0
 	data, err := json.Marshal(payload{
 		UUID: id, DisplayName: handler, Job: handler + "@handle", Data: e, CreatedAt: now.Unix(),
@@ -303,11 +303,4 @@ func (q *Queue) PushPHP(ctx context.Context, e Envelope) error {
 
 func microtime(t time.Time) string {
 	return strconv.FormatFloat(float64(t.UnixMicro())/1e6, 'f', -1, 64)
-}
-
-func uuid() string {
-	var b [16]byte
-	rand.Read(b[:])
-	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }

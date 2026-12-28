@@ -19,8 +19,8 @@ import (
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
-	"app/internal/databaseops"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webplace"
@@ -137,7 +137,7 @@ func cycloneDX(image string, packages []softwarePackage, now time.Time) inertia.
 		}
 		components = append(components, component)
 	}
-	return inertia.P("bomFormat", "CycloneDX", "specVersion", "1.6", "serialNumber", "urn:uuid:"+databaseops.UUID(), "version", 1,
+	return inertia.P("bomFormat", "CycloneDX", "specVersion", "1.6", "serialNumber", "urn:uuid:"+phpvalue.UUID(), "version", 1,
 		"metadata", inertia.P("timestamp", now.UTC().Format(time.RFC3339), "tools", inertia.P("components", []any{inertia.P("type", "application", "name", "Coolify")}),
 			"component", inertia.P("type", "container", "bom-ref", "image", "name", image)), "components", components)
 }
@@ -174,7 +174,7 @@ func spdx(image string, list []softwarePackage, now time.Time) inertia.Props {
 		relations = append(relations, inertia.P("spdxElementId", "SPDXRef-DOCUMENT", "relationshipType", "DESCRIBES", "relatedSpdxElement", id))
 	}
 	return inertia.P("spdxVersion", "SPDX-2.3", "dataLicense", "CC0-1.0", "SPDXID", "SPDXRef-DOCUMENT", "name", image,
-		"documentNamespace", "https://coolify.io/spdx/"+databaseops.UUID(), "creationInfo", inertia.P("created", now.UTC().Format(time.RFC3339), "creators", []string{"Tool: Coolify"}),
+		"documentNamespace", "https://coolify.io/spdx/"+phpvalue.UUID(), "creationInfo", inertia.P("created", now.UTC().Format(time.RFC3339), "creators", []string{"Tool: Coolify"}),
 		"packages", packages, "relationships", relations)
 }
 

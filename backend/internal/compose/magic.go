@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // serviceVariable is the result of parseServiceEnvironmentVariable() for a
@@ -15,11 +16,11 @@ func isServiceURLKey(key string) bool { return hasAnyPrefix(key, "SERVICE_URL_",
 
 func parseServiceVariable(key string) serviceVariable {
 	var parsed serviceVariable
-	if last := afterLast(key, "_"); isDigits(last) {
+	if last := afterLast(key, "_"); phpvalue.IsDigits(last) {
 		parsed.port = last
 	}
 	if isServiceURLKey(key) {
-		parsed.service = php.Lower(serviceNameInKey(key))
+		parsed.service = phpvalue.ASCIILower(serviceNameInKey(key))
 	}
 	return parsed
 }
@@ -27,7 +28,7 @@ func parseServiceVariable(key string) serviceVariable {
 // serviceNameInKey returns the service name of the key with its original case.
 func serviceNameInKey(key string) string {
 	name := withoutURLPrefix(key)
-	if isDigits(afterLast(key, "_")) {
+	if phpvalue.IsDigits(afterLast(key, "_")) {
 		return beforeLast(name, "_")
 	}
 	return name

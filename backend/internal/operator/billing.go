@@ -351,7 +351,7 @@ func (b biller) payers() ([]*payer, error) {
 			continue
 		}
 		p.name = names[0]
-		if p.addresses, err = b.texts(`SELECT u.email FROM users u JOIN team_user m ON m.user_id=u.id WHERE m.team_id=$1 ORDER BY m.id`, p.id); err != nil {
+		if p.addresses, err = apiwrite.Column[string](b, b.Console.DB, `SELECT u.email FROM users u JOIN team_user m ON m.user_id=u.id WHERE m.team_id=$1 ORDER BY m.id`, p.id); err != nil {
 			return nil, err
 		}
 		p.emails = strings.Join(p.addresses, ", ")

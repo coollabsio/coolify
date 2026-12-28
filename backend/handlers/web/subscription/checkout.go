@@ -13,7 +13,6 @@ import (
 	"app/internal/config"
 	"app/internal/jobs/hooks"
 	"app/internal/phpvalue"
-	"app/internal/serversetup"
 	"app/internal/stripe"
 	"app/internal/webauth"
 	"app/models"
@@ -175,7 +174,7 @@ func (c checkout) refuseSecond(customer string) error {
 			}
 			if state != "active" && state != "trialing" {
 				if portal, err := portalURL(c.Context, c.client, customer); err == nil && portal != "" {
-					text += ` <a href="` + serversetup.EscapeHTML(portal) + `" target="_blank" rel="noopener noreferrer" class="underline">Open billing portal</a>`
+					text += ` <a href="` + phpvalue.EscapeHTML(portal) + `" target="_blank" rel="noopener noreferrer" class="underline">Open billing portal</a>`
 				}
 			}
 			return refusedCheckout(text)

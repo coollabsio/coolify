@@ -22,18 +22,16 @@ type Resource struct {
 // services come from server_id, as in PHP. With an actor, only the resources in
 // its access grants count: PHP hides the others with a global scope.
 func Resources(u *apiwrite.Unit, server int64, actor *access.Principal) ([]Resource, error) {
-	const onServer = `(r.destination_type='App\Models\StandaloneDocker' AND r.destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$1)
- OR r.destination_type='App\Models\SwarmDocker' AND r.destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$1))`
 	parts := []string{}
 	add := func(position int, kind, condition string, additional bool) {
 		parts = append(parts, fmt.Sprintf(`SELECT %d AS position,'%s' AS kind,r.id AS id,%t AS additional,p.uuid,e.uuid,r.uuid FROM "%s" r
  LEFT JOIN environments e ON e.id=r.environment_id LEFT JOIN projects p ON p.id=e.project_id WHERE r.deleted_at IS NULL AND %s`,
 			position, kind, additional, apiwrite.ModelOf(kind).Table, condition))
 	}
-	add(0, "application", onServer, false)
+	add(0, "application", apiwrite.OnServer, false)
 	add(1, "application", "r.id IN (SELECT application_id FROM additional_destinations WHERE server_id=$1)", true)
 	for i, kind := range apiwrite.Databases {
-		add(2+i, kind, onServer+map[bool]string{true: " AND r.id<>0"}[kind == "standalone_postgresql"], false)
+		add(2+i, kind, apiwrite.OnServer+map[bool]string{true: " AND r.id<>0"}[kind == "standalone_postgresql"], false)
 	}
 	add(99, "service", "r.server_id=$1", false)
 	rows, err := u.Tx.QueryContext(u.Ctx, strings.Join(parts, " UNION ALL ")+" ORDER BY position,id", server)

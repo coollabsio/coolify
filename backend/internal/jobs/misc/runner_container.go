@@ -2,12 +2,11 @@ package misc
 
 import (
 	"cmp"
-	"encoding/base64"
 	"slices"
 	"strings"
 
-	"app/internal/apiwrite"
 	"app/internal/config"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/stopping"
 )
@@ -55,7 +54,7 @@ type runnerConfig struct {
 func lower(labels []string) []string {
 	out := make([]string, len(labels))
 	for i, label := range labels {
-		out[i] = apiwrite.Lower(label)
+		out[i] = phpvalue.ASCIILower(label)
 	}
 	return out
 }
@@ -146,16 +145,15 @@ func (r *runnerContainer) dockerReady() string {
 // not in the command line of docker run.
 func (r *runnerContainer) start(registration string) []string {
 	name, env := runnerName(r.uuid), runnerSecrets+"/"+r.uuid+".env"
-	encode := func(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
 	commands := []string{
 		"mkdir -p " + runnerSecrets,
 		// umask 077 creates the file as 0600. rm drops a readable file of an interrupted start.
-		"sh -c 'umask 077 && rm -f " + env + " && echo " + encode("ACTIONS_RUNNER_INPUT_JITCONFIG="+registration+"\n") + " | base64 -d > " + env + "'",
+		"sh -c 'umask 077 && rm -f " + env + " && echo " + phpvalue.Base64("ACTIONS_RUNNER_INPUT_JITCONFIG="+registration+"\n") + " | base64 -d > " + env + "'",
 	}
 	flags := "--name " + name + " --network " + name + " " + r.labels() + " " + r.limits() + " --env-file " + env
 	if !r.config.allowPullRequests {
 		hook, target := runnerSecrets+"/"+r.uuid+"-job-started.sh", "/home/runner/coolify-job-started.sh"
-		commands = append(commands, "echo "+encode(pullRequestHook)+" | base64 -d | tee "+hook+" > /dev/null", "chmod 644 "+hook)
+		commands = append(commands, "echo "+phpvalue.Base64(pullRequestHook)+" | base64 -d | tee "+hook+" > /dev/null", "chmod 644 "+hook)
 		flags += " -v " + hook + ":" + target + ":ro -e ACTIONS_RUNNER_HOOK_JOB_STARTED=" + target
 	}
 	if r.usesDind() {

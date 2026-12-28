@@ -2,7 +2,6 @@ package notify
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"log"
 	"strings"
@@ -127,7 +126,7 @@ func mailAdmins(ctx context.Context, d *live.Deps, team int64, channel, reason s
 	if err != nil || Provider(instance.ResendEnabled, instance.SMTPEnabled) == "" {
 		return err
 	}
-	addresses, err := emails(ctx, d.DB, "SELECT u.email FROM users u JOIN team_user m ON m.user_id = u.id WHERE m.team_id = $1 AND m.role IN ('admin', 'owner') ORDER BY u.id", team)
+	addresses, err := apiwrite.Column[string](ctx, d.DB, "SELECT u.email FROM users u JOIN team_user m ON m.user_id = u.id WHERE m.team_id = $1 AND m.role IN ('admin', 'owner') ORDER BY u.id", team)
 	if err != nil {
 		return err
 	}
@@ -139,20 +138,4 @@ func mailAdmins(ctx context.Context, d *live.Deps, team int64, channel, reason s
 		}
 	}
 	return nil
-}
-
-func emails(ctx context.Context, db *sql.DB, query string, args ...any) (list []string, err error) {
-	rows, err := db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var email string
-		if err := rows.Scan(&email); err != nil {
-			return nil, err
-		}
-		list = append(list, email)
-	}
-	return list, rows.Err()
 }

@@ -43,11 +43,11 @@ func bitbucketManual(d *delivery) (*apiwrite.Response, error) {
 	if apiwrite.Blank(header) {
 		header = ""
 	}
-	key := apiwrite.Lower(header)
+	key := phpvalue.ASCIILower(header)
 	bodyKey := d.payload.get("eventKey")
 	centerKey := key
 	if key == "" && !apiwrite.Blank(bodyKey) {
-		centerKey = apiwrite.Lower(apiwrite.String(bodyKey))
+		centerKey = phpvalue.ASCIILower(apiwrite.String(bodyKey))
 	}
 	_, handled := centerEvents[centerKey]
 	isCenter := handled || strings.HasPrefix(centerKey, "pr:") || !apiwrite.Blank(bodyKey)
@@ -77,7 +77,9 @@ func bitbucketManual(d *delivery) (*apiwrite.Response, error) {
 	names := []string{}
 	for _, identifier := range bitbucketRepositories(d.payload) {
 		name := fullName(identifier)
-		if apiwrite.Bool(name) && !slices.ContainsFunc(names, func(other string) bool { return gitevents.LooseEqual(apiwrite.Lower(other), apiwrite.Lower(name)) }) {
+		if apiwrite.Bool(name) && !slices.ContainsFunc(names, func(other string) bool {
+			return gitevents.LooseEqual(phpvalue.ASCIILower(other), phpvalue.ASCIILower(name))
+		}) {
 			names = append(names, name)
 		}
 	}

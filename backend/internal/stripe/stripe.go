@@ -18,6 +18,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/config"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 )
 
 const (
@@ -76,7 +77,7 @@ func Field(value any, path string) any {
 
 // Path adds an object ID to the name of a collection.
 func Path(collection, id string) (string, error) {
-	if strings.Trim(id, " \t\n\r\x00\v") == "" {
+	if phpvalue.Trim(id) == "" {
 		return "", errors.New("The resource ID cannot be null or whitespace.")
 	}
 	return collection + "/" + url.QueryEscape(id), nil
@@ -121,7 +122,7 @@ func (c Client) All(ctx context.Context, collection string, filter url.Values) (
 		}
 		filter.Set("starting_after", apiwrite.String(list[len(list)-1].Get("id")))
 	}
-	return all, sleep(ctx, pagePause)
+	return all, phpvalue.Sleep(ctx, pagePause)
 }
 
 // Data has the objects of one page.
@@ -158,7 +159,7 @@ func (c Client) Do(ctx context.Context, method, path string, fields url.Values) 
 	for try := 0; ; try++ {
 		response, err := c.HTTP.Do(ctx, req)
 		if try < c.Retries && retries(response, err) {
-			if err := sleep(ctx, pause(try+1, response)); err != nil {
+			if err := phpvalue.Sleep(ctx, pause(try+1, response)); err != nil {
 				return nil, err
 			}
 			continue
@@ -219,13 +220,4 @@ func pause(try int, response *outbound.Response) time.Duration {
 		}
 	}
 	return time.Duration(seconds * float64(time.Second))
-}
-
-func sleep(ctx context.Context, d time.Duration) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(d):
-		return nil
-	}
 }

@@ -95,8 +95,6 @@ func cleanupDropped(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 	return nil
 }
 
-func filled(text *string) bool { return text != nil && *text != "" && *text != "0" }
-
 func executionKey(ctx context.Context) string { return "docker-cleanup-execution:" + live.ID(ctx) }
 
 func dockerCleanupJob(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
@@ -112,12 +110,12 @@ func dockerCleanupJob(ctx context.Context, d *live.Deps, raw json.RawMessage) er
 		return live.ErrMissingModel
 	}
 	deliveries := schedule.Deliveries{Deps: d}
-	if filled(a.OccurrenceUUID) {
+	if apiwrite.Bool(a.OccurrenceUUID) {
 		if claimed, err := deliveries.Claim(ctx, *a.OccurrenceUUID, live.ID(ctx)); err != nil || !claimed {
 			return err
 		}
 	}
-	env := environment(d)
+	env := d.ServerEnv()
 	var execution int64
 	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		created, err := models.Create[models.DockerCleanupExecution](u.Ctx, apiwrite.M("server_id", server.ID))
@@ -164,7 +162,7 @@ func dockerCleanupJob(ctx context.Context, d *live.Deps, raw json.RawMessage) er
 		}
 	}
 	changed()
-	if filled(a.OccurrenceUUID) {
+	if apiwrite.Bool(a.OccurrenceUUID) {
 		if err := deliveries.Complete(ctx, *a.OccurrenceUUID, live.ID(ctx)); err != nil {
 			return err
 		}
@@ -190,13 +188,13 @@ func finishCleanup(ctx context.Context, d *live.Deps, id int64, status, message 
 }
 
 func cleanupFailure(ctx context.Context, d *live.Deps, s *stopping.Server, text string) error {
-	return environment(d).Notify(ctx, s.TeamID, `Server\DockerCleanupFailed`, handoff.Args{
+	return d.ServerEnv().Notify(ctx, s.TeamID, `Server\DockerCleanupFailed`, handoff.Args{
 		"server": handoff.Model("Server", s.ID), "message": "Docker cleanup job failed with the following error: " + text})
 }
 
 // cleanupSuccess also tells the team once that a cleanup that failed before works again.
 func cleanupSuccess(ctx context.Context, d *live.Deps, s *stopping.Server, message string) error {
-	env, server := environment(d), handoff.Model("Server", s.ID)
+	env, server := d.ServerEnv(), handoff.Model("Server", s.ID)
 	if err := env.Notify(ctx, s.TeamID, `Server\DockerCleanupSuccess`, handoff.Args{"server": server, "message": message}); err != nil {
 		return err
 	}
@@ -223,12 +221,12 @@ func dockerCleanupFailed(ctx context.Context, d *live.Deps, raw json.RawMessage,
 	if err != nil {
 		return err
 	}
-	if filled(a.OccurrenceUUID) {
+	if apiwrite.Bool(a.OccurrenceUUID) {
 		if err := (schedule.Deliveries{Deps: d}).Fail(ctx, *a.OccurrenceUUID, live.ID(ctx)); err != nil {
 			return err
 		}
 	}
-	env := environment(d)
+	env := d.ServerEnv()
 	text, found, err := env.Cache.Get(ctx, executionKey(ctx))
 	if err != nil || !found {
 		return err // This run waited for another cleanup and never started. It must not fail the other one.
@@ -290,7 +288,7 @@ func cleanupDockerAction(ctx context.Context, d *live.Deps, raw json.RawMessage)
 
 // job is the work of DockerCleanupJob between the start and the end of its execution.
 func (c *cleanupRun) job(ctx context.Context, a cleanupArgs) (status, message string, log []any, err error) {
-	if !environment(c.Deps).Functional(c.server.Server) {
+	if !c.ServerEnv().Functional(c.server.Server) {
 		return "failed", "Server is not functional (unreachable, unusable, or disabled)", nil, nil
 	}
 	if err := c.settings(ctx); err != nil {
@@ -431,7 +429,7 @@ func (c *cleanupRun) cleanUp(ctx context.Context, volumes, networks, pruneDuring
 			log = append(log, entry(command, remote.Redact(out.Text, nil, nil)))
 		}
 	}
-	return log, environment(c.Deps).Cache.Put(ctx, "docker-cleanup-last-run-"+c.server.UUID, "1", time.Hour)
+	return log, c.Cache().Put(ctx, "docker-cleanup-last-run-"+c.server.UUID, "1", time.Hour)
 }
 
 func (c *cleanupRun) activeSince() string {
@@ -456,8 +454,7 @@ type cleanedApplication struct {
 
 func (c *cleanupRun) applications(ctx context.Context) ([]cleanedApplication, error) {
 	rows, err := c.DB.QueryContext(ctx, `SELECT a.id, coalesce(a.docker_registry_image_name, a.uuid), coalesce(t.docker_images_to_keep, 2) FROM (
- SELECT id, 0 AS n FROM applications WHERE destination_type='App\Models\StandaloneDocker' AND destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$1)
- OR destination_type='App\Models\SwarmDocker' AND destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$1)
+ SELECT id, 0 AS n FROM applications WHERE `+apiwrite.OnServer+`
  UNION ALL SELECT id, 1 FROM applications WHERE id IN (SELECT application_id FROM additional_destinations WHERE server_id=$1)
 ) o JOIN applications a ON a.id=o.id LEFT JOIN application_settings t ON t.application_id=a.id WHERE a.deleted_at IS NULL ORDER BY o.n, a.id`, c.server.ID)
 	if err != nil {

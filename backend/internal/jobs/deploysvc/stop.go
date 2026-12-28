@@ -8,8 +8,6 @@ import (
 
 	"app/internal/handoff"
 	"app/internal/live"
-	"app/internal/remote"
-	"app/internal/serverstate"
 	"app/internal/stopping"
 )
 
@@ -23,10 +21,7 @@ func init() {
 }
 
 func stops(d *live.Deps) stopping.Deps {
-	return stopping.Deps{Env: &serverstate.Env{
-		DB: d.DB, Remote: d.Remote, Queue: d.Queue, Write: d.Write, Now: d.Now, Cloud: d.Instance.Cloud,
-		Cache: remote.RedisCache{Values: d.Redis, Prefix: d.CachePrefix},
-	}}
+	return stopping.Deps{Env: d.ServerEnv()}
 }
 
 func stopApplication(ctx context.Context, d *live.Deps, raw json.RawMessage) error {

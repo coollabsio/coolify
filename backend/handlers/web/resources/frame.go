@@ -1,6 +1,9 @@
 package resources
 
-import "app/internal/inertia"
+import (
+	"app/internal/inertia"
+	"app/internal/phpvalue"
+)
 
 // Frame are the props that a page outside the sections needs to show the frame of the resource. more follows them.
 func Frame(p *Page, title string, more ...any) (inertia.Props, error) {
@@ -10,7 +13,7 @@ func Frame(p *Page, title string, more ...any) (inertia.Props, error) {
 	}
 	route := p.Route.Name
 	return append(inertia.P(
-		"title", shortened(p.Record.Text("name"))+" > "+title+" | Coolify",
+		"title", phpvalue.Shorten(p.Record.Text("name"), 10)+" > "+title+" | Coolify",
 		"resource", resource,
 		"layout", inertia.Lazy(func() (any, error) { return Layout(p, route) }),
 		"navContext", NavContext(p),

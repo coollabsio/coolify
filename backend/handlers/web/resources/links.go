@@ -30,7 +30,7 @@ func (p *Page) publicURLs() ([]string, error) {
 	}
 	var urls []string
 	for _, url := range strings.Split(p.Record.Text("fqdn"), ",") {
-		if url = phpvalue.Trim(url); filled(url) {
+		if url = phpvalue.Trim(url); apiwrite.Bool(url) {
 			urls = append(urls, url)
 		}
 	}
@@ -116,7 +116,7 @@ func (p *Page) applicationLinks() (any, error) {
 			for _, domain := range composeDomains(phpvalue.OrEmpty(preview.DockerComposeDomains)) {
 				add(domain, mark)
 			}
-		} else if fqdn := phpvalue.OrEmpty(preview.FQDN); filled(fqdn) {
+		} else if fqdn := phpvalue.OrEmpty(preview.FQDN); apiwrite.Bool(fqdn) {
 			add(fqdn, mark)
 		}
 	}
@@ -191,12 +191,12 @@ func (p *Page) serviceLinks() ([]string, error) {
 				}
 				continue
 			}
-			if domains := phpvalue.OrEmpty(part.FQDN); filled(domains) {
+			if domains := phpvalue.OrEmpty(part.FQDN); apiwrite.Bool(domains) {
 				for _, domain := range strings.Split(domains, ",") {
 					links = append(links, compose.URLWithoutPort(domain))
 				}
 			}
-			if ports := phpvalue.OrEmpty(part.Ports); filled(ports) {
+			if ports := phpvalue.OrEmpty(part.Ports); apiwrite.Bool(ports) {
 				base, err := p.baseURL()
 				if err != nil {
 					return nil, err
@@ -219,13 +219,13 @@ func (p *Page) baseURL() (string, error) {
 	}
 	fqdn, ipv4, ipv6 := phpvalue.OrEmpty(settings.FQDN), phpvalue.OrEmpty(settings.PublicIPv4), phpvalue.OrEmpty(settings.PublicIPv6)
 	switch {
-	case filled(fqdn):
+	case apiwrite.Bool(fqdn):
 		return fqdn, nil
-	case filled(ipv4) && p.App.Env == "local":
+	case apiwrite.Bool(ipv4) && p.App.Env == "local":
 		return "http://localhost", nil
-	case filled(ipv4):
+	case apiwrite.Bool(ipv4):
 		return "http://" + ipv4, nil
-	case filled(ipv6):
+	case apiwrite.Bool(ipv6):
 		return "http://[" + ipv6 + "]", nil
 	}
 	return config.Get().App.URL, nil

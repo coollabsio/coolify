@@ -5,7 +5,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
-	"app/internal/webform"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -126,7 +126,7 @@ func StoreCloudInitScript(c *webauth.Context) (*webauth.Response, error) {
 		return scriptList(c, nil)
 	}
 	c.Flash("scriptSaved", true)
-	webform.Toast(c, "success", "Cloud-init script created successfully.")
+	webshell.FlashToast(c, webshell.Toast("success", "Cloud-init script created successfully."))
 	return scriptList(c, nil)
 }
 
@@ -156,7 +156,7 @@ func UpdateCloudInitScript(c *webauth.Context) (*webauth.Response, error) {
 	}
 	if !errs.Any() {
 		c.Flash("scriptSaved", true)
-		webform.Toast(c, "success", "Cloud-init script updated successfully.")
+		webshell.FlashToast(c, webshell.Toast("success", "Cloud-init script updated successfully."))
 	}
 	if inList {
 		return scriptList(c, errs)

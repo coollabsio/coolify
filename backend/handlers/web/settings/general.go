@@ -15,7 +15,6 @@ import (
 	"app/internal/proxy"
 	"app/internal/serverstate"
 	"app/internal/webauth"
-	"app/internal/webform"
 	"app/internal/webshell"
 	"app/models"
 )
@@ -95,23 +94,23 @@ func SaveGeneral(c *webauth.Context) (*webauth.Response, error) {
 			values.Set(field, settings.Get(field))
 		}
 		if zone, ok := values.Get("instance_timezone").(string); !ok || apiwrite.Timezone(zone) == nil {
-			return webform.Refusal("Invalid timezone.")
+			return webauth.Refusal("Invalid timezone.")
 		}
 		if apiwrite.Int(values.Get("public_port_min")) > apiwrite.Int(values.Get("public_port_max")) {
 			return errNothing
 		}
 		server, err := localhost(u)
 		if missing := (*webauth.Abort)(nil); errors.As(err, &missing) {
-			return webform.Refusal(missing.Message)
+			return webauth.Refusal(missing.Message)
 		} else if err != nil {
 			return err
 		}
 		if errs := (apiwrite.Input{Map: values}).Validate(generalMessages, generalRules...); errs.Any() {
-			return webform.Refusal(errs.Summary())
+			return webauth.Refusal(errs.Summary())
 		}
 		if address := apiwrite.String(values.Get("fqdn")); address != "" && address != "0" {
 			if _, err := php.NewURL(address); err != nil {
-				return webform.Refusal(err.Error())
+				return webauth.Refusal(err.Error())
 			}
 			if server != nil && apiwrite.Bool(settings.Get("is_dns_validation_enabled")) {
 				guidance, err := dns.New(u).Mismatch(address, server)
@@ -143,7 +142,7 @@ func SaveGeneral(c *webauth.Context) (*webauth.Response, error) {
 	})
 	success := "Instance settings updated successfully!"
 	if warning != "" && (err == nil || err == errNothing) {
-		webform.ToastHTML(c, "error", warning)
+		webshell.FlashToast(c, webshell.HtmlToast("error", warning))
 		success = ""
 	}
 	if err == errNothing {
@@ -156,7 +155,7 @@ func SaveGeneral(c *webauth.Context) (*webauth.Response, error) {
 }
 
 // errNothing rolls back without a message.
-var errNothing = webform.Refusal("nothing was saved")
+var errNothing = webauth.Refusal("nothing was saved")
 
 // viewer finds what the user may see in the teams of other resources.
 type viewer struct{ c *webauth.Context }
@@ -205,7 +204,7 @@ func DetectPublicIPs(c *webauth.Context) (*webauth.Response, error) {
 	}
 	err := change(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		if list == nil {
-			return webform.Refusal("Could not detect a public IP address.")
+			return webauth.Refusal("Could not detect a public IP address.")
 		}
 		for i, field := range []string{"public_ipv4", "public_ipv6"} {
 			if found[i] == "" {

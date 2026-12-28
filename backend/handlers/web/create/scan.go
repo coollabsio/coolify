@@ -14,6 +14,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/loadcompose"
 	"app/internal/newresource"
+	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/projectconfig"
 	"app/internal/remote"
@@ -106,7 +107,7 @@ func (t *scanTarget) application(u *apiwrite.Unit) (app *apiwrite.Record, kind s
 			github = &at.Github.ID
 		}
 	case "private-gh-app":
-		repository = apiwrite.Trim(t.in.Text("owner")) + "/" + apiwrite.Trim(t.in.Text("repository"))
+		repository = phpvalue.StrTrim(t.in.Text("owner")) + "/" + phpvalue.StrTrim(t.in.Text("repository"))
 		source, err := findSource(t.c, u, "github", apiwrite.Int(t.in.Get("github_app_id")))
 		if err != nil {
 			return nil, "", nil, err
@@ -268,7 +269,7 @@ func (t *scanTarget) placed(u *apiwrite.Unit, data apiwrite.Input) error {
 		return err
 	}
 	if at == nil {
-		return webshell.PlainText("Destination not found.")
+		return webauth.Refusal("Destination not found.")
 	}
 	data.Set("server_uuid", at.Server.UUID)
 	data.Set("destination_uuid", at.UUID())
@@ -330,7 +331,7 @@ func PlanConfigFile(c *webauth.Context) (*webauth.Response, error) {
 func planError(c *webauth.Context, err error) (string, error) {
 	var invalid *webauth.Invalid
 	var abort *webauth.Abort
-	var plain webshell.PlainText
+	var plain webauth.Refusal
 	if _, ok := projectconfig.Reason(err); ok || errors.As(err, &invalid) || errors.As(err, &abort) || errors.As(err, &plain) {
 		return places.ErrorMessage(c, err)
 	}
@@ -361,7 +362,7 @@ func StoreFromConfigFile(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		if len(planned.Plan.Errors) > 0 {
-			return webshell.PlainText("The file has errors. Scan again to see them.")
+			return webauth.Refusal("The file has errors. Scan again to see them.")
 		}
 		created, err := planned.Create()
 		if err != nil {
@@ -375,7 +376,7 @@ func StoreFromConfigFile(c *webauth.Context) (*webauth.Response, error) {
 	})
 	if err != nil {
 		if text, ok := projectconfig.Reason(err); ok {
-			err = webshell.PlainText(text)
+			err = webauth.Refusal(text)
 		}
 		return failedToast(c, err, nil)
 	}

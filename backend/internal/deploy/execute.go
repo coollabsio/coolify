@@ -13,6 +13,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
+	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/redaction"
 	"app/internal/remote"
 	"app/models"
@@ -140,7 +142,7 @@ func (d *deployment) execute(c command, text string) {
 	var broken any
 	written := &outputLog{write: d.writeOutput}
 	report := func(stream, output string) {
-		entry := deployqueue.Entry{Text: trim(remote.SanitizeUTF8(output)), Error: stream == remote.Stderr, Hidden: c.hidden, Batch: d.batch, Sensitive: c.sensitive, At: d.Now()}
+		entry := deployqueue.Entry{Text: phpvalue.Trim(remote.SanitizeUTF8(output)), Error: stream == remote.Stderr, Hidden: c.hidden, Batch: d.batch, Sensitive: c.sensitive, At: d.Now()}
 		if c.logType != "" {
 			entry.Error = c.logType == "stderr"
 		}
@@ -168,7 +170,7 @@ func (d *deployment) execute(c command, text string) {
 		},
 		OnStart: func(pid int) {
 			broken = capture(func() {
-				_, err := d.DB.ExecContext(d.ctx, "UPDATE application_deployment_queues SET current_process_id=$2,updated_at=$3 WHERE id=$1 AND current_process_id IS DISTINCT FROM $2", d.id, fmt.Sprint(pid), stamp(d.Now()))
+				_, err := d.DB.ExecContext(d.ctx, "UPDATE application_deployment_queues SET current_process_id=$2,updated_at=$3 WHERE id=$1 AND current_process_id IS DISTINCT FROM $2", d.id, fmt.Sprint(pid), phptime.DateTime(d.Now()))
 				d.check(err)
 			})
 		},
@@ -212,14 +214,14 @@ func (d *deployment) save(c command, output string) {
 	switch {
 	case c.save == "":
 	case c.replace:
-		d.saved[c.save] = trim(output)
+		d.saved[c.save] = phpvalue.Trim(output)
 	default:
 		d.saved[c.save] += output
 	}
 }
 
 // savedText is trimmedSavedOutput().
-func (d *deployment) savedText(key string) string { return trim(d.saved[key]) }
+func (d *deployment) savedText(key string) string { return phpvalue.Trim(d.saved[key]) }
 
 const hiddenCommand = "[command hidden because it contains sensitive data]"
 
@@ -317,5 +319,3 @@ func (d *deployment) instantWith(on *host, o remote.Opts, commands ...string) re
 func (d *deployment) sleep(seconds int64) {
 	d.check(d.Remote.Sleep(d.ctx, time.Duration(seconds)*time.Second))
 }
-
-func stamp(t time.Time) string { return t.UTC().Format(time.DateTime) }

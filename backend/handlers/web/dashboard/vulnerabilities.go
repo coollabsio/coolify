@@ -15,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	"app/internal/apiwrite"
-	"app/internal/application"
 	composephp "app/internal/compose/php"
 	"app/internal/inertia"
 	"app/internal/phptime"
@@ -141,7 +140,7 @@ func (l *fleetListing) build() error {
 		l.rows, rank = found, func(a, b *vulnerabilities.FleetItem) int { return a.Match.Rank(b.Match) }
 	}
 	slices.SortStableFunc(l.rows, func(a, b *vulnerabilities.FleetItem) int {
-		return cmp.Or(rank(a, b), application.CompareNatural(a.Name, b.Name))
+		return cmp.Or(rank(a, b), phpvalue.CompareNatural(a.Name, b.Name))
 	})
 	return nil
 }
@@ -220,7 +219,7 @@ func (l *fleetListing) tableRows(items []*vulnerabilities.FleetItem) ([]inertia.
 			match = inertia.P("severity", m.Severity, "id", m.ID, "package", m.Package, "version", m.Version, "more", m.More,
 				"stateLabel", vulnerabilities.FixStateLabels[m.State], "fixedIn", fixed)
 		} else {
-			line = orNil(item.ImagesLine())
+			line = phpvalue.OrNil(item.ImagesLine())
 			if a := item.Action(); a != nil {
 				action = inertia.P("text", a.Text, "link", a.Link, "muted", a.Muted)
 			}
@@ -230,7 +229,7 @@ func (l *fleetListing) tableRows(items []*vulnerabilities.FleetItem) ([]inertia.
 		}
 		rows = append(rows, inertia.P("key", `App\Models\`+item.Model+":"+strconv.FormatInt(r.ID, 10), "name", r.Name, "logo", images[r.Key()], "icon", r.Icon(),
 			"link", l.c.Path(r.Page("vulnerabilities"), r.Params()...), "place", r.Context(), "statusLabel", vulnerabilities.StatusLabel(item.Status),
-			"badgeType", orNil(securityBadges[item.Status]), "imagesLine", line, "action", action, "match", match, "server", l.server(item), "checkedAt", checked))
+			"badgeType", phpvalue.OrNil(securityBadges[item.Status]), "imagesLine", line, "action", action, "match", match, "server", l.server(item), "checkedAt", checked))
 	}
 	return rows, nil
 }
@@ -326,11 +325,11 @@ func (l *fleetListing) entry(i *vulnerabilities.FleetItem) *apiwrite.Map {
 			action = a.Text
 		}
 		entry.Set("action", action)
-		entry.Set("images", orNil(i.ImagesLine()))
+		entry.Set("images", phpvalue.OrNil(i.ImagesLine()))
 	}
 	var checked any
 	if at := i.CheckedAt(); at != nil {
-		checked = isoTime(sql.NullTime{Time: *at, Valid: true})
+		checked = phptime.ISOOrNil(sql.NullTime{Time: *at, Valid: true})
 	}
 	entry.Set("checked_at", checked)
 	entry.Set("url", l.c.RouteURL(r.Page("vulnerabilities"), r.Params()...))
@@ -338,13 +337,8 @@ func (l *fleetListing) entry(i *vulnerabilities.FleetItem) *apiwrite.Map {
 }
 
 var (
-	markdownText  = strings.NewReplacer(`\`, `\\`, "|", `\|`, "\r", " ", "\n", " ")
-	markdownLabel = strings.NewReplacer("[", `\[`, "]", `\]`)
-	markdownURL   = strings.NewReplacer(" ", "%20", ")", "%29")
+	markdownURL = strings.NewReplacer(" ", "%20", ")", "%29")
 )
-
-// markdownCell cannot break a Markdown table.
-func markdownCell(text string) string { return markdownText.Replace(phpvalue.Trim(text)) }
 
 func (l *fleetListing) markdown() string {
 	count, title := phpvalue.NumberFormat(float64(len(l.rows)), 0)+" resources", "Security of "+l.c.Team.Name
@@ -355,12 +349,12 @@ func (l *fleetListing) markdown() string {
 	if l.searching {
 		title, header = "Resources with "+phpvalue.Trim(l.search), "| Resource | Project / Environment | Server | Match | State |"
 	}
-	lines := []string{"**" + markdownCell(title+" ("+count+")") + "**", "", header, "| --- | --- | --- | --- | --- |"}
+	lines := []string{"**" + vulnerabilities.MarkdownCell(title+" ("+count+")") + "**", "", header, "| --- | --- | --- | --- | --- |"}
 	for _, i := range l.rows {
 		e := l.entry(i)
 		text := func(key string) string { return apiwrite.String(e.Get(key)) }
-		cells := []string{"[" + markdownLabel.Replace(markdownCell(text("resource"))) + "](" + markdownURL.Replace(text("url")) + ")",
-			markdownCell(strings.Trim(text("project")+" / "+text("environment"), " /")), markdownCell(text("server"))}
+		cells := []string{"[" + vulnerabilities.MarkdownLabel.Replace(vulnerabilities.MarkdownCell(text("resource"))) + "](" + markdownURL.Replace(text("url")) + ")",
+			vulnerabilities.MarkdownCell(strings.Trim(text("project")+" / "+text("environment"), " /")), vulnerabilities.MarkdownCell(text("server"))}
 		if l.searching {
 			match, state := text("match_id")+" ("+text("severity")+") "+text("package")+" "+text("version"), text("state")
 			if i.Match.More > 0 {
@@ -369,9 +363,9 @@ func (l *fleetListing) markdown() string {
 			if e.Get("fixed_in") != nil {
 				state += " → " + text("fixed_in")
 			}
-			cells = append(cells, markdownCell(match), markdownCell(state))
+			cells = append(cells, vulnerabilities.MarkdownCell(match), vulnerabilities.MarkdownCell(state))
 		} else {
-			cells = append(cells, markdownCell(text("status")), markdownCell(text("action")))
+			cells = append(cells, vulnerabilities.MarkdownCell(text("status")), vulnerabilities.MarkdownCell(text("action")))
 		}
 		lines = append(lines, "| "+strings.Join(cells, " | ")+" |")
 	}

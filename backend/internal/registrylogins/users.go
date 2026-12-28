@@ -32,8 +32,6 @@ func newUser(by *By, image, label, name, path, project, environment, uuid string
 
 // users is DockerRegistryLogins::usersOf() without the builds.
 func users(u *apiwrite.Unit, by *By, server int64) ([]User, error) {
-	const onServer = `(r.destination_type='App\Models\StandaloneDocker' AND r.destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$1)
- OR r.destination_type='App\Models\SwarmDocker' AND r.destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$1))`
 	var parts []string
 	add := func(label, path, image, item, from, where string) {
 		parts = append(parts, fmt.Sprintf(`SELECT %d AS position,'%s','%s',r.id AS id,%s,r.name,r.uuid,COALESCE(p.uuid,''),COALESCE(e.uuid,''),%s FROM %s
@@ -41,10 +39,10 @@ func users(u *apiwrite.Unit, by *By, server int64) ([]User, error) {
 			len(parts), label, path, image, item, from, where))
 	}
 	const none = "0 AS part,0 AS item"
-	add("Application", "application", "r.docker_registry_image_name", none, "applications r", onServer)
+	add("Application", "application", "r.docker_registry_image_name", none, "applications r", apiwrite.OnServer)
 	add("Application", "application", "r.docker_registry_image_name", none, "applications r", "r.id IN (SELECT application_id FROM additional_destinations WHERE server_id=$1)")
 	for _, kind := range apiwrite.Databases {
-		where := onServer
+		where := apiwrite.OnServer
 		if kind == "standalone_postgresql" {
 			where += " AND r.id<>0" // The database of the instance.
 		}

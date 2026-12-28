@@ -10,8 +10,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
+
+	"app/internal/phpvalue"
 )
 
 // Input is $request->input() after TrimStrings and ConvertEmptyStringsToNull.
@@ -285,7 +285,7 @@ func clean(at name, value any) any {
 	switch v := value.(type) {
 	case string:
 		if !at.untrimmed() {
-			v = Trim(v)
+			v = phpvalue.StrTrim(v)
 		}
 		if v == "" {
 			return nil
@@ -301,20 +301,6 @@ func clean(at name, value any) any {
 		}
 	}
 	return value
-}
-
-// Whitespace and invisible characters that Str::trim removes.
-var trimmed = &unicode.RangeTable{
-	R16: []unicode.Range16{{0x0, 0x0, 1}, {0x9, 0xd, 1}, {0x20, 0x20, 1}, {0x85, 0x85, 1}, {0xa0, 0xa0, 1}, {0xad, 0xad, 1}, {0x34f, 0x34f, 1}, {0x61c, 0x61c, 1}, {0x115f, 0x1160, 1}, {0x1680, 0x1680, 1}, {0x17b4, 0x17b5, 1}, {0x180e, 0x180e, 1}, {0x2000, 0x200f, 1}, {0x2028, 0x2029, 1}, {0x202f, 0x202f, 1}, {0x205f, 0x2065, 1}, {0x206a, 0x206f, 1}, {0x2800, 0x2800, 1}, {0x3000, 0x3000, 1}, {0x3164, 0x3164, 1}, {0xfeff, 0xfeff, 1}, {0xffa0, 0xffa0, 1}},
-	R32: []unicode.Range32{{0x1d159, 0x1d159, 1}, {0x1d173, 0x1d17a, 1}, {0xe0020, 0xe0020, 1}},
-}
-
-// Trim is Str::trim. PHP falls back to trim() for text that is not UTF-8.
-func Trim(s string) string {
-	if !utf8.ValidString(s) {
-		return strings.Trim(s, " \n\r\t\v\x00")
-	}
-	return strings.TrimFunc(s, func(r rune) bool { return unicode.Is(trimmed, r) })
 }
 
 // String returns a string input, or "".

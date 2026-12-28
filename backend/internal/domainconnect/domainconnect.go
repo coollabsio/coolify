@@ -15,7 +15,7 @@ import (
 	"strings"
 
 	"app/internal/config"
-	"app/internal/webauth"
+	"app/internal/phpvalue"
 )
 
 // NormalizeKey gives a key its line breaks. A variable of the environment has them as \n.
@@ -34,7 +34,7 @@ func URL(key, hostname, address string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	encode := webauth.RawEncode
+	encode := phpvalue.RawURLEncode
 	query := "domain=" + encode(zone) + "&host=" + encode(host) + "&ip=" + encode(address)
 	signature, err := sign(key, query)
 	if err != nil {

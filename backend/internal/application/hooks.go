@@ -13,6 +13,7 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/envvars"
+	"app/internal/phpvalue"
 	"app/models"
 
 	"go.laravel.com/str"
@@ -156,13 +157,13 @@ func applicationSaving(u *apiwrite.Unit, app *apiwrite.Record) error {
 		if field == "base_directory" {
 			set = func(field, value string) error { return app.Set(field, value) }
 		}
-		if err := set(field, apiwrite.Trim(apiwrite.String(app.Raw(field)))); err != nil {
+		if err := set(field, phpvalue.StrTrim(apiwrite.String(app.Raw(field)))); err != nil {
 			return err
 		}
 	}
 	if dirty("publish_directory") {
 		// PHP passes the trimmed text as an object, which is never empty for the mutator: a cleared directory becomes "/".
-		app.SetRaw("publish_directory", "/"+strings.TrimLeft(apiwrite.Trim(apiwrite.String(app.Raw("publish_directory"))), "/"))
+		app.SetRaw("publish_directory", "/"+strings.TrimLeft(phpvalue.StrTrim(apiwrite.String(app.Raw("publish_directory"))), "/"))
 	}
 	if dirty("status") {
 		if err := app.Set("last_online_at", u.Now()); err != nil {
@@ -235,7 +236,7 @@ func normalizeApplicationDomains(app *apiwrite.Record) error {
 		stored, _ := php.DecodeJSON(apiwrite.String(app.Raw("domain_port_overrides"))).(*php.Array)
 		var overrides *php.Array
 		domains, overrides = compose.NormalizeDomainPorts(domains, stored)
-		if err := app.Set("fqdn", anyText(domains)); err != nil {
+		if err := app.Set("fqdn", phpvalue.Nullable(domains)); err != nil {
 			return err
 		}
 		var value any
@@ -257,13 +258,6 @@ func textPointer(value any) *string {
 	return &text
 }
 
-func anyText(text *string) any {
-	if text == nil {
-		return nil
-	}
-	return *text
-}
-
 func absolutePath(path string) string {
 	if path != "/" {
 		path = strings.TrimSuffix(path, "/")
@@ -280,7 +274,7 @@ func applicationStatus(value string) string {
 	} else if status, health, found = strings.Cut(value, ":"); !found {
 		return value + ":unhealthy"
 	}
-	return apiwrite.Trim(status) + ":" + apiwrite.Trim(health)
+	return phpvalue.StrTrim(status) + ":" + phpvalue.StrTrim(health)
 }
 
 func shownStatus(u *apiwrite.Unit, app *apiwrite.Record, value any) (any, error) {
@@ -343,7 +337,7 @@ func networkAliases(value any) any {
 	aliases := []any{}
 	for _, item := range items {
 		alias, _ := item.(string)
-		alias = strings.ReplaceAll(strings.Trim(alias, " \t\n\r\x00\v"), " ", "-")
+		alias = strings.ReplaceAll(phpvalue.Trim(alias), " ", "-")
 		if apiwrite.Bool(alias) && !slices.Contains(aliases, any(alias)) {
 			aliases = append(aliases, alias)
 		}
@@ -376,9 +370,9 @@ func watchPaths(value any) any {
 	}
 	var paths []string
 	for path := range strings.SplitSeq(apiwrite.String(value), "\n") {
-		path = php.TrimSpace(path)
+		path = phpvalue.Trim(path)
 		if rest, negated := strings.CutPrefix(path, "!"); negated {
-			path = "!" + strings.TrimLeft(php.TrimSpace(rest), "/")
+			path = "!" + strings.TrimLeft(phpvalue.Trim(rest), "/")
 		} else {
 			path = strings.TrimLeft(path, "/")
 		}
@@ -386,5 +380,5 @@ func watchPaths(value any) any {
 			paths = append(paths, path)
 		}
 	}
-	return php.TrimSpace(strings.Join(paths, "\n"))
+	return phpvalue.Trim(strings.Join(paths, "\n"))
 }

@@ -31,7 +31,7 @@ func deleteUser(c *Console) error {
 	if err != nil {
 		return c.Fail("User with email '%s' not found.", email)
 	}
-	release, ok, err := c.cache().Lock(c, fmt.Sprintf("user_deletion_%d", id), 10*time.Minute)
+	release, ok, err := c.Cache().Lock(c, fmt.Sprintf("user_deletion_%d", id), 10*time.Minute)
 	switch {
 	case err != nil:
 		return err

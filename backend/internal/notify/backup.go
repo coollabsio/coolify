@@ -257,7 +257,7 @@ func (v volumeBackup) finish(n *Notification) {
 		n.field("Resource", "[Link]("+v.url+")")
 		n.slack.Description += "\n\n<" + v.url + "|Open resource in Coolify>"
 	}
-	n.webhook.Set("url", nullable(v.url))
+	n.webhook.Set("url", phpvalue.OrNil(v.url))
 }
 
 func volumeBackupFailed(b *builder) *Notification {
@@ -310,7 +310,7 @@ func volumeBackupSuccess(b *builder) *Notification {
 	}
 	summaryOf := func(warning string) string {
 		if failed {
-			return strings.TrimRight("Storage backup of "+v.storage+" was created on the server, but the upload to the backup storage failed. The local archive is kept. "+warning, " \n\r\t\v\x00")
+			return phpvalue.TrimRight("Storage backup of " + v.storage + " was created on the server, but the upload to the backup storage failed. The local archive is kept. " + warning)
 		}
 		if warning != "" && warning != "0" {
 			return "Storage backup of " + v.storage + " was successful. Warning: " + warning
@@ -321,7 +321,7 @@ func volumeBackupSuccess(b *builder) *Notification {
 	title, level, icon, color, subject := "Storage backup successful", "success", ":white_check_mark: ", DiscordSuccess, "Coolify: Storage backup successfully done for "
 	if failed {
 		title, level, icon, color, subject = "Storage backup upload failed", "error", ":cross_mark: ", DiscordError, "Coolify: Storage backup upload failed for "
-	} else if trim(warning) != "" {
+	} else if phpvalue.Trim(warning) != "" {
 		title, level, icon, color, subject = "Storage backup succeeded with a warning", "warning", ":warning: ", DiscordWarning, "Coolify: Storage backup succeeded with a warning for "
 	}
 	n.alert(color, icon+title, summary, title, summary+"\n\n*Frequency:* "+v.frequency)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"path"
 	"regexp"
 	"strings"
@@ -12,8 +11,8 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
 	"app/internal/dockerconf"
+	"app/internal/phpvalue"
 	"app/internal/remote"
-	"app/internal/schedule"
 )
 
 // dump writes one database into the backup file.
@@ -162,7 +161,7 @@ func (a account) login() string {
 	if a.user != "root" {
 		login = "-u " + remote.Quote(a.user)
 	}
-	if schedule.Filled(a.password) {
+	if phpvalue.Filled(a.password) {
 		login += " -p" + remote.Quote(a.password)
 	}
 	return login
@@ -170,7 +169,7 @@ func (a account) login() string {
 
 func (r *databaseRun) mongoURL() (string, error) {
 	if r.model == "StandaloneMongodb" {
-		address := "mongodb://" + rawEscape(r.source.Text("mongo_initdb_root_username")) + ":" + rawEscape(r.source.Text("mongo_initdb_root_password")) + "@" + r.source.UUID() + ":27017/?directConnection=true"
+		address := "mongodb://" + phpvalue.RawURLEncode(r.source.Text("mongo_initdb_root_username")) + ":" + phpvalue.RawURLEncode(r.source.Text("mongo_initdb_root_password")) + "@" + r.source.UUID() + ":27017/?directConnection=true"
 		if apiwrite.Bool(r.source.Raw("enable_ssl")) {
 			address += "&tls=true&tlsCAFile=/etc/mongo/certs/ca.pem"
 			if r.source.Text("ssl_mode") == "verify-full" {
@@ -179,14 +178,11 @@ func (r *databaseRun) mongoURL() (string, error) {
 		}
 		return address, nil
 	}
-	if !schedule.Filled(r.mongo.user) || !schedule.Filled(r.mongo.password) {
+	if !phpvalue.Filled(r.mongo.user) || !phpvalue.Filled(r.mongo.password) {
 		return "", errors.New("MongoDB credentials not found. Ensure MONGO_INITDB_ROOT_USERNAME and MONGO_INITDB_ROOT_PASSWORD environment variables are available in the container.")
 	}
-	return "mongodb://" + rawEscape(r.mongo.user) + ":" + rawEscape(r.mongo.password) + "@" + r.container + ":27017", nil
+	return "mongodb://" + phpvalue.RawURLEncode(r.mongo.user) + ":" + phpvalue.RawURLEncode(r.mongo.password) + "@" + r.container + ":27017", nil
 }
-
-// rawEscape is rawurlencode().
-func rawEscape(text string) string { return strings.ReplaceAll(url.QueryEscape(text), "+", "%20") }
 
 func (r *databaseRun) dumpMongo(ctx context.Context, commands []string, databaseWithCollections string) error {
 	address, err := r.mongoURL()
@@ -210,7 +206,7 @@ func (r *databaseRun) dumpMongo(ctx context.Context, commands []string, database
 		command += " --gzip"
 		if excludes {
 			for collection := range strings.SplitSeq(collections, ",") {
-				collection = trim(collection)
+				collection = phpvalue.Trim(collection)
 				if err := dockerconf.ShellSafePath(collection, "collection name"); err != nil {
 					return err
 				}

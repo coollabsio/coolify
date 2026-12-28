@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/apiwrite"
 	"app/internal/backupstorage"
 	"app/internal/live"
 	"app/internal/remote"
@@ -87,7 +88,7 @@ func deleteBackupFiles(ctx context.Context, d *live.Deps, r *stopping.Resource, 
 // deleteSchedule is DeleteScheduledDatabaseBackup and DeleteScheduledVolumeBackup.
 func deleteSchedule(ctx context.Context, d *live.Deps, s backupSchedule, server *stopping.Server) error {
 	if s.Kind == backupstorage.Volume {
-		release, ok, err := environment(d).Cache.Lock(ctx, "laravel-queue-overlap:volume-backup-"+itoa(s.id), time.Duration(s.timeout.Int64+300)*time.Second)
+		release, ok, err := d.Cache().Lock(ctx, "laravel-queue-overlap:volume-backup-"+itoa(s.id), time.Duration(s.timeout.Int64+300)*time.Second)
 		if err != nil {
 			return err
 		}
@@ -105,7 +106,7 @@ func deleteSchedule(ctx context.Context, d *live.Deps, s backupSchedule, server 
 		}
 	}
 	if server != nil {
-		files, err := column[string](ctx, d.DB, `SELECT filename FROM `+s.Executions+` WHERE `+s.ScheduleKey+`=$1 AND NOT local_storage_deleted
+		files, err := apiwrite.Column[string](ctx, d.DB, `SELECT filename FROM `+s.Executions+` WHERE `+s.ScheduleKey+`=$1 AND NOT local_storage_deleted
  AND coalesce(filename, '') NOT IN ('', '0') ORDER BY created_at DESC, id`, s.id)
 		if err != nil {
 			return err
@@ -114,7 +115,7 @@ func deleteSchedule(ctx context.Context, d *live.Deps, s backupSchedule, server 
 			return err
 		}
 	}
-	executions, err := column[int64](ctx, d.DB, `SELECT x.id FROM `+s.Executions+` x WHERE x.`+s.ScheduleKey+`=$1
+	executions, err := apiwrite.Column[int64](ctx, d.DB, `SELECT x.id FROM `+s.Executions+` x WHERE x.`+s.ScheduleKey+`=$1
  AND EXISTS(SELECT 1 FROM `+s.Replicas+` r WHERE r.execution_id=x.id AND `+backupstorage.LiveCopy+`) ORDER BY x.created_at DESC, x.id`, s.id)
 	if err != nil {
 		return err

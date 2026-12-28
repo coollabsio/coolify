@@ -13,6 +13,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
 )
@@ -134,8 +135,8 @@ func run(ctx context.Context, runner *remote.Runner, server *serverstate.Server,
 		return nil
 	}
 	var lines, dockerErrors []string
-	for _, line := range anyLineEnd.Split(strings.Trim(result.Stderr+"\n"+result.Stdout, phpTrim), -1) {
-		line = strings.Trim(strings.ReplaceAll(line, "Login did not succeed, error:", ""), phpTrim)
+	for _, line := range anyLineEnd.Split(phpvalue.Trim(result.Stderr+"\n"+result.Stdout), -1) {
+		line = phpvalue.Trim(strings.ReplaceAll(line, "Login did not succeed, error:", ""))
 		if noise(line) {
 			continue
 		}

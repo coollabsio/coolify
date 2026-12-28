@@ -10,6 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/databaseimport"
+	"app/internal/phpvalue"
 	"app/internal/sitearchive"
 	"app/models"
 )
@@ -68,7 +69,7 @@ func ReceiveArchive(c *apiwrite.Call, in apiwrite.Input, file apiwrite.File, sen
 	if err != nil {
 		return nil, ArchiveError(err)
 	}
-	return apiwrite.JSON(http.StatusCreated, apiwrite.M("upload_id", apiwrite.Lower(uploadID), "size", size, "sha", archive.SHA))
+	return apiwrite.JSON(http.StatusCreated, apiwrite.M("upload_id", phpvalue.ASCIILower(uploadID), "size", size, "sha", archive.SHA))
 }
 
 func fileError(status int, message string) error {

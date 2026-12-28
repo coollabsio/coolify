@@ -32,7 +32,7 @@ func providerName(provider string) string {
 	case "vault":
 		return "HashiCorp Vault"
 	case "doppler", "infisical":
-		return strings.ToUpper(provider[:1]) + provider[1:]
+		return phpvalue.UCFirst(provider)
 	default:
 		return provider
 	}
@@ -273,7 +273,7 @@ func fetch(p *resources.Page, source *secretmanager.Source) ([]string, error) {
 // fetched is caught() for an error of fetch().
 func fetched(p *resources.Page, prefix string, err error) (*webauth.Response, error) {
 	if failure, ok := errors.AsType[fetchError](err); ok {
-		return resources.Error(p.Context, prefix+resources.E(failure.Error()))
+		return resources.Error(p.Context, prefix+phpvalue.EscapeHTML(failure.Error()))
 	}
 	return resourcepage.Caught(p, err)
 }
@@ -347,7 +347,7 @@ func AddReference(p *resources.Page) (*webauth.Response, error) {
 		return resources.Toasts(p.Context, nil)
 	}
 	if !envvars.ValidKey(key) {
-		return resources.Error(p.Context, resources.E(key+" is not a valid variable name."))
+		return resources.Error(p.Context, phpvalue.EscapeHTML(key+" is not a valid variable name."))
 	}
 	owner, err := envvars.OwnerOf(p.Unit, p.Record)
 	if err != nil {
@@ -356,7 +356,7 @@ func AddReference(p *resources.Page) (*webauth.Response, error) {
 	if existing, err := owner.Find(key, false); err != nil {
 		return nil, err
 	} else if existing != nil {
-		return resources.Error(p.Context, resources.E("A variable with the key "+key+" already exists."))
+		return resources.Error(p.Context, phpvalue.EscapeHTML("A variable with the key "+key+" already exists."))
 	}
 	if _, err := owner.Create(apiwrite.M("key", key, "value", secretmanager.Reference(secretmanager.Default, key))); err != nil {
 		return resourcepage.Caught(p, err)
@@ -364,7 +364,7 @@ func AddReference(p *resources.Page) (*webauth.Response, error) {
 	if err := auditSecrets(p, "reference_created", "source", secretmanager.Default, "secret_key", key); err != nil {
 		return nil, err
 	}
-	return resources.Success(p.Context, "Added "+resources.E(key)+" as {{vault."+resources.E(key)+"}}.")
+	return resources.Success(p.Context, "Added "+phpvalue.EscapeHTML(key)+" as {{vault."+phpvalue.EscapeHTML(key)+"}}.")
 }
 
 func ImportKeys(p *resources.Page) (*webauth.Response, error) {
@@ -420,7 +420,7 @@ func importResult(imported, skipped []string) string {
 	}
 	var shown []string
 	for _, key := range skipped[:min(10, len(skipped))] {
-		shown = append(shown, resources.E(key))
+		shown = append(shown, phpvalue.EscapeHTML(key))
 	}
 	list := strings.Join(shown, ", ")
 	if more := len(skipped) - len(shown); more > 0 {

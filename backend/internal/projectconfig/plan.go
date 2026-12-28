@@ -15,6 +15,7 @@ import (
 	"app/internal/config"
 	"app/internal/envvars"
 	"app/internal/export"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -82,7 +83,7 @@ func (p *Plan) View() *apiwrite.Map {
 	if p.missing.Len() > 0 {
 		missing = p.missing
 	}
-	return apiwrite.M("changes", changes, "errors", p.Errors.View(), "warnings", anyList(p.Warnings), "missing_required", missing,
+	return apiwrite.M("changes", changes, "errors", p.Errors.View(), "warnings", phpvalue.AnyList(p.Warnings), "missing_required", missing,
 		"state_hash", p.StateHash, "destructive", p.Destructive(), "removes_all", p.RemovesAll)
 }
 
@@ -150,7 +151,7 @@ func (c *Context) stateHash(m *managed) (string, error) {
 		}
 	}
 	if len(unkeyed) > 0 {
-		state.Set("unkeyed", anyList(sortTexts(unkeyed)))
+		state.Set("unkeyed", phpvalue.AnyList(sortTexts(unkeyed)))
 	}
 	raw, err := apiwrite.Encode(state)
 	sum := sha256.Sum256(raw)
@@ -179,7 +180,7 @@ func (c *Context) Plan(e *Environment) (*Plan, error) {
 	c.moves(e, known, p)
 	imported := c.imports(e, known, p)
 	for _, one := range e.unmanage {
-		if key := text(one.value); known.has(key) {
+		if key := apiwrite.String(one.value); known.has(key) {
 			p.Changes = append(p.Changes, Change{Kind: "unmanage", Key: key})
 			known.remove(key)
 		}
@@ -219,7 +220,7 @@ func (c *Context) Plan(e *Environment) (*Plan, error) {
 
 func (c *Context) moves(e *Environment, known *managed, p *Plan) {
 	for _, one := range e.moved {
-		from, to := text(get(one.value, "from")), text(get(one.value, "to"))
+		from, to := apiwrite.String(get(one.value, "from")), apiwrite.String(get(one.value, "to"))
 		if !known.has(from) {
 			continue
 		}
@@ -236,7 +237,7 @@ func (c *Context) moves(e *Environment, known *managed, p *Plan) {
 func (c *Context) imports(e *Environment, known *managed, p *Plan) map[int]bool {
 	imported := map[int]bool{}
 	for _, one := range e.imports {
-		to, uuid := text(get(one.value, "to")), text(get(one.value, "uuid"))
+		to, uuid := apiwrite.String(get(one.value, "to")), apiwrite.String(get(one.value, "uuid"))
 		path := "environments." + e.Name + ".import." + one.key
 		desired := e.resource(to)
 		if desired == nil || !export.Known(desired.kind()) {
@@ -289,7 +290,7 @@ func (c *Context) resource(d Desired, known *managed, p *Plan) ([]string, error)
 		return nil, err
 	}
 	if len(missing) > 0 {
-		p.missing.Set(d.Key, anyList(missing))
+		p.missing.Set(d.Key, phpvalue.AnyList(missing))
 	}
 	if err := c.sharedReferences(d, current, p); err != nil {
 		return nil, err
@@ -339,7 +340,7 @@ func (c *Context) change(kind, key string, d difference) (Change, error) {
 func (c *Context) references(e *Environment, p *Plan) {
 	for _, d := range e.Resources {
 		for _, one := range entries(d.Entry.Get("env")) {
-			parts := strings.Split(text(get(one.value, "ref")), ".")
+			parts := strings.Split(apiwrite.String(get(one.value, "ref")), ".")
 			if parts[0] != "resource" || len(parts) < 3 {
 				continue
 			}
@@ -360,8 +361,8 @@ func hasNoValue(target *Desired, property string) bool {
 		return false
 	}
 	if target.kind() == "application" {
-		port, _, _ := strings.Cut(text(get(target.Entry, "ports", "exposes")), ",")
-		return property == "port" && !filled(port)
+		port, _, _ := strings.Cut(apiwrite.String(get(target.Entry, "ports", "exposes")), ",")
+		return property == "port" && !apiwrite.Filled(port)
 	}
 	return target.kind() == "sqlite"
 }
@@ -382,7 +383,7 @@ func (c *Context) missingRequired(d Desired, current *export.Stored) ([]string, 
 				if err != nil {
 					return nil, err
 				}
-				if value != nil && filled(*value) {
+				if value != nil && apiwrite.Filled(*value) {
 					continue
 				}
 			}

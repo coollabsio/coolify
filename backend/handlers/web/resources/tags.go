@@ -83,7 +83,7 @@ func AddTags(p *Page) (*webauth.Response, error) {
 	var toasts []Toast
 	refuse := func(title, text string) { toasts = append(toasts, Toast{"error", title, text}) }
 	for _, name := range strings.Split(phpvalue.Trim(in.Text("newTags")), " ") {
-		name = asciiLower(apiwrite.StripTags(name))
+		name = phpvalue.ASCIILower(apiwrite.StripTags(name))
 		label := "Tag <span class='dark:text-warning'>" + name + "</span> "
 		if len(name) < 2 {
 			refuse("Invalid tag.", label+"is invalid. Min length is 2.")
@@ -104,7 +104,7 @@ func AddTags(p *Page) (*webauth.Response, error) {
 			}
 		} else {
 			if !p.Access.Allows("write", "", "", "") {
-				refuse("Insufficient permissions.", "Tag <span class='dark:text-warning'>"+E(name)+"</span> does not exist, and you do not have permission to create team tags.")
+				refuse("Insufficient permissions.", "Tag <span class='dark:text-warning'>"+phpvalue.EscapeHTML(name)+"</span> does not exist, and you do not have permission to create team tags.")
 				continue
 			}
 			if found, err = models.Create[models.Tag](p.Unit.Ctx, apiwrite.M("name", name, "team_id", p.TeamID)); err != nil {
@@ -116,16 +116,6 @@ func AddTags(p *Page) (*webauth.Response, error) {
 		}
 	}
 	return Toasts(p.Context, inertia.P("saved", true), toasts...)
-}
-
-// asciiLower is strtolower().
-func asciiLower(text string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'A' && r <= 'Z' {
-			return r + 'a' - 'A'
-		}
-		return r
-	}, text)
 }
 
 func (p *Page) hasTag(id int64) (bool, error) {
@@ -162,7 +152,7 @@ func AttachTag(p *Page) (*webauth.Response, error) {
 	if attached, err := p.hasTag(id); err != nil {
 		return nil, err
 	} else if attached {
-		return Toasts(p.Context, nil, Toast{"error", "Duplicate tags.", "Tag <span class='dark:text-warning'>" + E(tags[i].Name) + "</span> already added."})
+		return Toasts(p.Context, nil, Toast{"error", "Duplicate tags.", "Tag <span class='dark:text-warning'>" + phpvalue.EscapeHTML(tags[i].Name) + "</span> already added."})
 	}
 	if err := p.attach(id); err != nil {
 		return nil, err

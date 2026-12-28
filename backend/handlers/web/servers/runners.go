@@ -15,6 +15,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -189,10 +190,10 @@ func (s *Server) runnerHistory(c *webauth.Context, in *apiwrite.Map) (inertia.Pr
 	}
 	size := max(1, min(100, number("perPage", runnersPerPage)))
 	page := max(1, number("page", 1))
-	term := apiwrite.Trim(search)
+	term := phpvalue.StrTrim(search)
 	pattern := ""
 	if term != "" {
-		pattern = "%" + strings.NewReplacer("%", `\%`, "_", `\_`, `\`, `\\`).Replace(apiwrite.Lower(term)) + "%"
+		pattern = "%" + strings.NewReplacer("%", `\%`, "_", `\_`, `\`, `\\`).Replace(phpvalue.ASCIILower(term)) + "%"
 	}
 	const where = runnersOf + ` AND (cardinality($2::text[])=0 OR e.status=ANY($2)) AND ($3='' OR LOWER(e.repository_full_name) LIKE $3 ESCAPE '\'
  OR LOWER(e.workflow_name) LIKE $3 ESCAPE '\' OR LOWER(e.job_name) LIKE $3 ESCAPE '\')`
@@ -204,7 +205,7 @@ func (s *Server) runnerHistory(c *webauth.Context, in *apiwrite.Map) (inertia.Pr
 	page = min(page, last)
 	rows := []inertia.Props{}
 	now := c.App.Now()
-	err := each(c, `SELECT e.id,e.uuid,e.status,COALESCE(e.conclusion,''),e.repository_full_name,COALESCE(e.workflow_name,''),COALESCE(e.job_name,''),e.created_at,
+	err := webshell.Rows(c, `SELECT e.id,e.uuid,e.status,COALESCE(e.conclusion,''),e.repository_full_name,COALESCE(e.workflow_name,''),COALESCE(e.job_name,''),e.created_at,
  e.started_at,e.completed_at,COALESCE(e.error_message,''),COALESCE(e.workflow_job_html_url,'') FROM github_runner_executions e WHERE `+where+` ORDER BY e.id DESC LIMIT $4 OFFSET $5`,
 		func(result *sql.Rows) error {
 			var r runner
@@ -268,7 +269,7 @@ func (r runner) row(now time.Time) inertia.Props {
 		}
 		ran = "ran " + strings.TrimSuffix(strings.TrimSuffix(phptime.Ago(r.started.Time, end), " ago"), " from now")
 	}
-	if url := apiwrite.Trim(r.url); strings.HasPrefix(url, "https://") {
+	if url := phpvalue.StrTrim(r.url); strings.HasPrefix(url, "https://") {
 		page = url
 	}
 	return inertia.P("id", r.id, "uuid", r.uuid, "statusLabel", label, "statusType", tone, "repository", repository, "job", joined(" / ", r.workflow, r.job),

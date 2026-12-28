@@ -9,17 +9,8 @@ import (
 	"app/internal/inertia"
 	"app/internal/remote"
 	"app/internal/stopping"
-	"app/internal/webaction"
 	"app/internal/webauth"
 )
-
-func containerFailure(c *webauth.Context, err error) (*webauth.Response, error) {
-	text, ok := webaction.Message(err)
-	if !ok {
-		return nil, err
-	}
-	return c.JSON(http.StatusUnprocessableEntity, inertia.P("message", text))
-}
 
 // Unmanaged is ServerResourcesController::unmanaged(): the containers without the coolify.managed label.
 func Unmanaged(c *webauth.Context) (*webauth.Response, error) {
@@ -29,7 +20,7 @@ func Unmanaged(c *webauth.Context) (*webauth.Response, error) {
 	}
 	rows, err := s.unmanaged(c)
 	if err != nil {
-		return containerFailure(c, err)
+		return layoutFailure(c, err)
 	}
 	return c.JSON(http.StatusOK, inertia.P("containers", rows))
 }
@@ -83,27 +74,27 @@ func ContainerAction(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	if err := s.Authorize(c); err != nil {
-		return containerFailure(c, err)
+		return layoutFailure(c, err)
 	}
 	id, _ := c.Input["id"].(string)
 	if !containerID.Match(id) {
-		return containerFailure(c, webaction.Refusal("Invalid container identifier."))
+		return layoutFailure(c, webauth.Refusal("Invalid container identifier."))
 	}
 	action, _ := c.Input["action"].(string)
 	message := containerActions[action]
 	if message == "" {
-		return containerFailure(c, webaction.Refusal("Invalid container action."))
+		return layoutFailure(c, webauth.Refusal("Invalid container action."))
 	}
 	command := "docker " + action + " " + remote.Quote(id)
 	if action == "stop" {
 		command = stopping.StopCommand(0, remote.Quote(id), s.Setting("docker_version"))
 	}
 	if _, err := c.App.Write.Remote.Run(c, s.Server.Server, []string{command}, remote.Opts{}); err != nil {
-		return containerFailure(c, err)
+		return layoutFailure(c, err)
 	}
 	rows, err := s.unmanaged(c)
 	if err != nil {
-		return containerFailure(c, err)
+		return layoutFailure(c, err)
 	}
 	return c.JSON(http.StatusOK, inertia.P("message", message, "containers", rows))
 }

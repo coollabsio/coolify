@@ -9,18 +9,15 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/handoff"
+	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/proxy"
 	"app/internal/vulnerabilities"
 )
 
 // destinationServer is the main server of the application, nil without one. The deployment can run on another server.
-func (d *deployment) destinationServer(u *apiwrite.Unit) (id *int64, err error) {
-	table := "standalone_dockers"
-	if d.application.Raw("destination_type") == apiwrite.ModelOf("swarm_docker").Class {
-		table = "swarm_dockers"
-	}
-	return id, u.Tx.QueryRowContext(u.Ctx, "SELECT (SELECT s.id FROM "+table+" d JOIN servers s ON s.id=d.server_id AND s.deleted_at IS NULL WHERE d.id=$1)", d.application.Raw("destination_id")).Scan(&id)
+func (d *deployment) destinationServer(u *apiwrite.Unit) (*int64, error) {
+	return u.LiveDestinationServer(d.application.Text("destination_type"), d.application.Raw("destination_id"))
 }
 
 func (d *deployment) quietly(what string, step func()) {
@@ -52,7 +49,7 @@ func (d *deployment) forgetStaleImageOverrides() {
 			d.check(err)
 			value = string(raw)
 		}
-		_, err := d.DB.ExecContext(d.ctx, "UPDATE applications SET docker_compose_image_overrides=$2,updated_at=$3 WHERE id=$1", d.application.ID(), value, stamp(d.Now()))
+		_, err := d.DB.ExecContext(d.ctx, "UPDATE applications SET docker_compose_image_overrides=$2,updated_at=$3 WHERE id=$1", d.application.ID(), value, phptime.DateTime(d.Now()))
 		d.check(err)
 		d.application.SetRaw("docker_compose_image_overrides", value)
 	})

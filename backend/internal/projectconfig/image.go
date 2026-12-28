@@ -1,7 +1,6 @@
 package projectconfig
 
 import (
-	"encoding/base64"
 	"regexp"
 	"strings"
 )
@@ -24,5 +23,3 @@ func splitImage(image string) (repository, tag string) {
 	}
 	return image[:colon], image[colon+1:]
 }
-
-func base64Text(value string) string { return base64.StdEncoding.EncodeToString([]byte(value)) }

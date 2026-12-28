@@ -17,6 +17,7 @@ import (
 	"app/internal/config"
 	"app/internal/jobs/hooks"
 	"app/internal/notify"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/models"
 )
@@ -58,9 +59,9 @@ func cleanupUnverified(c *Console) error {
 	for i, table := range tables {
 		resources[i] = `EXISTS(SELECT 1 FROM ` + table + ` r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id WHERE p.team_id=t.id AND r.deleted_at IS NULL)`
 	}
-	users, err := c.ids(`SELECT u.id FROM users u WHERE u.id<>0 AND u.email_verified_at IS NULL AND NOT EXISTS(SELECT 1 FROM team_user m JOIN teams t ON t.id=m.team_id
- WHERE m.user_id=u.id AND (t.id=0 OR EXISTS(SELECT 1 FROM subscriptions s WHERE s.team_id=t.id) OR EXISTS(SELECT 1 FROM servers s WHERE s.team_id=t.id AND s.deleted_at IS NULL) OR ` +
-		strings.Join(resources, " OR ") + `)) ORDER BY u.id`)
+	users, err := apiwrite.Column[int64](c, c.DB, `SELECT u.id FROM users u WHERE u.id<>0 AND u.email_verified_at IS NULL AND NOT EXISTS(SELECT 1 FROM team_user m JOIN teams t ON t.id=m.team_id
+ WHERE m.user_id=u.id AND (t.id=0 OR EXISTS(SELECT 1 FROM subscriptions s WHERE s.team_id=t.id) OR EXISTS(SELECT 1 FROM servers s WHERE s.team_id=t.id AND s.deleted_at IS NULL) OR `+
+		strings.Join(resources, " OR ")+`)) ORDER BY u.id`)
 	if err != nil {
 		return err
 	}
@@ -96,7 +97,7 @@ var userColumns = []string{"email", "first_name", "last_name", "lifetime_value_c
 var spaces = regexp.MustCompile(`[\s\p{Z}\x85]+`)
 
 func userRow(email, name string) []string {
-	first, last := strings.Trim(name, " \t\n\r\x00\v"), ""
+	first, last := phpvalue.Trim(name), ""
 	if at := spaces.FindStringIndex(first); at != nil {
 		first, last = first[:at[0]], first[at[1]:]
 	}
@@ -201,27 +202,10 @@ func (c *Console) expiredTeams(cutoff string) ([]*expiredTeam, error) {
 	return teams, rows.Err()
 }
 
-func (c *Console) texts(query string, args ...any) ([]string, error) {
-	rows, err := c.DB.QueryContext(c, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var list []string
-	for rows.Next() {
-		var text string
-		if err := rows.Scan(&text); err != nil {
-			return nil, err
-		}
-		list = append(list, text)
-	}
-	return list, rows.Err()
-}
-
 // askStripe finds the open subscriptions of the customers of the team and of its owners and admins. A subscription of another
 // team that exists does not count. A paying one, or a failed check, keeps the team.
 func (c *Console) askStripe(billing hooks.Billing, t *expiredTeam) error {
-	emails, err := c.texts(`SELECT u.email FROM users u JOIN team_user m ON m.user_id=u.id WHERE m.team_id=$1 AND m.role IN ('owner','admin')`, t.id)
+	emails, err := apiwrite.Column[string](c, c.DB, `SELECT u.email FROM users u JOIN team_user m ON m.user_id=u.id WHERE m.team_id=$1 AND m.role IN ('owner','admin')`, t.id)
 	if err != nil {
 		return err
 	}

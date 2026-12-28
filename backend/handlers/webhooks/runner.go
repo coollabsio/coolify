@@ -2,7 +2,6 @@ package webhooks
 
 import (
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"app/internal/gitevents"
 	"app/internal/gitsource"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -27,7 +27,7 @@ var (
 
 // limited is limitRunnerColumn(): the text for a varchar(255) column.
 func limited(value any) any {
-	if value == nil || isArray(value) {
+	if value == nil || phpvalue.IsArray(value) {
 		return nil
 	}
 	runes := []rune(apiwrite.String(value))
@@ -237,15 +237,13 @@ func (d *delivery) startedByPullRequest(source int64) (bool, error) {
 	if err != nil {
 		return false, nil
 	}
-	response, err := client.GithubDo(d.Ctx, app, "/repos/"+rawURLEncode(owner)+"/"+rawURLEncode(name)+"/actions/runs/"+apiwrite.String(run), gitsource.GithubRequest{Timeout: 5 * time.Second})
+	response, err := client.GithubDo(d.Ctx, app, "/repos/"+phpvalue.RawURLEncode(owner)+"/"+phpvalue.RawURLEncode(name)+"/actions/runs/"+apiwrite.String(run), gitsource.GithubRequest{Timeout: 5 * time.Second})
 	if err != nil || response.Status < http.StatusOK || response.Status >= http.StatusMultipleChoices {
 		return false, nil
 	}
 	body, _ := apiwrite.Decode(response.Body)
 	return slices.Contains(pullRequestEvents, gitevents.Text(gitevents.Get(body, "event"))), nil
 }
-
-func rawURLEncode(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
 
 // assignJob is GithubRunnerExecution::assignJob(): it marks the runner running.
 // When it took a job that did not start it, the original job gets a new runner.

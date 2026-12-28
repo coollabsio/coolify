@@ -46,18 +46,3 @@ func Initial(name, instead string) string {
 	}
 	return ""
 }
-
-// Elements returns the values of a PHP array.
-func Elements(value any) []any {
-	switch v := value.(type) {
-	case []any:
-		return v
-	case *apiwrite.Map:
-		out := []any{}
-		for _, key := range v.Keys() {
-			out = append(out, v.Get(key))
-		}
-		return out
-	}
-	return nil
-}

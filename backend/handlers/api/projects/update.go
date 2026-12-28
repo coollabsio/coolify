@@ -3,12 +3,12 @@ package projects
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log"
 	"time"
 
 	"app/internal/api"
+	"app/internal/apipage"
 )
 
 // Update changes local project metadata only. Never replay a failed commit.
@@ -18,12 +18,8 @@ func Update(c *api.Context) {
 	if !ok {
 		return
 	}
-	respond := func(status int, body any) {
-		w.WriteHeader(status)
-		json.NewEncoder(w).Encode(body)
-	}
 	if uuid == "" || uuid == "0" {
-		respond(422, map[string]string{"message": "UUID is required."})
+		apipage.Message(w, 422, "UUID is required.")
 		return
 	}
 	if !visible(p, uuid, "") {
@@ -49,8 +45,7 @@ func Update(c *api.Context) {
 	}
 	if !p.CanWriteProject(uuid) {
 		tx.Rollback()
-		effects.AuditPolicyDenied(r, c.DB, c.Cloud, &p)
-		respond(403, map[string]string{"message": "You are not authorized to perform this action.", "error": "Unauthorized"})
+		c.Deny()
 		return
 	}
 	after := before
@@ -84,10 +79,10 @@ func Update(c *api.Context) {
 		}
 	}
 	if err != nil {
-		respond(503, map[string]string{"message": "Project update outcome unknown. Read the project before retrying."})
+		apipage.Message(w, 503, "Project update outcome unknown. Read the project before retrying.")
 		return
 	}
-	respond(201, map[string]any{"uuid": after.UUID, "name": after.Name, "description": after.Description})
+	apipage.Write(w, 201, map[string]any{"uuid": after.UUID, "name": after.Name, "description": after.Description})
 }
 
 func sameDescription(a, b *string) bool {

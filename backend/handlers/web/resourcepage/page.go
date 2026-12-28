@@ -38,27 +38,7 @@ func Links(p *resources.Page, prefix string, names map[string]string, order ...s
 
 // DestinationServer is $resource->destination->server.
 func DestinationServer(p *resources.Page) (*int64, error) {
-	table := map[string]string{`App\Models\StandaloneDocker`: "standalone_dockers", `App\Models\SwarmDocker`: "swarm_dockers"}[p.Record.Text("destination_type")]
-	if table == "" {
-		return nil, nil
-	}
-	var ids []int64
-	rows, err := p.Unit.Tx.QueryContext(p.Unit.Ctx, "SELECT s.id FROM "+table+" d JOIN servers s ON s.id=d.server_id AND s.deleted_at IS NULL WHERE d.id=$1", p.Record.Raw("destination_id"))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil || len(ids) == 0 {
-		return nil, err
-	}
-	return &ids[0], nil
+	return p.Unit.LiveDestinationServer(p.Record.Text("destination_type"), p.Record.Raw("destination_id"))
 }
 
 // UsesTeamCredentials is the policy and the gate useTeamCredentials: write access on the whole team of the resource.

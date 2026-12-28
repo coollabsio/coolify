@@ -5,20 +5,18 @@ import (
 	"slices"
 	"strings"
 
+	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/databaseops"
 	"app/internal/dockerconf"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/resourcestatus"
 	"app/internal/stopping"
 )
 
-const (
-	onServer = `((a.destination_type='App\Models\StandaloneDocker' AND a.destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$1))
- OR (a.destination_type='App\Models\SwarmDocker' AND a.destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$1)))`
-	additional = `a.id IN (SELECT application_id FROM additional_destinations WHERE server_id=$1)`
-)
+const additional = `a.id IN (SELECT application_id FROM additional_destinations WHERE server_id=$1)`
 
 // StartCommands is StartProxy::startCommands(). They remove the old container only after the image pull.
 func (p *Proxy) StartCommands() ([]string, error) {
@@ -45,7 +43,7 @@ func (p *Proxy) StartCommands() ([]string, error) {
 		return nil, err
 	}
 	commands = append(commands,
-		"echo '"+encode(caddyMaintenance(maintained))+"' | base64 -d | tee "+path+"/dynamic/Caddyfile > /dev/null",
+		"echo '"+phpvalue.Base64(caddyMaintenance(maintained))+"' | base64 -d | tee "+path+"/dynamic/Caddyfile > /dev/null",
 		"echo 'Creating required Docker Compose file.'",
 		"echo 'Pulling docker image.'",
 		dockerconf.DockerConfigPrefix(p.State.Server)+"docker compose -f "+file+" pull",
@@ -188,7 +186,7 @@ func (p *Proxy) resourceNetworks(add func(running bool, names ...string)) error 
 		add(!starting && strings.Contains(resourcestatus.ServiceStatus(states(s.states)), "running"), serviceNetworks(s.uuid, s.text)...)
 	}
 	const replicas = `(SELECT coalesce(json_agg(d.status), '[]') FROM additional_destinations d JOIN servers s ON s.id=d.server_id AND s.deleted_at IS NULL WHERE d.application_id=a.id)`
-	for _, place := range []string{onServer, additional} {
+	for _, place := range []string{apiwrite.OnServer, additional} {
 		applications, err := list(`SELECT a.uuid, coalesce(a.status, ''), ` + replicas + ` FROM applications a WHERE a.build_pack='dockercompose' AND a.deleted_at IS NULL AND ` + place + ` ORDER BY a.id`)
 		if err != nil {
 			return err
@@ -198,7 +196,7 @@ func (p *Proxy) resourceNetworks(add func(running bool, names ...string)) error 
 		}
 	}
 	previews, err := p.strings(`SELECT a.uuid || '-' || v.pull_request_id FROM applications a JOIN application_previews v ON v.application_id=a.id
- WHERE a.build_pack='dockercompose' AND a.deleted_at IS NULL AND v.deleted_at IS NULL AND v.status LIKE 'running%' AND ` + onServer + `
+ WHERE a.build_pack='dockercompose' AND a.deleted_at IS NULL AND v.deleted_at IS NULL AND v.status LIKE 'running%' AND ` + apiwrite.OnServer + `
  ORDER BY a.destination_type, a.destination_id, a.id, v.id`)
 	add(true, previews...)
 	return err
@@ -233,7 +231,7 @@ func serviceNetworks(uuid, source string) []string {
 
 // external is FILTER_VALIDATE_BOOLEAN.
 func external(value any) bool {
-	return !php.IsArray(value) && slices.Contains([]string{"1", "true", "on", "yes"}, php.Lower(php.StrTrim(php.String(value))))
+	return !php.IsArray(value) && slices.Contains([]string{"1", "true", "on", "yes"}, phpvalue.ASCIILower(phpvalue.StrTrim(php.String(value))))
 }
 
 // UnusedNetworks are the networks of resources on this server that do not run.

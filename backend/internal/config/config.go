@@ -54,7 +54,7 @@ func Environment(root string, container []string) (map[string]string, error) {
 		return nil, err
 	}
 	version := e.text("COOLIFY_VERSION", "")
-	if !truthy(version) {
+	if !phpvalue.Truthy(version) {
 		if version, err = stableVersion(root); err != nil {
 			return nil, err
 		}
@@ -64,7 +64,7 @@ func Environment(root string, container []string) (map[string]string, error) {
 	maps.Copy(result, map[string]string{
 		"COOLIFY_ROOT":                  root,
 		"COOLIFY_VERSION":               version,
-		"COOLIFY_CLOUD":                 strconv.FormatBool(!truthy(e.text("SELF_HOSTED", "1"))),
+		"COOLIFY_CLOUD":                 strconv.FormatBool(!phpvalue.Truthy(e.text("SELF_HOSTED", "1"))),
 		"APP_ENV":                       e.text("APP_ENV", "production"),
 		"APP_NAME":                      e.text("APP_NAME", "Coolify"),
 		"APP_URL":                       e.text("APP_URL", "http://localhost"),
@@ -100,7 +100,7 @@ func readWithFile(root string, container []string) (environment, error) {
 		}
 	}
 	file := filepath.Join(root, ".env")
-	if name := e.text("APP_ENV", ""); truthy(name) {
+	if name := e.text("APP_ENV", ""); phpvalue.Truthy(name) {
 		if info, err := os.Stat(file + "." + name); err == nil && info.Mode().IsRegular() {
 			file += "." + name
 		}
@@ -126,7 +126,7 @@ func (e environment) text(name, fallback string) string {
 func (e environment) list(name string) string {
 	var values []string
 	for value := range strings.SplitSeq(e.text(name, ""), ",") {
-		if truthy(value) {
+		if phpvalue.Truthy(value) {
 			values = append(values, value)
 		}
 	}
@@ -145,8 +145,6 @@ func native(value string) string {
 	}
 	return value
 }
-
-func truthy(value string) bool { return value != "" && value != "0" }
 
 func stableVersion(root string) (string, error) {
 	var release struct{ Stable struct{ Coolify string } }
@@ -175,7 +173,7 @@ func (e environment) database() (string, error) {
 	if s["driver"] != "pgsql" {
 		return "", errors.New("the Go services need PostgreSQL")
 	}
-	if truthy(e.text("DB_READ_HOST", "")) {
+	if phpvalue.Truthy(e.text("DB_READ_HOST", "")) {
 		// A primary with replicas: Go uses only the primary, and its settings win over the URL.
 		s["host"] = firstHost(e.text("DB_WRITE_HOST", ""), e.text("DB_HOST", "coolify-db"))
 		s["port"] = e.text("DB_WRITE_PORT", e.text("DB_PORT", "5432"))
@@ -184,7 +182,7 @@ func (e environment) database() (string, error) {
 	}
 	var query []string
 	for _, name := range []string{"sslmode", "search_path"} {
-		if truthy(s[name]) {
+		if phpvalue.Truthy(s[name]) {
 			query = append(query, name+"="+url.QueryEscape(s[name]))
 		}
 	}
@@ -224,7 +222,7 @@ func (e environment) redis(databaseVariable, database string) (string, error) {
 
 // apply is ConfigurationUrlParser: the parts of a URL win over the single settings, and its query wins over both.
 func (s server) apply(address string) error {
-	if !truthy(address) {
+	if !phpvalue.Truthy(address) {
 		return nil
 	}
 	parts, ok := phpvalue.ParseURL(address)
@@ -258,16 +256,13 @@ func (s server) apply(address string) error {
 func (s server) url(scheme, host, path string) string {
 	login := ""
 	if s["username"] != "" || s["password"] != "" {
-		login = encode(s["username"]) + ":" + encode(s["password"]) + "@"
+		login = phpvalue.RawURLEncode(s["username"]) + ":" + phpvalue.RawURLEncode(s["password"]) + "@"
 	}
 	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
 		host = "[" + host + "]"
 	}
-	return scheme + "://" + login + host + ":" + s["port"] + "/" + encode(path)
+	return scheme + "://" + login + host + ":" + s["port"] + "/" + phpvalue.RawURLEncode(path)
 }
-
-// encode is rawurlencode().
-func encode(text string) string { return strings.ReplaceAll(url.QueryEscape(text), "+", "%20") }
 
 // decode is rawurldecode(), which keeps a "%" without two hexadecimal digits.
 func decode(text string) string {

@@ -4,10 +4,6 @@
 package applications
 
 import (
-	"database/sql"
-	"encoding/json"
-	"errors"
-	"net/http"
 	"net/url"
 	"strings"
 	"unicode/utf8"
@@ -19,7 +15,6 @@ import (
 
 // Index lists the applications of the team.
 func Index(c *api.Context) {
-	setHeaders(c.W)
 	filter := c.R.URL.Query()
 	errs := validate(filter)
 	limit, offset, failure := apipage.Pagination(c.R.URL.RawQuery)
@@ -29,7 +24,7 @@ func Index(c *api.Context) {
 		}
 	}
 	if len(errs) > 0 {
-		respond(c.W, 422, map[string]any{"message": "Validation failed.", "errors": errs})
+		apipage.Write(c.W, 422, map[string]any{"message": "Validation failed.", "errors": errs})
 		return
 	}
 	fetch(c, apiview.ApplicationReader{Limit: limit, Offset: offset}, "list", filter)
@@ -37,9 +32,8 @@ func Index(c *api.Context) {
 
 // Show gives one application with its settings.
 func Show(c *api.Context) {
-	setHeaders(c.W)
 	if c.R.PathValue("uuid") == "0" {
-		respond(c.W, 400, map[string]string{"message": "UUID is required."})
+		apipage.Message(c.W, 400, "UUID is required.")
 		return
 	}
 	fetch(c, apiview.ApplicationReader{}, "detail", url.Values{})
@@ -47,38 +41,18 @@ func Show(c *api.Context) {
 
 // Storages lists the volumes and files of an application.
 func Storages(c *api.Context) {
-	setHeaders(c.W)
 	fetch(c, apiview.ApplicationReader{}, "storages", url.Values{})
 }
 
 // Destinations lists the destinations of an application.
 func Destinations(c *api.Context) {
-	setHeaders(c.W)
 	fetch(c, apiview.ApplicationReader{}, "destinations", url.Values{})
-}
-
-func setHeaders(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-}
-
-func respond(w http.ResponseWriter, code int, v any) {
-	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(v)
 }
 
 func fetch(c *api.Context, q apiview.ApplicationReader, kind string, filter url.Values) {
 	q.DB, q.Principal, q.Servers = c.DB, c.P, make(map[int64]map[string]any)
 	result, err := q.Fetch(c.R.Context(), kind, c.R.PathValue("uuid"), filter, c.W.Header())
-	if errors.Is(err, sql.ErrNoRows) {
-		respond(c.W, 404, map[string]string{"message": "Application not found."})
-		return
-	}
-	if err != nil {
-		respond(c.W, 500, map[string]string{"message": "Server Error"})
-		return
-	}
-	respond(c.W, 200, result)
+	apipage.Reply(c.W, result, err, "Application not found.")
 }
 
 func validate(values url.Values) map[string][]string {

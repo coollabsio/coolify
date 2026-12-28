@@ -12,6 +12,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/config"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -66,7 +67,7 @@ func (o *Owner) managedReason() (string, error) {
 	}
 	where := "the API"
 	if links[0].Mode == "git" {
-		where = links[0].FilePath + " on " + deref(links[0].Branch)
+		where = links[0].FilePath + " on " + phpvalue.OrEmpty(links[0].Branch)
 	}
 	return "Managed by coolify.json (" + where + "). Change the file, or ask a team admin to suspend the link.", nil
 }

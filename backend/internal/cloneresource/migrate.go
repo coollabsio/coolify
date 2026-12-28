@@ -125,7 +125,7 @@ func hasDomains(u *apiwrite.Unit, resource *apiwrite.Record) (bool, error) {
 			}
 		}
 		return slices.ContainsFunc(list, func(domains string) bool {
-			return slices.ContainsFunc(strings.Split(domains, ","), func(domain string) bool { return apiwrite.Bool(apiwrite.Trim(domain)) })
+			return slices.ContainsFunc(strings.Split(domains, ","), func(domain string) bool { return apiwrite.Bool(phpvalue.StrTrim(domain)) })
 		}), nil
 	}
 	return false, nil
@@ -223,7 +223,7 @@ func hasUnnamedData(u *apiwrite.Unit, database *apiwrite.Record, server *stoppin
 	if err != nil {
 		return false, nil
 	}
-	kind, name, _ := strings.Cut(apiwrite.Trim(out.Text), " ")
+	kind, name, _ := strings.Cut(phpvalue.StrTrim(out.Text), " ")
 	if kind != "volume" || !apiwrite.PatternOf("VOLUME_NAME_PATTERN").Match(name) {
 		return false, nil
 	}

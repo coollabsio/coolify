@@ -11,7 +11,7 @@ import (
 // UnreachableServers is cleanup:unreachable-servers: it stops the checks of servers that nobody repaired for a week after
 // the notification. It never touches the server of Coolify itself.
 func UnreachableServers(ctx context.Context, d *live.Deps) error {
-	list, err := ids(ctx, d, `SELECT s.id FROM servers s WHERE s.deleted_at IS NULL AND s.id <> 0 AND s.unreachable_count >= 3 AND s.updated_at < $1
+	list, err := apiwrite.Column[int64](ctx, d.DB, `SELECT s.id FROM servers s WHERE s.deleted_at IS NULL AND s.id <> 0 AND s.unreachable_count >= 3 AND s.updated_at < $1
  AND EXISTS (SELECT 1 FROM notification_throttles t WHERE t.notifiable_type = 'App\Models\Server' AND t.notifiable_id = s.id AND t.notification = 'App\Notifications\Server\Unreachable')
  ORDER BY s.id`, d.Now().UTC().AddDate(0, 0, -7).Format(datetime))
 	if err != nil {

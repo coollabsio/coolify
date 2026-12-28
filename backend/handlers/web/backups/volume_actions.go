@@ -135,7 +135,7 @@ func RunServiceSchedule(p *resources.Page) (*webauth.Response, error) {
 	if form.Text("type") == "storage" {
 		v, err := findVolume(p, form.Text("uuid"))
 		if missing, ok := errors.AsType[*webauth.Abort](err); ok {
-			return resources.Error(p.Context, resources.E(missing.Message))
+			return resources.Error(p.Context, phpvalue.EscapeHTML(missing.Message))
 		}
 		if err != nil {
 			return nil, err
@@ -189,9 +189,9 @@ func CleanVolumeDeleted(v *volumeCall) (*webauth.Response, error) {
 		return nil, err
 	}
 	if count == 0 {
-		return plainToast(v.Context, "info", "Info", "No deleted backup entries found.")
+		return webshell.AnswerToast(v.Context, webshell.HtmlToast("info", "No deleted backup entries found."))
 	}
-	return plainToast(v.Context, "success", "Success", "Cleaned up "+strconv.FormatInt(count, 10)+" deleted backup entries.")
+	return webshell.AnswerToast(v.Context, webshell.HtmlToast("success", "Cleaned up "+strconv.FormatInt(count, 10)+" deleted backup entries."))
 }
 
 func RetryVolumeRecovery(v *volumeCall) (*webauth.Response, error) {
@@ -251,7 +251,7 @@ func DeleteVolumeSchedule(c *webauth.Context) (*webauth.Response, error) {
 	if v.Type == "service" {
 		page = serviceBackupsPage
 	}
-	return c.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", "success", "title", "Success", "description", "Storage backup schedule deleted."), "redirect", c.Path(page, v.Place.Parameters()...)))
+	return c.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast("success", "Storage backup schedule deleted."), "redirect", c.Path(page, v.Place.Parameters()...)))
 }
 
 const noExecution = "Backup execution not found."
@@ -294,7 +294,7 @@ func DeleteVolumeExecution(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return notDeleted(c, err)
 	}
-	return plainToast(c, "success", "Success", "Backup deleted.")
+	return webshell.AnswerToast(c, webshell.HtmlToast("success", "Backup deleted."))
 }
 
 // answerDownload gives the link or the ID of a copy. It looks at the file on the server, so call it outside the transaction.

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"app/internal/compose/yaml"
+	"app/internal/phpvalue"
 )
 
 var cloudConfigHeader = regexp.MustCompile(`^#cloud-config[\s\v]*`)
@@ -19,7 +20,7 @@ func ValidCloudInitYaml(_ *Validation, _ string, value any) []string {
 	case []any, *Map:
 		panic("trim() of an array") // PHP replies 500 too.
 	}
-	script := strings.Trim(String(value), " \t\n\r\x00\v")
+	script := phpvalue.Trim(String(value))
 	if strings.HasPrefix(script, "#!") {
 		return nil
 	}

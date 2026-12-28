@@ -122,7 +122,7 @@ func parseRepository(text string) (phpvalue.URL, error) {
 	if !ok {
 		return u, RepositoryError("The string `" + text + "` is no valid url.")
 	}
-	switch scheme := apiwrite.Lower(u.Scheme); scheme {
+	switch scheme := phpvalue.ASCIILower(u.Scheme); scheme {
 	case "", "http", "https", "mailto", "tel":
 		return u, nil
 	default:

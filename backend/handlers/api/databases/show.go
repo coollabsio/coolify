@@ -17,19 +17,12 @@ import (
 	"app/internal/redaction"
 )
 
-func reply(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(v)
-}
-
 func result(w http.ResponseWriter, v any, err error) {
 	if err != nil {
-		reply(w, 503, map[string]string{"message": "Service unavailable."})
+		apipage.Message(w, 503, "Service unavailable.")
 		return
 	}
-	reply(w, 200, v)
+	apipage.Write(w, 200, v)
 }
 
 func listFilters(r *http.Request) (apiview.DatabaseFilters, int64, int64, map[string][]string) {
@@ -62,7 +55,7 @@ func listFilters(r *http.Request) (apiview.DatabaseFilters, int64, int64, map[st
 func Index(c *api.Context) {
 	f, size, offset, errs := listFilters(c.R)
 	if len(errs) > 0 {
-		reply(c.W, 422, map[string]any{"message": "Validation failed.", "errors": errs})
+		apipage.Write(c.W, 422, map[string]any{"message": "Validation failed.", "errors": errs})
 		return
 	}
 	records, err := apiview.QueryDatabases(c.R.Context(), c.DB, c.P, f)
@@ -109,7 +102,7 @@ func Index(c *api.Context) {
 func lookup(c *api.Context) (apiview.DatabaseRecord, bool) {
 	uuid := c.R.PathValue("uuid")
 	if uuid == "" || uuid == "0" {
-		reply(c.W, 404, map[string]string{"message": "UUID is required."})
+		apipage.Message(c.W, 404, "UUID is required.")
 		return apiview.DatabaseRecord{}, false
 	}
 	records, err := apiview.QueryDatabases(c.R.Context(), c.DB, c.P, apiview.DatabaseFilters{UUID: uuid})
@@ -118,7 +111,7 @@ func lookup(c *api.Context) (apiview.DatabaseRecord, bool) {
 		return apiview.DatabaseRecord{}, false
 	}
 	if len(records) != 1 {
-		reply(c.W, 404, map[string]string{"message": "Database not found."})
+		apipage.Message(c.W, 404, "Database not found.")
 		return apiview.DatabaseRecord{}, false
 	}
 	return records[0], true
@@ -168,7 +161,7 @@ func ImportStatus(c *api.Context) {
 		err = sql.ErrNoRows
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		reply(c.W, 404, map[string]string{"message": "Database import not found."})
+		apipage.Message(c.W, 404, "Database import not found.")
 		return
 	}
 	var data map[string]json.RawMessage

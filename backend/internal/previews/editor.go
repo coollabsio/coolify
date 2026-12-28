@@ -4,6 +4,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/composestore"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -23,7 +24,7 @@ func DomainOf(app *models.Application, preview *models.ApplicationPreview, domai
 
 // GenerateURL is generateUrl() on the server of the application.
 func GenerateURL(u *apiwrite.Unit, app *models.Application, prefix string) (string, error) {
-	id, err := serverOf(u, app)
+	id, err := u.DestinationServer(phpvalue.OrEmpty(app.DestinationType), app.DestinationID)
 	if err != nil {
 		return "", err
 	}

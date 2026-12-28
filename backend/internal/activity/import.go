@@ -8,6 +8,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/phptime"
 )
 
 // The stop of a database import: App\Support\DatabaseImport\DatabaseImportCleanup.
@@ -72,7 +73,7 @@ func (r *row) stopImport(ctx context.Context, s *apiwrite.Service, now time.Time
 		return false, nil
 	}
 	// Save the flag first, so the listener and a retried task see it.
-	current.merge(stopRequestedProperty, iso8601(now), stopReasonProperty, reason)
+	current.merge(stopRequestedProperty, phptime.ISO(now), stopReasonProperty, reason)
 	if err := current.save(ctx, s, now, "properties"); err != nil {
 		return false, err
 	}
@@ -81,5 +82,3 @@ func (r *row) stopImport(ctx context.Context, s *apiwrite.Service, now time.Time
 	dispatchEvent(ctx, s, "DatabaseImportFinished", cleanup)
 	return true, nil
 }
-
-func iso8601(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05-07:00") }

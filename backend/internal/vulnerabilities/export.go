@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/phptime"
 	"app/internal/phpvalue"
 )
 
@@ -26,7 +27,7 @@ type RowIgnore struct {
 
 // Level is the severity with a badge, or "unknown".
 func (f HostFinding) Level() string {
-	if severity := apiwrite.Lower(f.Severity); slices.Contains(Severities, severity) {
+	if severity := phpvalue.ASCIILower(f.Severity); slices.Contains(Severities, severity) {
 		return severity
 	}
 	return "unknown"
@@ -62,11 +63,11 @@ func (row ExportRow) severity() string {
 
 var (
 	markdownText  = strings.NewReplacer(`\`, `\\`, "|", `\|`, "\r", " ", "\n", " ")
-	markdownLabel = strings.NewReplacer("[", `\[`, "]", `\]`)
+	MarkdownLabel = strings.NewReplacer("[", `\[`, "]", `\]`)
 )
 
-// markdownCell cannot break a Markdown table.
-func markdownCell(text string) string { return markdownText.Replace(phpvalue.Trim(text)) }
+// MarkdownCell cannot break a Markdown table.
+func MarkdownCell(text string) string { return markdownText.Replace(phpvalue.Trim(text)) }
 
 // thousands is number_format() for a count that is not negative.
 func thousands(n int) string {
@@ -94,23 +95,23 @@ func ExportMarkdown(what, scope string, rows []ExportRow, withImage, withReason 
 	if withReason {
 		header = append(header, "Ignored because")
 	}
-	lines := []string{"**" + markdownCell(what+" ("+count+scope+")") + "**", "", "| " + strings.Join(header, " | ") + " |", "|" + strings.Repeat(" --- |", len(header))}
+	lines := []string{"**" + MarkdownCell(what+" ("+count+scope+")") + "**", "", "| " + strings.Join(header, " | ") + " |", "|" + strings.Repeat(" --- |", len(header))}
 	for _, row := range rows {
-		id, severity := markdownCell(row.ShownID), row.severity()
+		id, severity := MarkdownCell(row.ShownID), row.severity()
 		if url := advisoryURL(row.ShownID); url != nil {
-			id = "[" + markdownLabel.Replace(id) + "](" + *url + ")"
+			id = "[" + MarkdownLabel.Replace(id) + "](" + *url + ")"
 		}
 		if row.KEV {
 			severity += ", known exploited"
 		}
-		cells := []string{id, severity, markdownCell(row.Package), markdownCell(row.Version), markdownCell(deref(row.FixedIn))}
+		cells := []string{id, severity, MarkdownCell(row.Package), MarkdownCell(row.Version), MarkdownCell(phpvalue.OrEmpty(row.FixedIn))}
 		if withImage {
-			cells = append(cells, markdownCell(row.Image))
+			cells = append(cells, MarkdownCell(row.Image))
 		}
 		if withReason {
 			reason := ""
 			if row.Ignore != nil {
-				reason = markdownCell(row.Ignore.Reason)
+				reason = MarkdownCell(row.Ignore.Reason)
 			}
 			cells = append(cells, reason)
 		}
@@ -137,7 +138,7 @@ func (row ExportRow) entry() *apiwrite.Map {
 	if address := advisoryURL(row.ShownID); address != nil {
 		url = *address
 	}
-	if text := deref(row.FixedIn); text != "" {
+	if text := phpvalue.OrEmpty(row.FixedIn); text != "" {
 		fixedIn = text
 	}
 	if i := row.Ignore; i != nil {
@@ -196,7 +197,7 @@ func ExportJSON(kind, name, uuid string, now time.Time, rows []ExportRow) (strin
 		entries = append(entries, row.entry())
 	}
 	raw, err := apiwrite.Encode(apiwrite.M("resource", apiwrite.M("type", kind, "name", name, "uuid", uuid),
-		"exported_at", now.UTC().Format("2006-01-02T15:04:05+00:00"), "count", int64(len(rows)), "findings", entries))
+		"exported_at", phptime.ISO(now), "count", int64(len(rows)), "findings", entries))
 	if err != nil {
 		return "", err
 	}
@@ -209,7 +210,7 @@ func ucfirst(text string) string {
 	if text == "" {
 		return text
 	}
-	return strings.ToUpper(text[:1]) + text[1:]
+	return phpvalue.UCFirst(text)
 }
 
 func plural(many bool, some, one string) string {

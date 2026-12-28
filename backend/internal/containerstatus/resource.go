@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/resourcestatus"
 	"app/internal/serverstate"
 )
 
@@ -59,7 +61,7 @@ func (r *Resource) status() string {
 	case len(r.additional) > 0:
 		return r.statusOfServers()
 	case r.hasHealth():
-		return withHealth(r.rawStatus)
+		return resourcestatus.DestinationStatus(r.rawStatus, nil)
 	}
 	return r.rawStatus
 }
@@ -68,40 +70,12 @@ func (r *Resource) status() string {
 // ComplexStatusCheck adds the main server to the additional ones, without a status. From then on, the state is always
 // degraded.
 func (r *Resource) statusOfServers() string {
-	mainState, mainHealth := cutStatus(r.rawStatus)
-	state, health := mainState, mainHealth
-	for _, status := range r.additional {
-		otherState, otherHealth := cutStatus(status)
-		if otherState != mainState {
-			state = "degraded"
-		}
-		if strings.Contains(status, ":") && otherHealth != mainHealth {
-			health = "unhealthy"
-		}
-	}
+	status := resourcestatus.DestinationStatus(r.rawStatus, r.additional)
 	if r.merged {
-		state = "degraded"
+		_, health, _ := strings.Cut(status, ":")
+		return "degraded:" + health
 	}
-	return state + ":" + health
-}
-
-func cutStatus(status string) (state, health string) {
-	state, health, found := strings.Cut(status, ":")
-	if !found {
-		health = status
-	}
-	return state, health
-}
-
-func withHealth(status string) string {
-	state, health := status, "unhealthy"
-	if before, after, found := strings.Cut(status, "("); found {
-		after, _, _ = strings.Cut(after, ")")
-		state, health = strings.TrimSpace(before), strings.TrimSpace(after)
-	} else if before, after, found := strings.Cut(status, ":"); found {
-		state, health = strings.TrimSpace(before), strings.TrimSpace(after)
-	}
-	return state + ":" + health
+	return status
 }
 
 func (r *Resource) exited() bool { return strings.HasPrefix(r.status(), "exited") }
@@ -117,34 +91,13 @@ var databases = []struct{ model, table string }{
 	{"StandaloneInfluxdb", "standalone_influxdbs"}, {"StandaloneSqlite", "standalone_sqlites"},
 }
 
-// onServer matches the rows whose destination is on the server $1.
-const onServer = `((r.destination_type = 'App\Models\StandaloneDocker' AND r.destination_id IN (SELECT id FROM standalone_dockers WHERE server_id = $1))
-	OR (r.destination_type = 'App\Models\SwarmDocker' AND r.destination_id IN (SELECT id FROM swarm_dockers WHERE server_id = $1)))`
-
 const restartColumns = `r.restart_count, r.max_restart_count, r.restart_limit_reached, r.last_restart_at`
-
-// scanner is one row.
-type scanner interface{ Scan(...any) error }
-
-func query(ctx context.Context, db *sql.DB, statement string, args []any, scan func(scanner) error) error {
-	rows, err := db.QueryContext(ctx, statement, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		if err := scan(rows); err != nil {
-			return err
-		}
-	}
-	return rows.Err()
-}
 
 // applications are the applications with a main or an additional destination on the server.
 func loadApplications(ctx context.Context, db *sql.DB, where string, id int64) (list []*Resource, err error) {
-	err = query(ctx, db, `SELECT r.id, r.uuid, r.name, coalesce(r.status, ''), `+restartColumns+`, coalesce(r.container_present, false), coalesce(r.docker_compose_raw, ''), `+onServer+`,
+	err = apiwrite.Each(ctx, db, `SELECT r.id, r.uuid, r.name, coalesce(r.status, ''), `+restartColumns+`, coalesce(r.container_present, false), coalesce(r.docker_compose_raw, ''), `+apiwrite.OnServer+`,
 			(SELECT coalesce(json_agg(coalesce(a.status, '')), '[]') FROM additional_destinations a JOIN servers x ON x.id = a.server_id AND x.deleted_at IS NULL WHERE a.application_id = r.id)
-		FROM applications r WHERE r.deleted_at IS NULL AND `+where+` ORDER BY r.id`, []any{id}, func(rows scanner) error {
+		FROM applications r WHERE r.deleted_at IS NULL AND `+where+` ORDER BY r.id`, func(rows *sql.Rows) error {
 		r := &Resource{Model: "Application", Table: "applications"}
 		var max sql.NullInt64
 		var additional []byte
@@ -157,7 +110,7 @@ func loadApplications(ctx context.Context, db *sql.DB, where string, id int64) (
 		r.maxRestarts = max.Int64
 		list = append(list, r)
 		return nil
-	})
+	}, id)
 	return list, err
 }
 
@@ -189,25 +142,25 @@ func find(list []*Resource, match func(*Resource) bool) *Resource {
 func load(ctx context.Context, db *sql.DB, server int64) (*serverResources, error) {
 	s := &serverResources{}
 	var err error
-	if s.applications, err = loadApplications(ctx, db, `(`+onServer+` OR r.id IN (SELECT application_id FROM additional_destinations WHERE server_id = $1))`, server); err != nil {
+	if s.applications, err = loadApplications(ctx, db, `(`+apiwrite.OnServer+` OR r.id IN (SELECT application_id FROM additional_destinations WHERE server_id = $1))`, server); err != nil {
 		return nil, err
 	}
-	err = query(ctx, db, `SELECT p.id, coalesce(p.status, ''), p.application_id, p.pull_request_id, `+strings.ReplaceAll(restartColumns, "r.", "p.")+`
-		FROM application_previews p JOIN applications r ON r.id = p.application_id WHERE p.deleted_at IS NULL AND r.deleted_at IS NULL AND `+onServer+` ORDER BY p.id`,
-		[]any{server}, func(rows scanner) error {
+	err = apiwrite.Each(ctx, db, `SELECT p.id, coalesce(p.status, ''), p.application_id, p.pull_request_id, `+strings.ReplaceAll(restartColumns, "r.", "p.")+`
+		FROM application_previews p JOIN applications r ON r.id = p.application_id WHERE p.deleted_at IS NULL AND r.deleted_at IS NULL AND `+apiwrite.OnServer+` ORDER BY p.id`,
+		func(rows *sql.Rows) error {
 			r := &Resource{Model: "ApplicationPreview", Table: "application_previews"}
 			var max sql.NullInt64
 			err := rows.Scan(&r.ID, &r.rawStatus, &r.application, &r.pullRequest, &r.restarts, &max, &r.limitReached, &r.lastRestart)
 			r.maxRestarts = max.Int64
 			s.previews = append(s.previews, r)
 			return err
-		})
+		}, server)
 	if err != nil {
 		return nil, err
 	}
 	for _, kind := range databases {
-		err := query(ctx, db, `SELECT r.id, r.uuid, r.name, coalesce(r.status, ''), r.restart_count, r.last_restart_at, r.is_public FROM `+kind.table+` r WHERE r.deleted_at IS NULL AND `+onServer+` ORDER BY r.id`,
-			[]any{server}, func(rows scanner) error {
+		err := apiwrite.Each(ctx, db, `SELECT r.id, r.uuid, r.name, coalesce(r.status, ''), r.restart_count, r.last_restart_at, r.is_public FROM `+kind.table+` r WHERE r.deleted_at IS NULL AND `+apiwrite.OnServer+` ORDER BY r.id`,
+			func(rows *sql.Rows) error {
 				r := &Resource{Model: kind.model, Table: kind.table}
 				var restarts sql.NullInt64
 				if err := rows.Scan(&r.ID, &r.UUID, &r.Name, &r.rawStatus, &restarts, &r.lastRestart, &r.public); err != nil {
@@ -219,7 +172,7 @@ func load(ctx context.Context, db *sql.DB, server int64) (*serverResources, erro
 					s.databases = append(s.databases, r)
 				}
 				return nil
-			})
+			}, server)
 		if err != nil {
 			return nil, err
 		}
@@ -229,7 +182,7 @@ func load(ctx context.Context, db *sql.DB, server int64) (*serverResources, erro
 
 func (s *serverResources) loadServices(ctx context.Context, db *sql.DB, server int64) error {
 	byID := map[int64]*Service{}
-	err := query(ctx, db, `SELECT id, uuid, coalesce(docker_compose_raw, '') FROM services WHERE deleted_at IS NULL AND server_id = $1 ORDER BY id`, []any{server}, func(rows scanner) error {
+	err := apiwrite.Each(ctx, db, `SELECT id, uuid, coalesce(docker_compose_raw, '') FROM services WHERE deleted_at IS NULL AND server_id = $1 ORDER BY id`, func(rows *sql.Rows) error {
 		service := &Service{}
 		if err := rows.Scan(&service.ID, &service.UUID, &service.compose); err != nil {
 			return err
@@ -237,12 +190,12 @@ func (s *serverResources) loadServices(ctx context.Context, db *sql.DB, server i
 		byID[service.ID] = service
 		s.services = append(s.services, service)
 		return nil
-	})
+	}, server)
 	if err != nil {
 		return err
 	}
 	const on = ` WHERE r.deleted_at IS NULL AND r.service_id IN (SELECT id FROM services WHERE deleted_at IS NULL AND server_id = $1) ORDER BY r.id`
-	err = query(ctx, db, `SELECT r.service_id, r.id, r.uuid, r.name, coalesce(r.status, ''), `+restartColumns+` FROM service_applications r`+on, []any{server}, func(rows scanner) error {
+	err = apiwrite.Each(ctx, db, `SELECT r.service_id, r.id, r.uuid, r.name, coalesce(r.status, ''), `+restartColumns+` FROM service_applications r`+on, func(rows *sql.Rows) error {
 		r := &Resource{Model: "ServiceApplication", Table: "service_applications"}
 		var service int64
 		var max sql.NullInt64
@@ -252,11 +205,11 @@ func (s *serverResources) loadServices(ctx context.Context, db *sql.DB, server i
 		r.maxRestarts = max.Int64
 		byID[service].Applications = append(byID[service].Applications, r)
 		return nil
-	})
+	}, server)
 	if err != nil {
 		return err
 	}
-	return query(ctx, db, `SELECT r.service_id, r.id, r.uuid, r.name, coalesce(r.status, ''), r.is_public FROM service_databases r`+on, []any{server}, func(rows scanner) error {
+	return apiwrite.Each(ctx, db, `SELECT r.service_id, r.id, r.uuid, r.name, coalesce(r.status, ''), r.is_public FROM service_databases r`+on, func(rows *sql.Rows) error {
 		r := &Resource{Model: "ServiceDatabase", Table: "service_databases"}
 		var service int64
 		if err := rows.Scan(&service, &r.ID, &r.UUID, &r.Name, &r.rawStatus, &r.public); err != nil {
@@ -264,7 +217,7 @@ func (s *serverResources) loadServices(ctx context.Context, db *sql.DB, server i
 		}
 		byID[service].Databases = append(byID[service].Databases, r)
 		return nil
-	})
+	}, server)
 }
 
 // changes are the columns of one save.
@@ -289,7 +242,7 @@ func (r *Resource) save(ctx context.Context, env *serverstate.Env, c changes) er
 	if c.status != nil {
 		status := *c.status
 		if r.hasHealth() {
-			status = withHealth(status)
+			status = resourcestatus.DestinationStatus(status, nil)
 		}
 		if status != r.rawStatus {
 			r.rawStatus = status

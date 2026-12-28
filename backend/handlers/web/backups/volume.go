@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/backupschedules"
@@ -142,7 +141,7 @@ func missing(err error) error {
 // backupsFrame are the props of the frame on each backups page.
 func backupsFrame(p *resources.Page, route string) (inertia.Props, error) {
 	resource, err := p.ResourceProp()
-	return inertia.P("title", resourcepage.Shortened(p.Record.Text("name"))+" > Backups | Coolify", "resource", resource,
+	return inertia.P("title", phpvalue.Shorten(p.Record.Text("name"), 10)+" > Backups | Coolify", "resource", resource,
 		"layout", inertia.Lazy(func() (any, error) { return resources.Layout(p, route) }), "navContext", resources.NavContext(p),
 		"breadcrumbs", inertia.Lazy(func() (any, error) { return resources.Breadcrumbs(p) })), err
 }

@@ -12,7 +12,6 @@ import (
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/phpvalue"
-	"app/internal/serverstate"
 	"app/internal/stripe"
 	"app/internal/throttle"
 	"app/models"
@@ -92,7 +91,7 @@ func (b billing) ended(ctx context.Context, team int64, subscription *models.Sub
 	if err != nil || paying {
 		return err
 	}
-	env := &serverstate.Env{DB: b.DB, Queue: b.Queue, Write: b.Write, Now: b.Now, Remote: b.Remote, Cloud: b.Instance.Cloud}
+	env := b.ServerEnv()
 	const unreachable = `App\Notifications\Server\Unreachable`
 	later := b.Now().Add(time.Second) // NotificationThrottle::record() renews each claim.
 	for _, id := range servers {
@@ -144,7 +143,7 @@ func verifySubscription(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 	if subscription == nil {
 		return live.ErrMissingModel
 	}
-	if !truthy(subscription.StripeSubscriptionID) && truthy(subscription.StripeCustomerID) {
+	if !apiwrite.Bool(subscription.StripeSubscriptionID) && apiwrite.Bool(subscription.StripeCustomerID) {
 		// Without an answer the job ends below.
 		if id := b.current(ctx, phpvalue.OrEmpty(subscription.StripeCustomerID)); id != "" {
 			if err := b.update(ctx, subscription, "stripe_subscription_id", id); err != nil {
@@ -152,7 +151,7 @@ func verifySubscription(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 			}
 		}
 	}
-	if !truthy(subscription.StripeSubscriptionID) {
+	if !apiwrite.Bool(subscription.StripeSubscriptionID) {
 		return nil
 	}
 	if err := b.adopt(ctx, subscription); err != nil {
@@ -236,13 +235,13 @@ func (b billing) warnUnpaid(ctx context.Context, team int64) error {
 	if err != nil {
 		return err
 	}
-	if subscription != nil && truthy(subscription.StripeCustomerID) && truthy(subscription.StripeSubscriptionID) {
+	if subscription != nil && apiwrite.Bool(subscription.StripeCustomerID) && apiwrite.Bool(subscription.StripeSubscriptionID) {
 		// The email goes out when Stripe does not answer.
 		if paid, err := b.paid(ctx, subscription); err == nil && paid {
 			return nil
 		}
 	}
-	if subscription == nil || !truthy(subscription.StripeCustomerID) {
+	if subscription == nil || !apiwrite.Bool(subscription.StripeCustomerID) {
 		return errors.New(`Attempt to read property "url" on null`)
 	}
 	portal, err := b.stripe.Do(ctx, "POST", "billing_portal/sessions", url.Values{"customer": {phpvalue.OrEmpty(subscription.StripeCustomerID)}, "return_url": {notify.AppURL() + "/subscription"}})
@@ -355,7 +354,7 @@ func updateCustomerEmail(ctx context.Context, d *live.Deps, raw json.RawMessage)
 	if err := d.DB.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM team_user WHERE team_id=$1 AND user_id=$2 AND role='owner')", team.ID, args.User).Scan(&owner); err != nil {
 		return err
 	}
-	if !owner || !truthy(subscription.StripeCustomerID) {
+	if !owner || !apiwrite.Bool(subscription.StripeCustomerID) {
 		return nil
 	}
 	id := phpvalue.OrEmpty(subscription.StripeCustomerID)
@@ -364,7 +363,7 @@ func updateCustomerEmail(ctx context.Context, d *live.Deps, raw json.RawMessage)
 		return err
 	}
 	// Another email belongs to another person, who set it at Stripe.
-	if apiwrite.Lower(apiwrite.String(customer.Get("email"))) != apiwrite.Lower(args.Old) {
+	if phpvalue.ASCIILower(apiwrite.String(customer.Get("email"))) != phpvalue.ASCIILower(args.Old) {
 		return nil
 	}
 	_, err = b.stripe.Update(ctx, customers, id, url.Values{"email": {args.New}})

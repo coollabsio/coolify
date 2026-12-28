@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/application"
 	"app/internal/compose/php"
 	"app/internal/imagescan"
 	"app/internal/inertia"
@@ -104,13 +103,6 @@ func (p *page) eventUUIDs() []string {
 		uuids = append(uuids, uuid)
 	}
 	return uuids
-}
-
-func orNil(text string) any {
-	if text == "" {
-		return nil
-	}
-	return text
 }
 
 var checkpointOf = map[string]int{"queued": 0, "database": 1, "pull": 2, "inspect": 2, "sbom": 2, "vulnerabilities": 3}
@@ -216,8 +208,8 @@ func finding(row *vulnerabilities.FindingRow) inertia.Props {
 		}
 		ignore = inertia.P("reason", i.Reason, "expires", expires)
 	}
-	return inertia.P("key", row.Key, "id", row.ID, "url", vulnerabilities.AdvisoryURL(row.ID), "aliases", aliases, "likelihood", orNil(row.Likelihood()),
-		"summary", row.Summary, "package", row.Package, "version", row.Version, "fixedIn", row.FixedIn, "severity", apiwrite.Lower(row.Severity), "kev", row.KEV,
+	return inertia.P("key", row.Key, "id", row.ID, "url", vulnerabilities.AdvisoryURL(row.ID), "aliases", aliases, "likelihood", phpvalue.OrNil(row.Likelihood()),
+		"summary", row.Summary, "package", row.Package, "version", row.Version, "fixedIn", row.FixedIn, "severity", phpvalue.ASCIILower(row.Severity), "kev", row.KEV,
 		"image", row.Image, "owner", row.Owner, "base", row.Base, "neverAllowed", row.NeverAllowed, "ignore", ignore)
 }
 
@@ -244,7 +236,7 @@ func Show(p *page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	props := inertia.P("offState", orNil(p.Off), "serverName", name, "serverUrl", serverURL, "canUpdate", canUpdate, "eventUuids", p.eventUUIDs(), "state", state.props())
+	props := inertia.P("offState", phpvalue.OrNil(p.Off), "serverName", name, "serverUrl", serverURL, "canUpdate", canUpdate, "eventUuids", p.eventUUIDs(), "state", state.props())
 	if p.Off != "" {
 		return p.c.JSON(http.StatusOK, props)
 	}
@@ -286,7 +278,7 @@ func Show(p *page) (*webauth.Response, error) {
 	if grouped {
 		groupedCount = len(shown)
 		var groups []*vulnerabilities.PackageGroup
-		groups, state.page, pagination = paged(vulnerabilities.GroupByPackage(shown, application.CompareNatural), state.page, state.perPage)
+		groups, state.page, pagination = paged(vulnerabilities.GroupByPackage(shown, phpvalue.CompareNatural), state.page, state.perPage)
 		items = []inertia.Props{}
 		for _, g := range groups {
 			items = append(items, inertia.P("key", g.Key, "package", g.Package, "version", g.Version, "fixed", g.Fixed, "image", g.Image, "owner", g.Owner, "severity", g.Severity,

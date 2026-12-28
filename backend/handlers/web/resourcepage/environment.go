@@ -27,10 +27,7 @@ func Environment(c *webauth.Context) (*serverstate.Env, error) {
 var ErrServerGone = errors.New("the server of the resource is gone")
 
 func PrimaryNetwork(p *resources.Page) (network *apiwrite.Record, server *models.Server, err error) {
-	kind := "standalone_docker"
-	if p.Record.Text("destination_type") == apiwrite.ModelOf("swarm_docker").Class {
-		kind = "swarm_docker"
-	}
+	kind := apiwrite.Destination(p.Record.Text("destination_type")).Type
 	if network, err = webplace.First(p.Unit, kind, "id", "id=$1", p.Record.Raw("destination_id")); err != nil {
 		return nil, nil, err
 	}

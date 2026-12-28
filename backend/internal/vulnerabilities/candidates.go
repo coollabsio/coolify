@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/phptime"
+	"app/internal/phpvalue"
 )
 
 // VersionScan is a scan whose image is compared with other versions.
@@ -30,7 +32,7 @@ func LoadVersionScan(u *apiwrite.Unit, id int64) (*VersionScan, error) {
 	if s == nil || err != nil {
 		return nil, err
 	}
-	v := &VersionScan{ID: id, UUID: s.uuid, Ref: s.imageRef, BaseRef: deref(s.baseImage)}
+	v := &VersionScan{ID: id, UUID: s.uuid, Ref: s.imageRef, BaseRef: phpvalue.OrEmpty(s.baseImage)}
 	if v.rules, err = l.relevance(r, s.owner); err != nil {
 		return nil, err
 	}
@@ -66,7 +68,7 @@ func NewCandidate(stored []*apiwrite.Map, eol *apiwrite.Map, truncated bool) *Ca
 }
 
 func (c *Candidate) unsupported() int {
-	if isArray(c.eol) {
+	if phpvalue.IsArray(c.eol) {
 		return 1
 	}
 	return 0
@@ -115,7 +117,7 @@ func (r relevance) isBetter(current, candidate *Candidate) bool {
 func tally(findings []finding) *apiwrite.Map {
 	number := map[string]int64{}
 	for _, f := range findings {
-		number[apiwrite.Lower(f.severity)]++
+		number[phpvalue.ASCIILower(f.severity)]++
 	}
 	return apiwrite.M("critical", number["critical"], "high", number["high"], "medium", number["medium"])
 }
@@ -124,7 +126,7 @@ func tally(findings []finding) *apiwrite.Map {
 func (r relevance) added(current, candidate *Candidate) int64 {
 	ids := map[string]bool{}
 	for _, f := range without(r.filter(candidate.findings), r.filter(current.findings)) {
-		if slices.Contains([]string{"critical", "high", "medium"}, apiwrite.Lower(f.severity)) {
+		if slices.Contains([]string{"critical", "high", "medium"}, phpvalue.ASCIILower(f.severity)) {
 			ids[strings.ToLower(f.id)] = true
 		}
 	}
@@ -147,7 +149,7 @@ func (v *VersionScan) entry(ref, digest, kind string, from, candidate *Candidate
 	return apiwrite.M("ref", ref, "digest", digest, "kind", kind,
 		"better", !from.Truncated && !candidate.Truncated && v.rules.isBetter(from, candidate),
 		"fixed_ids", fixedIDs(without(withMediums, candidate.findings)), "fixes", tally(without(relevant, candidate.findings)),
-		"added", v.rules.added(from, candidate), "left", tally(v.rules.filter(candidate.findings)), "eol", candidate.eol, "scanned_at", now.UTC().Format(iso8601))
+		"added", v.rules.added(from, candidate), "left", tally(v.rules.filter(candidate.findings)), "eol", candidate.eol, "scanned_at", phptime.ISO(now))
 }
 
 // Compare gives the stored comparison of the image with a candidate. fixed_ids also has the medium findings that do not count.
@@ -172,7 +174,7 @@ func (o *Origin) Fields() (count any, list []any) {
 	if o == nil {
 		return nil, []any{}
 	}
-	return int64(len(o.findings)), anys(ids(o.findings))
+	return int64(len(o.findings)), phpvalue.AnyList(ids(o.findings))
 }
 
 // CompareBase compares the base image with a newer one, for the findings that come from it.

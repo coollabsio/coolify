@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/models"
@@ -29,7 +30,7 @@ func (d *deployment) cloneRepository() {
 	d.run(command{text: d.inHelper("cd " + d.basedir + " && git log -1 " + remote.Quote(d.commit) + " --pretty=%B"), hidden: true, save: "commit_message", ignoreErrors: true})
 	if _, found := d.saved["commit_message"]; found {
 		_, err := d.DB.ExecContext(d.ctx, "UPDATE application_deployment_queues SET commit_message=$1,updated_at=$2 WHERE commit=$3 AND application_id=$4 AND status<>'skipped'",
-			d.savedText("commit_message"), stamp(d.Now()), d.commit, strconv.FormatInt(d.application.ID(), 10))
+			d.savedText("commit_message"), phptime.DateTime(d.Now()), d.commit, strconv.FormatInt(d.application.ID(), 10))
 		d.check(err)
 	}
 	d.findUnlinkedConfigFile()

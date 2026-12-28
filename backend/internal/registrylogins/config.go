@@ -8,13 +8,13 @@ import (
 	"unicode/utf8"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 )
 
 const (
 	DockerHub = "docker.io"
 	Pattern   = `^(?:[a-z0-9]([a-z0-9.-]*[a-z0-9])?|\[[0-9a-f:.]+\])(:[0-9]{1,5})?$`
 	Hint      = "Enter a registry host, for example ghcr.io or registry.example.com:5000."
-	phpTrim   = " \t\n\r\x00\v"
 )
 
 var (
@@ -24,7 +24,7 @@ var (
 
 // Normalize turns a config key such as "https://index.docker.io/v1/" into a registry host.
 func Normalize(key string) string {
-	host := urlScheme.ReplaceAllString(lower(strings.Trim(key, phpTrim)), "")
+	host := urlScheme.ReplaceAllString(phpvalue.ASCIILower(phpvalue.Trim(key)), "")
 	host, _, _ = strings.Cut(host, "/")
 	switch host {
 	case "index.docker.io", "registry-1.docker.io", "registry.hub.docker.com":
@@ -36,20 +36,10 @@ func Normalize(key string) string {
 // Valid tells whether a normalized name is a registry host.
 func Valid(registry string) bool { return valid.MatchString(registry) }
 
-// lower is strtolower(), which changes only ASCII letters.
-func lower(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'A' && r <= 'Z' {
-			return r + 'a' - 'A'
-		}
-		return r
-	}, s)
-}
-
 // fromImage follows the rule of Docker: the first path part is a registry
 // only if it has a dot or a port, or is "localhost".
 func fromImage(image string) string {
-	first, _, found := strings.Cut(strings.Trim(image, phpTrim), "/")
+	first, _, found := strings.Cut(phpvalue.Trim(image), "/")
 	if found && (strings.ContainsAny(first, ".:") || first == "localhost") {
 		return Normalize(first)
 	}

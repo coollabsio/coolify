@@ -3,6 +3,8 @@ package apiwrite
 import (
 	"errors"
 	"strings"
+
+	"app/internal/phpvalue"
 )
 
 func init() {
@@ -25,4 +27,4 @@ func init() {
 }
 
 // rooted is str($path)->trim()->start('/').
-func rooted(path string) string { return "/" + strings.TrimLeft(Trim(path), "/") }
+func rooted(path string) string { return "/" + strings.TrimLeft(phpvalue.StrTrim(path), "/") }

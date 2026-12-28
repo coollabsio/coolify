@@ -2,47 +2,11 @@ package teamresources
 
 import (
 	"database/sql"
-	"strings"
 
 	"app/internal/resourcestatus"
 	"app/internal/webauth"
 	"app/internal/webshell"
 )
-
-// ReadableStatus is the status accessor of a database, and of an application with one server.
-func ReadableStatus(status string) string {
-	state, health := status, "unhealthy"
-	if before, after, found := strings.Cut(status, "("); found {
-		after, _, _ = strings.Cut(after, ")")
-		state, health = strings.TrimSpace(before), strings.TrimSpace(after)
-	} else if before, after, found := strings.Cut(status, ":"); found {
-		state, health = strings.TrimSpace(before), strings.TrimSpace(after)
-	}
-	return state + ":" + health
-}
-
-// CombinedStatus is the status of an application on more than one server.
-func CombinedStatus(main string, others []string) string {
-	split := func(status string) (string, string, bool) {
-		state, health, found := strings.Cut(status, ":")
-		if !found {
-			health = status
-		}
-		return state, health, found
-	}
-	mainState, mainHealth, _ := split(main)
-	state, health := mainState, mainHealth
-	for _, other := range others {
-		otherState, otherHealth, found := split(other)
-		if otherState != mainState {
-			state = "degraded"
-		}
-		if found && otherHealth != mainHealth {
-			health = "unhealthy"
-		}
-	}
-	return state + ":" + health
-}
 
 // ApplicationStatuses gives the statuses on the additional servers by application.
 func ApplicationStatuses(c *webauth.Context, ids []int64) (map[int64][]string, error) {
@@ -76,9 +40,7 @@ func ServiceStatuses(c *webauth.Context, ids []int64) (map[int64]string, error) 
 	for _, id := range ids {
 		out[id] = resourcestatus.ServiceStatus(parts[id])
 	}
-	return out, webshell.Rows(c, `SELECT id FROM services r WHERE id=ANY($1) AND (SELECT properties->>'status' IN ('queued','in_progress') AND COALESCE(updated_at,created_at) >
- $2::timestamp - CASE WHEN properties->>'status'='queued' THEN interval '600 seconds' ELSE interval '900 seconds' END
- FROM activity_log WHERE properties->>'type_uuid'=r.uuid ORDER BY created_at DESC LIMIT 1)`, func(rows *sql.Rows) error {
+	return out, webshell.Rows(c, `SELECT id FROM services r WHERE id=ANY($1) AND `+resourcestatus.ServiceStartingUntil+`>$2::timestamp`, func(rows *sql.Rows) error {
 		var id int64
 		err := rows.Scan(&id)
 		out[id] = "starting:unhealthy"

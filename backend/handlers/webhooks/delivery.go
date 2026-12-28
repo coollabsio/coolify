@@ -16,9 +16,9 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/gitevents"
-	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/previews"
+	"app/internal/remote"
 	"app/models"
 )
 
@@ -239,15 +239,10 @@ type target struct {
 }
 
 func (d *delivery) target(app *models.Application) (*target, error) {
-	table := "standalone_dockers"
-	if phpvalue.OrEmpty(app.DestinationType) == `App\Models\SwarmDocker` {
-		table = "swarm_dockers"
-	}
 	t := &target{app: app}
-	err := d.Tx.QueryRowContext(d.Ctx, `SELECT s.id,COALESCE(v.is_reachable AND v.is_usable AND NOT v.force_disabled,false)
- AND trim(COALESCE(s.ip,'')) NOT IN ('','1.2.3.4','0.0.0.0','::'),
+	err := d.Tx.QueryRowContext(d.Ctx, `SELECT s.id,`+remote.FunctionalServer+`,
  COALESCE(a.is_auto_deploy_enabled,false),COALESCE(a.is_preview_deployments_enabled,false),COALESCE(a.is_pr_deployments_public_enabled,false)
- FROM `+table+` x JOIN servers s ON s.id=x.server_id AND s.deleted_at IS NULL LEFT JOIN server_settings v ON v.server_id=s.id
+ FROM `+apiwrite.Destination(phpvalue.OrEmpty(app.DestinationType)).Table+` x JOIN servers s ON s.id=x.server_id AND s.deleted_at IS NULL LEFT JOIN server_settings t ON t.server_id=s.id
  LEFT JOIN application_settings a ON a.application_id=$2 WHERE x.id=$1`, app.DestinationID, app.ID).
 		Scan(&t.server, &t.functional, &t.autoDeploy, &t.previews, &t.publicPRs)
 	return t, err
@@ -304,7 +299,7 @@ func (d *delivery) queue(r deployqueue.Request) (deployqueue.Result, error) {
 // audited is the audit event webhook.deployment.queued.
 func (d *delivery) audited(provider, mode string, app *models.Application, uuid, commit string, more ...any) error {
 	context := apiwrite.M("provider", provider, "mode", mode, "application_uuid", app.UUID, "application_name", app.Name,
-		"deployment_uuid", uuid, "commit", nullable(commit))
+		"deployment_uuid", uuid, "commit", phpvalue.OrNil(commit))
 	for i := 0; i+1 < len(more); i += 2 {
 		context.Set(more[i].(string), more[i+1])
 	}
@@ -338,8 +333,4 @@ func orHead(commit string) string {
 		return "HEAD"
 	}
 	return commit
-}
-
-func (d *delivery) dispatch(class string, args handoff.Args) {
-	d.Dispatch(handoff.Job{Class: `App\Jobs\` + class, Args: args})
 }

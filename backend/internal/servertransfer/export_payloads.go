@@ -12,8 +12,9 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/envvars"
+	"app/internal/phptime"
 	"app/internal/phpvalue"
-	"app/internal/projecticon"
+	"app/internal/pictures"
 	"app/models"
 )
 
@@ -65,7 +66,7 @@ func (e *exporter) serverPayload() *apiwrite.Map {
 	if port == 0 {
 		port = 22
 	}
-	proxy, _ := apiwrite.Decode([]byte(text1(server.Raw("proxy"))))
+	proxy, _ := apiwrite.Decode([]byte(apiwrite.String(server.Raw("proxy"))))
 	if proxy == nil {
 		proxy = apiwrite.M()
 	}
@@ -134,10 +135,10 @@ func (e *exporter) environment(environment *models.Environment) *apiwrite.Map {
 }
 
 func (e *exporter) icon(project *models.Project) any {
-	if !filled(project.IconPath) {
+	if !apiwrite.Filled(project.IconPath) {
 		return nil
 	}
-	contents, err := projecticon.Contents(e.Unit, project)
+	contents, err := pictures.ProjectIcon(e.Unit, project)
 	if err != nil || len(contents) == 0 {
 		e.warnings = append(e.warnings, "The icon of project "+project.Name+" cannot be read, so it is not transferred. Upload it again on the target instance.")
 		return nil
@@ -174,7 +175,7 @@ func (e *exporter) links(environment *models.Environment, resources map[string][
 	return list
 }
 
-func morphKey(class string, id any) string { return class + "|" + text1(id) }
+func morphKey(class string, id any) string { return class + "|" + apiwrite.String(id) }
 
 func (e *exporter) runnerConfig() *apiwrite.Map {
 	c := e.runner
@@ -230,8 +231,8 @@ func (e *exporter) application(app *apiwrite.Record) *apiwrite.Map {
 		"secret_manager_links", e.secretLinks(app),
 		"source", source,
 		"private_key_uuid", uuidOf[models.PrivateKey](e, app.Raw("private_key_id")),
-		"had_git_source", filled(app.Raw("source_id")),
-		"had_private_key", filled(app.Raw("private_key_id")),
+		"had_git_source", apiwrite.Filled(app.Raw("source_id")),
+		"had_private_key", apiwrite.Filled(app.Raw("private_key_id")),
 		"checks_health_check_response_text", true,
 	)
 }
@@ -615,7 +616,7 @@ func (e *exporter) certificates() []any {
 		return apiwrite.M("ssl_certificate", e.open(&certificate.SSLCertificate, "ssl_certificate", "ssl certificate "),
 			"ssl_private_key", e.open(&certificate.SSLPrivateKey, "ssl_private_key", "ssl certificate "),
 			"configuration_dir", certificate.ConfigurationDir, "mount_path", certificate.MountPath, "common_name", certificate.CommonName,
-			"subject_alternative_names", certificate.SubjectAlternativeNames.Decode(), "valid_until", certificate.ValidUntil.UTC().Format(isoTime),
+			"subject_alternative_names", certificate.SubjectAlternativeNames.Decode(), "valid_until", phptime.ISO(certificate.ValidUntil),
 			"is_ca_certificate", certificate.IsCACertificate, "resource_kind", kind, "resource_uuid", uuid)
 	})
 }
@@ -687,7 +688,7 @@ func (e *exporter) scanIgnores() []any {
 		}
 		var expires any
 		if ignore.ExpiresAt != nil {
-			expires = ignore.ExpiresAt.UTC().Format(isoTime)
+			expires = phptime.ISO(*ignore.ExpiresAt)
 		}
 		list = append(list, apiwrite.M("resource_kind", resource[0], "resource_uuid", resource[1], "vulnerability_id", ignore.VulnerabilityID,
 			"package", ignore.Package, "reason", ignore.Reason, "expires_at", expires))

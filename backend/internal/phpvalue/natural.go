@@ -1,9 +1,9 @@
-package application
+package phpvalue
 
-import "app/internal/compose/php"
-
-// compareNatural is strnatcasecmp().
-func compareNatural(a, b string) int { return CompareNaturalCase(php.Upper(a), php.Upper(b)) }
+// CompareNatural is strnatcasecmp().
+func CompareNatural(a, b string) int {
+	return CompareNaturalCase(ASCIIUpper(a), ASCIIUpper(b))
+}
 
 // CompareNaturalCase is strnatcmp().
 func CompareNaturalCase(a, b string) int {
@@ -16,7 +16,6 @@ func CompareNaturalCase(a, b string) int {
 		}
 		return 0
 	}
-	digit := func(c byte) bool { return c >= '0' && c <= '9' }
 	space := func(c byte) bool { return c == ' ' || c >= '\t' && c <= '\r' }
 	skip := func(s string, i int) int {
 		for space(at(s, i)) {
@@ -26,29 +25,29 @@ func CompareNaturalCase(a, b string) int {
 	}
 	// Only zeros at the start of the text do not count.
 	i, j := 0, 0
-	for at(a, i) == '0' && digit(at(a, i+1)) {
+	for at(a, i) == '0' && isDigit(at(a, i+1)) {
 		i++
 	}
-	for at(b, j) == '0' && digit(at(b, j+1)) {
+	for at(b, j) == '0' && isDigit(at(b, j+1)) {
 		j++
 	}
 	for {
 		i, j = skip(a, i), skip(b, j)
-		if digit(at(a, i)) && digit(at(b, j)) {
+		if isDigit(at(a, i)) && isDigit(at(b, j)) {
 			// A run that starts with a zero compares as a fraction: the first different digit decides.
 			fraction, bias := a[i] == '0' || b[j] == '0', 0
-			for ; digit(at(a, i)) && digit(at(b, j)); i, j = i+1, j+1 {
+			for ; isDigit(at(a, i)) && isDigit(at(b, j)); i, j = i+1, j+1 {
 				if bias == 0 {
-					bias = sign(a[i], b[j])
+					bias = byteOrder(a[i], b[j])
 				}
 				if fraction && bias != 0 {
 					return bias
 				}
 			}
 			switch {
-			case digit(at(a, i)):
+			case isDigit(at(a, i)):
 				return 1
-			case digit(at(b, j)):
+			case isDigit(at(b, j)):
 				return -1
 			case bias != 0:
 				return bias
@@ -56,7 +55,7 @@ func CompareNaturalCase(a, b string) int {
 				return min(1, len(a)-i) - min(1, len(b)-j)
 			}
 		}
-		if c := sign(at(a, i), at(b, j)); c != 0 {
+		if c := byteOrder(at(a, i), at(b, j)); c != 0 {
 			return c
 		}
 		if i, j = i+1, j+1; i >= len(a) || j >= len(b) {
@@ -65,7 +64,7 @@ func CompareNaturalCase(a, b string) int {
 	}
 }
 
-func sign(a, b byte) int {
+func byteOrder(a, b byte) int {
 	switch {
 	case a < b:
 		return -1

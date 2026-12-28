@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -11,6 +10,8 @@ import (
 	"sync"
 
 	"github.com/redis/go-redis/v9"
+
+	"app/internal/apipage"
 )
 
 // Laravel Go rate.Attempt uses a token bucket,
@@ -133,10 +134,7 @@ func (l *limits) record(ctx context.Context, key string, status, limit int, now 
 
 func reject(w http.ResponseWriter, wait int64, message string) {
 	w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	w.WriteHeader(http.StatusTooManyRequests)
-	json.NewEncoder(w).Encode(map[string]string{"message": message})
+	apipage.Message(w, http.StatusTooManyRequests, message)
 }
 
 func (l *limits) checkBlock(ctx context.Context, w http.ResponseWriter, key string, now int64) bool {

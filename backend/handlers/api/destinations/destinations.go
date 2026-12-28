@@ -8,6 +8,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/destinations"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/models"
@@ -117,7 +118,7 @@ func networkFree(c *apiwrite.Call, server *serverstate.Server, network string) e
 		return apiwrite.FailMessage(422, "Could not read the Docker networks on the server. Check that the server is reachable and try again.")
 	}
 	for name := range strings.SplitSeq(output.Text, "\n") {
-		if strings.Trim(name, " \t\n\r\x00\v") == network {
+		if phpvalue.Trim(name) == network {
 			return apiwrite.InvalidField("network", "A Docker network with this name already exists on the server. Use a new network name.")
 		}
 	}

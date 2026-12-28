@@ -6,6 +6,7 @@ import (
 
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
+	"app/internal/phpvalue"
 )
 
 var (
@@ -22,7 +23,7 @@ func environmentComments(source string) map[string]string {
 	comments := make(map[string]string)
 	inEnvironment, environmentIndent := false, 0
 	for line := range strings.SplitSeq(source, "\n") {
-		if php.TrimSpace(line) == "" {
+		if phpvalue.Trim(line) == "" {
 			continue
 		}
 		if match := environmentLine.FindStringSubmatch(line); match != nil {
@@ -32,7 +33,7 @@ func environmentComments(source string) map[string]string {
 		if !inEnvironment || inlineEnvironment.MatchString(line) {
 			continue
 		}
-		content := php.TrimLeft(line)
+		content := phpvalue.TrimLeft(line)
 		if len(line)-len(content) <= environmentIndent && !hasAnyPrefix(content, "-", "#") && mappingLine.MatchString(content) {
 			inEnvironment = false
 			continue
@@ -49,7 +50,7 @@ func environmentComments(source string) map[string]string {
 
 func variableComment(line string) (key, comment string) {
 	if item, ok := strings.CutPrefix(line, "-"); ok {
-		item = php.TrimLeft(item)
+		item = phpvalue.TrimLeft(item)
 		if n := nameLength(item); n > 0 {
 			return item[:n], commentAfterValue(item)
 		}
@@ -63,13 +64,13 @@ func variableComment(line string) (key, comment string) {
 }
 
 func commentAfterValue(value string) string {
-	value = php.TrimLeft(value)
+	value = phpvalue.TrimLeft(value)
 	if value == "" {
 		return ""
 	}
 	switch value[0] {
 	case '#':
-		return php.TrimSpace(value[1:])
+		return phpvalue.Trim(value[1:])
 	case '&', '!':
 		if match := anchorOrTag.FindStringSubmatch(value); match != nil {
 			return commentAfterValue(match[1])
@@ -90,14 +91,14 @@ func commentAfterValue(value string) string {
 		return ""
 	}
 	if match := trailingComment.FindStringSubmatch(value); match != nil {
-		return php.TrimSpace(match[1])
+		return phpvalue.Trim(match[1])
 	}
 	return ""
 }
 
 func commentAfterQuote(rest string) string {
 	if _, comment, ok := strings.Cut(rest, "#"); ok {
-		return php.TrimSpace(comment)
+		return phpvalue.Trim(comment)
 	}
 	return ""
 }

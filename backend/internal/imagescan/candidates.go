@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/vulnerabilities"
 	"app/models"
@@ -68,13 +70,13 @@ func (c checked) fields(at string, before ...any) *apiwrite.Map {
 	m := apiwrite.M(before...)
 	m.Set("status", c.status)
 	m.Set("checked_at", at)
-	m.Set("error", nullable(c.problem))
+	m.Set("error", phpvalue.OrNil(c.problem))
 	m.Set("tags_truncated", c.tagsCut)
 	if m.Has("image") {
 		count, list := c.origin.Fields()
 		m.Set("attributable", count)
 		m.Set("attributable_ids", list)
-		m.Set("current_digest", nullable(c.digest))
+		m.Set("current_digest", phpvalue.OrNil(c.digest))
 	}
 	m.Set("entries", entries)
 	return m
@@ -145,7 +147,7 @@ func (c *versionCheck) guarded(ctx context.Context, check func(context.Context) 
 }
 
 func (c *versionCheck) store(ctx context.Context, image checked, base *checked) error {
-	at := c.Now().UTC().Format(iso8601)
+	at := phptime.ISO(c.Now())
 	fields := image.fields(at)
 	if base != nil {
 		fields.Set("base", base.fields(at, "image", c.scan.BaseRef))
@@ -498,7 +500,7 @@ func (c *versionCheck) hasDiskSpace(ctx context.Context) (bool, error) {
 			if err != nil {
 				return false, err
 			}
-			parts := strings.Split(strings.Trim(r.payload, " \t\n\r\x00\v"), "|")
+			parts := strings.Split(phpvalue.Trim(r.payload), "|")
 			if ok && r.succeeded("inspect") && len(parts) == 4 && localImageSize.MatchString(parts[3]) {
 				*c.currentImageSize, _ = strconv.ParseInt(parts[3], 10, 64)
 			}
@@ -564,7 +566,7 @@ func (c *versionCheck) tags(ctx context.Context) (tags []string, ok bool, err er
 // digest is empty after a problem.
 func (c *versionCheck) digest(ctx context.Context, tag string) (string, error) {
 	text, ok, err := c.registry(ctx, "digest", "image", "digest", c.image.WithTag(tag).String())
-	digest := strings.Trim(text, " \t\n\r\x00\v")
+	digest := phpvalue.Trim(text)
 	if err != nil || !ok || !vulnerabilities.ValidDigest(digest) {
 		return "", err
 	}

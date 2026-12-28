@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 )
 
 // PHP is the reference of these functions. Without PHP the test has nothing to compare with.
@@ -57,7 +58,7 @@ func TestNaturalOrderEqualsPHP(t *testing.T) {
 	list := pairs([]string{"0", "0", "1", "2", "10", "a", "A", "b", " ", ".", "-", "é", "_"}, 20000)
 	for i, want := range php(t, `strnatcasecmp($a, $b) <=> 0`, list) {
 		a, b, _ := strings.Cut(list[i], "\x02")
-		if got := sign(CompareNatural(a, b)); got != want {
+		if got := sign(phpvalue.CompareNatural(a, b)); got != want {
 			t.Fatalf("%q and %q: got %s, want %s", a, b, got, want)
 		}
 	}
@@ -71,7 +72,7 @@ func TestVersionOrderEqualsPHP(t *testing.T) {
 	}
 	for i, want := range php(t, `version_compare($a, $b)`, list) {
 		a, b, _ := strings.Cut(list[i], "\x02")
-		if got := sign(compareVersions(a, b)); got != want {
+		if got := sign(phpvalue.CompareVersions(a, b)); got != want {
 			t.Fatalf("%q and %q: got %s, want %s", a, b, got, want)
 		}
 	}
@@ -92,7 +93,7 @@ func TestPagePropsCannotLeaveTheScript(t *testing.T) {
 }
 
 func TestLayoutMarkersInPropsStayText(t *testing.T) {
-	if Escape(`"><script>'&`) != "&quot;&gt;&lt;script&gt;&#039;&amp;" {
+	if phpvalue.EscapeHTML(`"><script>'&`) != "&quot;&gt;&lt;script&gt;&#039;&amp;" {
 		t.Error("the title is not escaped")
 	}
 	if theme("#fff,red;}</script>,000,111") != "" || theme("#FFF 000000,abc123, 111") != "#ffffff,#000000,#abc123,#111111" {

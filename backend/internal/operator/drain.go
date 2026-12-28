@@ -137,18 +137,9 @@ func (c *Console) pauseNode(host string) (bool, error) {
 		if time.Now().After(deadline) {
 			return false, nil
 		}
-		if err := c.wait(time.Second); err != nil {
+		if err := phpvalue.Sleep(c, time.Second); err != nil {
 			return false, err
 		}
-	}
-}
-
-func (c *Console) wait(d time.Duration) error {
-	select {
-	case <-c.Done():
-		return c.Err()
-	case <-time.After(d):
-		return nil
 	}
 }
 
@@ -292,7 +283,7 @@ func (c *Console) moveRuns(host string, runs []*backups.Run, timeout time.Durati
 		if runs = waiting; len(runs) == 0 || time.Now().After(deadline) {
 			break
 		}
-		if err := c.wait(time.Second); err != nil {
+		if err := phpvalue.Sleep(c, time.Second); err != nil {
 			return items, err
 		}
 	}

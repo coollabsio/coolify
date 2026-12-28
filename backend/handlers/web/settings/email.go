@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/notify"
+	"app/internal/phpvalue"
 	"app/internal/smtpservers"
 	"app/internal/webauth"
 	"app/internal/webform"
@@ -20,13 +21,6 @@ var emailColumns = [][2]string{
 	{"smtpPort", "smtp_port"}, {"smtpEncryption", "smtp_encryption"}, {"smtpUsername", "smtp_username"}, {"smtpTimeout", "smtp_timeout"},
 	{"smtpEhloDomain", "smtp_ehlo_domain"}, {"notificationFromAddress", "notification_from_address"}, {"notificationFromName", "notification_from_name"},
 	{"resendFromAddress", "resend_from_address"}, {"resendFromName", "resend_from_name"},
-}
-
-func provider(settings *apiwrite.Record) string {
-	if provider := notify.Provider(apiwrite.Bool(settings.Get("resend_enabled")), apiwrite.Bool(settings.Get("smtp_enabled"))); provider != "" {
-		return provider
-	}
-	return "none"
 }
 
 // Email shows the email settings.
@@ -41,7 +35,7 @@ func Email(c *webauth.Context) (*webauth.Response, error) {
 func showEmail(c *webauth.Context, failed bool) (*webauth.Response, error) {
 	var props inertia.Props
 	err := change(c, func(_ *apiwrite.Unit, settings *apiwrite.Record) error {
-		active := provider(settings)
+		active := smtpservers.Provider(settings)
 		form := inertia.P("emailProvider", active)
 		for _, field := range emailColumns {
 			value := settings.Get(field[1])
@@ -56,7 +50,7 @@ func showEmail(c *webauth.Context, failed bool) (*webauth.Response, error) {
 		}
 		props = inertia.P(
 			"title", "Transactional Email | Coolify", "form", form,
-			"savedSecrets", inertia.P("smtpPassword", !webform.Blank(settings.Get("smtp_password")), "resendApiKey", !webform.Blank(settings.Get("resend_api_key"))),
+			"savedSecrets", inertia.P("smtpPassword", !apiwrite.Blank(settings.Get("smtp_password")), "resendApiKey", !apiwrite.Blank(settings.Get("resend_api_key"))),
 			"activeEmailProvider", active, "providerLabels", inertia.P("none", "None", "smtp", "SMTP", "resend", "Resend"),
 			"activeSmtpServerName", smtpservers.Name(settings), "smtpServerOptions", smtpservers.Options(settings), "smtpPresets", smtpservers.PresetProps(),
 			"sendTest", inertia.P("enabled", active != "none", "disabledTitle", disabled, "recipient", c.User.Email),
@@ -149,13 +143,6 @@ func emptyToNil(value any) any {
 
 const emailText = "nullable|string"
 
-func refused(errs *apiwrite.Errors) error {
-	if errs != nil && errs.Any() {
-		return webform.Refusal(errs.Summary())
-	}
-	return nil
-}
-
 // SaveEmail saves the form of the email settings.
 func SaveEmail(c *webauth.Context) (string, error) {
 	err := change(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
@@ -163,21 +150,21 @@ func SaveEmail(c *webauth.Context) (string, error) {
 		var errs *apiwrite.Errors
 		switch data.Get("emailProvider") {
 		case "smtp":
-			if !scalar(data.Get("smtpHost")) {
+			if phpvalue.IsArray(data.Get("smtpHost")) {
 				return errors.New("the SMTP host is not a text")
 			}
 			errs = smtpservers.Invalid(data.Map, apiwrite.F("smtpHost", "required|string"))
 		case "resend":
 			errs = smtpservers.InvalidResend(data.Map)
 		}
-		if err := refused(errs); err != nil {
+		if err := webform.Refused(errs); err != nil {
 			// Selecting a provider with an empty required field saves nothing and shows no error.
 			if c.Form().Boolean("select", false) {
 				return errNothing
 			}
 			return err
 		}
-		if err := refused(data.Validate(nil,
+		if err := webform.Refused(data.Validate(nil,
 			apiwrite.F("smtpEnabled", "boolean"), apiwrite.F("smtpFromAddress", "nullable|email"), apiwrite.F("smtpFromName", emailText),
 			apiwrite.F("notificationFromAddress", "nullable|email"), apiwrite.F("notificationFromName", "nullable|string|max:255"), apiwrite.F("smtpHost", emailText),
 			apiwrite.F("smtpPort", "nullable|numeric|min:1|max:65535"), apiwrite.F("smtpEncryption", "nullable|string|in:starttls,tls,none"),
@@ -212,14 +199,6 @@ func SaveEmail(c *webauth.Context) (string, error) {
 	return "Transactional email settings updated.", err
 }
 
-func scalar(value any) bool {
-	switch value.(type) {
-	case []any, *apiwrite.Map:
-		return false
-	}
-	return true
-}
-
 // SendTestEmail saves the sender on the page and sends an email with it, at most once in 10 seconds for the team.
 func SendTestEmail(c *webauth.Context) (string, error) {
 	asNotification, to := c.Form().Boolean("testUsesNotificationSender", false), ""
@@ -231,7 +210,7 @@ func SendTestEmail(c *webauth.Context) (string, error) {
 		if asNotification {
 			sender = "required|email"
 		}
-		if err := refused(data.Validate(apiwrite.Messages{
+		if err := webform.Refused(data.Validate(apiwrite.Messages{
 			"notificationFromAddress.required": "Notification from address is required to test the notification sender.",
 			"testEmailAddress.required":        "Test email address is required.", "testEmailAddress.email": "Please enter a valid email address.",
 		}, apiwrite.F("testEmailAddress", "required|email"), apiwrite.F("notificationFromAddress", sender), apiwrite.F("notificationFromName", "nullable|string|max:255"))); err != nil {
@@ -246,7 +225,7 @@ func SendTestEmail(c *webauth.Context) (string, error) {
 			columns = [][2]string{{"smtpFromAddress", "smtp_from_address"}, {"smtpFromName", "smtp_from_name"}}
 			errs = smtpservers.Invalid(data.Map, apiwrite.F("smtpHost", "required|string"))
 		}
-		if err := refused(errs); err != nil {
+		if err := webform.Refused(errs); err != nil {
 			return err
 		}
 		for _, field := range append(columns, [][2]string{{"notificationFromAddress", "notification_from_address"}, {"notificationFromName", "notification_from_name"}}...) {
@@ -261,12 +240,12 @@ func SendTestEmail(c *webauth.Context) (string, error) {
 	}
 	allowed, err := c.Attempt("test-email:"+strconv.FormatInt(c.Team.ID, 10), 0, 10, func() error {
 		if err := notify.InstanceTestEmail(c, deps(c), c.Team.ID, to, asNotification); err != nil {
-			return webform.Refusal(err.Error())
+			return webauth.Refusal(err.Error())
 		}
 		return nil
 	})
 	if err == nil && !allowed {
-		err = webform.Refusal("Too many messages sent!")
+		err = webauth.Refusal("Too many messages sent!")
 	}
 	return "Test Email sent.", err
 }
@@ -283,7 +262,7 @@ func SwitchSMTPServer(c *webauth.Context) (message string, err error) {
 			return err
 		}
 		if !found {
-			return webform.Refusal("This SMTP server does not exist anymore. Reload the page.")
+			return webauth.Refusal("This SMTP server does not exist anymore. Reload the page.")
 		}
 		message = "Switched to SMTP server " + smtpservers.Name(settings) + "."
 		return storeEmail(u, settings)
@@ -293,13 +272,13 @@ func SwitchSMTPServer(c *webauth.Context) (message string, err error) {
 
 // AddSMTPServer checks the name and the template of a new server. The next save adds it.
 func AddSMTPServer(c *webauth.Context) (string, error) {
-	return "", refused(smtpservers.InvalidNew(c.Form().Get("name"), c.Form().Get("template")))
+	return "", webform.Refused(smtpservers.InvalidNew(c.Form().Get("name"), c.Form().Get("template")))
 }
 
 // RenameSMTPServer renames the active SMTP server.
 func RenameSMTPServer(c *webauth.Context) (string, error) {
 	name := c.Form().Get("name")
-	if err := refused(smtpservers.InvalidName(name)); err != nil {
+	if err := webform.Refused(smtpservers.InvalidName(name)); err != nil {
 		return "", err
 	}
 	return "SMTP server renamed.", change(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
@@ -319,7 +298,7 @@ func DeleteSMTPServer(c *webauth.Context) (message string, err error) {
 			return err
 		}
 		if !deleted {
-			return webform.Refusal("This is the only SMTP server. To stop using SMTP, select another provider.")
+			return webauth.Refusal("This is the only SMTP server. To stop using SMTP, select another provider.")
 		}
 		message = "SMTP server " + name + " deleted. Now using " + smtpservers.Name(settings) + "."
 		return storeEmail(u, settings)

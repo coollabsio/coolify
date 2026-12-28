@@ -11,7 +11,6 @@ import (
 	"app/internal/activity"
 	"app/internal/apiwrite"
 	"app/internal/containerstatus"
-	"app/internal/databaseops"
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/phptime"
@@ -21,6 +20,7 @@ import (
 	"app/internal/serverupdates"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -167,13 +167,13 @@ func validFrequency(frequency string, now time.Time) (bool, error) {
 	}
 	cron, err := schedule.Parse(frequency)
 	if err != nil {
-		return false, refusal(err.Error())
+		return false, webauth.Refusal(err.Error())
 	}
 	var previous time.Time
 	at := now.UTC()
 	for range 5 {
 		if at, err = cron.Next(at); err != nil {
-			return false, refusal("Impossible CRON expression")
+			return false, webauth.Refusal("Impossible CRON expression")
 		}
 		if !previous.IsZero() && at.Sub(previous) < time.Hour {
 			return false, nil
@@ -197,9 +197,9 @@ func PatchesSave(c *webauth.Context) (*webauth.Response, error) {
 		return nil, webauth.Errors(errs)
 	}
 	if err := savePatchSettings(c, s, phpvalue.Trim(in.Text("patchCheckFrequency")), phpvalue.Trim(in.Text("autoSecurityUpdatesTime"))); err == nil {
-		flashToast(c, "success", "Patch settings saved.")
+		webshell.FlashToast(c, webshell.HtmlToast("success", "Patch settings saved."))
 	} else if text, ok := messageOf(err); ok {
-		flashToast(c, "error", escape(text))
+		webshell.FlashToast(c, webshell.Toast("error", text))
 	} else {
 		return nil, err
 	}
@@ -217,11 +217,11 @@ func savePatchSettings(c *webauth.Context, s *servers.Server, frequency, at stri
 			return err
 		}
 		if !valid {
-			return refusal("Invalid check frequency. Use a cron expression or a preset (daily, weekly, monthly) that runs at most once per hour.")
+			return webauth.Refusal("Invalid check frequency. Use a cron expression or a preset (daily, weekly, monthly) that runs at most once per hour.")
 		}
 	}
 	if !serverupdates.ValidTime(at) {
-		return refusal(invalidUpdateTime)
+		return webauth.Refusal(invalidUpdateTime)
 	}
 	if s.Is("is_auto_security_updates_enabled") && at != s.Setting("auto_security_updates_time") {
 		if err := applySecurityUpdates(c, s, true, at); err != nil {
@@ -251,11 +251,11 @@ func auditPatching(c *webauth.Context, s *servers.Server, action string, failed 
 // applySecurityUpdates is SaveServerPatchSettings::applyAutomaticSecurityUpdates().
 func applySecurityUpdates(c *webauth.Context, s *servers.Server, enabled bool, at string) error {
 	if s.IsTransferredAway() {
-		return refusal(managedElsewhere)
+		return webauth.Refusal(managedElsewhere)
 	}
 	manager := jsonColumn(s, "patch_check_result").Get("package_manager")
 	if !serverupdates.Automatic(manager) {
-		return refusal(`Automatic security updates are supported only on Debian, Ubuntu, and RHEL-family servers. Run "Check for updates" first, so Coolify knows the package manager.`)
+		return webauth.Refusal(`Automatic security updates are supported only on Debian, Ubuntu, and RHEL-family servers. Run "Check for updates" first, so Coolify knows the package manager.`)
 	}
 	env, err := webaction.Environment(c)
 	if err != nil {
@@ -283,7 +283,7 @@ func PatchesAutomatic(c *webauth.Context) (*webauth.Response, error) {
 	}
 	enabled, at := !s.Is("is_auto_security_updates_enabled"), phpvalue.Trim(in.Text("autoSecurityUpdatesTime"))
 	if !serverupdates.ValidTime(at) {
-		return dialog(c, "error", invalidUpdateTime)
+		return webshell.AnswerToast(c, webshell.HtmlToast("error", invalidUpdateTime))
 	}
 	if err := applySecurityUpdates(c, s, enabled, at); err != nil {
 		return dialogError(c, err)
@@ -300,9 +300,9 @@ func PatchesAutomatic(c *webauth.Context) (*webauth.Response, error) {
 		return dialogError(c, err)
 	}
 	if enabled {
-		return dialog(c, "success", "Automatic security updates turned on.")
+		return webshell.AnswerToast(c, webshell.HtmlToast("success", "Automatic security updates turned on."))
 	}
-	return dialog(c, "success", "Automatic security updates turned off.")
+	return webshell.AnswerToast(c, webshell.HtmlToast("success", "Automatic security updates turned off."))
 }
 
 // PatchesLog is ServerSecurityPatchesController::automaticUpdatesLog().
@@ -312,11 +312,11 @@ func PatchesLog(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	if s.IsTransferredAway() {
-		return dialog(c, "error", managedElsewhere)
+		return webshell.AnswerToast(c, webshell.HtmlToast("error", managedElsewhere))
 	}
 	manager := jsonColumn(s, "patch_check_result").Get("package_manager")
 	if !serverupdates.Automatic(manager) {
-		return dialog(c, "error", escape(`The update log is available only on Debian, Ubuntu, and RHEL-family servers. Run "Check for updates" first, so Coolify knows the package manager.`))
+		return webshell.AnswerToast(c, webshell.Toast("error", `The update log is available only on Debian, Ubuntu, and RHEL-family servers. Run "Check for updates" first, so Coolify knows the package manager.`))
 	}
 	output, err := run(c, s, remote.Opts{}, serverupdates.LogCommand(manager))
 	if err != nil {
@@ -386,9 +386,9 @@ func PatchesUpdate(c *webauth.Context) (*webauth.Response, error) {
 	switch {
 	case all || len(packages) > 0:
 	case len(asked) == 1:
-		return dialog(c, "error", "This package has no update in the last check.")
+		return webshell.AnswerToast(c, webshell.HtmlToast("error", "This package has no update in the last check."))
 	default:
-		return dialog(c, "error", "Select the packages to update.")
+		return webshell.AnswerToast(c, webshell.HtmlToast("error", "Select the packages to update."))
 	}
 	started, err := updatePackages(c, s, all, packages)
 	if err != nil {
@@ -402,31 +402,31 @@ func updatePackages(c *webauth.Context, s *servers.Server, all bool, packages []
 	result := jsonColumn(s, "patch_check_result")
 	manager := result.Get("package_manager")
 	if s.IsTransferredAway() {
-		return 0, refusal(managedElsewhere)
+		return 0, webauth.Refusal(managedElsewhere)
 	}
 	if !apiwrite.Bool(manager) || !apiwrite.Bool(result.Get("osId")) {
-		return 0, refusal(`Run "Check for updates" first.`)
+		return 0, webauth.Refusal(`Run "Check for updates" first.`)
 	}
 	if ready, err := respondsNow(c, s); err != nil {
 		return 0, err
 	} else if !ready {
-		return 0, refusal(notReady)
+		return 0, webauth.Refusal(notReady)
 	}
 	names := []string{}
 	for _, name := range packages {
 		if !serverupdates.ValidPackage(name) {
-			return 0, refusal("Invalid package name. Package names can only contain alphanumeric characters, hyphens, underscores, periods, plus signs, and colons.")
+			return 0, webauth.Refusal("Invalid package name. Package names can only contain alphanumeric characters, hyphens, underscores, periods, plus signs, and colons.")
 		}
 		if !slices.Contains(names, name) {
 			names = append(names, name)
 		}
 	}
 	if !all && serverupdates.FullUpgradeOnly(manager) {
-		return 0, refusal(`This operating system supports only a full system upgrade. Use "Update all packages".`)
+		return 0, webauth.Refusal(`This operating system supports only a full system upgrade. Use "Update all packages".`)
 	}
 	commands := serverupdates.UpgradeCommands(manager, names)
 	if commands == nil {
-		return 0, refusal("OS not supported")
+		return 0, webauth.Refusal("OS not supported")
 	}
 	audited := any(packages)
 	if all {
@@ -451,7 +451,7 @@ func respondsNow(c *webauth.Context, s *servers.Server) (bool, error) {
 
 // startPackages starts the commands of a package action and returns its activity.
 func startPackages(c *webauth.Context, s *servers.Server, commands []string, manager any, names []string, audited any, action string) (started int64, err error) {
-	id := databaseops.UUID()
+	id := phpvalue.UUID()
 	data := handoff.Args{"update_id": id, "server_uuid": s.UUID, "packages": names, "package_manager": manager,
 		"actor_id": c.User.ID, "actor_name": c.User.Name, "actor_email": c.User.Email}
 	if action != "" {
@@ -474,17 +474,17 @@ func PatchesRemoveUnused(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	if s.IsTransferredAway() {
-		return dialog(c, "error", managedElsewhere)
+		return webshell.AnswerToast(c, webshell.HtmlToast("error", managedElsewhere))
 	}
 	manager := jsonColumn(s, "patch_check_result").Get("package_manager")
 	commands := serverupdates.CleanupCommands(manager)
 	if commands == nil {
-		return dialog(c, "error", "Coolify cannot remove unused packages on this operating system.")
+		return webshell.AnswerToast(c, webshell.HtmlToast("error", "Coolify cannot remove unused packages on this operating system."))
 	}
 	if ready, err := respondsNow(c, s); err != nil {
 		return nil, err
 	} else if !ready {
-		return dialog(c, "error", notReady)
+		return webshell.AnswerToast(c, webshell.HtmlToast("error", notReady))
 	}
 	started, err := startPackages(c, s, commands, manager, []string{}, "unused", "remove_unused")
 	if err != nil {
@@ -500,7 +500,7 @@ func PatchesReboot(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	if s.IsTransferredAway() {
-		return dialog(c, "error", managedElsewhere)
+		return webshell.AnswerToast(c, webshell.HtmlToast("error", managedElsewhere))
 	}
 	if err := reboot(c, s); err != nil {
 		if failed := auditPatching(c, s, "reboot_requested", true, "result", "failed", "error", "RuntimeException"); failed != nil {
@@ -511,7 +511,7 @@ func PatchesReboot(c *webauth.Context) (*webauth.Response, error) {
 	if err := auditPatching(c, s, "reboot_requested", false, "result", "started"); err != nil {
 		return nil, err
 	}
-	return dialog(c, "success", "Reboot started. The server is back in a few minutes, and Coolify then checks it again.")
+	return webshell.AnswerToast(c, webshell.HtmlToast("success", "Reboot started. The server is back in a few minutes, and Coolify then checks it again."))
 }
 
 // reboot is RebootServer. The check after it clears the state "Reboot required".
@@ -521,14 +521,14 @@ func reboot(c *webauth.Context, s *servers.Server) error {
 		return err
 	}
 	if !env.Functional(s.Server) {
-		return refusal(notReady)
+		return webauth.Refusal(notReady)
 	}
 	output, err := run(c, s, remote.Opts{}, serverupdates.RebootCommand)
 	if err != nil {
 		return err
 	}
 	if !strings.Contains(output, "REBOOT_SCHEDULED") {
-		return refusal("The reboot could not be started.")
+		return webauth.Refusal("The reboot could not be started.")
 	}
 	return env.Queue.Push(c, handoff.Job{Class: `App\Jobs\ServerPatchCheckJob`, Args: handoff.Args{"server": handoff.Model("Server", s.ID), "manual": true}, Delay: rebootDelay})
 }
@@ -540,7 +540,7 @@ func PatchesTestEmail(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	if c.App.Env != "local" {
-		return dialog(c, "error", "Test email functionality is only available in development mode.")
+		return webshell.AnswerToast(c, webshell.HtmlToast("error", "Test email functionality is only available in development mode."))
 	}
 	data := jsonColumn(s, "patch_check_result")
 	if len(updatesOf(data, "updates")) == 0 {
@@ -562,5 +562,5 @@ func PatchesTestEmail(c *webauth.Context) (*webauth.Response, error) {
 	}); err != nil {
 		return nil, err
 	}
-	return dialog(c, "success", "Test email sent successfully! Check your email inbox.")
+	return webshell.AnswerToast(c, webshell.HtmlToast("success", "Test email sent successfully! Check your email inbox."))
 }

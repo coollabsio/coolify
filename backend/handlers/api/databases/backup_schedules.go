@@ -42,9 +42,9 @@ func parsePage(r *http.Request, volume bool) (pagination, *apipage.Validation) {
 
 func failBackups(w http.ResponseWriter, err error, missing string) {
 	if errors.Is(err, sql.ErrNoRows) {
-		reply(w, 404, map[string]string{"message": missing})
+		apipage.Message(w, 404, missing)
 	} else {
-		reply(w, 500, map[string]string{"message": "Server Error"})
+		apipage.Failed(w)
 	}
 }
 
@@ -92,14 +92,14 @@ func Backups(c *api.Context) {
 		failBackups(c.W, err, "Backup configuration not found.")
 		return
 	}
-	reply(c.W, 200, schedules)
+	apipage.Write(c.W, 200, schedules)
 }
 
 // BackupExecutions lists the executions of a backup schedule of a database.
 func BackupExecutions(c *api.Context) {
 	backup := c.R.PathValue("scheduled_backup_uuid")
 	if backup == "0" {
-		reply(c.W, 400, map[string]string{"message": "Scheduled backup UUID is required."})
+		apipage.Message(c.W, 400, "Scheduled backup UUID is required.")
 		return
 	}
 	tx, owner, ok := openBackups(c, "database", "Database not found.")
@@ -117,7 +117,7 @@ func BackupExecutions(c *api.Context) {
 	}
 	page, invalid := parsePage(c.R, false)
 	if invalid != nil {
-		reply(c.W, 422, invalid)
+		apipage.Write(c.W, 422, invalid)
 		return
 	}
 	body, total, err := databaseExecutions(ctx, tx, c.Write, owner, id, page)
@@ -128,7 +128,7 @@ func BackupExecutions(c *api.Context) {
 		failBackups(c.W, err, "Backup configuration not found.")
 		return
 	}
-	reply(c.W, 200, body)
+	apipage.Write(c.W, 200, body)
 }
 
 // ApplicationStorageBackup gives the backup schedule of a storage of an application.
@@ -156,14 +156,14 @@ func storageBackup(c *api.Context, kind string) {
 	}
 	defer tx.Rollback()
 	if _, schedule, ok := findVolumeSchedule(c, tx, owner); ok {
-		reply(c.W, 200, schedule)
+		apipage.Write(c.W, 200, schedule)
 	}
 }
 
 func storageBackupExecutions(c *api.Context, kind string) {
 	page, invalid := parsePage(c.R, true)
 	if invalid != nil {
-		reply(c.W, 422, invalid)
+		apipage.Write(c.W, 422, invalid)
 		return
 	}
 	tx, owner, ok := openBackups(c, kind, "Resource not found.")
@@ -180,7 +180,7 @@ func storageBackupExecutions(c *api.Context, kind string) {
 		failBackups(c.W, err, "Backup configuration not found.")
 		return
 	}
-	reply(c.W, 200, body)
+	apipage.Write(c.W, 200, body)
 }
 
 // findVolumeSchedule answers the request itself when the storage has no schedule.

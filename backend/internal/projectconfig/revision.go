@@ -15,10 +15,7 @@ func (l *Link) placement(u *apiwrite.Unit) (DefaultPlacement, error) {
 		return DefaultPlacement{}, err
 	}
 	place := DefaultPlacement{Server: server.Name}
-	kind := "standalone_docker"
-	if phpvalue.OrEmpty(l.DestinationType) == `App\Models\SwarmDocker` {
-		kind = "swarm_docker"
-	}
+	kind := apiwrite.Destination(phpvalue.OrEmpty(l.DestinationType)).Type
 	destinations, err := u.List(kind, "id", "id=$1 AND server_id=$2", l.DestinationID, server.ID)
 	if err != nil || len(destinations) == 0 {
 		return place, err
@@ -95,7 +92,7 @@ func heldValue(held []Held) any {
 
 // Record is ConfigRevisions::record(): it plans a file and stores the plan as a revision.
 func (c *Context) Record(f File) (*models.EnvironmentConfigRevision, error) {
-	attributes := apiwrite.M("link_id", c.Link.ID, "trigger", f.Trigger, "commit_sha", f.Commit, "file_hash", hash(f.Raw), "file_contents", f.Raw,
+	attributes := apiwrite.M("link_id", c.Link.ID, "trigger", f.Trigger, "commit_sha", f.Commit, "file_hash", phpvalue.SHA256(f.Raw), "file_contents", f.Raw,
 		"created_by", nil, "held_deployments", heldValue(f.Held))
 	if c.Actor {
 		attributes.Set("created_by", c.P.UserID)

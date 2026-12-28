@@ -15,6 +15,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/inertia"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -48,7 +49,7 @@ func frame(p *resources.Page, title string, more ...any) (inertia.Props, error) 
 func Index(p *resources.Page) (*webauth.Response, error) {
 	pullRequest, valid := pullRequestOf(p.Query("pull_request_id"))
 	if !valid {
-		p.Flash("toast", map[string]any{"type": "error", "title": "Error", "description": "Invalid Pull Request ID in URL. Filter cleared."})
+		webshell.FlashToast(p.Context, webshell.HtmlToast("error", "Invalid Pull Request ID in URL. Filter cleared."))
 	}
 	props, err := frame(p, "Deployments", "history", inertia.Lazy(func() (any, error) { return historyProps(p.Context, p.Unit, resourcepage.Of(p), pullRequest, 10) }))
 	if err != nil {

@@ -1,14 +1,13 @@
 package resources
 
 import (
-	"crypto/md5"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/lifecycle"
+	"app/internal/remote"
 	"app/internal/resourcestatus"
 	"app/internal/servicefiles"
 	"app/models"
@@ -26,8 +25,8 @@ type Host struct {
 	Proxy string
 }
 
-const hostColumns = `s.id,s.ip,s.name,COALESCE(c.is_swarm_manager,false) OR COALESCE(c.is_swarm_worker,false),
- COALESCE(c.is_reachable AND c.is_usable AND NOT c.force_disabled,false) AND trim(s.ip) NOT IN ('','1.2.3.4','0.0.0.0','::'),COALESCE(s.proxy->>'type','')`
+const hostColumns = `s.id,s.ip,s.name,COALESCE(t.is_swarm_manager,false) OR COALESCE(t.is_swarm_worker,false),
+ ` + remote.FunctionalServer + `,COALESCE(s.proxy->>'type','')`
 
 func scanHost(row interface{ Scan(...any) error }) (*Host, error) {
 	h := &Host{}
@@ -54,23 +53,15 @@ func (p *Page) Host() (*Host, error) {
 
 // destinationHost is $resource->destination->server.
 func (p *Page) destinationHost() (*Host, error) {
-	table := "standalone_dockers"
-	if p.Record.Raw("destination_type") == apiwrite.ModelOf("swarm_docker").Class {
-		table = "swarm_dockers"
-	}
-	var id any
-	err := p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT server_id FROM "+table+" WHERE id=$1", p.Record.Raw("destination_id")).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
+	id, err := p.Unit.LiveDestinationServer(p.Record.Text("destination_type"), p.Record.Raw("destination_id"))
+	if err != nil || id == nil {
 		return nil, err
 	}
-	return p.hostByID(id)
+	return p.hostByID(*id)
 }
 
 func (p *Page) hostByID(id any) (*Host, error) {
-	host, err := scanHost(p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT "+hostColumns+" FROM servers s LEFT JOIN server_settings c ON c.server_id=s.id WHERE s.id=$1 AND s.deleted_at IS NULL", id))
+	host, err := scanHost(p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT "+hostColumns+" FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id WHERE s.id=$1 AND s.deleted_at IS NULL", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -85,7 +76,7 @@ type extraHost struct {
 
 func (p *Page) extraHosts() ([]extraHost, error) {
 	rows, err := p.Unit.Tx.QueryContext(p.Unit.Ctx, "SELECT "+hostColumns+`,COALESCE(a.status,'') FROM additional_destinations a JOIN servers s ON s.id=a.server_id
- LEFT JOIN server_settings c ON c.server_id=s.id WHERE a.application_id=$1 AND s.deleted_at IS NULL ORDER BY a.ctid`, p.Record.ID())
+ LEFT JOIN server_settings t ON t.server_id=s.id WHERE a.application_id=$1 AND s.deleted_at IS NULL ORDER BY a.ctid`, p.Record.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -122,11 +113,8 @@ func (p *Page) status() (string, error) {
 }
 
 func (p *Page) gitBased() bool {
-	return !filled(p.Record.Raw("dockerfile")) && !apiwrite.Bool(p.Record.Raw("is_archive_source")) && p.Record.Text("build_pack") != "dockerimage"
+	return !apiwrite.Bool(p.Record.Raw("dockerfile")) && !apiwrite.Bool(p.Record.Raw("is_archive_source")) && p.Record.Text("build_pack") != "dockerimage"
 }
-
-// filled is a value that is true for PHP.
-func filled(value any) bool { return apiwrite.Bool(value) }
 
 // configurationChanged is isConfigurationChanged($save) of a database or a service.
 func (p *Page) configurationChanged(save bool) (bool, error) {
@@ -134,11 +122,6 @@ func (p *Page) configurationChanged(save bool) (bool, error) {
 		return servicefiles.Changed(p.Unit, p.Record, save)
 	}
 	return servicefiles.DatabaseChanged(p.Unit, p.Record, save)
-}
-
-func md5Text(text string) string {
-	sum := md5.Sum([]byte(text))
-	return hex.EncodeToString(sum[:])
 }
 
 // app is the application with its settings and its server, for the shared packages.

@@ -16,7 +16,6 @@ import (
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
-	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -46,7 +45,7 @@ func loadFilters(u *apiwrite.Unit, app *resourcepage.Resource, pullRequest strin
 	out := filterOptions{PullRequests: []option{{"", "All deployments"}}, Statuses: []option{}, Sources: []option{}, Servers: []option{}}
 	id := apiwrite.String(app.ID())
 	texts := func(query string, args ...any) (list []string, err error) {
-		err = each(u, query, func(rows *sql.Rows) error {
+		err = apiwrite.Each(u.Ctx, u.Tx, query, func(rows *sql.Rows) error {
 			var text sql.NullString
 			if err := rows.Scan(&text); err != nil {
 				return err
@@ -85,7 +84,7 @@ func loadFilters(u *apiwrite.Unit, app *resourcepage.Resource, pullRequest strin
 			out.Sources = append(out.Sources, option{"source:" + source.Value, source.Label})
 		}
 	}
-	return out, each(u, "SELECT DISTINCT server_id,server_name FROM application_deployment_queues WHERE application_id=$1 AND server_id IS NOT NULL ORDER BY server_name,server_id", func(rows *sql.Rows) error {
+	return out, apiwrite.Each(u.Ctx, u.Tx, "SELECT DISTINCT server_id,server_name FROM application_deployment_queues WHERE application_id=$1 AND server_id IS NOT NULL ORDER BY server_name,server_id", func(rows *sql.Rows) error {
 		var server int64
 		var name sql.NullString
 		if err := rows.Scan(&server, &name); err != nil {
@@ -101,20 +100,6 @@ func loadFilters(u *apiwrite.Unit, app *resourcepage.Resource, pullRequest strin
 		out.Servers = append(out.Servers, option{value, name.String})
 		return nil
 	}, id)
-}
-
-func each(u *apiwrite.Unit, query string, scan func(*sql.Rows) error, args ...any) error {
-	rows, err := u.Tx.QueryContext(u.Ctx, query, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		if err := scan(rows); err != nil {
-			return err
-		}
-	}
-	return rows.Err()
 }
 
 // search holds what the user filters the history by.
@@ -387,7 +372,7 @@ func History(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
 		s.pullRequest = in.Text("pull_request_id")
 	}
 	valid := slices.Concat(options.Statuses, options.Sources, options.Servers)
-	for _, value := range webaction.Elements(in.Get("filters")) {
+	for _, value := range phpvalue.Items(in.Get("filters")) {
 		filter := apiwrite.String(value)
 		if slices.ContainsFunc(valid, func(o option) bool { return o.Value == filter }) && !slices.Contains(s.filters, filter) {
 			s.filters = append(s.filters, filter)

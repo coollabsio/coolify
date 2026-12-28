@@ -11,8 +11,9 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/privatekeys"
 	"app/internal/sshkeys"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webform"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -80,7 +81,7 @@ func GeneratePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 		}
 		return keyList(c, nil)
 	}
-	webform.Toast(c, "success", "Private key generated successfully.")
+	webshell.FlashToast(c, webshell.Toast("success", "Private key generated successfully."))
 	return keyList(c, nil)
 }
 
@@ -98,7 +99,7 @@ func flashKeyError(c *webauth.Context, err error) error {
 	if !ok {
 		return err
 	}
-	webform.Toast(c, "error", text)
+	webshell.FlashToast(c, webshell.Toast("error", text))
 	return nil
 }
 
@@ -128,7 +129,7 @@ func CleanupPrivateKeys(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.JSON(200, inertia.P("toast", webform.ToastJSON("success", "Unused keys have been cleaned up.")))
+	return c.JSON(200, inertia.P("toast", webshell.HtmlToast("success", "Unused keys have been cleaned up.")))
 }
 
 func InspectPrivateKey(c *webauth.Context) (*webauth.Response, error) {
@@ -144,7 +145,7 @@ func StorePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 	in := privatekeys.Input(c)
 	if errs := privatekeys.Check(in); errs.Any() {
 		if c.WantsJSON() {
-			return c.JSON(422, inertia.P("errors", webform.Errors(errs)))
+			return c.JSON(422, inertia.P("errors", webaction.FirstMessages(errs)))
 		}
 		return keyList(c, errs)
 	}
@@ -160,7 +161,7 @@ func StorePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 		if !ok {
 			return nil, err
 		}
-		return c.JSON(400, inertia.P("toast", webform.ToastJSON("error", webform.Escape(text))))
+		return c.JSON(400, inertia.P("toast", webshell.Toast("error", text)))
 	case err != nil:
 		if err := flashKeyError(c, err); err != nil {
 			return nil, err
@@ -170,7 +171,7 @@ func StorePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 		return c.JSON(200, inertia.P("redirect", c.Path("security.private-key.index")))
 	}
 	c.Flash("privateKeyCreated", true)
-	webform.Toast(c, "success", "Private key created successfully.")
+	webshell.FlashToast(c, webshell.Toast("success", "Private key created successfully."))
 	return keyList(c, nil)
 }
 
@@ -356,7 +357,7 @@ func UpdatePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 		return keyList(c, errs)
 	}
 	c.Flash("privateKeyUpdated", true)
-	webform.Toast(c, "success", "Private key updated.")
+	webshell.FlashToast(c, webshell.Toast("success", "Private key updated."))
 	return keyList(c, nil)
 }
 
@@ -373,7 +374,7 @@ func DeletePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	if used {
-		return c.JSON(200, inertia.P("deleted", false, "toast", webform.ToastJSON("error", "This private key is currently used by a server, application, or Git app and cannot be deleted.")))
+		return c.JSON(200, inertia.P("deleted", false, "toast", webshell.HtmlToast("error", "This private key is currently used by a server, application, or Git app and cannot be deleted.")))
 	}
 	return c.JSON(200, inertia.P("deleted", true))
 }
@@ -384,7 +385,7 @@ const revealAttempts = 5
 func RevealPrivateKey(c *webauth.Context) (*webauth.Response, error) {
 	var props inertia.Props
 	refused := func(password any, text string) inertia.Props {
-		return inertia.P("key", nil, "passwordError", password, "toast", webform.ToastJSON("error", webform.Escape(text)))
+		return inertia.P("key", nil, "passwordError", password, "toast", webshell.Toast("error", text))
 	}
 	err := changeKey(c, func(u *apiwrite.Unit, key *models.PrivateKey) error {
 		allowed, wait, err := c.Limit("private-key-reveal:"+strconv.FormatInt(c.User.ID, 10), revealAttempts, 60)
@@ -444,11 +445,11 @@ func RotatePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 	var refused privatekeys.Refusal
 	switch err := privatekeys.Rotate(c, opened, text(kind)); {
 	case errors.As(err, &refused) && (refused == privatekeys.NoServer || refused == privatekeys.Rotating):
-		return c.JSON(200, inertia.P("toast", webform.ToastJSON("error", webform.Escape(string(refused)))))
+		return c.JSON(200, inertia.P("toast", webshell.Toast("error", string(refused))))
 	case err != nil:
 		return nil, err
 	}
-	return c.JSON(200, inertia.P("toast", webform.ToastJSON("success", "Key rotation started.")))
+	return c.JSON(200, inertia.P("toast", webshell.HtmlToast("success", "Key rotation started.")))
 }
 
 // ShowPrivateKey is the address of a key from before the keys had one page.

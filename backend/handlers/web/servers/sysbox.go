@@ -100,7 +100,7 @@ func (s *Server) sysboxCommands(c *webauth.Context) ([]string, error) {
 		return nil, err
 	}
 	if strings.TrimSpace(found) == "" {
-		return nil, webaction.Refusal("Automatic Sysbox installation is only available on Debian and Ubuntu servers. Install Sysbox manually: https://github.com/nestybox/sysbox/blob/master/docs/user-guide/install-package.md")
+		return nil, webauth.Refusal("Automatic Sysbox installation is only available on Debian and Ubuntu servers. Install Sysbox manually: https://github.com/nestybox/sysbox/blob/master/docs/user-guide/install-package.md")
 	}
 	architecture, err := run("dpkg --print-architecture")
 	if err != nil {
@@ -109,14 +109,14 @@ func (s *Server) sysboxCommands(c *webauth.Context) ([]string, error) {
 	architecture = strings.TrimSpace(architecture)
 	checksum, known := sysboxChecksums[architecture]
 	if !known {
-		return nil, webaction.Refusal("Sysbox packages are not available for the " + architecture + " architecture.")
+		return nil, webauth.Refusal("Sysbox packages are not available for the " + architecture + " architecture.")
 	}
 	kernel, err := run("uname -r")
 	if err != nil {
 		return nil, err
 	}
 	if kernel = strings.TrimSpace(kernel); !kernelHasMounts(kernel) {
-		return nil, webaction.Refusal("Sysbox needs Linux kernel 5.12 or newer. This server runs " + kernel + ".")
+		return nil, webauth.Refusal("Sysbox needs Linux kernel 5.12 or newer. This server runs " + kernel + ".")
 	}
 	current, err := run("cat " + daemonConfig + " 2>/dev/null || true")
 	if err != nil {
@@ -165,18 +165,18 @@ func withNetworkSettings(current, bridge string) (string, error) {
 		value, _ := apiwrite.Decode([]byte(current))
 		object, ok := value.(*apiwrite.Map)
 		if !ok {
-			return "", webaction.Refusal(daemonConfig + " is not a valid JSON object. Fix it, then install Sysbox again.")
+			return "", webauth.Refusal(daemonConfig + " is not a valid JSON object. Fix it, then install Sysbox again.")
 		}
 		config = object
 	}
-	address, pools := filled(config.Get("bip")), filled(config.Get("default-address-pools"))
+	address, pools := apiwrite.Filled(config.Get("bip")), apiwrite.Filled(config.Get("default-address-pools"))
 	if address && pools {
 		return "", nil
 	}
 	if !address {
 		match := bridgeNetwork.FindStringSubmatch(strings.TrimSpace(bridge))
 		if match == nil {
-			return "", webaction.Refusal("Could not read the address of the default Docker bridge network.")
+			return "", webauth.Refusal("Could not read the address of the default Docker bridge network.")
 		}
 		config.Set("bip", match[1]+"/"+match[2])
 	}

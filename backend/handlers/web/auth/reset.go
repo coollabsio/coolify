@@ -8,10 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"html"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"app/internal/apiwrite"
@@ -21,6 +19,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/websession"
+	"app/internal/webshell"
 	"app/models"
 
 	"go.laravel.com/hash"
@@ -47,7 +46,7 @@ func SendResetLink(c *webauth.Context) (*webauth.Response, error) {
 		return nil, webauth.Errors(invalid)
 	}
 	// The answer comes first. Its time and an error of the email do not tell whether the account exists.
-	background, email := context.WithoutCancel(c), apiwrite.Lower(c.Input.String("email"))
+	background, email := context.WithoutCancel(c), phpvalue.ASCIILower(c.Input.String("email"))
 	webauth.Background("send a password reset link", func() {
 		ctx, cancel := context.WithTimeout(background, 2*time.Minute)
 		defer cancel()
@@ -202,7 +201,7 @@ func UpdatePassword(c *webauth.Context) (*webauth.Response, error) {
 		return nil, invalid
 	}
 	invalid := c.Form().Validate(nil, apiwrite.F("current_password", "required|string"))
-	if given, ok := c.Input["current_password"].(string); ok && websession.Trim(given) != "" {
+	if given, ok := c.Input["current_password"].(string); ok && phpvalue.Filled(given) {
 		var refused *webauth.Invalid
 		if err := c.ConfirmPassword(given); errors.As(err, &refused) {
 			invalid.Add("current_password", "The provided password does not match your current password.")
@@ -258,14 +257,9 @@ func StoreForcedReset(c *webauth.Context) (*webauth.Response, error) {
 			}
 			return c.Redirect(c.Path("dashboard")), nil
 		}
-		message = messages[0]
-		if more := len(messages) - 1; more == 1 {
-			message += " (and 1 more error)"
-		} else if more > 1 {
-			message += fmt.Sprintf(" (and %d more errors)", more)
-		}
+		message = apiwrite.Summary(messages[0], len(messages))
 	}
-	c.Flash("toast", map[string]any{"type": "error", "title": "Error", "description": strings.ReplaceAll(html.EscapeString(message), "&#34;", "&quot;")})
+	webshell.FlashToast(c, webshell.Toast("error", message))
 	page := c.Path("auth.force-password-reset")
 	if ui := c.Query("ui"); ui != "" && ui != "0" {
 		page += "?ui=" + ui

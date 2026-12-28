@@ -12,6 +12,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/domains"
 	"app/internal/gitsource"
+	"app/internal/phpvalue"
 )
 
 // settingsOf is applicationSettingsFromRequest().
@@ -134,7 +135,7 @@ func checkData(c *apiwrite.Call, in apiwrite.Input, server *application.Server, 
 		if !ok {
 			return apiwrite.InvalidField("custom_labels", "The custom_labels should be base64 encoded.")
 		}
-		in.Set("custom_labels", encodeBase64(labels))
+		in.Set("custom_labels", phpvalue.Base64(labels))
 	}
 	if !in.Has("domains") || !server.RunsProxy() {
 		return nil
@@ -195,9 +196,9 @@ func checkComposeDomains(c *apiwrite.Call, items []composeDomain, uuid, end stri
 	var urls, errs, duplicates []string
 	for _, item := range items {
 		text, _ := item.domain.(string)
-		text = php.StrTrim(strings.TrimSuffix(strings.TrimPrefix(text, ","), ","))
+		text = phpvalue.StrTrim(strings.TrimSuffix(strings.TrimPrefix(text, ","), ","))
 		for url := range strings.SplitSeq(text, ",") {
-			if url = php.StrTrim(url); !apiwrite.Bool(url) {
+			if url = phpvalue.StrTrim(url); !apiwrite.Bool(url) {
 				continue
 			}
 			if slices.Contains(urls, url) && !slices.Contains(duplicates, url) {
@@ -287,7 +288,7 @@ func teamSource(c *apiwrite.Call, kind, uuid string) (*apiwrite.Record, error) {
 }
 
 func sourceAttributes(source *apiwrite.Record, path string, id any) *apiwrite.Map {
-	return apiwrite.M("git_repository", php.StrTrim(path), "source_type", source.Model.Class, "source_id", source.ID(), "repository_project_id", id)
+	return apiwrite.M("git_repository", phpvalue.StrTrim(path), "source_type", source.Model.Class, "source_id", source.ID(), "repository_project_id", id)
 }
 
 // githubSource is githubAppRepository().

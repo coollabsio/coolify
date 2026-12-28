@@ -147,13 +147,6 @@ func found(id int64, name, kind string, fields ...any) *phpserialize.Value {
 	return item
 }
 
-func textOr(text *string) string {
-	if text == nil {
-		return ""
-	}
-	return *text
-}
-
 // searchable is BuildSearchIndex::searchableResources() for the records that the user can see.
 func searchable(c *webauth.Context, access *webauth.Access) (*phpserialize.Value, error) {
 	items := phpserialize.List()
@@ -212,7 +205,7 @@ func searchApplications(c *webauth.Context, access *webauth.Access, items *phpse
 		}
 		items.Append(found(app.id, app.name, "application", "uuid", app.uuid, "description", app.description, "link", app.link(c, "application"),
 			"project", app.projectName, "environment", app.environmentName, "fqdns", strings.Join(domains[:min(2, len(domains))], ", "),
-			"search_text", phpvalue.ASCIILower(app.name+" "+textOr(app.description)+" "+strings.Join(domains, " ")+" "+app.uuid+"  application applications app apps")))
+			"search_text", phpvalue.ASCIILower(app.name+" "+phpvalue.OrEmpty(app.description)+" "+strings.Join(domains, " ")+" "+app.uuid+"  application applications app apps")))
 		return nil
 	}, visibleTo(c, access)...)
 }
@@ -277,7 +270,7 @@ func searchServices(c *webauth.Context, access *webauth.Access, items *phpserial
 		}
 		items.Append(found(service.id, service.name, "service", "uuid", service.uuid, "description", service.description, "link", service.link(c, "service"),
 			"project", service.projectName, "environment", service.environmentName, "fqdns", strings.Join(domains[:min(2, len(domains))], ", "),
-			"search_text", phpvalue.ASCIILower(service.name+" "+textOr(service.description)+" "+strings.Join(domains, " ")+" "+service.uuid+" "+strings.Join(applications, " ")+" "+
+			"search_text", phpvalue.ASCIILower(service.name+" "+phpvalue.OrEmpty(service.description)+" "+strings.Join(domains, " ")+" "+service.uuid+" "+strings.Join(applications, " ")+" "+
 				strings.Join(databases, " ")+" service services")))
 		return nil
 	}, visibleTo(c, access)...)
@@ -301,7 +294,7 @@ func searchDatabases(c *webauth.Context, access *webauth.Access, items *phpseria
 			}
 			items.Append(found(database.id, database.name, "database", "subtype", engine[1], "uuid", database.uuid, "description", database.description,
 				"link", database.link(c, "database"), "project", database.projectName, "environment", database.environmentName,
-				"search_text", phpvalue.ASCIILower(database.name+" "+database.uuid+" "+words+" "+textOr(database.description)+" database databases db")))
+				"search_text", phpvalue.ASCIILower(database.name+" "+database.uuid+" "+words+" "+phpvalue.OrEmpty(database.description)+" database databases db")))
 			return nil
 		}, visibleTo(c, access)...)
 		if err != nil {
@@ -324,7 +317,7 @@ func searchServers(c *webauth.Context, access *webauth.Access, items *phpseriali
 		for _, server := range servers {
 			items.Append(found(server.ID, server.Name, "server", "uuid", server.UUID, "description", server.Description,
 				"link", notify.BaseURL(settings)+"/server/"+server.UUID, "project", nil, "environment", nil,
-				"search_text", phpvalue.ASCIILower(server.Name+" "+server.IP+" "+textOr(server.Description)+" server servers")))
+				"search_text", phpvalue.ASCIILower(server.Name+" "+server.IP+" "+phpvalue.OrEmpty(server.Description)+" server servers")))
 		}
 		return err
 	})
@@ -379,7 +372,7 @@ func searchPlaces(c *webauth.Context, access *webauth.Access, items *phpserializ
 		}
 		environments = append(environments, found(e.ID, e.Name, "environment", "uuid", e.UUID, "description", description,
 			"link", c.RouteURL("project.resource.index", "project_uuid", p.UUID, "environment_uuid", e.UUID), "project", p.Name, "environment", nil,
-			"resource_count", resourceCount(counts[e.ID]), "search_text", phpvalue.ASCIILower(e.Name+" "+textOr(e.Description)+" "+p.Name+" environment")))
+			"resource_count", resourceCount(counts[e.ID]), "search_text", phpvalue.ASCIILower(e.Name+" "+phpvalue.OrEmpty(e.Description)+" "+p.Name+" environment")))
 		return nil
 	}, ids)
 	if err != nil {
@@ -392,7 +385,7 @@ func searchPlaces(c *webauth.Context, access *webauth.Access, items *phpserializ
 		}
 		items.Append(found(p.ID, p.Name, "project", "uuid", p.UUID, "description", p.Description, "link", link, "project", nil, "environment", nil,
 			"resource_count", resourceCount(p.Resources), "environment_count", len(p.Environments),
-			"search_text", phpvalue.ASCIILower(p.Name+" "+textOr(p.Description)+" project projects")))
+			"search_text", phpvalue.ASCIILower(p.Name+" "+phpvalue.OrEmpty(p.Description)+" project projects")))
 	}
 	for _, environment := range environments {
 		items.Append(environment)
@@ -434,7 +427,7 @@ func StoreTeam(c *webauth.Context) (*webauth.Response, error) {
 func searchCreated(c *webauth.Context, location string, err error) (*webauth.Response, error) {
 	var invalid *webauth.Invalid
 	if errors.As(err, &invalid) {
-		return c.JSON(http.StatusUnprocessableEntity, inertia.P("message", webshell.Summary(invalid.Errors)))
+		return c.JSON(http.StatusUnprocessableEntity, inertia.P("message", invalid.Summary()))
 	}
 	if err != nil {
 		return nil, err

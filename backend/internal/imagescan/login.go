@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 )
 
 const (
@@ -21,7 +22,7 @@ var (
 
 // registryHost is DockerRegistryLogins::normalizeRegistry().
 func registryHost(key string) string {
-	host := urlScheme.ReplaceAllString(strings.ToLower(strings.Trim(key, " \t\n\r\x00\v")), "")
+	host := urlScheme.ReplaceAllString(strings.ToLower(phpvalue.Trim(key)), "")
 	host, _, _ = strings.Cut(host, "/")
 	switch host {
 	case "index.docker.io", "registry-1.docker.io", "registry.hub.docker.com":

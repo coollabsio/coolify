@@ -88,7 +88,7 @@ func tagColon(ref string) int {
 // bareName is ScanImage::imageName().
 func bareName(ref string) string {
 	name, _, _ := strings.Cut(ref, "@")
-	name = apiwrite.Lower(phpvalue.Trim(name))
+	name = phpvalue.ASCIILower(phpvalue.Trim(name))
 	if colon := strings.LastIndexByte(name, ':'); colon > strings.LastIndexByte(name, '/') {
 		return name[:colon]
 	}

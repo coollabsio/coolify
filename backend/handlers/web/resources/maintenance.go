@@ -6,6 +6,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/proxy"
 	"app/internal/remote"
 	"app/internal/servers"
@@ -66,7 +67,7 @@ func SaveMaintenancePage(p *Page) (*webauth.Response, error) {
 		return nil
 	})
 	if errs := (apiwrite.Input{Map: apiwrite.M("maintenancePage", value)}).Validate(nil, apiwrite.F("maintenancePage", "nullable|string", size)); errs.Any() {
-		return Toasts(p.Context, inertia.P("fieldErrors", inertia.P("maintenancePage", errs.FirstOf("maintenancePage"))), Toast{"error", "Error", E(errs.Summary())})
+		return Toasts(p.Context, inertia.P("fieldErrors", inertia.P("maintenancePage", errs.FirstOf("maintenancePage"))), Toast{"error", "Error", phpvalue.EscapeHTML(errs.Summary())})
 	}
 	if apiwrite.Blank(value) {
 		value = nil

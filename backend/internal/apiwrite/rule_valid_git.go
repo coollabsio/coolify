@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 const invalidCharacters = "The :attribute contains invalid characters."
@@ -84,7 +85,7 @@ func httpRepositoryError(value string) string {
 		}
 		return *part
 	}
-	host := strings.Trim(Lower(text(parts.Host)), "[]")
+	host := strings.Trim(phpvalue.ASCIILower(text(parts.Host)), "[]")
 	switch path := text(parts.Path); {
 	case host == "localhost", reservedIP(host), strings.HasSuffix(host, ".local"):
 		return "The :attribute cannot point to internal hosts."
@@ -130,7 +131,7 @@ func GitBranch(_ *Validation, _ string, value any) []string {
 	if !Bool(value) {
 		return nil
 	}
-	branch := php.TrimSpace(String(value))
+	branch := phpvalue.Trim(String(value))
 	message := ""
 	switch {
 	case strings.ContainsAny(branch, ";|&$`(){}<>\"'\\!*?[]~^: #"):

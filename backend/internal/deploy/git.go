@@ -74,7 +74,7 @@ func (d *deployment) importPlan() []gitclone.Command {
 
 // needsHeadCommit is shouldResolveBranchHeadCommit().
 func (d *deployment) needsHeadCommit() bool {
-	commit := trim(d.commit)
+	commit := phpvalue.Trim(d.commit)
 	return commit == "" || commit == "HEAD"
 }
 

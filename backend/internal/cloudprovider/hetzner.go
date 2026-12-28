@@ -10,6 +10,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 )
 
 // Hetzner is HetznerService.
@@ -29,15 +30,15 @@ func (h *Hetzner) request(ctx context.Context, method, path string, query url.Va
 	}
 	if !response.Successful() {
 		message := any("Unknown error")
-		if failure, ok := Get(value, "error").(*apiwrite.Map); ok && failure.Has("message") {
+		if failure, ok := phpvalue.Dig(value, "error").(*apiwrite.Map); ok && failure.Has("message") {
 			message = failure.Get("message")
 		}
-		fields, _ := list(Get(value, "error.details.fields"))
+		fields, _ := list(phpvalue.Dig(value, "error.details.fields"))
 		names := make([]any, len(fields))
 		for i, field := range fields {
-			names[i] = Get(field, "name")
+			names[i] = phpvalue.Dig(field, "name")
 		}
-		return nil, newAPIError("Hetzner", response, message, Get(value, "error.code"), names)
+		return nil, newAPIError("Hetzner", response, message, phpvalue.Dig(value, "error.code"), names)
 	}
 	return value, nil
 }
@@ -53,12 +54,12 @@ func (h *Hetzner) pages(ctx context.Context, path, key string) ([]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		items, err := list(Get(value, key))
+		items, err := list(phpvalue.Dig(value, key))
 		if err != nil {
 			return nil, err
 		}
 		all = append(all, items...)
-		page = Get(value, "meta.pagination.next_page")
+		page = phpvalue.Dig(value, "meta.pagination.next_page")
 	}
 	return all, nil
 }
@@ -68,7 +69,7 @@ func (h *Hetzner) resource(ctx context.Context, method, path, key string, body *
 	if err != nil {
 		return nil, err
 	}
-	return object(Get(value, key))
+	return object(phpvalue.Dig(value, key))
 }
 
 func (h *Hetzner) Locations(ctx context.Context) ([]any, error) {
@@ -163,11 +164,11 @@ func (h *Hetzner) FindServerByIP(ctx context.Context, ip string) (*apiwrite.Map,
 	ip = NormalizeIPAddress(ip)
 	address, _ := netip.ParseAddr(ip)
 	return find(servers, func(server *apiwrite.Map) bool {
-		if v4 := text(Get(server, "public_net.ipv4.ip")); v4 != "" && NormalizeIPAddress(v4) == ip {
+		if v4 := text(phpvalue.Dig(server, "public_net.ipv4.ip")); v4 != "" && NormalizeIPAddress(v4) == ip {
 			return true
 		}
 		// Hetzner returns the IPv6 network (2a01:4f8:c016:bd23::/64), not the server address.
-		network, err := netip.ParsePrefix(text(Get(server, "public_net.ipv6.ip")))
+		network, err := netip.ParsePrefix(text(phpvalue.Dig(server, "public_net.ipv6.ip")))
 		return err == nil && address.Is6() && network.Contains(address)
 	}), nil
 }
@@ -175,7 +176,7 @@ func (h *Hetzner) FindServerByIP(ctx context.Context, ip string) (*apiwrite.Map,
 // NormalizeIPAddress is normalizeIpAddress(): an IPv6 address without brackets
 // in its short form.
 func NormalizeIPAddress(value string) string {
-	value = strings.Trim(value, " \t\n\r\x00\v")
+	value = phpvalue.Trim(value)
 	if address, err := netip.ParseAddr(strings.Trim(value, "[]")); err == nil && address.Is6() && address.Zone() == "" {
 		return address.String()
 	}

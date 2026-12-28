@@ -48,10 +48,6 @@ func stopped(status string) bool {
 	return strings.Contains(status, "stopped") || strings.Contains(status, "exited")
 }
 
-func reference(r *apiwrite.Record) handoff.ModelRef {
-	return handoff.Model(strings.TrimPrefix(r.Model.Class, `App\Models\`), r.ID())
-}
-
 // StopApplication queues the stop of the containers. It has no check of the status, because a stop also ends a crash loop.
 func StopApplication(u *apiwrite.Unit, app *models.Application, dockerCleanup bool) {
 	u.Dispatch(handoff.Job{Class: `App\Actions\Application\StopApplication`, Args: handoff.Args{
@@ -109,7 +105,7 @@ func StopDatabase(u *apiwrite.Unit, database *apiwrite.Record, o StopOptions) er
 	if !o.Always && stopped(database.Text("status")) {
 		return &Refusal{Already, "Database is already stopped."}
 	}
-	u.Dispatch(handoff.Job{Class: `App\Actions\Database\StopDatabase`, Args: handoff.Args{"database": reference(database), "dockerCleanup": o.DockerCleanup}})
+	u.Dispatch(handoff.Job{Class: `App\Actions\Database\StopDatabase`, Args: handoff.Args{"database": database.Ref(), "dockerCleanup": o.DockerCleanup}})
 	return nil
 }
 

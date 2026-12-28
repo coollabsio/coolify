@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/application"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 )
 
@@ -48,7 +48,7 @@ func scopeOptions(c *webauth.Context) ([]scopeOption, error) {
 		}
 	}
 	byLabel := func(options []scopeOption) {
-		slices.SortStableFunc(options, func(a, b scopeOption) int { return application.CompareNatural(a.label, b.label) })
+		slices.SortStableFunc(options, func(a, b scopeOption) int { return phpvalue.CompareNatural(a.label, b.label) })
 	}
 
 	var options []scopeOption
@@ -186,7 +186,7 @@ func compareScopes(a, b inertia.Props) int {
 	if orderA != orderB {
 		return orderA - orderB
 	}
-	return application.CompareNatural(a.Get("label").(string), b.Get("label").(string))
+	return phpvalue.CompareNatural(a.Get("label").(string), b.Get("label").(string))
 }
 
 func lower(parts []string) string { return strings.ToLower(strings.Join(parts, " ")) }

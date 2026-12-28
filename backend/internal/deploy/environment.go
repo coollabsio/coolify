@@ -8,10 +8,12 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
+	"app/internal/config"
 	"app/internal/deployqueue"
 	"app/internal/dns"
-	"app/internal/dockerconf"
 	"app/internal/envvars"
+	"app/internal/phpvalue"
+	"app/internal/remote"
 	"app/internal/secretmanager"
 	"app/models"
 )
@@ -28,7 +30,7 @@ type environmentState struct {
 
 // debugLine is a line that only a development instance writes.
 func (d *deployment) debugLine(format string, args ...any) {
-	if dockerconf.Dev() {
+	if config.Get().Local() {
 		d.line("%s", "[DEBUG] "+fmt.Sprintf(format, args...))
 	}
 }
@@ -47,7 +49,7 @@ func (d *deployment) productionDomains() *string {
 	}
 	if len(urls) == 0 {
 		for url := range strings.SplitSeq(app.Text("fqdn"), ",") {
-			if url = trim(url); php.Truthy(url) {
+			if url = phpvalue.Trim(url); php.Truthy(url) {
 				urls = append(urls, url)
 			}
 		}
@@ -75,7 +77,7 @@ func domainURLs(domains *string) (urls, hosts []string) {
 		return nil, nil
 	}
 	for domain := range strings.SplitSeq(*domains, ",") {
-		if domain = trim(domain); !compose.ValidDomain(domain) {
+		if domain = phpvalue.Trim(domain); !compose.ValidDomain(domain) {
 			continue
 		}
 		url, err := php.NewURL(domain)
@@ -101,7 +103,7 @@ func (d *deployment) deployedBranch() *string {
 // setCoolifyVariables is set_coolify_variables().
 func (d *deployment) setCoolifyVariables() {
 	d.coolifyVariables = ""
-	add := func(key, value string) { d.coolifyVariables += key + "=" + bashQuoted(value) + " " }
+	add := func(key, value string) { d.coolifyVariables += key + "=" + remote.Quote(value) + " " }
 	if d.setting.IncludeSourceCommitInBuild {
 		add("SOURCE_COMMIT", d.commit)
 	}
@@ -277,10 +279,10 @@ func (d *deployment) warnAboutPortMismatch(ports []string) {
 		}
 		return nil
 	})
-	if value == nil || !php.IsNumeric(trim(*value)) {
+	if value == nil || !php.IsNumeric(phpvalue.Trim(*value)) {
 		return
 	}
-	port := php.Int(trim(*value))
+	port := php.Int(phpvalue.Trim(*value))
 	if port == 0 || len(ports) == 0 || slices.ContainsFunc(ports, func(exposed string) bool { return php.LooseEqual(port, exposed) }) {
 		return
 	}
@@ -305,7 +307,7 @@ func (d *deployment) runtimeValue(variable *models.EnvironmentVariable) string {
 	if stored := d.storedValue(variable); stored != nil && secretmanager.HasReference(*stored) || secretmanager.HasReference(resolved) {
 		return composeQuoted(d.resolveVariable(variable), false)
 	}
-	start := php.TrimLeft(resolved)
+	start := phpvalue.TrimLeft(resolved)
 	document := (strings.HasPrefix(start, "{") || strings.HasPrefix(start, "[")) && php.ValidJSON(resolved)
 	return composeQuoted(resolved, !document && !variable.IsLiteral && !variable.IsMultiline)
 }
@@ -322,7 +324,7 @@ func (d *deployment) buildtimeVariables() *php.Array {
 	}
 	quote := func(set *php.Array) {
 		for _, key := range set.Keys() {
-			values.Set(key, bashQuoted(php.String(set.Get(key))))
+			values.Set(key, remote.Quote(php.String(set.Get(key))))
 		}
 	}
 	quote(d.coolifyVariablesFor(true))
@@ -336,12 +338,12 @@ func (d *deployment) buildtimeVariables() *php.Array {
 			continue
 		}
 		if d.usesRemoteSecret(variable) {
-			values.Set(key, bashQuoted(d.resolveVariable(variable)))
+			values.Set(key, remote.Quote(d.resolveVariable(variable)))
 			continue
 		}
 		kind, value := "normal (allows expansion)", d.legacyValue(variable)
 		if variable.IsLiteral || variable.IsMultiline {
-			kind, value = "literal/multiline", bashQuoted(strings.Trim(value, "'"))
+			kind, value = "literal/multiline", remote.Quote(strings.Trim(value, "'"))
 		} else {
 			value = bashDoubleQuoted(value)
 		}
@@ -379,7 +381,7 @@ func (d *deployment) addNixpacksPlan(values *php.Array) {
 		if d.validBuildtimeKey(key, "the Nixpacks plan"); planOnly.Has(key) {
 			continue
 		}
-		values.Set(key, bashQuoted(php.String(plan.Get(key))))
+		values.Set(key, remote.Quote(php.String(plan.Get(key))))
 		d.debugLine("Nixpacks var: %s", key)
 	}
 }

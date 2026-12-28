@@ -40,10 +40,7 @@ func shownKey(key string) string {
 	if text == "" {
 		return "(empty)"
 	}
-	if short := phpvalue.Limit(text, 80); short != text {
-		return short + "..."
-	}
-	return text
+	return phpvalue.Shorten(text, 80)
 }
 
 // suggestedKey replaces each byte that a name cannot have.
@@ -59,9 +56,6 @@ func suggestedKey(key string) string {
 	}
 	return string(out)
 }
-
-// bashQuoted is escapeBashEnvValue() and escapeShellValue().
-func bashQuoted(value string) string { return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'" }
 
 var dotenvEscapes = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
 

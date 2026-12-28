@@ -4,10 +4,10 @@ package identity
 import (
 	"errors"
 	"regexp"
-	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -16,7 +16,7 @@ var invalidNameCharacters = regexp.MustCompile(`[^\p{L}\p{M}\p{N}\s\x{0b}\x{85}\
 // PersonalTeamName is Team::personalTeamName().
 func PersonalTeamName(user string) string {
 	letters := []rune(invalidNameCharacters.ReplaceAllString(apiwrite.StripTags(user), ""))
-	name := strings.Trim(string(letters[:min(len(letters), 250)]), " \t\n\r\x00\x0b")
+	name := phpvalue.Trim(string(letters[:min(len(letters), 250)]))
 	if name == "" {
 		return "Personal Team"
 	}
@@ -56,10 +56,10 @@ func CreateUser(u *apiwrite.Unit, name, email, password, now, announcement strin
 		return 0, 0, err
 	}
 	if first {
-		_, err = u.Tx.ExecContext(u.Ctx, `INSERT INTO users(id,name,email,password,created_at,updated_at) VALUES(0,$1,$2,$3,$4,$4)`, name, apiwrite.Lower(email), hashed, now)
+		_, err = u.Tx.ExecContext(u.Ctx, `INSERT INTO users(id,name,email,password,created_at,updated_at) VALUES(0,$1,$2,$3,$4,$4)`, name, phpvalue.ASCIILower(email), hashed, now)
 	} else {
 		err = u.Tx.QueryRowContext(u.Ctx, `INSERT INTO users(name,email,password,created_at,updated_at) VALUES($1,$2,$3,$4,$4) RETURNING id`,
-			name, apiwrite.Lower(email), hashed, now).Scan(&user)
+			name, phpvalue.ASCIILower(email), hashed, now).Scan(&user)
 	}
 	if err != nil {
 		return 0, 0, err

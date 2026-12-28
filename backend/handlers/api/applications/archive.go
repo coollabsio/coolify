@@ -9,6 +9,7 @@ import (
 	"app/internal/application"
 	"app/internal/compose"
 	"app/internal/createapplication"
+	"app/internal/dns"
 	"app/internal/sitearchive"
 	"app/models"
 )
@@ -239,7 +240,7 @@ func (r *creation) saveArchiveSite(domains any) (*apiwrite.Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := createapplication.DNSOf(r.c, app).QueueAutomatic(nil); err != nil {
+	if _, err := dns.Of(r.c, app).QueueAutomatic(nil); err != nil {
 		return nil, err
 	}
 	return app, application.MarkConfigurationApplied(r.c.Unit, app)

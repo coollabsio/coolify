@@ -6,6 +6,7 @@ import (
 	"strings"
 )
 
+// DestinationStatus is the status accessor of a database, and of an application with its status on the additional servers.
 func DestinationStatus(main string, replicas []string) string {
 	if len(replicas) == 0 {
 		if state, rest, ok := strings.Cut(main, "("); ok {
@@ -34,63 +35,80 @@ func DestinationStatus(main string, replicas []string) string {
 	return overall + ":" + condition
 }
 
-// Match Service::containerStatus and ContainerStatusAggregator::aggregateFromStrings.
+// ServiceStartingUntil is the time until which the service r counts as starting, as SQL. It is NULL for a service without a
+// running operation. databaseops.LatestRunning is the same rule in Go.
+const ServiceStartingUntil = `(SELECT CASE properties->>'status' WHEN 'queued' THEN COALESCE(updated_at,created_at)+interval '600 seconds'
+  WHEN 'in_progress' THEN COALESCE(updated_at,created_at)+interval '900 seconds' END
+  FROM activity_log WHERE properties->>'type_uuid'=r.uuid ORDER BY created_at DESC LIMIT 1)`
+
+// ServiceStatus is Service::containerStatus for the statuses of its parts.
 func ServiceStatus(parts []string) string {
 	if len(parts) == 0 {
 		return "unknown:unknown:excluded"
 	}
 	excludedOnly := !slices.ContainsFunc(parts, func(s string) bool { return !strings.Contains(s, ":excluded") })
-	var running, unhealthy, unknown, warming, exited, starting, paused, dead bool
+	var counted []string
 	for _, part := range parts {
-		s, _, excluded := strings.Cut(part, ":excluded")
-		if excluded != excludedOnly {
-			continue
-		}
-		switch {
-		case strings.Contains(s, "degraded"), strings.Contains(s, "restarting"):
-			return withExclusion("degraded:unhealthy", excludedOnly)
-		case strings.Contains(s, "running"):
-			running = true
-			unhealthy = unhealthy || strings.Contains(s, "unhealthy")
-			warming = warming || strings.Contains(s, "starting")
-			unknown = unknown || strings.Contains(s, "unknown")
-		case strings.Contains(s, "exited"):
-			exited = true
-		case strings.Contains(s, "created"), strings.Contains(s, "starting"):
-			starting = true
-		case strings.Contains(s, "paused"):
-			paused = true
-		case strings.Contains(s, "dead"), strings.Contains(s, "removing"):
-			dead = true
+		if status, _, excluded := strings.Cut(part, ":excluded"); excluded == excludedOnly {
+			counted = append(counted, status)
 		}
 	}
-	status := "exited"
-	switch {
-	case running && exited:
-		status = "degraded:unhealthy"
-	case running && starting:
-		status = "starting:unknown"
-	case running && unhealthy:
-		status = "running:unhealthy"
-	case running && warming:
-		status = "running:starting"
-	case running && unknown:
-		status = "running:unknown"
-	case running:
-		status = "running:healthy"
-	case dead:
-		status = "degraded:unhealthy"
-	case paused:
-		status = "paused:unknown"
-	case starting:
-		status = "starting:unknown"
-	}
-	return withExclusion(status, excludedOnly)
-}
-
-func withExclusion(status string, excluded bool) string {
-	if excluded && status != "exited" {
+	status := Aggregate(counted, false)
+	if excludedOnly && status != "exited" {
 		return status + ":excluded"
 	}
 	return status
+}
+
+// Aggregate is ContainerStatusAggregator::aggregateFromStrings(). keepRestarting shows a restarting container as such, not as
+// degraded.
+func Aggregate(statuses []string, keepRestarting bool) string {
+	var running, restarting, unhealthy, unknown, warming, exited, starting, paused, dead, degraded bool
+	for _, status := range statuses {
+		has := func(word string) bool { return strings.Contains(status, word) }
+		switch {
+		case has("degraded"):
+			degraded = true
+		case has("restarting"):
+			restarting = true
+		case has("running"):
+			running = true
+			unhealthy = unhealthy || has("unhealthy")
+			unknown = unknown || has("unknown")
+			warming = warming || has("starting")
+		case has("exited"):
+			exited = true
+		case has("created"), has("starting"):
+			starting = true
+		case has("paused"):
+			paused = true
+		case has("dead"), has("removing"):
+			dead = true
+		}
+	}
+	switch {
+	case degraded:
+		return "degraded:unhealthy"
+	case restarting && keepRestarting:
+		return "restarting:unknown"
+	case restarting, running && exited:
+		return "degraded:unhealthy"
+	case running && starting:
+		return "starting:unknown"
+	case running && unhealthy:
+		return "running:unhealthy"
+	case running && warming:
+		return "running:starting"
+	case running && unknown:
+		return "running:unknown"
+	case running:
+		return "running:healthy"
+	case dead:
+		return "degraded:unhealthy"
+	case paused:
+		return "paused:unknown"
+	case starting:
+		return "starting:unknown"
+	}
+	return "exited"
 }

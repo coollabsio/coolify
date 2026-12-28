@@ -50,7 +50,7 @@ func boot(c *Console) error {
 		if users, err := models.Exists[models.User](c, "true"); err != nil || users {
 			return err
 		}
-		return webauth.OpenSetupWindow(c, c.cache(), c.Now())
+		return webauth.OpenSetupWindow(c, c.Cache(), c.Now())
 	})
 	c.try("Could not pull templates from CDN", func() error { return messages.PullTemplates(c, c.Deps) })
 	c.try("Could not fetch changelog from GitHub", func() error {
@@ -113,7 +113,7 @@ func boot(c *Console) error {
 		if err != nil {
 			return err
 		}
-		return proxy.Files{Env: c.env(), Server: server}.SetupDashboard(c)
+		return proxy.Files{Env: c.ServerEnv(), Server: server}.SetupDashboard(c)
 	})
 	if update := config.Get().AutoUpdate; update != nil {
 		c.try("Could not change the automatic update", func() error { return c.setAutoUpdate(*update) })
@@ -245,7 +245,7 @@ func (c *Console) removeUnusedNetworks() {
 	for _, id := range servers {
 		c.try(problem, func() error {
 			server, err := serverstate.Load(c, c.DB, id)
-			if err != nil || !c.env().Functional(server) || !server.ProxyShouldRun() {
+			if err != nil || !c.ServerEnv().Functional(server) || !server.ProxyShouldRun() {
 				return err
 			}
 			var unused []string

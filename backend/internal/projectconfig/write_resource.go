@@ -14,6 +14,7 @@ import (
 	"app/internal/export"
 	"app/internal/gitsource"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 	"app/internal/services"
 	"app/models"
 
@@ -27,7 +28,7 @@ func (w *writer) at(d Desired) (server *models.Server, destination *apiwrite.Rec
 		return nil, nil, err
 	}
 	if len(servers) != 1 {
-		return nil, nil, fmt.Errorf(`Server "%s" not found.`, text(d.Entry.Get("server")))
+		return nil, nil, fmt.Errorf(`Server "%s" not found.`, apiwrite.String(d.Entry.Get("server")))
 	}
 	all, err := w.destinations(servers[0])
 	if err != nil {
@@ -37,7 +38,9 @@ func (w *writer) at(d Desired) (server *models.Server, destination *apiwrite.Rec
 	if network == nil && len(all) == 1 {
 		return servers[0], all[0], nil
 	}
-	i := slices.IndexFunc(all, func(one *apiwrite.Record) bool { return network != nil && one.Text("network") == text(network) })
+	i := slices.IndexFunc(all, func(one *apiwrite.Record) bool {
+		return network != nil && one.Text("network") == apiwrite.String(network)
+	})
 	if i < 0 {
 		return nil, nil, errors.New("Destination not found.")
 	}
@@ -170,7 +173,7 @@ func (w *writer) application(app *apiwrite.Record, d Desired, destination, old *
 	values.Set("name", d.name())
 	values.Set("destination_id", destination.ID())
 	values.Set("destination_type", destination.Model.Class)
-	values.Set("fqdn", emptyToNil(strings.Join(domainsOf(d.Entry.Get("domains")), ",")))
+	values.Set("fqdn", phpvalue.OrNil(strings.Join(domainsOf(d.Entry.Get("domains")), ",")))
 	if err := app.Fill(values); err != nil {
 		return err
 	}
@@ -217,7 +220,7 @@ func (w *writer) gitSource(app *apiwrite.Record, source any) error {
 	var credential *apiwrite.Record
 	if kind != "" {
 		var err error
-		if credential, _, err = w.credential(kind, text(get(source, kind))); err != nil {
+		if credential, _, err = w.credential(kind, apiwrite.String(get(source, kind))); err != nil {
 			return err
 		}
 	}
@@ -231,14 +234,14 @@ func (w *writer) gitSource(app *apiwrite.Record, source any) error {
 	case kind == "":
 		return app.Fill(apiwrite.M("private_key_id", nil, "source_type", `App\Models\GithubApp`, "source_id", int64(0), "repository_project_id", nil))
 	case credential == nil:
-		return fmt.Errorf(`Git source "%s" not found.`, text(get(source, kind)))
+		return fmt.Errorf(`Git source "%s" not found.`, apiwrite.String(get(source, kind)))
 	}
 	changed := app.Raw("source_type") != credential.Model.Class || apiwrite.Int(app.Raw("source_id")) != credential.ID() ||
-		text(app.OriginalRaw("git_repository")) != text(app.Raw("git_repository")) || app.Raw("repository_project_id") == nil
+		apiwrite.String(app.OriginalRaw("git_repository")) != apiwrite.String(app.Raw("git_repository")) || app.Raw("repository_project_id") == nil
 	if err := app.Fill(apiwrite.M("private_key_id", nil, "source_type", credential.Model.Class, "source_id", credential.ID())); err != nil || !changed {
 		return err
 	}
-	found, err := w.lookup(kind, credential.ID(), text(app.Raw("git_repository")))
+	found, err := w.lookup(kind, credential.ID(), apiwrite.String(app.Raw("git_repository")))
 	if err != nil {
 		return err
 	}
@@ -277,7 +280,7 @@ func refusable(repository gitsource.Repository, err error) (gitsource.Repository
 }
 
 func (w *writer) labels(app, settings, destination *apiwrite.Record, d Desired) error {
-	labels := text(d.Entry.Get("labels"))
+	labels := apiwrite.String(d.Entry.Get("labels"))
 	if apiwrite.Bool(settings.Get("is_container_label_readonly_enabled")) {
 		server, err := application.LoadServer(w.Unit, apiwrite.Int(destination.Raw("server_id")))
 		if err != nil {
@@ -287,7 +290,7 @@ func (w *writer) labels(app, settings, destination *apiwrite.Record, d Desired) 
 			return err
 		}
 	}
-	encoded := emptyToNil(base64Text(labels))
+	encoded := phpvalue.OrNil(phpvalue.Base64(labels))
 	if app.Raw("custom_labels") == encoded {
 		return nil
 	}
@@ -299,7 +302,7 @@ func (w *writer) labels(app, settings, destination *apiwrite.Record, d Desired) 
 
 func (w *writer) newService(d Desired, server *models.Server, destination *apiwrite.Record) (*apiwrite.Record, error) {
 	source := services.NewService{
-		Environment: w.Link.Environment.ID, Server: server.ID, Destination: destination, Compose: text(d.Entry.Get("compose")),
+		Environment: w.Link.Environment.ID, Server: server.ID, Destination: destination, Compose: apiwrite.String(d.Entry.Get("compose")),
 		Connect: truthy(d.Entry.Get("connect_to_docker_network")), Name: d.name(), Attributes: columns(d, "services", export.Fields("service")),
 	}
 	source.Attributes.Set("config_key", d.Key)
@@ -308,8 +311,8 @@ func (w *writer) newService(d Desired, server *models.Server, destination *apiwr
 		if err != nil {
 			return nil, err
 		}
-		if source.Template = all[text(name)]; source.Template == nil {
-			return nil, fmt.Errorf(`No one-click template is named "%s".`, text(name))
+		if source.Template = all[apiwrite.String(name)]; source.Template == nil {
+			return nil, fmt.Errorf(`No one-click template is named "%s".`, apiwrite.String(name))
 		}
 		source.Compose = source.Template.Compose
 	}
@@ -333,14 +336,14 @@ func (w *writer) service(service *apiwrite.Record, d Desired, server *models.Ser
 		values.Set("service_type", nil)
 		values.Set("docker_compose_raw", source)
 	} else if template != service.Raw("service_type") {
-		source, err := w.template(text(template))
+		source, err := w.template(apiwrite.String(template))
 		if err != nil {
 			return err
 		}
 		values.Set("service_type", template)
 		values.Set("docker_compose_raw", source)
 	}
-	if template != nil && export.PredefinedNetwork(text(template)) && d.Entry.Get("connect_to_docker_network") == nil {
+	if template != nil && export.PredefinedNetwork(apiwrite.String(template)) && d.Entry.Get("connect_to_docker_network") == nil {
 		values.Set("connect_to_docker_network", true)
 	}
 	if err := w.store(service, values); err != nil {

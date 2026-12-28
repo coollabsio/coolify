@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,8 +11,10 @@ import (
 
 	"app/internal/cryptreader"
 	"app/internal/inertia"
+	"app/internal/instancesettings"
 	"app/internal/nophp"
 	"app/internal/phpserialize"
+	"app/internal/phpvalue"
 	"app/internal/sshkeys"
 	"app/internal/webauth"
 	"app/models"
@@ -283,7 +284,7 @@ func (s Shell) upgrade(c *webauth.Context) (any, error) {
 		return nil, err
 	}
 	local := c.App.Env == "local"
-	available := local || settings.UpdateChannel != "custom" && settings.NewVersionAvailable && compareVersions(latest, c.App.Version) > 0
+	available := local || settings.UpdateChannel != "custom" && settings.NewVersionAvailable && phpvalue.CompareVersions(latest, c.App.Version) > 0
 	return inertia.P("currentVersion", c.App.Version, "latestVersion", latest, "devMode", local, "updateChannel", settings.UpdateChannel,
 		"isUpgradeAvailable", available, "statusUrl", c.Path("shell.upgrade.status"), "startUrl", c.Path("shell.upgrade.start"),
 		"settingsUrl", c.Path("settings.updates")), nil
@@ -309,72 +310,10 @@ func (s Shell) LatestVersion(c *webauth.Context, settings *webauth.Settings) (st
 	if err := json.Unmarshal(raw, &channels); err != nil {
 		return "0.0.0", nil
 	}
-	names := []string{"stable", "preview", "nightly"}
-	follows, until := max(0, slices.Index(names, settings.UpdateChannel)), -1
-	if settings.PreviousChannel != "" {
-		until = max(0, slices.Index(names, settings.PreviousChannel))
-	}
-	release := releasePart.FindString(app.Version)
-	if release == "" {
-		release = app.Version
-	}
-	newest := channels["stable"].Coolify.Version
-	for rank, name := range names {
-		version := channels[name].Coolify.Version
-		if version != "" && compareVersions(version, newest) > 0 && (rank <= follows || rank <= until && compareVersions(version, release) < 0) {
-			newest = version
-		}
-	}
-	if compareVersions(app.Version, newest) > 0 {
+	newest := channels[instancesettings.NewestChannel(func(channel string) string { return channels[channel].Coolify.Version },
+		settings.UpdateChannel, settings.PreviousChannel, app.Version)].Coolify.Version
+	if phpvalue.CompareVersions(app.Version, newest) > 0 {
 		return app.Version, nil
 	}
 	return newest, nil
-}
-
-var (
-	releasePart  = regexp.MustCompile(`^\d+\.\d+\.\d+`)
-	versionParts = regexp.MustCompile(`\d+|[a-zA-Z]+`)
-)
-
-// compareVersions is version_compare().
-func compareVersions(a, b string) int {
-	rank := func(part string) int {
-		for i, prefix := range []string{"dev", "a", "b", "RC", "rc", "#", "pl", "p"} {
-			if strings.HasPrefix(part, prefix) {
-				return []int{0, 1, 2, 3, 3, 4, 5, 5}[i]
-			}
-		}
-		return -1
-	}
-	order := func(x, y string) int {
-		nx, ex := strconv.Atoi(x)
-		ny, ey := strconv.Atoi(y)
-		switch {
-		case ex == nil && ey == nil:
-			return nx - ny
-		case ex == nil:
-			return rank("#") - rank(y)
-		case ey == nil:
-			return rank(x) - rank("#")
-		}
-		return rank(x) - rank(y)
-	}
-	x, y := versionParts.FindAllString(a, -1), versionParts.FindAllString(b, -1)
-	for i := range min(len(x), len(y)) {
-		if n := order(x[i], y[i]); n != 0 {
-			return n
-		}
-	}
-	if len(x) == len(y) {
-		return 0
-	}
-	rest, sign := x, 1
-	if len(y) > len(x) {
-		rest, sign = y, -1
-	}
-	next := rest[min(len(x), len(y))]
-	if _, err := strconv.Atoi(next); err == nil {
-		return sign
-	}
-	return sign * order(next, "#N#")
 }

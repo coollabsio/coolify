@@ -29,9 +29,9 @@ func HTTPSURL(repository string) string {
 		parts, _ := phpvalue.ParseURL(repository)
 		host, path = parts.Host, strings.TrimLeft(parts.Path, "/")
 	} else if match := scpStyle.FindStringSubmatch(repository); match != nil {
-		host, path = strings.Trim(match[1], phpSpace), strings.TrimLeft(match[2], "/")
+		host, path = phpvalue.Trim(match[1]), strings.TrimLeft(match[2], "/")
 	}
-	if strings.Trim(host, phpSpace) == "" || path == "" {
+	if phpvalue.Trim(host) == "" || path == "" {
 		return ""
 	}
 	return "https://" + host + "/" + path
@@ -67,7 +67,7 @@ func repositoryPath(htmlURL, repository string, nested bool) (string, error) {
 	if strings.Contains(repository, "://") {
 		target, _ := phpvalue.ParseURL(repository)
 		source, _ := phpvalue.ParseURL(htmlURL)
-		if apiwrite.Lower(target.Host) != apiwrite.Lower(source.Host) {
+		if phpvalue.ASCIILower(target.Host) != phpvalue.ASCIILower(source.Host) {
 			return "", errOtherHost
 		}
 		repository = strings.TrimPrefix(target.Path, strings.TrimRight(source.Path, "/"))
@@ -118,7 +118,7 @@ func (c *Client) LookupGitlab(ctx context.Context, s *OAuth, repository string) 
 	if err != nil {
 		return Repository{}, fail(http.StatusUnprocessableEntity, "The git_repository must be group/name or a repository URL on the GitLab instance of the source.")
 	}
-	response, err := c.OAuthGet(ctx, s, "/projects/"+rawURLEncode(path), nil)
+	response, err := c.OAuthGet(ctx, s, "/projects/"+phpvalue.RawURLEncode(path), nil)
 	if err != nil {
 		return Repository{}, err
 	}
@@ -210,7 +210,7 @@ func (c *Client) ResolveOAuth(ctx context.Context, s *OAuth, repository string) 
 		}
 		return resolved(path, found.ID)
 	}
-	body, err := c.OAuthAPI(ctx, s, "/projects/"+rawURLEncode(path), http.MethodGet, nil)
+	body, err := c.OAuthAPI(ctx, s, "/projects/"+phpvalue.RawURLEncode(path), http.MethodGet, nil)
 	if err != nil {
 		return Resolved{}, fail(0, "GitLab API call failed. Check the Git source and repository path.")
 	}

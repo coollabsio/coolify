@@ -21,7 +21,7 @@ var GiteaManual = handle(giteaManual, plain)
 var giteaDeploys = []string{"opened", "synchronized", "reopened"}
 
 func gitea(d *delivery) (*apiwrite.Response, error) {
-	event := apiwrite.Lower(d.headerText("X-Gitea-Event", "X-Forgejo-Event"))
+	event := phpvalue.ASCIILower(d.headerText("X-Gitea-Event", "X-Forgejo-Event"))
 	if event == "ping" {
 		return say("pong")
 	}
@@ -103,7 +103,7 @@ func readGiteaRequest(p payload) (r request, err error) {
 func giteaHead(p payload) any {
 	repository := p.get("pull_request.head.repo.id")
 	ref, isText := p.get("pull_request.head.ref").(string)
-	if repository == nil || isArray(repository) || !isText {
+	if repository == nil || phpvalue.IsArray(repository) || !isText {
 		return repository
 	}
 	if ref = phpvalue.Trim(ref); strings.HasPrefix(ref, "refs/pull/") {
@@ -113,7 +113,7 @@ func giteaHead(p payload) any {
 }
 
 func giteaManual(d *delivery) (*apiwrite.Response, error) {
-	event := apiwrite.Lower(d.headerText("X-Gitea-Event", "X-Forgejo-Event"))
+	event := phpvalue.ASCIILower(d.headerText("X-Gitea-Event", "X-Forgejo-Event"))
 	signature := d.sha256Signature()
 	switch event {
 	case "ping":

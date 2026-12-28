@@ -99,7 +99,7 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	c.Dispatch(handoff.Job{Class: `App\Jobs\DeleteResourceJob`, Args: handoff.Args{
-		"resource":                model(database.Record),
+		"resource":                database.Record.Ref(),
 		"deleteVolumes":           in.Boolean("delete_volumes", true),
 		"deleteConnectedNetworks": in.Boolean("delete_connected_networks", true),
 		"deleteConfigurations":    in.Boolean("delete_configurations", true),

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"app/internal/phpvalue"
 )
 
 // Cache holds the locks and marks that PHP and Go share through the Laravel cache.
@@ -190,23 +192,9 @@ func block(ctx context.Context, cache Cache, key string, ttl, wait time.Duration
 		if !time.Now().Before(deadline) {
 			return errLockTimeout
 		}
-		if err := sleep(ctx, 250*time.Millisecond); err != nil {
+		if err := phpvalue.Sleep(ctx, 250*time.Millisecond); err != nil {
 			return err
 		}
-	}
-}
-
-func sleep(ctx context.Context, d time.Duration) error {
-	if d <= 0 {
-		return ctx.Err()
-	}
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
 	}
 }
 

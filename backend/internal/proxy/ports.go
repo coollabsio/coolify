@@ -11,6 +11,7 @@ import (
 
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
+	"app/internal/phpvalue"
 )
 
 // ConfigurationError is an InvalidArgumentException of ProxyPortParser.
@@ -199,7 +200,7 @@ func checkNumber(value any) error {
 
 func checkProtocol(value any) error {
 	text, _ := value.(string)
-	if !slices.Contains([]string{"tcp", "udp", "sctp"}, php.Lower(text)) {
+	if !slices.Contains([]string{"tcp", "udp", "sctp"}, phpvalue.ASCIILower(text)) {
 		return errPorts
 	}
 	return nil

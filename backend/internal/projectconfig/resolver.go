@@ -22,7 +22,7 @@ type Desired struct {
 	Entry *apiwrite.Map
 }
 
-func (d Desired) kind() string { return text(d.Entry.Get("type")) }
+func (d Desired) kind() string { return apiwrite.String(d.Entry.Get("type")) }
 
 func (e *Environment) resource(key string) *Desired {
 	i := slices.IndexFunc(e.Resources, func(d Desired) bool { return d.Key == key })
@@ -95,7 +95,7 @@ func (d *Document) resolve(name string) (*Environment, error) {
 	}
 	imports := entries(get(environment, "import"))
 	for _, e := range imports {
-		if to := text(get(e.value, "to")); !resources.Has(to) {
+		if to := apiwrite.String(get(e.value, "to")); !resources.Has(to) {
 			problems.add("environments."+name+".import."+e.key+".to", `"%s" is not a resource of this environment.`, to)
 		}
 	}
@@ -103,7 +103,7 @@ func (d *Document) resolve(name string) (*Environment, error) {
 	if len(problems) > 0 {
 		return nil, problems
 	}
-	return &Environment{Name: name, Branch: text(get(environment, "branch")), Resources: ordered, moved: d.moved, unmanage: d.unmanage, imports: imports}, nil
+	return &Environment{Name: name, Branch: apiwrite.String(get(environment, "branch")), Resources: ordered, moved: d.moved, unmanage: d.unmanage, imports: imports}, nil
 }
 
 // mergeResource merges an override: objects by key, lists replace and null removes. A variable replaces the inherited one.

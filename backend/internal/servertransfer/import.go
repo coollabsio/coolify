@@ -13,7 +13,8 @@ import (
 	"app/internal/dns"
 	"app/internal/handoff"
 	"app/internal/outbound"
-	"app/internal/projecticon"
+	"app/internal/phpvalue"
+	"app/internal/pictures"
 	"app/internal/remote"
 	"app/internal/servers"
 	"app/models"
@@ -116,14 +117,14 @@ func Import(u *apiwrite.Unit, bundle *apiwrite.Map, options Options) (result *ap
 	for _, note := range notes {
 		i.warnings = append(i.warnings, note)
 	}
-	if sent := bundle.Get("warnings"); isList(sent) {
-		i.warnings = distinct(append(i.warnings, Values(sent)...))
+	if sent := bundle.Get("warnings"); phpvalue.IsArray(sent) {
+		i.warnings = distinct(append(i.warnings, phpvalue.ArrayItems(sent)...))
 	}
 
 	i.sent = len(i.warnings)
-	uuid, ip, port := "", text1(payload.Get("ip")), apiwrite.Int(payload.Get("port"))
+	uuid, ip, port := "", apiwrite.String(payload.Get("ip")), apiwrite.Int(payload.Get("port"))
 	if options.Preserve {
-		uuid = text1(payload.Get("uuid"))
+		uuid = apiwrite.String(payload.Get("uuid"))
 	}
 	checks, archive, err := ImportChecks(u, uuid, ip, options.Team, port)
 	check1(err)
@@ -159,7 +160,7 @@ func Import(u *apiwrite.Unit, bundle *apiwrite.Map, options Options) (result *ap
 	i.warnings = nil
 	i.adoptRecords()
 	i.storeIcons()
-	result.Set("warnings", distinct(append(Values(result.Get("warnings")), i.warnings...)))
+	result.Set("warnings", distinct(append(phpvalue.ArrayItems(result.Get("warnings")), i.warnings...)))
 	i.claim(result)
 	return result, nil, nil
 }
@@ -167,7 +168,7 @@ func Import(u *apiwrite.Unit, bundle *apiwrite.Map, options Options) (result *ap
 func distinct(values []any) []any {
 	out := []any{}
 	for _, value := range values {
-		if !slices.ContainsFunc(out, func(v any) bool { return text1(v) == text1(value) }) {
+		if !slices.ContainsFunc(out, func(v any) bool { return apiwrite.String(v) == apiwrite.String(value) }) {
 			out = append(out, value)
 		}
 	}
@@ -176,7 +177,7 @@ func distinct(values []any) []any {
 
 func (i *importer) result(bundle *apiwrite.Map, server, key any) *apiwrite.Map {
 	steps := []any{}
-	for _, step := range Values(bundle.Get("post_transfer_checklist")) {
+	for _, step := range phpvalue.ArrayItems(bundle.Get("post_transfer_checklist")) {
 		if text, ok := step.(string); ok {
 			steps = append(steps, strings.ReplaceAll(text, "{target_url}", instanceURL(i.Unit)))
 		}
@@ -196,14 +197,14 @@ func (i *importer) dryRun(bundle *apiwrite.Map, uuid, ip string, port int64, che
 		}
 	}
 	size := func(m *apiwrite.Map, key string) int { return asMap(m.Get(key)).Len() }
-	for _, project := range Values(bundle.Get("projects")) {
+	for _, project := range phpvalue.ArrayItems(bundle.Get("projects")) {
 		i.count("projects", 1)
-		for _, environment := range Values(asMap(project).Get("environments")) {
+		for _, environment := range phpvalue.ArrayItems(asMap(project).Get("environments")) {
 			i.count("environments", 1)
 			for _, kind := range []string{"applications", "databases", "services"} {
 				i.count(kind, size(asMap(environment), kind))
 			}
-			for _, application := range Values(asMap(environment).Get("applications")) {
+			for _, application := range phpvalue.ArrayItems(asMap(environment).Get("applications")) {
 				i.count("previews", size(asMap(application), "previews"))
 			}
 		}
@@ -219,7 +220,7 @@ func (i *importer) dryRun(bundle *apiwrite.Map, uuid, ip string, port int64, che
 	if i.Preserve {
 		server = uuid
 	}
-	return i.result(bundle, server, at(bundle, "private_key", "uuid"))
+	return i.result(bundle, server, phpvalue.At(bundle, "private_key", "uuid"))
 }
 
 // write creates every record of the bundle and returns the SSH key of the server.
@@ -233,23 +234,23 @@ func (i *importer) write(bundle *apiwrite.Map, archive *models.Server) *apiwrite
 	}
 	key := i.credentials(bundle)
 	i.importServer(asMap(bundle.Get("server")), key)
-	i.importDestinations(Values(bundle.Get("destinations")))
+	i.importDestinations(phpvalue.ArrayItems(bundle.Get("destinations")))
 	i.runnerConfig(bundle.Get("github_runner_config"))
-	i.sharedVariables(at(bundle, "shared_environment_variables", "server"), "server", "server_id", i.server.ID)
-	i.teamVariables(Values(at(bundle, "shared_environment_variables", "team")))
-	for _, project := range Values(bundle.Get("projects")) {
+	i.sharedVariables(phpvalue.At(bundle, "shared_environment_variables", "server"), "server", "server_id", i.server.ID)
+	i.teamVariables(phpvalue.ArrayItems(phpvalue.At(bundle, "shared_environment_variables", "team")))
+	for _, project := range phpvalue.ArrayItems(bundle.Get("projects")) {
 		i.project(asMap(project))
 	}
 	i.linkSqliteVolumes()
-	i.dnsZones(Values(bundle.Get("dns_zones")))
-	i.dnsRecords(Values(bundle.Get("managed_dns_records")))
-	i.certificates(Values(bundle.Get("ssl_certificates")))
-	i.scanPolicies(Values(bundle.Get("image_scan_policies")))
-	i.scanIgnores(Values(bundle.Get("image_scan_ignores")))
-	i.volumeBackups(Values(bundle.Get("volume_backups")))
+	i.dnsZones(phpvalue.ArrayItems(bundle.Get("dns_zones")))
+	i.dnsRecords(phpvalue.ArrayItems(bundle.Get("managed_dns_records")))
+	i.certificates(phpvalue.ArrayItems(bundle.Get("ssl_certificates")))
+	i.scanPolicies(phpvalue.ArrayItems(bundle.Get("image_scan_policies")))
+	i.scanIgnores(phpvalue.ArrayItems(bundle.Get("image_scan_ignores")))
+	i.volumeBackups(phpvalue.ArrayItems(bundle.Get("volume_backups")))
 
 	metadata := Metadata(i.server)
-	metadata.Set("transfer", apiwrite.M("status", "imported", "export_id", bundle.Get("export_id"), "source_instance_url", at(bundle, "source_instance", "url"),
+	metadata.Set("transfer", apiwrite.M("status", "imported", "export_id", bundle.Get("export_id"), "source_instance_url", phpvalue.At(bundle, "source_instance", "url"),
 		"imported_at", i.Now().Format(isoTime), "adopt_mode", i.Adopt, "git_source_applications", distinct(i.gitSources)))
 	check1(saveMetadata(i.Unit, i.server, metadata))
 	return key
@@ -272,7 +273,7 @@ func (i *importer) adoptRecords() {
 // storeIcons saves the icons of the projects. Coolify stores and serves every icon as JPEG.
 func (i *importer) storeIcons() {
 	for _, pending := range i.icons {
-		contents, valid := decodeBase64(text1(pending.icon.Get("content_base64")))
+		contents, valid := decodeBase64(apiwrite.String(pending.icon.Get("content_base64")))
 		problem := ""
 		switch {
 		case !valid || len(contents) == 0:
@@ -282,7 +283,7 @@ func (i *importer) storeIcons() {
 		case !strings.HasPrefix(string(contents), "\xff\xd8\xff"):
 			problem = "it is not a JPEG image"
 		default:
-			if err := projecticon.Store(i.Unit, pending.project, contents); err == nil {
+			if err := pictures.StoreProjectIcon(i.Unit, pending.project, contents); err == nil {
 				continue
 			}
 			check1(i.Ctx.Err())
@@ -321,7 +322,7 @@ func (i *importer) claim(result *apiwrite.Map) {
 	if err != nil {
 		check1(i.Ctx.Err())
 		check1(i.Restart())
-		result.Set("warnings", append(Values(result.Get("warnings")), "Server imported, but automatic claim failed: "+claimProblem(err)))
+		result.Set("warnings", append(phpvalue.ArrayItems(result.Get("warnings")), "Server imported, but automatic claim failed: "+claimProblem(err)))
 		return
 	}
 	result.Set("claim", claim)

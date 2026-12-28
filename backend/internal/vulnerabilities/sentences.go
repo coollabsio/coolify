@@ -316,7 +316,7 @@ func (t sentences) newestImageWithout(found []finding) string {
 		if kind := get(e, "kind"); kind != any("same_tag") && kind != any("line") {
 			continue
 		}
-		for _, id := range items(get(e, "fixed_ids")) {
+		for _, id := range phpvalue.ArrayItems(get(e, "fixed_ids")) {
 			if ids[strings.ToLower(apiwrite.String(id))] {
 				return ""
 			}
@@ -401,11 +401,11 @@ func (t sentences) provenance() any {
 		if e.Type == "pull_latest" {
 			lines = sameTags
 		}
-		at := slices.IndexFunc(lines, func(entry any) bool { return get(entry, "ref") == any(deref(e.Ref)) })
+		at := slices.IndexFunc(lines, func(entry any) bool { return get(entry, "ref") == any(phpvalue.OrEmpty(e.Ref)) })
 		if at < 0 {
 			return nil
 		}
-		registry, tag := registryName(t.scan.imageRef), deref(e.Target)
+		registry, tag := registryName(t.scan.imageRef), phpvalue.OrEmpty(e.Target)
 		intro := tag + " is the newest release of this line on " + registry + "."
 		if e.Type == "pull_latest" {
 			intro = registry + " has a newer build of " + tag + "."
@@ -414,18 +414,18 @@ func (t sentences) provenance() any {
 		}
 		return intro + " " + scanned(lines[at])
 	case "change_base":
-		for _, entry := range items(getPath(t.scan.candidates, "base", "entries")) {
+		for _, entry := range phpvalue.ArrayItems(getPath(t.scan.candidates, "base", "entries")) {
 			ref := apiwrite.String(get(entry, "ref"))
-			if get(entry, "kind") == any("line") && get(entry, "better") == true && ref != "" && tagOf(ref) == tagOf(deref(e.Target)) {
-				return deref(e.Target) + " is the newest release of your base image. " + scanned(entry)
+			if get(entry, "kind") == any("line") && get(entry, "better") == true && ref != "" && tagOf(ref) == tagOf(phpvalue.OrEmpty(e.Target)) {
+				return phpvalue.OrEmpty(e.Target) + " is the newest release of your base image. " + scanned(entry)
 			}
 		}
 	case "upgrade_package", "upgrade_in_dockerfile":
-		if fixedIn := t.fixedPackage(e); phpvalue.Filled(fixedIn) && phpvalue.Filled(deref(e.Target)) {
-			return "The advisory lists " + deref(e.Target) + " " + fixedIn + " as the first fixed version."
+		if fixedIn := t.fixedPackage(e); phpvalue.Filled(fixedIn) && phpvalue.Filled(phpvalue.OrEmpty(e.Target)) {
+			return "The advisory lists " + phpvalue.OrEmpty(e.Target) + " " + fixedIn + " as the first fixed version."
 		}
 	case "rebuild":
-		if base := deref(t.scan.baseImage); phpvalue.Filled(base) {
+		if base := phpvalue.OrEmpty(t.scan.baseImage); phpvalue.Filled(base) {
 			return "The current " + base + " image already has the fixed system packages."
 		}
 		return "The current base image already has the fixed system packages."
@@ -437,10 +437,10 @@ func (t sentences) provenance() any {
 func (t sentences) fixedPackage(e *entry) string {
 	highest := ""
 	for _, f := range t.scan.findings {
-		if f.pkg != deref(e.Target) || !phpvalue.Filled(deref(f.fixedIn)) || !slices.ContainsFunc(e.fixedIDs, func(id string) bool { return strings.EqualFold(id, f.id) }) {
+		if f.pkg != phpvalue.OrEmpty(e.Target) || !phpvalue.Filled(phpvalue.OrEmpty(f.fixedIn)) || !slices.ContainsFunc(e.fixedIDs, func(id string) bool { return strings.EqualFold(id, f.id) }) {
 			continue
 		}
-		if highest == "" || compareVersions(strings.TrimLeft(*f.fixedIn, "vV"), strings.TrimLeft(highest, "vV")) > 0 {
+		if highest == "" || phpvalue.CompareVersions(strings.TrimLeft(*f.fixedIn, "vV"), strings.TrimLeft(highest, "vV")) > 0 {
 			highest = *f.fixedIn
 		}
 	}
@@ -490,7 +490,7 @@ func (t sentences) noFixProvenance() any {
 		return text
 	}
 	fixed, listed := map[string]bool{}, 0
-	for _, id := range items(get(major, "fixed_ids")) {
+	for _, id := range phpvalue.ArrayItems(get(major, "fixed_ids")) {
 		fixed[strings.ToLower(apiwrite.String(id))] = true
 	}
 	for _, r := range t.top {

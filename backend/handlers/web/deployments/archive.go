@@ -7,6 +7,7 @@ import (
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/sitearchive"
 	"app/internal/webauth"
 	"app/models"
@@ -61,7 +62,7 @@ func DeployArchive(p *resources.Page) (*webauth.Response, error) {
 		return toastOf(p.Context, err)
 	}
 	if result.UUID == "" {
-		return resourcepage.Answer(p.Context, nil, resourcepage.Failure(resources.E(result.Message)))
+		return resourcepage.Answer(p.Context, nil, resourcepage.Failure(phpvalue.EscapeHTML(result.Message)))
 	}
 	return p.JSON(http.StatusOK, inertia.P("redirect", p.URL(resourcepage.DeploymentURL(p.Context, resourcepage.Of(p), result.UUID))))
 }

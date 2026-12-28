@@ -107,7 +107,7 @@ func openInstance(c *webauth.Context, fn func(u *apiwrite.Unit, s *backupschedul
 // serverState tells whether the instance server is functional. An unknown server is a 404.
 func serverState(c *webauth.Context, u *apiwrite.Unit) (uuid, zone string, functional bool, err error) {
 	var stored sql.NullString
-	err = u.Tx.QueryRowContext(c, `SELECT s.uuid,t.server_timezone,coalesce(t.is_reachable AND t.is_usable AND NOT t.force_disabled AND s.ip<>'1.2.3.4',false)
+	err = u.Tx.QueryRowContext(c, `SELECT s.uuid,t.server_timezone,`+remote.FunctionalServer+`
  FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id WHERE s.id=0 AND s.deleted_at IS NULL`).Scan(&uuid, &stored, &functional)
 	if webaction.IsMissing(err) {
 		return "", "", false, webauth.Missing("Server")
@@ -193,7 +193,7 @@ func syncInstance(u *apiwrite.Unit, database *apiwrite.Record, functional bool) 
 
 // answerInstance shows the page again with a toast.
 func answerInstance(c *webauth.Context, kind, text string, problems inertia.Props) (*webauth.Response, error) {
-	webform.Toast(c, kind, text)
+	webshell.FlashToast(c, webshell.Toast(kind, text))
 	c.RenderAs(c.Path("settings.backup"))
 	return renderInstance(c, problems)
 }
@@ -256,7 +256,7 @@ func ConfigureInstance(c *webauth.Context) (*webauth.Response, error) {
 			return nil, err
 		}
 		out, err := c.App.Write.Remote.Run(c, server, []string{"docker inspect coolify-db"}, remote.Opts{})
-		if text, ok := webform.Message(err); ok {
+		if text, ok := webform.CommandErrorText(err); ok {
 			return answerInstance(c, "error", text, nil)
 		}
 		if err != nil {
@@ -526,8 +526,8 @@ func (r *run) props(now time.Time, zone string, dumpAll bool, secrets redaction.
 		title += "\nEnded: " + phptime.InServerZone(ended, zone)
 	}
 	var file, base, running, message, legacy any
-	if !webform.Blank(r.file.String) {
-		file, base = r.file.String, baseName(r.file.String)
+	if !apiwrite.Blank(r.file.String) {
+		file, base = r.file.String, phpvalue.Basename(r.file.String)
 	}
 	if r.status == "running" {
 		running = phptime.Duration(r.created, now)
@@ -566,17 +566,11 @@ func (r *run) props(now time.Time, zone string, dumpAll bool, secrets redaction.
 		"replicas", r.copies, "legacyS3", legacy, "deleteActions", actions, "deleteCheckboxes", boxes, "message", message)
 }
 
-// baseName is basename().
-func baseName(file string) string {
-	file = strings.TrimRight(file, "/")
-	return file[strings.LastIndex(file, "/")+1:]
-}
-
 func CleanInstanceFailed(c *webauth.Context) (*webauth.Response, error) {
 	if err := openInstance(c, func(u *apiwrite.Unit, s *backupschedules.Schedule) error { return backupschedules.Clean(u, s.Database) }); err != nil {
 		return nil, err
 	}
-	return plainToast(c, "success", "Success", "Failed backups cleaned up.")
+	return webshell.AnswerToast(c, webshell.HtmlToast("success", "Failed backups cleaned up."))
 }
 
 func CleanInstanceDeleted(c *webauth.Context) (*webauth.Response, error) {
@@ -589,9 +583,9 @@ func CleanInstanceDeleted(c *webauth.Context) (*webauth.Response, error) {
 	case err != nil:
 		return nil, err
 	case count == 0:
-		return plainToast(c, "info", "Info", "No backup entries found that are deleted from local storage.")
+		return webshell.AnswerToast(c, webshell.HtmlToast("info", "No backup entries found that are deleted from local storage."))
 	}
-	return plainToast(c, "success", "Success", "Cleaned up "+strconv.FormatInt(count, 10)+" backup entries deleted from local storage.")
+	return webshell.AnswerToast(c, webshell.HtmlToast("success", "Cleaned up "+strconv.FormatInt(count, 10)+" backup entries deleted from local storage."))
 }
 
 // findRun is the run of the schedule that the form names, or nil, with the server of the database.
@@ -638,7 +632,7 @@ func DeleteInstanceExecution(c *webauth.Context) (*webauth.Response, error) {
 	if err := files.DeleteExecution(c, execution.ID, chosen(c, "delete_backup_s3")); err != nil {
 		return notDeleted(c, err)
 	}
-	return plainToast(c, "success", "Success", "Backup deleted.")
+	return webshell.AnswerToast(c, webshell.HtmlToast("success", "Backup deleted."))
 }
 
 func DownloadInstanceExecution(c *webauth.Context) (*webauth.Response, error) {
@@ -664,5 +658,5 @@ func DownloadInstanceExecution(c *webauth.Context) (*webauth.Response, error) {
 	case id == "":
 		return c.JSON(http.StatusTooManyRequests, inertia.P("message", tooManyDownloads))
 	}
-	return c.JSON(http.StatusOK, inertia.P("downloadId", id, "toast", inertia.P("type", "info", "title", "Info", "description", "Preparing "+name+". The download starts when it is ready.")))
+	return c.JSON(http.StatusOK, inertia.P("downloadId", id, "toast", webshell.HtmlToast("info", "Preparing "+name+". The download starts when it is ready.")))
 }

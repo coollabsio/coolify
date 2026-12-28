@@ -11,18 +11,6 @@ import (
 	"app/internal/webauth"
 )
 
-// logLines is the line count of the log viewer: -1 is every line.
-func logLines(c *webauth.Context) int64 {
-	lines, _ := integer(c.Form().Get("lines"))
-	switch {
-	case lines == -1:
-		return -1
-	case lines <= 0:
-		return 1000
-	}
-	return min(lines, containerlogs.MaxViewerLines)
-}
-
 // logServer finds the server of a log request. It is nil when the user cannot read its logs.
 func logServer(c *webauth.Context) (*Server, error) {
 	s, err := Find(c, c.Params["uuid"])
@@ -38,7 +26,7 @@ func logServer(c *webauth.Context) (*Server, error) {
 // ContainerLogs gives the lines of a container that Coolify runs on the server (GetLogs::getLogs()).
 func ContainerLogs(container string) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
-		lines := logLines(c)
+		lines := containerlogs.RequestedLines(c.Form().Get("lines"))
 		answer := func(logs string) (*webauth.Response, error) {
 			return c.JSON(http.StatusOK, inertia.P("logs", logs, "lines", lines))
 		}
@@ -81,7 +69,7 @@ func ContainerLogsExport(container string, download bool) webauth.Handler {
 		}
 		timestamps, flags, limit := in.Boolean("timestamps", true), "", containerlogs.MaxDownload
 		if !download {
-			flags, limit = "-n "+containerlogs.Tail(logLines(c)), containerlogs.MaxDisplay
+			flags, limit = "-n "+containerlogs.Tail(containerlogs.RequestedLines(c.Form().Get("lines"))), containerlogs.MaxDisplay
 		}
 		if timestamps {
 			flags += " -t"

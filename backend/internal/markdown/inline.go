@@ -10,6 +10,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/cases"
+
+	"app/internal/phpvalue"
 )
 
 type inlineKind int
@@ -62,7 +64,7 @@ type inlineParser struct {
 }
 
 func parseInlines(content string, links map[string]link) []*inline {
-	p := &inlineParser{line: trim(content), links: links}
+	p := &inlineParser{line: phpvalue.Trim(content), links: links}
 	for p.pos < len(p.line) {
 		if !p.special() {
 			_, size := utf8.DecodeRuneInString(p.line[p.pos:])
@@ -569,7 +571,7 @@ type link struct{ label, url, title string }
 var labelSpace = regexp.MustCompile(`[ \t\r\n]+`)
 
 func normalizeLabel(label string) string {
-	return cases.Fold().String(labelSpace.ReplaceAllString(trim(label), " "))
+	return cases.Fold().String(labelSpace.ReplaceAllString(phpvalue.Trim(label), " "))
 }
 
 // destination reads a link destination at i and returns the position after it.

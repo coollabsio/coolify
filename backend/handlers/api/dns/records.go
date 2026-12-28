@@ -64,7 +64,7 @@ func changeDNS(kind string, replace bool) apiwrite.Handler {
 			return nil, apiwrite.Fail(409, apiwrite.M("message", conflict.Error(), "conflict",
 				apiwrite.M("record_id", conflict.RecordID, "current", conflict.Current, "proposed", conflict.Proposed)))
 		case errors.Is(err, dns.ErrBusy):
-			return nil, apiwrite.FailMessage(423, busyMessage(hostname))
+			return nil, apiwrite.FailMessage(423, dns.BusyMessage(hostname))
 		case errors.Is(err, dns.ErrTeamWideAccess):
 			return nil, apiwrite.Denied(err.Error())
 		case errors.As(err, &failed):
@@ -86,10 +86,6 @@ func optional(in apiwrite.Input, key string) *string {
 	}
 	text := in.Text(key)
 	return &text
-}
-
-func busyMessage(hostname string) string {
-	return "Another DNS change for " + hostname + " is in progress. Try again in a few seconds."
 }
 
 var releaseMessages = map[dns.Result]string{
@@ -124,7 +120,7 @@ func ReleaseDNS(kind string) apiwrite.Handler {
 		}
 		switch result {
 		case dns.Busy:
-			return apiwrite.Message(423, busyMessage(hostname))
+			return apiwrite.Message(423, dns.BusyMessage(hostname))
 		case dns.Failed:
 			return apiwrite.Message(502, "The DNS provider did not respond, so the DNS change could not be confirmed. Try again to reconcile the record.")
 		}

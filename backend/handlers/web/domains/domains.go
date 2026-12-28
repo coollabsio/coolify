@@ -15,6 +15,7 @@ import (
 	"app/internal/composestore"
 	"app/internal/dns"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 )
 
@@ -45,7 +46,7 @@ var Poll = resourcepage.InUnit(func(c *webauth.Context, u *apiwrite.Unit) (*weba
 	if err != nil {
 		return nil, err
 	}
-	checking, toasts := items(in.Get("checking")), []resources.Toast{}
+	checking, toasts := phpvalue.Items(in.Get("checking")), []resources.Toast{}
 	for _, r := range s.rows {
 		if slices.Contains(checking, any(r.key())) && r.status != "checking" {
 			toasts = append(toasts, resourcepage.CheckedToast(r.status, resourcepage.ShownHost(r.url)))
@@ -315,7 +316,7 @@ func (s *domainSet) save(r *domainResult, change domainChange) (bool, error) {
 		if err := s.setComposeDomains(*change.service, text); err != nil {
 			return false, err
 		}
-	} else if err := app.Set("fqdn", resourcepage.Pointed(text)); err != nil {
+	} else if err := app.Set("fqdn", phpvalue.Nullable(text)); err != nil {
 		return false, err
 	}
 	if err := setNoindex(app, change.noindex); err != nil {
@@ -385,7 +386,7 @@ func (s *domainSet) setComposeDomains(service string, text *string) error {
 		}
 	}
 	all, entry := resourcepage.DecodedDomains(app), entryOf(app, service)
-	entry.Set("domain", resourcepage.Pointed(fqdn))
+	entry.Set("domain", phpvalue.Nullable(fqdn))
 	all.Set(service, entry)
 	if err := app.Set("docker_compose_domains", php.EncodeJSON(all)); err != nil {
 		return err
@@ -419,7 +420,7 @@ func (s *domainSet) writeLabels(r *domainResult) error {
 // savePart is saveDomainListForApp().
 func (s *domainSet) savePart(r *domainResult, change domainChange, text *string) (bool, error) {
 	part := change.part
-	if err := part.Set("fqdn", resourcepage.Pointed(text)); err != nil {
+	if err := part.Set("fqdn", phpvalue.Nullable(text)); err != nil {
 		return false, err
 	}
 	if err := setNoindex(part.Record, change.noindex); err != nil {
@@ -574,10 +575,10 @@ func (s *domainSet) pair(r *domainResult, service *string) ([]string, error) {
 	known, added := hosts(current), []string{}
 	for _, url := range current {
 		other := counterpart(url, true)
-		if other == "" || slices.Contains(known, php.Lower(resourcepage.HostOf(other))) {
+		if other == "" || slices.Contains(known, phpvalue.ASCIILower(resourcepage.HostOf(other))) {
 			continue
 		}
-		known, added = append(known, php.Lower(resourcepage.HostOf(other))), append(added, other)
+		known, added = append(known, phpvalue.ASCIILower(resourcepage.HostOf(other))), append(added, other)
 	}
 	if len(added) == 0 {
 		return nil, nil
@@ -761,7 +762,7 @@ func (s *domainSet) update(r *domainResult, row *siteRow, in apiwrite.Input) err
 // sameSite tells whether two URLs need the same DNS check.
 func sameSite(a, b string) bool {
 	one, two := compose.SplitDomain(a), compose.SplitDomain(b)
-	return one.Scheme == two.Scheme && php.Lower(one.Host) == php.Lower(two.Host)
+	return one.Scheme == two.Scheme && phpvalue.ASCIILower(one.Host) == phpvalue.ASCIILower(two.Host)
 }
 
 // portOf is the own port of a domain.
@@ -815,7 +816,7 @@ func Remove(p *resources.Page) (*webauth.Response, error) {
 	}
 	r := &domainResult{}
 	if row := s.find(in.Text("domainKey")); row != nil {
-		if err := r.handled(s.remove(r, *row, slices.Contains(items(in.Get("selectedActions")), any("deleteManagedDns")))); err != nil {
+		if err := r.handled(s.remove(r, *row, slices.Contains(phpvalue.Items(in.Get("selectedActions")), any("deleteManagedDns")))); err != nil {
 			return nil, err
 		}
 	}

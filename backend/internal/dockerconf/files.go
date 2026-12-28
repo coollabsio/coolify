@@ -137,7 +137,7 @@ func (f Files) states(ctx context.Context, paths ...string) ([]string, error) {
 		return nil, err
 	}
 	for line := range strings.SplitSeq(out, "\n") {
-		if match := stateLine.FindStringSubmatch(php.TrimSpace(line)); match != nil {
+		if match := stateLine.FindStringSubmatch(phpvalue.Trim(line)); match != nil {
 			if n, err := strconv.Atoi(match[1]); err == nil && n > 0 && n <= len(paths) {
 				states[n-1] = match[2]
 			}
@@ -212,7 +212,7 @@ func (f Files) Ensure(ctx context.Context, volumes []*models.LocalFileVolume, lo
 var spaces = regexp.MustCompile(`[\s\v]+`)
 
 func plainText(message string) string {
-	return php.TrimSpace(spaces.ReplaceAllString(apiwrite.StripTags(strings.ReplaceAll(message, "<br>", " ")), " "))
+	return phpvalue.Trim(spaces.ReplaceAllString(apiwrite.StripTags(strings.ReplaceAll(message, "<br>", " ")), " "))
 }
 
 // confine is resolvedStoragePath(): it refuses a path that a symbolic link takes to another place.
@@ -229,7 +229,7 @@ func (f Files) confine(ctx context.Context, t target) error {
 // AssertConfined is LocalFileVolume::assertRemotePathIsConfined().
 func (f Files) AssertConfined(ctx context.Context, directory, path string) error {
 	out, err := f.run(ctx, true, "sh -c "+remote.Quote(confinement)+" sh "+remote.Quote(directory)+" "+remote.Quote(path))
-	if err == nil && php.TrimSpace(out) != "OK" {
+	if err == nil && phpvalue.Trim(out) != "OK" {
 		err = errors.New("Invalid storage path: resolved path must stay inside the resource configuration directory.")
 	}
 	return err
@@ -238,7 +238,7 @@ func (f Files) AssertConfined(ctx context.Context, directory, path string) error
 // AssertNoSymlink is LocalFileVolume::assertRemotePathIsNotSymlink().
 func (f Files) AssertNoSymlink(ctx context.Context, path string) error {
 	out, err := f.run(ctx, false, "test -L "+remote.Quote(path)+" && echo LINK || echo OK")
-	if err == nil && php.TrimSpace(out) != "OK" {
+	if err == nil && phpvalue.Trim(out) != "OK" {
 		err = fmt.Errorf("%s is a symbolic link on the server. Coolify does not write a file through a symbolic link. Remove the link or use another path.", path)
 	}
 	return err

@@ -3,12 +3,13 @@ package remote
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"app/internal/phpvalue"
 )
 
 // Redacted replaces a secret in logs, as the REDACTED constant of PHP.
@@ -76,7 +77,7 @@ func redact(text string, known, locked []string, keepEmails bool) string {
 func replaceSecrets(text string, known, locked []string) string {
 	var long, short []string
 	add := func(secret string) {
-		variants := []string{secret, strings.ReplaceAll(url.QueryEscape(secret), "+", "%20"), jsonText(secret)}
+		variants := []string{secret, phpvalue.RawURLEncode(secret), jsonText(secret)}
 		if len(secret) < minKnownSecret {
 			short = append(short, variants...)
 		} else {
@@ -84,12 +85,12 @@ func replaceSecrets(text string, known, locked []string) string {
 		}
 	}
 	for _, secret := range known {
-		if len(secret) >= minKnownSecret && strings.Trim(secret, phpSpace) != "" {
+		if len(secret) >= minKnownSecret && phpvalue.Trim(secret) != "" {
 			add(secret)
 		}
 	}
 	for _, secret := range locked {
-		if strings.Trim(secret, phpSpace) != "" {
+		if phpvalue.Trim(secret) != "" {
 			add(secret)
 		}
 	}

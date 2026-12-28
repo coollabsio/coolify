@@ -5,13 +5,14 @@ package metrics
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
 
 	"app/internal/access"
 	"app/internal/api"
+	"app/internal/apipage"
+	"app/internal/apiwrite"
 	"app/internal/sentineltraffic"
 )
 
@@ -39,12 +40,10 @@ func resourceQuery(tables ...string) string {
 		}
 		selects = append(selects, query)
 	}
-	return `SELECT p.uuid, e.uuid, COALESCE(r.server_id, d.server_id, sw.server_id)
+	return `SELECT p.uuid, e.uuid, COALESCE(r.server_id, d.server_id, w.server_id)
  FROM (` + strings.Join(selects, " UNION ALL ") + `) r
  JOIN environments e ON e.id=r.environment_id
- JOIN projects p ON p.id=e.project_id
- LEFT JOIN standalone_dockers d ON d.id=r.destination_id AND r.destination_type='App\Models\StandaloneDocker'
- LEFT JOIN swarm_dockers sw ON sw.id=r.destination_id AND r.destination_type='App\Models\SwarmDocker'
+ JOIN projects p ON p.id=e.project_id` + apiwrite.DestinationJoins + `
  WHERE p.team_id=$1`
 }
 
@@ -90,26 +89,19 @@ func Database(c *api.Context)    { showMetrics(c, "Database") }
 func ApplicationTraffic(c *api.Context) { showTraffic(c, "Application") }
 func ServiceTraffic(c *api.Context)     { showTraffic(c, "Service") }
 
-func respond(c *api.Context, code int, body any) {
-	c.W.WriteHeader(code)
-	json.NewEncoder(c.W).Encode(body)
-}
-
 func invalid(c *api.Context, fields map[string][]string) {
-	respond(c, 422, map[string]any{"message": "Validation failed.", "errors": fields})
+	apipage.Write(c.W, 422, map[string]any{"message": "Validation failed.", "errors": fields})
 }
 
-// load sets the headers and reads the settings. When it returns false, it has answered the request.
+// load reads the settings. When it returns false, it has answered the request.
 func load(c *api.Context, kind string) (settings, bool) {
-	c.W.Header().Set("Content-Type", "application/json")
-	c.W.Header().Set("Cache-Control", "no-cache, private")
 	s, err := lookup(c.R.Context(), c.DB, c.P, kind, c.R.PathValue("uuid"))
 	if errors.Is(err, sql.ErrNoRows) {
-		respond(c, 404, map[string]string{"message": kind + " not found."})
+		apipage.Message(c.W, 404, kind+" not found.")
 		return s, false
 	}
 	if err != nil {
-		respond(c, 503, map[string]string{"message": "Service unavailable."})
+		apipage.Message(c.W, 503, "Service unavailable.")
 		return s, false
 	}
 	return s, true
@@ -126,7 +118,7 @@ func showTraffic(c *api.Context, kind string) {
 		return
 	}
 	if !s.traffic {
-		respond(c, 200, sentineltraffic.Format(span, c.P.Sensitive, nil))
+		apipage.Write(c.W, 200, sentineltraffic.Format(span, c.P.Sensitive, nil))
 		return
 	}
 	needsPHP(c)
@@ -145,10 +137,10 @@ func showMetrics(c *api.Context, kind string) {
 	if !s.metrics {
 		result, err := formatMetrics(window, kind == "Server", nil)
 		if err != nil {
-			respond(c, 502, map[string]string{"message": "Failed to fetch metrics from Sentinel."})
+			apipage.Message(c.W, 502, "Failed to fetch metrics from Sentinel.")
 			return
 		}
-		respond(c, 200, result)
+		apipage.Write(c.W, 200, result)
 		return
 	}
 	needsPHP(c)
@@ -157,5 +149,5 @@ func showMetrics(c *api.Context, kind string) {
 // No remote calls in this read-only pilot. Do not present missing telemetry
 // as a disabled server or as a successful response with no samples.
 func needsPHP(c *api.Context) {
-	respond(c, 503, map[string]string{"message": "Live Sentinel data requires the PHP backend."})
+	apipage.Message(c.W, 503, "Live Sentinel data requires the PHP backend.")
 }

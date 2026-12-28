@@ -4,7 +4,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"app/internal/phpvalue"
@@ -101,7 +100,7 @@ func Blank(v any) bool {
 	case nil:
 		return true
 	case string:
-		return TrimSpace(x) == ""
+		return phpvalue.Trim(x) == ""
 	case *Array:
 		return x.Len() == 0
 	}
@@ -115,22 +114,8 @@ func IsBool(v any) bool   { _, ok := v.(bool); return ok }
 
 func IsScalar(v any) bool { return v != nil && !IsArray(v) }
 
-const whitespace = " \n\r\t\v\x00"
-
-// TrimSpace is trim() without a character list.
-func TrimSpace(s string) string  { return strings.Trim(s, whitespace) }
-func TrimLeft(s string) string   { return strings.TrimLeft(s, whitespace) }
-func TrimRight(s string) string  { return strings.TrimRight(s, whitespace) }
-func isDigit(c byte) bool        { return c >= '0' && c <= '9' }
-func isNumberSpace(c rune) bool  { return strings.ContainsRune(" \t\n\r\v\f", c) }
-func numberTrim(s string) string { return strings.TrimFunc(s, isNumberSpace) }
-
-// StrTrim is Str::trim(), which also removes Unicode white space.
-func StrTrim(s string) string {
-	return strings.TrimFunc(s, func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.Is(unicode.Z, r) || r == 0 || r == 0x200B || r == 0x200E || r == 0xFEFF
-	})
-}
+func isDigit(c byte) bool       { return c >= '0' && c <= '9' }
+func isNumberSpace(c rune) bool { return strings.ContainsRune(" \t\n\r\v\f", c) }
 
 // IsNumeric is is_numeric() for any value.
 func IsNumeric(v any) bool {
@@ -315,25 +300,6 @@ func Substr(s string, offset int) string {
 		return ""
 	}
 	return s[offset:]
-}
-
-// Lower and Upper change ASCII letters only, as strtolower and strtoupper do since PHP 8.2.
-func Lower(s string) string {
-	return mapASCII(s, 'A', 'Z', 'a'-'A')
-}
-
-func Upper(s string) string {
-	return mapASCII(s, 'a', 'z', -('a' - 'A'))
-}
-
-func mapASCII(s string, from, to byte, delta int) string {
-	b := []byte(s)
-	for i, c := range b {
-		if c >= from && c <= to {
-			b[i] = byte(int(c) + delta)
-		}
-	}
-	return string(b)
 }
 
 func ValidUTF8(s string) bool { return utf8.ValidString(s) }

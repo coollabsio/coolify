@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"path"
@@ -77,7 +78,7 @@ func nameless(scripts []any) (missing bool, err error) {
 	return false, nil
 }
 
-func missingKey(name string) string { return E(`Undefined array key "` + name + `"`) }
+func missingKey(name string) string { return phpvalue.EscapeHTML(`Undefined array key "` + name + `"`) }
 
 func named(name any) func(any) bool {
 	return func(item any) bool {
@@ -109,7 +110,7 @@ func (e *databaseEditor) addScript() (*webauth.Response, error) {
 	}
 	name := e.in.Text("new_filename")
 	if err := proxy.CheckFileName(name, scriptName); err != nil {
-		return Error(e.Context, E(err.Error()))
+		return Error(e.Context, phpvalue.EscapeHTML(err.Error()))
 	}
 	scripts, err := e.scripts()
 	if err != nil {
@@ -143,7 +144,7 @@ func (e *databaseEditor) saveScript() (*webauth.Response, error) {
 		return nil, err
 	}
 	if host, err := e.Host(); err != nil || host == nil {
-		return nil, errOr(err, webauth.NotFound)
+		return nil, cmp.Or[error](err, webauth.NotFound)
 	}
 	at := slices.IndexFunc(scripts, named(original))
 	if name != original && slices.ContainsFunc(scripts, named(name)) {
@@ -151,12 +152,12 @@ func (e *databaseEditor) saveScript() (*webauth.Response, error) {
 	}
 	if at < 0 || name != original {
 		if err := proxy.CheckFileName(apiwrite.String(name), scriptName); err != nil {
-			return Error(e.Context, E(err.Error()))
+			return Error(e.Context, phpvalue.EscapeHTML(err.Error()))
 		}
 	}
 	if at >= 0 && name != original {
 		if err := e.removeScript(apiwrite.String(original)); err != nil {
-			return Error(e.Context, E(err.Error()))
+			return Error(e.Context, phpvalue.EscapeHTML(err.Error()))
 		}
 	}
 	looked := scripts
@@ -183,13 +184,6 @@ func (e *databaseEditor) saveScript() (*webauth.Response, error) {
 	return Toasts(e.Context, inertia.P("saved", true), Toast{"success", "Success", "Init script saved and updated."})
 }
 
-func errOr(err, other error) error {
-	if err != nil {
-		return err
-	}
-	return other
-}
-
 func (e *databaseEditor) deleteScript() (*webauth.Response, error) {
 	if err := invalid(e.in.Validate(nil, apiwrite.F("filename", "required|string"))); err != nil {
 		return nil, err
@@ -200,13 +194,13 @@ func (e *databaseEditor) deleteScript() (*webauth.Response, error) {
 		return nil, err
 	}
 	if host, err := e.Host(); err != nil || host == nil {
-		return nil, errOr(err, webauth.NotFound)
+		return nil, cmp.Or[error](err, webauth.NotFound)
 	}
 	if !slices.ContainsFunc(scripts, named(name)) {
 		return Toasts(e.Context, nil)
 	}
 	if err := e.removeScript(apiwrite.String(name)); err != nil {
-		return Error(e.Context, E(err.Error()))
+		return Error(e.Context, phpvalue.EscapeHTML(err.Error()))
 	}
 	if missing, err := nameless(scripts); err != nil {
 		return nil, err
@@ -272,7 +266,7 @@ func (e *databaseEditor) viewProxy(server *logServer, flags string, limit int, t
 }
 
 func (e *databaseEditor) proxyLogs() (*webauth.Response, error) {
-	lines := logLines(e.in)
+	lines := containerlogs.RequestedLines(e.in.Get("lines"))
 	server, allowed, err := e.proxyServer()
 	if err != nil {
 		return nil, err
@@ -305,7 +299,7 @@ func (e *databaseEditor) exportProxyLogs(download bool) (*webauth.Response, erro
 	}
 	logs := ""
 	if server != nil {
-		timestamps, limit, flags := e.in.Boolean("timestamps", true), containerlogs.MaxDisplay, "-n "+containerlogs.Tail(logLines(e.in))
+		timestamps, limit, flags := e.in.Boolean("timestamps", true), containerlogs.MaxDisplay, "-n "+containerlogs.Tail(containerlogs.RequestedLines(e.in.Get("lines")))
 		if download {
 			limit, flags = containerlogs.MaxDownload, ""
 		}

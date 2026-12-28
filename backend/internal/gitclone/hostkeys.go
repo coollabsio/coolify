@@ -2,13 +2,12 @@ package gitclone
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"regexp"
 	"slices"
 	"strings"
 
-	"app/internal/compose/php"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"github.com/redis/go-redis/v9"
 )
@@ -56,7 +55,7 @@ func SavedHostKeys(text string) []string {
 	published := hostsOf(publishedHosts)
 	var lines []string
 	for _, line := range lineBreak.Split(text, -1) {
-		line = whitespace.ReplaceAllString(php.TrimSpace(line), " ")
+		line = whitespace.ReplaceAllString(phpvalue.Trim(line), " ")
 		if !knownHostsLine.MatchString(line) || slices.Contains(lines, line) ||
 			slices.ContainsFunc(lineHosts(line), func(host string) bool { return slices.Contains(published, host) }) {
 			continue
@@ -90,11 +89,9 @@ func ProviderHostKeys(ctx context.Context, cache remote.RedisCache) ([]string, e
 	return lines, nil
 }
 
-func encoded(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
-
 // Write is a command that writes a file.
 func Write(content, file string) string {
-	return "echo '" + encoded(content) + "' | base64 -d | tee " + file + " > /dev/null"
+	return "echo '" + phpvalue.Base64(content) + "' | base64 -d | tee " + file + " > /dev/null"
 }
 
 func setup(id string, provider, saved []string) (files, config string) {
@@ -117,7 +114,7 @@ func SetupServer(id string, provider, saved []string) string {
 	files, config := setup(id, provider, saved)
 	strict := "Host *\n    StrictHostKeyChecking yes\n    UserKnownHostsFile " + KnownHostsFile(id) + "\n    HashKnownHosts no\n"
 	return files + "if ssh -F /dev/null -G -o StrictHostKeyChecking=accept-new localhost > /dev/null 2>&1; then " + config +
-		"; else { echo '" + encoded(strict) + "' | base64 -d; cat /root/.ssh/config /etc/ssh/ssh_config 2> /dev/null; } | tee " + ConfigFile(id) + " > /dev/null; fi"
+		"; else { echo '" + phpvalue.Base64(strict) + "' | base64 -d; cat /root/.ssh/config /etc/ssh/ssh_config 2> /dev/null; } | tee " + ConfigFile(id) + " > /dev/null; fi"
 }
 
 // ConfigFile, KnownHostsFile and KeyFile are the SSH files of one checkout.

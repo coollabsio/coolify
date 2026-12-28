@@ -12,7 +12,8 @@ import (
 
 	"app/internal/backupstorage"
 	"app/internal/live"
-	"app/internal/schedule"
+	"app/internal/phptime"
+	"app/internal/phpvalue"
 )
 
 // limits are the retention settings of one place, the server or the storages. Zero means no limit.
@@ -149,24 +150,24 @@ func (b *databaseSchedule) activeNames(ctx context.Context) ([]string, error) {
 	}
 	databases := b.databases.String
 	if strings.Contains(kind, "mongo") {
-		if !schedule.Filled(databases) {
+		if !phpvalue.Filled(databases) {
 			databases = "*"
 		}
 		return split(databases, "|", func(name string) string {
-			if trim(name) == "*" {
+			if phpvalue.Trim(name) == "*" {
 				return "all"
 			}
 			name, _, _ = strings.Cut(name, ":")
-			return trim(name)
+			return phpvalue.Trim(name)
 		}), nil
 	}
 	if b.dumpAll && isSQL(kind) {
 		return []string{"all"}, nil
 	}
-	if !schedule.Filled(databases) && b.model == "StandaloneSqlite" {
+	if !phpvalue.Filled(databases) && b.model == "StandaloneSqlite" {
 		databases = sqlite
 	}
-	if !schedule.Filled(databases) {
+	if !phpvalue.Filled(databases) {
 		var name string
 		err := b.DB.QueryRowContext(ctx, `SELECT database_name FROM scheduled_database_backup_executions WHERE scheduled_database_backup_id = $1 AND database_name IS NOT NULL ORDER BY created_at DESC LIMIT 1`, b.id).Scan(&name)
 		if errors.Is(err, sql.ErrNoRows) || err == nil && (name == "" || name == "0") {
@@ -174,7 +175,7 @@ func (b *databaseSchedule) activeNames(ctx context.Context) ([]string, error) {
 		}
 		return []string{name}, err
 	}
-	return split(databases, ",", trim), nil
+	return split(databases, ",", phpvalue.Trim), nil
 }
 
 // removeOld is removeOldBackups(). When the server cannot delete its files, the executions stay, and the error comes back
@@ -236,7 +237,7 @@ func (b *databaseSchedule) removeOldLocal(ctx context.Context) error {
 	if err := backupstorage.DeleteLocal(ctx, b.Deps, server, true, files...); err != nil {
 		return err
 	}
-	_, err = b.DB.ExecContext(ctx, `UPDATE scheduled_database_backup_executions SET local_storage_deleted = true, updated_at = $2 WHERE id = ANY($1)`, ids, stamp(b.Now()))
+	_, err = b.DB.ExecContext(ctx, `UPDATE scheduled_database_backup_executions SET local_storage_deleted = true, updated_at = $2 WHERE id = ANY($1)`, ids, phptime.DateTime(b.Now()))
 	return err
 }
 
@@ -332,8 +333,6 @@ func deleteObjects(ctx context.Context, d *live.Deps, storage int64, files []str
 	}
 	return list[0].DeleteObjects(ctx, d, files)
 }
-
-func trim(text string) string { return strings.Trim(text, " \t\n\r\x00\v") }
 
 func isSQL(kind string) bool {
 	return strings.Contains(kind, "postgres") || strings.Contains(kind, "mysql") || strings.Contains(kind, "mariadb")

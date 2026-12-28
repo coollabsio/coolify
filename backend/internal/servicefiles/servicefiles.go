@@ -101,7 +101,7 @@ func (f *Files) Environment(ctx context.Context) error {
 func (f *Files) environment(u *apiwrite.Unit) error {
 	f.lines = nil
 	for _, name := range f.names {
-		f.lines = append(f.lines, "SERVICE_NAME_"+php.Upper(strings.NewReplacer("-", "_", ".", "_").Replace(name))+"="+name)
+		f.lines = append(f.lines, "SERVICE_NAME_"+phpvalue.ASCIIUpper(strings.NewReplacer("-", "_", ".", "_").Replace(name))+"="+name)
 	}
 	owner, err := envvars.OwnerOf(u, f.Service)
 	if err != nil {
@@ -192,7 +192,7 @@ var dotenvEscapes = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
 
 // dotenv is escapeComposeEnvFileValue(). Only plain values allow $VAR of Docker Compose.
 func dotenv(row *models.EnvironmentVariable, value string) string {
-	start := php.TrimLeft(value)
+	start := phpvalue.TrimLeft(value)
 	document := (strings.HasPrefix(start, "{") || strings.HasPrefix(start, "[")) && php.ValidJSON(value)
 	escaped := dotenvEscapes.Replace(value)
 	if document || row.IsLiteral || row.IsMultiline {

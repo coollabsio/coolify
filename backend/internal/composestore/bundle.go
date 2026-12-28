@@ -9,6 +9,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/phpserialize"
+	"app/internal/phptime"
 	"app/internal/remote"
 )
 
@@ -26,7 +27,7 @@ func StoreTemplates(ctx context.Context, cache remote.RedisCache, root, version 
 	// PHP also fills the cache when it cannot write the file.
 	failed := os.WriteFile(filepath.Join(root, "templates", "service-templates-latest.json"), bundle, 0o644)
 	value := phpserialize.List()
-	value.Set("fetched_at", phpserialize.Text(now.UTC().Format("2006-01-02T15:04:05+00:00")))
+	value.Set("fetched_at", phpserialize.Text(phptime.ISO(now)))
 	value.Set("json", phpserialize.Text(string(bundle)))
 	if err := cache.PutValue(ctx, "coolify:service-templates-bundle:"+templatesURL(version), value, 0); err != nil {
 		return false, err

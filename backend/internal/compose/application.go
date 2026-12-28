@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // ApplicationParse selects what ParseApplication generates.
@@ -353,7 +354,7 @@ func (p *parser) buildApplicationService(s *composeService, top *topLevel, build
 	}
 	if isPreview {
 		for i, domain := range domains {
-			domains[i] = php.TrimSpace(domain)
+			domains[i] = phpvalue.Trim(domain)
 		}
 	}
 	isRouted := !isDatabase && hasDomain(domains)
@@ -486,7 +487,7 @@ func (a *Application) imageOverride(s *composeService) (string, bool) {
 	override := get(a.ImageOverrides, strings.Split(s.name, ".")...) // PHP reads a dot in the name as a path
 	from, hasFrom := get(override, "from").(string)
 	to, hasTo := get(override, "to").(string)
-	return to, hasFrom && hasTo && php.TrimSpace(s.image) == php.TrimSpace(from)
+	return to, hasFrom && hasTo && phpvalue.Trim(s.image) == phpvalue.Trim(from)
 }
 
 func (p *parser) addDependencies(s *composeService, service *php.Array, build *applicationBuild) {
@@ -517,7 +518,7 @@ func (p *parser) syncDatabases(services *php.Array) {
 		image, _ := get(section, "image").(string)
 		image, ok := resolveImage(image, func(key string) string {
 			if variable := p.variable(key, false); variable != nil {
-				return textOf(variable.Value)
+				return phpvalue.OrEmpty(variable.Value)
 			}
 			return ""
 		})
@@ -557,5 +558,5 @@ func (d *Database) kind() string {
 	if !blank(d.CustomType) {
 		return *d.CustomType
 	}
-	return databaseType(textOf(sanitized(d.Image)))
+	return databaseType(phpvalue.OrEmpty(sanitized(d.Image)))
 }

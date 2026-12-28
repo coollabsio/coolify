@@ -11,6 +11,7 @@ import (
 	"app/internal/compose/yaml"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/postquantum"
 	"app/internal/proxy"
 	"app/internal/sentinelreport"
 	"app/internal/webaction"
@@ -23,7 +24,6 @@ var (
 	traefikImage     = regexp.MustCompile(`(?mi)^\s*image:\s*['"]?traefik:(v?\d+\.\d+(?:\.\d+)?|latest)['"]?\s*$`)
 	configuredBranch = regexp.MustCompile(`(?mi)^\s*image:\s*['"]?traefik:v?(\d+\.\d+)(?:\.\d+)?['"]?\s*$`)
 	branchOfVersion  = regexp.MustCompile(`^(\d+\.\d+)`)
-	traefikRelease   = regexp.MustCompile(`^v?(\d+\.\d+)(?:\.(\d+))?\n?$`)
 	caddyImage       = regexp.MustCompile(`(?:^|/)caddy-docker-proxy:(\d+)\.(\d+)`)
 )
 
@@ -43,19 +43,6 @@ func traefikVersion(s *servers.Server) string {
 		return match[1]
 	}
 	return ""
-}
-
-// traefikPostQuantum is Server::traefikSupportsPostQuantumTls().
-func traefikPostQuantum(version string) (supported, known bool) {
-	match := traefikRelease.FindStringSubmatch(version)
-	if match == nil {
-		return false, false
-	}
-	minimum := map[string]string{"2.11": "2.11.26", "3.4": "3.4.2"}[match[1]]
-	if minimum == "" {
-		return phpvalue.CompareVersions(match[1], "3.4") > 0, true
-	}
-	return match[2] == "" || phpvalue.CompareVersions(match[1]+"."+match[2], minimum) >= 0, true
 }
 
 // configuredCaddyImage is $server->configuredCaddyProxyImage(). It is empty without an image.
@@ -93,7 +80,7 @@ func caddyBelow(image string, major, minor int) (below, known bool) {
 func proxyPostQuantum(s *servers.Server) (supported, known bool) {
 	switch s.ProxyType() {
 	case proxy.Traefik:
-		return traefikPostQuantum(traefikVersion(s))
+		return postquantum.TraefikSupports(traefikVersion(s))
 	case proxy.Caddy:
 		below, known := caddyBelow(configuredCaddyImage(s), 2, 10)
 		return !below && known, known
@@ -106,13 +93,6 @@ func withV(version string) string {
 		return version
 	}
 	return "v" + version
-}
-
-func orNil(text string) any {
-	if text == "" {
-		return nil
-	}
-	return text
 }
 
 func latestTraefik(versions *apiwrite.Map, current string) string {
@@ -198,9 +178,12 @@ func proxyWarnings(c *webauth.Context, s *servers.Server, file *string) (inertia
 		old = image
 	}
 
-	supported, known := traefikPostQuantum(current)
+	supported, known := postquantum.TraefikSupports(current)
 	needs := known && !supported
-	adds := func(version string) bool { supported, _ := traefikPostQuantum(version); return needs && supported }
+	adds := func(version string) bool {
+		supported, _ := postquantum.TraefikSupports(version)
+		return needs && supported
+	}
 	patch, minor := "", ""
 	if outdated && adds(latest) {
 		patch = latest
@@ -211,9 +194,9 @@ func proxyWarnings(c *webauth.Context, s *servers.Server, file *string) (inertia
 		image = ""
 	}
 	below, _ := caddyBelow(image, 2, 9)
-	return inertia.P("traefikVersionForWarning", orNil(current), "latestTraefikVersion", orNil(latest), "isTraefikOutdated", outdated,
-		"newerTraefikBranchAvailable", orNil(branch), "latestNewerTraefikVersion", orNil(newer), "outdatedCaddyImage", orNil(old),
-		"patchPostQuantumVersion", orNil(patch), "minorPostQuantumVersion", orNil(minor), "caddyPostQuantumImage", orNil(image),
+	return inertia.P("traefikVersionForWarning", phpvalue.OrNil(current), "latestTraefikVersion", phpvalue.OrNil(latest), "isTraefikOutdated", outdated,
+		"newerTraefikBranchAvailable", phpvalue.OrNil(branch), "latestNewerTraefikVersion", phpvalue.OrNil(newer), "outdatedCaddyImage", phpvalue.OrNil(old),
+		"patchPostQuantumVersion", phpvalue.OrNil(patch), "minorPostQuantumVersion", phpvalue.OrNil(minor), "caddyPostQuantumImage", phpvalue.OrNil(image),
 		"caddyImageBelowCurrent", below), nil
 }
 

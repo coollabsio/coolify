@@ -18,6 +18,7 @@ import (
 	"app/internal/config"
 	"app/internal/inertia"
 	"app/internal/webauth"
+	"app/internal/webshell"
 
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/protocol/webauthncose"
@@ -470,5 +471,5 @@ func RemovePasskey(c *webauth.Context) (*webauth.Response, error) {
 	if err := deletePasskey(c, id); err != nil {
 		return nil, err
 	}
-	return c.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", "success", "title", "Success", "description", "Passkey deleted.")))
+	return c.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast("success", "Passkey deleted.")))
 }

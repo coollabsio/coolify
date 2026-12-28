@@ -152,7 +152,7 @@ func logDrain(settings *models.ServerSetting, key *crypt.Encrypter, kind string)
 		"awslogs-group", value("group"),
 		"awslogs-create-group", "true",
 		"mode", "non-blocking",
-		"tag", String(value("stream_prefix"))+"{{.Name}}",
+		"tag", apiwrite.String(value("stream_prefix"))+"{{.Name}}",
 	)
 	return php.Map("driver", "awslogs", "options", options.Filter(func(_, value any) bool { return !php.Blank(value) }))
 }

@@ -61,7 +61,7 @@ func (s Section) Show(c *webauth.Context) (*webauth.Response, error) {
 		}
 		name := p.Record.Text("name")
 		return c.Render("Resource/Configuration", inertia.P(
-			"title", shortened(name)+" > Configuration | Coolify",
+			"title", phpvalue.Shorten(name, 10)+" > Configuration | Coolify",
 			"resource", resource,
 			"layout", inertia.Lazy(func() (any, error) { return Layout(p, route) }),
 			"navContext", NavContext(p),
@@ -127,12 +127,4 @@ var archiveHidden = []string{"project.application.environment-variables", "proje
 func (p *Page) hasPage(route string) bool {
 	return !apiwrite.Bool(p.Record.Raw("is_archive_source")) ||
 		!slices.ContainsFunc(archiveHidden, func(prefix string) bool { return strings.HasPrefix(route, prefix) })
-}
-
-// shortened is Str::limit($name, 10).
-func shortened(name string) string {
-	if short := phpvalue.Limit(name, 10); short != name {
-		return short + "..."
-	}
-	return name
 }

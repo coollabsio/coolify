@@ -7,25 +7,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"slices"
 	"strings"
 
 	"app/internal/api"
+	"app/internal/apipage"
+	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/phpvalue"
 )
-
-func respond(w http.ResponseWriter, status int, result any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(result)
-}
-
-func failure(w http.ResponseWriter) {
-	respond(w, 500, map[string]string{"message": "Server Error"})
-}
 
 type zone struct {
 	name           string
@@ -62,13 +52,12 @@ func zones(ctx context.Context, db *sql.DB, team int64, order string) ([]zone, e
 func Zones(c *api.Context) {
 	w := c.W
 	if !c.P.Admin {
-		c.Effects.AuditPolicyDenied(c.R, c.DB, c.Cloud, &c.P)
-		respond(w, 403, map[string]string{"message": "You are not authorized to perform this action.", "error": "Unauthorized"})
+		c.Deny()
 		return
 	}
 	list, err := zones(c.R.Context(), c.DB, c.P.TeamID, "z.name,z.id")
 	if err != nil {
-		failure(w)
+		apipage.Failed(w)
 		return
 	}
 	items := []map[string]any{}
@@ -76,14 +65,12 @@ func Zones(c *api.Context) {
 		items = append(items, map[string]any{"zone": z.name, "account_name": z.account, "integration_token_uuid": z.token,
 			"integration_token_name": z.label, "managed_records_count": z.records})
 	}
-	respond(w, 200, items)
+	apipage.Write(w, 200, items)
 }
 
 const applicationTarget = `
     SELECT r.id,p.uuid,e.uuid,s.id,r.fqdn,r.docker_compose_domains
-    FROM applications r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
-    LEFT JOIN standalone_dockers d ON d.id=r.destination_id AND r.destination_type='App\Models\StandaloneDocker'
-    LEFT JOIN swarm_dockers w ON w.id=r.destination_id AND r.destination_type='App\Models\SwarmDocker'
+    FROM applications r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id` + apiwrite.DestinationJoins + `
     LEFT JOIN servers s ON s.id=COALESCE(d.server_id,w.server_id) AND s.team_id=p.team_id AND s.deleted_at IS NULL
     WHERE r.uuid=$1 AND p.team_id=$2 AND r.deleted_at IS NULL`
 
@@ -110,17 +97,17 @@ func status(c *api.Context, query, kind string) {
 	var fqdn, compose sql.NullString
 	err := c.DB.QueryRowContext(ctx, query, uuid, p.TeamID).Scan(&id, &project, &environment, &server, &fqdn, &compose)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !p.CanReadResource(project, environment, uuid)) {
-		respond(w, 404, map[string]string{"message": kind + " not found."})
+		apipage.Message(w, 404, kind+" not found.")
 		return
 	}
 	if err != nil {
-		failure(w)
+		apipage.Failed(w)
 		return
 	}
 	names := dns.Hostnames(fqdn.String, compose.String)
 	if kind == "Service" {
 		if names, err = serviceHostnames(ctx, c.DB, id); err != nil {
-			failure(w)
+			apipage.Failed(w)
 			return
 		}
 	}
@@ -129,12 +116,12 @@ func status(c *api.Context, query, kind string) {
 
 	records, err := records(ctx, c.DB, p.TeamID, names)
 	if err != nil {
-		failure(w)
+		apipage.Failed(w)
 		return
 	}
 	zones, err := zones(ctx, c.DB, p.TeamID, "z.id")
 	if err != nil {
-		failure(w)
+		apipage.Failed(w)
 		return
 	}
 	hosts := []map[string]any{}
@@ -148,7 +135,7 @@ func status(c *api.Context, query, kind string) {
 	var known dns.Addresses
 	if server.Valid {
 		if known, err = dns.ServerAddresses(ctx, c.DB, server.Int64); err != nil {
-			failure(w)
+			apipage.Failed(w)
 			return
 		}
 	}
@@ -157,7 +144,7 @@ func status(c *api.Context, query, kind string) {
 	if len(public) > 0 {
 		first = &public[0]
 	}
-	respond(w, 200, map[string]any{"default_address": first, "public_addresses": public, "hostnames": hosts})
+	apipage.Write(w, 200, map[string]any{"default_address": first, "public_addresses": public, "hostnames": hosts})
 }
 
 func serviceHostnames(ctx context.Context, db *sql.DB, id int64) ([]string, error) {

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // UnsetVariable is dockerComposeEnvironmentVariableShouldBeUnset() for a variable without a value: Docker Compose
@@ -139,7 +140,7 @@ type RemovedVolume struct{ Container, Volume string }
 // and storages are the names of the volumes that the resource still has.
 func ContainersWithRemovedVolumes(mounts string, services *php.Array, uuid string, storages []string) []RemovedVolume {
 	found := php.NewArray()
-	for line := range strings.SplitSeq(php.StrTrim(strings.ReplaceAll(mounts, "\r\n", "\n")), "\n") {
+	for line := range strings.SplitSeq(phpvalue.StrTrim(strings.ReplaceAll(mounts, "\r\n", "\n")), "\n") {
 		container := php.DecodeJSON(line)
 		service, isText := get(container, "service").(string)
 		if !isText {

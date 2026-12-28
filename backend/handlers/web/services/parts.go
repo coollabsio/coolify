@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 
 	"app/handlers/web/resourcepage"
@@ -14,10 +13,10 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/composestore"
+	"app/internal/config"
 	"app/internal/containerlogs"
 	"app/internal/dbstart"
 	"app/internal/dns"
-	"app/internal/dockerconf"
 	"app/internal/domains"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
@@ -26,6 +25,7 @@ import (
 	"app/internal/serverstate"
 	"app/internal/stopping"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -249,7 +249,7 @@ func publicAddress(p *resources.Page, server *models.Server) (string, error) {
 	if server != nil {
 		address = server.IP
 	}
-	if dockerconf.Dev() {
+	if config.Get().Local() {
 		address = "localhost"
 	} else if server != nil && server.ID == 0 {
 		err := p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT COALESCE(NULLIF(public_ipv4,''),NULLIF(public_ipv6,''),'localhost') FROM instance_settings WHERE id=0").Scan(&address)
@@ -280,7 +280,7 @@ func RestartPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, e
 	}
 	if _, err := p.Unit.Remote.Run(p.Unit.Ctx, server, commands, remote.Opts{}); err != nil {
 		if message, ok := resourcepage.Shown(err); ok {
-			return resources.Error(p.Context, resources.E(message))
+			return resources.Error(p.Context, phpvalue.EscapeHTML(message))
 		}
 		return nil, err
 	}
@@ -350,7 +350,7 @@ func refused(err error) ([]resources.Toast, error) {
 		return nil, nil
 	}
 	if message, ok := resourcepage.Refusal(err); ok {
-		return []resources.Toast{resourcepage.Failure(resources.E(message))}, nil
+		return []resources.Toast{resourcepage.Failure(phpvalue.EscapeHTML(message))}, nil
 	}
 	return nil, err
 }
@@ -558,7 +558,7 @@ func PublishPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, e
 		if err := setPublic(p, part, !public, port, timeout); err != nil {
 			return nil, err
 		}
-		return resources.Error(p.Context, resources.E(text))
+		return resources.Error(p.Context, phpvalue.EscapeHTML(text))
 	}
 	return resources.Success(p.Context, message)
 }
@@ -623,9 +623,9 @@ func DeletePart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, er
 	if isDatabase(part) {
 		label = "Database"
 	}
-	shown := inertia.P("type", "success", "title", "Success", "description", label+" deleted.")
+	shown := webshell.HtmlToast("success", label+" deleted.")
 	if !removed {
-		shown = inertia.P("type", "warning", "title", "Warning", "description", label+" deleted from Coolify. The server does not respond, so its container is removed when the service starts again.")
+		shown = webshell.HtmlToast("warning", label+" deleted from Coolify. The server does not respond, so its container is removed when the service starts again.")
 	}
 	return p.JSON(http.StatusOK, inertia.P("toast", shown, "redirect", servicePage(p)))
 }
@@ -694,20 +694,8 @@ func logServer(p *resources.Page, part *apiwrite.Record) (*serverstate.Server, e
 	return server, nil
 }
 
-// logLines is the line count of the log viewer: -1 is every line.
-func logLines(p *resources.Page) int64 {
-	lines, err := strconv.ParseInt(strings.TrimSpace(apiwrite.String(p.Form().Get("lines"))), 10, 64)
-	switch {
-	case err == nil && lines == -1:
-		return -1
-	case err != nil || lines <= 0:
-		return 1000
-	}
-	return min(lines, containerlogs.MaxViewerLines)
-}
-
 func PartLogs(p *resources.Page, part *apiwrite.Record) (*webauth.Response, error) {
-	lines := logLines(p)
+	lines := containerlogs.RequestedLines(p.Form().Get("lines"))
 	server, err := logServer(p, part)
 	if err != nil {
 		return nil, err
@@ -743,7 +731,7 @@ func PartLogsExport(download bool) func(*resources.Page, *apiwrite.Record) (*web
 		}
 		timestamps, flags, limit := in.Boolean("timestamps", true), "", containerlogs.MaxDownload
 		if !download {
-			flags, limit = "-n "+containerlogs.Tail(logLines(p)), containerlogs.MaxDisplay
+			flags, limit = "-n "+containerlogs.Tail(containerlogs.RequestedLines(p.Form().Get("lines"))), containerlogs.MaxDisplay
 		}
 		if timestamps {
 			flags += " -t"

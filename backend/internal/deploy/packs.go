@@ -1,7 +1,6 @@
 package deploy
 
 import (
-	"encoding/base64"
 	"regexp"
 	"strings"
 
@@ -9,6 +8,7 @@ import (
 	"app/internal/application"
 	"app/internal/compose/php"
 	"app/internal/dockerconf"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 )
 
@@ -31,7 +31,7 @@ func (d *deployment) deploySimpleDockerfile() {
 	d.toBuildServer()
 	d.line("%s", "Starting deployment of "+d.application.Text("name")+" to "+d.server.Name+".")
 	d.prepareBuilder(true)
-	d.cmd(d.inHelper("echo '" + encode(d.application.Text("dockerfile")) + "' | base64 -d | tee " + d.workdir + d.dockerfileLocation + " > /dev/null"))
+	d.cmd(d.inHelper("echo '" + phpvalue.Base64(d.application.Text("dockerfile")) + "' | base64 -d | tee " + d.workdir + d.dockerfileLocation + " > /dev/null"))
 	d.generateImageNames()
 	d.generateComposeFile()
 	if d.pullImageForAdditionalServer() {
@@ -65,7 +65,7 @@ func (d *deployment) release() {
 
 // pullImageForAdditionalServer pulls the image that the main server built and pushed before it queued this deployment.
 func (d *deployment) pullImageForAdditionalServer() bool {
-	if !d.isAdditionalServer || !filled(d.registryImage()) {
+	if !d.isAdditionalServer || d.registryImage() == "" {
 		return false
 	}
 	image := remote.Quote(d.productionImageName)
@@ -74,7 +74,7 @@ func (d *deployment) pullImageForAdditionalServer() bool {
 		command{text: dockerconf.DockerConfigPrefix(d.server.Server) + "docker pull " + image, hidden: true},
 		command{text: "docker images -q " + image + " 2>/dev/null", hidden: true, save: "local_image_found"},
 	)
-	if !filled(d.saved["local_image_found"]) {
+	if d.saved["local_image_found"] == "" {
 		message := "Image (" + d.productionImageName + ") not found in the registry; the main server must push it first."
 		if !d.server.canBuild() {
 			message += " The server (" + d.server.Name + ") is set to deployments only and cannot build it."
@@ -101,12 +101,12 @@ func (d *deployment) deployDockerImage() {
 // resolveImageTag is resolveDockerImageTag().
 func (d *deployment) resolveImageTag() string {
 	switch {
-	case d.pullRequest != 0 && filled(d.previewImageTag):
+	case d.pullRequest != 0 && d.previewImageTag != "":
 		return d.previewImageTag
-	case (d.rollback || d.isRestart) && filled(d.commit) && d.commit != "HEAD":
+	case (d.rollback || d.isRestart) && d.commit != "" && d.commit != "HEAD":
 		// A restart reuses the tag of the running deployment, so it keeps a rollback.
 		return d.commit
-	case filled(d.application.Text("docker_registry_image_tag")):
+	case d.application.Text("docker_registry_image_tag") != "":
 		return d.application.Text("docker_registry_image_tag")
 	}
 	return "latest"
@@ -258,7 +258,7 @@ func (d *deployment) reuseImage() bool {
 		d.release()
 		return true
 	}
-	if filled(d.saved["local_image_found"]) {
+	if d.saved["local_image_found"] != "" {
 		if d.isAdditionalServer {
 			d.line("%s", "Image found ("+d.productionImageName+") with the same Git Commit SHA. Build step skipped.")
 			return start()
@@ -323,11 +323,9 @@ func (d *deployment) findImage() {
 	}
 	look := command{text: "docker images -q " + d.productionImageName + " 2>/dev/null", hidden: true, save: "local_image_found"}
 	d.run(look)
-	if !filled(d.saved["local_image_found"]) && php.Truthy(d.registryImage()) {
+	if d.saved["local_image_found"] == "" && php.Truthy(d.registryImage()) {
 		d.line("%s", "Image ("+d.productionImageName+") not found on the server. Pulling it from the Docker registry.")
 		d.run(command{text: dockerconf.DockerConfigPrefix(d.server.Server) + "docker pull " + remote.Quote(d.productionImageName) + " 2>/dev/null", ignoreErrors: true, hidden: true})
 		d.run(look)
 	}
 }
-
-func encode(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }

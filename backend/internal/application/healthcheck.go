@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 var (
@@ -57,12 +57,12 @@ func healthcheckInstruction(dockerfile, target string) string {
 	var instructions []string
 	current := ""
 	for _, line := range dockerfileBreak.Split(dockerfile, -1) {
-		line = php.StrTrim(line)
+		line = phpvalue.StrTrim(line)
 		if line == "" || line[0] == '#' {
 			continue
 		}
 		line, continues := strings.CutSuffix(line, escape)
-		current = php.StrTrim(current + " " + line)
+		current = phpvalue.StrTrim(current + " " + line)
 		if !continues {
 			instructions = append(instructions, current)
 			current = ""
@@ -90,7 +90,7 @@ func healthcheckInstruction(dockerfile, target string) string {
 	}
 	index := len(stages) - 1
 	if !apiwrite.Blank(target) {
-		index = last(stages, strings.ToLower(php.StrTrim(target)))
+		index = last(stages, strings.ToLower(phpvalue.StrTrim(target)))
 	}
 	for index >= 0 {
 		stage := stages[index]

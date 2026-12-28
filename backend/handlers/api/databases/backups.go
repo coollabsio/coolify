@@ -77,7 +77,7 @@ func backupRequest(c *apiwrite.Call, frequency, ability string) (in apiwrite.Inp
 		return in, nil, false, err
 	}
 	now = apiwrite.Bool(in.Get("backup_now"))
-	if now && !canDeploy(c) {
+	if now && !c.P.HasAbility("deploy") {
 		err = apiwrite.FailMessage(403, missingDeploy+". A backup that runs now copies the database on the server, so it needs a token with the deploy permission.")
 	}
 	return in, database, now, err

@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/sshkeys"
 	"app/models"
 )
@@ -50,8 +51,8 @@ func (i *importer) freeUUID(kind, uuid string, except int64) string {
 
 // wanted is the uuid of the bundle when the import preserves uuids, or a new one.
 func (i *importer) wanted(payload *apiwrite.Map) string {
-	if i.Preserve && filled(payload.Get("uuid")) {
-		return text1(payload.Get("uuid"))
+	if i.Preserve && apiwrite.Filled(payload.Get("uuid")) {
+		return apiwrite.String(payload.Get("uuid"))
 	}
 	return must(apiwrite.NewPublicID())
 }
@@ -93,7 +94,7 @@ func (i *importer) credentials(bundle *apiwrite.Map) *apiwrite.Record {
 	}
 	for _, payload := range keys {
 		key := i.privateKey(payload.Map)
-		i.remember("private_key", text1(get(payload.Map, "uuid", key.UUID())), key)
+		i.remember("private_key", apiwrite.String(get(payload.Map, "uuid", key.UUID())), key)
 		i.remember("private_key", key.UUID(), key)
 		i.count("private_keys", 1)
 	}
@@ -108,25 +109,25 @@ func (i *importer) credentials(bundle *apiwrite.Map) *apiwrite.Record {
 				continue
 			}
 			record := list.make(payload.Map)
-			i.remember(record.Model.Type, text1(get(payload.Map, "uuid", record.UUID())), record)
+			i.remember(record.Model.Type, apiwrite.String(get(payload.Map, "uuid", record.UUID())), record)
 			i.remember(record.Model.Type, record.UUID(), record)
 			i.count(list.name, 1)
 		}
 	}
-	if key := i.made["private_key"][text1(serverKey.Get("uuid"))]; key != nil {
+	if key := i.made["private_key"][apiwrite.String(serverKey.Get("uuid"))]; key != nil {
 		return key
 	}
 	return i.privateKey(serverKey)
 }
 
 func (i *importer) privateKey(payload *apiwrite.Map) *apiwrite.Record {
-	material := text1(payload.Get("private_key"))
+	material := apiwrite.String(payload.Get("private_key"))
 	if material == "" {
 		panic(stop{Problem("Private key material is required.")})
 	}
 	fingerprint := sshkeys.Fingerprint(material)
 	if fingerprint == "" {
-		fingerprint = text1(payload.Get("fingerprint"))
+		fingerprint = apiwrite.String(payload.Get("fingerprint"))
 	}
 	// Keys are unique per team, so only a key of the target team can be reused.
 	if apiwrite.Bool(fingerprint) {
@@ -158,7 +159,7 @@ func (i *importer) credential(kind string, payload *apiwrite.Map, values func() 
 
 // keyID is the ID of an imported private key, or nil.
 func (i *importer) keyID(payload *apiwrite.Map) any {
-	if key := i.made["private_key"][text1(payload.Get("private_key_uuid"))]; key != nil {
+	if key := i.made["private_key"][apiwrite.String(payload.Get("private_key_uuid"))]; key != nil {
 		return key.ID()
 	}
 	return nil
@@ -210,13 +211,13 @@ func (i *importer) giteaApp(payload *apiwrite.Map) *apiwrite.Record {
 }
 
 func (i *importer) storage(payload *apiwrite.Map) *apiwrite.Record {
-	if text1(payload.Get("private_key_uuid")) != "" && i.keyID(payload) == nil {
+	if apiwrite.String(payload.Get("private_key_uuid")) != "" && i.keyID(payload) == nil {
 		panic(stop{Problem("Backup storage private key is missing.")})
 	}
 	// Bundles of older instances have no type: they only had S3 storages.
 	kind := storageType(payload.Get("type"))
 	// An S3 storage of the team with the same bucket and access key is the same storage. The key column is encrypted.
-	if kind == "s3" && !must(models.ExistsOwned[models.S3Storage](i.Ctx, i.Team, "uuid=$2 AND $3", text1(payload.Get("uuid")), i.Preserve)) {
+	if kind == "s3" && !must(models.ExistsOwned[models.S3Storage](i.Ctx, i.Team, "uuid=$2 AND $3", apiwrite.String(payload.Get("uuid")), i.Preserve)) {
 		same := must(models.ListOwnedRecords[models.S3Storage](i.Unit, i.Team, "id", "type='s3' AND endpoint IS NOT DISTINCT FROM $2::text AND bucket IS NOT DISTINCT FROM $3::text",
 			payload.Get("endpoint"), payload.Get("bucket")))
 		for _, storage := range same {
@@ -250,10 +251,10 @@ func (i *importer) cloudToken(payload *apiwrite.Map) *apiwrite.Record {
 func (i *importer) integrationToken(payload *apiwrite.Map) *apiwrite.Record {
 	return i.credential("integration_token", payload, func() *apiwrite.Map {
 		capabilities := payload.Get("capabilities")
-		if !isList(capabilities) {
-			capabilities = append([]any{}, Values(capabilities)...)
+		if !phpvalue.IsArray(capabilities) {
+			capabilities = append([]any{}, phpvalue.ArrayItems(capabilities)...)
 		}
-		return apiwrite.M("provider", text1(payload.Get("provider")), "name", or(payload.Get("name"), "Imported integration token"), "token", text1(payload.Get("token")),
+		return apiwrite.M("provider", apiwrite.String(payload.Get("provider")), "name", or(payload.Get("name"), "Imported integration token"), "token", apiwrite.String(payload.Get("token")),
 			"capabilities", capabilities, "metadata", payload.Get("metadata"))
 	})
 }

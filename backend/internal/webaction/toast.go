@@ -9,15 +9,15 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/pictures"
-	"app/internal/serversetup"
 	"app/internal/webauth"
+	"app/internal/webshell"
 )
 
-// ErrorText is Message for the pages of the account, the team, the Git sources and the subscription. These pages show fewer
-// errors to the user. Any other error is a defect: it gives a 500 and goes to the log.
-func ErrorText(c *webauth.Context, err error) (string, bool) {
+// FormErrorText is the text of an error for the pages of the account, the team, the Git sources and the subscription. They show only
+// refusals, wrong form values and a denied policy. Any other error is a defect: it gives a 500 and goes to the log.
+func FormErrorText(c *webauth.Context, err error) (string, bool) {
 	var (
-		text    Refusal
+		text    webauth.Refusal
 		picture pictures.Text
 		invalid *webauth.Invalid
 		abort   *webauth.Abort
@@ -26,7 +26,7 @@ func ErrorText(c *webauth.Context, err error) (string, bool) {
 	case errors.As(err, &text), errors.As(err, &picture), errors.Is(err, accounts.ErrLastRootMember):
 		return err.Error(), true
 	case errors.As(err, &invalid):
-		return webauth.Summary(invalid), true
+		return invalid.Summary(), true
 	case errors.As(err, &abort) && abort.Status == http.StatusForbidden:
 		return "This action is unauthorized.", true
 	}
@@ -34,34 +34,22 @@ func ErrorText(c *webauth.Context, err error) (string, bool) {
 	return "", false
 }
 
-// Toast is a toast of the page. PHP escapes the text, because the page shows it as HTML.
-func Toast(kind, text string) inertia.Props {
-	title := "Error"
-	if kind == "success" {
-		title = "Success"
-	}
-	return inertia.P("type", kind, "title", title, "description", serversetup.EscapeHTML(text))
-}
-
-func Flash(c *webauth.Context, props inertia.Props) {
-	value := map[string]any{}
-	for _, prop := range props {
-		value[prop.Name] = prop.Value
-	}
-	c.Flash("toast", value)
-}
-
-func AnswerToast(c *webauth.Context, kind, text string) (*webauth.Response, error) {
-	return c.JSON(http.StatusOK, inertia.P("toast", Toast(kind, text)))
-}
-
 // AnswerError is the error toast of an action that answers JSON.
 func AnswerError(c *webauth.Context, err error) (*webauth.Response, error) {
-	text, ok := ErrorText(c, err)
+	text, ok := FormErrorText(c, err)
 	if !ok {
 		return nil, err
 	}
-	return AnswerToast(c, "error", text)
+	return webshell.AnswerToast(c, webshell.Toast("error", text))
+}
+
+// InvalidFields has the first message of each field of an InvalidForm. It is nil for another error.
+func InvalidFields(err error) inertia.Props {
+	var invalid InvalidForm
+	if !errors.As(err, &invalid) {
+		return nil
+	}
+	return FirstMessages(invalid.Errors)
 }
 
 // FirstMessages maps each field to its first message.
@@ -71,11 +59,6 @@ func FirstMessages(errs *apiwrite.Errors) inertia.Props {
 		out = append(out, inertia.Prop{Name: field, Value: errs.FirstOf(field)})
 	}
 	return out
-}
-
-// HTMLToast is a toast whose text is HTML of Coolify itself.
-func HTMLToast(kind, html string) inertia.Props {
-	return Toast(kind, "").With("description", html)
 }
 
 // Refused is abort(403).

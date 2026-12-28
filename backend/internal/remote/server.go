@@ -6,10 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/netip"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"app/internal/phpvalue"
 )
 
 // ErrServerNotFound is returned by LoadServer for a missing or deleted server.
@@ -109,9 +113,31 @@ func (s *Server) AssertNotTransferredAway() error {
 	return nil
 }
 
+// PlaceholderIPs are the addresses of a server without an address, as a list in SQL: blank and Server::PLACEHOLDER_IPS.
+const PlaceholderIPs = `('','1.2.3.4','0.0.0.0','::')`
+
+// FunctionalServer is Functional in SQL, for the server s with its settings t.
+const FunctionalServer = `COALESCE(t.is_reachable AND t.is_usable AND NOT t.force_disabled AND btrim(COALESCE(s.ip,'')) NOT IN ` + PlaceholderIPs + `,false)`
+
+// Functional is isFunctional() without the removal of the SSH socket, see FunctionalOrClose.
+func (s *Server) Functional() bool {
+	return s.Settings.Reachable && s.Settings.Usable && !s.Settings.ForceDisabled && !s.HasPlaceholderIP()
+}
+
+// FunctionalOrClose is isFunctional(): it also removes the SSH socket of a server that is not functional.
+func (s *Server) FunctionalOrClose() bool {
+	if s.Functional() {
+		return true
+	}
+	if os.Remove(muxSocket(s)) == nil {
+		log.Printf("removed the SSH socket of server %d, which is not functional", s.ID)
+	}
+	return false
+}
+
 // HasPlaceholderIP tells if the cloud provider did not report an address yet.
 func (s *Server) HasPlaceholderIP() bool {
-	switch strings.Trim(s.IP, phpSpace) {
+	switch phpvalue.Trim(s.IP) {
 	case "", "1.2.3.4", "0.0.0.0", "::":
 		return true
 	}
@@ -123,7 +149,7 @@ func (s *Server) Skip() bool { return s.HasPlaceholderIP() || s.Settings.ForceDi
 
 // NormalizeIP is Server::normalizeIp() of PHP, the form in which an address is stored.
 func NormalizeIP(value string) string {
-	value = strings.Trim(invalidIP.ReplaceAllString(value, ""), phpSpace)
+	value = phpvalue.Trim(invalidIP.ReplaceAllString(value, ""))
 	if address, err := netip.ParseAddr(value); err == nil && address.Is6() && address.Zone() == "" {
 		return address.String()
 	}

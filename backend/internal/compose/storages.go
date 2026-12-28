@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // MountsBind is LocalFileVolume::usesComposeBindSource(): the Compose file mounts a bind source at the path.
@@ -37,7 +38,7 @@ func (p *parser) isReadOnly(owner mountOwner, file *File) bool {
 	case *php.Array:
 		return php.Truthy(volume.Get("read_only"))
 	case string:
-		return slices.ContainsFunc(strings.Split(parseVolume(volume).mode, ","), func(option string) bool { return php.TrimSpace(option) == "ro" })
+		return slices.ContainsFunc(strings.Split(parseVolume(volume).mode, ","), func(option string) bool { return phpvalue.Trim(option) == "ro" })
 	}
 	return false
 }

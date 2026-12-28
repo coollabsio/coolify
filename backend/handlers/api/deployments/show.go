@@ -6,25 +6,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 
 	"app/internal/access"
 	"app/internal/api"
 	"app/internal/apipage"
 )
-
-func Respond(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(body)
-}
-
-func Reject(w http.ResponseWriter, status int, message string) {
-	Respond(w, status, map[string]string{"message": message})
-}
-
-func Failed(w http.ResponseWriter) { Reject(w, http.StatusInternalServerError, "Server Error") }
 
 const Ownership = ` JOIN environments e ON e.id=a.environment_id
     JOIN projects p ON p.id=e.project_id `
@@ -39,11 +25,11 @@ func FindApplication(c *api.Context) (application, bool) {
 	err := c.DB.QueryRowContext(c.R.Context(), `SELECT a.id,p.uuid,e.uuid,a.uuid FROM applications a`+Ownership+
 		`WHERE p.team_id=$1 AND a.uuid=$2 AND a.deleted_at IS NULL`, c.P.TeamID, c.R.PathValue("uuid")).Scan(&app.ID, &app.Project, &app.Environment, &app.uuid)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !c.P.CanReadResource(app.Project, app.Environment, app.uuid)) {
-		Reject(c.W, 404, "Application not found.")
+		apipage.Message(c.W, 404, "Application not found.")
 		return application{}, false
 	}
 	if err != nil {
-		Failed(c.W)
+		apipage.Failed(c.W)
 		return application{}, false
 	}
 	return app, true
@@ -115,36 +101,36 @@ func deployments(ctx context.Context, db *sql.DB, p access.Principal, where stri
 func Index(c *api.Context) {
 	items, err := deployments(c.R.Context(), c.DB, c.P, `AND d.status IN ('in_progress','queued') ORDER BY d.id`)
 	if err != nil {
-		Failed(c.W)
+		apipage.Failed(c.W)
 		return
 	}
-	Respond(c.W, 200, items)
+	apipage.Write(c.W, 200, items)
 }
 
 // Show gives one deployment.
 func Show(c *api.Context) {
 	uuid := c.R.PathValue("uuid")
 	if uuid == "" || uuid == "0" {
-		Reject(c.W, 400, "UUID is required.")
+		apipage.Message(c.W, 400, "UUID is required.")
 		return
 	}
 	items, err := deployments(c.R.Context(), c.DB, c.P, `AND d.deployment_uuid=$3 AND a.deleted_at IS NULL`, uuid)
 	if err != nil {
-		Failed(c.W)
+		apipage.Failed(c.W)
 		return
 	}
 	if len(items) == 0 {
-		Reject(c.W, 404, "Deployment not found.")
+		apipage.Message(c.W, 404, "Deployment not found.")
 		return
 	}
-	Respond(c.W, 200, items[0])
+	apipage.Write(c.W, 200, items[0])
 }
 
 // History lists the deployments of an application.
 func History(c *api.Context) {
 	limit, offset, invalid := apipage.DeploymentHistory(c.R.URL.RawQuery)
 	if invalid != nil {
-		Respond(c.W, 422, invalid)
+		apipage.Write(c.W, 422, invalid)
 		return
 	}
 	app, ok := FindApplication(c)
@@ -157,14 +143,14 @@ func History(c *api.Context) {
         WHERE p.team_id=$1 AND a.id=$2 AND p.uuid=$3 AND e.uuid=$4 AND a.deleted_at IS NULL`,
 		c.P.TeamID, app.ID, app.Project, app.Environment).Scan(&count)
 	if err != nil {
-		Failed(c.W)
+		apipage.Failed(c.W)
 		return
 	}
 	items, err := deployments(c.R.Context(), c.DB, c.P, `AND a.id=$3 AND a.deleted_at IS NULL
         ORDER BY d.created_at DESC,d.id DESC LIMIT $4 OFFSET $5`, app.ID, limit, offset)
 	if err != nil {
-		Failed(c.W)
+		apipage.Failed(c.W)
 		return
 	}
-	Respond(c.W, 200, map[string]any{"count": count, "deployments": items})
+	apipage.Write(c.W, 200, map[string]any{"count": count, "deployments": items})
 }

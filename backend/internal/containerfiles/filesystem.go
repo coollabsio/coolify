@@ -18,6 +18,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/dockerconf"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 )
 
@@ -227,7 +228,7 @@ func (f *Filesystem) exec(ctx context.Context, inner string) (string, error) {
 
 func parseListing(raw string) []Entry {
 	entries := []Entry{}
-	for line := range strings.SplitSeq(strings.Trim(raw, " \n\r\t\v\x00"), "\n") {
+	for line := range strings.SplitSeq(phpvalue.Trim(raw), "\n") {
 		parts := strings.SplitN(line, "\t", 7)
 		var e Entry
 		var kind, size, modified string
@@ -246,7 +247,7 @@ func parseListing(raw string) []Entry {
 			continue
 		}
 		e.Type, e.Size, e.Modified = entryType(kind), apiwrite.Int(size), apiwrite.Int(modified)
-		e.Perms, e.Owner, e.Group = trim(e.Perms), trim(e.Owner), trim(e.Group)
+		e.Perms, e.Owner, e.Group = phpvalue.Trim(e.Perms), phpvalue.Trim(e.Owner), phpvalue.Trim(e.Group)
 		entries = append(entries, e)
 	}
 	slices.SortStableFunc(entries, func(a, b Entry) int {
@@ -256,26 +257,13 @@ func parseListing(raw string) []Entry {
 			}
 			return 1
 		}
-		return strings.Compare(lower(a.Name), lower(b.Name))
+		return strings.Compare(phpvalue.ASCIILower(a.Name), phpvalue.ASCIILower(b.Name))
 	})
 	return entries
 }
 
-func trim(s string) string { return strings.Trim(s, " \n\r\t\v\x00") }
-
-// lower changes only ASCII letters, as strcasecmp() does.
-func lower(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if c >= 'A' && c <= 'Z' {
-			b[i] = c + 32
-		}
-	}
-	return string(b)
-}
-
 func entryType(raw string) string {
-	t := lower(trim(raw))
+	t := phpvalue.ASCIILower(phpvalue.Trim(raw))
 	switch {
 	case t == "dir" || strings.Contains(t, "directory"):
 		return "dir"
@@ -301,7 +289,7 @@ func (f *Filesystem) Read(ctx context.Context, path string) (string, error) {
 	}
 	status, payload, found := strings.Cut(raw, "\n")
 	if !found {
-		status = trim(status)
+		status = phpvalue.Trim(status)
 	}
 	if status == "TOOBIG" || status == "BINARY" {
 		return "", ErrNotEditable
@@ -311,7 +299,7 @@ func (f *Filesystem) Read(ctx context.Context, path string) (string, error) {
 			return -1
 		}
 		return r
-	}, trim(payload)))
+	}, phpvalue.Trim(payload)))
 	if err != nil || status != "OK" || len(content) > maxContent {
 		return "", ErrUnreadable
 	}
@@ -369,7 +357,7 @@ func (f *Filesystem) CreateFile(ctx context.Context, path string) error {
 var octalMode = regexp.MustCompile(`\A[0-7]{3,4}\n?\z`)
 
 func (f *Filesystem) Chmod(ctx context.Context, path, mode string) error {
-	mode = trim(mode)
+	mode = phpvalue.Trim(mode)
 	if !octalMode.MatchString(mode) {
 		return Refusal("Invalid permission mode. Use octal like 644 or 0755.")
 	}

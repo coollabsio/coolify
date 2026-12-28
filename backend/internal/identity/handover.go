@@ -47,7 +47,7 @@ func RemoveAccess(u *apiwrite.Unit, user int64, reason, now string) (*RemovedAcc
 		return nil, err
 	}
 	// The root team is a personal team too, but it belongs to the instance.
-	teams, err := IDs(u, `SELECT teams.id FROM teams JOIN team_user ON team_user.team_id=teams.id WHERE team_user.user_id=$1 AND teams.personal_team
+	teams, err := apiwrite.Column[int64](u.Ctx, u.Tx, `SELECT teams.id FROM teams JOIN team_user ON team_user.team_id=teams.id WHERE team_user.user_id=$1 AND teams.personal_team
  AND teams.id<>0 AND team_user.role='owner'`, user)
 	if err != nil {
 		return nil, err
@@ -56,7 +56,7 @@ func RemoveAccess(u *apiwrite.Unit, user int64, reason, now string) (*RemovedAcc
 		if _, err := models.DeleteWhereOwned[models.TeamInvitation](u.Ctx, team, "true"); err != nil {
 			return nil, err
 		}
-		members, err := IDs(u, `SELECT user_id FROM team_user WHERE team_id=$1 AND user_id<>$2 ORDER BY user_id`, team, user)
+		members, err := apiwrite.Column[int64](u.Ctx, u.Tx, `SELECT user_id FROM team_user WHERE team_id=$1 AND user_id<>$2 ORDER BY user_id`, team, user)
 		if err != nil {
 			return nil, err
 		}
@@ -75,24 +75,6 @@ func RemoveAccess(u *apiwrite.Unit, user int64, reason, now string) (*RemovedAcc
 		}
 	}
 	return out, nil
-}
-
-// IDs returns the only column of a query.
-func IDs(u *apiwrite.Unit, query string, args ...any) ([]int64, error) {
-	rows, err := u.Tx.QueryContext(u.Ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
 }
 
 // revoke is RevokeUserTeamTokens.

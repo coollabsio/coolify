@@ -303,17 +303,13 @@ func (a *applier) finish(done *written) error {
 	return nil
 }
 
-func modelOf(rec *apiwrite.Record) handoff.ModelRef {
-	return handoff.Model(strings.TrimPrefix(rec.Model.Class, `App\Models\`), rec.ID())
-}
-
 // start starts a new database or service, or restarts a changed one.
 func (a *applier) start(r restart) {
 	action, argument := "Service", "service"
 	if r.Model.Type != "service" {
 		action, argument = "Database", "database"
 	}
-	job := handoff.Job{Class: `App\Actions\` + action + `\Restart` + action, Args: handoff.Args{argument: modelOf(r.Record)}}
+	job := handoff.Job{Class: `App\Actions\` + action + `\Restart` + action, Args: handoff.Args{argument: r.Record.Ref()}}
 	switch {
 	case r.created:
 		job.Class = `App\Actions\` + action + `\Start` + action
@@ -330,11 +326,11 @@ func (w *writer) environment(e *Environment, revision *models.EnvironmentConfigR
 		var err error
 		switch change.Kind {
 		case "rename":
-			err = w.setKeyOf(text(change.From), change.Key)
+			err = w.setKeyOf(apiwrite.String(change.From), change.Key)
 		case "unmanage":
 			err = w.setKeyOf(change.Key, nil)
 		case "import":
-			err = w.adopt(e.resource(change.Key).kind(), text(change.To), change.Key)
+			err = w.adopt(e.resource(change.Key).kind(), apiwrite.String(change.To), change.Key)
 		case "remove":
 			err = w.remove(change, revision)
 		case "create":
@@ -481,11 +477,7 @@ func (c *Context) inEnvironment(kind, column, value string) (*apiwrite.Record, e
 }
 
 func (w *writer) destinationOf(rec *apiwrite.Record) (*apiwrite.Record, error) {
-	kind := "standalone_docker"
-	if rec.Raw("destination_type") == `App\Models\SwarmDocker` {
-		kind = "swarm_docker"
-	}
-	found, err := w.List(kind, "id", "id=$1", rec.Raw("destination_id"))
+	found, err := w.List(apiwrite.Destination(rec.Text("destination_type")).Type, "id", "id=$1", rec.Raw("destination_id"))
 	if err != nil || len(found) == 0 {
 		return nil, err
 	}
@@ -525,7 +517,7 @@ func (w *writer) adopt(kind, uuid, key string) error {
 
 // remove deletes a resource like the Danger page. Its volumes stay, except when the approval names it.
 func (w *writer) remove(change Change, revision *models.EnvironmentConfigRevision) error {
-	rec, err := w.keyed(text(change.From), change.Key)
+	rec, err := w.keyed(apiwrite.String(change.From), change.Key)
 	if err != nil || rec == nil {
 		return err
 	}
@@ -536,7 +528,7 @@ func (w *writer) remove(change Change, revision *models.EnvironmentConfigRevisio
 		return err
 	}
 	w.Dispatch(handoff.Job{Class: `App\Jobs\DeleteResourceJob`, Args: handoff.Args{
-		"resource": modelOf(rec), "deleteVolumes": slices.Contains(texts(entries(revision.DeleteData.Decode())), change.Key),
+		"resource": rec.Ref(), "deleteVolumes": slices.Contains(texts(entries(revision.DeleteData.Decode())), change.Key),
 		"deleteConnectedNetworks": true, "deleteConfigurations": true, "dockerCleanup": true,
 	}})
 	return nil

@@ -5,6 +5,7 @@ import (
 
 	"app/internal/inertia"
 	"app/internal/loadcompose"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/webaction"
 )
@@ -47,7 +48,7 @@ func loadCompose(p *Page) (outcome, error) {
 		if !ok {
 			text = err.Error()
 		}
-		return say("error", "Error", E(text))
+		return say("error", "Error", phpvalue.EscapeHTML(text))
 	}
 	if services == nil {
 		return say("error", "Error", "Failed to parse your docker-compose file. Please check the syntax and try again.")

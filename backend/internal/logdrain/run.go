@@ -120,10 +120,8 @@ func Start(ctx context.Context, env *serverstate.Env, server *serverstate.Server
 
 // serviceNetworks are the networks of the services that connect to the network of their destination.
 func serviceNetworks(u *apiwrite.Unit, server int64) ([]string, error) {
-	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT coalesce(d.network, w.network) FROM services s
- LEFT JOIN standalone_dockers d ON d.id=s.destination_id AND s.destination_type='App\Models\StandaloneDocker'
- LEFT JOIN swarm_dockers w ON w.id=s.destination_id AND s.destination_type='App\Models\SwarmDocker'
- WHERE s.server_id=$1 AND s.connect_to_docker_network AND s.deleted_at IS NULL AND coalesce(d.network, w.network, '') NOT IN ('', '0') ORDER BY s.ctid`, server)
+	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT coalesce(d.network, w.network) FROM services r`+apiwrite.DestinationJoins+`
+ WHERE r.server_id=$1 AND r.connect_to_docker_network AND r.deleted_at IS NULL AND coalesce(d.network, w.network, '') NOT IN ('', '0') ORDER BY r.ctid`, server)
 	if err != nil {
 		return nil, err
 	}

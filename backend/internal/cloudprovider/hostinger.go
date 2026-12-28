@@ -12,6 +12,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 )
 
 // HostingerErrorPrefix starts the text of each error that Hostinger sent.
@@ -37,9 +38,9 @@ func (h *Hostinger) request(ctx context.Context, method, path string, query url.
 		return nil, err
 	}
 	if !response.Successful() {
-		message := Get(value, "message")
+		message := phpvalue.Dig(value, "message")
 		if message == nil {
-			message = Get(value, "error")
+			message = phpvalue.Dig(value, "error")
 		}
 		switch message.(type) {
 		case nil:
@@ -67,7 +68,7 @@ func (h *Hostinger) data(ctx context.Context, path string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	switch items := Get(value, "data").(type) {
+	switch items := phpvalue.Dig(value, "data").(type) {
 	case nil:
 		return []any{}, nil
 	case []any, *apiwrite.Map:
@@ -102,7 +103,7 @@ func (h *Hostinger) CatalogItems(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(items, func(item any) bool { return !kvmPlan.MatchString(apiwrite.String(Get(item, "id"))) }), nil
+	return slices.DeleteFunc(items, func(item any) bool { return !kvmPlan.MatchString(apiwrite.String(phpvalue.Dig(item, "id"))) }), nil
 }
 
 func (h *Hostinger) AttachPublicKeys(ctx context.Context, id int64, keys []any) error {
@@ -126,7 +127,7 @@ func (h *Hostinger) PurchaseVirtualMachine(ctx context.Context, item string, set
 	}
 	existing := make([]any, len(machines))
 	for i, machine := range machines {
-		existing[i] = Get(machine, "id")
+		existing[i] = phpvalue.Dig(machine, "id")
 	}
 	value, err := h.request(ctx, http.MethodPost, "/api/vps/v1/virtual-machines", nil, apiwrite.M("item_id", item, "setup", setup))
 	if err != nil {
@@ -138,10 +139,10 @@ func (h *Hostinger) PurchaseVirtualMachine(ctx context.Context, item string, set
 		}
 		return h.setupPurchased(ctx, machine, setup), nil
 	}
-	machine, _ := Get(value, "virtual_machine").(*apiwrite.Map)
+	machine, _ := phpvalue.Dig(value, "virtual_machine").(*apiwrite.Map)
 	if !apiwrite.Bool(machine.Get("id")) {
 		order := "unknown"
-		if id := Get(value, "id"); id != nil {
+		if id := phpvalue.Dig(value, "id"); id != nil {
 			order = apiwrite.String(id)
 		}
 		return nil, &CodeError{"Hostinger order " + order + " is waiting for payment. Finish the VPS setup in hPanel.", http.StatusAccepted}

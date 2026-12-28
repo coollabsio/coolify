@@ -76,7 +76,7 @@ func (a *Acme) Certificates() ([]Certificate, error) {
 					return nil, err
 				}
 				sans := []string{}
-				for _, san := range members(domain.Get("sans")) {
+				for _, san := range phpvalue.Items(domain.Get("sans")) {
 					if san, _ := san.(string); san != "" {
 						sans = append(sans, san)
 					}
@@ -90,20 +90,6 @@ func (a *Acme) Certificates() ([]Certificate, error) {
 		}
 	}
 	return out, nil
-}
-
-func members(value any) []any {
-	switch value := value.(type) {
-	case []any:
-		return value
-	case *apiwrite.Map:
-		var list []any
-		for _, key := range value.Keys() {
-			list = append(list, value.Get(key))
-		}
-		return list
-	}
-	return nil
 }
 
 // Without gives the store without the certificates. All of them must be in it.

@@ -8,9 +8,10 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/config"
 	"app/internal/deployqueue"
-	"app/internal/dockerconf"
 	"app/internal/envvars"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/models"
 )
@@ -24,7 +25,7 @@ func (d *deployment) generateNixpacksConfiguration() {
 		command{text: d.inHelper("nixpacks detect " + d.workdir), save: "nixpacks_type", hidden: true},
 	)
 	if output, printed := d.saved["nixpacks_type"]; printed {
-		if d.nixpacksType = trim(output); d.nixpacksType == "" {
+		if d.nixpacksType = phpvalue.Trim(output); d.nixpacksType == "" {
 			throw(failure("Nixpacks failed to detect the application type. Please check the documentation of Nixpacks: https://nixpacks.com/docs/providers"))
 		}
 	}
@@ -75,7 +76,7 @@ func (d *deployment) generateNixpacksConfiguration() {
 	}
 	d.nixpacksPlan, d.nixpacksPlanJSON = prettyJSON(document), document
 	shown := d.nixpacksPlan
-	if !dockerconf.Dev() {
+	if !config.Get().Local() {
 		withoutValues := document.Clone()
 		withoutValues.Delete("variables")
 		shown = prettyJSON(withoutValues)

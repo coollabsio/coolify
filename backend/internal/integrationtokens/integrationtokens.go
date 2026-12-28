@@ -8,6 +8,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/dns"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -33,7 +34,7 @@ func Store(c *apiwrite.Call, team int64, in Token) (*models.IntegrationToken, er
 	}
 	create := func() (*models.IntegrationToken, error) {
 		return models.Create[models.IntegrationToken](c.Ctx, apiwrite.M("team_id", team, "provider", in.Provider, "name", in.Name, "token", in.Secret,
-			"capabilities", anyList(in.Capabilities), "metadata", orNull(metadata)))
+			"capabilities", phpvalue.AnyList(in.Capabilities), "metadata", orNull(metadata)))
 	}
 	if !forDNS {
 		return create()
@@ -116,7 +117,7 @@ func Change(c *apiwrite.Call, token *models.IntegrationToken, in Token, source s
 			return err
 		}
 	}
-	updates := apiwrite.M("name", in.Name, "capabilities", anyList(capabilities), "metadata", orNull(metadata))
+	updates := apiwrite.M("name", in.Name, "capabilities", phpvalue.AnyList(capabilities), "metadata", orNull(metadata))
 	if rotated {
 		updates.Set("token", secret)
 	}

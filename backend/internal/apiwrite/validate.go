@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"app/internal/phpvalue"
 )
 
 // FieldRules are the rules of one attribute, in the order of the PHP array.
@@ -261,7 +263,7 @@ func (v *Validation) run(attribute string) {
 		implicit := slices.Contains(implicitRules, r.name)
 		if !implicit {
 			text, isText := value.(string)
-			if !present || isText && strings.Trim(text, " \t\n\r\x00\v") == "" || value == nil && v.has(attribute, "nullable") {
+			if !present || isText && phpvalue.Trim(text) == "" || value == nil && v.has(attribute, "nullable") {
 				continue
 			}
 		}

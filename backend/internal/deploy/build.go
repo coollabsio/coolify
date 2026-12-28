@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 )
 
@@ -21,7 +22,7 @@ var (
 // pushToRegistry is push_to_docker_registry().
 func (d *deployment) pushToRegistry() {
 	image := d.registryImage()
-	if !filled(image) || d.restartOnly || d.buildPack == "dockerimage" || d.isAdditionalServer {
+	if image == "" || d.restartOnly || d.buildPack == "dockerimage" || d.isAdditionalServer {
 		return
 	}
 	var outside bool
@@ -116,7 +117,7 @@ func dockerClientVariable(key string) bool {
 	return slices.Contains([]string{
 		"BUILDKIT_HOST", "BUILDX_BUILDER", "BUILDX_CONFIG", "DOCKER_API_VERSION", "DOCKER_BUILDKIT", "DOCKER_CERT_PATH",
 		"DOCKER_CLI_EXPERIMENTAL", "DOCKER_CONFIG", "DOCKER_CONTEXT", "DOCKER_HOST", "DOCKER_TLS", "DOCKER_TLS_VERIFY",
-	}, php.Upper(key))
+	}, phpvalue.ASCIIUpper(key))
 }
 
 // withoutDockerClientVariables is without_reserved_docker_client_variables().

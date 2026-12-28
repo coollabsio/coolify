@@ -11,7 +11,6 @@ import (
 	"app/internal/logos"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
-	"app/internal/webshell"
 )
 
 const catalogTime = "Jan 2, 2006 15:04"
@@ -109,7 +108,7 @@ func categoriesOf(catalog []composestore.Entry) []string {
 			out[i] = strings.ToUpper(name)
 		}
 	}
-	slices.SortStableFunc(out, webshell.CompareNatural)
+	slices.SortStableFunc(out, phpvalue.CompareNatural)
 	return out
 }
 
@@ -144,7 +143,7 @@ func resourceCatalog(c *webauth.Context) (any, error) {
 	}
 	services := []inertia.Props{}
 	for _, entry := range catalog {
-		service := inertia.P("id", entry.Key, "name", apiwrite.Headline(entry.Key), "docsSlug", apiwrite.Lower(entry.Key), "templateLastUpdated", templateUpdated(entry),
+		service := inertia.P("id", entry.Key, "name", apiwrite.Headline(entry.Key), "docsSlug", phpvalue.ASCIILower(entry.Key), "templateLastUpdated", templateUpdated(entry),
 			"website", website(entry.Data.Get("documentation")))
 		service = append(service, logos.TemplateProps(c, entry.Data.Get("logo"))...)
 		for _, field := range entry.Data.Keys() {

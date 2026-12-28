@@ -9,6 +9,8 @@ import (
 
 	"app/internal/compose/php"
 	"app/internal/deployqueue"
+	"app/internal/phpvalue"
+	"app/internal/remote"
 )
 
 // dockerInstruction is an instruction of a Dockerfile with its first and its last line.
@@ -31,7 +33,7 @@ func dockerInstructions(dockerfile []string) []dockerInstruction {
 	var found []dockerInstruction
 	var terminators []string
 	for i, line := range dockerfile {
-		text := trim(line)
+		text := phpvalue.Trim(line)
 		if len(terminators) > 0 {
 			found[len(found)-1].end = i
 			if text == terminators[0] {
@@ -52,7 +54,7 @@ func dockerInstructions(dockerfile []string) []dockerInstruction {
 			if end := strings.IndexAny(text, " \t"); end >= 0 {
 				keyword = text[:end]
 			}
-			found = append(found, dockerInstruction{php.Upper(keyword), i, i})
+			found = append(found, dockerInstruction{phpvalue.ASCIIUpper(keyword), i, i})
 		}
 		continues = strings.HasSuffix(text, escape)
 		switch found[len(found)-1].keyword {
@@ -130,7 +132,7 @@ func (d *deployment) addBuildVariablesToDockerfile() {
 	}
 	path := d.workdir + d.dockerfileLocation
 	d.run(command{text: d.inHelper("cat " + path), hidden: true, save: "dockerfile", ignoreErrors: true})
-	dockerfile := strings.Split(php.StrTrim(d.saved["dockerfile"]), "\n")
+	dockerfile := strings.Split(phpvalue.StrTrim(d.saved["dockerfile"]), "\n")
 	stages := fromLines(dockerfile)
 	if len(stages) == 0 {
 		return
@@ -140,7 +142,7 @@ func (d *deployment) addBuildVariablesToDockerfile() {
 	for _, variable := range variables {
 		args = append(args, "ARG "+variable.Key)
 	}
-	for assignment := range strings.SplitSeq(trim(d.coolifyVariables), " ") {
+	for assignment := range strings.SplitSeq(phpvalue.Trim(d.coolifyVariables), " ") {
 		if php.Truthy(assignment) {
 			args = append(args, "ARG "+dockerfileArg(assignment))
 		}
@@ -148,7 +150,7 @@ func (d *deployment) addBuildVariablesToDockerfile() {
 	if len(args) > 0 {
 		values := php.NewArray()
 		for _, variable := range variables {
-			values.Set(variable.Key, bashQuoted(d.resolveVariable(variable)))
+			values.Set(variable.Key, remote.Quote(d.resolveVariable(variable)))
 		}
 		args = append(args, "ARG COOLIFY_BUILD_SECRETS_HASH="+d.secretsHash(values))
 	}
@@ -160,7 +162,7 @@ func (d *deployment) addBuildVariablesToDockerfile() {
 		key, _, _ := strings.Cut(strings.TrimPrefix(arg, "ARG "), "=")
 		d.debugLine("  - %s", key)
 	}
-	content := encode(strings.Join(afterStages(dockerfile, stages, args), "\n"))
+	content := phpvalue.Base64(strings.Join(afterStages(dockerfile, stages, args), "\n"))
 	d.entry(deployqueue.Entry{Text: "Final Dockerfile:", Kind: "info", Hidden: true})
 	d.run(command{text: d.inHelper("echo '" + content + "' | base64 -d | tee " + path + " > /dev/null"), hidden: true, skipLog: true})
 }
@@ -186,7 +188,7 @@ func usedOutsideRun(dockerfile, keys []string) []string {
 		}
 		used := regexp.MustCompile(`\$\{?` + regexp.QuoteMeta(key) + `\b`)
 		return !slices.ContainsFunc(dockerfile, func(line string) bool {
-			line = php.TrimLeft(line)
+			line = phpvalue.TrimLeft(line)
 			return !runArgEnv.MatchString(line) && used.MatchString(line)
 		})
 	})
@@ -199,7 +201,7 @@ func (d *deployment) modifyDockerfileForSecrets(path, service string) {
 		return
 	}
 	d.run(command{text: d.inHelper("cat " + path), hidden: true, save: "dockerfile_content"})
-	dockerfile := strings.Split(php.StrTrim(d.saved["dockerfile_content"]), "\n")
+	dockerfile := strings.Split(phpvalue.StrTrim(d.saved["dockerfile_content"]), "\n")
 	if !strings.HasPrefix(dockerfile[0], "# syntax=") {
 		dockerfile = slices.Insert(dockerfile, 0, "# syntax=docker/dockerfile:1")
 	}
@@ -225,7 +227,7 @@ func (d *deployment) modifyDockerfileForSecrets(path, service string) {
 	}
 	d.warnAboutSecretsInDockerfile(dockerfile, variables)
 	if changed, modified := withSecretMounts(dockerfile, strings.Join(mounts, " ")); modified {
-		d.run(command{text: d.inHelper("echo '" + encode(strings.Join(changed, "\n")) + "' | base64 -d | tee " + path + " > /dev/null"), hidden: true})
+		d.run(command{text: d.inHelper("echo '" + phpvalue.Base64(strings.Join(changed, "\n")) + "' | base64 -d | tee " + path + " > /dev/null"), hidden: true})
 	}
 }
 
@@ -238,7 +240,7 @@ func withSecretMounts(dockerfile []string, mounts string) (changed []string, mod
 	modified = len(stages) > 0
 	for _, i := range instructionLines(instructions, "RUN") {
 		if !strings.Contains(changed[i], "--mount=type=secret") {
-			changed[i] = "RUN " + mounts + " " + trim(php.TrimLeft(changed[i])[3:])
+			changed[i] = "RUN " + mounts + " " + phpvalue.Trim(phpvalue.TrimLeft(changed[i])[3:])
 			modified = true
 		}
 	}

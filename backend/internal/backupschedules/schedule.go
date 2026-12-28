@@ -45,8 +45,8 @@ func (e InvalidStorage) Error() string { return string(e) }
 // InvalidForm is the validation error of several fields. As a Refusal it is their summary.
 type InvalidForm struct{ Errors *apiwrite.Errors }
 
-func (e InvalidForm) Error() string { return summary(e.Errors) }
-func (e InvalidForm) Unwrap() error { return Refusal(summary(e.Errors)) }
+func (e InvalidForm) Error() string { return e.Errors.Summary() }
+func (e InvalidForm) Unwrap() error { return Refusal(e.Errors.Summary()) }
 
 func (s *Schedule) destinations() Destinations {
 	return Destinations{s.RecordKind(), s.ID, s.S3StorageID}
@@ -206,19 +206,6 @@ var rules = []apiwrite.FieldRules{
 	apiwrite.F("save_s3", "required|boolean"), apiwrite.F("disable_local_backup", "required|boolean"), apiwrite.F("s3_storage_ids", "array"),
 	apiwrite.F("databases_to_backup", "nullable|string"), apiwrite.F("dump_all", "required|boolean"), apiwrite.F("timeout", "required|integer|min:60|max:36000"),
 	apiwrite.F("missing_backup_notification_days", "required|integer|min:0|max:365"),
-}
-
-// summary is ValidationException::getMessage().
-func summary(errs *apiwrite.Errors) string {
-	count := 0
-	errs.All(func(string, string) { count++ })
-	switch count {
-	case 1:
-		return errs.First()
-	case 2:
-		return errs.First() + " (and 1 more error)"
-	}
-	return errs.First() + " (and " + strconv.Itoa(count-1) + " more errors)"
 }
 
 // Save is SaveDatabaseBackupSchedule: it gives the names of the changed fields. teamWide tells whether the user can write

@@ -9,6 +9,7 @@ import (
 
 	"app/internal/compose/php"
 	"app/internal/config"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 )
 
@@ -80,12 +81,12 @@ func (d *deployment) generateBuildEnvironment() {
 	planArgs := php.NewArray()
 	for _, key := range planOnly.StringKeys() {
 		d.validBuildtimeKey(key, "the Nixpacks plan")
-		planArgs.Set(key, "--build-arg "+bashQuoted(key+"="+php.String(planOnly.Get(key))))
+		planArgs.Set(key, "--build-arg "+remote.Quote(key+"="+php.String(planOnly.Get(key))))
 	}
 	if d.dockerSecrets {
 		d.generateBuildSecrets(variables)
 		if planArgs.Len() > 0 {
-			d.buildSecrets = trim(d.buildSecrets + " " + joined(planArgs))
+			d.buildSecrets = phpvalue.Trim(d.buildSecrets + " " + joined(planArgs))
 		}
 		d.buildArgs = php.NewArray()
 		return

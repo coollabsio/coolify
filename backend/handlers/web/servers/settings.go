@@ -11,8 +11,10 @@ import (
 	"app/internal/logdrain"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
+	"app/internal/places"
 	"app/internal/sshkeys"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -97,7 +99,7 @@ func privateKeyPage(c *webauth.Context, errors inertia.Props) (*webauth.Response
 		return nil, err
 	}
 	keys := []inertia.Props{}
-	err = each(c, `SELECT id,name,description,private_key FROM private_keys WHERE team_id=$1 AND NOT is_git_related ORDER BY id IS DISTINCT FROM $2,id`, func(rows *sql.Rows) error {
+	err = webshell.Rows(c, `SELECT id,name,description,private_key FROM private_keys WHERE team_id=$1 AND NOT is_git_related ORDER BY id IS DISTINCT FROM $2,id`, func(rows *sql.Rows) error {
 		var id int64
 		var name string
 		var description *string
@@ -115,7 +117,7 @@ func privateKeyPage(c *webauth.Context, errors inertia.Props) (*webauth.Response
 	if err != nil {
 		return nil, err
 	}
-	create, err := canCreateAnyResource(c)
+	create, err := places.WritesTeam(c)
 	if err != nil {
 		return nil, err
 	}
@@ -128,21 +130,15 @@ func privateKeyPage(c *webauth.Context, errors inertia.Props) (*webauth.Response
 		"isTransferredAway", s.IsTransferredAway(), "privateKeys", keys, "create", form, "urls", inertia.P("use", link("use"), "check", link("check"))), errors))
 }
 
-// canCreateAnyResource is the gate createAnyResource for the current team.
-func canCreateAnyResource(c *webauth.Context) (bool, error) {
-	access, err := c.AccessTo(c.Team.ID)
-	return err == nil && access.Allows("write", "", "", ""), err
-}
-
 // provider is AssignServerCloudProviderToken::providerOf(). hosted tells whether a provider created the server.
 func (s *Server) provider() (key, name string, hosted bool) {
 	key, name = "hetzner", "Hetzner"
 	switch {
-	case filled(s.Row.Get("vultr_instance_id")):
+	case apiwrite.Filled(s.Row.Get("vultr_instance_id")):
 		key, name = "vultr", "Vultr"
-	case filled(s.Row.Get("digitalocean_droplet_id")):
+	case apiwrite.Filled(s.Row.Get("digitalocean_droplet_id")):
 		key, name = "digitalocean", "DigitalOcean"
-	case filled(s.Row.Get("hostinger_virtual_machine_id")):
+	case apiwrite.Filled(s.Row.Get("hostinger_virtual_machine_id")):
 		key, name = "hostinger", "Hostinger"
 	}
 	for _, column := range providerColumns {
@@ -237,7 +233,7 @@ func logDrainsPage(c *webauth.Context, form, errors inertia.Props, selected stri
 	}
 	link := func(route string) string { return c.Path("server.log-drains."+route, "server_uuid", s.UUID) }
 	return Render(c, s, "server.log-drains", "Server/LogDrains", withErrors(inertia.P("title", title(s, "Log Drains"), "isFunctional", s.Functional(),
-		"canUpdate", update, "drainActive", s.LogDrain.Valid, "logDrainTypes", options, "logDrainType", optional(active), "form", form,
+		"canUpdate", update, "drainActive", s.LogDrain.Valid, "logDrainTypes", options, "logDrainType", phpvalue.OrNil(active), "form", form,
 		"urls", inertia.P("submit", link("submit"), "toggle", link("instant"))), errors))
 }
 
@@ -261,10 +257,10 @@ func (s *Server) logDrainConfig(c *webauth.Context, update bool) (inertia.Props,
 			if values != nil && (update || !field.secret) {
 				value = values.Get(field.key)
 			}
-			if filled(value) {
+			if apiwrite.Filled(value) {
 				value = apiwrite.String(value)
 			} else {
-				value = optional(field.standard)
+				value = phpvalue.OrNil(field.standard)
 			}
 			config = append(config, inertia.Prop{Name: field.key, Value: value})
 		}
@@ -320,7 +316,7 @@ func metricsPage(c *webauth.Context, form inertia.Props) (*webauth.Response, err
 	}
 	link := func(route string) string { return c.Path(route, "server_uuid", s.UUID) }
 	return Render(c, s, "server.metrics", "Server/Metrics", inertia.P("title", title(s, "Metrics"), "metricsEnabled", s.Is("is_metrics_enabled"),
-		"sentinelUnavailableReason", optional(s.sentinelUnavailable()), "canUpdate", s.Admin(c), "form", form,
+		"sentinelUnavailableReason", phpvalue.OrNil(s.sentinelUnavailable()), "canUpdate", s.Admin(c), "form", form,
 		"urls", inertia.P("save", link("server.metrics.save"), "toggle", link("server.metrics.toggle"), "data", c.Path("server.metrics.data", "uuid", s.UUID),
 			"sentinel", link("server.sentinel"))))
 }

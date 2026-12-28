@@ -1,9 +1,8 @@
 package cloudproviders
 
 import (
-	"encoding/json"
-
 	"app/internal/api"
+	"app/internal/apipage"
 	"app/internal/apiview"
 )
 
@@ -23,7 +22,7 @@ const scripts = `SELECT row_to_json(v), CASE WHEN $2 THEN json_build_object('scr
 
 func ListTokens(c *api.Context) {
 	if !c.P.Admin {
-		reply(c, 403, map[string]string{"message": "This action is unauthorized."})
+		apipage.Message(c.W, 403, "This action is unauthorized.")
 		return
 	}
 	list(c, tokens)
@@ -33,7 +32,7 @@ func ShowToken(c *api.Context) { show(c, tokens, "Cloud provider token not found
 
 func ListScripts(c *api.Context) {
 	if !c.P.Admin {
-		denied(c)
+		c.Deny()
 		return
 	}
 	list(c, scripts+" ORDER BY a.created_at DESC")
@@ -41,56 +40,42 @@ func ListScripts(c *api.Context) {
 
 func ShowScript(c *api.Context) { show(c, scripts, "Cloud-init script not found.") }
 
-func reply(c *api.Context, status int, body any) {
-	c.W.Header().Set("Content-Type", "application/json")
-	c.W.Header().Set("Cache-Control", "no-cache, private")
-	c.W.WriteHeader(status)
-	json.NewEncoder(c.W).Encode(body)
-}
-
-func failed(c *api.Context) { reply(c, 500, map[string]string{"message": "Server Error"}) }
-
-func denied(c *api.Context) {
-	c.Effects.AuditPolicyDenied(c.R, c.DB, c.Cloud, &c.P)
-	reply(c, 403, map[string]string{"message": "You are not authorized to perform this action.", "error": "Unauthorized"})
-}
-
 func list(c *api.Context, query string) {
 	reveal := c.P.Admin && c.P.Sensitive
 	rows, err := c.DB.QueryContext(c.R.Context(), query, c.P.TeamID, reveal)
 	if err != nil {
-		failed(c)
+		apipage.Failed(c.W)
 		return
 	}
 	defer rows.Close()
 	items, err := apiview.EncryptedRecords(rows, reveal)
 	if err != nil {
-		failed(c)
+		apipage.Failed(c.W)
 		return
 	}
-	reply(c, 200, items)
+	apipage.Write(c.W, 200, items)
 }
 
 func show(c *api.Context, query, missing string) {
 	reveal := c.P.Admin && c.P.Sensitive
 	rows, err := c.DB.QueryContext(c.R.Context(), query+" AND a.uuid=$3", c.P.TeamID, reveal, c.R.PathValue("uuid"))
 	if err != nil {
-		failed(c)
+		apipage.Failed(c.W)
 		return
 	}
 	defer rows.Close()
 	// Detail controllers look up the team-owned UUID before policy checks.
 	if !c.P.Admin && rows.Next() {
 		rows.Close()
-		denied(c)
+		c.Deny()
 		return
 	}
 	items, err := apiview.EncryptedRecords(rows, reveal)
 	if err != nil {
-		failed(c)
+		apipage.Failed(c.W)
 	} else if len(items) == 0 {
-		reply(c, 404, map[string]string{"message": missing})
+		apipage.Message(c.W, 404, missing)
 	} else {
-		reply(c, 200, items[0])
+		apipage.Write(c.W, 200, items[0])
 	}
 }

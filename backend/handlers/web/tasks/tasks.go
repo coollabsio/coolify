@@ -19,6 +19,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -218,7 +219,7 @@ func Update(p *resources.Page, task *models.ScheduledTask) (*webauth.Response, e
 	if !apiwrite.ValidateCron(in.Text("frequency")) {
 		return invalidCron(p)
 	}
-	text := func(field string) string { return php.TrimSpace(in.Text(field)) }
+	text := func(field string) string { return phpvalue.Trim(in.Text(field)) }
 	err = saveTask(p, task, apiwrite.M("enabled", in.Boolean("isEnabled", false), "name", text("name"), "command", text("command"), "frequency", text("frequency"), "container", text("container"),
 		"timeout", apiwrite.Int(in.Get("timeout")), "use_shell", in.Boolean("useShell", false)))
 	if err != nil {
@@ -254,7 +255,7 @@ func Delete(p *resources.Page, task *models.ScheduledTask) (*webauth.Response, e
 	if err := auditTask(p, "deleted", task); err != nil {
 		return nil, err
 	}
-	return p.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", "success", "title", "Success", "description", "Scheduled task deleted.")))
+	return p.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast("success", "Scheduled task deleted.")))
 }
 
 // lastExecutions are the executions that the page lists, with the last one first.

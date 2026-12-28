@@ -2,16 +2,13 @@ package proxy
 
 import (
 	"context"
-	"crypto/md5"
-	"encoding/base64"
-	"encoding/hex"
-	"strings"
 	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/config"
 	"app/internal/dockerconf"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/models"
@@ -120,20 +117,10 @@ func (p *Proxy) MarkApplied(configuration string) error {
 }
 
 // Hash is ProxyConfigurationVersion::hashOf().
-func Hash(configuration string) string { return sum(encode(configuration)) }
-
-func encode(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
-
-func sum(text string) string {
-	hash := md5.Sum([]byte(text))
-	return hex.EncodeToString(hash[:])
-}
+func Hash(configuration string) string { return phpvalue.MD5(phpvalue.Base64(configuration)) }
 
 // empty is empty(trim($text)).
-func empty(text string) bool {
-	text = strings.Trim(text, " \t\n\r\x00\x0b")
-	return text == "" || text == "0"
-}
+func empty(text string) bool { return !phpvalue.Truthy(phpvalue.Trim(text)) }
 
 func transitionKey(uuid string) string { return "proxy-transition:" + uuid }
 func dashboardKey(id int64) string {

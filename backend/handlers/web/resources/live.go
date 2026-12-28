@@ -277,7 +277,7 @@ func (p *Page) checker(status string) (inertia.Props, error) {
 		}
 		diff = shown
 	case show:
-		hash = md5Text(p.Record.Text("config_hash"))
+		hash = phpvalue.MD5(p.Record.Text("config_hash"))
 	}
 	return inertia.P("missingVariables", missing, "show", show, "hash", hash, "diff", diff, "canRestart", p.Type == "application" && p.Place.Allows("deploy")), nil
 }

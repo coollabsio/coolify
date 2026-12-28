@@ -2,7 +2,6 @@ package resourcepage
 
 import (
 	"errors"
-	"strings"
 
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
@@ -50,11 +49,7 @@ func (r *Resource) Settings(u *apiwrite.Unit) (*models.ApplicationSetting, error
 
 // Server is destination.server, or nil.
 func (r *Resource) Server(u *apiwrite.Unit) (*models.Server, error) {
-	table := "standalone_dockers"
-	if strings.HasSuffix(r.Text("destination_type"), "SwarmDocker") {
-		table = "swarm_dockers"
-	}
-	return models.First[models.Server](u.Ctx, "id", "id=(SELECT server_id FROM "+table+" WHERE id=$1)", r.Raw("destination_id"))
+	return models.First[models.Server](u.Ctx, "id", "id=(SELECT server_id FROM "+apiwrite.Destination(r.Text("destination_type")).Table+" WHERE id=$1)", r.Raw("destination_id"))
 }
 
 // Timezone is getServerTimezone(). The empty name stands for UTC.

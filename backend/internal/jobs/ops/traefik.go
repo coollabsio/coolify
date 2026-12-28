@@ -29,7 +29,7 @@ func checkTraefikVersions(ctx context.Context, d *live.Deps, _ json.RawMessage) 
 		if err != nil {
 			return err
 		}
-		versions, err := sentinelreport.TraefikVersions(ctx, envOf(d))
+		versions, err := sentinelreport.TraefikVersions(ctx, d.ServerEnv())
 		if err != nil || versions.Len() == 0 {
 			return err
 		}

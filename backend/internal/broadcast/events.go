@@ -2,7 +2,6 @@ package broadcast
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -11,6 +10,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/phpserialize"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -98,30 +98,30 @@ var events = map[string]builder{
 		var status string
 		err := d.DB.QueryRowContext(ctx, "SELECT e.server_id, e.status, s.team_id FROM docker_cleanup_executions e LEFT JOIN servers s ON s.id = e.server_id AND s.deleted_at IS NULL WHERE e.id = $1", a.Execution.ID).Scan(&server, &status, &team)
 		if err != nil {
-			return event{}, missing(err)
+			return event{}, live.Missing(err)
 		}
-		return event{channel(team), apiwrite.M("executionId", a.Execution.ID, "serverId", nullable(server), "status", status)}, nil
+		return event{channel(team), apiwrite.M("executionId", a.Execution.ID, "serverId", phpvalue.Nullable(server), "status", status)}, nil
 	},
 	"ImageScanUpdated": func(_ context.Context, _ *live.Deps, a arguments) (event, error) {
 		return event{a.team(), apiwrite.M("resourceUuid", a.ResourceUUID, "scanUuid", a.ScanUUID, "final", a.Final == nil || *a.Final)}, nil
 	},
 	"ProxyStatusChangedUI": func(_ context.Context, _ *live.Deps, a arguments) (event, error) {
-		return event{a.team(), apiwrite.M("activityId", nullable(a.ActivityID), "teamId", nullable(a.TeamID))}, nil
+		return event{a.team(), apiwrite.M("activityId", phpvalue.Nullable(a.ActivityID), "teamId", phpvalue.Nullable(a.TeamID))}, nil
 	},
 	"SentinelRestarted": func(ctx context.Context, d *live.Deps, a arguments) (event, error) {
 		team, uuid, err := server(ctx, d, a)
-		return event{channel(team), apiwrite.M("version", nullable(a.Version), "serverUuid", uuid, "teamId", nullable(team))}, err
+		return event{channel(team), apiwrite.M("version", phpvalue.Nullable(a.Version), "serverUuid", uuid, "teamId", phpvalue.Nullable(team))}, err
 	},
 	"SentinelSynchronized": serverOnly,
 	"ServerPatchCheckFinished": func(_ context.Context, _ *live.Deps, a arguments) (event, error) {
-		return event{a.team(), apiwrite.M("serverUuid", nullable(a.ServerUUID))}, nil
+		return event{a.team(), apiwrite.M("serverUuid", phpvalue.Nullable(a.ServerUUID))}, nil
 	},
 	"ServerValidated": func(_ context.Context, _ *live.Deps, a arguments) (event, error) {
-		return event{a.team(), apiwrite.M("teamId", nullable(a.TeamID), "serverUuid", nullable(a.ServerUUID))}, nil
+		return event{a.team(), apiwrite.M("teamId", phpvalue.Nullable(a.TeamID), "serverUuid", phpvalue.Nullable(a.ServerUUID))}, nil
 	},
 	"TransferFinishChanged": serverOnly,
 	"ApplicationStopFailed": func(_ context.Context, d *live.Deps, a arguments) (event, error) {
-		return a.sealed(d, apiwrite.M("teamId", nullable(a.TeamID), "applicationUuid", a.ApplicationUUID, "message", a.Message))
+		return a.sealed(d, apiwrite.M("teamId", phpvalue.Nullable(a.TeamID), "applicationUuid", a.ApplicationUUID, "message", a.Message))
 	},
 	"DnsRecordConfigurationFinished": func(_ context.Context, d *live.Deps, a arguments) (event, error) {
 		resource, err := decoded(a.ResourceID)
@@ -132,7 +132,7 @@ var events = map[string]builder{
 		if err != nil {
 			return event{}, err
 		}
-		return a.sealed(d, apiwrite.M("teamId", nullable(a.TeamID), "resourceType", nullable(a.ResourceType), "resourceId", resource, "hostname", a.Hostname,
+		return a.sealed(d, apiwrite.M("teamId", phpvalue.Nullable(a.TeamID), "resourceType", phpvalue.Nullable(a.ResourceType), "resourceId", resource, "hostname", a.Hostname,
 			"successful", a.Successful, "credential", a.Credential, "message", a.Message, "conflict", conflict))
 	},
 }
@@ -148,20 +148,13 @@ func channel(team *int64) string {
 	return "team." + strconv.FormatInt(*team, 10)
 }
 
-func nullable[T any](value *T) any {
-	if value == nil {
-		return nil
-	}
-	return *value
-}
-
 func teamOnly(_ context.Context, _ *live.Deps, a arguments) (event, error) {
-	return event{a.team(), apiwrite.M("teamId", nullable(a.TeamID))}, nil
+	return event{a.team(), apiwrite.M("teamId", phpvalue.Nullable(a.TeamID))}, nil
 }
 
 func serverOnly(ctx context.Context, d *live.Deps, a arguments) (event, error) {
 	team, uuid, err := server(ctx, d, a)
-	return event{channel(team), apiwrite.M("serverUuid", uuid, "teamId", nullable(team))}, err
+	return event{channel(team), apiwrite.M("serverUuid", uuid, "teamId", phpvalue.Nullable(team))}, err
 }
 
 // server loads the server argument, also when it is soft-deleted, like SerializesModels.
@@ -178,11 +171,4 @@ func server(ctx context.Context, d *live.Deps, a arguments) (team *int64, uuid s
 	}
 	id := row.TeamID
 	return &id, row.UUID, nil
-}
-
-func missing(err error) error {
-	if errors.Is(err, sql.ErrNoRows) {
-		return live.ErrMissingModel
-	}
-	return err
 }

@@ -166,23 +166,11 @@ func cast(kind string, value any) any {
 	return value
 }
 
-func sameScalar(a, b any) bool {
-	switch a.(type) {
-	case []any, *phpvalue.Map:
-		return false
-	}
-	switch b.(type) {
-	case []any, *phpvalue.Map:
-		return false
-	}
-	return a == b
-}
-
 func isDefault(f field, value any) bool {
 	if isEmptyValue(value) {
 		return isEmptyValue(f.Default)
 	}
-	return sameScalar(cast(f.JSON, f.Default), value)
+	return phpvalue.SameScalar(cast(f.JSON, f.Default), value)
 }
 
 // attribute reads a column with the cast and the accessor of its model.

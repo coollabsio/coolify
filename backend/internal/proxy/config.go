@@ -9,7 +9,8 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
-	"app/internal/dockerconf"
+	"app/internal/config"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/models"
 )
@@ -41,7 +42,7 @@ func (p *Proxy) Configuration() (string, error) {
 		if configuration, err = p.generate(); err != nil {
 			return "", err
 		}
-		configuration = php.StrTrim(configuration)
+		configuration = phpvalue.StrTrim(configuration)
 	} else if changed, err := p.removeDashboardLabels(); err != nil {
 		return "", err
 	} else if changed {
@@ -59,7 +60,7 @@ func (p *Proxy) Default() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return p.checkDashboard(php.StrTrim(configuration))
+	return p.checkDashboard(phpvalue.StrTrim(configuration))
 }
 
 // checkDashboard remembers whether the file opens the dashboard of Traefik.
@@ -176,7 +177,7 @@ func (p *Proxy) Save(configuration, source string) error {
 			"find "+backups+" -maxdepth 1 -name 'docker-compose.*.yml' | sort -r | tail -n +11 | xargs -r rm -f",
 		)
 	}
-	_, err := p.run(false, append(commands, "echo '"+encode(configuration)+"' | base64 -d | tee "+path+"/docker-compose.yml > /dev/null")...)
+	_, err := p.run(false, append(commands, "echo '"+phpvalue.Base64(configuration)+"' | base64 -d | tee "+path+"/docker-compose.yml > /dev/null")...)
 	return err
 }
 
@@ -304,7 +305,7 @@ func traefikCommands(swarm bool) []string {
 		"--certificatesresolvers.letsencrypt.acme.storage=/traefik/acme.json",
 		"--certificatesresolvers.letsencrypt.acme.keytype=EC384",
 	}
-	if dockerconf.Dev() {
+	if config.Get().Local() {
 		commands = append(commands, "--api.insecure=true", "--log.level=debug", "--accesslog.bufferingsize=100")
 	} else {
 		commands = append(commands, "--api.insecure=false")

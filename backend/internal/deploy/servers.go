@@ -14,6 +14,7 @@ import (
 	"app/internal/connectioncheck"
 	"app/internal/deployqueue"
 	"app/internal/notify"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/models"
@@ -34,7 +35,7 @@ func (d *deployment) registryImage() string { return d.application.Text("docker_
 func (d *deployment) selectBuildServer() {
 	d.buildServer = d.server
 	// An additional server does not build: it pulls the image that the main server pushed.
-	if d.isAdditionalServer && filled(d.registryImage()) {
+	if d.isAdditionalServer && d.registryImage() != "" {
 		// A forced rebuild would skip the registry pull. Compose applications build on each server that can build.
 		if d.buildPack != "dockercompose" || !d.server.canBuild() {
 			d.forceRebuild = false
@@ -46,7 +47,7 @@ func (d *deployment) selectBuildServer() {
 	if !elsewhere && !(d.supportsBuildServer() && d.setting.IsBuildServerEnabled) {
 		return
 	}
-	if elsewhere && !d.restartOnly && !filled(d.registryImage()) {
+	if elsewhere && !d.restartOnly && d.registryImage() == "" {
 		throw(failure("The deployment server (%s) is set to deployments only, so this application is built on a build server. Set a Docker image name in the application's General settings so the deployment server can pull the built image.", d.server.Name))
 	}
 	var candidates []int64
@@ -214,7 +215,7 @@ func (d *deployment) detectBuildKit() {
 		on, name = d.buildServer, "build server ("
 	}
 	name += on.Name + ")"
-	supported := func(command, answer string) bool { return trim(d.instant(on, command).Text) == answer }
+	supported := func(command, answer string) bool { return phpvalue.Trim(d.instant(on, command).Text) == answer }
 	if e := attempt(func() {
 		version := d.instant(on, "docker version --format '{{.Server.Version}}'").Text
 		d.rememberDockerVersion(on, version)

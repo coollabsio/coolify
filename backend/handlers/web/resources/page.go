@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/webplace"
 	"app/models"
@@ -144,7 +145,7 @@ func Action(ability string, fn func(*Page) (*webauth.Response, error)) webauth.H
 			return fn(p)
 		})
 		if text, ok := thrown(err); ok {
-			return Error(c, E(text))
+			return Error(c, phpvalue.EscapeHTML(text))
 		}
 		return response, err
 	}

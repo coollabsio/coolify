@@ -1,6 +1,10 @@
 package apiwrite
 
-import "strings"
+import (
+	"strings"
+
+	"app/internal/phpvalue"
+)
 
 // ValidServerIP is App\Rules\ValidServerIp.
 func ValidServerIP(v *Validation, attribute string, value any) []string {
@@ -11,7 +15,7 @@ func ValidServerIP(v *Validation, attribute string, value any) []string {
 	case []any, *Map:
 		panic("trim() of an array") // PHP replies 500 too.
 	}
-	host := strings.Trim(String(value), " \t\n\r\x00\v")
+	host := phpvalue.Trim(String(value))
 	inner, open := strings.CutPrefix(host, "[")
 	inner, closed := strings.CutSuffix(inner, "]")
 	if validIP(host, anyIP) || open && closed && strings.Contains(inner, ":") && validIP(inner, anyIP) || ValidHostname(v, attribute, host) == nil {

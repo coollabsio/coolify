@@ -4,17 +4,11 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+
+	"app/internal/phpvalue"
 )
 
 var reference = regexp.MustCompile(`\{\{[\s\v]*(team|project|environment|server)\.([^{}\s\v]+)[\s\v]*\}\}`)
-
-func trimLines(value string) string {
-	trimmed := strings.Trim(value, "\r\n")
-	if strings.Contains(trimmed, "\n") {
-		return value
-	}
-	return trimmed
-}
 
 var escape = strings.NewReplacer("\\", "\\\\", "\r", "\\r", "\t", "\\t", "\x00", "\\0", "\"", "\\\"", "'", "\\'")
 
@@ -23,7 +17,7 @@ var escape = strings.NewReplacer("\\", "\\\\", "\r", "\\r", "\t", "\\t", "\x00",
 // Variables saved with exact escaping need no transformation.
 func displayValue(stored, resolved string, legacy, literal, database bool) string {
 	const whitespace = " \t\r\n\v\x00"
-	if !legacy || (!strings.Contains(stored, "\n") && strings.Trim(stored, whitespace) != stored) {
+	if !legacy || (!strings.Contains(stored, "\n") && phpvalue.Trim(stored) != stored) {
 		return resolved
 	}
 	if (strings.HasPrefix(resolved, "[") || strings.HasPrefix(resolved, "{")) && json.Valid([]byte(resolved)) {
@@ -35,7 +29,7 @@ func displayValue(stored, resolved string, legacy, literal, database bool) strin
 		}
 		return "'" + resolved + "'"
 	}
-	if !database && strings.Contains(strings.TrimRight(resolved, whitespace), "\n") {
+	if !database && strings.Contains(phpvalue.TrimRight(resolved), "\n") {
 		return resolved
 	}
 	return escape.Replace(resolved)

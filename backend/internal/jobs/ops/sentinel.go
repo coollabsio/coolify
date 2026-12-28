@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/live"
@@ -316,7 +317,7 @@ func sentinelCommands(ctx context.Context, u *apiwrite.Unit, env *serverstate.En
 		image = instance.DockerRegistryURL
 	}
 	image += "/coollabsio/sentinel:" + version
-	if dockerconf.Dev() && customImage != nil && *customImage != "" && *customImage != "0" {
+	if config.Get().Local() && customImage != nil && *customImage != "" && *customImage != "0" {
 		image = *customImage
 	}
 	// The reads above must not hold a lock during the SSH commands.

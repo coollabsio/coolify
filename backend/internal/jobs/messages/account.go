@@ -13,10 +13,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/notify"
-	"app/internal/remote"
-	"app/internal/serverstate"
 	"app/models"
-	"github.com/redis/go-redis/v9"
 	"go.laravel.com/urls"
 )
 
@@ -107,8 +104,5 @@ func notifyStopped(ctx context.Context, d *live.Deps, raw json.RawMessage) error
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return live.Fail(err)
 	}
-	locks, _ := d.Queue.Redis.(*redis.Client)
-	return containerstatus.NotifyStopped(ctx, &serverstate.Env{
-		DB: d.DB, Cache: remote.RedisCache{Values: d.Redis, Locks: locks, Prefix: d.CachePrefix}, Remote: d.Remote, Queue: d.Queue, Write: d.Write, Now: d.Now,
-	}, args.Resource)
+	return containerstatus.NotifyStopped(ctx, d.ServerEnv(), args.Resource)
 }

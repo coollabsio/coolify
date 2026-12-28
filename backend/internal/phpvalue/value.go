@@ -94,6 +94,18 @@ func (m *Map) Child(key string) *Map {
 	return child
 }
 
+// At is data_get() for keys of objects. It is nil when a key is missing or a value on the way is not an object.
+func At(value any, path ...string) any {
+	for _, key := range path {
+		m, _ := value.(*Map)
+		value = m.Get(key)
+	}
+	return value
+}
+
+// Dig is At for a dotted path.
+func Dig(value any, path string) any { return At(value, strings.Split(path, ".")...) }
+
 // SetPath is data_set() for a dotted path without wildcards.
 func (m *Map) SetPath(path string, value any) {
 	head, rest, nested := strings.Cut(path, ".")
@@ -237,9 +249,3 @@ func numeric(s string) (float64, bool) {
 	v, err := strconv.ParseFloat(s, 64)
 	return v, err == nil || errors.Is(err, strconv.ErrRange)
 }
-
-// Trim is trim() with its default characters.
-func Trim(s string) string { return strings.Trim(s, " \t\n\r\x00\v") }
-
-// Filled is the filled() helper for strings.
-func Filled(s string) bool { return Trim(s) != "" }

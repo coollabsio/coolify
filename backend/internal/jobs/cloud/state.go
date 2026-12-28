@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/cloudprovider"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/models"
@@ -62,10 +63,10 @@ func (m *machine) ask(ctx context.Context, d *live.Deps) (status any, ip string,
 	switch m.provider {
 	case "hetzner":
 		if reply, err = cloudprovider.NewHetzner(d.HTTP, m.token).Server(ctx, id); err == nil {
-			if ip4 := cloudprovider.Get(reply, "public_net.ipv4.ip"); ip4 != nil {
+			if ip4 := phpvalue.Dig(reply, "public_net.ipv4.ip"); ip4 != nil {
 				ip = apiwrite.String(ip4)
 			} else {
-				ip = cloudprovider.HetznerServerIPv6(apiwrite.String(cloudprovider.Get(reply, "public_net.ipv6.ip")))
+				ip = cloudprovider.HetznerServerIPv6(apiwrite.String(phpvalue.Dig(reply, "public_net.ipv6.ip")))
 			}
 			return reply.Get("status"), ip, true, nil
 		}
@@ -131,7 +132,7 @@ func backfill(ctx context.Context, u *apiwrite.Unit, s *serverstate.Server, ip s
 		return nil
 	}
 	result, err := u.Tx.ExecContext(ctx, `UPDATE servers SET ip = $1, updated_at = $2 WHERE id = $3 AND deleted_at IS NULL
-		AND (ip IS NULL OR ip IN ('', '1.2.3.4', '0.0.0.0', '::'))`, ip, u.Now(), s.ID)
+		AND (ip IS NULL OR ip IN `+remote.PlaceholderIPs+`)`, ip, u.Now(), s.ID)
 	if err != nil {
 		return err
 	}

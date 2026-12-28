@@ -77,11 +77,11 @@ func DeleteInstanceUser(c *webauth.Context) (*webauth.Response, error) {
 		}
 		switch {
 		case user == nil:
-			return webaction.Refusal("User not found")
+			return webauth.Refusal("User not found")
 		case user.ID == 0:
-			return webaction.Refusal("The root user cannot be deleted.")
+			return webauth.Refusal("The root user cannot be deleted.")
 		case user.ID == c.User.ID:
-			return webaction.Refusal("Delete your own account from your profile.")
+			return webauth.Refusal("Delete your own account from your profile.")
 		}
 		own, err := rootRank(u, c.User.ID)
 		if err != nil {
@@ -92,7 +92,7 @@ func DeleteInstanceUser(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		if own == 0 || other > own {
-			return webaction.Refusal("You cannot delete a user with a higher role in the root team.")
+			return webauth.Refusal("You cannot delete a user with a higher role in the root team.")
 		}
 		if err := models.Delete(u.Ctx, user); err != nil {
 			return err

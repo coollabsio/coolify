@@ -82,13 +82,6 @@ func action(app *webauth.App, kinds []string, name string, handler webauth.Handl
 	}
 }
 
-// slowAction is action for a handler that waits for a server, for example for a clone of a Git repository.
-func slowAction(app *webauth.App, kinds []string, name string, handler webauth.Handler) {
-	for _, kind := range kinds {
-		app.HandleSlow("project."+kind+"."+name, handler)
-	}
-}
-
 // webAuthRoutes has the pages of the sign-in, the account, the team, the Git sources, the subscription and the instance admin.
 func webAuthRoutes(app *webauth.App) {
 	app.Mail = auth.NewMail(app)
@@ -1058,9 +1051,9 @@ func webServerRoutes(app *webauth.App) {
 	app.Handle("server.image-scanning.host.update-package", serverops.ImageScanningUpdatePackage)
 
 	app.Handle("server.proxy.logs", serverops.ProxyLogsPage)
-	app.Handle("server.proxy-logs.logs", serverops.ProxyLogs)
-	app.Handle("server.proxy-logs.copy", serverops.ProxyLogsExport(false))
-	app.Handle("server.proxy-logs.download", serverops.ProxyLogsExport(true))
+	app.Handle("server.proxy-logs.logs", serverops.ProxyLogLines)
+	app.Handle("server.proxy-logs.copy", serverops.ProxyLogCopy)
+	app.Handle("server.proxy-logs.download", serverops.ProxyLogDownload)
 
 	app.Handle("terminal", terminal.Index)
 	app.Handle("terminal.targets", terminal.Targets)

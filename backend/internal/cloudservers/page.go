@@ -4,11 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/cloudprovider"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -62,7 +62,7 @@ func (p *Page) Order(c *apiwrite.Call) (string, error) {
 	if err := c.Detach(); err != nil {
 		return "", err
 	}
-	o := &Order{Call: c, In: p.Input, Provider: p.Provider, Name: apiwrite.Lower(strings.Trim(p.Name, " \t\n\r\x00\v")), Token: p.Token, Key: p.Key, page: p}
+	o := &Order{Call: c, In: p.Input, Provider: p.Provider, Name: phpvalue.ASCIILower(phpvalue.Trim(p.Name)), Token: p.Token, Key: p.Key, page: p}
 	if _, err := Kinds[p.Provider].Create(o); err != nil {
 		return "", err
 	}
@@ -105,7 +105,7 @@ func (o *Order) offered(service *cloudprovider.Hostinger) error {
 		return err
 	}
 	var keys, scripts any
-	chosen, script := cloudprovider.Items(o.In.Get("public_key_ids")), o.In.Get("post_install_script_id")
+	chosen, script := phpvalue.Items(o.In.Get("public_key_ids")), o.In.Get("post_install_script_id")
 	if len(chosen) > 0 {
 		if keys, err = service.PublicKeys(o.Ctx); err != nil {
 			return err
@@ -116,9 +116,9 @@ func (o *Order) offered(service *cloudprovider.Hostinger) error {
 			return err
 		}
 	}
-	sold := slices.ContainsFunc(cloudprovider.Items(catalog), func(item any) bool {
-		return slices.ContainsFunc(cloudprovider.Items(cloudprovider.Get(item, "prices")), func(price any) bool {
-			return apiwrite.String(cloudprovider.Get(price, "id")) == o.In.Text("item_id")
+	sold := slices.ContainsFunc(phpvalue.Items(catalog), func(item any) bool {
+		return slices.ContainsFunc(phpvalue.Items(phpvalue.Dig(item, "prices")), func(price any) bool {
+			return apiwrite.String(phpvalue.Dig(price, "id")) == o.In.Text("item_id")
 		})
 	})
 	if !sold {
@@ -143,7 +143,7 @@ func (o *Order) offered(service *cloudprovider.Hostinger) error {
 }
 
 func hasID(list, id any) bool {
-	return slices.ContainsFunc(cloudprovider.Items(list), func(item any) bool {
-		return apiwrite.Int(cloudprovider.Get(item, "id")) == apiwrite.Int(id)
+	return slices.ContainsFunc(phpvalue.Items(list), func(item any) bool {
+		return apiwrite.Int(phpvalue.Dig(item, "id")) == apiwrite.Int(id)
 	})
 }

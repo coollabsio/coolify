@@ -1,6 +1,6 @@
 package apiwrite
 
-import "strings"
+import "app/internal/phpvalue"
 
 func init() {
 	RegisterHook("s3_storage", "saving", trimS3Keys)
@@ -10,9 +10,9 @@ func init() {
 func trimS3Keys(_ *Unit, rec *Record) error {
 	const whitespace = " \t\n\r\x00\v"
 	if rec.Raw("key") != nil {
-		if err := rec.Set("key", strings.Trim(rec.Text("key"), whitespace)); err != nil {
+		if err := rec.Set("key", phpvalue.Trim(rec.Text("key"))); err != nil {
 			return err
 		}
 	}
-	return rec.Set("secret", strings.Trim(rec.Text("secret"), whitespace))
+	return rec.Set("secret", phpvalue.Trim(rec.Text("secret")))
 }

@@ -10,9 +10,12 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/outbound"
+	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/proxy"
 	"app/internal/servers"
 	"app/internal/serverstate"
+	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -96,7 +99,7 @@ func proxyHistory(c *webauth.Context, s *webservers.Server) (inertia.Props, erro
 			isApplied := !found && hash == applied
 			found = found || isApplied
 			versions = append(versions, inertia.P("uuid", id, "savedAt", created.UTC().Format("2006-01-02 15:04"),
-				"savedAtIso", created.UTC().Format("2006-01-02T15:04:05+00:00"), "by", by, "source", source, "hash", hash[:min(8, len(hash))],
+				"savedAtIso", phptime.ISO(created), "by", by, "source", source, "hash", hash[:min(8, len(hash))],
 				"isCurrent", len(versions) == 0, "isApplied", isApplied))
 		}
 		if err := rows.Err(); err != nil {
@@ -117,7 +120,7 @@ func reloadPage(c *webauth.Context) (*webauth.Response, error) {
 func ProxySelect(c *webauth.Context, s *webservers.Server) (*webauth.Response, error) {
 	kind := c.Form().Text("proxy_type")
 	if !servers.ValidProxyType(kind) {
-		return nil, refusal("Invalid proxy type.")
+		return nil, webauth.Refusal("Invalid proxy type.")
 	}
 	err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		return servers.ChangeProxyWith(u, server, settings, strings.ToUpper(kind), func() error {
@@ -179,7 +182,7 @@ func readProxyForm(c *webauth.Context) (f proxyForm, err error) {
 		})),
 	)
 	if errs.Any() {
-		return f, invalidForm{errs}
+		return f, webaction.InvalidForm{Errors: errs}
 	}
 	f = proxyForm{labels: in.Boolean("generateExactLabels", false), redirect: in.Get("redirectUrl"), page: in.Get("customErrorPage"), resolver: in.Get("certificateResolver")}
 	if f.resolver == "0" {
@@ -295,7 +298,7 @@ func setProxy(u *apiwrite.Unit, server *models.Server, name string, value any) e
 func ProxyRedirect(c *webauth.Context, s *webservers.Server) (*webauth.Response, error) {
 	in := c.Form()
 	if errs := in.Validate(nil, apiwrite.F("redirectEnabled", "required", "boolean")); errs.Any() {
-		return nil, invalidForm{errs}
+		return nil, webaction.InvalidForm{Errors: errs}
 	}
 	enabled := in.Boolean("redirectEnabled", false)
 	return saveProxyFile(c, s, "redirect_enabled", enabled, func(attributes *apiwrite.Map) bool {
@@ -306,7 +309,7 @@ func ProxyRedirect(c *webauth.Context, s *webservers.Server) (*webauth.Response,
 func ProxyUnknownHostStatus(c *webauth.Context, s *webservers.Server) (*webauth.Response, error) {
 	in := c.Form()
 	if errs := in.Validate(nil, apiwrite.F("unknownHostStatus", "required", "integer", "in:404,503")); errs.Any() {
-		return nil, invalidForm{errs}
+		return nil, webaction.InvalidForm{Errors: errs}
 	}
 	status := apiwrite.Int(in.Get("unknownHostStatus"))
 	return saveProxyFile(c, s, "unknown_host_status", status, func(attributes *apiwrite.Map) bool { return unknownHostStatus(attributes) != status })
@@ -357,7 +360,7 @@ func saveCompose(p *proxy.Proxy, configuration, source string) error {
 	if errors.As(err, &ports) || errors.As(err, &name) {
 		errs := apiwrite.NewErrors()
 		errs.Add("configuration", err.Error())
-		return invalidForm{errs}
+		return webaction.InvalidForm{Errors: errs}
 	}
 	return err
 }
@@ -382,7 +385,7 @@ func ProxySave(c *webauth.Context, s *webservers.Server) (*webauth.Response, err
 		return nil, err
 	}
 	if !f.validConfigurationSet {
-		return nil, refusal("The proxy configuration is required.")
+		return nil, webauth.Refusal("The proxy configuration is required.")
 	}
 	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		p, err := proxy.Open(u, server)
@@ -439,7 +442,7 @@ func ProxyConfiguration(c *webauth.Context) (*webauth.Response, error) {
 		if !ok {
 			return nil, err
 		}
-		return withFile(c, s, []toast{{"error", escape(text)}}, inertia.P("configuration", nil), nil)
+		return withFile(c, s, []toast{{"error", phpvalue.EscapeHTML(text)}}, inertia.P("configuration", nil), nil)
 	}
 	return withFile(c, s, nil, inertia.P("configuration", configuration), &configuration)
 }

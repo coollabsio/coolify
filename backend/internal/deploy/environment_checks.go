@@ -85,11 +85,7 @@ func (d *deployment) warnAboutMixedProxiesOnMultipleServers() {
 		if attached, err = models.List[models.Server](u.Ctx, "ctid", attachedServers, d.application.ID()); err != nil || len(attached) == 0 {
 			return err
 		}
-		table := "standalone_dockers"
-		if d.application.Text("destination_type") == apiwrite.ModelOf("swarm_docker").Class {
-			table = "swarm_dockers"
-		}
-		primary, err = models.List[models.Server](u.Ctx, "id", "id=(SELECT server_id FROM "+table+" WHERE id=$1)", d.application.Raw("destination_id"))
+		primary, err = models.List[models.Server](u.Ctx, "id", "id=(SELECT server_id FROM "+apiwrite.Destination(d.application.Text("destination_type")).Table+" WHERE id=$1)", d.application.Raw("destination_id"))
 		return err
 	})
 	if len(primary) == 0 {
@@ -112,7 +108,7 @@ func (d *deployment) warnAboutMixedProxiesOnMultipleServers() {
 // ensureRegistryImageForMultipleServers: without a registry image, each server builds its own image, so the servers can
 // run different code.
 func (d *deployment) ensureRegistryImageForMultipleServers() {
-	if d.pullRequest == 0 && d.buildPack != "dockercompose" && !filled(d.registryImage()) && d.hasAdditionalServers() {
+	if d.pullRequest == 0 && d.buildPack != "dockercompose" && d.registryImage() == "" && d.hasAdditionalServers() {
 		throw(failure("Before deploying to multiple servers, you must set a Docker image in the General tab. More information: https://coolify.io/docs/knowledge-base/server/multiple-servers"))
 	}
 }

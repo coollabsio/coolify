@@ -17,6 +17,7 @@ import (
 	"app/internal/cryptreader"
 	"app/internal/inertia"
 	"app/internal/phpserialize"
+	"app/internal/phpvalue"
 	"app/internal/qrcode"
 	"app/internal/websession"
 
@@ -98,8 +99,8 @@ func (c *Context) TwoFactorSetup() (*TwoFactorSetup, error) {
 	if err != nil {
 		return nil, err
 	}
-	app := rawEncode(c.App.Name)
-	link := "otpauth://totp/" + app + ":" + rawEncode(c.User.Email) + "?secret=" + secret + "&issuer=" + app + "&algorithm=SHA1&digits=6&period=30"
+	app := phpvalue.RawURLEncode(c.App.Name)
+	link := "otpauth://totp/" + app + ":" + phpvalue.RawURLEncode(c.User.Email) + "?secret=" + secret + "&issuer=" + app + "&algorithm=SHA1&digits=6&period=30"
 	svg, err := qrcode.SVG(link)
 	return &TwoFactorSetup{svg, secret, link}, err
 }
@@ -159,7 +160,7 @@ func (c *Context) WrongPassword(message string) (*Response, error) {
 // changed. Every session of the user is over then.
 func (c *Context) ChangeOwnPassword(current, password, confirmation any) (message string, err error) {
 	invalid := &Invalid{}
-	if text, ok := current.(string); current == nil || ok && websession.Trim(text) == "" {
+	if text, ok := current.(string); current == nil || ok && !phpvalue.Filled(text) {
 		invalid.Errors = append(invalid.Errors, websession.FieldError{Field: "current_password", Message: "The current password field is required."})
 	}
 	invalid.Errors = append(invalid.Errors, FieldMessages("new_password", c.NewPassword("new_password", password, confirmation)).Errors...)

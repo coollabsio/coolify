@@ -13,7 +13,6 @@ import (
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/serverstate"
-	"github.com/redis/go-redis/v9"
 )
 
 const (
@@ -78,11 +77,7 @@ func validateNew(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	locks, _ := d.Queue.Redis.(*redis.Client)
-	env := &serverstate.Env{
-		DB: d.DB, Cache: remote.RedisCache{Values: d.Redis, Locks: locks, Prefix: d.CachePrefix}, Remote: d.Remote, Queue: d.Queue, Write: d.Write,
-		Now: d.Now, Cloud: d.Instance.Cloud, Version: d.Instance.Version, Root: d.Instance.Root, Storage: remote.ConfigFromEnv().StorageDir,
-	}
+	env := d.ServerEnv()
 	var validating bool
 	if err := d.DB.QueryRowContext(ctx, "SELECT COALESCE(is_validating, false) FROM servers WHERE id = $1", server.ID).Scan(&validating); err != nil {
 		return err

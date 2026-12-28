@@ -14,7 +14,9 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 )
 
 // titled is the title of a server page.
@@ -98,7 +100,7 @@ func destinationForm(c *webauth.Context, s *servers.Server) (inertia.Props, erro
 
 // answerDestinations shows the page again with an error toast. The text is HTML.
 func answerDestinations(c *webauth.Context, s *servers.Server, html string, failed inertia.Props) (*webauth.Response, error) {
-	flashToast(c, "error", html)
+	webshell.FlashToast(c, webshell.HtmlToast("error", html))
 	servers.RenderAs(c, s, "server.destinations")
 	return renderDestinations(c, s, failed)
 }
@@ -117,7 +119,7 @@ func ServerDestinationsScan(c *webauth.Context) (*webauth.Response, error) {
 		if !ok {
 			return nil, err
 		}
-		return answer("error", escape(text), []string{})
+		return answer("error", phpvalue.EscapeHTML(text), []string{})
 	}
 	if !s.Functional() {
 		return answer("error", "The server is not validated or not reachable. Validate it first.", []string{})
@@ -174,7 +176,7 @@ func ServerDestinationsAdd(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		if taken {
-			return refusal("Network already added to this server.")
+			return webauth.Refusal("Network already added to this server.")
 		}
 		docker, err := u.Create(kind, apiwrite.M("name", s.Name+"-"+network, "network", network, "server_id", s.ID))
 		if err != nil {
@@ -183,9 +185,9 @@ func ServerDestinationsAdd(c *webauth.Context) (*webauth.Response, error) {
 		return u.Audit("ui.destination.created", apiwrite.M("team_id", s.TeamID, "destination_uuid", docker.UUID(), "destination_name", docker.Get("name"),
 			"destination_type", label, "server_uuid", s.UUID))
 	})
-	var text refusal
+	var text webauth.Refusal
 	if errors.As(err, &text) {
-		return answerDestinations(c, s, escape(string(text)), nil)
+		return answerDestinations(c, s, phpvalue.EscapeHTML(string(text)), nil)
 	}
 	if err != nil {
 		return nil, err
@@ -224,12 +226,7 @@ func ServerDestinationsStore(c *webauth.Context) (*webauth.Response, error) {
 		if !ok {
 			return nil, err
 		}
-		var form invalidForm
-		var failed inertia.Props
-		if errors.As(err, &form) {
-			failed = firstMessages(form.Errors)
-		}
-		return answerDestinations(c, s, escape(text), failed)
+		return answerDestinations(c, s, phpvalue.EscapeHTML(text), webaction.InvalidFields(err))
 	}
 	return c.Redirect(c.Path("destination.show", "destination_uuid", uuid)), nil
 }

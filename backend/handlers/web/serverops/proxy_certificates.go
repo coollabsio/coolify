@@ -10,6 +10,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/proxy"
+	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -93,7 +94,7 @@ func answer(c *webauth.Context, s *servers.Server, f proxy.Files, shown []toast,
 				if !ok {
 					return nil, err
 				}
-				shown = append(shown, toast{"error", escape(text)})
+				shown = append(shown, toast{"error", phpvalue.EscapeHTML(text)})
 			}
 			for _, backup := range backups {
 				rows = append(rows, inertia.P("name", backup.Name, "created_at", backup.CreatedAt, "size", backup.Size, "sizeLabel", formatBytes(backup.Size, 2)))
@@ -126,7 +127,7 @@ func readable(c *webauth.Context, f proxy.Files) (list []certificate, shown []to
 	if !ok {
 		return nil, nil, err
 	}
-	return nil, []toast{{"error", escape(text)}}, nil
+	return nil, []toast{{"error", phpvalue.EscapeHTML(text)}}, nil
 }
 
 func CertificatesLoad(c *webauth.Context) (*webauth.Response, error) {
@@ -149,12 +150,12 @@ func CertificatesLoad(c *webauth.Context) (*webauth.Response, error) {
 func requiredText(c *webauth.Context, name string) (string, error) {
 	in := c.Form()
 	if errs := in.Validate(nil, apiwrite.F(name, "required", "string")); errs.Any() {
-		return "", invalidForm{errs}
+		return "", webaction.InvalidForm{Errors: errs}
 	}
 	return in.Text(name), nil
 }
 
-const onlyTraefikCertificates = refusal("TLS certificates can only be managed for Traefik proxies.")
+const onlyTraefikCertificates = webauth.Refusal("TLS certificates can only be managed for Traefik proxies.")
 
 // restartRequired tells that Traefik still has the old certificates in memory.
 func restartRequired(c *webauth.Context, s *servers.Server, more func(u *apiwrite.Unit, server *models.Server) error) error {
@@ -176,7 +177,7 @@ func deleteCertificates(c *webauth.Context, s *servers.Server, f proxy.Files, id
 		return 0, err
 	}
 	if !found {
-		return 0, refusal("The Traefik ACME file could not be found.")
+		return 0, webauth.Refusal("The Traefik ACME file could not be found.")
 	}
 	store, err := proxy.ParseAcme(contents)
 	if err != nil {
@@ -287,7 +288,7 @@ func CertificateRenew(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return errorToast(c, err, nil)
 	}
-	return success(c, escape("The proxy restarts and requests a P-384 certificate for "+domain+". Refresh this page in a few minutes."), nil)
+	return success(c, phpvalue.EscapeHTML("The proxy restarts and requests a P-384 certificate for "+domain+". Refresh this page in a few minutes."), nil)
 }
 
 // CertificateBackupRestore is ServerProxyCertificatesController::restoreBackup().
@@ -295,7 +296,7 @@ func CertificateBackupRestore(c *webauth.Context, s *servers.Server) (*webauth.R
 	in := c.Form()
 	if errs := in.Validate(nil, apiwrite.F("backupName", "required", "string"), apiwrite.F("selectedActions", "nullable", "array"),
 		apiwrite.F("selectedActions.*", "string")); errs.Any() {
-		return nil, invalidForm{errs}
+		return nil, webaction.InvalidForm{Errors: errs}
 	}
 	f, err := files(c, s)
 	if err != nil {

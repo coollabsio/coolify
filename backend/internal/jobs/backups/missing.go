@@ -9,6 +9,7 @@ import (
 
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phptime"
 	"app/internal/throttle"
 )
 
@@ -109,7 +110,7 @@ func notifyIfMissing(ctx context.Context, d *live.Deps, b *missing, model, notif
 	return throttle.SendOnce(ctx, d.DB, throttle.Subject{Model: model, ID: b.id}, notification, now, &active.Time, func() error {
 		args := handoff.Args{"notifiable": handoff.Model("Team", b.team.Int64), "backup": handoff.Model(model, b.id), "lastExecutionAt": nil}
 		if b.executed.Valid {
-			args["lastExecutionAt"] = stamp(b.executed.Time)
+			args["lastExecutionAt"] = phptime.DateTime(b.executed.Time)
 		}
 		return d.Queue.Push(ctx, handoff.Job{Class: notification, Args: args})
 	})

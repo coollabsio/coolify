@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/netip"
 	"strings"
+
+	"app/internal/phpvalue"
 )
 
 // HostStatus is the result of SafeWebhookUrl::checkConnectionHost().
@@ -25,8 +27,8 @@ func (c *Client) CheckSMTPHost(ctx context.Context, host string) HostStatus {
 
 // SMTPAddress is SafeSmtpHost::connectionAddress(): the address to connect to when the host is allowed.
 func (c *Client) SMTPAddress(ctx context.Context, host string) (string, HostStatus) {
-	host = strings.Trim(host, phpSpace)
-	if ip, ok := parseIP(strings.Trim(host, "[]")); ok && ip.Is6() {
+	host = phpvalue.Trim(host)
+	if ip, ok := ParseIP(strings.Trim(host, "[]")); ok && ip.Is6() {
 		host = ip.String()
 	} else {
 		host = strings.TrimSuffix(strings.ToLower(host), ".")
@@ -39,7 +41,7 @@ func (c *Client) SMTPAddress(ctx context.Context, host string) (string, HostStat
 		return "", HostBlocked
 	}
 	ips := []netip.Addr(nil)
-	if ip, ok := parseIP(host); ok {
+	if ip, ok := ParseIP(host); ok {
 		ips = []netip.Addr{ip}
 	} else if ips = c.lookup(ctx, s, rule, host); len(ips) == 0 {
 		return "", HostUnresolved

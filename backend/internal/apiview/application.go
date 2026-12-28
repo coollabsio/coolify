@@ -291,7 +291,7 @@ func (q *ApplicationReader) attachServers(ctx context.Context, data map[string]a
 			q.Servers[d.serverID] = server
 		}
 		if d.status == nil {
-			healthy = applicationServerFunctional(server)
+			healthy = serverFunctional(server)
 			d.data["server"] = server
 			data["destination"] = d.data
 			continue
@@ -300,7 +300,7 @@ func (q *ApplicationReader) attachServers(ctx context.Context, data map[string]a
 		if !healthy {
 			delete(child, "settings")
 		} else {
-			healthy = applicationServerFunctional(server)
+			healthy = serverFunctional(server)
 		}
 		child["pivot"] = map[string]any{"application_id": id, "server_id": d.serverID, "standalone_docker_id": d.id, "status": *d.status}
 		additional = append(additional, child)

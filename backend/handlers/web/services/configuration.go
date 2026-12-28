@@ -13,8 +13,9 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/composestore"
-	"app/internal/dockerconf"
+	"app/internal/config"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/redaction"
 	"app/internal/remote"
 	"app/internal/servicefiles"
@@ -69,7 +70,7 @@ func serviceConfigurationProps(p *resources.Page) (inertia.Props, error) {
 		return nil, err
 	}
 	version := any(nil)
-	if dockerconf.Dev() {
+	if config.Get().Local() {
 		version = p.Record.Text("compose_parsing_version")
 	}
 	return inertia.P("canUpdate", update, "configLink", link, "isPasswordHiddenForMember", !reveal, "parserVersion", version,
@@ -190,7 +191,7 @@ func ValidateCompose(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	refused := func(message string) (*webauth.Response, error) {
-		return resources.Error(p.Context, "Invalid docker-compose file.\n"+resources.E(message))
+		return resources.Error(p.Context, "Invalid docker-compose file.\n"+phpvalue.EscapeHTML(message))
 	}
 	// PHP answers the TypeError of a missing file, with the path of its source file.
 	if apiwrite.Blank(in.Get("dockerComposeRaw")) {
@@ -249,7 +250,7 @@ func Save(p *resources.Page) (*webauth.Response, error) {
 		}
 	}
 	if err != nil {
-		return resources.Error(p.Context, resources.E(message))
+		return resources.Error(p.Context, phpvalue.EscapeHTML(message))
 	}
 	return resources.Success(p.Context, "Service saved.")
 }

@@ -4,27 +4,27 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"strconv"
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
-	"app/internal/serversetup"
+	"app/internal/phpserialize"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
-	"app/internal/websession"
 )
 
 const duplicateEntry = "Duplicate entry found. Please use a different name."
 
-// ErrorText is the text that handleError() gives for an exception. A missing record stays an error, as abort(404) does.
+// ErrorText is the text that handleError() gives for an exception, for the project, tag and shared variable pages. They show every
+// error: an unknown one gives a general text and goes to the log. Only a missing record stays an error, as abort(404) does.
 func ErrorText(c *webauth.Context, err error) (string, error) {
 	var invalid *webauth.Invalid
 	var abort *webauth.Abort
-	var plain PlainText
+	var refusal webauth.Refusal
 	switch {
-	case errors.As(err, &plain):
-		return string(plain), nil
+	case errors.As(err, &refusal):
+		return string(refusal), nil
 	case errors.As(err, &invalid):
-		return Summary(invalid.Errors), nil
+		return invalid.Summary(), nil
 	case errors.As(err, &abort) && abort.Status == http.StatusNotFound:
 		return "", err
 	case errors.As(err, &abort):
@@ -37,39 +37,40 @@ func ErrorText(c *webauth.Context, err error) (string, error) {
 	return "The action failed. See the logs of Coolify for the reason.", nil
 }
 
-// Summary is the message of a ValidationException.
-func Summary(messages []websession.FieldError) string {
-	text := messages[0].Message
-	switch more := len(messages) - 1; {
-	case more == 1:
-		text += " (and 1 more error)"
-	case more > 1:
-		text += " (and " + strconv.Itoa(more) + " more errors)"
-	}
-	return text
+// Toast is one toast of a page. The page shows HTML, so the text is escaped.
+func Toast(kind, text string) inertia.Props { return HtmlToast(kind, phpvalue.EscapeHTML(text)) }
+
+// HtmlToast is Toast for a text that is HTML already. kind is "success", "error", "warning" or "info", and also the title.
+func HtmlToast(kind, html string) inertia.Props {
+	return TitledToast(kind, phpvalue.UCFirst(kind), html)
 }
 
-// Toast is the toast of a page. PHP escapes the text, because the page shows it as HTML.
-func Toast(kind, text string) inertia.Props { return HtmlToast(kind, serversetup.EscapeHTML(text)) }
-
-func HtmlToast(kind, html string) inertia.Props {
-	title := "Success"
-	if kind == "error" {
-		title = "Error"
-	}
+// TitledToast is HtmlToast with its own title.
+func TitledToast(kind, title, html string) inertia.Props {
 	return inertia.P("type", kind, "title", title, "description", html)
 }
 
-// FlashToast is Inertia::flash('toast', ...).
-func FlashToast(c *webauth.Context, props inertia.Props) {
-	value := map[string]any{}
-	for _, prop := range props {
-		value[prop.Name] = prop.Value
-	}
-	c.Flash("toast", value)
+// AnswerToast is the JSON answer of a dialog or a button: one toast.
+func AnswerToast(c *webauth.Context, toast inertia.Props) (*webauth.Response, error) {
+	return c.JSON(http.StatusOK, inertia.P("toast", toast))
 }
 
-// PlainText is an exception with a text for the user.
-type PlainText string
+// FlashToast is Inertia::flash('toast', ...).
+func FlashToast(c *webauth.Context, toast inertia.Props) { c.Flash("toast", stored(toast)) }
 
-func (t PlainText) Error() string { return string(t) }
+// FlashToasts is Inertia::flash('toasts', ...).
+func FlashToasts(c *webauth.Context, toasts ...inertia.Props) {
+	list := phpserialize.List()
+	for _, toast := range toasts {
+		list.Append(stored(toast))
+	}
+	c.Flash("toasts", list)
+}
+
+func stored(toast inertia.Props) *phpserialize.Value {
+	value := phpserialize.List()
+	for _, prop := range toast {
+		value.Set(prop.Name, phpserialize.From(prop.Value))
+	}
+	return value
+}

@@ -45,7 +45,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	if instantDeploy {
-		if !canDeploy(c) {
+		if !c.P.HasAbility("deploy") {
 			return nil, apiwrite.FailMessage(403, missingDeploy)
 		}
 		if err := c.Authorize("deploy", database); err != nil {
@@ -129,7 +129,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	if proxy != "" {
-		c.Dispatch(handoff.Job{Class: proxy, Args: handoff.Args{"database": model(database.Record)}})
+		c.Dispatch(handoff.Job{Class: proxy, Args: handoff.Args{"database": database.Record.Ref()}})
 	}
 	if token != "" {
 		lifecycle.RestartReserved(c.Unit, database.Record, token)
@@ -145,7 +145,7 @@ func checkPublicAccess(c *apiwrite.Call, in apiwrite.Input, database *apiwrite.R
 	public, port := was, database.Get("public_port")
 	if in.Has("is_public") {
 		public = apiwrite.Bool(in.Get("is_public"))
-		if public != was && !canDeploy(c) {
+		if public != was && !c.P.HasAbility("deploy") {
 			return apiwrite.FailMessage(403, missingDeploy+". Making a database public or private starts or stops its proxy on the server, so it needs a token with the deploy permission.")
 		}
 	}

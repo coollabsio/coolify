@@ -4,11 +4,9 @@ package destinations
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"errors"
-	"net/http"
 
 	"app/internal/api"
+	"app/internal/apipage"
 )
 
 type destination struct {
@@ -21,20 +19,6 @@ type destination struct {
 	UpdatedAt  *string `json:"updated_at"`
 }
 
-func reply(w http.ResponseWriter, result any, err error, missing string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		w.WriteHeader(http.StatusNotFound)
-		result = map[string]string{"message": missing}
-	case err != nil:
-		w.WriteHeader(http.StatusInternalServerError)
-		result = map[string]string{"message": "Server Error"}
-	}
-	json.NewEncoder(w).Encode(result)
-}
-
 func Index(c *api.Context) { index(c, "") }
 
 // OfServer lists the destinations of one server.
@@ -42,7 +26,7 @@ func OfServer(c *api.Context) { index(c, c.R.PathValue("server_uuid")) }
 
 func index(c *api.Context, server string) {
 	items, err := list(c.R.Context(), c.DB, c.P.TeamID, server, "")
-	reply(c.W, items, err, `No query results for model [App\Models\Server].`)
+	apipage.Reply(c.W, items, err, `No query results for model [App\Models\Server].`)
 }
 
 func Show(c *api.Context) {
@@ -52,10 +36,10 @@ func Show(c *api.Context) {
 		err = sql.ErrNoRows
 	}
 	if err != nil {
-		reply(c.W, nil, err, `No query results for model [App\Models\SwarmDocker].`)
+		apipage.Reply(c.W, nil, err, `No query results for model [App\Models\SwarmDocker].`)
 		return
 	}
-	reply(c.W, items[0], nil, "")
+	apipage.Reply(c.W, items[0], nil, "")
 }
 
 func list(ctx context.Context, db *sql.DB, team int64, server, uuid string) ([]destination, error) {

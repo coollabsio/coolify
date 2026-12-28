@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // endpoint is one published port of a service part, for example the console of MinIO.
@@ -48,7 +49,7 @@ func isEndpointVariable(key string) bool {
 }
 
 func imageEndpoints(image *string) []endpoint {
-	return endpointImages[before(textOf(sanitized(image)), ":")]
+	return endpointImages[before(phpvalue.OrEmpty(sanitized(image)), ":")]
 }
 
 func findEndpoint(endpoints []endpoint, match func(endpoint) bool) *endpoint {
@@ -164,7 +165,7 @@ func (p *parser) endpointURL(part *Part, name string) (string, bool) {
 		return "", false
 	}
 	found := findEndpoint(p.endpoints(part), func(e endpoint) bool {
-		return php.Lower(e.variable) == php.Lower("SERVICE_URL_"+name)
+		return phpvalue.ASCIILower(e.variable) == phpvalue.ASCIILower("SERVICE_URL_"+name)
 	})
 	if found == nil {
 		return "", false
@@ -196,7 +197,7 @@ func (p *parser) importEndpoints(part *Part) {
 			domain = p.Server.generateURL(e.prefix+part.UUID, e.forceHTTPS)
 			p.updateValue(variable, &domain)
 		} else {
-			domain = withoutPort(php.TrimSpace(*variable.Value))
+			domain = withoutPort(phpvalue.Trim(*variable.Value))
 		}
 		if !domains.Has(domain) {
 			domains.Set(domain, e.key)
@@ -215,7 +216,7 @@ func (p *parser) importComposeEndpoints(part *Part, endpoints []endpoint) {
 	}
 	domains := php.NewArray()
 	for _, domain := range part.domains() {
-		if domain = php.TrimSpace(domain); domain == "" {
+		if domain = phpvalue.Trim(domain); domain == "" {
 			continue
 		}
 		portless := withoutPort(domain)
@@ -265,7 +266,7 @@ func (p *parser) syncEndpointVariables(part *Part) *php.Array {
 			continue
 		}
 		domain, _ := part.domainOf(e.key)
-		if textOf(variable.Value) != domain {
+		if phpvalue.OrEmpty(variable.Value) != domain {
 			p.updateValue(variable, &domain)
 		}
 		synced.Set(e.variable, domain)
@@ -275,7 +276,7 @@ func (p *parser) syncEndpointVariables(part *Part) *php.Array {
 
 // applyEndpointVariable moves a new value of an endpoint variable into the domains.
 func (p *parser) applyEndpointVariable(part *Part, key, value string) {
-	value = php.TrimSpace(value)
+	value = phpvalue.Trim(value)
 	if part.DomainEndpoints == nil || (!blank(&value) && !isValidDomain(value)) {
 		return
 	}
@@ -299,7 +300,7 @@ func (p *parser) applyEndpointVariable(part *Part, key, value string) {
 	}
 	var domains []string
 	for _, existing := range part.domains() {
-		existing = withoutPort(php.TrimSpace(existing))
+		existing = withoutPort(phpvalue.Trim(existing))
 		if domain != "" && existing == domain {
 			continue
 		}
@@ -332,7 +333,7 @@ func (p *parser) normalizeEndpoints(part *Part) {
 	previous := part.DomainEndpoints
 	domains := php.NewArray()
 	for _, domain := range part.domains() {
-		if domain = withoutPort(php.TrimSpace(domain)); domain == "" {
+		if domain = withoutPort(phpvalue.Trim(domain)); domain == "" {
 			continue
 		}
 		port := php.Int(overridePort(part.DomainPortOverrides, domain))

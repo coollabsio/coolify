@@ -240,7 +240,7 @@ func (m DigestMark) Apply(u *apiwrite.Unit) error {
 	}
 	kept := func(stored *models.JSON, add, read []string) []any {
 		known := lowerSet(read)
-		return anys(slices.DeleteFunc(merge(texts(stored.Decode()), add), func(id string) bool {
+		return phpvalue.AnyList(slices.DeleteFunc(merge(texts(stored.Decode()), add), func(id string) bool {
 			id = strings.ToLower(id)
 			return m.prune && known[id] && !m.present[id]
 		}))
@@ -252,7 +252,7 @@ func (m DigestMark) Apply(u *apiwrite.Unit) error {
 		"is_baseline", false,
 		"notified_ids", kept(state.NotifiedIDs, m.addIDs, m.readIDs),
 		"digest_ids", kept(state.DigestIDs, m.addDigestIDs, m.readDigestIDs),
-		"notified_candidates", anys(capCandidates(candidates)),
+		"notified_candidates", phpvalue.AnyList(capCandidates(candidates)),
 		"check_reported", m.needsCheck,
 		"held_digests", m.held,
 	))

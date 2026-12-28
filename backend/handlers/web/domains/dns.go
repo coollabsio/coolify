@@ -42,12 +42,12 @@ func (s *domainSet) hostnames(all bool, more ...string) []string {
 		}
 	}
 	for _, r := range s.rows {
-		host := php.Lower(resourcepage.HostOf(r.url))
+		host := phpvalue.ASCIILower(resourcepage.HostOf(r.url))
 		working[host] = working[host] || r.status == "ok"
 		add(host)
 	}
 	for _, candidate := range more {
-		add(php.Lower(typedHost(candidate)))
+		add(phpvalue.ASCIILower(typedHost(candidate)))
 	}
 	if !all {
 		list = slices.DeleteFunc(list, func(host string) bool { return working[host] })
@@ -60,7 +60,7 @@ var urlScheme = regexp.MustCompile(`(?i)^https?://`)
 
 // typedHost is normalizeHostnameInput().
 func typedHost(text string) string {
-	text, _, _ = strings.Cut(urlScheme.ReplaceAllString(php.TrimSpace(text), ""), "/")
+	text, _, _ = strings.Cut(urlScheme.ReplaceAllString(phpvalue.Trim(text), ""), "/")
 	text, _, _ = strings.Cut(text, ":")
 	return strings.TrimRight(text, ".")
 }
@@ -113,7 +113,7 @@ func (s *domainSet) findProposals(hostnames []string) ([]proposal, error) {
 			return nil, err
 		}
 		for _, zone := range zones {
-			list = append(list, proposal{hostname, zone, resourcepage.OrNil(s.addresses.First()), managed})
+			list = append(list, proposal{hostname, zone, phpvalue.OrNil(s.addresses.First()), managed})
 		}
 	}
 	return list, nil
@@ -145,7 +145,7 @@ func (s *domainSet) users(hostname string) []*apiwrite.Record {
 	}
 	var list []*apiwrite.Record
 	for _, r := range s.rows {
-		if php.Lower(resourcepage.HostOf(r.url)) == hostname && !slices.Contains(list, r.part.Record) {
+		if phpvalue.ASCIILower(resourcepage.HostOf(r.url)) == hostname && !slices.Contains(list, r.part.Record) {
 			list = append(list, r.part.Record)
 		}
 	}
@@ -154,7 +154,7 @@ func (s *domainSet) users(hostname string) []*apiwrite.Record {
 
 func (s *domainSet) uses(hostname string) bool {
 	return slices.ContainsFunc(s.rows, func(r siteRow) bool {
-		return resourcepage.HostOf(r.url) != "" && php.Lower(resourcepage.HostOf(r.url)) == hostname
+		return resourcepage.HostOf(r.url) != "" && phpvalue.ASCIILower(resourcepage.HostOf(r.url)) == hostname
 	})
 }
 
@@ -171,15 +171,11 @@ func (s *domainSet) zone(records *dns.Resource, hostname string, id int64) (*dns
 // markDNS is markDnsStatus().
 func (s *domainSet) markDNS(hostnames []string, status, message string) error {
 	for i := range s.rows {
-		if r := &s.rows[i]; slices.Contains(hostnames, php.Lower(resourcepage.HostOf(r.url))) {
+		if r := &s.rows[i]; slices.Contains(hostnames, phpvalue.ASCIILower(resourcepage.HostOf(r.url))) {
 			r.status, r.message, r.checkedAt = status, message, s.now()
 		}
 	}
 	return s.persist()
-}
-
-func busy(hostname string) string {
-	return "Another DNS change for " + hostname + " is in progress. Try again in a few seconds."
 }
 
 // change makes the DNS change for one hostname. missing is the toast when no zone or address fits.
@@ -220,7 +216,7 @@ func CreateRecord(p *resources.Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, hostname, zoneID := &domainResult{}, php.Lower(in.Text("hostname")), apiwrite.Int(in.Get("zoneId"))
+	r, hostname, zoneID := &domainResult{}, phpvalue.ASCIILower(in.Text("hostname")), apiwrite.Int(in.Get("zoneId"))
 	records, change, err := s.change(r, hostname, zoneID, in.Get("content"), "No connected DNS provider or public server IP is available for this domain.")
 	if err != nil {
 		return nil, err
@@ -234,7 +230,7 @@ func CreateRecord(p *resources.Page) (*webauth.Response, error) {
 	case conflicts:
 		r.found = map[string]*dns.Conflict{hostname + "|" + strconv.FormatInt(zoneID, 10): conflict}
 	case errors.Is(err, dns.ErrBusy):
-		r.toast("error", busy(hostname))
+		r.toast("error", dns.BusyMessage(hostname))
 	case err != nil:
 		err = r.providerError(err)
 	default:
@@ -272,7 +268,7 @@ func ReplaceRecord(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	const gone = "The DNS conflict is no longer available. Check the record again."
-	r, hostname, zoneID := &domainResult{}, php.Lower(in.Text("hostname")), apiwrite.Int(in.Get("zoneId"))
+	r, hostname, zoneID := &domainResult{}, phpvalue.ASCIILower(in.Text("hostname")), apiwrite.Int(in.Get("zoneId"))
 	key := hostname + "|" + strconv.FormatInt(zoneID, 10)
 	conflict := stored.Get(key)
 	text := func(field string) any {
@@ -294,7 +290,7 @@ func ReplaceRecord(p *resources.Page) (*webauth.Response, error) {
 	}
 	_, err = records.Manager.Replace(change, apiwrite.String(text("record_id")), apiwrite.String(text("current")))
 	if errors.Is(err, dns.ErrBusy) {
-		r.toast("error", busy(hostname))
+		r.toast("error", dns.BusyMessage(hostname))
 		return domainAnswer(p, r)
 	}
 	r.resolved = []string{key}
@@ -335,7 +331,7 @@ func RecordFinished(p *resources.Page) (*webauth.Response, error) {
 	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || event.Get("successful").Kind() != phpserialize.Bool || !php.IsNumeric(team) || apiwrite.Int(team) != s.TeamID {
 		return domainAnswer(p, r)
 	}
-	host := php.Lower(hostname)
+	host := phpvalue.ASCIILower(hostname)
 	users := s.users(host)
 	if len(users) == 0 || users[0].Model.Class != kind || strconv.FormatInt(users[0].ID(), 10) != id {
 		return domainAnswer(p, r)
@@ -407,27 +403,12 @@ func candidates(p *resources.Page) ([]string, error) {
 		return nil, err
 	}
 	var list []string
-	for _, value := range items(in.Get("candidates")) {
+	for _, value := range phpvalue.Items(in.Get("candidates")) {
 		if text := apiwrite.String(value); !apiwrite.Blank(text) {
 			list = append(list, text)
 		}
 	}
 	return list, nil
-}
-
-// items are the values of a submitted array.
-func items(value any) []any {
-	switch value := value.(type) {
-	case []any:
-		return value
-	case *apiwrite.Map:
-		var list []any
-		for _, key := range value.Keys() {
-			list = append(list, value.Get(key))
-		}
-		return list
-	}
-	return nil
 }
 
 // configure is ConfigureDnsForNewDomains: it tells whether a DNS provider of the team handles the domains.
@@ -477,7 +458,7 @@ func (s *domainSet) configure(r *domainResult, urls []string) (bool, error) {
 // configureEdited is ConfigureDnsForNewDomains::afterEdit(). It returns the domains that still need a check.
 func (s *domainSet) configureEdited(r *domainResult, urls, previous []string) ([]string, error) {
 	added := slices.DeleteFunc(slices.Clone(urls), func(url string) bool {
-		host := php.Lower(resourcepage.HostOf(url))
+		host := phpvalue.ASCIILower(resourcepage.HostOf(url))
 		return host == "" || slices.Contains(previous, host)
 	})
 	if len(added) == 0 {

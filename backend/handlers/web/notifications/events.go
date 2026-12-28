@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/webform"
 )
@@ -29,8 +30,6 @@ var groups = []group{
 	}},
 }
 
-func upper(text string) string { return strings.ToUpper(text[:1]) + text[1:] }
-
 // column is the column of a field of the form: discordWebhookUrl is discord_webhook_url.
 func column(property string) string {
 	var out strings.Builder
@@ -44,7 +43,9 @@ func column(property string) string {
 	return out.String()
 }
 
-func eventProperty(key, channel string) string { return key + upper(channel) + "Notifications" }
+func eventProperty(key, channel string) string {
+	return key + phpvalue.UCFirst(channel) + "Notifications"
+}
 
 func eventProperties(channel string) []string {
 	var out []string
@@ -76,7 +77,7 @@ func eventGroups(settings *apiwrite.Record, channel string) []any {
 func searchItems(c *webauth.Context) ([]inertia.Props, error) {
 	links := []webform.Link{}
 	for _, name := range []string{"email", "discord", "telegram", "slack", "pushover", "ntfy", "gotify", "webhook"} {
-		links = append(links, webform.Link{Label: upper(name), Route: "notifications." + name})
+		links = append(links, webform.Link{Label: phpvalue.UCFirst(name), Route: "notifications." + name})
 	}
 	return webform.SearchItems(c, "Notifications", links)
 }

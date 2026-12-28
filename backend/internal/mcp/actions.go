@@ -131,20 +131,13 @@ func controlApplication(u *apiwrite.Unit, record *apiwrite.Record, action string
 		return nil, err
 	}
 	if result.Status == deployqueue.StatusSkipped || result.Status == deployqueue.StatusFull {
-		return m("message", result.Message, "deployment_uuid", orNull(result.UUID)), nil
+		return m("message", result.Message, "deployment_uuid", phpvalue.OrNil(result.UUID)), nil
 	}
 	message := "Deployment request queued."
 	if action == "restart" {
 		message = "Restart request queued."
 	}
 	return m("message", message, "deployment_uuid", uuid, "next_tools", []any{suggest("get_deployment", m("uuid", uuid), "Poll deployment status")}), nil
-}
-
-func orNull(value string) any {
-	if value == "" {
-		return nil
-	}
-	return value
 }
 
 // controlDatabase returns a lifecycle.Refusal when nothing starts or stops.
@@ -276,7 +269,7 @@ func deployTool(c *call) (*response, error) {
 		return nil, err
 	}
 	if !queued {
-		return c.success(c.respond(m("ok", false, "message", result.Message, "deployment_uuid", orNull(result.UUID)), nil, nil), "resource_uuid", name)
+		return c.success(c.respond(m("ok", false, "message", result.Message, "deployment_uuid", phpvalue.OrNil(result.UUID)), nil, nil), "resource_uuid", name)
 	}
 	return c.success(c.respond(m("ok", true, "message", "Deployment request queued.", "application_uuid", name, "deployment_uuid", deployment, "force", force, "pull_request_id", pullRequest,
 		"next_tools", []any{suggest("get_deployment", m("uuid", deployment, "include_log_summary", true), "Poll status / failure summary")}), nil, nil),

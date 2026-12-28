@@ -15,6 +15,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/outbound"
+	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/models"
@@ -88,7 +89,7 @@ func volumeRecovery(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 			return err
 		}
 		schedule, entered = current.ScheduledVolumeBackupID, attention && !current.RecoveryNeedsAttention
-		return models.Update(u.Ctx, current, apiwrite.M("recovery_last_attempt_at", stamp(d.Now()), "recovery_error", failure.category, "recovery_needs_attention", attention))
+		return models.Update(u.Ctx, current, apiwrite.M("recovery_last_attempt_at", phptime.DateTime(d.Now()), "recovery_error", failure.category, "recovery_needs_attention", attention))
 	}); err != nil {
 		return err
 	}
@@ -167,7 +168,7 @@ func stateFile(uuid string) string { return "/tmp/coolify-volume-backup-" + uuid
 // skipRecovery ends a recovery that can never succeed, because it would block new backups.
 func skipRecovery(ctx context.Context, d *live.Deps, e *models.ScheduledVolumeBackupExecution, values *apiwrite.Map, reason string) error {
 	log.Printf("backups: execution %d: %s", e.ID, reason)
-	values.Set("message", trim(phpvalue.OrEmpty(e.Message)+" "+reason))
+	values.Set("message", phpvalue.Trim(phpvalue.OrEmpty(e.Message)+" "+reason))
 	return updateRow[models.ScheduledVolumeBackupExecution](ctx, d, e.ID, values)
 }
 

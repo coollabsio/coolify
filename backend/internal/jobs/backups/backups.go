@@ -12,34 +12,18 @@ import (
 	"math/big"
 	"os"
 	"sync"
-	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/redaction"
-	"app/internal/remote"
 	"app/internal/schedule"
-	"app/internal/serverstate"
 	"app/models"
-	"github.com/redis/go-redis/v9"
 )
 
 // Redacted is the REDACTED constant of PHP.
 const redacted = "<REDACTED>"
-
-func environment(d *live.Deps) *serverstate.Env {
-	return &serverstate.Env{DB: d.DB, Cache: cache(d), Remote: d.Remote, Queue: d.Queue, Write: d.Write, Now: d.Now, Cloud: d.Instance.Cloud}
-}
-
-func cache(d *live.Deps) remote.RedisCache {
-	// The locks of Laravel's cache are on the queue connection.
-	locks, _ := d.Queue.Redis.(*redis.Client)
-	return remote.RedisCache{Values: d.Redis, Locks: locks, Prefix: d.CachePrefix}
-}
-
-func stamp(t time.Time) string { return t.UTC().Format(time.DateTime) }
 
 func event(ctx context.Context, d *live.Deps, class string, team int64) error {
 	return d.Queue.Push(ctx, handoff.Job{Class: `App\Events\` + class, Args: handoff.Args{"teamId": team}})
@@ -122,7 +106,7 @@ func movedToOtherNode(ctx context.Context, d *live.Deps, kind string, id int64) 
 	if err != nil {
 		return false
 	}
-	_, found, err := cache(d).Get(ctx, movedKey(host, kind, id))
+	_, found, err := d.Cache().Get(ctx, movedKey(host, kind, id))
 	return err == nil && found
 }
 
@@ -149,7 +133,7 @@ func baseURL(ctx context.Context, d *live.Deps) (string, error) {
 	switch {
 	case fqdn.String != "":
 		return fqdn.String, nil
-	case ipv4.String != "" && development():
+	case ipv4.String != "" && config.Get().Local():
 		return "http://localhost:" + port, nil
 	case ipv4.String != "":
 		return "http://" + ipv4.String + ":" + port, nil
@@ -158,5 +142,3 @@ func baseURL(ctx context.Context, d *live.Deps) (string, error) {
 	}
 	return cmp.Or(config.Get().App.URL, "http://localhost"), nil
 }
-
-func development() bool { return config.Get().Local() }

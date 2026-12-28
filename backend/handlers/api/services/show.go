@@ -3,44 +3,30 @@ package services
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"net/http"
 	"strconv"
 
 	"app/internal/api"
+	"app/internal/apipage"
 	"app/internal/apiview"
 	"app/models"
 )
 
-func setHeaders(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-}
-
-func respond(w http.ResponseWriter, code int, msg string) {
-	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(apiview.ServiceItem{"message": msg})
-}
-
-func failure(w http.ResponseWriter) { respond(w, 500, "Server Error") }
-
 // find gives the service of the route. It answers the request itself when there is none: with required for a route without a UUID, and with
 // missing for an unknown service.
 func find(c *api.Context, required, missing string) (apiview.ServiceRecord, bool) {
-	setHeaders(c.W)
 	uuid := c.R.PathValue("uuid")
 	if uuid == "" || uuid == "0" {
-		respond(c.W, 404, required)
+		apipage.Message(c.W, 404, required)
 		return apiview.ServiceRecord{}, false
 	}
 	services, err := apiview.ListServices(c.R.Context(), c.DB, c.P, uuid, apiview.ServiceFilters{})
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return apiview.ServiceRecord{}, false
 	}
 	if len(services) == 0 {
-		respond(c.W, 404, missing)
+		apipage.Message(c.W, 404, missing)
 		return apiview.ServiceRecord{}, false
 	}
 	return services[0], true
@@ -48,27 +34,25 @@ func find(c *api.Context, required, missing string) (apiview.ServiceRecord, bool
 
 // Index lists the services of the team.
 func Index(c *api.Context) {
-	setHeaders(c.W)
 	q, invalid := parseFilters(c.R.URL.RawQuery)
 	if len(invalid) > 0 {
-		c.W.WriteHeader(422)
-		json.NewEncoder(c.W).Encode(apiview.ServiceItem{"message": "Validation failed.", "errors": invalid})
+		apipage.Write(c.W, 422, apiview.ServiceItem{"message": "Validation failed.", "errors": invalid})
 		return
 	}
 	services, err := apiview.ListServices(c.R.Context(), c.DB, c.P, "", q)
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return
 	}
 	out, total, err := apiview.HydrateServices(c.R.Context(), c.DB, c.P, services, q, false)
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return
 	}
 	if q.Limit > 0 {
 		c.W.Header().Set("X-Total-Count", strconv.Itoa(total))
 	}
-	json.NewEncoder(c.W).Encode(out)
+	apipage.Write(c.W, 200, out)
 }
 
 // Show gives one service with its applications and databases.
@@ -79,10 +63,10 @@ func Show(c *api.Context) {
 	}
 	out, _, err := apiview.HydrateServices(c.R.Context(), c.DB, c.P, []apiview.ServiceRecord{service}, apiview.ServiceFilters{}, false)
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return
 	}
-	json.NewEncoder(c.W).Encode(out[0])
+	apipage.Write(c.W, 200, out[0])
 }
 
 // Applications lists the applications of a service.
@@ -103,7 +87,7 @@ func ShowDatabase(c *api.Context) {
 
 func listParts(c *api.Context, app bool) {
 	if items, ok := parts(c, app); ok {
-		json.NewEncoder(c.W).Encode(items)
+		apipage.Write(c.W, 200, items)
 	}
 }
 
@@ -114,11 +98,11 @@ func showPart(c *api.Context, app bool, uuid, missing string) {
 	}
 	for _, item := range items {
 		if item["uuid"] == uuid {
-			json.NewEncoder(c.W).Encode(item)
+			apipage.Write(c.W, 200, item)
 			return
 		}
 	}
-	respond(c.W, 404, missing)
+	apipage.Message(c.W, 404, missing)
 }
 
 func parts(c *api.Context, app bool) ([]apiview.ServiceItem, bool) {
@@ -128,7 +112,7 @@ func parts(c *api.Context, app bool) ([]apiview.ServiceItem, bool) {
 	}
 	items, err := apiview.LoadServiceChildren(c.R.Context(), c.DB, c.P.TeamID, []int64{service.ID}, app)
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return nil, false
 	}
 	out := []apiview.ServiceItem{}
@@ -150,10 +134,10 @@ func Storages(c *api.Context) {
 	}
 	out, err := storages(c.R.Context(), c.DB, c.P, service)
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return
 	}
-	json.NewEncoder(c.W).Encode(out)
+	apipage.Write(c.W, 200, out)
 }
 
 // ShowActivity gives the state of a command that runs for a service.
@@ -172,11 +156,11 @@ func ImportStatus(c *api.Context) {
 	database := c.R.PathValue("database_uuid")
 	exists, err := models.Exists[models.ServiceDatabase](c.ModelContext(), "service_id=$1 AND uuid=$2 AND application_id IS NULL", service.ID, database)
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return
 	}
 	if !exists {
-		respond(c.W, 404, "Service database not found.")
+		apipage.Message(c.W, 404, "Service database not found.")
 		return
 	}
 	showActivity(c, service, database, "Database import not found.")
@@ -185,12 +169,12 @@ func ImportStatus(c *api.Context) {
 func showActivity(c *api.Context, service apiview.ServiceRecord, database, missing string) {
 	item, err := activity(c.R.Context(), c.DB, c.P, service, c.R.PathValue("activity_id"), database)
 	if errors.Is(err, sql.ErrNoRows) {
-		respond(c.W, 404, missing)
+		apipage.Message(c.W, 404, missing)
 		return
 	}
 	if err != nil {
-		failure(c.W)
+		apipage.Failed(c.W)
 		return
 	}
-	json.NewEncoder(c.W).Encode(item)
+	apipage.Write(c.W, 200, item)
 }

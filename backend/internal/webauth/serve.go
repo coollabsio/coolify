@@ -15,6 +15,7 @@ import (
 
 	"app/internal/inertia"
 	"app/internal/nophp"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/websession"
 )
@@ -155,7 +156,7 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 	}
 	if method == http.MethodGet && !c.ajax() && !c.prefetch() {
 		c.Session.Put("_previous.url", c.FullURL())
-		c.Session.Put("_previous.route", Nullable(c.Route.Name))
+		c.Session.Put("_previous.route", phpvalue.OrNil(c.Route.Name))
 	}
 	visitor := websession.Visitor{IP: c.requestIP(), UserAgent: r.UserAgent()}
 	if c.User != nil {
@@ -184,13 +185,6 @@ func (c *Context) unlisted() bool {
 
 // statusPageExpired is the status of Laravel for a wrong CSRF token.
 const statusPageExpired = 419
-
-func Nullable(text string) any {
-	if text == "" {
-		return nil
-	}
-	return text
-}
 
 // caught turns a panic into an error. The server would close the connection, and Nginx would show the page of a start that reloads.
 func caught(run func() (*Response, error)) (response *Response, err error) {

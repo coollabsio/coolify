@@ -46,21 +46,12 @@ func ownContainersScript(uuid string) string {
 
 // complexCheck is ComplexStatusCheck: it reads the status of an application on its additional servers and on its main server.
 func complexCheck(ctx context.Context, env *serverstate.Env, app *Resource) error {
-	var servers []int64
-	err := query(ctx, env.DB, `SELECT a.server_id FROM additional_destinations a JOIN servers s ON s.id = a.server_id AND s.deleted_at IS NULL WHERE a.application_id = $1 ORDER BY a.id`,
-		[]any{app.ID}, func(rows scanner) error {
-			var id int64
-			err := rows.Scan(&id)
-			servers = append(servers, id)
-			return err
-		})
+	servers, err := apiwrite.Column[int64](ctx, env.DB, `SELECT a.server_id FROM additional_destinations a JOIN servers s ON s.id = a.server_id AND s.deleted_at IS NULL WHERE a.application_id = $1 ORDER BY a.id`, app.ID)
 	if err != nil {
 		return err
 	}
 	var main int64
-	err = env.DB.QueryRowContext(ctx, `SELECT coalesce(d.server_id, w.server_id) FROM applications r
-		LEFT JOIN standalone_dockers d ON r.destination_type = 'App\Models\StandaloneDocker' AND d.id = r.destination_id
-		LEFT JOIN swarm_dockers w ON r.destination_type = 'App\Models\SwarmDocker' AND w.id = r.destination_id WHERE r.id = $1`, app.ID).Scan(&main)
+	err = env.DB.QueryRowContext(ctx, `SELECT coalesce(d.server_id, w.server_id) FROM applications r`+apiwrite.DestinationJoins+` WHERE r.id = $1`, app.ID).Scan(&main)
 	if err != nil {
 		return err
 	}

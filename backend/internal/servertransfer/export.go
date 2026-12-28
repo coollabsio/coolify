@@ -446,12 +446,12 @@ func texts(ids []int64) []string {
 // checklist are the manual steps after the transfer. {target_url} stands for the URL of the target.
 func (e *exporter) checklist() []any {
 	steps := []any{}
-	if slices.ContainsFunc(e.resources(), func(r *apiwrite.Record) bool { return filled(r.Get("config_key")) }) {
+	if slices.ContainsFunc(e.resources(), func(r *apiwrite.Record) bool { return apiwrite.Filled(r.Get("config_key")) }) {
 		steps = append(steps, "Some resources were managed by coolify.json. Link their environments again on {target_url}: the link does not move with the server.")
 	}
 	manual := []string{}
 	for _, application := range e.applications {
-		if application.Raw("build_pack") == "dockerimage" || !filled(application.Get("git_repository")) {
+		if application.Raw("build_pack") == "dockerimage" || !apiwrite.Filled(application.Get("git_repository")) {
 			continue
 		}
 		if source := e.source(application); source == nil || source.IsPublic {

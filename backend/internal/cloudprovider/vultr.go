@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"app/internal/apiwrite"
@@ -48,7 +47,7 @@ func (v *Vultr) pages(ctx context.Context, path, key string) ([]any, error) {
 			return nil, err
 		}
 		all = append(all, items...)
-		next, ok := phpvalue.ParseURL(text(Get(value, "meta.links.next")))
+		next, ok := phpvalue.ParseURL(text(phpvalue.Dig(value, "meta.links.next")))
 		parameters, _ := url.ParseQuery(next.Query)
 		if !ok || !parameters.Has("cursor") {
 			return all, nil
@@ -94,7 +93,7 @@ func (v *Vultr) CreateInstance(ctx context.Context, params *apiwrite.Map) (*apiw
 
 // instance keeps "/" and "?" of an id inside the path segment, as rawurlencode() does.
 func instance(id string) string {
-	return "/instances/" + strings.ReplaceAll(url.QueryEscape(id), "+", "%20")
+	return "/instances/" + phpvalue.RawURLEncode(id)
 }
 
 func (v *Vultr) Instance(ctx context.Context, id string) (*apiwrite.Map, error) {

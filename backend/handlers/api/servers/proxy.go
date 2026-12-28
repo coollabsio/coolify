@@ -4,15 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
-	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"app/internal/access"
 	"app/internal/api"
+	"app/internal/apipage"
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/outbound"
@@ -248,23 +247,9 @@ func RestartProxy(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.Message(200, "Proxy restart queued.")
 }
 
-func replyRead(w http.ResponseWriter, result any, err error, missing string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		w.WriteHeader(http.StatusNotFound)
-		result = map[string]string{"message": missing}
-	case err != nil:
-		w.WriteHeader(http.StatusInternalServerError)
-		result = map[string]string{"message": "Server Error"}
-	}
-	json.NewEncoder(w).Encode(result)
-}
-
 func Proxy(c *api.Context) {
 	result, err := ProxySettings(c.R.Context(), c.DB, c.P, c.R.PathValue("uuid"))
-	replyRead(c.W, result, err, "Server not found.")
+	apipage.Reply(c.W, result, err, "Server not found.")
 }
 
 // ProxySettings is the reply of the proxy routes of a server. db is a *sql.DB or a *sql.Tx.

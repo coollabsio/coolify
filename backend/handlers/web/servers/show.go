@@ -48,7 +48,7 @@ func providerByKey(key string) *cloudProvider {
 // linkedProvider is RefreshServerProviderStatus::provider().
 func (s *Server) linkedProvider() *cloudProvider {
 	for i, p := range cloudProviders {
-		if filled(s.Row.Get(p.column)) {
+		if apiwrite.Filled(s.Row.Get(p.column)) {
 			return &cloudProviders[i]
 		}
 	}
@@ -130,7 +130,7 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 		"server", inertia.P("uuid", s.UUID, "name", s.Name, "isLocalhost", local, "isFunctional", s.Functional(), "isTransferredAway", s.IsTransferredAway(),
 			"canBeValidated", !s.IsTransferredAway(), "forceDisabledCloud", s.Server.Settings.ForceDisabled && cloud,
 			"canBeReEnabled", s.Server.Settings.ForceDisabled && !cloud && !s.IsTransferredAway(), "teamId", s.TeamID,
-			"hostKeyPending", filled(s.PendingHostKey.String), "hasMetadata", details != nil, "details", details, "gpus", gpus,
+			"hostKeyPending", apiwrite.Filled(s.PendingHostKey.String), "hasMetadata", details != nil, "details", details, "gpus", gpus,
 			"nvidiaContainerToolkit", toolkit, "validationLogs", logs, "transfer", transfer, "provider", provider, "limaStartCommand", lima),
 		"transferFinish", finish, "linkableProviders", linkable,
 		"urls", inertia.P("save", show("save"), "role", show("role"), "validate", show("validate"), "validationStep", show("validation-step"),

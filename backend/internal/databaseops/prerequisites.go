@@ -16,13 +16,8 @@ const (
 )
 
 // ServerID is $database->destination->server_id.
-func ServerID(u *apiwrite.Unit, database *apiwrite.Record) (id int64, err error) {
-	table := "standalone_dockers"
-	if strings.HasSuffix(apiwrite.String(database.Raw("destination_type")), `\SwarmDocker`) {
-		table = "swarm_dockers"
-	}
-	err = u.Tx.QueryRowContext(u.Ctx, "SELECT server_id FROM "+table+" WHERE id=$1", database.Raw("destination_id")).Scan(&id)
-	return id, err
+func ServerID(u *apiwrite.Unit, database *apiwrite.Record) (int64, error) {
+	return u.DestinationServer(database.Text("destination_type"), database.Raw("destination_id"))
 }
 
 // PrerequisiteError is StartDatabase::prerequisiteError(): the reason why a

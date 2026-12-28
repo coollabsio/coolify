@@ -19,14 +19,13 @@ import (
 // schedules, so that a run does not need more queries for each schedule.
 var resourcesSQL = func() string {
 	const destination = `COALESCE(d.server_id, w.server_id) FROM `
-	const joins = ` LEFT JOIN standalone_dockers d ON d.id = r.destination_id AND r.destination_type = 'App\Models\StandaloneDocker' LEFT JOIN swarm_dockers w ON w.id = r.destination_id AND r.destination_type = 'App\Models\SwarmDocker'`
 	var parts []string
 	for _, model := range slices.Sorted(maps.Keys(stopping.Tables)) {
-		parts = append(parts, `SELECT 'App\Models\`+model+`' AS class, r.id, `+destination+stopping.Tables[model]+` r`+joins+` WHERE r.deleted_at IS NULL`)
+		parts = append(parts, `SELECT 'App\Models\`+model+`' AS class, r.id, `+destination+stopping.Tables[model]+` r`+apiwrite.DestinationJoins+` WHERE r.deleted_at IS NULL`)
 	}
 	// owner() is the service, or the application of a Compose deployment.
 	parts = append(parts, `SELECT 'App\Models\ServiceDatabase', r.part, `+destination+`(SELECT x.id AS part, COALESCE(s.destination_id, a.destination_id) AS destination_id, COALESCE(s.destination_type, a.destination_type) AS destination_type
-		FROM service_databases x LEFT JOIN services s ON s.id = x.service_id AND s.deleted_at IS NULL LEFT JOIN applications a ON a.id = x.application_id AND a.deleted_at IS NULL WHERE x.deleted_at IS NULL) r`+joins)
+		FROM service_databases x LEFT JOIN services s ON s.id = x.service_id AND s.deleted_at IS NULL LEFT JOIN applications a ON a.id = x.application_id AND a.deleted_at IS NULL WHERE x.deleted_at IS NULL) r`+apiwrite.DestinationJoins)
 	return "SELECT r.class, r.id, v.id AS server FROM (" + strings.Join(parts, " UNION ALL ") + ") r(class, id, server) LEFT JOIN servers v ON v.id = r.server AND v.deleted_at IS NULL"
 }()
 
@@ -195,7 +194,7 @@ func (m *manager) serviceStatus(ctx context.Context, uuid string) (string, error
 	}); err != nil || starting {
 		return "starting:unhealthy", err
 	}
-	parts, err := column[string](ctx, m.Deps, `SELECT COALESCE(x.status, '') || CASE WHEN x.exclude_from_status THEN ':excluded' ELSE '' END FROM services s JOIN (
+	parts, err := apiwrite.Column[string](ctx, m.DB, `SELECT COALESCE(x.status, '') || CASE WHEN x.exclude_from_status THEN ':excluded' ELSE '' END FROM services s JOIN (
 			SELECT service_id, status, exclude_from_status, is_removed_from_compose, deleted_at FROM service_applications UNION ALL SELECT service_id, status, exclude_from_status, is_removed_from_compose, deleted_at FROM service_databases
 		) x ON x.service_id = s.id WHERE s.uuid = $1 AND x.deleted_at IS NULL AND NOT COALESCE(x.is_removed_from_compose, false)`, uuid)
 	return resourcestatus.ServiceStatus(parts), err
@@ -206,7 +205,7 @@ func (m *manager) recoverVolumeBackups(ctx context.Context) error {
 	dispatched := 0
 	var last *int64
 	for {
-		ids, err := column[int64](ctx, m.Deps, `SELECT id FROM scheduled_volume_backup_executions WHERE (stop_recovery_pending OR s3_cleanup_pending) AND NOT recovery_needs_attention AND ($1::bigint IS NULL OR id > $1) ORDER BY id LIMIT $2`, last, managerChunk)
+		ids, err := apiwrite.Column[int64](ctx, m.DB, `SELECT id FROM scheduled_volume_backup_executions WHERE (stop_recovery_pending OR s3_cleanup_pending) AND NOT recovery_needs_attention AND ($1::bigint IS NULL OR id > $1) ORDER BY id LIMIT $2`, last, managerChunk)
 		if err != nil || len(ids) == 0 {
 			return err
 		}
@@ -222,7 +221,7 @@ func (m *manager) recoverVolumeBackups(ctx context.Context) error {
 			if waits {
 				continue
 			}
-			added, err := cache(m.Deps).Add(ctx, "volume-backup-recovery-dispatched:"+itoa(id), "1", recoveryInterval)
+			added, err := m.Cache().Add(ctx, "volume-backup-recovery-dispatched:"+itoa(id), "1", recoveryInterval)
 			if err != nil {
 				return err
 			}
@@ -284,7 +283,7 @@ func (m *manager) volumeBackup(ctx context.Context, b *scheduled) error {
 	}
 	if !b.found {
 		// The cleanup deletes the archives on the backup storages of the team, so it runs on the queue.
-		added, err := cache(m.Deps).Add(ctx, "scheduled-volume-backup-cleanup-dispatched:"+itoa(b.id), "1", orphanInterval)
+		added, err := m.Cache().Add(ctx, "scheduled-volume-backup-cleanup-dispatched:"+itoa(b.id), "1", orphanInterval)
 		if err == nil && added {
 			err = m.Queue.Push(ctx, handoff.Job{Class: `App\Actions\Shared\DeleteScheduledVolumeBackup`, Args: handoff.Args{"backup": handoff.Model("ScheduledVolumeBackup", b.id)}})
 		}

@@ -158,7 +158,7 @@ func (g githubDeployment) create(ctx context.Context) (int64, error) {
 		"auto_merge", false, "required_contexts", []any{},
 		"transient_environment", pr != 0, "production_environment", pr == 0,
 	))
-	return apiwrite.Int(member(reply, "id")), err
+	return apiwrite.Int(phpvalue.At(reply, "id")), err
 }
 
 // ref is the head branch of a pull request only while it points to the deployed
@@ -180,12 +180,12 @@ func (g githubDeployment) ref(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	branch, head := apiwrite.String(member(reply, "head", "ref")), apiwrite.String(member(reply, "head", "sha"))
+	branch, head := apiwrite.String(phpvalue.At(reply, "head", "ref")), apiwrite.String(phpvalue.At(reply, "head", "sha"))
 	base := g.repository
-	if name := member(reply, "base", "repo", "full_name"); name != nil {
+	if name := phpvalue.At(reply, "base", "repo", "full_name"); name != nil {
 		base = apiwrite.String(name)
 	}
-	if !apiwrite.Blank(branch) && strings.EqualFold(apiwrite.String(member(reply, "head", "repo", "full_name")), base) && (commit == "" || strings.EqualFold(commit, head)) {
+	if !apiwrite.Blank(branch) && strings.EqualFold(apiwrite.String(phpvalue.At(reply, "head", "repo", "full_name")), base) && (commit == "" || strings.EqualFold(commit, head)) {
 		return branch, nil
 	}
 	if commit == "" {
@@ -260,7 +260,7 @@ func composeAddress(stored string) string {
 		return ""
 	}
 	for _, service := range domains.Keys() {
-		if domain := member(domains.Get(service), "domain"); apiwrite.Bool(domain) {
+		if domain := phpvalue.At(domains.Get(service), "domain"); apiwrite.Bool(domain) {
 			return firstDomain(domain)
 		}
 	}

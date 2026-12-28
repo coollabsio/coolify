@@ -16,6 +16,7 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/schedule"
@@ -110,7 +111,7 @@ func volumeBackup(ctx context.Context, d *live.Deps, raw json.RawMessage) error 
 			return err
 		}
 	}
-	if updateErr := errors.Join(r.update(ctx, apiwrite.M("finished_at", stamp(d.Now()))), event(ctx, d, "BackupCreated", r.team)); updateErr != nil {
+	if updateErr := errors.Join(r.update(ctx, apiwrite.M("finished_at", phptime.DateTime(d.Now()))), event(ctx, d, "BackupCreated", r.team)); updateErr != nil {
 		return updateErr
 	}
 	if err != nil {
@@ -290,7 +291,7 @@ func (r *volumeRun) write(ctx context.Context, verify, source, command string) (
 		}
 		return 0, err
 	}
-	lines := strings.Split(trim(out.Text), "\n")
+	lines := strings.Split(phpvalue.Trim(out.Text), "\n")
 	return phpInt(lines[len(lines)-1]), nil
 }
 
@@ -332,7 +333,7 @@ func (r *volumeRun) finish(ctx context.Context, size int64) error {
 	cleanup, localDeleted := false, r.stream != nil
 	switch {
 	case r.stream != nil:
-		if _, err := r.DB.ExecContext(ctx, `UPDATE volume_backup_s3_replicas SET s3_uploaded = true, updated_at = $2 WHERE execution_id = $1`, r.execution, stamp(r.Now())); err != nil {
+		if _, err := r.DB.ExecContext(ctx, `UPDATE volume_backup_s3_replicas SET s3_uploaded = true, updated_at = $2 WHERE execution_id = $1`, r.execution, phptime.DateTime(r.Now())); err != nil {
 			return err
 		}
 		if err := backupstorage.Volume.RefreshSummary(ctx, r.Deps, r.execution); err != nil {
@@ -480,7 +481,7 @@ func (r *volumeRun) fail(ctx context.Context, cause error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if _, err := r.DB.ExecContext(ctx, `UPDATE volume_backup_s3_replicas SET s3_uploaded = false, updated_at = $2 WHERE execution_id = $1 AND s3_uploaded IS NULL`, r.execution, stamp(r.Now())); err != nil {
+	if _, err := r.DB.ExecContext(ctx, `UPDATE volume_backup_s3_replicas SET s3_uploaded = false, updated_at = $2 WHERE execution_id = $1 AND s3_uploaded IS NULL`, r.execution, phptime.DateTime(r.Now())); err != nil {
 		return err
 	}
 	if err := backupstorage.Volume.RefreshSummary(ctx, r.Deps, r.execution); err != nil {
@@ -561,7 +562,7 @@ func (b *volumeSchedule) endRunning(ctx context.Context, e *models.ScheduledVolu
 		return err
 	}
 	filename, deleted := e.Filename, e.LocalStorageDeleted
-	if archive := phpvalue.OrEmpty(filename); server != nil && schedule.Filled(archive) {
+	if archive := phpvalue.OrEmpty(filename); server != nil && phpvalue.Filled(archive) {
 		if err := backupstorage.DeleteLocal(ctx, b.Deps, server, true, archive); err != nil {
 			recoveryError += " Archive cleanup failed: " + err.Error()
 		} else {
@@ -579,5 +580,5 @@ func (b *volumeSchedule) endRunning(ctx context.Context, e *models.ScheduledVolu
 	if filename != nil {
 		kept = *filename
 	}
-	return updateRow[models.ScheduledVolumeBackupExecution](ctx, b.Deps, e.ID, apiwrite.M("status", "failed", "message", b.redact(ctx, message+recoveryError), "finished_at", stamp(b.Now()), "filename", kept, "local_storage_deleted", deleted))
+	return updateRow[models.ScheduledVolumeBackupExecution](ctx, b.Deps, e.ID, apiwrite.M("status", "failed", "message", b.redact(ctx, message+recoveryError), "finished_at", phptime.DateTime(b.Now()), "filename", kept, "local_storage_deleted", deleted))
 }

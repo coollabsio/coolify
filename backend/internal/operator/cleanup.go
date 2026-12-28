@@ -19,6 +19,7 @@ import (
 	"app/internal/config"
 	"app/internal/dns"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/projectconfig"
 	"app/internal/remote"
 	"app/internal/serverstate"
@@ -117,7 +118,7 @@ var named = []struct {
 // cleanName does what the command does in PHP. Its pattern for forbidden characters never matches, so it only cleans the
 // white space.
 func cleanName(name string) string {
-	clean := strings.Trim(strings.Join(strings.FieldsFunc(" "+name+" ", func(r rune) bool { return strings.ContainsRune(" \t\n\v\f\r", r) }), " "), " \t\n\r\x00\x0b")
+	clean := phpvalue.Trim(strings.Join(strings.FieldsFunc(" "+name+" ", func(r rune) bool { return strings.ContainsRune(" \t\n\v\f\r", r) }), " "))
 	if clean == "" || clean == "0" {
 		return "sanitized-item"
 	}

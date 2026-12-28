@@ -72,7 +72,7 @@ func Rotate(c *webauth.Context, key *models.PrivateKey, kind string) error {
 			return err
 		}
 	}
-	err = cache.PutValue(c, name, apiwrite.M("status", "running", "started_at", c.App.Now().UTC().Format("2006-01-02T15:04:05-07:00"),
+	err = cache.PutValue(c, name, apiwrite.M("status", "running", "started_at", phptime.ISO(c.App.Now()),
 		"new_private_key_id", replacement.ID, "servers", []any{}), rotationKept)
 	if err != nil {
 		return err

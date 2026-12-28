@@ -21,9 +21,7 @@ func PortTaken(u *apiwrite.Unit, server int64, value any, except *apiwrite.Recor
 		if !e.Public() {
 			continue
 		}
-		part := `SELECT '` + e.kind() + `', id FROM ` + apiwrite.ModelOf(e.kind()).Table + ` WHERE deleted_at IS NULL AND is_public AND public_port=$2 AND (
- destination_type='App\Models\StandaloneDocker' AND destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$1)
- OR destination_type='App\Models\SwarmDocker' AND destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$1))`
+		part := `SELECT '` + e.kind() + `', id FROM ` + apiwrite.ModelOf(e.kind()).Table + ` WHERE deleted_at IS NULL AND is_public AND public_port=$2 AND ` + apiwrite.OnServer
 		if e.Name == "postgresql" {
 			part += " AND id<>0"
 		}

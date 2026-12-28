@@ -19,7 +19,6 @@ import (
 	"app/internal/instanceupdate"
 	"app/internal/live"
 	"app/internal/outbound"
-	"app/internal/remote"
 )
 
 func init() {
@@ -73,7 +72,7 @@ func pullTemplates(ctx context.Context, d *live.Deps) error {
 	if response.Status < 200 || response.Status >= 300 {
 		return fmt.Errorf("status %d", response.Status)
 	}
-	stored, err := composestore.StoreTemplates(ctx, remote.RedisCache{Values: d.Redis, Prefix: d.CachePrefix}, d.Instance.Root, d.Instance.Version, response.Body, d.Now())
+	stored, err := composestore.StoreTemplates(ctx, d.Cache(), d.Instance.Root, d.Instance.Version, response.Body, d.Now())
 	if err == nil && !stored {
 		err = errors.New("the bundle is not valid")
 	}
@@ -120,8 +119,8 @@ func pullChangelog(ctx context.Context, d *live.Deps) error {
 		}
 		at = at.UTC()
 		month := at.Format("2006-01")
-		months[month] = append(months[month], entry{at, apiwrite.M("tag_name", release.Tag, "title", filled(release.Name, release.Tag),
-			"content", filled(release.Body, "No release notes available."), "published_at", at.Format(isoMicroseconds))})
+		months[month] = append(months[month], entry{at, apiwrite.M("tag_name", release.Tag, "title", truthyOr(release.Name, release.Tag),
+			"content", truthyOr(release.Body, "No release notes available."), "published_at", at.Format(isoMicroseconds))})
 	}
 	directory := filepath.Join(d.Instance.Root, "changelogs")
 	if err := os.MkdirAll(directory, 0o755); err != nil {
@@ -148,8 +147,8 @@ func pullChangelog(ctx context.Context, d *live.Deps) error {
 	return nil
 }
 
-// filled is the ?: operator.
-func filled(text, fallback string) string {
+// truthyOr is the ?: operator.
+func truthyOr(text, fallback string) string {
 	if text == "" || text == "0" {
 		return fallback
 	}

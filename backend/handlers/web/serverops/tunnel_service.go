@@ -18,6 +18,7 @@ import (
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/webauth"
 	"app/models"
 )
 
@@ -72,7 +73,7 @@ func (t tunnels) request(method, path string, query url.Values, body any) (*apiw
 		return nil, err
 	}
 	if response.Status == http.StatusForbidden {
-		return nil, refusal(tunnelPermission)
+		return nil, webauth.Refusal(tunnelPermission)
 	}
 	value, _ := apiwrite.Decode(response.Body)
 	answer, _ := value.(*apiwrite.Map)
@@ -84,7 +85,7 @@ func (t tunnels) request(method, path string, query url.Values, body any) (*apiw
 				text = ": " + message
 			}
 		}
-		return nil, refusal("Cloudflare Tunnel request failed" + text)
+		return nil, webauth.Refusal("Cloudflare Tunnel request failed" + text)
 	}
 	return answer, nil
 }
@@ -173,14 +174,14 @@ func (t tunnels) zone(manager *dns.Manager, team int64, hostname string) (*dns.Z
 		return nil, "", err
 	}
 	if zone == nil {
-		return nil, "", refusal("No Cloudflare zone of the token " + t.token.Name + " manages " + hostname + ".")
+		return nil, "", webauth.Refusal("No Cloudflare zone of the token " + t.token.Name + " manages " + hostname + ".")
 	}
 	var account *string
 	if err := t.u.Tx.QueryRowContext(t.u.Ctx, "SELECT account_id FROM dns_provider_zones WHERE id=$1", zone.ID).Scan(&account); err != nil {
 		return nil, "", err
 	}
 	if account == nil || apiwrite.Blank(*account) {
-		return nil, "", refusal("Cloudflare returned no account for the zone " + zone.Name + ".")
+		return nil, "", webauth.Refusal("Cloudflare returned no account for the zone " + zone.Name + ".")
 	}
 	return zone, *account, t.u.Commit()
 }
@@ -215,7 +216,7 @@ func (t tunnels) findOrCreate(account, name string) (id, secret string, created 
 	}
 	secret, _ = token.(string)
 	if !found || secret == "" {
-		return "", "", false, refusal("Cloudflare returned no tunnel token.")
+		return "", "", false, webauth.Refusal("Cloudflare returned no tunnel token.")
 	}
 	return id, secret, created, nil
 }
@@ -300,7 +301,7 @@ func updateCloudflared(u *apiwrite.Unit, server *remote.Server) (int64, error) {
 		return 0, err
 	}
 	if apiwrite.Blank(output.Text) {
-		return 0, refusal("The cloudflared configuration was not found on the server. Configure the tunnel again with the automated setup.")
+		return 0, webauth.Refusal("The cloudflared configuration was not found on the server. Configure the tunnel again with the automated setup.")
 	}
 	return activity.Start(u, server, []string{
 		"cd " + phpvalue.Trim(output.Text),

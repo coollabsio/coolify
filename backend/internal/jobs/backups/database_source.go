@@ -15,8 +15,8 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	notices "app/internal/notify"
+	"app/internal/phpvalue"
 	"app/internal/remote"
-	"app/internal/schedule"
 	"app/internal/stopping"
 )
 
@@ -81,9 +81,7 @@ func loadPlace(ctx context.Context, db *sql.DB, class, table string, id int64) (
 	if class == "Service" {
 		own = "r.server_id"
 	}
-	err := db.QueryRowContext(ctx, `SELECT r.uuid, r.name, s.id, o.id, COALESCE(d.network, w.network), j.uuid, e.uuid FROM `+table+` r
-		LEFT JOIN standalone_dockers d ON d.id = r.destination_id AND r.destination_type = 'App\Models\StandaloneDocker'
-		LEFT JOIN swarm_dockers w ON w.id = r.destination_id AND r.destination_type = 'App\Models\SwarmDocker'
+	err := db.QueryRowContext(ctx, `SELECT r.uuid, r.name, s.id, o.id, COALESCE(d.network, w.network), j.uuid, e.uuid FROM `+table+` r`+apiwrite.DestinationJoins+`
 		LEFT JOIN servers s ON s.id = COALESCE(d.server_id, w.server_id) AND s.deleted_at IS NULL
 		LEFT JOIN servers o ON o.id = `+own+` AND o.deleted_at IS NULL
 		LEFT JOIN environments e ON e.id = r.environment_id LEFT JOIN projects j ON j.id = e.project_id
@@ -142,7 +140,7 @@ func (b *databaseSchedule) source(ctx context.Context) (*source, error) {
 		}
 		return s, err
 	}
-	if custom := s.Text("custom_type"); schedule.Filled(custom) {
+	if custom := s.Text("custom_type"); phpvalue.Filled(custom) {
 		s.kind = "standalone-" + custom
 	} else {
 		s.kind = compose.DatabaseTypeOfImage(s.Text("image"))

@@ -10,6 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/jobs/cloud"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/serversetup"
 	"app/internal/serverstate"
 )
@@ -120,7 +121,7 @@ func setupProblem(ctx context.Context, setup serversetup.Setup) (string, error) 
 		return "", err
 	}
 	if problem != "" {
-		return `Server is not reachable. Please validate your configuration and connection.<br>Check this <a target="_blank" class="text-black underline dark:text-white" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help. <br><br><div class="text-error">Error: ` + serversetup.EscapeHTML(problem) + `</div>`, nil
+		return `Server is not reachable. Please validate your configuration and connection.<br>Check this <a target="_blank" class="text-black underline dark:text-white" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help. <br><br><div class="text-error">Error: ` + phpvalue.EscapeHTML(problem) + `</div>`, nil
 	}
 	system, err := setup.System(ctx)
 	if err != nil {

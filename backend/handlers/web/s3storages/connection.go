@@ -197,13 +197,11 @@ func (s sent) check(c *webauth.Context, u *apiwrite.Unit, storage *models.S3Stor
 	in.Set("privateKeyId", s.Get("privateKeyId"))
 	kind := storage.Type
 	on := connection{Storage: storageprobe.Storage{Type: kind, Storage: outbound.Storage{UUID: storage.UUID, Endpoint: phpvalue.OrEmpty(storage.Endpoint)}},
-		saved: phpvalue.Nullable(storage.Endpoint), team: storage.TeamID, usesKey: s.text("sftpAuth") == "key", savedSecret: filled(storage.Secret.Text(u.Crypt))}
+		saved: phpvalue.Nullable(storage.Endpoint), team: storage.TeamID, usesKey: s.text("sftpAuth") == "key", savedSecret: phpvalue.Filled(storage.Secret.Text(u.Crypt))}
 	rules := []apiwrite.FieldRules{apiwrite.F("isUsable", "nullable", "boolean"),
 		apiwrite.F("name", apiwrite.RulesOf("nameRules(required: false)")...), apiwrite.F("description", apiwrite.RulesOf("descriptionRules()")...)}
 	return in.Validate(messages(kind == "s3"), append(append(rules, connectionRules(c, u, on)...), switches...)...)
 }
-
-func filled(text string) bool { return phpvalue.Trim(text) != "" }
 
 // columns are the submitted values for a storage of the kind. saved is the secret that an empty field keeps.
 func columns(kind string, values apiwrite.Input, saved string) *apiwrite.Map {
@@ -215,7 +213,7 @@ func columns(kind string, values apiwrite.Input, saved string) *apiwrite.Map {
 	switch {
 	case apiwrite.Bool(key):
 		secret = ""
-	case !filled(secret):
+	case !phpvalue.Filled(secret):
 		secret = saved
 	}
 	return apiwrite.M("name", values.Get("name"), "description", values.Get("description"), "endpoint", values.Get("endpoint"), "bucket", values.Get("bucket"), "region", values.Get("region"),

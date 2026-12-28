@@ -83,7 +83,7 @@ func (d *deployment) runStaticArchiveImage() {
 	d.prepareBuilder(true)
 	d.generateImageNames()
 	d.findImage()
-	if !filled(d.saved["local_image_found"]) {
+	if d.saved["local_image_found"] == "" {
 		throw(failure("This site version is no longer on the server. Upload the archive again."))
 	}
 	d.line("%s", "Image found ("+d.productionImageName+"). Build step skipped.")

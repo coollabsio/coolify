@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/compose/php"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
@@ -38,7 +37,7 @@ func (a Access) SSHHost() *SSHHost {
 			host = parsed.Host
 		}
 	} else if parts := scpAddress.FindStringSubmatch(a.Repository); parts != nil && strings.TrimLeft(parts[4], "/") != "" {
-		host = php.TrimSpace(parts[2])
+		host = phpvalue.Trim(parts[2])
 	}
 	port := a.Port
 	if !a.DeployKey && a.Source != nil && a.Source.Port.Valid {
@@ -113,7 +112,7 @@ func NamesPublishedHost(line string) bool {
 func HostKeyLines(text string) []string {
 	lines := lineBreak.Split(text, -1)
 	for i, line := range lines {
-		lines[i] = whitespace.ReplaceAllString(php.TrimSpace(line), " ")
+		lines[i] = whitespace.ReplaceAllString(phpvalue.Trim(line), " ")
 	}
 	return lines
 }
@@ -196,14 +195,14 @@ func FetchPublished(ctx context.Context, client *outbound.Client, cache remote.R
 	} else {
 		name, _, _ := strings.Cut(provider, ",")
 		for _, line := range lineBreak.Split(string(response.Body), -1) {
-			if parts := whitespace.Split(php.TrimSpace(line), -1); len(parts) >= 3 && parts[0] == name {
+			if parts := whitespace.Split(phpvalue.Trim(line), -1); len(parts) >= 3 && parts[0] == name {
 				keys = append(keys, parts[1]+" "+parts[2])
 			}
 		}
 	}
 	var lines []string
 	for _, key := range keys {
-		if line := provider + " " + php.TrimSpace(key); !slices.Contains(lines, line) {
+		if line := provider + " " + phpvalue.Trim(key); !slices.Contains(lines, line) {
 			lines = append(lines, line)
 		}
 	}

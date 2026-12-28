@@ -112,7 +112,7 @@ func RestoreAfterTakeBack(u *apiwrite.Unit, id int64) error {
 		return Problem("The server was deleted.")
 	}
 	parked := []int64{}
-	for _, value := range Values(section(Metadata(server), "transfer").Get("parked_dns_record_ids")) {
+	for _, value := range phpvalue.ArrayItems(section(Metadata(server), "transfer").Get("parked_dns_record_ids")) {
 		parked = append(parked, apiwrite.Int(value))
 	}
 	records, err := models.List[models.ManagedDnsRecord](u.Ctx, "id", "id=ANY($1)", parked)

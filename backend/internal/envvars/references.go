@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -115,7 +116,7 @@ func (o *Owner) AuthorizeMove(project int64, environmentUUID, projectUUID string
 		if err != nil {
 			return err
 		}
-		refs = append(refs, references(deref(value))...)
+		refs = append(refs, references(phpvalue.OrEmpty(value))...)
 	}
 	if o.isApplication() || o.isService() {
 		text, err := referenceText(o.Text("docker_compose_raw"))

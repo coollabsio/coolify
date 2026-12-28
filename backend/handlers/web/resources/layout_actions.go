@@ -16,6 +16,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/lifecycle"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/services"
 	"app/internal/stopping"
@@ -161,7 +162,7 @@ func headingAction(p *Page) (*webauth.Response, error) {
 		return nil, abort
 	}
 	if text, ok := caught(err); ok {
-		result, err = say("error", "Error", E(text))
+		result, err = say("error", "Error", phpvalue.EscapeHTML(text))
 	}
 	if err != nil {
 		return nil, err
@@ -176,7 +177,7 @@ func headingAction(p *Page) (*webauth.Response, error) {
 // caught is the message of an exception that PHP shows as a toast. ok is false for a defect or a lost connection.
 func caught(err error) (text string, ok bool) {
 	var (
-		refused refusal
+		refused webauth.Refusal
 		start   *dbstart.StartError
 	)
 	if text, ok := lifecycle.Message(err); ok {
@@ -221,7 +222,7 @@ func deploy(p *Page, force bool) (outcome, error) {
 	}
 	if host == nil {
 		text, err := p.missingServer("isSwarm")
-		return outcome{toasts: []Toast{{"error", "Error", E(text)}}}, err
+		return outcome{toasts: []Toast{{"error", "Error", phpvalue.EscapeHTML(text)}}}, err
 	}
 	if host.Swarm && p.Record.Text("docker_registry_image_name") == "" {
 		return say("error", "Failed to deploy.", "To deploy to a Swarm cluster you must set a Docker image name first.")
@@ -254,16 +255,16 @@ func (p *Page) queueDeployment(r deployqueue.Request, skipped string) (outcome, 
 		if r.RestartOnly {
 			title = "Failed to deploy" // As PHP.
 		}
-		return say("error", title, E(missing.Message)+`<br>More information here: <a target="_blank" class="underline" href="`+missing.Docs+`">documentation</a>`)
+		return say("error", title, phpvalue.EscapeHTML(missing.Message)+`<br>More information here: <a target="_blank" class="underline" href="`+missing.Docs+`">documentation</a>`)
 	}
 	if err != nil {
 		return outcome{}, err
 	}
 	switch result.Status {
 	case deployqueue.StatusFull:
-		return say("error", "Deployment queue full", E(result.Message))
+		return say("error", "Deployment queue full", phpvalue.EscapeHTML(result.Message))
 	case deployqueue.StatusSkipped:
-		return say(skipped, "Deployment skipped", E(result.Message))
+		return say(skipped, "Deployment skipped", phpvalue.EscapeHTML(result.Message))
 	}
 	return answer("redirect", p.Link("deployment.show", "deployment_uuid", uuid))
 }
@@ -347,7 +348,7 @@ func startDatabase(p *Page, start startNow, verb string, toasts ...Toast) (outco
 	}
 	if host == nil {
 		text, err := p.missingServer("isFunctional")
-		return outcome{toasts: []Toast{{"error", "Error", E(text)}}}, err
+		return outcome{toasts: []Toast{{"error", "Error", phpvalue.EscapeHTML(text)}}}, err
 	}
 	// The start uses its own transactions, so it must not wait for the rows of this one.
 	if err := p.Unit.Commit(); err != nil {
@@ -370,7 +371,7 @@ func startDatabase(p *Page, start startNow, verb string, toasts ...Toast) (outco
 		return outcome{}, err
 	}
 	if reason != "" {
-		return say("error", "Error", E(reason))
+		return say("error", "Error", phpvalue.EscapeHTML(reason))
 	}
 	return outcome{toasts, inertia.P("activityId", id)}, p.auditUI(verb)
 }

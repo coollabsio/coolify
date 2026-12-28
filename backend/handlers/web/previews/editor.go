@@ -213,7 +213,7 @@ func (e *previewEditor) persist(rows []domainRow) (saved []domainRow, err error)
 		}
 	}
 	fqdn, ports := compose.NormalizeDomainPorts(new(strings.Join(urls, ",")), e.ports)
-	attributes := apiwrite.M("fqdn", resourcepage.Pointed(fqdn), "domain_port_overrides", nil)
+	attributes := apiwrite.M("fqdn", phpvalue.Nullable(fqdn), "domain_port_overrides", nil)
 	if ports != nil && ports.Len() > 0 {
 		value, err := apiwrite.Decode([]byte(php.EncodeJSON(ports)))
 		if err != nil {
@@ -263,7 +263,7 @@ func (e *previewEditor) persistStatuses(rows []domainRow, starting ...string) er
 	stored, _ := current.DomainDNSStatuses.Decode().(*apiwrite.Map)
 	statuses := apiwrite.M()
 	for _, r := range rows {
-		statuses.Set(r.key(), apiwrite.M("status", r.status, "message", r.message, "check_id", resourcepage.Pointed(r.checkID)))
+		statuses.Set(r.key(), apiwrite.M("status", r.status, "message", r.message, "check_id", phpvalue.Nullable(r.checkID)))
 	}
 	for _, key := range statuses.Keys() {
 		saved, ok := stored.Get(key).(*apiwrite.Map)
@@ -305,7 +305,7 @@ func (e *previewEditor) queueCheck(p *resources.Page, r domainRow) error {
 	}
 	p.Unit.Dispatch(handoff.Job{Class: `App\Jobs\CheckDomainDnsJob`, Args: handoff.Args{
 		"resource": handoff.Model("ApplicationPreview", e.preview.ID), "statusKey": r.key(), "url": r.url, "server": on, "expectedIp": address,
-		"checkId": resourcepage.Pointed(r.checkID), "skipForMultipleServers": e.manyServers}})
+		"checkId": phpvalue.Nullable(r.checkID), "skipForMultipleServers": e.manyServers}})
 	return nil
 }
 

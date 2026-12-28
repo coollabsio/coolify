@@ -13,7 +13,7 @@ import (
 	"app/internal/nophp"
 	"app/internal/notify"
 	"app/internal/outbound"
-	"app/internal/serversetup"
+	"app/internal/phpvalue"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -108,7 +108,7 @@ const feedbackURL = "https://app.coolify.io/api/feedback"
 
 func Feedback(c *webauth.Context) (*webauth.Response, error) {
 	answer := func(status int, kind, title, text string) (*webauth.Response, error) {
-		return c.JSON(status, inertia.P("toast", inertia.P("type", kind, "title", serversetup.EscapeHTML(title), "description", serversetup.EscapeHTML(text))))
+		return c.JSON(status, inertia.P("toast", webshell.TitledToast(kind, phpvalue.EscapeHTML(title), phpvalue.EscapeHTML(text))))
 	}
 	form := c.Form()
 	if errs := form.Validate(nil, apiwrite.F("description", "required|string|min:10|max:1000"), apiwrite.F("subject", "required|string|min:3|max:600")); errs.Any() {

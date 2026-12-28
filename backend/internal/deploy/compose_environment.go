@@ -117,23 +117,14 @@ func (d *deployment) existingRepositoryFiles(paths []string) (existing []string)
 		return nil
 	}
 	const key = "repository_env_files"
-	d.run(command{text: d.inHelper("wd=$(readlink -f " + remote.Quote(d.workdir) + "); for p in " + quotedWords(paths) +
+	d.run(command{text: d.inHelper("wd=$(readlink -f " + remote.Quote(d.workdir) + "); for p in " + remote.QuoteAll(paths) +
 		`; do r=$(readlink -f "$wd/$p") && [ -f "$r" ] && case "$r" in "$wd"/*) echo "$p";; esac; done; true`), hidden: true, ignoreErrors: true, save: key})
 	for line := range strings.SplitSeq(d.savedText(key), "\n") {
-		if line = trim(line); php.Truthy(line) {
+		if line = phpvalue.Trim(line); php.Truthy(line) {
 			existing = append(existing, line)
 		}
 	}
 	return existing
-}
-
-// quotedWords are the words as arguments of a shell command.
-func quotedWords(words []string) string {
-	quoted := make([]string, len(words))
-	for i, word := range words {
-		quoted[i] = remote.Quote(word)
-	}
-	return strings.Join(quoted, " ")
 }
 
 // scopeComposeEnvironment is scope_compose_service_environment(). The command line gives its build arguments to each
@@ -266,7 +257,7 @@ func (d *deployment) saveComposeEnvironmentFiles(variables *php.Array, services 
 				lines = append(lines, line)
 			}
 		}
-		content, name := encode(strings.Join(lines, "\n")), compose.EnvironmentFile(service)
+		content, name := phpvalue.Base64(strings.Join(lines, "\n")), compose.EnvironmentFile(service)
 		write := func(directory string) string {
 			return "echo '" + content + "' | base64 -d | tee " + directory + "/" + name + " > /dev/null"
 		}
@@ -355,12 +346,4 @@ func variableReferences(value any) (keys []string) {
 		}
 	}
 	return keys
-}
-
-// limited is Str::limit() with "..." after a text that is too long.
-func limited(text string, columns int) string {
-	if short := phpvalue.Limit(text, columns); short != text {
-		return short + "..."
-	}
-	return text
 }

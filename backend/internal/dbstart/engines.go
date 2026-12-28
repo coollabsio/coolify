@@ -8,6 +8,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/dbstart/certs"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 )
 
@@ -151,9 +152,9 @@ func (s *start) postgresql(u *apiwrite.Unit, variables []variable) error {
 			script = apiwrite.M()
 		}
 		// basename() keeps a stored name with a path inside the directory.
-		path := scripts + "/" + basename(apiwrite.String(script.Get("filename")))
+		path := scripts + "/" + phpvalue.Basename(apiwrite.String(script.Get("filename")))
 		s.add(writeFile(remote.Quote(path), apiwrite.String(script.Get("content"))), "chmod 644 "+remote.Quote(path))
-		s.binds = append(s.binds, bind(path, "/docker-entrypoint-initdb.d/"+basename(path)))
+		s.binds = append(s.binds, bind(path, "/docker-entrypoint-initdb.d/"+phpvalue.Basename(path)))
 	}
 
 	supabase := supabaseImage.MatchString(s.Text("image"))
@@ -194,11 +195,6 @@ func (s *start) postgresql(u *apiwrite.Unit, variables []variable) error {
 	}
 	s.health = append(append(s.health, portArguments(conf, "-p")...), "-U", user, "-d", database, "-c", "SELECT 1")
 	return nil
-}
-
-func basename(path string) string {
-	path = strings.TrimRight(path, "/")
-	return path[strings.LastIndexByte(path, '/')+1:]
 }
 
 func (s *start) mysql(variables []variable) {

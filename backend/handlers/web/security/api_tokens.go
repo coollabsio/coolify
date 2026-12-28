@@ -1,7 +1,6 @@
 package security
 
 import (
-	"crypto/md5"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -19,7 +18,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/scopes"
 	"app/internal/webauth"
-	"app/internal/webform"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -186,7 +185,7 @@ func tokenProps(c *webauth.Context, token *models.PersonalAccessToken, labels ma
 		return c.Path("security.api-tokens."+action, "token_id", strconv.FormatInt(id, 10))
 	}
 	return inertia.P("id", id, "name", token.Name, "isPaused", token.PausedAt != nil, "abilities", strs(abilities), "scopes", shown,
-		"scopesKey", fmt.Sprintf("%x", md5.Sum(raw)), "scopeSummary", summary, "lastUsed", ago(c, token.LastUsedAt, "Never"), "createdAt", format(token.CreatedAt, time.DateOnly),
+		"scopesKey", phpvalue.MD5(string(raw)), "scopeSummary", summary, "lastUsed", ago(c, token.LastUsedAt, "Never"), "createdAt", format(token.CreatedAt, time.DateOnly),
 		"expires", expires, "isOwn", true,
 		"editValues", inertia.P("id", id, "description", token.Name, "permissions", permissions, "scopeMode", mode, "selectedScopes", selected,
 			"expiresInDays", keepExpiry, "keepLabel", "Keep current ("+keep+")"),
@@ -271,19 +270,19 @@ func checkAccess(c *webauth.Context, editing, publisher bool) (tokenAccess, erro
 	}
 	admin := c.Team.Admin()
 	if slices.Contains(out.permissions, "write:sensitive") && !admin {
-		return out, webform.Refusal("You do not have permission to give tokens write:sensitive permissions.")
+		return out, webauth.Refusal("You do not have permission to give tokens write:sensitive permissions.")
 	}
 	if slices.Contains(out.permissions, "terminal") {
 		if !admin {
-			return out, webform.Refusal("You do not have permission to give tokens terminal permissions.")
+			return out, webauth.Refusal("You do not have permission to give tokens terminal permissions.")
 		}
 		if len(out.permissions) != 1 {
-			return out, webform.Refusal("A terminal token must have only the terminal permission.")
+			return out, webauth.Refusal("A terminal token must have only the terminal permission.")
 		}
 	}
 	held, err := access.UserHolds(c, c.App.DB, c.User.ID, c.Team.ID, out.permissions, stored)
 	if err == nil && !held {
-		err = webform.Refusal("A token cannot have more access than you have. Choose fewer permissions or narrower projects, environments, resources, or servers.")
+		err = webauth.Refusal("A token cannot have more access than you have. Choose fewer permissions or narrower projects, environments, resources, or servers.")
 	}
 	return out, err
 }
@@ -300,7 +299,7 @@ func selectedScopes(c *webauth.Context, selected []string) ([]any, error) {
 		found := true
 		if kind == "server" {
 			if !allowed.WholeTeam() {
-				return nil, webform.Refusal("Only users with access to the whole team can limit a token to servers.")
+				return nil, webauth.Refusal("Only users with access to the whole team can limit a token to servers.")
 			}
 			found, err = models.ExistsOwned[models.Server](c, c.Team.ID, "uuid=$2", uuid)
 		} else if _, err = scopes.Resolve(c, c.App.DB, c.Team.ID, kind, uuid); errors.Is(err, sql.ErrNoRows) {
@@ -310,7 +309,7 @@ func selectedScopes(c *webauth.Context, selected []string) ([]any, error) {
 			return nil, err
 		}
 		if !found {
-			return nil, webform.Refusal("A selected project, environment, resource, or server does not exist in this team.")
+			return nil, webauth.Refusal("A selected project, environment, resource, or server does not exist in this team.")
 		}
 		out = append(out, apiwrite.M("scope", kind, "uuid", uuid))
 	}
@@ -319,15 +318,15 @@ func selectedScopes(c *webauth.Context, selected []string) ([]any, error) {
 
 // refuse is errorToast(): the text of an exception, with status 200. Field errors stay a 422.
 func refuse(c *webauth.Context, err error) (*webauth.Response, error) {
-	var refusal webform.Refusal
+	var refusal webauth.Refusal
 	if !errors.As(err, &refusal) {
 		return nil, err
 	}
-	return c.JSON(200, inertia.P("failed", true, "toast", webform.ToastJSON("error", webform.Escape(string(refusal)))))
+	return c.JSON(200, inertia.P("failed", true, "toast", webshell.Toast("error", string(refusal))))
 }
 
 func succeed(c *webauth.Context, text string) (*webauth.Response, error) {
-	return c.JSON(200, inertia.P("toast", webform.ToastJSON("success", text)))
+	return c.JSON(200, inertia.P("toast", webshell.HtmlToast("success", text)))
 }
 
 // expiresAt is limitTerminalTokenExpiry() after now()->addDays(). A terminal token can run commands on servers, so it
@@ -494,7 +493,7 @@ func StorePublisher(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	if slices.Contains(access.permissions, "root") || slices.Contains(access.permissions, "terminal") {
-		return refuse(c, webform.Refusal("A trusted publisher cannot issue tokens with root or terminal permissions."))
+		return refuse(c, webauth.Refusal("A trusted publisher cannot issue tokens with root or terminal permissions."))
 	}
 	issuer := map[string]any{"github": githubIssuer, "gitlab": gitlabIssuer, "custom": in.Get("customIssuer")}[in.Text("issuerPreset")]
 	err = c.Write(func(u *apiwrite.Unit) error {

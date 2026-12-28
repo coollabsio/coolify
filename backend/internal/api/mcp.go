@@ -2,11 +2,11 @@ package api
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"net/http"
 
 	"app/internal/access"
+	"app/internal/apipage"
 	"app/internal/mcp"
 	"app/internal/notify"
 )
@@ -43,15 +43,15 @@ func (a *App) serveMCP(w http.ResponseWriter, r *http.Request) {
 		}
 		var enabled bool
 		if a.DB.QueryRowContext(r.Context(), "SELECT is_mcp_server_enabled FROM instance_settings WHERE id=0").Scan(&enabled) != nil {
-			refuse(response, http.StatusServiceUnavailable, map[string]any{"message": "Service unavailable."})
+			apipage.Write(response, http.StatusServiceUnavailable, map[string]any{"message": "Service unavailable."})
 			return
 		}
 		if !enabled {
-			refuse(response, http.StatusNotFound, map[string]any{"message": ""})
+			apipage.Write(response, http.StatusNotFound, map[string]any{"message": ""})
 			return
 		}
 		if code, message := access.CheckAddress(r, a.DB, a.Cloud); code != 0 {
-			refuse(response, code, map[string]any{"success": false, "message": message})
+			apipage.Write(response, code, map[string]any{"success": false, "message": message})
 			return
 		}
 		p, ok := access.Authenticate(response, r, a.DB, a.Cloud, func(p access.Principal) bool { return a.allowUser(response, r, p, now) }, a.Effects)
@@ -59,7 +59,7 @@ func (a *App) serveMCP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if a.DB.QueryRowContext(r.Context(), "SELECT is_mcp_server_enabled FROM teams WHERE id=$1", p.TeamID).Scan(&enabled) != nil || !enabled {
-			refuse(response, http.StatusForbidden, map[string]any{"message": "MCP server is disabled for this team."})
+			apipage.Write(response, http.StatusForbidden, map[string]any{"message": "MCP server is disabled for this team."})
 			return
 		}
 		a.MCP.Serve(response, r, p, body, err)
@@ -74,11 +74,4 @@ func (w challenge) WriteHeader(code int) {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="mcp", error="invalid_token"`)
 	}
 	w.ResponseWriter.WriteHeader(code)
-}
-
-func refuse(w http.ResponseWriter, code int, body map[string]any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(body)
 }

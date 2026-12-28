@@ -34,10 +34,7 @@ func LinkView(u *apiwrite.Unit, link *models.EnvironmentConfigLink) (*apiwrite.M
 	if err != nil {
 		return nil, err
 	}
-	kind := "standalone_docker"
-	if phpvalue.OrEmpty(link.DestinationType) == `App\Models\SwarmDocker` {
-		kind = "swarm_docker"
-	}
+	kind := apiwrite.Destination(phpvalue.OrEmpty(link.DestinationType)).Type
 	destination, err := uuid(kind, link.DestinationID)
 	if err != nil {
 		return nil, err

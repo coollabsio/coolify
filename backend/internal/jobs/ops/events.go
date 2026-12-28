@@ -73,7 +73,7 @@ func serviceStarted(ctx context.Context, d *live.Deps, data *apiwrite.Map) error
 	if err != nil || service == nil {
 		return err
 	}
-	env := envOf(d)
+	env := d.ServerEnv()
 	var channel any
 	var server *serverstate.Server
 	if service.ServerID != nil {
@@ -106,7 +106,7 @@ func tunnelChanged(ctx context.Context, d *live.Deps, data *apiwrite.Map) error 
 	if err != nil || server == nil || server.IsTransferredAway() {
 		return err
 	}
-	env := envOf(d)
+	env := d.ServerEnv()
 	for check := 1; ; check++ {
 		out, err := d.Remote.Run(ctx, server.Server, []string{`docker inspect coolify-cloudflared | jq -e ".[0].State.Health.Status == \"healthy\""`}, remote.Opts{IgnoreErrors: true, Short: true})
 		if err != nil {
@@ -193,7 +193,7 @@ func packagesUpdated(ctx context.Context, d *live.Deps, data *apiwrite.Map) erro
 	if err != nil || server == nil {
 		return err
 	}
-	env := envOf(d)
+	env := d.ServerEnv()
 	if err := env.Cache.PutValue(ctx, "server-patch-check-running:"+server.UUID, true, 15*time.Minute); err != nil {
 		return err
 	}

@@ -3,8 +3,6 @@ package databases
 import (
 	"errors"
 	"slices"
-	"strings"
-	"unicode/utf8"
 
 	"app/internal/apiview"
 	"app/internal/apiwrite"
@@ -16,8 +14,6 @@ import (
 
 const missingDeploy = "Missing required permissions: deploy"
 
-func canDeploy(c *apiwrite.Call) bool { return c.P.HasAbility("deploy") }
-
 // Create is create_database() for one engine.
 func Create(name string) apiwrite.Handler {
 	e := databases.EngineNamed(name)
@@ -25,7 +21,7 @@ func Create(name string) apiwrite.Handler {
 }
 
 func create(c *apiwrite.Call, e databases.Engine) (*apiwrite.Response, error) {
-	if fields, err := c.All(); err == nil && fields.Boolean("instant_deploy", false) && !canDeploy(c) {
+	if fields, err := c.All(); err == nil && fields.Boolean("instant_deploy", false) && !c.P.HasAbility("deploy") {
 		return nil, apiwrite.FailMessage(403, missingDeploy)
 	}
 	in, err := c.Body()
@@ -76,7 +72,7 @@ func create(c *apiwrite.Call, e databases.Engine) (*apiwrite.Response, error) {
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	tags, err := tagNames(c, in)
+	tags, err := tagspkg.Names(c, in)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +94,7 @@ func create(c *apiwrite.Call, e databases.Engine) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	if instantDeploy {
-		c.Dispatch(handoff.Job{Class: startDatabase, Args: handoff.Args{"database": model(database)}})
+		c.Dispatch(handoff.Job{Class: startDatabase, Args: handoff.Args{"database": database.Ref()}})
 	}
 	if len(tags) > 0 {
 		if err := tagspkg.AttachNames(c, &apiwrite.Resource{Record: database}, tags); err != nil {
@@ -226,33 +222,4 @@ func findDestination(c *apiwrite.Call, in apiwrite.Input) (server *apiwrite.Reso
 	return server, destinations[i], nil
 }
 
-// tagNames is validateTagsParameter().
-func tagNames(c *apiwrite.Call, in apiwrite.Input) ([]string, error) {
-	if !in.Has("tags") {
-		return nil, nil
-	}
-	if in.Get("tags") == nil {
-		return nil, errors.New("PHP cannot normalize null tags")
-	}
-	names := tagspkg.Normalize(in.Get("tags"), nil)
-	if slices.ContainsFunc(names, func(name string) bool { return utf8.RuneCountInString(name) < 2 }) {
-		return nil, apiwrite.InvalidField("tags", "Each tag name must be at least 2 characters after sanitization.")
-	}
-	missing, err := tagspkg.Missing(c, names)
-	if err != nil {
-		return nil, err
-	}
-	if missing {
-		if err := c.AuthorizeTeam("write", ""); err != nil {
-			return nil, err
-		}
-	}
-	return names, nil
-}
-
 const startDatabase = `App\Actions\Database\StartDatabase`
-
-// model is the job argument for a database.
-func model(database *apiwrite.Record) handoff.ModelRef {
-	return handoff.Model(strings.TrimPrefix(database.Model.Class, `App\Models\`), database.ID())
-}

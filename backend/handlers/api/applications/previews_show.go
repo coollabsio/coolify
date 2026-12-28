@@ -87,7 +87,7 @@ func Previews(c *api.Context) {
 	args := []any{c.P.TeamID, app.ID, app.Project, app.Environment}
 	limit, offset, invalid := apipage.Pagination(c.R.URL.RawQuery)
 	if invalid != nil {
-		deployments.Respond(c.W, 422, invalid)
+		apipage.Write(c.W, 422, invalid)
 		return
 	}
 	query := previewFields + previewRows + " ORDER BY v.pull_request_id DESC,v.id DESC"
@@ -95,7 +95,7 @@ func Previews(c *api.Context) {
 	if limit != 0 {
 		total = new(int64)
 		if err := c.DB.QueryRowContext(c.R.Context(), "SELECT count(*)"+previewRows, args...).Scan(total); err != nil {
-			deployments.Failed(c.W)
+			apipage.Failed(c.W)
 			return
 		}
 		query += " LIMIT $5 OFFSET $6"
@@ -108,7 +108,7 @@ func Previews(c *api.Context) {
 	if total != nil {
 		c.W.Header().Set("X-Total-Count", strconv.FormatInt(*total, 10))
 	}
-	deployments.Respond(c.W, 200, previews)
+	apipage.Write(c.W, 200, previews)
 }
 
 // ShowPreview gives the preview of one pull request.
@@ -119,7 +119,7 @@ func ShowPreview(c *api.Context) {
 	}
 	id, err := strconv.ParseUint(c.R.PathValue("pull_request_id"), 10, 31)
 	if err != nil || id == 0 {
-		deployments.Reject(c.W, 422, "Invalid pull_request_id.")
+		apipage.Message(c.W, 422, "Invalid pull_request_id.")
 		return
 	}
 	previews, ok := readPreviews(c, previewFields+previewRows+" AND v.pull_request_id=$5 LIMIT 1", c.P.TeamID, app.ID, app.Project, app.Environment, int64(id))
@@ -127,17 +127,17 @@ func ShowPreview(c *api.Context) {
 		return
 	}
 	if len(previews) == 0 {
-		deployments.Reject(c.W, 404, "Preview not found.")
+		apipage.Message(c.W, 404, "Preview not found.")
 		return
 	}
-	deployments.Respond(c.W, 200, previews[0])
+	apipage.Write(c.W, 200, previews[0])
 }
 
 // readPreviews answers the request itself when the query fails.
 func readPreviews(c *api.Context, query string, args ...any) ([]map[string]json.RawMessage, bool) {
 	rows, err := c.DB.QueryContext(c.R.Context(), query, args...)
 	if err != nil {
-		deployments.Failed(c.W)
+		apipage.Failed(c.W)
 		return nil, false
 	}
 	defer rows.Close()
@@ -147,18 +147,18 @@ func readPreviews(c *api.Context, query string, args ...any) ([]map[string]json.
 		var raw string
 		var item map[string]json.RawMessage
 		if rows.Scan(&data, &raw) != nil || json.Unmarshal(data, &item) != nil {
-			deployments.Failed(c.W)
+			apipage.Failed(c.W)
 			return nil, false
 		}
 		item["docker_compose_domains"], err = json.Marshal(previewComposeDomains(raw))
 		if err != nil {
-			deployments.Failed(c.W)
+			apipage.Failed(c.W)
 			return nil, false
 		}
 		previews = append(previews, item)
 	}
 	if rows.Err() != nil {
-		deployments.Failed(c.W)
+		apipage.Failed(c.W)
 		return nil, false
 	}
 	return previews, true

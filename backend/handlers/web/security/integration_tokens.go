@@ -9,8 +9,9 @@ import (
 	"app/internal/inertia"
 	"app/internal/integrationtokens"
 	"app/internal/phptime"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webform"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -147,7 +148,7 @@ func CreateIntegrationToken(c *webauth.Context, show func(errs inertia.Props) (*
 		messages[key] = text
 	}
 	if errs := in.Validate(messages, integrationtokens.Rules(provider, false)...); errs.Any() {
-		return show(webform.Errors(errs))
+		return show(webaction.FirstMessages(errs))
 	}
 	err := sameTeam(c)
 	if err == nil {
@@ -167,7 +168,7 @@ func CreateIntegrationToken(c *webauth.Context, show func(errs inertia.Props) (*
 		return show(nil)
 	}
 	c.Flash("integrationTokenAdded", true)
-	webform.Toast(c, "success", "Integration token added successfully.")
+	webshell.FlashToast(c, webshell.Toast("success", "Integration token added successfully."))
 	return show(nil)
 }
 
@@ -209,7 +210,7 @@ func UpdateIntegrationToken(c *webauth.Context) (*webauth.Response, error) {
 	}
 	c.RenderAs(c.Path("security.integration-tokens"))
 	if errs != nil && errs.Any() {
-		shown := webform.Errors(errs)
+		shown := webaction.FirstMessages(errs)
 		for i := range shown {
 			if shown[i].Name == "token" {
 				shown[i].Name = "newToken"
@@ -235,7 +236,7 @@ func UpdateIntegrationToken(c *webauth.Context) (*webauth.Response, error) {
 		return integrationList(c, nil)
 	}
 	c.Flash("integrationTokenSaved", uuid)
-	webform.Toast(c, "success", "Integration token updated successfully.")
+	webshell.FlashToast(c, webshell.Toast("success", "Integration token updated successfully."))
 	return integrationList(c, nil)
 }
 
@@ -256,7 +257,7 @@ func RefreshZones(c *webauth.Context) (*webauth.Response, error) {
 	}
 	c.RenderAs(c.Path("security.integration-tokens"))
 	if err == nil {
-		webform.Toast(c, "success", fmt.Sprintf("%s zones refreshed. %d accessible zones found.", name, count))
+		webshell.FlashToast(c, webshell.Toast("success", fmt.Sprintf("%s zones refreshed. %d accessible zones found.", name, count)))
 	} else if err := flashError(c, err); err != nil {
 		return nil, err
 	}
@@ -273,7 +274,7 @@ func DeleteIntegrationToken(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	if blocker != "" {
-		return c.JSON(200, inertia.P("deleted", false, "toast", webform.ToastJSON("error", webform.Escape(blocker))))
+		return c.JSON(200, inertia.P("deleted", false, "toast", webshell.Toast("error", blocker)))
 	}
-	return c.JSON(200, inertia.P("deleted", true, "toast", webform.ToastJSON("success", "Integration token deleted successfully.")))
+	return c.JSON(200, inertia.P("deleted", true, "toast", webshell.HtmlToast("success", "Integration token deleted successfully.")))
 }

@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	"go.laravel.com/crypt"
+
+	"app/internal/phpvalue"
 )
 
 const batchShell = `sh -c "if command -v bash >/dev/null 2>&1; then exec bash -se; else exec sh -se; fi"`
@@ -63,7 +65,7 @@ func New(o Options) *Runner {
 		r.Now = time.Now
 	}
 	if o.Sleep == nil {
-		r.Sleep = sleep
+		r.Sleep = phpvalue.Sleep
 	}
 	return r
 }
@@ -193,7 +195,7 @@ func orNull(out Output, err error) (Output, error) {
 }
 
 func output(stdout string, sanitize bool) Output {
-	text := strings.Trim(stdout, phpSpace)
+	text := phpvalue.Trim(stdout)
 	if text == "null" {
 		return Output{Null: true}
 	}
@@ -219,14 +221,14 @@ func (r *Runner) finish(ctx context.Context, s *Server, argv []string, input *st
 // FailedCommand is excludeCertainErrors(): the error for the stderr and the exit code of a process.
 func FailedCommand(stderr string, code int) *Error {
 	generic := fmt.Sprintf("SSH command failed with exit code: %d", code)
-	message := strings.Trim(stderr, phpSpace)
+	message := phpvalue.Trim(stderr)
 	if message == "" || message == "0" {
 		message = generic
 	}
 	if code == 255 && strings.Contains(message, "Host key verification failed") {
 		message = HostKeyChangedMessage
 	}
-	message = strings.Trim(StripHostKeyWarning(message), phpSpace)
+	message = phpvalue.Trim(StripHostKeyWarning(message))
 	if message == "" || message == "0" {
 		message = generic
 	}

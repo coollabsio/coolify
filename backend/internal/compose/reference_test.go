@@ -16,6 +16,7 @@ import (
 
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
+	"app/internal/phpvalue"
 )
 
 const (
@@ -286,12 +287,12 @@ func customDomains(domains string) string {
 			result = append(result, "https://.example.com")
 			continue
 		}
-		name := before(before(before(textOf(url.Host), "-referenceservice00000001"), "-referenceapplication0001"), ".")
+		name := before(before(before(phpvalue.OrEmpty(url.Host), "-referenceservice00000001"), "-referenceapplication0001"), ".")
 		port := ""
 		if url.Port != nil {
 			port = fmt.Sprintf(":%d", *url.Port)
 		}
-		result = append(result, "https://"+name+".example.com"+port+textOf(url.Path))
+		result = append(result, "https://"+name+".example.com"+port+phpvalue.OrEmpty(url.Path))
 	}
 	return strings.Join(result, ",")
 }
@@ -300,12 +301,12 @@ func serviceSnapshot(service *Service, document *php.Array) *php.Array {
 	applications, databases := php.NewArray(), php.NewArray()
 	for _, part := range sortedParts(service, false) {
 		row := php.NewArray()
-		setFilled(row, "fqdn", anyOf(part.FQDN))
+		setFilled(row, "fqdn", phpvalue.Nullable(part.FQDN))
 		if port := RequiredPort(service, part); port != nil {
 			row.Set("required_port", *port)
 		}
 		row.Set("exclude_from_status", part.ExcludeFromStatus)
-		setFilled(row, "ports", anyOf(part.Ports))
+		setFilled(row, "ports", phpvalue.Nullable(part.Ports))
 		addStorages(row, &part.Storages)
 		applications.Set(part.Name, row)
 	}
@@ -322,7 +323,7 @@ func applicationSnapshot(application *Application, document *php.Array) *php.Arr
 	previews := php.NewArray()
 	for _, preview := range slices.Backward(application.Previews) { // the relation sorts the newest first
 		row := php.NewArray()
-		setFilled(row, "fqdn", anyOf(preview.FQDN))
+		setFilled(row, "fqdn", phpvalue.Nullable(preview.FQDN))
 		if domains := decodeDomains(preview.ComposeDomains); domains.Len() > 0 {
 			row.Set("docker_compose_domains", domains)
 		}
@@ -369,7 +370,7 @@ func fileSnapshot(files []*File) *php.Array {
 	list := php.NewArray()
 	for _, file := range files {
 		row := php.Map("fs_path", file.FsPath, "mount_path", file.MountPath, "is_directory", file.IsDirectory)
-		setFilled(row, "content", anyOf(file.Content))
+		setFilled(row, "content", phpvalue.Nullable(file.Content))
 		list.Append(row)
 	}
 	return list
@@ -379,7 +380,7 @@ func variableSnapshot(variables []*Variable) *php.Array {
 	slices.SortStableFunc(variables, func(a, b *Variable) int { return strings.Compare(a.Key, b.Key) })
 	rows := php.NewArray()
 	for _, variable := range variables {
-		value := anyOf(variable.Value)
+		value := phpvalue.Nullable(variable.Value)
 		if variable.IsRequired {
 			value = php.Map("value", value, "required", true)
 		}
@@ -393,7 +394,7 @@ func checkSnapshot(t *testing.T, expected string, snapshot *php.Array, variables
 	t.Helper()
 	replacements[testVersion] = "<coolify-version>"
 	for _, variable := range variables {
-		if value := textOf(variable.Value); !php.Blank(value) && generatedSecret.MatchString(variable.Key) {
+		if value := phpvalue.OrEmpty(variable.Value); !php.Blank(value) && generatedSecret.MatchString(variable.Key) {
 			replacements[value] = fmt.Sprintf("<generated:%s:%d>", variable.Key, len(value))
 		}
 	}

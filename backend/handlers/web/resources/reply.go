@@ -2,9 +2,7 @@ package resources
 
 import (
 	"errors"
-	"html"
 	"net/http"
-	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/compose"
@@ -28,14 +26,9 @@ func Toasts(c *webauth.Context, data inertia.Props, toasts ...Toast) (*webauth.R
 	return c.JSON(http.StatusOK, append(data, inertia.Prop{Name: "toasts", Value: list}))
 }
 
-// refusal is a failed action that shows an error toast. Text is not escaped yet.
-type refusal string
-
-func (r refusal) Error() string { return string(r) }
-
 // thrown is the message of an exception that PHP shows to the user, other than a ValidationException of a form.
 func thrown(err error) (string, bool) {
-	if text, ok := errors.AsType[refusal](err); ok {
+	if text, ok := errors.AsType[webauth.Refusal](err); ok {
 		return string(text), true
 	}
 	if failed, ok := errors.AsType[*compose.Error](err); ok {
@@ -56,8 +49,3 @@ func Success(c *webauth.Context, text string) (*webauth.Response, error) {
 func Error(c *webauth.Context, text string) (*webauth.Response, error) {
 	return Toasts(c, nil, Toast{"error", "Error", text})
 }
-
-var quote = strings.NewReplacer("&#34;", "&quot;", "&#39;", "&#039;")
-
-// E is e().
-func E(text string) string { return quote.Replace(html.EscapeString(text)) }

@@ -6,7 +6,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/cloneresource"
-	"app/internal/dockerconf"
+	"app/internal/config"
 )
 
 // Migrate is migrateResourceToDestination(). Only a development instance has it.
@@ -16,7 +16,7 @@ func Migrate(kind string) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
-		if !dockerconf.Dev() {
+		if !config.Get().Local() {
 			return nil, apiwrite.FailMessage(404, "")
 		}
 		if err := strictFields(in, apiwrite.F("destination_uuid", "required|string"), apiwrite.F("migrate_volumes", "boolean")); err != nil {

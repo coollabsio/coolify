@@ -6,6 +6,7 @@ import (
 
 	"app/internal/compose/php"
 	"app/internal/envvars"
+	"app/internal/phpvalue"
 	"app/internal/secretmanager"
 )
 
@@ -13,7 +14,7 @@ func escapeDollar(value string) string { return strings.ReplaceAll(value, "$", "
 
 // interpolates is environmentVariableAllowsInterpolation(): only plain values can use $VAR of Docker Compose.
 func (v variable) interpolates() bool {
-	start := php.TrimLeft(v.value)
+	start := phpvalue.TrimLeft(v.value)
 	document := (strings.HasPrefix(start, "{") || strings.HasPrefix(start, "[")) && php.ValidJSON(v.value)
 	return !document && !v.record.IsLiteral && !v.record.IsMultiline
 }

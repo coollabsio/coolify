@@ -59,7 +59,7 @@ func ExchangeOIDCToken(c *apiwrite.Call) (*apiwrite.Response, error) {
 	var refused *refusedToken
 	if errors.As(err, &refused) {
 		if text, ok := refused.issuer.(string); ok {
-			refused.issuer = limitText(text, 255)
+			refused.issuer = phpvalue.Shorten(text, 255)
 		}
 		context := apiwrite.M("reason", refused.reason, "issuer", refused.issuer, "detail", refused.detail)
 		if err := c.TrustedPublisherFailure(context); err != nil {
@@ -71,14 +71,6 @@ func ExchangeOIDCToken(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	return apiwrite.JSON(http.StatusOK, apiwrite.M("access_token", secret, "token_type", "Bearer", "expires_in", seconds))
-}
-
-// limitText is Str::limit().
-func limitText(text string, columns int) string {
-	if short := phpvalue.Limit(text, columns); short != text {
-		return short + "..."
-	}
-	return text
 }
 
 // postFields is $request->post(): the fields of a JSON body or of a form.
@@ -370,7 +362,7 @@ func issue(c *apiwrite.Call, p *models.TrustedPublisher, issuer string, claims *
 		}
 		var err error
 		token, err = models.CreateQuietly[models.PersonalAccessToken](c.Ctx, apiwrite.M("tokenable_type", `App\Models\User`, "tokenable_id", p.UserID, "name", p.Name+" (OIDC)",
-			"token", fmt.Sprintf("%x", sha256.Sum256([]byte(secret))), "abilities", encoded, "expires_at", expires, "team_id", fmt.Sprint(p.TeamID), "scopes", scopes, "trusted_publisher_id", p.ID))
+			"token", phpvalue.SHA256(secret), "abilities", encoded, "expires_at", expires, "team_id", fmt.Sprint(p.TeamID), "scopes", scopes, "trusted_publisher_id", p.ID))
 		if err != nil {
 			return err
 		}
@@ -406,7 +398,7 @@ func redeem(c *apiwrite.Call, issuer string, claims *apiwrite.Map) error {
 	}
 	expires := time.Unix(apiwrite.Int(claims.Get("exp"))+redemptionSkew, 0).UTC()
 	result, err := c.Tx.ExecContext(c.Ctx, "INSERT INTO trusted_publisher_redemptions(token_hash,expires_at) VALUES($1,$2::timestamp) ON CONFLICT DO NOTHING",
-		fmt.Sprintf("%x", sha256.Sum256([]byte(issuer+"|"+id))), expires.Format(databaseTime))
+		phpvalue.SHA256(issuer+"|"+id), expires.Format(databaseTime))
 	if err != nil {
 		return err
 	}

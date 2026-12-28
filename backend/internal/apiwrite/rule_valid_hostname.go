@@ -3,6 +3,8 @@ package apiwrite
 import (
 	"regexp"
 	"strings"
+
+	"app/internal/phpvalue"
 )
 
 var (
@@ -20,14 +22,14 @@ func ValidHostname(_ *Validation, _ string, value any) []string {
 		panic("trim() of an array") // PHP replies 500 too.
 	}
 	const characters = "The :attribute contains invalid characters. Only letters (a-z, A-Z), numbers (0-9), hyphens (-), and dots (.) are allowed."
-	host := strings.Trim(String(value), " \t\n\r\x00\v")
+	host := phpvalue.Trim(String(value))
 	switch {
 	case len(host) > 253:
 		return []string{"The :attribute must not exceed 253 characters."}
 	case hostnameControl.MatchString(host), strings.ContainsAny(host, ";|&$`(){}<>\"'\\!*?[]~^:#@%=+, "):
 		return []string{characters}
 	}
-	host = asciiLower(host)
+	host = phpvalue.ASCIILower(host)
 	if strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") {
 		return []string{"The :attribute cannot start or end with a dot."}
 	}
@@ -45,14 +47,4 @@ func ValidHostname(_ *Validation, _ string, value any) []string {
 		}
 	}
 	return nil
-}
-
-// asciiLower is strtolower(), which leaves other letters alone.
-func asciiLower(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'A' && r <= 'Z' {
-			return r + 'a' - 'A'
-		}
-		return r
-	}, s)
 }

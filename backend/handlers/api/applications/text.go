@@ -74,5 +74,3 @@ func repeatsHostPort(mappings string) bool {
 	}
 	return false
 }
-
-func encodeBase64(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }

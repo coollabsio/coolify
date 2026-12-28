@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/config"
 	"app/internal/dockerconf"
 	"app/internal/gitclone"
 	"app/internal/remote"
@@ -110,7 +111,7 @@ func (d *deployment) prepareBuilder(first bool) {
 		flags = secrets + " -e DOCKER_CONFIG=" + helperDockerConfig
 	}
 	buildx := "-v " + d.serverUserHome + "/.docker/buildx:/root/.docker/buildx"
-	if dockerconf.Dev() && (d.server.IP == "host.docker.internal" || d.server.ID == 0) {
+	if config.Get().Local() && (d.server.IP == "host.docker.internal" || d.server.ID == 0) {
 		buildx = "-v coolify-buildx:/root/.docker/buildx"
 	}
 	authorities := d.authoritiesMount()

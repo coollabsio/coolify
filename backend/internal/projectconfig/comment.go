@@ -138,8 +138,5 @@ func (p *Plan) comment() string {
 // code shows a key or a path of the pull request as inline code, without backticks, pipes and line breaks.
 func code(text string) string {
 	text = strings.Trim(codeBreak.ReplaceAllString(text, " "), " \x00")
-	if short := phpvalue.Limit(text, 200); short != text {
-		text = short + "..."
-	}
-	return "`" + text + "`"
+	return "`" + phpvalue.Shorten(text, 200) + "`"
 }

@@ -13,6 +13,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/createapplication"
 	"app/internal/deployqueue"
+	"app/internal/dns"
 	"app/internal/gitsource"
 	"app/models"
 )
@@ -441,7 +442,7 @@ func (u *change) checkDomains() error {
 // save stores the change and starts what the request asks for.
 func (u *change) save() (*apiwrite.Response, error) {
 	c, app := u.c, u.app
-	resource := createapplication.DNSOf(c, app.Record)
+	resource := dns.Of(c, app.Record)
 	hostnames, err := resource.HostnamesByModel()
 	if err != nil {
 		return nil, err

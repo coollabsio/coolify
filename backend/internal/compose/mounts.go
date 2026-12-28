@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // mountOwner is the row that owns the storages of a Compose service: the
@@ -203,7 +204,7 @@ func (p *parser) checkBindVariables(source string) {
 	}
 	values := make(map[string]string)
 	for _, variable := range p.volumeVariables(p.pullRequest != 0) {
-		values[variable.Key] = textOf(p.realValue(variable))
+		values[variable.Key] = phpvalue.OrEmpty(p.realValue(variable))
 	}
 	for _, match := range bindVariables.FindAllStringSubmatch(source, -1) {
 		name, value := match[1], values[match[1]]
@@ -516,7 +517,7 @@ func (s *Storages) syncFileStatuses(mounted []*File) {
 	for _, file := range s.Files {
 		if slices.Contains(mounted, file) {
 			file.ComposeStatus = ptr(composeStatusActive)
-		} else if textOf(file.ComposeStatus) == composeStatusActive {
+		} else if phpvalue.OrEmpty(file.ComposeStatus) == composeStatusActive {
 			file.ComposeStatus = ptr(composeStatusDetached)
 		}
 	}

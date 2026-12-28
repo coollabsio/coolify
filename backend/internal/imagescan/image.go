@@ -15,13 +15,14 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/phpserialize"
+	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/vulnerabilities"
 	"app/models"
 )
 
 const (
-	iso8601      = "2006-01-02T15:04:05-07:00"
 	maxPackages  = 10000
 	maxLicenses  = 32
 	dockerFailed = 125 // docker run did not start, for example without the file of a mount.
@@ -85,7 +86,7 @@ func PutProgress(ctx context.Context, values remote.RedisCache, o *vulnerabiliti
 	state := phpserialize.List()
 	state.Set("run_id", phpserialize.Text(run))
 	state.Set("stage", phpserialize.Text(stage))
-	state.Set("started_at", phpserialize.Text(started.UTC().Format(iso8601)))
+	state.Set("started_at", phpserialize.Text(phptime.ISO(started)))
 	return values.PutValue(ctx, progressKey(o), state, ttl)
 }
 
@@ -132,7 +133,7 @@ func (i *Images) rememberError(ctx context.Context, o *vulnerabilities.Owner, co
 	entry := phpserialize.List()
 	entry.Set("code", phpserialize.Text(code))
 	entry.Set("context", stored)
-	entry.Set("at", phpserialize.Text(i.Now().UTC().Format(iso8601)))
+	entry.Set("at", phpserialize.Text(phptime.ISO(i.Now())))
 	return i.Values.PutValue(ctx, ErrorKey(o), entry, week)
 }
 
@@ -326,7 +327,7 @@ func (s *Scanner) inspect(ctx context.Context, ref string) (*localImage, error) 
 	if !r.succeeded("inspect") {
 		return nil, fail("image_missing", fmt.Sprintf("step inspect exited with code %d", r.code("inspect")))
 	}
-	parts := strings.Split(strings.Trim(r.payload, " \t\n\r\x00\v"), "|")
+	parts := strings.Split(phpvalue.Trim(r.payload), "|")
 	if len(parts) != 4 || !validImageID.MatchString(parts[0]) || !localPlatform.MatchString(parts[2]) || !localImageSize.MatchString(parts[3]) {
 		return nil, fail("unknown", "unexpected docker image inspect output: "+tail(r.payload))
 	}
@@ -439,7 +440,7 @@ func (s *Scanner) sbomFromLocal(image localImage) []string {
 func parsePackages(text string) (packages []any, truncated bool) {
 	packages = []any{}
 	for line := range strings.SplitSeq(text, "\n") {
-		if line = strings.Trim(line, " \t\n\r\x00\v"); line == "" {
+		if line = phpvalue.Trim(line); line == "" {
 			continue
 		}
 		value, err := apiwrite.Decode([]byte(line))
@@ -530,13 +531,6 @@ func shortRef(ref string) string {
 	return string(runes[:min(len(runes), 512)])
 }
 
-func nullable(text string) any {
-	if text == "" {
-		return nil
-	}
-	return text
-}
-
 func (i *Images) complete(ctx context.Context, t Target, r Request, image localImage, sbom int64, report Report, built time.Time, first bool) (id int64, err error) {
 	findings := make([]any, len(report.Findings))
 	for n, f := range report.Findings {
@@ -570,7 +564,7 @@ func (i *Images) complete(ctx context.Context, t Target, r Request, image localI
 		if r.BaseImage != "" {
 			fields.Set("base_image_ref", r.BaseImage)
 		}
-		result := apiwrite.M("server_id", i.Server.ID, "image_sbom_id", sbom, "repo_digest", nullable(image.digest), "image_ref", shortRef(t.Ref),
+		result := apiwrite.M("server_id", i.Server.ID, "image_sbom_id", sbom, "repo_digest", phpvalue.OrNil(image.digest), "image_ref", shortRef(t.Ref),
 			"status", "completed", "error_code", nil, "error_context", nil, "summary", apiwrite.M("ignored", int64(0), "eol_distro", eol, "truncated", report.Truncated),
 			"findings", findings, "builds_image", builds, "is_baseline", first, "grype_db_built_at", built.Format(time.DateTime),
 			"scanned_at", i.Now().UTC().Format(time.DateTime))
@@ -727,7 +721,7 @@ func (i *Images) failOne(ctx context.Context, t Target, image *localImage, deplo
 			link = *deployment
 		}
 		if scan, err = models.Create[models.ImageScan](u.Ctx, apiwrite.M("resource_type", t.Owner.Morph(), "resource_id", t.Owner.ID, "image_id", image.id, "server_id", i.Server.ID,
-			"repo_digest", nullable(image.digest), "image_ref", shortRef(t.Ref), "deployment_queue_id", link, "status", "failed", "error_code", f.code,
+			"repo_digest", phpvalue.OrNil(image.digest), "image_ref", shortRef(t.Ref), "deployment_queue_id", link, "status", "failed", "error_code", f.code,
 			"error_context", details, "builds_image", builds)); err != nil {
 			return err
 		}

@@ -187,7 +187,7 @@ func entryChange(key string, previous, current *snapshotEntry, known bool) (*api
 func changedLines(before, after any) (removed, added string) {
 	lines := func(text any) (out []string) {
 		for _, line := range strings.Split(lineBreaks.Replace(apiwrite.String(text)), "\n") {
-			if line = strings.TrimRight(line, " \t\n\r\x00\v"); phpvalue.Trim(line) != "" {
+			if line = phpvalue.TrimRight(line); phpvalue.Trim(line) != "" {
 				out = append(out, line)
 			}
 		}

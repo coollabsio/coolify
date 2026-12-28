@@ -1,11 +1,8 @@
 package webaction
 
 import (
-	"cmp"
-	"encoding/json"
 	"slices"
 	"strconv"
-	"strings"
 
 	"app/internal/activity"
 	"app/internal/apiwrite"
@@ -46,7 +43,7 @@ func Activity(c *webauth.Context, id string) (output string, exitCode, failure a
 		return "", nil, nil, webauth.NotFound
 	}
 	if description != nil {
-		output = activityOutput(*description)
+		output = activity.Output(*description)
 	}
 	return output, properties.Get("exitCode"), activity.Failure(properties), nil
 }
@@ -124,29 +121,6 @@ func canUpdateSubject(c *webauth.Context, class string, id int64) (found, allowe
 		return err
 	})
 	return found, allowed, err
-}
-
-// activityOutput is RunRemoteProcess::decodeOutput().
-func activityOutput(description string) string {
-	var lines []struct {
-		Order  json.Number
-		Output string
-	}
-	if json.Unmarshal([]byte(description), &lines) != nil {
-		return ""
-	}
-	order := func(n json.Number) float64 { f, _ := n.Float64(); return f }
-	slices.SortStableFunc(lines, func(a, b struct {
-		Order  json.Number
-		Output string
-	}) int {
-		return cmp.Compare(order(a.Order), order(b.Order))
-	})
-	var out strings.Builder
-	for _, line := range lines {
-		out.WriteString(line.Output)
-	}
-	return out.String()
 }
 
 // ServerClass is the type of a server in polymorphic columns.

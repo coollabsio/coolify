@@ -14,6 +14,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/composestore"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/stopping"
 	"app/models"
@@ -90,7 +91,7 @@ func stopPreview(ctx context.Context, d *live.Deps, t *target, pullRequest int64
 		_, err := run(ctx, d, t.Server, false, "docker stack rm "+remote.Quote(t.UUID+"-"+itoa(pullRequest)))
 		return err
 	}
-	containers, err := stopping.Deps{Env: environment(d)}.ApplicationContainers(ctx, t.Server, t.UUID, pullRequest, false)
+	containers, err := stopping.Deps{Env: d.ServerEnv()}.ApplicationContainers(ctx, t.Server, t.UUID, pullRequest, false)
 	if err != nil || len(containers) == 0 {
 		return err
 	}
@@ -98,7 +99,7 @@ func stopPreview(ctx context.Context, d *live.Deps, t *target, pullRequest int64
 	for _, c := range containers {
 		names = append(names, strings.ReplaceAll(c.Names, "/", ""))
 	}
-	list := stopping.QuoteAll(names)
+	list := remote.QuoteAll(names)
 	_, err = run(ctx, d, t.Server, true, stopping.StopCommand(30, list, t.Server.DockerVersion), "docker rm -f "+list)
 	return err
 }
@@ -111,7 +112,7 @@ func removePreviewFiles(ctx context.Context, d *live.Deps, t *target, pullReques
 		"rm -rf " + remote.Quote(withPreview(folder, pullRequest)),
 		"rm -f " + remote.Quote(folder+"/"+withPreview("docker-compose", pullRequest)+".yaml"),
 	}
-	mounts, err := column[string](ctx, d.DB, `SELECT coalesce(fs_path, '') FROM local_file_volumes WHERE resource_type=$1 AND resource_id=$2
+	mounts, err := apiwrite.Column[string](ctx, d.DB, `SELECT coalesce(fs_path, '') FROM local_file_volumes WHERE resource_type=$1 AND resource_id=$2
  AND NOT coalesce(is_host_file, false) AND coalesce(is_preview_suffix_enabled, true) ORDER BY id`, t.Class, t.ID)
 	if err != nil {
 		return err
@@ -127,7 +128,7 @@ func removePreviewFiles(ctx context.Context, d *live.Deps, t *target, pullReques
 
 // resolvedPath is resolvedFsPath() without the preview suffix.
 func resolvedPath(file, folder string) string {
-	file = apiwrite.Trim(file)
+	file = phpvalue.StrTrim(file)
 	if strings.HasPrefix(file, "/") || strings.HasPrefix(file, "~") {
 		return file
 	}
@@ -175,9 +176,7 @@ func removeComposePreview(ctx context.Context, d *live.Deps, t *target, pullRequ
 		if document != nil {
 			volumes = document.Array("volumes")
 		}
-		return u.Tx.QueryRowContext(ctx, `SELECT coalesce(s.network, w.network) FROM applications a
- LEFT JOIN standalone_dockers s ON s.id=a.destination_id AND a.destination_type='App\Models\StandaloneDocker'
- LEFT JOIN swarm_dockers w ON w.id=a.destination_id AND a.destination_type='App\Models\SwarmDocker' WHERE a.id=$1`, t.ID).Scan(&network)
+		return u.Tx.QueryRowContext(ctx, `SELECT coalesce(d.network, w.network) FROM applications r`+apiwrite.DestinationJoins+` WHERE r.id=$1`, t.ID).Scan(&network)
 	})
 	if err != nil {
 		return err

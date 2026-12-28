@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/dockerconf"
+	"app/internal/config"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 )
@@ -44,7 +44,7 @@ func validateInstanceURL(u *apiwrite.Unit, address, settings string) (string, er
 
 func localTarget(address string) bool {
 	parsed, err := url.Parse(address)
-	return dockerconf.Dev() && err == nil && slices.Contains([]string{"http", "https"}, strings.ToLower(parsed.Scheme)) &&
+	return config.Get().Local() && err == nil && slices.Contains([]string{"http", "https"}, strings.ToLower(parsed.Scheme)) &&
 		slices.Contains([]string{"localhost", "127.0.0.1", "host.docker.internal"}, strings.ToLower(parsed.Hostname()))
 }
 

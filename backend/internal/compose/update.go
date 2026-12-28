@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // SetDomain saves the domains of a service application with the model events
@@ -50,7 +51,7 @@ func (p *parser) updateCompose(part *Part) {
 		fail("No compose file found or not a valid YAML file.")
 	}
 	document := mustParse(p.ComposeRaw)
-	image := textOf(sanitized(part.Image))
+	image := phpvalue.OrEmpty(sanitized(part.Image))
 	if image != "" && getText(document, "services", part.Name, "image") != image {
 		document = setImage(document, part.Name, image)
 		p.ComposeRaw = dumpDocument(document)
@@ -65,7 +66,7 @@ func (p *parser) updateCompose(part *Part) {
 				slices.ContainsFunc(url.ports, func(port string) bool { return name == url.name+"_"+port }))
 		})
 	}
-	if !php.Truthy(textOf(part.FQDN)) {
+	if !php.Truthy(phpvalue.OrEmpty(part.FQDN)) {
 		return
 	}
 	for _, url := range urls {

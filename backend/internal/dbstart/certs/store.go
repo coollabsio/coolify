@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/dockerconf"
+	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/remote"
@@ -91,8 +91,6 @@ var ErrScheduled = errors.New("Delete this directory backup schedule and its arc
 
 var errGone = errors.New("the database is deleted")
 
-func blank(text string) bool { return text == "" || text == "0" }
-
 // Database is a database that gets a certificate.
 type Database struct {
 	Class     string // App\Models\StandaloneRedis
@@ -137,7 +135,7 @@ func (d Database) Create(u *apiwrite.Unit, server *remote.Server, ca *Pair) erro
 		"mount_path", d.Mount, "is_ca_certificate", false, "common_name", common, "subject_alternative_names", list)); err != nil {
 		return failed(err)
 	}
-	if blank(d.Directory) || blank(d.Mount) || blank(d.Class) || d.ID == 0 {
+	if !phpvalue.Truthy(d.Directory) || !phpvalue.Truthy(d.Mount) || !phpvalue.Truthy(d.Class) || d.ID == 0 {
 		return nil
 	}
 	if d.gone {
@@ -214,7 +212,7 @@ func (d Database) removeFiles(u *apiwrite.Unit, names ...string) error {
 
 // address is $server->getIp.
 func address(u *apiwrite.Unit, server *remote.Server) (string, error) {
-	if dockerconf.Dev() {
+	if config.Get().Local() {
 		return "127.0.0.1", nil
 	}
 	if server.IP != "host.docker.internal" && server.ID != 0 {

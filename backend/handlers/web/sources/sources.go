@@ -16,7 +16,6 @@ import (
 	"go.laravel.com/str"
 
 	"app/internal/apiwrite"
-	"app/internal/application"
 	"app/internal/config"
 	"app/internal/gitsource"
 	"app/internal/inertia"
@@ -24,7 +23,6 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webform"
 	"app/internal/webshell"
 	"app/models"
 )
@@ -96,16 +94,8 @@ func githubApp(c *webauth.Context, u *apiwrite.Unit) (*models.GithubApp, error) 
 	return models.Of[models.GithubApp](source)
 }
 
-func filled(value any) bool { return !webform.Blank(phpvalue.Plain(value)) }
-
-// notEmpty is ! empty() of a text.
-func notEmpty(value any) bool {
-	text := apiwrite.String(value)
-	return text != "" && text != "0"
-}
-
 func oauthConnected(source *apiwrite.Record) bool {
-	return notEmpty(source.Get("access_token")) && notEmpty(source.Get("refresh_token"))
+	return apiwrite.Bool(source.Get("access_token")) && apiwrite.Bool(source.Get("refresh_token"))
 }
 
 func githubConnected(app *models.GithubApp) bool {
@@ -114,14 +104,14 @@ func githubConnected(app *models.GithubApp) bool {
 
 // flashSessionMessages shows the messages that a redirect from a provider left in the session.
 func flashSessionMessages(c *webauth.Context) {
-	list := phpserialize.List()
+	list := []inertia.Props{}
 	for _, kind := range []string{"error", "success"} {
 		if text := c.Session.String(kind); text != "" {
-			list.Append(webform.Notice(kind, webform.Escape(text)))
+			list = append(list, webshell.Toast(kind, text))
 		}
 	}
-	if len(list.Items()) > 0 {
-		c.Flash("toasts", list)
+	if len(list) > 0 {
+		webshell.FlashToasts(c, list...)
 	}
 }
 
@@ -142,7 +132,7 @@ func Index(c *webauth.Context) (*webauth.Response, error) {
 						return err
 					}
 					connected = githubConnected(app)
-					if notEmpty(app.InstallationAccount) {
+					if apiwrite.Bool(app.InstallationAccount) {
 						owner = *app.InstallationAccount
 					} else if owner, err = gitsource.NormalizeOrganization(owner); err != nil {
 						return err
@@ -200,25 +190,12 @@ func (p provider) followHTMLURL(form, values apiwrite.Input) {
 	html, isText := values.Get("html_url").(string)
 	before, wasText := previous.Get("html_url").(string)
 	api := previous.Get("api_url")
-	if !isText || !wasText || html == before || !same(values.Get("api_url"), api) {
+	if !isText || !wasText || html == before || !phpvalue.SameScalar(values.Get("api_url"), api) {
 		return
 	}
-	if webform.Blank(api) || same(api, p.apiURL(before)) {
+	if apiwrite.Blank(api) || phpvalue.SameScalar(api, p.apiURL(before)) {
 		values.Set("api_url", p.apiURL(html))
 	}
-}
-
-// same is === for the scalar values of a form.
-func same(a, b any) bool {
-	switch a.(type) {
-	case []any, *apiwrite.Map:
-		return false
-	}
-	switch b.(type) {
-	case []any, *apiwrite.Map:
-		return false
-	}
-	return a == b
 }
 
 func (p provider) normalize(values apiwrite.Input) error {
@@ -232,7 +209,7 @@ func (p provider) normalize(values apiwrite.Input) error {
 			}
 			values.Set("organization", organization)
 		}
-		if webform.Blank(values.Get("api_url")) && isText {
+		if apiwrite.Blank(values.Get("api_url")) && isText {
 			values.Set("api_url", p.apiURL(html))
 		}
 		return nil
@@ -241,7 +218,7 @@ func (p provider) normalize(values apiwrite.Input) error {
 		html = strings.TrimRight(html, "/")
 		values.Set("html_url", html)
 	}
-	if api := values.Get("api_url"); filled(api) {
+	if api := values.Get("api_url"); apiwrite.Filled(api) {
 		if text, ok := api.(string); ok {
 			values.Set("api_url", strings.TrimRight(text, "/"))
 		}
@@ -283,7 +260,7 @@ func Store(c *webauth.Context) (*webauth.Response, error) {
 	}
 	p, form := providers[at], c.Form()
 	refuse := func(status int, text string) (*webauth.Response, error) {
-		return c.JSON(status, inertia.P("toast", webaction.Toast("error", text)))
+		return c.JSON(status, inertia.P("toast", webshell.Toast("error", text)))
 	}
 	if !c.Team.Admin() {
 		return refuse(http.StatusForbidden, "This action is unauthorized.")
@@ -477,7 +454,7 @@ func (p provider) usesOf(c *webauth.Context, id int64) ([]use, error) {
 			list = append(list, a)
 		}
 	}
-	slices.SortStableFunc(list, func(a, b use) int { return application.CompareNaturalCase(a.name, b.name) })
+	slices.SortStableFunc(list, func(a, b use) int { return phpvalue.CompareNaturalCase(a.name, b.name) })
 	return list, rows.Err()
 }
 
@@ -487,14 +464,14 @@ func (p provider) Destroy(c *webauth.Context) (*webauth.Response, error) {
 		if count, err := u.SourceApplications(source); err != nil {
 			return err
 		} else if count > 0 {
-			return webaction.Refusal("This source is being used by an application. Please delete all applications first.")
+			return webauth.Refusal("This source is being used by an application. Please delete all applications first.")
 		}
 		if p.kind == "github" {
 			if runners, err := u.Exists(`github_runner_configs WHERE github_app_id=$1 AND is_enabled UNION ALL
  SELECT 1 FROM github_runner_executions WHERE github_app_id=$1 AND status IN ('provisioning','idle','running')`, source.ID()); err != nil {
 				return err
 			} else if runners {
-				return webaction.Refusal("You cannot delete this GitHub App because servers use it for GitHub Actions runners. Disable the runners on these servers and wait for running jobs to finish first.")
+				return webauth.Refusal("You cannot delete this GitHub App because servers use it for GitHub Actions runners. Disable the runners on these servers and wait for running jobs to finish first.")
 			}
 		}
 		return u.Delete(source)
@@ -536,7 +513,7 @@ func answerProvider(c *webauth.Context, err error) (*webauth.Response, error) {
 	if errors.As(err, &database) || errors.As(err, &abort) {
 		return answerSource(c, err)
 	}
-	return webaction.AnswerToast(c, "error", err.Error())
+	return webshell.AnswerToast(c, webshell.Toast("error", err.Error()))
 }
 
 func client(c *webauth.Context) *gitsource.Client {

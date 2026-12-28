@@ -94,14 +94,14 @@ func (x Exporter) Export(s Scope, p access.Principal, only string) (*phpvalue.Ma
 		if entry.Get("name") == key {
 			entry.Delete("name")
 		}
-		if s.linkServer.Valid && entry.Get("server") == s.linkServer.String && entry.Get("destination") == nullable(s.linkNetwork) {
+		if s.linkServer.Valid && entry.Get("server") == s.linkServer.String && entry.Get("destination") == phpvalue.NullText(s.linkNetwork) {
 			entry.Delete("server", "destination")
 		}
 		entries.Set(key, entry)
 	}
 	branch := any("main")
 	if s.mode.String == "git" {
-		branch = nullable(s.branch)
+		branch = phpvalue.NullText(s.branch)
 	}
 	environment := phpvalue.New("branch", branch)
 	if len(imports) > 0 {
@@ -112,13 +112,6 @@ func (x Exporter) Export(s Scope, p access.Principal, only string) (*phpvalue.Ma
 		file.Set("resources", struct{}{})
 	}
 	return file, nil
-}
-
-func nullable(s sql.NullString) any {
-	if s.Valid {
-		return s.String
-	}
-	return nil
 }
 
 var notInKey = regexp.MustCompile(`[^a-z0-9]+`)
@@ -144,9 +137,7 @@ func limitKey(base, suffix string) string {
 func (x Exporter) resources(k kind, environment int64) ([]resource, error) {
 	rows, err := x.Tx.QueryContext(x.Ctx, `
  SELECT r.id,r.uuid,row_to_json(r),s.name,CASE WHEN `+destinationCount("s.id")+`>1 THEN COALESCE(d.network,w.network) END
- FROM `+k.Table+` r
- LEFT JOIN standalone_dockers d ON d.id=r.destination_id AND r.destination_type='App\Models\StandaloneDocker'
- LEFT JOIN swarm_dockers w ON w.id=r.destination_id AND r.destination_type='App\Models\SwarmDocker'
+ FROM `+k.Table+` r`+apiwrite.DestinationJoins+`
  LEFT JOIN servers s ON s.id=COALESCE(d.server_id,w.server_id) AND s.deleted_at IS NULL
  WHERE r.environment_id=$1 AND r.id<>0 AND r.deleted_at IS NULL ORDER BY r.id`, environment)
 	if err != nil {

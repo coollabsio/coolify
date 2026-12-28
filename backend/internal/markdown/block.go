@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"app/internal/phpvalue"
 )
 
 type kind int
@@ -494,7 +496,7 @@ func tableColumns(line string) (columns []string) {
 }
 
 func splitRow(line string) (cells []string) {
-	line = trim(line)
+	line = phpvalue.Trim(line)
 	var cell strings.Builder
 	for i := 0; i < len(line); i++ {
 		switch {
@@ -514,6 +516,3 @@ func splitRow(line string) (cells []string) {
 	}
 	return cells
 }
-
-// trim is trim() of PHP.
-func trim(text string) string { return strings.Trim(text, " \t\n\r\x00\x0B") }

@@ -17,10 +17,10 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/config"
 	"app/internal/containerfiles"
-	"app/internal/databaseops"
 	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/stopping"
@@ -151,7 +151,7 @@ func Show(p *resources.Page) (*webauth.Response, error) {
 	}
 	route := p.Context.Route.Name
 	return p.Render("Resource/Files", inertia.P(
-		"title", resourcepage.Shortened(p.Record.Text("name"))+" > Files | Coolify",
+		"title", phpvalue.Shorten(p.Record.Text("name"), 10)+" > Files | Coolify",
 		"layout", inertia.Lazy(func() (any, error) { return resources.Layout(p, route) }),
 		"navContext", resources.NavContext(p),
 		"breadcrumbs", inertia.Lazy(func() (any, error) { return resources.Breadcrumbs(p) }),
@@ -190,7 +190,7 @@ func (f *files) failed(err error, data ...any) (*webauth.Response, error) {
 	if !ok {
 		return nil, err
 	}
-	return resources.Toasts(f.Context, inertia.P(data...), resourcepage.Toast("error", resources.E(message)))
+	return resources.Toasts(f.Context, inertia.P(data...), resourcepage.Toast("error", phpvalue.EscapeHTML(message)))
 }
 
 // place is the folder that the client has open.
@@ -511,7 +511,7 @@ func (p *place) download(target, name string) (*webauth.Response, error) {
 		return nil, err
 	}
 	if storage != 0 {
-		id := databaseops.UUID()
+		id := phpvalue.UUID()
 		if ok, err := webdownload.Reserve(p.Context, cache, id); err != nil {
 			return nil, err
 		} else if !ok {
@@ -523,7 +523,7 @@ func (p *place) download(target, name string) (*webauth.Response, error) {
 			return nil, err
 		}
 		return resources.Toasts(p.Context, inertia.P("pending", id),
-			resources.Toast{Type: "info", Title: "Info", Text: resources.E("Preparing " + name + ". The download starts when it is ready.")})
+			resources.Toast{Type: "info", Title: "Info", Text: phpvalue.EscapeHTML("Preparing " + name + ". The download starts when it is ready.")})
 	}
 	token := str.Random(64)
 	err = cache.PutValue(p, "file-browser-download:"+token, map[string]any{"user_id": p.User.ID, "resource_type": p.class, "resource_id": p.id,

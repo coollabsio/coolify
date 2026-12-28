@@ -33,7 +33,7 @@ func (c *call) minutes() (int64, *response, error) {
 	if c.args.Has("minutes") {
 		value = c.args.Get("minutes")
 	}
-	minutes, ok := validInt(value)
+	minutes, ok := apiwrite.FilterInt(value)
 	if !ok || minutes < 1 {
 		refused, err := c.fail("minutes must be a positive integer.")
 		return 0, refused, err

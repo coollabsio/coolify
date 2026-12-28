@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"app/database/migrations"
+	"app/internal/phpvalue"
 
 	"go.laravel.com/db"
 	"go.laravel.com/db/postgres"
@@ -97,18 +98,9 @@ func (m *Migrator) lock(ctx context.Context) (unlock func(), err error) {
 		if !waiting {
 			m.Log("Another container migrates this database. Waiting for it.")
 		}
-		if err := sleep(ctx, time.Second); err != nil {
+		if err := phpvalue.Sleep(ctx, time.Second); err != nil {
 			return nil, err
 		}
-	}
-}
-
-func sleep(ctx context.Context, d time.Duration) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(d):
-		return nil
 	}
 }
 
@@ -120,7 +112,7 @@ func (m *Migrator) retry(ctx context.Context, fn func() error) error {
 			return err
 		}
 		m.Log("Migration deadlocked with another database session, retrying (%d/%d).", attempt, deadlockAttempts)
-		if err := sleep(ctx, time.Duration(attempt)*5*time.Second); err != nil {
+		if err := phpvalue.Sleep(ctx, time.Duration(attempt)*5*time.Second); err != nil {
 			return err
 		}
 	}

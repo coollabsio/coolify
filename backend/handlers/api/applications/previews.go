@@ -79,7 +79,7 @@ func CreatePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 	id := apiwrite.Int(in.Get("pull_request_id"))
 	var tag any
-	if text := apiwrite.Trim(in.Text("docker_tag")); apiwrite.Bool(text) {
+	if text := phpvalue.StrTrim(in.Text("docker_tag")); apiwrite.Bool(text) {
 		tag = text
 	}
 	model, err := models.Of[models.Application](app.Record)
@@ -218,7 +218,7 @@ func ApprovePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs := in.Validate(nil, apiwrite.F("commit", "required", "string", `regex:/^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/`)); errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	commit := apiwrite.Lower(in.Text("commit"))
+	commit := phpvalue.ASCIILower(in.Text("commit"))
 	current, err := models.Load[models.ApplicationPreview](c.Ctx, "id=$1", preview.ID)
 	if err != nil {
 		return nil, err
@@ -257,7 +257,7 @@ func ApprovePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 	case deployqueue.StatusQueued:
 		message = "Commit approved. Preview deployment queued."
 	}
-	return apiwrite.JSON(200, apiwrite.M("message", message, "deployment_uuid", deployresource.NullableUUID(result.UUID)))
+	return apiwrite.JSON(200, apiwrite.M("message", message, "deployment_uuid", phpvalue.OrNil(result.UUID)))
 }
 
 func routedApplication(c *apiwrite.Call, ability string) (*apiwrite.Resource, error) {

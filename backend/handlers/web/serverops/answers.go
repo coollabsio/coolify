@@ -2,51 +2,27 @@ package serverops
 
 import (
 	"errors"
-	"html"
 	"net/http"
-	"strings"
 
-	"app/internal/apiwrite"
 	"app/internal/compose/yaml"
 	"app/internal/dns"
 	"app/internal/inertia"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 	"app/internal/proxy"
 	"app/internal/remote"
+	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 )
-
-// escape is e().
-func escape(text string) string {
-	return strings.NewReplacer("&#34;", "&quot;", "&#39;", "&#039;").Replace(html.EscapeString(strings.ToValidUTF8(text, "�")))
-}
-
-// refusal is an exception of PHP code with a text for the user.
-type refusal string
-
-func (r refusal) Error() string { return string(r) }
-
-// invalidForm is a ValidationException that an action turns into a toast.
-type invalidForm struct{ *apiwrite.Errors }
-
-func (e invalidForm) Error() string { return e.Summary() }
-
-// firstMessages maps each field to its first message.
-func firstMessages(errs *apiwrite.Errors) inertia.Props {
-	out := inertia.Props{}
-	for _, field := range errs.Fields() {
-		out = append(out, inertia.Prop{Name: field, Value: errs.FirstOf(field)})
-	}
-	return out
-}
 
 // messageOf is $e->getMessage() for the errors that PHP shows to the user. Any other error is a defect: it gives a 500
 // and goes to the log.
 func messageOf(err error) (string, bool) {
 	var (
-		text    refusal
+		text    webauth.Refusal
 		command *remote.Error
-		form    invalidForm
+		form    webaction.InvalidForm
 		abort   *webauth.Abort
 		proxied proxy.Refusal
 		ports   *proxy.ConfigurationError
@@ -71,6 +47,7 @@ func messageOf(err error) (string, bool) {
 	return "", false
 }
 
+// toast has the text as HTML.
 type toast struct{ kind, html string }
 
 // toasts is AnswersWithToasts::toasts().
@@ -92,20 +69,11 @@ func errorToast(c *webauth.Context, err error, data inertia.Props) (*webauth.Res
 	if !ok {
 		return nil, err
 	}
-	var form invalidForm
+	var form webaction.InvalidForm
 	if errors.As(err, &form) {
-		data = data.With("errors", firstMessages(form.Errors))
+		data = data.With("errors", webaction.FirstMessages(form.Errors))
 	}
-	return toasts(c, []toast{{"error", escape(text)}}, data)
-}
-
-// dialog is the answer of components/ui/ModalConfirmation.svelte.
-func dialog(c *webauth.Context, kind, html string) (*webauth.Response, error) {
-	title := "Error"
-	if kind == "success" {
-		title = "Success"
-	}
-	return c.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", kind, "title", title, "description", html)))
+	return toasts(c, []toast{{"error", phpvalue.EscapeHTML(text)}}, data)
 }
 
 func dialogError(c *webauth.Context, err error) (*webauth.Response, error) {
@@ -113,14 +81,5 @@ func dialogError(c *webauth.Context, err error) (*webauth.Response, error) {
 	if !ok {
 		return nil, err
 	}
-	return dialog(c, "error", escape(text))
-}
-
-// flashToast is AnswersWithServerPage::flashToast(). The text is HTML.
-func flashToast(c *webauth.Context, kind, html string) {
-	title := "Error"
-	if kind == "success" {
-		title = "Success"
-	}
-	c.Flash("toast", map[string]any{"type": kind, "title": title, "description": html})
+	return webshell.AnswerToast(c, webshell.Toast("error", text))
 }

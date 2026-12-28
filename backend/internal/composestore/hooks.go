@@ -65,7 +65,7 @@ func serviceSaving(u *apiwrite.Unit, service *apiwrite.Record) error {
 		if err != nil {
 			return err
 		}
-		if err := owner.AuthorizeComposeReferences(String(service.Original("docker_compose_raw")), service.Text("docker_compose_raw"), envvars.AllowWithoutUser); err != nil {
+		if err := owner.AuthorizeComposeReferences(apiwrite.String(service.Original("docker_compose_raw")), service.Text("docker_compose_raw"), envvars.AllowWithoutUser); err != nil {
 			return err
 		}
 	}
@@ -145,7 +145,7 @@ func originalText(rec *apiwrite.Record, field string) *string {
 	if value == nil {
 		return nil
 	}
-	return new(String(value))
+	return new(apiwrite.String(value))
 }
 
 func partDeleting(u *apiwrite.Unit, part *apiwrite.Record) error {

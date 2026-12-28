@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"strings"
 
+	"app/internal/outbound"
 	"app/internal/phpvalue"
 )
 
@@ -88,7 +89,7 @@ func resolveAddresses(ctx context.Context, public4, public6, ssh string, tunnel 
 }
 
 func (a *Addresses) add(value string) {
-	ip, ok := parseIP(value)
+	ip, ok := outbound.ParseIP(value)
 	switch {
 	case !ok:
 	case ip.Is4() && a.V4 == "":
@@ -128,17 +129,12 @@ func (a Addresses) First() string {
 	return ""
 }
 
-func parseIP(value string) (netip.Addr, bool) {
-	ip, err := netip.ParseAddr(value)
-	return ip, err == nil && ip.Zone() == ""
-}
-
 var cgnat = netip.MustParsePrefix("100.64.0.0/10")
 
 // IsPublic is DnsRecordHints::isPublicAddress(): filter_var with its private
 // and reserved range flags, and the CGNAT and multicast checks.
 func IsPublic(address string) bool {
-	ip, ok := parseIP(address)
+	ip, ok := outbound.ParseIP(address)
 	if !ok {
 		return false
 	}
@@ -156,8 +152,8 @@ func IsPublic(address string) bool {
 // SameAddress is DnsRecordHints::sameAddress(): addresses compare in binary
 // form, other values as text.
 func SameAddress(a, b string) bool {
-	first, ok1 := parseIP(phpvalue.Trim(a))
-	second, ok2 := parseIP(phpvalue.Trim(b))
+	first, ok1 := outbound.ParseIP(phpvalue.Trim(a))
+	second, ok2 := outbound.ParseIP(phpvalue.Trim(b))
 	if ok1 && ok2 {
 		return first == second
 	}
@@ -171,7 +167,7 @@ func hostAddress(ctx context.Context, value string) string {
 	if value == "" {
 		return ""
 	}
-	if _, ok := parseIP(value); ok {
+	if _, ok := outbound.ParseIP(value); ok {
 		return value
 	}
 	for _, family := range []string{"ip4", "ip6"} {

@@ -12,6 +12,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/jobs/backups"
+	"app/internal/phptime"
 	"app/internal/schedule"
 	"app/internal/scheduler"
 	"app/models"
@@ -153,11 +154,11 @@ func (c *Console) lastScheduled(key string) (string, error) {
 	if err != nil || at == nil {
 		return "never", err
 	}
-	return at.UTC().Format("2006-01-02T15:04:05-07:00"), nil
+	return phptime.ISO(*at), nil
 }
 
 func diagnoseSchedules(c *Console) error {
-	beat, found, err := c.cache().Get(c, "scheduled-job-manager:heartbeat")
+	beat, found, err := c.Cache().Get(c, "scheduled-job-manager:heartbeat")
 	if err != nil {
 		return err
 	}
@@ -280,7 +281,7 @@ func diagnoseServerJobs(c *Console) error {
 		slot := s.id % (20 * 60)
 		for _, job := range [][2]string{{"server-patch-check-v2:", cmp.Or(s.patch, fmt.Sprintf("%d %d * * 0", slot%60, 4+slot/60))}, {"sentinel-version-check-v2:", fmt.Sprintf("%d * * * *", s.id%60)},
 			{"server-check:", check}, {"server-storage-check:", s.storage}} {
-			value, found, err := c.cache().Get(c, job[0]+id)
+			value, found, err := c.Cache().Get(c, job[0]+id)
 			if err != nil {
 				return err
 			}

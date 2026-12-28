@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 )
 
 var (
@@ -39,14 +40,14 @@ func CheckFluentBit(value any, parsersOnly bool) string {
 	}
 	section, forward := "", false
 	for i, line := range lineEnd.Split(text, -1) {
-		line = strings.Trim(line, " \t\n\r\x00\v")
+		line = phpvalue.Trim(line)
 		number := i + 1
 		if line == "" || line[0] == '#' {
 			continue
 		}
 		switch line[0] {
 		case '@':
-			if directive := lower(space.Split(line, 2)[0]); parsersOnly || directive != "@set" {
+			if directive := phpvalue.ASCIILower(space.Split(line, 2)[0]); parsersOnly || directive != "@set" {
 				return fmt.Sprintf("line %d uses the %s directive.", number, directive)
 			}
 			continue
@@ -64,15 +65,15 @@ func CheckFluentBit(value any, parsersOnly bool) string {
 			return fmt.Sprintf("line %d is outside a section.", number)
 		}
 		parts := append(space.Split(line, 2), "")
-		key := lower(parts[0])
+		key := phpvalue.ASCIILower(parts[0])
 		switch {
 		case !validKey.MatchString(key):
 			return fmt.Sprintf("line %d has an invalid key.", number)
 		case key == "plugins_file":
 			return fmt.Sprintf("line %d uses the %s key.", number, key)
 		case key == "name" && slices.Contains(pluginSections, section):
-			plugin, _, _ := strings.Cut(strings.Trim(parts[1], " \t\n\r\x00\v"), "://")
-			plugin = lower(plugin)
+			plugin, _, _ := strings.Cut(phpvalue.Trim(parts[1]), "://")
+			plugin = phpvalue.ASCIILower(plugin)
 			if !validPlugin.MatchString(plugin) {
 				return fmt.Sprintf("line %d must name a plugin literally.", number)
 			}
@@ -86,14 +87,4 @@ func CheckFluentBit(value any, parsersOnly bool) string {
 		return `it has no [INPUT] section with "Name forward". Containers send their logs to this input on port 24224.`
 	}
 	return ""
-}
-
-// lower is strtolower(), which changes only ASCII letters.
-func lower(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'A' && r <= 'Z' {
-			return r + 'a' - 'A'
-		}
-		return r
-	}, s)
 }

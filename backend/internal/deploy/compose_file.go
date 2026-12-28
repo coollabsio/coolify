@@ -338,16 +338,16 @@ func (d *deployment) fileMounts() (mounts []string) {
 // gpuReservation is gpuDeviceReservation().
 func (d *deployment) gpuReservation(options *php.Array) *php.Array {
 	device := php.Map("capabilities", php.List("gpu"))
-	if driver := trim(d.setting.GPUDriver); driver != "" {
+	if driver := phpvalue.Trim(d.setting.GPUDriver); driver != "" {
 		device.Set("driver", driver)
 	}
 	var ids []string
 	for id := range strings.SplitSeq(phpvalue.OrEmpty(d.setting.GPUDeviceIDs), ",") {
-		if id = trim(id); id != "" {
+		if id = phpvalue.Trim(id); id != "" {
 			ids = append(ids, id)
 		}
 	}
-	if count := trim(phpvalue.OrEmpty(d.setting.GPUCount)); count == "all" {
+	if count := phpvalue.Trim(phpvalue.OrEmpty(d.setting.GPUCount)); count == "all" {
 		device.Set("count", count)
 	} else if count != "" {
 		device.Set("count", php.Int(count))
@@ -363,7 +363,7 @@ func (d *deployment) gpuReservation(options *php.Array) *php.Array {
 // gpuOptions is parseGpuOptions(). It gives false for options that are not a list of key=value lines or a YAML mapping.
 func gpuOptions(text string) (options *php.Array, valid bool) {
 	options = php.NewArray()
-	if text = trim(text); text == "" {
+	if text = phpvalue.Trim(text); text == "" {
 		return options, true
 	}
 	parsed, err := yaml.Parse(text, yaml.DefaultMaxAliases)
@@ -383,14 +383,14 @@ func gpuOptions(text string) (options *php.Array, valid bool) {
 		return options, true
 	}
 	for _, line := range strings.Split(anyBreak.Replace(text), "\n") {
-		if line = trim(line); line == "" {
+		if line = phpvalue.Trim(line); line == "" {
 			continue
 		}
 		key, value, found := strings.Cut(line, "=")
-		if !found || trim(key) == "" {
+		if !found || phpvalue.Trim(key) == "" {
 			return php.NewArray(), false
 		}
-		options.Set(trim(key), trim(value))
+		options.Set(phpvalue.Trim(key), phpvalue.Trim(value))
 	}
 	return options, true
 }
@@ -468,14 +468,14 @@ func (d *deployment) containerLabels() []string {
 }
 
 func (d *deployment) saveCustomLabels(text string) {
-	d.check(d.application.Set("custom_labels", encode(text)))
+	d.check(d.application.Set("custom_labels", phpvalue.Base64(text)))
 	d.tx(func(u *apiwrite.Unit) error { return u.Save(d.application) })
 }
 
 // isBase64 is isBase64Encoded().
 func isBase64(text string) bool {
 	decoded, err := base64.StdEncoding.DecodeString(text)
-	return err == nil && encode(string(decoded)) == text
+	return err == nil && phpvalue.Base64(string(decoded)) == text
 }
 
 // previewLabels is previewCustomLabels(): the labels of the user that do not configure the proxy or Coolify.
@@ -488,8 +488,8 @@ func previewLabels(stored string) (labels []string) {
 		text = stored
 	}
 	for _, label := range labelLine.Split(text, -1) {
-		label = trim(label)
-		if key := php.StrTrim(variableName(label)); key != "" && !reservedLabel(key) {
+		label = phpvalue.Trim(label)
+		if key := phpvalue.StrTrim(variableName(label)); key != "" && !reservedLabel(key) {
 			labels = append(labels, label)
 		}
 	}

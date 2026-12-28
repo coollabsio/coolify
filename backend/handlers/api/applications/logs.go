@@ -2,7 +2,6 @@ package applications
 
 import (
 	"slices"
-	"strings"
 	"time"
 
 	"app/internal/apiwrite"
@@ -53,7 +52,7 @@ func logs(c *apiwrite.Call, ofPreview bool) (*apiwrite.Response, error) {
 	}
 	var i int
 	if name := containerlogs.Query(c, "service_name"); name != "" {
-		if i = slices.IndexFunc(containers, func(container stopping.Container) bool { return composeService(container.Labels) == name }); i < 0 {
+		if i = slices.IndexFunc(containers, func(container stopping.Container) bool { return container.ComposeService() == name }); i < 0 {
 			return nil, apiwrite.FailMessage(404, "No container found for service_name '"+name+"'.")
 		}
 	} else {
@@ -68,16 +67,4 @@ func logs(c *apiwrite.Call, ofPreview bool) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	return apiwrite.JSON(200, apiwrite.M("logs", text))
-}
-
-// composeService is the last label com.docker.compose.service, as in
-// format_docker_labels_to_json().
-func composeService(labels string) string {
-	name := ""
-	for label := range strings.SplitSeq(labels, ",") {
-		if value, ok := strings.CutPrefix(label, "com.docker.compose.service="); ok {
-			name = value
-		}
-	}
-	return name
 }

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/application"
 	"app/internal/canvasview"
 	"app/internal/inertia"
 	"app/internal/phptime"
@@ -69,7 +68,7 @@ func serverRows(c *webauth.Context, servers []*fleetServer) (rows []inertia.Prop
 			"status", label, "statusType", kind, "metricsUrl", metrics))
 	}
 	byName := slices.Clone(servers)
-	slices.SortStableFunc(byName, func(a, b *fleetServer) int { return application.CompareNatural(a.Name, b.Name) })
+	slices.SortStableFunc(byName, func(a, b *fleetServer) int { return phpvalue.CompareNatural(a.Name, b.Name) })
 	for _, column := range []struct {
 		name  string
 		value func(*fleetServer) string
@@ -78,7 +77,7 @@ func serverRows(c *webauth.Context, servers []*fleetServer) (rows []inertia.Prop
 		for i, direction := range []string{"asc", "desc"} {
 			sorted, uuids := slices.Clone(byName), []string{}
 			slices.SortStableFunc(sorted, func(a, b *fleetServer) int {
-				return application.CompareNatural(column.value(a), column.value(b)) * (1 - 2*i)
+				return phpvalue.CompareNatural(column.value(a), column.value(b)) * (1 - 2*i)
 			})
 			for _, s := range sorted[:min(dashboardItems, len(sorted))] {
 				uuids = append(uuids, s.UUID)
@@ -176,8 +175,8 @@ func latestDeployments(c *webauth.Context, access *webauth.Access) (any, error) 
 			label, kind := deploymentStatus(status, gate)
 			out = append(out, inertia.P("uuid", uuid, "url", link, "applicationName", application, "pullRequestId", nonZero(request),
 				"environmentPath", parents(" / ", project, environment), "serverName", host, "status", label, "statusType", kind, "spinning", status == "in_progress",
-				"createdAt", isoTime(created), "createdAtTitle", dayDateTime(created), "createdAtHuman", phptime.AgoOrNil(created, now),
-				"finishedAt", isoTime(finished), "finishedAtTitle", dayDateTime(finished), "finishedAtHuman", phptime.AgoOrNil(finished, now)))
+				"createdAt", phptime.ISOOrNil(created), "createdAtTitle", dayDateTime(created), "createdAtHuman", phptime.AgoOrNil(created, now),
+				"finishedAt", phptime.ISOOrNil(finished), "finishedAtTitle", dayDateTime(finished), "finishedAtHuman", phptime.AgoOrNil(finished, now)))
 			return nil
 		}, c.Team.ID, access.WholeTeam(), projects, environments, resources)
 	}
@@ -187,14 +186,6 @@ func latestDeployments(c *webauth.Context, access *webauth.Access) (any, error) 
 	}
 	recent, err := list(`d.status NOT IN ('in_progress','queued')`, "q.id DESC")
 	return inertia.P("active", active, "recent", recent), err
-}
-
-// isoTime is toIso8601String().
-func isoTime(t sql.NullTime) any {
-	if !t.Valid {
-		return nil
-	}
-	return t.Time.UTC().Format("2006-01-02T15:04:05-07:00")
 }
 
 func Show(c *webauth.Context) (*webauth.Response, error) {

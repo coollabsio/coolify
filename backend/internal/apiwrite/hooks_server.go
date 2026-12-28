@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 )
 
@@ -66,7 +67,7 @@ func init() {
 	RegisterHook("server", "created", serverCreated)
 	RegisterHook("server", "updated", func(*Unit, *Record) error { return nil }) // Server::flushIdentityMap()
 	RegisterHook("server", "deleted", func(u *Unit, rec *Record) error {
-		if err := u.deleteStars(rec); err != nil {
+		if err := u.DeleteStars(rec); err != nil {
 			return err
 		}
 		return u.failQueuedDeployments(rec.ID())
@@ -154,7 +155,7 @@ func defaultRedirectEnabled(_ *Unit, rec *Record) error {
 
 func serverSaving(_ *Unit, rec *Record) error {
 	if user := ServerUser(rec); Bool(user) {
-		if err := rec.Set("user", Trim(user)); err != nil {
+		if err := rec.Set("user", phpvalue.StrTrim(user)); err != nil {
 			return err
 		}
 	}
@@ -164,7 +165,7 @@ func serverSaving(_ *Unit, rec *Record) error {
 	}
 	previous := invalidServerIP.ReplaceAllString(String(rec.original.Get("ip")), "")
 	changed := slices.Contains(rec.Dirty(), "ip") && Bool(previous)
-	if err := rec.Set("ip", Trim(ip)); err != nil || !changed {
+	if err := rec.Set("ip", phpvalue.StrTrim(ip)); err != nil || !changed {
 		return err
 	}
 	return rec.Set("ip_previous", previous)
@@ -307,12 +308,6 @@ func serverCreated(u *Unit, rec *Record) error {
 	// PrivateKey::forgetTeamHasWeakKeys(), which the saved event does for a new server.
 	u.ForgetCache(fmt.Sprintf("team:%d:has-weak-private-keys", Int(rec.Raw("team_id"))))
 	return nil
-}
-
-// deleteStars is HasStars.
-func (u *Unit) deleteStars(rec *Record) error {
-	_, err := u.Tx.ExecContext(u.Ctx, "DELETE FROM stars WHERE starrable_type=$1 AND starrable_id=$2", rec.Model.Class, rec.ID())
-	return err
 }
 
 func serverForceDeleting(u *Unit, rec *Record) error {

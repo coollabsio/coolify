@@ -40,18 +40,11 @@ type refusal struct {
 
 func show(c *api.Context, kind parent, query func(*request) (*sql.Rows, *refusal, error)) {
 	w, r, p := c.W, c.R, c.P
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	reply := func(code int, body any) {
-		w.WriteHeader(code)
-		json.NewEncoder(w).Encode(body)
-	}
-	failed := func() { reply(500, map[string]string{"message": "Server Error"}) }
 	// Keep the permission check, task ownership, total and page in one snapshot.
 	ctx := r.Context()
 	tx, err := c.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
-		failed()
+		apipage.Failed(w)
 		return
 	}
 	defer tx.Rollback()
@@ -65,11 +58,11 @@ func show(c *api.Context, kind parent, query func(*request) (*sql.Rows, *refusal
  JOIN projects p ON p.id=e.project_id
  WHERE p.team_id=$1 AND r.uuid=$2 AND r.deleted_at IS NULL`, p.TeamID, uuid).Scan(&id, &project, &environment)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !p.CanReadResource(project, environment, uuid)) {
-		reply(404, map[string]string{"message": kind.missing})
+		apipage.Message(w, 404, kind.missing)
 		return
 	}
 	if err != nil {
-		failed()
+		apipage.Failed(w)
 		return
 	}
 
@@ -77,11 +70,11 @@ func show(c *api.Context, kind parent, query func(*request) (*sql.Rows, *refusal
 	// commands or output when the resource's sensitive grant is missing.
 	rows, refused, err := query(&request{c, tx, id, " FROM scheduled_tasks WHERE team_id=$1 AND " + kind.condition, p.CanReadResourceSecrets(project, environment, uuid)})
 	if refused != nil {
-		reply(refused.code, refused.body)
+		apipage.Write(w, refused.code, refused.body)
 		return
 	}
 	if err != nil {
-		failed()
+		apipage.Failed(w)
 		return
 	}
 	defer rows.Close()
@@ -89,16 +82,16 @@ func show(c *api.Context, kind parent, query func(*request) (*sql.Rows, *refusal
 	for rows.Next() {
 		var item json.RawMessage
 		if err := rows.Scan(&item); err != nil {
-			failed()
+			apipage.Failed(w)
 			return
 		}
 		result = append(result, item)
 	}
 	if rows.Err() != nil {
-		failed()
+		apipage.Failed(w)
 		return
 	}
-	reply(200, result)
+	apipage.Write(w, 200, result)
 }
 
 func taskRows(r *request) (*sql.Rows, *refusal, error) {

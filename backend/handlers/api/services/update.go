@@ -6,6 +6,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/composestore"
+	"app/internal/dns"
 	"app/internal/services"
 	"app/models"
 )
@@ -31,7 +32,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	if in.Boolean("instant_deploy", false) {
-		if !canDeploy(c) {
+		if !c.P.HasAbility("deploy") {
 			return nil, apiwrite.FailMessage(403, missingDeploy)
 		}
 		if err := c.Authorize("deploy", service); err != nil {
@@ -69,7 +70,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 
-	records := dnsOf(c, service.Record)
+	records := dns.Of(c, service.Record)
 	hostnames, err := records.HostnamesByModel()
 	if err != nil {
 		return nil, err
@@ -117,7 +118,7 @@ func setCompose(c *apiwrite.Call, service *apiwrite.Record, value any) error {
 	if err != nil {
 		return err
 	}
-	if !canDeploy(c) {
+	if !c.P.HasAbility("deploy") {
 		store, err := composestore.LoadService(c.Unit, service)
 		if err != nil {
 			return err

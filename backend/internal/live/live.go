@@ -91,6 +91,14 @@ type Overlap struct {
 // fails such a job before handle() runs.
 var ErrMissingModel = errors.New("a model of the job no longer exists")
 
+// Missing is ErrMissingModel for a query without a row, and any other error as it is.
+func Missing(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrMissingModel
+	}
+	return err
+}
+
 type (
 	attemptKey struct{}
 	idKey      struct{}

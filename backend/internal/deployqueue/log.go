@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/redaction"
 	"app/internal/remote"
 	"app/models"
@@ -87,7 +88,7 @@ func (l *Log) Add(u *apiwrite.Unit, added ...Entry) error {
 
 // append adds an entry, and once the hint that the log hides values.
 func (l *Log) append(entries []any, e Entry, now time.Time) []any {
-	text := apiwrite.Trim(e.Text)
+	text := phpvalue.StrTrim(e.Text)
 	if strings.HasPrefix(text, "╔") {
 		text = "\n" + text
 	}

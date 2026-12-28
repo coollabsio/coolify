@@ -51,10 +51,10 @@ func init() {
 func databaseStatus(value string) string {
 	if state, rest, found := strings.Cut(value, "("); found {
 		health, _, _ := strings.Cut(rest, ")")
-		return Trim(state) + ":" + Trim(health)
+		return phpvalue.StrTrim(state) + ":" + phpvalue.StrTrim(health)
 	}
 	if state, health, found := strings.Cut(value, ":"); found {
-		return Trim(state) + ":" + Trim(health)
+		return phpvalue.StrTrim(state) + ":" + phpvalue.StrTrim(health)
 	}
 	return value + ":unhealthy"
 }

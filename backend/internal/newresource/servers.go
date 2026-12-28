@@ -76,7 +76,7 @@ type Server struct {
 	settings *models.ServerSetting
 }
 
-func (s Server) Swarm() bool { return s.settings.IsSwarmManager || s.settings.IsSwarmWorker }
+func (s Server) Swarm() bool { return s.settings.IsSwarm() }
 
 // UsableServers are Server::isUsable() where the user can place resources, and Server::isUsableBuildServer(), by name.
 func UsableServers(c *webauth.Context, u *apiwrite.Unit) (servers, builders []Server, err error) {

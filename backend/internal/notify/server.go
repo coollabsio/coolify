@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -60,26 +61,8 @@ func decodeMap(raw json.RawMessage) *apiwrite.Map {
 	return apiwrite.M()
 }
 
-// items returns the values of a list.
-func items(value any) []any {
-	switch v := value.(type) {
-	case []any:
-		return v
-	case *apiwrite.Map:
-		if v == nil {
-			return nil
-		}
-		var all []any
-		for _, key := range v.Keys() {
-			all = append(all, v.Get(key))
-		}
-		return all
-	}
-	return nil
-}
-
 func texts(value any) (list []string) {
-	for _, item := range items(value) {
+	for _, item := range phpvalue.Items(value) {
 		list = append(list, apiwrite.String(item))
 	}
 	return list
@@ -113,7 +96,7 @@ func securityUpdates(b *builder) *Notification {
 	if failed && len(failures) > 0 {
 		lines = append(lines, "Errors:")
 		for _, failure := range firstFailures {
-			lines = append(lines, "- "+limit(failure, 300))
+			lines = append(lines, "- "+phpvalue.Shorten(failure, 300))
 		}
 	}
 	if reboot {
@@ -274,13 +257,6 @@ func unreachable(b *builder) *Notification {
 	return n
 }
 
-func ucfirst(text string) string {
-	if text != "" && text[0] >= 'a' && text[0] <= 'z' {
-		return string(text[0]-32) + text[1:]
-	}
-	return text
-}
-
 type packageUpdate struct{ Name, From, To, Architecture, Repository, Security string }
 
 func patchCheck(b *builder) *Notification {
@@ -295,7 +271,7 @@ func patchCheck(b *builder) *Notification {
 	}
 	osID, manager := or(data.Get("osId"), "unknown"), or(data.Get("package_manager"), "unknown")
 	head := func(bullet string) string {
-		return bullet + " OS: " + ucfirst(osID) + "\n" + bullet + " Package Manager: " + manager + "\n"
+		return bullet + " OS: " + phpvalue.UCFirst(osID) + "\n" + bullet + " Package Manager: " + manager + "\n"
 	}
 	if failure := data.Get("error"); failure != nil {
 		text := apiwrite.String(failure)
@@ -308,14 +284,14 @@ func patchCheck(b *builder) *Notification {
 		n.cards("Server patch check failed", "error", title+"Error Details:\n"+details("•"), title+"Error Details:\n"+details("-"), link("Manage Server", url))
 		n.telegram = "❌ Coolify: " + title + "📊 Error Details:\n" + details("•")
 		n.webhook = s.webhook(false, "Failed to check patches", "server_patch_check_error", "os_id", osID, "package_manager", manager, "error", failure, "url", url)
-		n.mail = email("Coolify: [ERROR] Failed to check patches on "+s.name, "server-patches-error", "name", s.name, "error", text, "osId", ucfirst(osID), "package_manager", manager, "server_url", url)
+		n.mail = email("Coolify: [ERROR] Failed to check patches on "+s.name, "server-patches-error", "name", s.name, "error", text, "osId", phpvalue.UCFirst(osID), "package_manager", manager, "server_url", url)
 		return n
 	}
 
 	total, security := apiwrite.Int(data.Get("total_updates")), data.Get("security_updates")
 	var updates, risky []packageUpdate
 	named := 0 // ntfy and Gotify find critical packages by name.
-	for _, item := range items(data.Get("updates")) {
+	for _, item := range phpvalue.Items(data.Get("updates")) {
 		p, _ := item.(*apiwrite.Map)
 		if p == nil {
 			continue
@@ -396,7 +372,7 @@ func patchCheck(b *builder) *Notification {
 	n.webhook = s.webhook(false, "Server patches available", "server_patch_check", "total_updates", total, "os_id", osID, "package_manager", manager, "updates", list,
 		"critical_packages_count", len(risky), "security_updates", security, "automatic_security_updates", isAutomatic, "reboot_required", data.Get("reboot_required"), "url", url)
 	values := []any{"name", s.name, "total_updates", int(total), "updates", updates, "critical", risky, "automatic", automatic, "others", others,
-		"reboot_required", apiwrite.Bool(data.Get("reboot_required")), "osId", ucfirst(osID), "package_manager", manager, "server_url", url}
+		"reboot_required", apiwrite.Bool(data.Get("reboot_required")), "osId", phpvalue.UCFirst(osID), "package_manager", manager, "server_url", url}
 	if security != nil {
 		values = append(values, "security_updates", apiwrite.Int(security), "other_updates", max(0, total-apiwrite.Int(security)))
 	}

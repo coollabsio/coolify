@@ -4,14 +4,13 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strconv"
-	"strings"
 
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/envvars"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/services"
 	"app/internal/sitearchive"
@@ -46,12 +45,12 @@ func Caught(p *resources.Page, err error, data ...any) (*webauth.Response, error
 	if !ok {
 		return nil, err
 	}
-	return resources.Toasts(p.Context, inertia.P(data...), Failure(resources.E(message)))
+	return resources.Toasts(p.Context, inertia.P(data...), Failure(phpvalue.EscapeHTML(message)))
 }
 
 // Toast is a toast with the title Success or Error.
 func Toast(kind, text string) resources.Toast {
-	return resources.Toast{Type: kind, Title: strings.ToUpper(kind[:1]) + kind[1:], Text: text}
+	return resources.Toast{Type: kind, Title: phpvalue.UCFirst(kind), Text: text}
 }
 
 func Success(text string) resources.Toast { return Toast("success", text) }
@@ -74,13 +73,7 @@ func Shown(err error) (string, bool) {
 		return abort.Message, true
 	}
 	if invalid, ok := errors.AsType[*webauth.Invalid](err); ok {
-		message := invalid.Errors[0].Message
-		if more := len(invalid.Errors) - 1; more == 1 {
-			message += " (and 1 more error)"
-		} else if more > 1 {
-			message += " (and " + strconv.Itoa(more) + " more errors)"
-		}
-		return message, true
+		return invalid.Summary(), true
 	}
 	if failed, ok := errors.AsType[*remote.Error](err); ok {
 		return failed.Message, true

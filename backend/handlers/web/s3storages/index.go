@@ -2,7 +2,6 @@
 package s3storages
 
 import (
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -12,7 +11,6 @@ import (
 	"app/internal/sshkeys"
 	"app/internal/storageprobe"
 	"app/internal/webauth"
-	"app/internal/webform"
 	"app/internal/webshell"
 	"app/models"
 )
@@ -141,9 +139,9 @@ func Store(c *webauth.Context) (*webauth.Response, error) {
 func failed(c *webauth.Context, html string, resetS3Fields bool) (*webauth.Response, error) {
 	const title = "Failed to create storage."
 	if c.WantsJSON() {
-		return c.JSON(422, inertia.P("toast", inertia.P("type", "error", "title", title, "description", html), "resetS3Fields", resetS3Fields))
+		return c.JSON(422, inertia.P("toast", webshell.TitledToast("error", title, html), "resetS3Fields", resetS3Fields))
 	}
-	webform.TitledToast(c, "error", title, html)
+	webshell.FlashToast(c, webshell.TitledToast("error", title, html))
 	if resetS3Fields {
 		c.Flash("resetS3Fields", true)
 	}
@@ -153,8 +151,8 @@ func failed(c *webauth.Context, html string, resetS3Fields bool) (*webauth.Respo
 
 // withSettingsLink is CreateS3Storage::errorDescription(): the address of the instance settings becomes a link.
 func withSettingsLink(c *webauth.Context, message string) string {
-	settings := webform.Escape(c.RouteURL("settings.advanced") + "#endpoint-section")
-	return strings.ReplaceAll(webform.Escape(message), settings, `<a class="font-medium underline" href="`+settings+`">Set them here.</a>`)
+	settings := phpvalue.EscapeHTML(c.RouteURL("settings.advanced") + "#endpoint-section")
+	return strings.ReplaceAll(phpvalue.EscapeHTML(message), settings, `<a class="font-medium underline" href="`+settings+`">Set them here.</a>`)
 }
 
 // parts are the text fields of an address in a form.
@@ -179,7 +177,7 @@ func scalar(value any) string {
 // composeURL is DomainUrlParts::compose().
 func composeURL(parts map[string]string) string {
 	scheme, port, path := "https", phpvalue.Trim(parts["port"]), phpvalue.Trim(parts["path"])
-	if lower(phpvalue.Trim(parts["scheme"])) == "http" {
+	if phpvalue.ASCIILower(phpvalue.Trim(parts["scheme"])) == "http" {
 		scheme = "http"
 	}
 	if path != "" && !strings.ContainsRune("/?#", rune(path[0])) {
@@ -194,10 +192,10 @@ func composeURL(parts map[string]string) string {
 // splitURL is DomainUrlParts::split().
 func splitURL(address string) inertia.Props {
 	parsed, ok := phpvalue.ParseURL(address)
-	if webform.Blank(address) || !ok || webform.Blank(parsed.Host) {
+	if apiwrite.Blank(address) || !ok || apiwrite.Blank(parsed.Host) {
 		return inertia.P("scheme", "https", "host", "", "port", "", "path", "")
 	}
-	scheme, path := lower(parsed.Scheme), parsed.Path
+	scheme, path := phpvalue.ASCIILower(parsed.Scheme), parsed.Path
 	if scheme != "http" {
 		scheme = "https"
 	}
@@ -229,7 +227,7 @@ func serverEndpoint(kind string, parts map[string]string) string {
 	path := ""
 	for segment := range strings.SplitSeq(phpvalue.Trim(parts["path"]), "/") {
 		if segment != "" {
-			path += "/" + strings.ReplaceAll(url.QueryEscape(segment), "+", "%20")
+			path += "/" + phpvalue.RawURLEncode(segment)
 		}
 	}
 	return kind + "://" + host + port + path
@@ -239,14 +237,4 @@ func serverEndpoint(kind string, parts map[string]string) string {
 func splitServer(endpoint string) inertia.Props {
 	parsed, _ := phpvalue.ParseURL(endpoint)
 	return inertia.P("host", strings.Trim(parsed.Host, "[]"), "port", port(parsed), "path", strings.Trim(storageprobe.EndpointPath(endpoint), "/"))
-}
-
-// lower is strtolower(), which changes only ASCII letters.
-func lower(text string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'A' && r <= 'Z' {
-			return r + 'a' - 'A'
-		}
-		return r
-	}, text)
 }

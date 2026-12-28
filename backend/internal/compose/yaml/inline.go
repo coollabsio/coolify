@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 var (
@@ -26,7 +27,7 @@ var (
 
 // inline is Inline::parse.
 func (p *parser) inline(value string) any {
-	value = php.TrimSpace(value)
+	value = phpvalue.Trim(value)
 	if value == "" {
 		return ""
 	}
@@ -87,7 +88,7 @@ func (p *parser) scalar(text, delimiters string, i *int, evaluate bool) (value a
 		if length < 0 || strings.IndexByte(delimiters, text[*i+length]) < 0 {
 			fail(p.state.line+1, "", `Malformed inline YAML string: "%s".`, text)
 		}
-		output = php.TrimSpace(text[*i : *i+length])
+		output = phpvalue.Trim(text[*i : *i+length])
 		*i += length
 	}
 	if output != "" && strings.IndexByte("@`|>%", output[0]) >= 0 {
@@ -363,7 +364,7 @@ func mergeable(value any) (*php.Array, bool) {
 
 // evaluate gives a plain scalar its type.
 func (p *parser) evaluate(scalar string) (value any, quoted bool) {
-	scalar = php.TrimSpace(scalar)
+	scalar = phpvalue.Trim(scalar)
 	if strings.HasPrefix(scalar, "*") {
 		name := stripComment(scalar[1:])
 		if name == "" {
@@ -376,7 +377,7 @@ func (p *parser) evaluate(scalar string) (value any, quoted bool) {
 		p.countAlias(refValue, p.state.line+1, "")
 		return php.CloneValue(refValue), false
 	}
-	lower := php.Lower(scalar)
+	lower := phpvalue.ASCIILower(scalar)
 	switch lower {
 	case "null", "", "~":
 		return nil, false

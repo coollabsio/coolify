@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -74,7 +73,7 @@ type reply struct{ *outbound.Response }
 // at is $response->json($path).
 func (r *reply) at(path string) any {
 	value, _ := apiwrite.Decode(r.Body)
-	return dig(value, path)
+	return phpvalue.Dig(value, path)
 }
 
 func (r *reply) items(path string) []any {
@@ -82,20 +81,12 @@ func (r *reply) items(path string) []any {
 	return list
 }
 
-func dig(value any, path string) any {
-	for key := range strings.SplitSeq(path, ".") {
-		m, _ := value.(*phpvalue.Map)
-		value = m.Get(key)
-	}
-	return value
-}
-
 // query is http_build_query() after array_filter().
 func query(pairs ...string) string {
 	var parts []string
 	for i := 0; i < len(pairs); i += 2 {
 		if pairs[i+1] != "" && pairs[i+1] != "0" {
-			parts = append(parts, pairs[i]+"="+strings.ReplaceAll(url.QueryEscape(pairs[i+1]), "+", "%20"))
+			parts = append(parts, pairs[i]+"="+phpvalue.RawURLEncode(pairs[i+1]))
 		}
 	}
 	return "?" + strings.Join(parts, "&")
@@ -128,7 +119,7 @@ func absoluteName(z *Zone, name string) string {
 	if name == "@" {
 		return z.Name
 	}
-	return asciiLower(name) + "." + z.Name
+	return phpvalue.ASCIILower(name) + "." + z.Name
 }
 
 // recordValue ends a CNAME target with a dot, which makes it a full name.
@@ -150,7 +141,7 @@ func shownValue(kind, value string) string {
 // ownership comment, for providers without record comments.
 func ownershipName(z *Zone, hostname, kind string) (string, error) {
 	hostname = Normalize(hostname)
-	prefix := "_coolify-" + asciiLower(kind)
+	prefix := "_coolify-" + phpvalue.ASCIILower(kind)
 	name := prefix + "-" + hostname
 	if hostname == z.Name {
 		name = prefix + "." + z.Name

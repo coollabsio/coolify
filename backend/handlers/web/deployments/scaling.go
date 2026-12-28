@@ -8,19 +8,13 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/models"
 )
 
 // Scaling is the section with the servers, the replicas and the load balancer of an application.
 var Scaling = resources.Section{Component: "Scaling", Props: scalingProps}
-
-func orNull(text string) any {
-	if text == "" {
-		return nil
-	}
-	return text
-}
 
 func scalingProps(p *resources.Page) (inertia.Props, error) {
 	servers, err := serversProps(p)
@@ -69,7 +63,7 @@ func scalingProps(p *resources.Page) (inertia.Props, error) {
 		"canUpdate", update, "isCompose", app.Text("build_pack") == "dockercompose", "replicas", count, "maxReplicas", 20, "hasPersistentStorages", volumes, "clientIpStrategy", "client_ip",
 		"form", inertia.P("replicas", count, "loadBalancerStrategy", current, "isStickySessionEnabled", apiwrite.Bool(app.Get("is_sticky_session_enabled")),
 			"stickySessionCookieName", app.Text("sticky_session_cookie_name"), "stickySessionMaxAge", maxAge),
-		"unavailableReason", orNull(replicas), "loadBalancerUnavailableReason", orNull(balancer), "strategies", strategies, "stickySessionDurations", durations,
+		"unavailableReason", phpvalue.OrNil(replicas), "loadBalancerUnavailableReason", phpvalue.OrNil(balancer), "strategies", strategies, "stickySessionDurations", durations,
 		"supportsStickySessionMaxAge", app.SupportsStickyMaxAge(), "url", p.Link("scaling.save"))), nil
 }
 
@@ -100,12 +94,12 @@ func SaveScaling(p *resources.Page) (*webauth.Response, error) {
 		if reason, err := app.ReplicasUnavailable(); err != nil {
 			return nil, err
 		} else if reason != "" {
-			return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: "Failed to save replicas.", Text: resources.E(reason)})
+			return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: "Failed to save replicas.", Text: phpvalue.EscapeHTML(reason)})
 		}
 	}
 	if strategy != app.Text("load_balancer_strategy") {
 		if reason := app.StrategyUnavailable(strategy); reason != "" {
-			return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: "Failed to save the load balancer.", Text: resources.E(reason)})
+			return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: "Failed to save the load balancer.", Text: phpvalue.EscapeHTML(reason)})
 		}
 	}
 	var maxAge any

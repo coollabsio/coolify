@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/phptime"
 	"app/internal/remote"
 )
 
@@ -70,7 +71,7 @@ func (r *StartRun) append(stream, text string, order int64) {
 // MarkFailed is ResourceStartActivity::markFailed(): it adds the redacted reason to the output.
 func (r *StartRun) MarkFailed(ctx context.Context, message string) error {
 	message = remote.Redact(message, nil, nil)
-	r.row.merge("status", Failed, "error", message, "failed_at", iso8601(r.now()))
+	r.row.merge("status", Failed, "error", message, "failed_at", phptime.ISO(r.now()))
 	if r.row.properties.Get("exitCode") == nil {
 		r.row.merge("exitCode", int64(1))
 	}

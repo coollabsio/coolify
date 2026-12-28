@@ -8,6 +8,7 @@ import (
 
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
+	"app/internal/phpvalue"
 )
 
 // These functions are for the deployment of a Compose application.
@@ -136,7 +137,7 @@ func rawBindCommand(volume any, directory string) string {
 	if strings.ContainsFunc(source, func(r rune) bool { return r < ' ' || r == 0x7f }) {
 		fail("Invalid volume source: contains a control character.")
 	}
-	if source = php.TrimSpace(source); source == "" {
+	if source = phpvalue.Trim(source); source == "" {
 		fail("Invalid volume source: path is empty.")
 	}
 	checkBindSource(source)
@@ -156,7 +157,7 @@ func withRawLabels(labels *php.Array, uuid string) *php.Array {
 	kept := php.NewArray()
 	for _, label := range labels.Values() {
 		line, isText := label.(string)
-		if !isText || !slices.Contains(managed.StringKeys(), php.StrTrim(before(line, "="))) {
+		if !isText || !slices.Contains(managed.StringKeys(), phpvalue.StrTrim(before(line, "="))) {
 			kept.Append(label)
 		}
 	}

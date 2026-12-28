@@ -8,6 +8,7 @@ import (
 
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
+	"app/internal/phpvalue"
 
 	"go.laravel.com/schema"
 )
@@ -67,7 +68,7 @@ func hasNoLetsEncrypt(settings string) (bool, error) {
 		}
 		return !slices.ContainsFunc(options, func(option any) bool {
 			text, _ := option.(string)
-			return strings.HasPrefix(php.Lower(strings.Trim(text, " \t'\"")), "--certificatesresolvers.letsencrypt.")
+			return strings.HasPrefix(phpvalue.ASCIILower(strings.Trim(text, " \t'\"")), "--certificatesresolvers.letsencrypt.")
 		}), nil
 	}
 	return false, nil

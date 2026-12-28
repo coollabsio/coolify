@@ -2,7 +2,6 @@ package resources
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -63,14 +62,6 @@ func (e *databaseEditor) values() apiwrite.Input {
 		values.Set(field.Name, value)
 	}
 	return values
-}
-
-func isList(value any) bool {
-	switch value.(type) {
-	case []any, *apiwrite.Map:
-		return true
-	}
-	return false
 }
 
 // errList is a 500 like in PHP, which cannot write a list as text.
@@ -153,7 +144,7 @@ func (e *databaseEditor) validate(values apiwrite.Input) error {
 			stored = user
 		}
 		value := values.Get(field.name)
-		rule := apiwrite.F(field.name, credentialRules(field.rule, isList(value) || value != stored)...)
+		rule := apiwrite.F(field.name, credentialRules(field.rule, phpvalue.IsArray(value) || value != stored)...)
 		if field.name == "redisUsername" && e.login.user.locked || field.name == "redisPassword" && e.login.password.locked {
 			rule = apiwrite.F(field.name, "nullable")
 		}
@@ -192,7 +183,7 @@ func (e *databaseEditor) write(values apiwrite.Input) error {
 			continue
 		}
 		value := values.Get(field.name)
-		if isList(value) {
+		if phpvalue.IsArray(value) {
 			if err := e.Record.SetList(field.column, value); err != nil {
 				return err
 			}
@@ -215,7 +206,7 @@ func (e *databaseEditor) writeLogin(values apiwrite.Input, modern bool) error {
 	if err != nil {
 		return err
 	}
-	if isList(values.Get("redisUsername")) || isList(values.Get("redisPassword")) {
+	if phpvalue.IsArray(values.Get("redisUsername")) || phpvalue.IsArray(values.Get("redisPassword")) {
 		return webauth.Keep(errList) // The other settings are saved.
 	}
 	if modern && !e.login.user.locked {
@@ -236,14 +227,7 @@ func summary(err error) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	text := wrong.Errors[0].Message
-	switch more := len(wrong.Errors) - 1; {
-	case more == 1:
-		text += " (and 1 more error)"
-	case more > 1:
-		text += fmt.Sprintf(" (and %d more errors)", more)
-	}
-	return text, true
+	return wrong.Summary(), true
 }
 
 func (e *databaseEditor) save() (*webauth.Response, error) {
@@ -252,7 +236,7 @@ func (e *databaseEditor) save() (*webauth.Response, error) {
 	}
 	values := e.values()
 	for _, name := range []string{"portsMappings", "publicPort", "mongoConf", "sqliteDatabases"} {
-		if value := values.Get(name); isList(value) && (name != "portsMappings" || !apiwrite.Blank(value)) {
+		if value := values.Get(name); phpvalue.IsArray(value) && (name != "portsMappings" || !apiwrite.Blank(value)) {
 			return nil, errList
 		}
 	}
@@ -292,7 +276,7 @@ func (e *databaseEditor) save() (*webauth.Response, error) {
 		if e.kind == "redis" {
 			err := e.writeLogin(values, modern)
 			if refused, ok := errors.AsType[*apiwrite.ValidationError](err); ok {
-				return Error(e.Context, E(refused.Message)) // The other settings are saved.
+				return Error(e.Context, phpvalue.EscapeHTML(refused.Message)) // The other settings are saved.
 			}
 			if err != nil {
 				return nil, err
@@ -305,7 +289,7 @@ func (e *databaseEditor) save() (*webauth.Response, error) {
 		}
 	}
 	if text, ok := summary(problem); ok {
-		return Error(e.Context, E(text))
+		return Error(e.Context, phpvalue.EscapeHTML(text))
 	}
 	if err := e.Unit.Refresh(e.Record); err != nil {
 		return nil, err
@@ -353,7 +337,7 @@ func (p *Page) PortTaken(record *apiwrite.Record, public bool, port any) (bool, 
 }
 
 func PortInUse(port any) string {
-	return E("Public port " + apiwrite.String(port) + " is already in use on the server.")
+	return phpvalue.EscapeHTML("Public port " + apiwrite.String(port) + " is already in use on the server.")
 }
 
 func (e *databaseEditor) public() (*webauth.Response, error) {
@@ -423,7 +407,7 @@ func (e *databaseEditor) public() (*webauth.Response, error) {
 	if _, ok := summary(problem); ok {
 		return nil, webauth.Keep(problem)
 	}
-	return answer(!public, Toast{"error", "Error", E(problem.Error())})
+	return answer(!public, Toast{"error", "Error", phpvalue.EscapeHTML(problem.Error())})
 }
 
 func (e *databaseEditor) moveProxy(public bool, server *Host) error {
@@ -478,7 +462,7 @@ func (e *databaseEditor) logDrain() (*webauth.Response, error) {
 	values.Set("isLogDrainEnabled", on)
 	if err := e.validate(values); err != nil {
 		if text, ok := summary(err); ok {
-			return answer(on, Toast{"error", "Error", E(text)})
+			return answer(on, Toast{"error", "Error", phpvalue.EscapeHTML(text)})
 		}
 		return nil, err
 	}
@@ -539,7 +523,7 @@ func (e *databaseEditor) regenerateSSL() (*webauth.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		return Error(e.Context, E(text))
+		return Error(e.Context, phpvalue.EscapeHTML(text))
 	}
 	authority, err := e.authority(host.ID)
 	if err != nil {
@@ -559,7 +543,7 @@ func (e *databaseEditor) regenerateSSL() (*webauth.Response, error) {
 			return nil, err
 		}
 		if _, err := certs.EnsureCA(e.Unit.Ctx, env, server); err != nil {
-			return Error(e.Context, E(err.Error()))
+			return Error(e.Context, phpvalue.EscapeHTML(err.Error()))
 		}
 		if authority, err = e.authority(host.ID); err != nil {
 			return nil, err
@@ -576,7 +560,7 @@ func (e *databaseEditor) regenerateSSL() (*webauth.Response, error) {
 		owner.Names = append(owner.Names, apiwrite.String(name))
 	}
 	if err := owner.Create(e.Unit, server, &certs.Pair{Certificate: authority.SSLCertificate.Text(e.Unit.Crypt), Key: authority.SSLPrivateKey.Text(e.Unit.Crypt)}); err != nil {
-		return Error(e.Context, E(err.Error()))
+		return Error(e.Context, phpvalue.EscapeHTML(err.Error()))
 	}
 	uuid, err := e.serverUUID(host.ID)
 	if err != nil {

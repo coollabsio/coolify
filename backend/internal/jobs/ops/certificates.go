@@ -33,7 +33,7 @@ func renewDatabaseCertificates(ctx context.Context, d *live.Deps, raw json.RawMe
 			return live.ErrMissingModel
 		}
 	}
-	env := envOf(d)
+	env := d.ServerEnv()
 	renewed, err := certs.Renew(ctx, env, args.ServerID, args.ForceRegeneration)
 	if err != nil || len(renewed) == 0 || args.Team == nil {
 		return err

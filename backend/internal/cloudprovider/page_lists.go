@@ -46,7 +46,7 @@ func PageLists(ctx context.Context, http *outbound.Client, provider, secret stri
 		l.load("images", func(ctx context.Context) ([]any, error) {
 			images, err := api.Images(ctx)
 			return slices.DeleteFunc(images, func(image any) bool {
-				return Get(image, "type") != "system" || Get(image, "deprecated") == true
+				return phpvalue.Dig(image, "type") != "system" || phpvalue.Dig(image, "deprecated") == true
 			}), err
 		}, "name")
 		l.load("sshKeys", api.SSHKeys)
@@ -75,14 +75,14 @@ func (l *lists) hostinger(api *Hostinger) {
 	from := func(get func(context.Context) (any, error)) func(context.Context) ([]any, error) {
 		return func(ctx context.Context) ([]any, error) {
 			list, err := get(ctx)
-			return Items(list), err
+			return phpvalue.Items(list), err
 		}
 	}
 	// Some tokens cannot read the keys and scripts, and the form works without them.
 	readable := func(get func(context.Context) (any, error)) func(context.Context) ([]any, error) {
 		return func(ctx context.Context) ([]any, error) {
 			list, _ := get(ctx)
-			return Items(list), nil
+			return phpvalue.Items(list), nil
 		}
 	}
 	l.load("dataCenters", from(api.DataCenters))
@@ -95,22 +95,22 @@ func (l *lists) hostinger(api *Hostinger) {
 	}
 	system, apps := []any{}, []any{}
 	var standard any
-	for _, template := range Items(l.out.Get("templates")) {
-		name := apiwrite.String(Get(template, "name"))
+	for _, template := range phpvalue.Items(l.out.Get("templates")) {
+		name := apiwrite.String(phpvalue.Dig(template, "name"))
 		if strings.Contains(name, " with ") {
 			apps = append(apps, template)
 			continue
 		}
 		system = append(system, template)
 		if standard == nil && name == "Ubuntu 24.04 LTS" {
-			standard = apiwrite.Int(Get(template, "id"))
+			standard = apiwrite.Int(phpvalue.Dig(template, "id"))
 		}
 	}
 	l.out.Delete("templates")
 	l.out.Set("osTemplates", system)
 	l.out.Set("appTemplates", apps)
 	l.out.Set("defaultTemplateId", standard)
-	l.out.Set("prices", priceOptions(Items(l.out.Get("prices"))))
+	l.out.Set("prices", priceOptions(phpvalue.Items(l.out.Get("prices"))))
 }
 
 // price is one billing period of a Hostinger plan.
@@ -125,28 +125,28 @@ type price struct {
 func priceOptions(catalog []any) []any {
 	var prices []price
 	for _, item := range catalog {
-		name := Get(item, "name")
+		name := phpvalue.Dig(item, "name")
 		if name == nil {
-			name = Get(item, "id")
+			name = phpvalue.Dig(item, "id")
 		}
 		// hostingercom-vps-kvm4 has the size 4.
-		_, number, _ := strings.Cut(apiwrite.String(Get(item, "id")), "-vps-kvm")
+		_, number, _ := strings.Cut(apiwrite.String(phpvalue.Dig(item, "id")), "-vps-kvm")
 		size, _ := strconv.ParseInt(number, 10, 64)
-		for _, raw := range Items(Get(item, "prices")) {
+		for _, raw := range phpvalue.Items(phpvalue.Dig(item, "prices")) {
 			prices = append(prices, price{raw, apiwrite.String(name), size, months(raw)})
 		}
 	}
 	slices.SortStableFunc(prices, func(a, b price) int { return cmp.Or(cmp.Compare(a.size, b.size), cmp.Compare(a.months, b.months)) })
 	options := []any{}
 	for _, p := range prices {
-		options = append(options, apiwrite.M("value", Get(p.raw, "id"), "label", p.label()))
+		options = append(options, apiwrite.M("value", phpvalue.Dig(p.raw, "id"), "label", p.label()))
 	}
 	return options
 }
 
 func months(raw any) float64 {
-	period := float64(apiwrite.Int(Get(raw, "period")))
-	switch Get(raw, "period_unit") {
+	period := float64(apiwrite.Int(phpvalue.Dig(raw, "period")))
+	switch phpvalue.Dig(raw, "period_unit") {
 	case "day":
 		return period / 30
 	case "week":
@@ -162,7 +162,7 @@ func months(raw any) float64 {
 func (p price) label() string {
 	field := func(standard any, names ...string) any {
 		for _, name := range names {
-			if value := Get(p.raw, name); value != nil {
+			if value := phpvalue.Dig(p.raw, name); value != nil {
 				return value
 			}
 		}
@@ -181,11 +181,11 @@ func (p price) label() string {
 // sortKey joins several fields with a space, as the page of DigitalOcean does.
 func sortKey(item any, by []string) any {
 	if len(by) == 1 {
-		return Get(item, by[0])
+		return phpvalue.Dig(item, by[0])
 	}
 	parts := make([]string, len(by))
 	for i, field := range by {
-		parts[i] = apiwrite.String(Get(item, field))
+		parts[i] = apiwrite.String(phpvalue.Dig(item, field))
 	}
 	return strings.Join(parts, " ")
 }
@@ -208,25 +208,11 @@ func compare(a, b any) int {
 
 // OutOfStock tells whether Hetzner has the server type at the location, but cannot sell it now.
 func OutOfStock(serverTypes []any, name, location string) bool {
-	i := slices.IndexFunc(serverTypes, func(kind any) bool { return Get(kind, "name") == name })
+	i := slices.IndexFunc(serverTypes, func(kind any) bool { return phpvalue.Dig(kind, "name") == name })
 	if i < 0 {
 		return false
 	}
-	places := Items(Get(serverTypes[i], "locations"))
-	i = slices.IndexFunc(places, func(place any) bool { return Get(place, "name") == location })
-	return i >= 0 && Get(places[i], "available") == false
-}
-
-func Items(value any) []any {
-	switch v := value.(type) {
-	case []any:
-		return v
-	case *apiwrite.Map:
-		out := []any{}
-		for _, key := range v.Keys() {
-			out = append(out, v.Get(key))
-		}
-		return out
-	}
-	return nil
+	places := phpvalue.Items(phpvalue.Dig(serverTypes[i], "locations"))
+	i = slices.IndexFunc(places, func(place any) bool { return phpvalue.Dig(place, "name") == location })
+	return i >= 0 && phpvalue.Dig(places[i], "available") == false
 }

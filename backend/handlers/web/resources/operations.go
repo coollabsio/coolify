@@ -7,7 +7,6 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/cloneresource"
 	"app/internal/config"
-	"app/internal/dockerconf"
 	"app/internal/envvars"
 	"app/internal/export"
 	"app/internal/inertia"
@@ -55,7 +54,7 @@ func operationsProps(p *Page) (inertia.Props, error) {
 		return nil, err
 	}
 	return append(props, inertia.P(
-		"isDev", dockerconf.Dev(),
+		"isDev", config.Get().Local(),
 		"current", inertia.P("projectId", p.Project.ID, "environmentId", p.Environment.ID, "serverId", host.ID, "destinationUuid", current.UUID()),
 		"servers", servers,
 		"buildServers", builders,
@@ -153,7 +152,7 @@ func (p *Page) target(id int64) (environment *models.Environment, project *model
 		return nil, nil, nil
 	}
 	if !p.Access.Allows("write", project.UUID, environment.UUID, "") {
-		return nil, nil, refusal("This action is unauthorized.")
+		return nil, nil, webauth.Refusal("This action is unauthorized.")
 	}
 	return environment, project, nil
 }
@@ -281,7 +280,7 @@ func CloneResource(p *Page) (*webauth.Response, error) {
 		source = from.Server
 	}
 	if err := p.Unit.Audit("ui.resource.clone_started", apiwrite.M("team_id", p.TeamID, "resource_uuid", p.Record.UUID(), "resource_name", p.Record.Get("name"),
-		"resource_type", p.model().Model, "destination_uuid", to.UUID(), "environment_id", environment.ID)); err != nil {
+		"resource_type", p.Record.Ref().Model, "destination_uuid", to.UUID(), "environment_id", environment.ID)); err != nil {
 		return nil, err
 	}
 	if p.Type == "database" {
@@ -318,7 +317,7 @@ func MigrateResource(p *Page) (*webauth.Response, error) {
 	if to == nil {
 		return refused, err
 	}
-	if !dockerconf.Dev() {
+	if !config.Get().Local() {
 		return Error(p.Context, "Resource migration is only available in development mode.")
 	}
 	from, err := cloneresource.DestinationOf(p.Unit, p.Record)

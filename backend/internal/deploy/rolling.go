@@ -12,13 +12,11 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/phpvalue"
 	"app/internal/remote"
-	"app/internal/stopping"
 )
 
 const (
-	dashes           = "----------------------------------------"
-	defaultDrainTime = 5   // DEFAULT_ROLLING_UPDATE_DRAIN_SECONDS
-	maxDrainTime     = 300 // MAX_ROLLING_UPDATE_DRAIN_SECONDS
+	dashes       = "----------------------------------------"
+	maxDrainTime = 300 // MAX_ROLLING_UPDATE_DRAIN_SECONDS
 )
 
 // rollingState holds the fields that only this part of the job uses.
@@ -103,7 +101,7 @@ func (d *deployment) rollingUpdate() {
 			if consistent {
 				d.line("Consistent container name feature enabled, rolling update is not supported.")
 			}
-			if consistent && filled(phpvalue.OrEmpty(d.setting.CustomInternalName)) {
+			if consistent && phpvalue.OrEmpty(d.setting.CustomInternalName) != "" {
 				d.line("Custom internal name is set, rolling update is not supported.")
 			}
 			if d.pullRequest != 0 {
@@ -153,7 +151,7 @@ func (d *deployment) waitForProxy() bool {
 	if len(names) == 1 {
 		return false
 	}
-	output := d.instantWith(d.server, remote.Opts{IgnoreErrors: true}, "docker inspect --format '{{json .Config.Labels}}' "+stopping.QuoteAll(names))
+	output := d.instantWith(d.server, remote.Opts{IgnoreErrors: true}, "docker inspect --format '{{json .Config.Labels}}' "+remote.QuoteAll(names))
 	labels := proxyLabels(output.Text)
 	if slices.ContainsFunc(labels, func(other containerLabels) bool { return other.text != labels[0].text }) {
 		if labels[0].retry && !slices.ContainsFunc(labels[1:], func(old containerLabels) bool { return old.retry }) {
@@ -184,7 +182,7 @@ type containerLabels struct {
 // proxyLabels reads one JSON object of labels from each line, and keeps the labels of the proxies.
 func proxyLabels(output string) []containerLabels {
 	var all []containerLabels
-	for line := range strings.SplitSeq(anyBreak.Replace(trim(output)), "\n") {
+	for line := range strings.SplitSeq(anyBreak.Replace(phpvalue.Trim(output)), "\n") {
 		labels, _ := php.DecodeJSON(line).(*php.Array)
 		kept := map[string]string{}
 		var one containerLabels

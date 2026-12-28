@@ -12,6 +12,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/config"
 	"app/internal/handoff"
+	"app/internal/phptime"
 	"app/internal/redaction"
 	"app/internal/remote"
 )
@@ -147,7 +148,7 @@ func Fail(ctx context.Context, s *apiwrite.Service, now time.Time, t Task, cause
 	if !r.stopRequested() {
 		r.merge("error", message)
 	}
-	r.merge("failed_at", iso8601(now))
+	r.merge("failed_at", phptime.ISO(now))
 	if err := r.save(ctx, s, now, "properties"); err != nil {
 		return err
 	}

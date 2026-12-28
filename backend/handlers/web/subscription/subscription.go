@@ -18,6 +18,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -191,7 +192,7 @@ func Checkout(c *webauth.Context) (*webauth.Response, error) {
 	address, err := checkoutURL(c, kind)
 	var text refusedCheckout
 	if errors.As(err, &text) {
-		return c.JSON(http.StatusOK, inertia.P("toast", webaction.HTMLToast("error", string(text))))
+		return c.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast("error", string(text))))
 	}
 	if err != nil {
 		return nil, err
@@ -230,9 +231,9 @@ func contactText(c *webauth.Context, text string) string {
 // answerPlan shows the end of an action. Only a success opens the next page.
 func answerPlan(c *webauth.Context, done bool, success, failure, next string) (*webauth.Response, error) {
 	if !done {
-		return c.JSON(http.StatusOK, inertia.P("toast", webaction.HTMLToast("error", contactText(c, failure))))
+		return c.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast("error", contactText(c, failure))))
 	}
-	out := inertia.P("toast", webaction.HTMLToast("success", success))
+	out := inertia.P("toast", webshell.HtmlToast("success", success))
 	if next != "" {
 		out = out.With("redirect", c.Path(next))
 	}
@@ -303,7 +304,7 @@ func CancelNow(c *webauth.Context) (*webauth.Response, error) {
 		if reasons := accounts.Refusal(""); !errors.As(err, &reasons) {
 			log.Printf("web: delete the account after the cancellation: %v", err)
 		}
-		return c.JSON(http.StatusOK, inertia.P("toast", webaction.HTMLToast("error", `Your subscription was cancelled, but your account could not be deleted. Delete it from your profile page or <a href="`+
+		return c.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast("error", `Your subscription was cancelled, but your account could not be deleted. Delete it from your profile page or <a href="`+
 			c.App.Table.ContactURL+`" target="_blank" class="underline">contact us</a>.`), "redirect", c.Path("subscription.index")))
 	}
 	return c.JSON(http.StatusOK, inertia.P("redirect", c.Path("login")))
@@ -352,7 +353,7 @@ func UpdateQuantity(c *webauth.Context) (*webauth.Response, error) {
 	answer := func(limit, quantity int64, kind, text string) (*webauth.Response, error) {
 		out := inertia.P("serverLimit", limit, "quantity", quantity)
 		if text != "" {
-			out = out.With("toast", webaction.HTMLToast(kind, text))
+			out = out.With("toast", webshell.HtmlToast(kind, text))
 		}
 		return c.JSON(http.StatusOK, out)
 	}
@@ -363,7 +364,7 @@ func UpdateQuantity(c *webauth.Context) (*webauth.Response, error) {
 		return answer(limit, quantity, "", "")
 	}
 	if err := setQuantity(c, quantity); err != nil {
-		var text webaction.Refusal
+		var text webauth.Refusal
 		if !errors.As(err, &text) {
 			log.Printf("web: change the server limit: %v", err)
 			text = "An unexpected error occurred. Please contact support."

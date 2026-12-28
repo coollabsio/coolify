@@ -161,7 +161,7 @@ func (f Files) SaveDynamic(ctx context.Context, name, content string, isNew bool
 }
 
 func (f Files) writeDynamic(ctx context.Context, file, content string) error {
-	return f.run(ctx, "echo '"+encode(content)+"' | base64 -d | tee "+file+" > /dev/null")
+	return f.run(ctx, "echo '"+phpvalue.Base64(content)+"' | base64 -d | tee "+file+" > /dev/null")
 }
 
 // reloadOrRestore reloads a running Caddy. Caddy would not start with a file that it rejects, so that file is not kept.

@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -84,7 +83,7 @@ func address(text string, deployKey bool, src *Source) (location, port string) {
 		return location, port
 	}
 	if parts := scpAddress.FindStringSubmatch(location); parts != nil && parts[3] != "" {
-		host, path := php.TrimSpace(parts[2]), strings.TrimLeft(parts[4], "/")
+		host, path := phpvalue.Trim(parts[2]), strings.TrimLeft(parts[4], "/")
 		if host != "" && path != "" {
 			return parts[1] + "@" + host + ":" + path, parts[3]
 		}
@@ -280,7 +279,7 @@ func (a Access) host() (scheme, host, name, path string) {
 // TokenURL is the address of all repositories of the source, with the token.
 func (a Access) TokenURL() string {
 	scheme, host, _, path := a.host()
-	return scheme + "://" + a.User + ":" + strings.ReplaceAll(url.QueryEscape(a.Token), "+", "%20") + "@" + host + path
+	return scheme + "://" + a.User + ":" + phpvalue.RawURLEncode(a.Token) + "@" + host + path
 }
 
 func (a Access) webURL() string {
@@ -306,7 +305,7 @@ func (a Access) TokenOptions() string {
 // repositoryOptions is gitRepositoryCredentialOptions(): the credential goes only to one repository and its LFS files.
 func repositoryOptions(repository, user, password string) string {
 	path := strings.TrimSuffix(strings.TrimRight(repository, "/"), ".git")
-	header := ".extraHeader=Authorization: Basic " + encoded(user+":"+password)
+	header := ".extraHeader=Authorization: Basic " + phpvalue.Base64(user+":"+password)
 	return "-c " + remote.Quote("http."+path+header) + " -c " + remote.Quote("http."+path+".git"+header)
 }
 
@@ -326,7 +325,7 @@ func (a Access) PasswordOption() string {
 	if address.HasPort {
 		port = ":" + strconv.Itoa(address.Port)
 	}
-	return "-c " + remote.Quote("http."+scheme+"://"+address.Host+port+"/.extraHeader=Authorization: Basic "+encoded(a.app.Text("git_https_username")+":"+password))
+	return "-c " + remote.Quote("http."+scheme+"://"+address.Host+port+"/.extraHeader=Authorization: Basic "+phpvalue.Base64(a.app.Text("git_https_username")+":"+password))
 }
 
 // sanitizedURL is filter_var(..., FILTER_SANITIZE_URL).

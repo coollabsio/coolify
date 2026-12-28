@@ -130,7 +130,7 @@ func movedKey(host, kind string, id int64) string {
 
 // MarkMoved keeps a run that is stopped next from sending a failure notification.
 func (r *Run) MarkMoved(ctx context.Context, d *live.Deps, host string, ttl time.Duration) error {
-	return cache(d).Put(ctx, movedKey(host, r.Kind, r.schedule), "1", ttl)
+	return d.Cache().Put(ctx, movedKey(host, r.Kind, r.schedule), "1", ttl)
 }
 
 // RemoveHelpers removes the containers of the run on its server.
@@ -149,7 +149,7 @@ func (r *Run) RemoveHelpers(ctx context.Context, d *live.Deps) {
 
 // Ended tells that the job of the run released its lock. A new run would be dropped before that.
 func (r *Run) Ended(ctx context.Context, d *live.Deps) (bool, error) {
-	release, free, err := cache(d).Lock(ctx, "laravel-queue-overlap:"+r.lock, time.Second)
+	release, free, err := d.Cache().Lock(ctx, "laravel-queue-overlap:"+r.lock, time.Second)
 	if err == nil && free {
 		release()
 	}

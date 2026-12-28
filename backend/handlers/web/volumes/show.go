@@ -439,7 +439,7 @@ func (m *mounts) fileProps(state *composeState, volume *models.LocalFileVolume, 
 		visible = content
 	}
 	actions, boxes := deletionTexts(file)
-	lower := strings.ToLower(path)
+	lower := phpvalue.ASCIILower(path)
 	return inertia.P("id", volume.ID, "fsPath", path, "confirmationPath", strings.TrimPrefix(path, "."), "mountPath", volume.MountPath,
 		"isDirectory", isDirectory, "isHostFile", volume.IsHostFile, "isTooLarge", content == any(tooLarge), "isBinary", content == any("[binary file]"),
 		"isBasedOnGit", volume.IsBasedOnGit, "isPreviewSuffixEnabled", volume.IsPreviewSuffixEnabled,

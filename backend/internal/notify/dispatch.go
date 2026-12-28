@@ -11,6 +11,7 @@ import (
 	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -236,7 +237,7 @@ func (n *Notification) message(channel string, s *apiwrite.Record) *handoff.Job 
 	}
 	args := handoff.Args{}
 	if !n.test {
-		args["settings"] = handoff.Model(s.Model.Class[len(`App\Models\`):], s.ID())
+		args["settings"] = s.Ref()
 	} else {
 		args["settings"] = nil
 	}
@@ -248,7 +249,7 @@ func (n *Notification) message(channel string, s *apiwrite.Record) *handoff.Job 
 		}
 		message := n.discord
 		if message.Critical = message.Critical && apiwrite.Bool(s.Get("discord_ping_enabled")); apiwrite.Bool(s.Get("discord_ping_enabled")) {
-			if message.Ping = apiwrite.Trim(s.Text("discord_ping_text")); message.Ping == "" {
+			if message.Ping = phpvalue.StrTrim(s.Text("discord_ping_text")); message.Ping == "" {
 				message.Ping = "@here"
 			}
 		}

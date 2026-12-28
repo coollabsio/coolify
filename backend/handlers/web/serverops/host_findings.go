@@ -12,7 +12,6 @@ import (
 
 	"app/handlers/web/servers"
 	"app/internal/apiwrite"
-	"app/internal/application"
 	"app/internal/compose/php"
 	"app/internal/imagescan"
 	"app/internal/inertia"
@@ -104,8 +103,8 @@ func fixed(f finding) string {
 }
 
 var sortHost = map[string]func(a, b finding) int{
-	"vulnerability": func(a, b finding) int { return application.CompareNatural(a.DisplayID, b.DisplayID) },
-	"package":       func(a, b finding) int { return application.CompareNatural(a.Package, b.Package) },
+	"vulnerability": func(a, b finding) int { return phpvalue.CompareNatural(a.DisplayID, b.DisplayID) },
+	"package":       func(a, b finding) int { return phpvalue.CompareNatural(a.Package, b.Package) },
 	"fixed":         func(a, b finding) int { return phpvalue.CompareVersions(fixed(a), fixed(b)) },
 	"severity":      func(a, b finding) int { return severityRank[a.Severity] - severityRank[b.Severity] },
 }
@@ -240,7 +239,7 @@ func hostState(c *webauth.Context, s *servers.Server, started bool) (inertia.Pro
 		"canUpdate", s.Admin(c), "hostScanRunning", started || running, "hostScanAvailable", canScan(s), "hasHostScan", scan.found, "summary", summary,
 		"scanError", scan.message(s.Name), "scanErrorDetail", detail, "scannedAt", scannedAt, "findingsTruncated", scan.truncated,
 		"hasResult", l.result.Len() > 0, "rebootRequired", l.result.Get("reboot_required") == true, "fixedAfterRebootCount", fixedAfterReboot,
-		"runningKernel", orNil(l.running), "bootKernel", l.kernels.Boot.Get("release"), "otherKernelCount", otherKernels, "hasOldKernels", l.kernels.HasOlder(),
+		"runningKernel", phpvalue.OrNil(l.running), "bootKernel", l.kernels.Boot.Get("release"), "otherKernelCount", otherKernels, "hasOldKernels", l.kernels.HasOlder(),
 		"removeUnusedSupported", serverupdates.CleanupCommands(l.result.Get("package_manager")) != nil, "eol", eol,
 		"hostFindingsCount", len(l.listed()), "shownCount", total,
 		"pagination", inertia.P("from", from, "to", to, "total", total, "currentPage", page, "lastPage", lastPage), "items", rows), nil
@@ -276,10 +275,10 @@ func (l *hostList) row(f finding) inertia.Props {
 			aliases = append(aliases, alias)
 		}
 	}
-	return inertia.P("key", f.ID+"-"+f.Package+"-"+f.ArtifactID, "displayId", f.DisplayID, "signal", orNil(f.Signal), "title", f.Title, "summary", summary,
-		"package", f.Package, "version", f.Version, "fixedIn", f.FixedIn, "kernelStatus", orNil(status), "isOtherKernel", other,
+	return inertia.P("key", f.ID+"-"+f.Package+"-"+f.ArtifactID, "displayId", f.DisplayID, "signal", phpvalue.OrNil(f.Signal), "title", f.Title, "summary", summary,
+		"package", f.Package, "version", f.Version, "fixedIn", f.FixedIn, "kernelStatus", phpvalue.OrNil(status), "isOtherKernel", other,
 		"isOldKernel", other && status != "runs_after_reboot", "fixingUpdates", fixing, "isOwnUpdate", own, "updateRiskLabels", labels, "severity", f.Severity,
-		"cvssScore", score, "kev", f.KEV, "likelihood", orNil(f.Likelihood()), "aliases", aliases, "advisoryUrl", vulnerabilities.AdvisoryURL(f.DisplayID))
+		"cvssScore", score, "kev", f.KEV, "likelihood", phpvalue.OrNil(f.Likelihood()), "aliases", aliases, "advisoryUrl", vulnerabilities.AdvisoryURL(f.DisplayID))
 }
 
 func ImageScanningHost(c *webauth.Context) (*webauth.Response, error) {

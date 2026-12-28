@@ -45,11 +45,11 @@ func TestMatchesPHP(t *testing.T) {
 		case "strip_tags":
 			got = StripTags(s)
 		case "strtolower":
-			got = Lower(s)
+			got = phpvalue.ASCIILower(s)
 		case "trim":
 			got = phpvalue.Trim(s)
 		case "Str::trim":
-			got = Trim(s)
+			got = phpvalue.StrTrim(s)
 		case "Str::snake":
 			got = snake(s)
 		case "Str::headline":

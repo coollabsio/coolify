@@ -13,7 +13,6 @@ import (
 	jobs "app/internal/jobs/servers"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
-	"app/internal/serversetup"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/models"
@@ -141,7 +140,7 @@ func openStep(c *webauth.Context, item *apiwrite.Map) (inertia.Props, error) {
 		}
 	}
 	return inertia.P("key", apiwrite.String(item.Get("key")), "label", apiwrite.String(item.Get("label")), "message", item.Get("message"), "hint", item.Get("hint"),
-		"error", item.Get("error"), "details", details, "badgeLabel", badge, "badgeType", tone, "fixLabel", optional(stepFixes[kind]),
+		"error", item.Get("error"), "details", details, "badgeLabel", badge, "badgeType", tone, "fixLabel", phpvalue.OrNil(stepFixes[kind]),
 		"manualOnly", slices.Contains(manualSteps, kind), "link", link), nil
 }
 
@@ -260,7 +259,7 @@ var FinishStep = ownAction(func(c *webauth.Context, s *Server) (*webauth.Respons
 	case "pending":
 		kind = "info"
 	}
-	return answerFinish(c, s, toast{kind: kind, html: serversetup.EscapeHTML(message)})
+	return answerFinish(c, s, toast{kind: kind, html: phpvalue.EscapeHTML(message)})
 })
 
 // FinishClose is ServerTransferFinishController::finish().

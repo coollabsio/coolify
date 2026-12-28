@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // isExternalVolume is isComposeExternalVolume().
@@ -16,7 +17,7 @@ func isExternalVolume(declaration any) bool {
 	}
 	external := array.Get("external")
 	return php.IsArray(external) ||
-		slices.Contains([]string{"1", "true", "on", "yes"}, php.Lower(php.TrimSpace(php.String(external))))
+		slices.Contains([]string{"1", "true", "on", "yes"}, phpvalue.ASCIILower(phpvalue.Trim(php.String(external))))
 }
 
 // externalVolume returns the declaration of an external volume, or nil.
@@ -70,7 +71,7 @@ func resolveVolumeName(name string, values map[string]*string) (resolved string,
 		if match[3] != "" && (value == nil || (match[2] == ":" && *value == "")) {
 			return match[4]
 		}
-		return textOf(value)
+		return phpvalue.OrEmpty(value)
 	})
 	return resolved, dockerName.MatchString(resolved)
 }
@@ -130,6 +131,6 @@ func (p *parser) saveVolume(owner *Storages, name, mountPath string) *Volume {
 		owner.Volumes = append(owner.Volumes, volume)
 		p.record(Created, volume)
 	}
-	volume.MountPath = "/" + strings.TrimLeft(php.StrTrim(mountPath), "/")
+	volume.MountPath = "/" + strings.TrimLeft(phpvalue.StrTrim(mountPath), "/")
 	return volume
 }

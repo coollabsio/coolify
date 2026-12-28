@@ -7,6 +7,7 @@ import (
 	"text/template"
 
 	"app/internal/markdown"
+	"app/internal/phpvalue"
 )
 
 // action.html is the default notification email of Laravel: one line of text and a button.
@@ -37,9 +38,9 @@ func actionMail(subject, line, text, url, year string) Mail {
 	var body strings.Builder
 	lines := strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(line), "\n")
 	for i := range lines {
-		lines[i] = trim(lines[i])
+		lines[i] = phpvalue.Trim(lines[i])
 	}
-	html := markdown.Render(e(trim(strings.Join(lines, " "))))
+	html := markdown.Render(e(phpvalue.Trim(strings.Join(lines, " "))))
 	at := 0
 	quotes := strings.NewReplacer("&quot;", `"`, "&#039;", "'")
 	for _, m := range openTag.FindAllStringSubmatchIndex(html, -1) {

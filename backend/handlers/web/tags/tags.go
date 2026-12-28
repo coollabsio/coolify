@@ -19,7 +19,7 @@ import (
 	"app/internal/logos"
 	"app/internal/notify"
 	"app/internal/phpvalue"
-	"app/internal/serversetup"
+	"app/internal/places"
 	"app/internal/teamresources"
 	"app/internal/webauth"
 	"app/internal/webplace"
@@ -71,12 +71,6 @@ func tagRows(c *webauth.Context, tags []*tag) []inertia.Props {
 	return out
 }
 
-// writesTags is the policy create, update and delete of a tag. Tags belong to the whole team.
-func writesTags(c *webauth.Context) (bool, error) {
-	access, err := c.AccessTo(c.Team.ID)
-	return err == nil && access.Allows("write", "", "", ""), err
-}
-
 func WithTag(handler func(*webauth.Context, *tag) (*webauth.Response, error)) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		tags, err := teamTags(c)
@@ -110,7 +104,7 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func tagList(c *webauth.Context, tags []*tag, errors inertia.Props) (*webauth.Response, error) {
-	writes, err := writesTags(c)
+	writes, err := places.WritesTeam(c)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +161,7 @@ func tagPage(c *webauth.Context, t *tag, tags []*tag) (*webauth.Response, error)
 	}
 	resources := []inertia.Props{}
 	add := func(r *tagged, kind, icon string, logo any) {
-		description := strings.ToUpper(kind[:1]) + kind[1:]
+		description := phpvalue.UCFirst(kind)
 		if r.description != nil && apiwrite.Bool(*r.description) {
 			description = *r.description
 		}
@@ -185,7 +179,7 @@ func tagPage(c *webauth.Context, t *tag, tags []*tag) (*webauth.Response, error)
 	if err != nil {
 		return nil, err
 	}
-	writes, err := writesTags(c)
+	writes, err := places.WritesTeam(c)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +255,7 @@ func tagDeployments(c *webauth.Context, t *tag) ([]inertia.Props, error) {
 
 // newTag is CreateTag with the policy `create`.
 func newTag(c *webauth.Context) (name string, err error) {
-	writes, err := writesTags(c)
+	writes, err := places.WritesTeam(c)
 	if err != nil {
 		return "", err
 	}
@@ -274,7 +268,7 @@ func newTag(c *webauth.Context) (name string, err error) {
 			apiwrite.F("newTagName", "required", "string", "min:2", "max:255", `regex:/^\S+$/`)); errs.Any() {
 			return apiwrite.Invalid(errs)
 		}
-		name = apiwrite.Lower(phpvalue.Trim(apiwrite.StripTags(in.Text("newTagName"))))
+		name = phpvalue.ASCIILower(phpvalue.Trim(apiwrite.StripTags(in.Text("newTagName"))))
 		if utf8.RuneCountInString(name) < 2 {
 			return webauth.Fail("newTagName", "The tag name must be at least 2 characters after sanitization.")
 		}
@@ -335,7 +329,7 @@ func Resources(c *webauth.Context, t *tag) (*webauth.Response, error) {
 		}
 		groups[context] = append(groups[context], inertia.P("uuid", r.UUID, "name", r.Name, "tagged", has[r.Key()], "can_update", r.CanUpdate(access)))
 	}
-	slices.SortStableFunc(contexts, webshell.CompareNatural)
+	slices.SortStableFunc(contexts, phpvalue.CompareNatural)
 	out := []inertia.Props{}
 	for _, context := range contexts {
 		out = append(out, inertia.P("context", context, "resources", groups[context]))
@@ -344,7 +338,7 @@ func Resources(c *webauth.Context, t *tag) (*webauth.Response, error) {
 }
 
 func errorReply(c *webauth.Context, status int, text string) (*webauth.Response, error) {
-	return c.JSON(status, inertia.P("toast", inertia.P("type", "error", "title", "Error", "description", serversetup.EscapeHTML(text))))
+	return c.JSON(status, inertia.P("toast", webshell.Toast("error", text)))
 }
 
 func ToggleResource(c *webauth.Context, t *tag) (*webauth.Response, error) {
@@ -389,7 +383,7 @@ func ToggleResource(c *webauth.Context, t *tag) (*webauth.Response, error) {
 }
 
 func Destroy(c *webauth.Context, t *tag) (*webauth.Response, error) {
-	writes, err := writesTags(c)
+	writes, err := places.WritesTeam(c)
 	if err != nil {
 		return nil, err
 	}
@@ -451,7 +445,7 @@ func Redeploy(c *webauth.Context, t *tag) (*webauth.Response, error) {
 			if refusal == "" {
 				started = true
 			} else {
-				refused = append(refused, serversetup.EscapeHTML(place.Resource.Text("name")+": "+refusal))
+				refused = append(refused, phpvalue.EscapeHTML(place.Resource.Text("name")+": "+refusal))
 			}
 		}
 		return nil

@@ -117,18 +117,15 @@ func EnableMetrics(c *webauth.Context) (*webauth.Response, error) {
 		}
 		enabled++
 	}
-	toast := func(kind, title, text string) {
-		toasts = append(toasts, inertia.P("type", kind, "title", title, "description", webshell.Escape(text)))
-	}
 	if enabled > 0 {
 		noun := "servers"
 		if enabled == 1 {
 			noun = "server"
 		}
-		toast("success", "Success", fmt.Sprintf("Metrics enabled on %d %s. Sentinel is starting, data shows in about one minute.", enabled, noun))
+		toasts = append(toasts, webshell.Toast("success", fmt.Sprintf("Metrics enabled on %d %s. Sentinel is starting, data shows in about one minute.", enabled, noun)))
 	}
 	if len(failed) > 0 {
-		toast("error", "Error", "Could not enable metrics on "+strings.Join(failed, ", ")+". Check the server settings and try again.")
+		toasts = append(toasts, webshell.Toast("error", "Could not enable metrics on "+strings.Join(failed, ", ")+". Check the server settings and try again."))
 	}
 	state, err := metricsState(c)
 	if err != nil {

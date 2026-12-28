@@ -5,13 +5,13 @@ package webdownload
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
 
 	"app/internal/compose/php"
 	"app/internal/phpserialize"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/webauth"
 )
@@ -79,7 +79,7 @@ func Attachment(name string) string {
 		header = `attachment; filename="` + strings.NewReplacer(`"`, `\"`, `\`, `\\`).Replace(fallback) + `"`
 	}
 	if fallback != name {
-		header += "; filename*=utf-8''" + strings.ReplaceAll(url.QueryEscape(name), "+", "%20")
+		header += "; filename*=utf-8''" + phpvalue.RawURLEncode(name)
 	}
 	return header
 }

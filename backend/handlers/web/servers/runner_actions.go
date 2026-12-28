@@ -13,13 +13,13 @@ import (
 	"app/internal/inertia"
 	"app/internal/jobs/misc"
 	"app/internal/phpvalue"
-	"app/internal/serversetup"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
-const needsBuildRole = webaction.Refusal("GitHub Actions runners need a server with the Builds only or Deployments and builds role.")
+const needsBuildRole = webauth.Refusal("GitHub Actions runners need a server with the Builds only or Deployments and builds role.")
 
 // ownRunners finds a server of the current team that the user can update.
 func ownRunners(fn func(*webauth.Context, *Server) (*webauth.Response, error)) webauth.Handler {
@@ -44,12 +44,12 @@ func updatesApp(c *webauth.Context, systemWide bool) error {
 }
 
 // runnerToasts are the toasts for the warnings, then the one of the success.
-func runnerToasts(warnings []string, success string) []any {
-	out := []any{}
+func runnerToasts(warnings []string, success string) []inertia.Props {
+	out := []inertia.Props{}
 	for _, warning := range warnings {
-		out = append(out, apiwrite.M("type", "warning", "title", "Warning", "description", serversetup.EscapeHTML(warning)))
+		out = append(out, webshell.Toast("warning", warning))
 	}
-	return append(out, apiwrite.M("type", "success", "title", "Success", "description", serversetup.EscapeHTML(success)))
+	return append(out, webshell.Toast("success", success))
 }
 
 // RunnersSave is ServerGithubRunnersController::save().
@@ -63,7 +63,7 @@ var RunnersSave = ownRunners(func(c *webauth.Context, s *Server) (*webauth.Respo
 	var invalid webaction.InvalidForm
 	switch {
 	case err == nil:
-		c.Flash("toasts", runnerToasts(warnings, "GitHub runner settings saved."))
+		webshell.FlashToasts(c, runnerToasts(warnings, "GitHub runner settings saved.")...)
 		return again(nil, nil)
 	case errors.Is(err, webauth.Forbidden):
 		return nil, err
@@ -103,7 +103,7 @@ var RunnersToggle = ownRunners(func(c *webauth.Context, s *Server) (*webauth.Res
 		if err != nil {
 			return nil, err
 		}
-		list = []any{apiwrite.M("type", shown.kind, "title", "Error", "description", shown.html)}
+		list = []inertia.Props{webshell.HtmlToast(shown.kind, shown.html)}
 	}
 	return c.JSON(http.StatusOK, inertia.P("toasts", list))
 })
@@ -371,7 +371,7 @@ var RunnersCancel = ownRunners(func(c *webauth.Context, s *Server) (*webauth.Res
 		if onServer {
 			cleanRunner(u, id)
 		}
-		shown = inertia.P("type", "success", "title", "Success", "description", "Runner cancelled.")
+		shown = webshell.HtmlToast("success", "Runner cancelled.")
 		return finishRunner(u, id, "Cancelled by a user.")
 	})
 	if err != nil {

@@ -9,8 +9,6 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/projectconfig"
-	"app/internal/remote"
-	"app/internal/serverstate"
 	"app/internal/stopping"
 )
 
@@ -65,10 +63,7 @@ func applyEnvironment(ctx context.Context, d *live.Deps, raw json.RawMessage) er
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
 	}
-	stops := stopping.Deps{Env: &serverstate.Env{
-		DB: d.DB, Remote: d.Remote, Queue: d.Queue, Write: d.Write, Now: d.Now, Cloud: d.Instance.Cloud,
-		Cache: remote.RedisCache{Values: d.Redis, Prefix: d.CachePrefix},
-	}}
+	stops := stopping.Deps{Env: d.ServerEnv()}
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		if found, err := u.Exists("environment_config_revisions WHERE id=$1", args.Revision.ID); err != nil {
 			return err

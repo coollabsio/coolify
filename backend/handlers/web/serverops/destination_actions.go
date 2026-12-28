@@ -9,7 +9,9 @@ import (
 	"app/internal/destinations"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -27,7 +29,7 @@ func createDestination(c *webauth.Context, serverID int64) (uuid string, err err
 	in := c.Form()
 	errs := in.Validate(nil, apiwrite.F("name", "required", "string"), apiwrite.F("network", destinations.NetworkRules...))
 	if errs.Any() {
-		return "", invalidForm{errs}
+		return "", webaction.InvalidForm{Errors: errs}
 	}
 	err = c.Write(func(u *apiwrite.Unit) error {
 		server, err := models.Load[models.Server](u.Ctx, "id=$1", serverID)
@@ -35,23 +37,23 @@ func createDestination(c *webauth.Context, serverID int64) (uuid string, err err
 			return err
 		}
 		if server == nil {
-			return refusal("Server not found.")
+			return webauth.Refusal("Server not found.")
 		}
 		settings, err := models.SettingsOf(u.Ctx, serverID)
 		if err != nil {
 			return err
 		}
-		kind, label := destinationKind(settings.IsSwarmManager || settings.IsSwarmWorker)
+		kind, label := destinationKind(settings.IsSwarm())
 		taken, err := u.Exists(apiwrite.ModelOf(kind).Table+" WHERE server_id=$1 AND network=$2", serverID, in.Text("network"))
 		if err != nil {
 			return err
 		}
 		if taken {
-			return refusal("Network already added to this server.")
+			return webauth.Refusal("Network already added to this server.")
 		}
 		docker, err := u.Create(kind, apiwrite.M("name", in.Get("name"), "network", in.Text("network"), "server_id", serverID))
 		if apiwrite.IsUniqueViolation(err) {
-			return refusal(duplicateDestination)
+			return webauth.Refusal(duplicateDestination)
 		}
 		if err != nil {
 			return err
@@ -77,13 +79,9 @@ func DestinationStore(c *webauth.Context) (*webauth.Response, error) {
 		if !ok {
 			return nil, err
 		}
-		flashToast(c, "error", escape(text))
+		webshell.FlashToast(c, webshell.Toast("error", text))
 		c.RenderAs(c.Path("destination.index"))
-		var form invalidForm
-		if errors.As(err, &form) {
-			return destinationList(c, firstMessages(form.Errors))
-		}
-		return destinationList(c, nil)
+		return destinationList(c, webaction.InvalidFields(err))
 	}
 	servers, err := usableServers(c)
 	if err != nil {
@@ -103,7 +101,7 @@ func DestinationStore(c *webauth.Context) (*webauth.Response, error) {
 		}
 		return c.Redirect(c.Path("destination.show", "destination_uuid", uuid)), nil
 	}
-	return failed(refusal("Server not found."))
+	return failed(webauth.Refusal("Server not found."))
 }
 
 // destinationRecord loads the destination of the path for a change. It must belong to the session team.
@@ -140,7 +138,7 @@ func DestinationUpdate(c *webauth.Context) (*webauth.Response, error) {
 	}
 	in := apiwrite.Input{Map: apiwrite.M("name", name)}
 	if errs := in.Validate(nil, apiwrite.F("name", "string", "required")); errs.Any() {
-		return errorToast(c, invalidForm{errs}, nil)
+		return errorToast(c, webaction.InvalidForm{Errors: errs}, nil)
 	}
 	var saved any
 	err = c.Write(func(u *apiwrite.Unit) error {
@@ -205,7 +203,7 @@ func DestinationDestroy(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		if err := destinations.Delete(u, record); errors.Is(err, destinations.ErrAttached) {
-			return refusal(err.Error())
+			return webauth.Refusal(err.Error())
 		} else if err != nil {
 			return err
 		}

@@ -16,6 +16,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/compose"
 	"app/internal/cryptreader"
 	"app/internal/envvars"
 	"app/internal/remote"
@@ -52,7 +53,6 @@ var tables = map[string]string{
 var (
 	sharedReference = regexp.MustCompile(`\{\{[\s\v]*(\w+)\.([^{}\s\v]+)[\s\v]*\}\}`)
 	remoteReference = regexp.MustCompile(`\{\{[\s\v]*vault\.(?:[a-z0-9][a-z0-9_-]{0,62}\.)?[A-Za-z0-9_]+[\s\v]*\}\}`)
-	sharedTypes     = map[string]bool{"team": true, "project": true, "environment": true, "server": true}
 )
 
 type variable struct {
@@ -142,7 +142,7 @@ func (r *Resource) loadVariables(ctx context.Context, db Queryer) error {
 			if v.value, err = cryptreader.SerializedString(r.crypt, v.value); err != nil {
 				return err
 			}
-			v.value = WithoutEdgeLineBreaks(v.value)
+			v.value = compose.WithoutEdgeLineBreaks(v.value)
 		}
 		r.variables = append(r.variables, v)
 	}
@@ -165,15 +165,6 @@ func (r *Resource) loadShared(ctx context.Context, db Queryer) error {
 		r.shared = append(r.shared, s)
 	}
 	return rows.Err()
-}
-
-// WithoutEdgeLineBreaks is the get accessor of a variable. Only a value with several lines keeps its outer line breaks.
-func WithoutEdgeLineBreaks(value string) string {
-	trimmed := strings.Trim(value, "\r\n")
-	if strings.Contains(trimmed, "\n") {
-		return value
-	}
-	return trimmed
 }
 
 func (r *Resource) scope(kind string, server sql.NullInt64) (int64, bool) {

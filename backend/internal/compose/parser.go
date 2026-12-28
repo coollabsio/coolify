@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // parser is the state of one parse. Exactly one of service and application is set.
@@ -274,7 +275,7 @@ func (p *parser) declareBareReference(s *composeService, value string, comment *
 	if !p.isPublicPreview {
 		var stored any
 		if variable != nil {
-			stored = anyOf(variable.Value)
+			stored = phpvalue.Nullable(variable.Value)
 		}
 		s.environment.Set(content, stored)
 	}
@@ -331,12 +332,12 @@ func (p *parser) fillEnvironment(s *composeService) {
 			if variable != nil && p.isPublicPreview && p.hasSameValue(variable, p.variable(name, false)) {
 				variable = nil
 			}
-			if variable != nil && textOf(variable.Value) != "" {
+			if variable != nil && phpvalue.OrEmpty(variable.Value) != "" {
 				value, isStored = *variable.Value, true
 			}
 		}
 		if assigned, ok := value.(string); ok && strings.Contains(assigned, "{{") && (isStored || !p.isPublicPreview) {
-			value = p.resolveShared(php.TrimSpace(assigned))
+			value = p.resolveShared(phpvalue.Trim(assigned))
 		}
 		filled.Set(key, value)
 	}
@@ -349,10 +350,10 @@ func (p *parser) hasSameValue(variable, other *Variable) bool {
 		return false
 	}
 	resolve := func(value *string) *string {
-		if textOf(value) == "" {
+		if phpvalue.OrEmpty(value) == "" {
 			return value
 		}
-		return ptr(p.resolveShared(trimLineBreaks(*value)))
+		return ptr(p.resolveShared(WithoutEdgeLineBreaks(*value)))
 	}
 	return sameText(variable.Value, other.Value) || sameText(resolve(variable.Value), resolve(other.Value))
 }
@@ -416,7 +417,7 @@ func EnvironmentFile(service string) string {
 // finish writes the generated Compose file, and drops the given volume fields from the source, which is written only when it has one.
 func (p *parser) finish(document *php.Array, source string, fields []string) {
 	generated, saved := dumpDocument(document), p.ComposeRaw
-	if p.composeForgotten && textOf(p.Compose) == generated {
+	if p.composeForgotten && phpvalue.OrEmpty(p.Compose) == generated {
 		// Eloquent sees no change, so the column stays empty until the next parse.
 		p.Compose = nil
 	} else {

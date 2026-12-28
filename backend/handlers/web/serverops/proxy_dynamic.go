@@ -71,7 +71,7 @@ func DynamicList(c *webauth.Context) (*webauth.Response, error) {
 	}
 	var shown []toast
 	if len(skipped) > 0 {
-		shown = append(shown, toast{"warning", escape("Some dynamic configurations were not loaded because they exceed the safe display limits: " + strings.Join(skipped, ", "))})
+		shown = append(shown, toast{"warning", phpvalue.EscapeHTML("Some dynamic configurations were not loaded because they exceed the safe display limits: " + strings.Join(skipped, ", "))})
 	}
 	if editor {
 		shown = append(shown, toast{"success", "Dynamic configurations loaded."})
@@ -114,7 +114,7 @@ func DynamicSave(c *webauth.Context) (*webauth.Response, error) {
 	}
 	checked := apiwrite.Input{Map: apiwrite.M("fileName", name, "value", in.Get("value"))}
 	if errs := checked.Validate(nil, apiwrite.F("fileName", "required", apiwrite.RuleFunc(validDynamicName)), apiwrite.F("value", "required")); errs.Any() {
-		return failed(invalidForm{errs})
+		return failed(webaction.InvalidForm{Errors: errs})
 	}
 	if err := proxy.CheckDynamicName(name); err != nil {
 		return failed(err)

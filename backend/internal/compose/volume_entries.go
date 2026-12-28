@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // VolumeEntry tells how the current Compose file uses the storage entry of a volume.
@@ -191,7 +192,7 @@ func (p *parser) isOfOpenPreview(volume *Volume, name string) bool {
 	}
 	number, ok := strings.CutPrefix(volume.Name, name+"-pr-")
 	id, err := strconv.Atoi(number)
-	return ok && err == nil && isDigits(number) && slices.ContainsFunc(p.application.Previews, func(preview *Preview) bool { return preview.PullRequestID == id })
+	return ok && err == nil && phpvalue.IsDigits(number) && slices.ContainsFunc(p.application.Previews, func(preview *Preview) bool { return preview.PullRequestID == id })
 }
 
 // replacingPath is replacesComposeHostPath().

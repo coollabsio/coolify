@@ -42,7 +42,7 @@ type manager struct {
 
 // manage runs each minute and starts the checks that are due for each server.
 func manage(ctx context.Context, d *live.Deps, _ json.RawMessage) error {
-	m := &manager{Env: envOf(d), now: d.Now(), frequency: "* * * * *"}
+	m := &manager{Env: d.ServerEnv(), now: d.Now(), frequency: "* * * * *"}
 	if m.Cloud {
 		m.frequency = "*/5 * * * *"
 	}

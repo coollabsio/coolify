@@ -10,6 +10,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -74,15 +75,15 @@ func CaCertificateSave(c *webauth.Context) (*webauth.Response, error) {
 	}
 	content := in.Text("certificateContent")
 	if !apiwrite.Bool(content) {
-		return dialog(c, "error", "Certificate content cannot be empty.")
+		return webshell.AnswerToast(c, webshell.HtmlToast("error", "Certificate content cannot be empty."))
 	}
 	certificate, clean, _ := certs.ReadCertificate(content)
 	switch {
 	case strings.HasPrefix(content, "file://"):
-		return dialog(c, "error", "Invalid certificate format.")
+		return webshell.AnswerToast(c, webshell.HtmlToast("error", "Invalid certificate format."))
 	case certificate == nil:
 		// PHP turns the warning of OpenSSL into an exception, and shows its text.
-		return dialog(c, "error", "openssl_x509_read(): X.509 Certificate cannot be retrieved")
+		return webshell.AnswerToast(c, webshell.HtmlToast("error", "openssl_x509_read(): X.509 Certificate cannot be retrieved"))
 	}
 	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		authority, err := authorityOf(u, s.ID)
@@ -90,7 +91,7 @@ func CaCertificateSave(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		if !certs.Signs(authority.SSLPrivateKey.Text(u.Crypt), certificate) {
-			return refusal("This certificate does not match the CA private key of this server. Coolify signs database certificates with that key, so clients would fail with a certificate signature error.")
+			return webauth.Refusal("This certificate does not match the CA private key of this server. Coolify signs database certificates with that key, so clients would fail with a certificate signature error.")
 		}
 		if err := models.Update(u.Ctx, authority, apiwrite.M("ssl_certificate", clean)); err != nil {
 			return err
@@ -103,7 +104,7 @@ func CaCertificateSave(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return dialogError(c, err)
 	}
-	return dialog(c, "success", "CA Certificate saved successfully.")
+	return webshell.AnswerToast(c, webshell.HtmlToast("success", "CA Certificate saved successfully."))
 }
 
 // CaCertificateRegenerate is ServerCaCertificateController::regenerate().
@@ -129,5 +130,5 @@ func CaCertificateRegenerate(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return dialogError(c, err)
 	}
-	return dialog(c, "success", "CA Certificate regenerated successfully.")
+	return webshell.AnswerToast(c, webshell.HtmlToast("success", "CA Certificate regenerated successfully."))
 }

@@ -14,6 +14,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phptime"
 	"app/models"
 )
 
@@ -94,13 +95,13 @@ func cleanupInstance(ctx context.Context, d *live.Deps, _ json.RawMessage) error
 
 // expireInvitations deletes the invitations that are too old, each with the account that it made and nobody used.
 func expireInvitations(ctx context.Context, d *live.Deps) error {
-	emails, err := models.Pluck[models.TeamInvitation, string](d.Write.Context(ctx), "email", "id", "created_at < $1", stamp(d.Now().AddDate(0, 0, -invitationDays)))
+	emails, err := models.Pluck[models.TeamInvitation, string](d.Write.Context(ctx), "email", "id", "created_at < $1", phptime.DateTime(d.Now().AddDate(0, 0, -invitationDays)))
 	if err != nil {
 		return err
 	}
 	for _, email := range emails {
 		if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-			if _, err := u.Tx.ExecContext(ctx, `DELETE FROM team_invitations WHERE email = $1 AND created_at < $2`, email, stamp(d.Now().AddDate(0, 0, -invitationDays))); err != nil {
+			if _, err := u.Tx.ExecContext(ctx, `DELETE FROM team_invitations WHERE email = $1 AND created_at < $2`, email, phptime.DateTime(d.Now().AddDate(0, 0, -invitationDays))); err != nil {
 				return err
 			}
 			return accounts.DeleteUnused(u, email)
@@ -113,7 +114,7 @@ func expireInvitations(ctx context.Context, d *live.Deps) error {
 
 func expireEmailChanges(ctx context.Context, d *live.Deps) error {
 	_, err := d.DB.ExecContext(ctx, `UPDATE users SET pending_email = NULL, email_change_code = NULL, email_change_code_expires_at = NULL, updated_at = $1::timestamp
-		WHERE email_change_code_expires_at < $1::timestamp`, stamp(d.Now()))
+		WHERE email_change_code_expires_at < $1::timestamp`, phptime.DateTime(d.Now()))
 	return err
 }
 
@@ -121,31 +122,15 @@ func enabledBackups(ctx context.Context, d *live.Deps) ([]int64, error) {
 	return models.Pluck[models.ScheduledDatabaseBackup, int64](d.Write.Context(ctx), "id", "id", "enabled")
 }
 
-func column[T any](ctx context.Context, d *live.Deps, query string, args ...any) (list []T, err error) {
-	rows, err := d.DB.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var value T
-		if err := rows.Scan(&value); err != nil {
-			return nil, err
-		}
-		list = append(list, value)
-	}
-	return list, rows.Err()
-}
-
 // claimed runs a step at most once in an interval, over PHP and Go together. A step that fails runs again in the next job.
 func claimed(ctx context.Context, d *live.Deps, key string, interval time.Duration, step func() error) error {
-	added, err := cache(d).Add(ctx, key, "1", interval)
+	added, err := d.Cache().Add(ctx, key, "1", interval)
 	if err != nil || !added {
 		return err
 	}
 	if err := step(); err != nil {
 		log.Printf("backups: %s failed", key)
-		return cache(d).Forget(context.WithoutCancel(ctx), key)
+		return d.Cache().Forget(context.WithoutCancel(ctx), key)
 	}
 	return nil
 }
@@ -174,7 +159,7 @@ func enforceRetention(ctx context.Context, d *live.Deps) error {
 
 func deleteOrphanedThrottles(ctx context.Context, d *live.Deps) error {
 	return claimed(ctx, d, throttleClaim, time.Hour, func() error {
-		types, err := column[string](ctx, d, `SELECT DISTINCT notifiable_type FROM notification_throttles`)
+		types, err := apiwrite.Column[string](ctx, d.DB, `SELECT DISTINCT notifiable_type FROM notification_throttles`)
 		if err != nil {
 			return err
 		}
@@ -193,9 +178,9 @@ func deleteOrphanedThrottles(ctx context.Context, d *live.Deps) error {
 
 // failStoppedDeployments is fail_deployments_of_stopped_workers().
 func failStoppedDeployments(ctx context.Context, d *live.Deps) error {
-	ids, err := column[int64](ctx, d, `SELECT q.id FROM application_deployment_queues q LEFT JOIN servers s ON s.id = q.server_id AND s.deleted_at IS NULL LEFT JOIN server_settings t ON t.server_id = s.id
+	ids, err := apiwrite.Column[int64](ctx, d.DB, `SELECT q.id FROM application_deployment_queues q LEFT JOIN servers s ON s.id = q.server_id AND s.deleted_at IS NULL LEFT JOIN server_settings t ON t.server_id = s.id
 		WHERE q.status = 'in_progress' AND (q.horizon_job_id IS NOT NULL OR q.horizon_job_worker IS NOT NULL)
-			AND q.updated_at < $1::timestamp - make_interval(secs => GREATEST(COALESCE(t.dynamic_timeout, 3600), 0) + $2) ORDER BY q.id`, stamp(d.Now()), stoppedGrace)
+			AND q.updated_at < $1::timestamp - make_interval(secs => GREATEST(COALESCE(t.dynamic_timeout, 3600), 0) + $2) ORDER BY q.id`, phptime.DateTime(d.Now()), stoppedGrace)
 	if err != nil {
 		return err
 	}
@@ -211,7 +196,7 @@ func failStoppedDeployments(ctx context.Context, d *live.Deps) error {
 			continue
 		}
 		// The helper container of the stopped worker can still run the build. PHP leaves out the server with the ID 0.
-		servers, err := column[int64](ctx, d, `SELECT s.id FROM servers s JOIN application_deployment_queues q ON s.id IN (q.server_id, q.build_server_id) WHERE q.id = $1 AND s.id <> 0 AND s.deleted_at IS NULL ORDER BY s.id`, id)
+		servers, err := apiwrite.Column[int64](ctx, d.DB, `SELECT s.id FROM servers s JOIN application_deployment_queues q ON s.id IN (q.server_id, q.build_server_id) WHERE q.id = $1 AND s.id <> 0 AND s.deleted_at IS NULL ORDER BY s.id`, id)
 		if err != nil {
 			return err
 		}

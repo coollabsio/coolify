@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // PreviewDomains selects how GeneratePreviewDomains makes the domains of a preview.
@@ -90,7 +91,7 @@ func (a *Application) generatePreviewDomains(preview *Preview, services []string
 				continue
 			}
 		}
-		source := textOf(serviceDomains(applicationDomains, name))
+		source := phpvalue.OrEmpty(serviceDomains(applicationDomains, name))
 		if !php.Truthy(source) && options.WithoutApplicationDomain {
 			source = a.Server.generateURL(php.Slug(name)+"-"+a.UUID, false)
 		}
@@ -111,7 +112,7 @@ func (a *Application) generatePreviewDomains(preview *Preview, services []string
 	preview.ComposeDomains = ptr(php.EncodeJSON(domains))
 	var all []string
 	for _, entry := range domains.Values() {
-		if domain := textOf(domainEntry(entry)); php.Truthy(domain) {
+		if domain := phpvalue.OrEmpty(domainEntry(entry)); php.Truthy(domain) {
 			all = append(all, domain)
 		}
 	}
@@ -139,7 +140,7 @@ func (a *Application) previewDomain(preview *Preview, domain string) (string, *i
 	host = strings.ReplaceAll(host, "{{pr_id}}", strconv.Itoa(preview.PullRequestID))
 	scheme := url.Scheme
 	if match := schemeInTemplate.FindStringSubmatch(host); match != nil {
-		scheme, host = php.Lower(match[1]), match[2]
+		scheme, host = phpvalue.ASCIILower(match[1]), match[2]
 	}
 	if url.Path != "/" {
 		host += url.Path
@@ -158,9 +159,9 @@ func (a *Application) withoutOwnDomains(domains *string) *string {
 	if blank(domains) {
 		return nil
 	}
-	own := strings.Split(textOf(a.FQDN), ",")
+	own := strings.Split(phpvalue.OrEmpty(a.FQDN), ",")
 	for _, entry := range decodeDomains(a.ComposeDomains).Values() {
-		own = append(own, strings.Split(textOf(domainEntry(entry)), ",")...)
+		own = append(own, strings.Split(phpvalue.OrEmpty(domainEntry(entry)), ",")...)
 	}
 	for i, domain := range own {
 		own[i] = routingKey(domain)
@@ -176,11 +177,11 @@ func (a *Application) withoutOwnDomains(domains *string) *string {
 }
 
 func routingKey(domain string) string {
-	parts := splitDomain(php.TrimSpace(domain))
+	parts := splitDomain(phpvalue.Trim(domain))
 	if parts.host == "" {
 		return ""
 	}
-	return php.Lower(parts.host) + strings.TrimRight(parts.path, "/")
+	return phpvalue.ASCIILower(parts.host) + strings.TrimRight(parts.path, "/")
 }
 
 // preferredNames is preferredComposeServiceNamesFromDomainKeys(): of the

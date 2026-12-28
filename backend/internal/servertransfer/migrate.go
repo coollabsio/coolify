@@ -3,7 +3,6 @@ package servertransfer
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/servers"
 	"app/internal/serverstate"
@@ -180,7 +180,7 @@ func sshCheck(u *apiwrite.Unit, id int64) (result, error) {
 func targetChecks(c *apiwrite.Call, uuid, ip string, port int64, sources []*source, target, token string) ([]result, map[string]bool, error) {
 	query := []string{}
 	add := func(key, value string) {
-		query = append(query, strings.ReplaceAll(url.QueryEscape(key), "+", "%20")+"="+strings.ReplaceAll(url.QueryEscape(value), "+", "%20"))
+		query = append(query, phpvalue.RawURLEncode(key)+"="+phpvalue.RawURLEncode(value))
 	}
 	add("server_uuid", uuid)
 	add("ip", ip)
@@ -240,7 +240,7 @@ func targetChecks(c *apiwrite.Call, uuid, ip string, port int64, sources []*sour
 	missing := map[string]bool{}
 	if list, ok := body.Get("missing_system_sources").(*apiwrite.Map); ok {
 		for _, kind := range []string{"github", "gitlab"} {
-			for _, uuid := range Values(list.Get(kind)) {
+			for _, uuid := range phpvalue.ArrayItems(list.Get(kind)) {
 				if uuid, ok := uuid.(string); ok {
 					missing[kind+"|"+uuid] = true
 				}
@@ -256,7 +256,7 @@ func targetChecks(c *apiwrite.Call, uuid, ip string, port int64, sources []*sour
 	if response.Status != 200 && response.Status != 422 || answers == nil {
 		return append(checks, check("the target instance answered the checks", false, fmt.Sprintf("The target instance answered with HTTP %d: %s", response.Status, message))), missing, nil
 	}
-	for _, answer := range Values(answers) {
+	for _, answer := range phpvalue.ArrayItems(answers) {
 		fields, _ := answer.(*apiwrite.Map)
 		if fields == nil {
 			fields = apiwrite.M()
@@ -291,21 +291,4 @@ func text(value any) (string, error) {
 		return "", Problem("Array to string conversion")
 	}
 	return apiwrite.String(value), nil
-}
-
-// Values are the items of a decoded (array) cast.
-func Values(value any) []any {
-	switch v := value.(type) {
-	case nil:
-		return nil
-	case []any:
-		return v
-	case *apiwrite.Map:
-		list := []any{}
-		for _, key := range v.Keys() {
-			list = append(list, v.Get(key))
-		}
-		return list
-	}
-	return []any{value}
 }

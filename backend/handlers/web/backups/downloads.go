@@ -9,7 +9,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -24,6 +23,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/live"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/webauth"
 	"app/internal/webdownload"
@@ -378,5 +378,5 @@ var unsafeInHeader = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 func storedDisposition(name string) string {
 	// PHP replaces each byte.
 	fallback := unsafeInHeader.ReplaceAllStringFunc(name, func(found string) string { return strings.Repeat("_", len(found)) })
-	return `attachment; filename="` + cmp.Or(fallback, "download") + `"; filename*=UTF-8''` + strings.ReplaceAll(url.QueryEscape(name), "+", "%20")
+	return `attachment; filename="` + cmp.Or(fallback, "download") + `"; filename*=UTF-8''` + phpvalue.RawURLEncode(name)
 }

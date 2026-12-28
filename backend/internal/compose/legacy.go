@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // The legacy parser is parseDockerComposeFile(), for resources with
@@ -117,12 +118,12 @@ func legacyMagic(name string) (command, service, port string, ok bool) {
 	command = magicCommand(name)
 	switch strings.Count(name, "_") {
 	case 2:
-		return command, php.Lower(afterLast(name, "_")), "", true
+		return command, phpvalue.ASCIILower(afterLast(name, "_")), "", true
 	case 3:
 		if port = afterLast(name, "_"); !integer.MatchString(port) {
 			port = ""
 		}
-		return command, php.Lower(before(after(after(name, "SERVICE_"), "_"), "_")), port, true
+		return command, phpvalue.ASCIILower(before(after(after(name, "SERVICE_"), "_"), "_")), port, true
 	}
 	return "", "", "", false
 }

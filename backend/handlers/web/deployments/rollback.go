@@ -12,6 +12,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/inertia"
 	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -61,7 +62,7 @@ func RollbackImages(p *resources.Page) (*webauth.Response, error) {
 	_, images, err := application.RollbackImages(p.Unit, app)
 	if err != nil {
 		if text, ok := resourcepage.Shown(err); ok {
-			return resourcepage.Answer(p.Context, inertia.P("images", rows), resourcepage.Failure(resources.E(text)))
+			return resourcepage.Answer(p.Context, inertia.P("images", rows), resourcepage.Failure(phpvalue.EscapeHTML(text)))
 		}
 		return nil, err
 	}
@@ -122,7 +123,7 @@ func DeployRollback(p *resources.Page) (*webauth.Response, error) {
 	}
 	commit, err := deployqueue.GitRef(in.Text("commit"), "rollback commit")
 	if err != nil {
-		return resourcepage.Answer(p.Context, nil, resourcepage.Failure(resources.E(err.Error())))
+		return resourcepage.Answer(p.Context, nil, resourcepage.Failure(phpvalue.EscapeHTML(err.Error())))
 	}
 	app, err := models.Of[models.Application](p.Record)
 	if err != nil {
@@ -144,7 +145,7 @@ func DeployRollback(p *resources.Page) (*webauth.Response, error) {
 		return toastOf(p.Context, err)
 	}
 	if result.Status == deployqueue.StatusFull {
-		return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: "Deployment queue full", Text: resources.E(result.Message)})
+		return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: "Deployment queue full", Text: phpvalue.EscapeHTML(result.Message)})
 	}
 	return p.JSON(200, inertia.P("redirect", resourcepage.DeploymentURL(p.Context, resourcepage.Of(p), uuid)))
 }

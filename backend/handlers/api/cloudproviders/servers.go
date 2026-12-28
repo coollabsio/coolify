@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/cloudprovider"
 	"app/internal/cloudservers"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -108,7 +109,7 @@ func lookUp(o *cloudservers.Order) (err error) {
 			return err
 		}
 	}
-	o.Name = apiwrite.Lower(strings.Trim(name, " \t\n\r\x00\v"))
+	o.Name = phpvalue.ASCIILower(phpvalue.Trim(name))
 	if o.Token, err = providerToken(o.Call, o.In, o.Provider); err != nil {
 		return err
 	}

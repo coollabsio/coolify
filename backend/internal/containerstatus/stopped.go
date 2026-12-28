@@ -33,13 +33,7 @@ func upResources(lists ...[]*Resource) up {
 // notifyStopped is NotifyResourceStoppedJob::dispatchForStopped(). The job checks the resource again after a delay.
 func (u up) notifyStopped(ctx context.Context, env *serverstate.Env) error {
 	for _, kind := range u.tables {
-		var stopped []int64
-		err := query(ctx, env.DB, "SELECT id FROM "+kind.Table+" WHERE deleted_at IS NULL AND id = ANY($1) AND status LIKE 'exited%' ORDER BY id", []any{u.ids[kind.Table]}, func(rows scanner) error {
-			var id int64
-			err := rows.Scan(&id)
-			stopped = append(stopped, id)
-			return err
-		})
+		stopped, err := apiwrite.Column[int64](ctx, env.DB, "SELECT id FROM "+kind.Table+" WHERE deleted_at IS NULL AND id = ANY($1) AND status LIKE 'exited%' ORDER BY id", u.ids[kind.Table])
 		if err != nil {
 			return err
 		}

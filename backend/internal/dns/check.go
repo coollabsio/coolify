@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/outbound"
+	"app/internal/phptime"
 	"app/internal/phpvalue"
 )
 
@@ -45,7 +47,7 @@ func Status(status, message string, expected *string, now time.Time) *phpvalue.M
 	if expected != nil {
 		ip = *expected
 	}
-	return apiwrite.M("status", status, "message", message, "expected_ip", ip, "checked_at", iso(now))
+	return apiwrite.M("status", status, "message", message, "expected_ip", ip, "checked_at", phptime.ISO(now))
 }
 
 // CheckDomain sends the DNS queries of a check. It commits first.
@@ -71,7 +73,7 @@ func (m *Manager) CheckDomain(c Check) (*phpvalue.Map, error) {
 		return result("skipped", "DNS check skipped for multi-server applications.")
 	}
 	url, ok := phpvalue.ParseURL(c.URL)
-	if !ok || !slices.Contains([]string{"", "http", "https", "mailto", "tel"}, asciiLower(url.Scheme)) {
+	if !ok || !slices.Contains([]string{"", "http", "https", "mailto", "tel"}, phpvalue.ASCIILower(url.Scheme)) {
 		return result("failed", checkFailed)
 	}
 	host := url.Host
@@ -140,7 +142,7 @@ func successMessage(server, expected string) string {
 	if expected == "" || expected == "0" {
 		return "DNS looks correct."
 	}
-	if _, isIP := parseIP(server); phpvalue.Filled(server) && server != expected && !isIP {
+	if _, isIP := outbound.ParseIP(server); phpvalue.Filled(server) && server != expected && !isIP {
 		return "DNS points to " + expected + " (" + server + ") (or Cloudflare)."
 	}
 	return "DNS points to " + expected + " (or Cloudflare)."
@@ -155,7 +157,7 @@ func guidanceAddress(label string) string {
 }
 
 func guidanceType(label string) string {
-	if ip, ok := parseIP(guidanceAddress(label)); ok && ip.Is6() {
+	if ip, ok := outbound.ParseIP(guidanceAddress(label)); ok && ip.Is6() {
 		return "AAAA"
 	}
 	return "A"

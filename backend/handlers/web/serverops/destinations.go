@@ -8,7 +8,9 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/internal/webshell"
 )
 
 // swarmDeprecation is config('deprecations.swarm').
@@ -22,7 +24,7 @@ type usableServer struct {
 // usableServers is Server::isUsable()->get().
 func usableServers(c *webauth.Context) ([]usableServer, error) {
 	servers := []usableServer{}
-	err := scan(c, `SELECT s.id,s.name FROM servers s WHERE s.team_id=$1 AND s.deleted_at IS NULL AND EXISTS(SELECT 1 FROM server_settings t WHERE t.server_id=s.id
+	err := webshell.Rows(c, `SELECT s.id,s.name FROM servers s WHERE s.team_id=$1 AND s.deleted_at IS NULL AND EXISTS(SELECT 1 FROM server_settings t WHERE t.server_id=s.id
  AND t.is_reachable AND t.is_usable AND NOT t.is_swarm_worker AND NOT t.force_disabled
  AND (t.server_role IN ('deployment','both') OR t.server_role IS NULL AND NOT t.is_build_server)) ORDER BY s.name`, func(rows *sql.Rows) error {
 		var s usableServer
@@ -43,7 +45,7 @@ type destination struct {
 // serverDestinations returns the destinations of servers in the order of the servers, standalone networks first.
 func serverDestinations(c *webauth.Context, servers []int64) ([]destination, error) {
 	out := []destination{}
-	err := scan(c, `SELECT d.id,d.server_id,d.uuid,d.name,d.network,d.swarm,s.name FROM (
+	err := webshell.Rows(c, `SELECT d.id,d.server_id,d.uuid,d.name,d.network,d.swarm,s.name FROM (
  SELECT id,server_id,uuid,name,network,false AS swarm FROM standalone_dockers UNION ALL SELECT id,server_id,uuid,name,network,true FROM swarm_dockers) d
  JOIN servers s ON s.id=d.server_id WHERE d.server_id=ANY($1) ORDER BY array_position($1,d.server_id),d.swarm,d.id`, func(rows *sql.Rows) error {
 		var d destination
@@ -184,7 +186,7 @@ func DestinationResources(c *webauth.Context) (*webauth.Response, error) {
 		if table == "applications" || table == "services" {
 			kind = strings.TrimSuffix(table, "s")
 		}
-		err := scan(c, `SELECT r.uuid,r.name,e.uuid,e.name,p.uuid,p.name FROM `+table+` r LEFT JOIN environments e ON e.id=r.environment_id LEFT JOIN projects p ON p.id=e.project_id
+		err := webshell.Rows(c, `SELECT r.uuid,r.name,e.uuid,e.name,p.uuid,p.name FROM `+table+` r LEFT JOIN environments e ON e.id=r.environment_id LEFT JOIN projects p ON p.id=e.project_id
  WHERE r.destination_type='App\Models\StandaloneDocker' AND r.destination_id=$1 AND r.deleted_at IS NULL ORDER BY r.id`, func(rows *sql.Rows) error {
 			var uuid, name string
 			var environmentUUID, environment, projectUUID, project *string
@@ -200,7 +202,7 @@ func DestinationResources(c *webauth.Context) (*webauth.Response, error) {
 			if projectUUID != nil && environmentUUID != nil {
 				link = c.RouteURL("project."+kind+".configuration", "project_uuid", *projectUUID, "environment_uuid", *environmentUUID, kind+"_uuid", uuid)
 			}
-			resources = append(resources, inertia.P("uuid", uuid, "type", kind, "name", name, "project", project, "environment", environment, "url", link, "search", lower(words)))
+			resources = append(resources, inertia.P("uuid", uuid, "type", kind, "name", name, "project", project, "environment", environment, "url", link, "search", phpvalue.ASCIILower(words)))
 			return nil
 		}, d.id)
 		if err != nil {
@@ -213,14 +215,4 @@ func DestinationResources(c *webauth.Context) (*webauth.Response, error) {
 	}
 	props := append(inertia.P("title", d.name+" Resources | Coolify"), layout...)
 	return c.Render("Destination/Resources", props.With("resources", resources))
-}
-
-// lower is strtolower(), which changes only ASCII letters.
-func lower(text string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'A' && r <= 'Z' {
-			return r + 'a' - 'A'
-		}
-		return r
-	}, text)
 }

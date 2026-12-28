@@ -25,7 +25,7 @@ func init() {
 			if err != nil {
 				return err
 			}
-			return environment(d).Cache.Forget(ctx, "server-host-scan-running:"+id)
+			return d.Cache().Forget(ctx, "server-host-scan-running:"+id)
 		},
 	})
 }
@@ -53,7 +53,7 @@ func scanServer(ctx context.Context, d *live.Deps, raw json.RawMessage) (*stoppi
 	if err != nil {
 		return nil, nil, err
 	}
-	scanner.Run, scanner.Cache, scanner.Now = d.Remote, environment(d).Cache, d.Now
+	scanner.Run, scanner.Cache, scanner.Now = d.Remote, d.Cache(), d.Now
 	return server, scanner, nil
 }
 
@@ -108,7 +108,7 @@ func scanHostPackagesJob(ctx context.Context, d *live.Deps, raw json.RawMessage)
 	if err != nil {
 		return err
 	}
-	env, marker := environment(d), "server-host-scan-running:"+itoa(server.ID)
+	env, marker := d.ServerEnv(), "server-host-scan-running:"+itoa(server.ID)
 	request, requested, err := env.Cache.Get(ctx, marker)
 	if err != nil {
 		return err

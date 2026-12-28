@@ -2,7 +2,6 @@
 package vulnerabilities
 
 import (
-	"encoding/json"
 	"net/http"
 	"slices"
 	"strconv"
@@ -16,17 +15,6 @@ import (
 )
 
 const maxPerPage = 200
-
-func reply(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(body)
-}
-
-func serverError(w http.ResponseWriter) {
-	reply(w, 500, map[string]string{"message": "Server Error"})
-}
 
 func invalid(errs any) map[string]any {
 	return map[string]any{"message": "Validation failed.", "errors": errs}
@@ -48,7 +36,7 @@ func listParameter(in apiwrite.Input, name string, allowed []string) ([]string, 
 		return nil, failure("The " + name + " must be a comma-separated string.")
 	}
 	var values []string
-	for value := range strings.SplitSeq(apiwrite.Lower(text), ",") {
+	for value := range strings.SplitSeq(phpvalue.ASCIILower(text), ",") {
 		if value = phpvalue.Trim(value); !apiwrite.Bool(value) {
 			continue
 		}
@@ -65,29 +53,29 @@ func Index(c *api.Context) {
 	w, r := c.W, c.R
 	limit, offset, failure := apipage.Pagination(r.URL.RawQuery)
 	if failure != nil {
-		reply(w, 422, failure)
+		apipage.Write(w, 422, failure)
 		return
 	}
 	in, err := query(r)
 	if err != nil {
-		serverError(w)
+		apipage.Failed(w)
 		return
 	}
 	statuses, body := listParameter(in, "status", vulnerabilities.StatusOrder)
 	if body != nil {
-		reply(w, 422, body)
+		apipage.Write(w, 422, body)
 		return
 	}
 	rows, err := vulnerabilities.List(r, c.DB, c.P, statuses)
 	if err != nil {
-		serverError(w)
+		apipage.Failed(w)
 		return
 	}
 	if limit > 0 {
 		w.Header().Set("X-Total-Count", strconv.Itoa(len(rows)))
 		rows = vulnerabilities.Paginate(rows, offset, limit)
 	}
-	reply(w, 200, rows)
+	apipage.Write(w, 200, rows)
 }
 
 func Application(c *api.Context) {
@@ -134,23 +122,23 @@ func show(c *api.Context, kind string) {
 	w, r := c.W, c.R
 	in, err := query(r)
 	if err != nil {
-		serverError(w)
+		apipage.Failed(w)
 		return
 	}
 	filter, failure := readFilters(in)
 	if failure != nil {
-		reply(w, 422, failure)
+		apipage.Write(w, 422, failure)
 		return
 	}
 	body, count, err := vulnerabilities.Show(r, c.DB, c.P, kind, r.PathValue("uuid"), filter)
 	if err != nil {
-		serverError(w)
+		apipage.Failed(w)
 		return
 	}
 	if body == nil {
-		reply(w, 404, map[string]string{"message": strings.ToUpper(kind[:1]) + kind[1:] + " not found."})
+		apipage.Message(w, 404, phpvalue.UCFirst(kind)+" not found.")
 		return
 	}
 	w.Header().Set("X-Total-Count", strconv.Itoa(count))
-	reply(w, 200, body)
+	apipage.Write(w, 200, body)
 }

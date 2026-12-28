@@ -4,7 +4,6 @@ import (
 	"regexp"
 	"strings"
 
-	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/phpvalue"
 )
@@ -27,7 +26,7 @@ func BaseImage(dockerfile, target string) string {
 	index := len(stages) - 1
 	if !php.Blank(target) {
 		index = -1
-		wanted := apiwrite.Lower(phpvalue.Trim(target))
+		wanted := phpvalue.ASCIILower(phpvalue.Trim(target))
 		for i, stage := range stages {
 			if stage.name == wanted {
 				index = i
@@ -43,7 +42,7 @@ func BaseImage(dockerfile, target string) string {
 			return ""
 		}
 		parent := index - 1
-		for ; parent >= 0 && (stages[parent].name == "" || stages[parent].name != apiwrite.Lower(stages[index].image)); parent-- {
+		for ; parent >= 0 && (stages[parent].name == "" || stages[parent].name != phpvalue.ASCIILower(stages[index].image)); parent-- {
 		}
 		if parent < 0 {
 			break
@@ -51,7 +50,7 @@ func BaseImage(dockerfile, target string) string {
 		index = parent
 	}
 	image := stages[index].image
-	if _, err := parseImage(image); err != nil || apiwrite.Lower(image) == "scratch" {
+	if _, err := parseImage(image); err != nil || phpvalue.ASCIILower(image) == "scratch" {
 		return ""
 	}
 	return image
@@ -69,7 +68,7 @@ func buildStages(dockerfile string) (stages []buildStage) {
 		if len(parts) == 0 {
 			return
 		}
-		if php.Upper(parts[0]) != "FROM" {
+		if phpvalue.ASCIIUpper(parts[0]) != "FROM" {
 			for _, match := range heredoc.FindAllStringSubmatch(text, -1) {
 				heredocs = append(heredocs, match[1]+match[2]+match[3])
 			}
@@ -85,8 +84,8 @@ func buildStages(dockerfile string) (stages []buildStage) {
 			return
 		}
 		stage := buildStage{image: arguments[0]}
-		if len(arguments) >= 3 && apiwrite.Lower(arguments[1]) == "as" {
-			stage.name = apiwrite.Lower(arguments[2])
+		if len(arguments) >= 3 && phpvalue.ASCIILower(arguments[1]) == "as" {
+			stage.name = phpvalue.ASCIILower(arguments[2])
 		}
 		stages = append(stages, stage)
 	}
@@ -119,7 +118,7 @@ func escapeCharacter(lines []string) string {
 		if match == nil {
 			break
 		}
-		if apiwrite.Lower(match[1]) == "escape" && (match[2] == `\` || match[2] == "`") {
+		if phpvalue.ASCIILower(match[1]) == "escape" && (match[2] == `\` || match[2] == "`") {
 			return match[2]
 		}
 	}

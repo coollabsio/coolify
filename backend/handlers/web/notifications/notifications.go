@@ -6,7 +6,6 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/webauth"
-	"app/internal/webform"
 )
 
 // read runs fn with the settings of a channel of the session team. Every member of the team can see them.
@@ -41,13 +40,6 @@ func save(c *webauth.Context, u *apiwrite.Unit, settings *apiwrite.Record, chann
 	}
 	shown := slices.DeleteFunc(changed, func(column string) bool { return slices.Contains(secret, column) })
 	return u.Audit("ui.notifications."+channel+".updated", apiwrite.M("team_id", c.Team.ID, "changed_fields", append([]string{}, shown...)))
-}
-
-func refused(errs *apiwrite.Errors) error {
-	if errs != nil && errs.Any() {
-		return webform.Refusal(errs.Summary())
-	}
-	return nil
 }
 
 func emptyToNil(value any) any {

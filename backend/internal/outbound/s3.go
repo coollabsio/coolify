@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"app/internal/cryptreader"
+	"app/internal/phpvalue"
 	"go.laravel.com/crypt"
 )
 
@@ -64,7 +65,7 @@ var bucketName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{1,61}[a-zA-Z0-9]$
 
 // ValidBucketName is ValidationPatterns::isValidS3BucketName().
 func ValidBucketName(name string) bool {
-	ip, isIP := parseIP(name)
+	ip, isIP := ParseIP(name)
 	return bucketName.MatchString(name) && !strings.Contains(name, "..") && !strings.Contains(name, ".-") && !strings.Contains(name, "-.") && !(isIP && ip.Is4())
 }
 
@@ -117,7 +118,7 @@ func (c *Client) TestStorage(ctx context.Context, s Storage, settingsURL string)
 
 // ProbeStorage is TestStorage with the error of the storage itself, which PHP puts in the mail.
 func (c *Client) ProbeStorage(ctx context.Context, s Storage, settingsURL string) (pathStyle bool, err error) {
-	if strings.Trim(s.Endpoint, phpSpace) == "" {
+	if phpvalue.Trim(s.Endpoint) == "" {
 		return s.PathStyle, errors.New("S3 endpoint is not allowed: The endpoint field is required.")
 	}
 	if message := c.Validate(ctx, Rule{TrustedHosts: s.trustedHosts()}, "endpoint", s.Endpoint, settingsURL); message != "" {
@@ -264,7 +265,7 @@ func (c *Client) S3WithHeader(ctx context.Context, s Storage, operation, key str
 func escapedPairs(query []Pair) []string {
 	pairs := make([]string, len(query))
 	for i, pair := range query {
-		pairs[i] = escape(pair.Name) + "=" + escape(pair.Value)
+		pairs[i] = phpvalue.RawURLEncode(pair.Name) + "=" + phpvalue.RawURLEncode(pair.Value)
 	}
 	return pairs
 }
@@ -280,7 +281,7 @@ func sortedQuery(query []Pair) string {
 func escapePath(path string) string {
 	parts := strings.Split(path, "/")
 	for i, part := range parts {
-		parts[i] = escape(part)
+		parts[i] = phpvalue.RawURLEncode(part)
 	}
 	return strings.Join(parts, "/")
 }

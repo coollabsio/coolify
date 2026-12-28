@@ -8,7 +8,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
-	"app/internal/dockerconf"
+	"app/internal/config"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 )
 
@@ -51,7 +52,7 @@ func (d *deployment) modifyComposeDockerfile(service string, build any, variable
 	d.run(command{text: d.inHelper("resolved_path=$(realpath " + remote.Quote(path) + ` 2>/dev/null) && test -f "$resolved_path" && printf '%s' "$resolved_path" || true`),
 		hidden: true, save: "dockerfile_check_" + service})
 	// A context can leave the base directory, but never the cloned repository.
-	path = php.StrTrim(d.saved["dockerfile_check_"+service])
+	path = phpvalue.StrTrim(d.saved["dockerfile_check_"+service])
 	if !strings.HasPrefix(path, d.basedir+"/") {
 		d.line("%s", "Dockerfile not found for service "+service+" at "+written+", skipping ARG injection.")
 		return
@@ -62,7 +63,7 @@ func (d *deployment) modifyComposeDockerfile(service string, build any, variable
 	if !php.Truthy(content) {
 		return
 	}
-	lines := strings.Split(php.StrTrim(content), "\n")
+	lines := strings.Split(phpvalue.StrTrim(content), "\n")
 	stages := fromLines(lines)
 	if len(stages) == 0 {
 		d.line("%s", "No FROM instruction found in Dockerfile for service "+service+", skipping.")
@@ -78,7 +79,7 @@ func (d *deployment) modifyComposeDockerfile(service string, build any, variable
 		d.line("%s", "Service "+service+": No build-time variables to add.")
 		return
 	}
-	if dockerconf.Dev() {
+	if config.Get().Local() {
 		d.line("[DEBUG] ========================================")
 		d.line("%s", "[DEBUG] Docker Compose ARG Injection - Service: "+service)
 		d.line("[DEBUG] ========================================")
@@ -89,7 +90,7 @@ func (d *deployment) modifyComposeDockerfile(service string, build any, variable
 	}
 	lines, added := declareInStages(lines, stages, keys)
 	if added > 0 {
-		d.run(command{text: d.inHelper("echo '" + encode(strings.Join(lines, "\n")) + "' | base64 -d | tee " + quoted + " > /dev/null"), hidden: true})
+		d.run(command{text: d.inHelper("echo '" + phpvalue.Base64(strings.Join(lines, "\n")) + "' | base64 -d | tee " + quoted + " > /dev/null"), hidden: true})
 		info := ""
 		if len(stages) > 1 {
 			info = " (multi-stage build, added to " + strconv.Itoa(len(stages)) + " stages)"
@@ -119,10 +120,10 @@ func declareInStages(lines []string, stages []int, keys []string) (changed []str
 		changed = append(changed, lines[next:from+1]...)
 		var declared []string
 		for _, line := range lines[from+1 : end] {
-			if !strings.HasPrefix(php.StrTrim(line), "ARG") {
+			if !strings.HasPrefix(phpvalue.StrTrim(line), "ARG") {
 				break
 			}
-			if _, argument, found := strings.Cut(trim(line), " "); found {
+			if _, argument, found := strings.Cut(phpvalue.Trim(line), " "); found {
 				declared = append(declared, variableName(argument))
 			}
 		}
@@ -395,7 +396,7 @@ func outsideScript(checkout, directory string, paths []string) string {
 			}
 		}
 	}
-	return "root=$(realpath " + remote.Quote(checkout) + ") && cd " + remote.Quote(directory) + " && found=inside && for path in " + quotedWords(words) + "; do " +
+	return "root=$(realpath " + remote.Quote(checkout) + ") && cd " + remote.Quote(directory) + " && found=inside && for path in " + remote.QuoteAll(words) + "; do " +
 		`if [ -e "$path" ] || [ -L "$path" ]; then real=$(realpath "$path" 2>/dev/null); case "$real/" in "$root"/*) ;; *) found="outside $path"; break ;; esac; fi; ` +
 		`done && echo "$found"`
 }

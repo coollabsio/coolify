@@ -99,7 +99,7 @@ func (c comment) send(ctx context.Context, d *live.Deps) error {
 	content := apiwrite.M("body", body)
 	if apiwrite.Bool(stored) {
 		data, _, err := client.GithubAPI(ctx, source, comments, "PATCH", content, false, 0)
-		if err != nil || member(data, "message") != "Not Found" {
+		if err != nil || phpvalue.At(data, "message") != "Not Found" {
 			return err
 		}
 	}
@@ -196,7 +196,7 @@ func previewLinks(app *models.Application, preview *models.ApplicationPreview) s
 	stored, _ := apiwrite.Decode([]byte(phpvalue.OrEmpty(preview.DockerComposeDomains)))
 	if domains, _ := stored.(*apiwrite.Map); domains != nil {
 		for _, service := range domains.Keys() {
-			if domain := firstDomain(member(domains.Get(service), "domain")); domain != "" && domain != "0" {
+			if domain := firstDomain(phpvalue.At(domains.Get(service), "domain")); domain != "" && domain != "0" {
 				links = append(links, "[Open "+service+"]("+domain+")")
 			}
 		}

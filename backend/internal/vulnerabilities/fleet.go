@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 )
 
@@ -168,7 +167,7 @@ func (f *Fleet) Search(items []*FleetItem, term string) ([]*FleetItem, error) {
 }
 
 func searchTerm(term string) string {
-	term = apiwrite.Lower(phpvalue.Trim(strings.NewReplacer(`"`, "", `\`, "").Replace(term)))
+	term = phpvalue.ASCIILower(phpvalue.Trim(strings.NewReplacer(`"`, "", `\`, "").Replace(term)))
 	if runes := []rune(term); len(runes) > 100 {
 		term = string(runes[:100])
 	}
@@ -231,7 +230,7 @@ func (f *Fleet) match(item *FleetItem, loaded map[int64]bool, term string) (*Fle
 				return nil, err
 			}
 			for _, r := range rows {
-				if slices.ContainsFunc(append([]string{r.ID, r.Package}, r.Aliases...), func(value string) bool { return strings.Contains(apiwrite.Lower(value), term) }) {
+				if slices.ContainsFunc(append([]string{r.ID, r.Package}, r.Aliases...), func(value string) bool { return strings.Contains(phpvalue.ASCIILower(value), term) }) {
 					matches = append(matches, &FleetMatch{ID: r.ID, Package: r.Package, Version: r.Version, Severity: r.Severity, State: r.State, FixedIn: r.FixedIn})
 				}
 			}

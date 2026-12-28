@@ -26,9 +26,7 @@ func StartStopped(ctx context.Context, d *live.Deps, id int64) error {
 		if s.service == nil {
 			return live.ErrMissingModel
 		}
-		return u.Tx.QueryRowContext(ctx, `SELECT coalesce(sd.network, wd.network) FROM services s
- LEFT JOIN standalone_dockers sd ON sd.id=s.destination_id AND s.destination_type='App\Models\StandaloneDocker'
- LEFT JOIN swarm_dockers wd ON wd.id=s.destination_id AND s.destination_type='App\Models\SwarmDocker' WHERE s.id=$1`, id).Scan(&s.network)
+		return u.Tx.QueryRowContext(ctx, `SELECT coalesce(d.network, w.network) FROM services r`+apiwrite.DestinationJoins+` WHERE r.id=$1`, id).Scan(&s.network)
 	}); err != nil {
 		return err
 	}

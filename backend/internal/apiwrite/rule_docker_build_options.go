@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 var (
@@ -35,7 +35,7 @@ func ValidDockerBuildOptions(_ *Validation, _ string, value any) []string {
 // DockerBuildOptions is DockerBuildOptions::parse(): the arguments without
 // shell quotes. Escape each of them, and replace the placeholders.
 func DockerBuildOptions(options string) ([]string, error) {
-	options = php.StrTrim(options)
+	options = phpvalue.StrTrim(options)
 	if options == "" {
 		return nil, nil
 	}

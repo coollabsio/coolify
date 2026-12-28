@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"app/internal/apiwrite"
 	"app/internal/compose"
 )
 
@@ -64,10 +65,8 @@ func (q *reader) lookup(kind, uuid string) (parent, error) {
  SELECT r.id,r.model,p.id,p.uuid,e.id,e.uuid,s.id,r.archive,COALESCE(r.compose,'')
  FROM (`+source+`) r
  JOIN environments e ON e.id=r.environment_id
- JOIN projects p ON p.id=e.project_id
- LEFT JOIN standalone_dockers d ON d.id=r.destination_id AND r.destination_type='App\Models\StandaloneDocker'
- LEFT JOIN swarm_dockers sw ON sw.id=r.destination_id AND r.destination_type='App\Models\SwarmDocker'
- LEFT JOIN servers s ON s.id=COALESCE(r.server_id,d.server_id,sw.server_id) AND s.team_id=p.team_id AND s.deleted_at IS NULL
+ JOIN projects p ON p.id=e.project_id`+apiwrite.DestinationJoins+`
+ LEFT JOIN servers s ON s.id=COALESCE(r.server_id,d.server_id,w.server_id) AND s.team_id=p.team_id AND s.deleted_at IS NULL
  WHERE p.team_id=$2 LIMIT 1`, uuid, q.user.TeamID).Scan(&target.id, &target.model, &target.projectID, &target.project, &target.environmentID, &target.environment, &target.serverID, &target.archive, &target.compose)
 	if err != nil {
 		return target, err
@@ -149,7 +148,7 @@ func (q *reader) resource(kind, uuid string) ([]map[string]any, error) {
 			if err != nil {
 				return nil, err
 			}
-			value = trimLines(value)
+			value = compose.WithoutEdgeLineBreaks(value)
 			resolved = value
 			if show {
 				resolved, err = q.resolve(target, value, refs)

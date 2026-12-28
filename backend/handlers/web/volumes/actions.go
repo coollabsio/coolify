@@ -19,9 +19,9 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/storages"
-	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/internal/webshell"
 	"app/models"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -53,7 +53,7 @@ func OnMounts(ability string, fn func(*mounts) (*webauth.Response, error)) webau
 			return nil, err
 		}
 		if part == nil {
-			return nil, &webauth.Abort{Status: http.StatusNotFound, Message: fmt.Sprintf(`No query results for model [App\Models\Service%s] %d`, strings.ToUpper(kind[:1])+kind[1:], id)}
+			return nil, &webauth.Abort{Status: http.StatusNotFound, Message: fmt.Sprintf(`No query results for model [App\Models\Service%s] %d`, phpvalue.UCFirst(kind), id)}
 		}
 		// The policy of a part drops the reason of the policy of the service.
 		allowed, err := p.Can(ability)
@@ -112,16 +112,11 @@ func (m *mounts) failed(err error, show func(string) (*webauth.Response, error))
 }
 
 func (m *mounts) error(message string) (*webauth.Response, error) {
-	return resources.Error(m.Context, resources.E(message))
-}
-
-// dialog is the answer of a confirmation: one toast in the field "toast".
-func (m *mounts) dialog(kind, message string) (*webauth.Response, error) {
-	return m.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", strings.ToLower(kind), "title", kind, "description", message)))
+	return resources.Error(m.Context, phpvalue.EscapeHTML(message))
 }
 
 func (m *mounts) dialogError(message string) (*webauth.Response, error) {
-	return m.dialog("Error", resources.E(message))
+	return webshell.AnswerToast(m.Context, webshell.Toast("error", message))
 }
 
 func (m *mounts) empty() (*webauth.Response, error) { return m.JSON(http.StatusOK, []any{}) }
@@ -187,7 +182,7 @@ func ListServerVolumes(m *mounts) (*webauth.Response, error) {
 		return nil, err
 	}
 	if message != "" {
-		return resources.Toasts(m.Context, inertia.P("volumes", []string{}), resourcepage.Toast("error", resources.E(message)))
+		return resources.Toasts(m.Context, inertia.P("volumes", []string{}), resourcepage.Toast("error", phpvalue.EscapeHTML(message)))
 	}
 	return m.JSON(http.StatusOK, inertia.P("volumes", names))
 }
@@ -226,7 +221,7 @@ func AddVolume(m *mounts) (*webauth.Response, error) {
 			return nil, err
 		}
 		if reason != "" {
-			return resources.Toasts(m.Context, nil, resources.Toast{Type: "error", Title: "Failed to add volume.", Text: resources.E(reason)})
+			return resources.Toasts(m.Context, nil, resources.Toast{Type: "error", Title: "Failed to add volume.", Text: phpvalue.EscapeHTML(reason)})
 		}
 	}
 	name := form.Text("existing_volume")
@@ -376,7 +371,7 @@ func UpdateVolumes(m *mounts) (*webauth.Response, error) {
 		return nil, webauth.Errors(errs)
 	}
 	confirmed, _ := form.Get("confirmedRename").(*apiwrite.Map)
-	for _, item := range webaction.Elements(form.Get("forms")) {
+	for _, item := range phpvalue.Items(form.Get("forms")) {
 		fields := item.(*apiwrite.Map)
 		volume, err := m.find(fields.Get("id"))
 		if err != nil {
@@ -428,7 +423,7 @@ func (m *mounts) confirmed(fields ...apiwrite.FieldRules) error {
 }
 
 func (m *mounts) chose(action string) bool {
-	return slices.Contains(webaction.Elements(m.Form().Get("selectedActions")), any(action))
+	return slices.Contains(phpvalue.Items(m.Form().Get("selectedActions")), any(action))
 }
 
 func DeleteVolume(m *mounts) (*webauth.Response, error) {
@@ -754,7 +749,7 @@ func DeleteFile(f *fileCall) (*webauth.Response, error) {
 	if err := f.auditFile("deleted", volume, "deleted_from_server", fromServer); err != nil {
 		return nil, err
 	}
-	return f.dialog("Success", message)
+	return webshell.AnswerToast(f.Context, webshell.HtmlToast("success", message))
 }
 
 func UseVariablePath(f *fileCall) (*webauth.Response, error) {
@@ -768,5 +763,5 @@ func UseVariablePath(f *fileCall) (*webauth.Response, error) {
 	if err := f.change("switched_to_variable_path", "fs_path", source, "variable_fs_path", nil, "pending_initialization", true); err != nil {
 		return nil, err
 	}
-	return f.dialog("Success", "The storage uses the new path from the next deployment.")
+	return webshell.AnswerToast(f.Context, webshell.HtmlToast("success", "The storage uses the new path from the next deployment."))
 }

@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/stripe"
 	"app/models"
 )
@@ -82,7 +83,7 @@ func (b Billing) Open(ctx context.Context, emails []string, customerIDs ...strin
 	add(&ids, customerIDs...)
 	for _, email := range emails {
 		// The email filter of Stripe is case-sensitive.
-		add(&addresses, email, apiwrite.Lower(email))
+		add(&addresses, email, phpvalue.ASCIILower(email))
 	}
 	for _, address := range addresses {
 		found, err := client.All(ctx, customers, url.Values{"email": {address}})

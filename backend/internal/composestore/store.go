@@ -9,8 +9,6 @@ package composestore
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"strconv"
 	"strings"
@@ -140,9 +138,6 @@ func (s *Service) UpdateCompose(part *compose.Part) error {
 // ParsingVersion is the compose_parsing_version of a service or an application for the parser.
 func ParsingVersion(saved string) string { return cmp.Or(saved, "0") }
 
-// String is (string) $value of a raw column.
-func String(value any) string { return apiwrite.String(value) }
-
 func release() (string, error) {
 	if version := config.Get().Version; version != "" {
 		return version, nil
@@ -224,11 +219,6 @@ func set(rec *apiwrite.Record, columns ...any) {
 		}
 		rec.SetRaw(field, value)
 	}
-}
-
-func hash(value string) string {
-	sum := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(sum[:])
 }
 
 // serialized is encrypt($value) for a string.

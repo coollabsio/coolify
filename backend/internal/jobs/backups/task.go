@@ -16,6 +16,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/schedule"
@@ -141,7 +142,7 @@ func scheduledTask(ctx context.Context, d *live.Deps, raw json.RawMessage) error
 	}
 	finished := d.Now()
 	seconds := phpvalue.Round(finished.Sub(run.started).Seconds(), 2)
-	return errors.Join(err, run.update(ctx, apiwrite.M("finished_at", stamp(finished), "duration", seconds)))
+	return errors.Join(err, run.update(ctx, apiwrite.M("finished_at", phptime.DateTime(finished), "duration", seconds)))
 }
 
 type taskRun struct {
@@ -192,7 +193,7 @@ func (r *taskRun) run(ctx context.Context) error {
 		return errors.New(`Attempt to read property "settings" on null`)
 	}
 	if err := r.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		execution, err := models.Create[models.ScheduledTaskExecution](u.Ctx, apiwrite.M("uuid", executionID(ctx, 24), "scheduled_task_id", r.id, "started_at", stamp(r.started), "retry_count", int64(0)))
+		execution, err := models.Create[models.ScheduledTaskExecution](u.Ctx, apiwrite.M("uuid", executionID(ctx, 24), "scheduled_task_id", r.id, "started_at", phptime.DateTime(r.started), "retry_count", int64(0)))
 		if err == nil {
 			r.execution = execution.ID
 		}
@@ -277,7 +278,7 @@ func (t *task) containerCommand() (string, error) {
 	if len(words) == 0 {
 		return "", errors.New("The command is empty.")
 	}
-	return stopping.QuoteAll(words), nil
+	return remote.QuoteAll(words), nil
 }
 
 // splitCommand splits like a POSIX shell, but expands nothing.
@@ -354,7 +355,7 @@ func (r *taskRun) containers(ctx context.Context, resource *stopping.Resource) (
 		}
 		return names, nil
 	}
-	containers, err := stopping.Deps{Env: environment(r.Deps)}.ApplicationContainers(ctx, resource.Server, resource.UUID, 0, false)
+	containers, err := stopping.Deps{Env: r.ServerEnv()}.ApplicationContainers(ctx, resource.Server, resource.UUID, 0, false)
 	if err != nil {
 		return nil, err
 	}
@@ -429,7 +430,7 @@ func matchesComposeService(name, service, uuid string) bool {
 // recordSuccess ends the failure streak. It reports true when the team knows about the failure.
 func (t *task) recordSuccessOn(ctx context.Context, d *live.Deps) (bool, error) {
 	if _, err := d.DB.ExecContext(ctx, `UPDATE scheduled_tasks SET consecutive_failures = 0, failing_since = NULL, updated_at = $2
-		WHERE id = $1 AND (consecutive_failures > 0 OR failing_since IS NOT NULL)`, t.id, stamp(d.Now())); err != nil {
+		WHERE id = $1 AND (consecutive_failures > 0 OR failing_since IS NOT NULL)`, t.id, phptime.DateTime(d.Now())); err != nil {
 		return false, err
 	}
 	return throttle.Release(ctx, d.DB, throttle.Subject{Model: "ScheduledTask", ID: t.id}, taskFailed)
@@ -451,13 +452,13 @@ func (t *task) recordFailure(ctx context.Context, d *live.Deps) (disabled bool, 
 	var enabled bool
 	now := d.Now().UTC().Truncate(time.Second)
 	if err := tx.QueryRowContext(ctx, `UPDATE scheduled_tasks SET consecutive_failures = consecutive_failures + 1, failing_since = COALESCE(failing_since, $2::timestamp), updated_at = $2::timestamp
-		WHERE id = $1 RETURNING consecutive_failures, failing_since, enabled`, t.id, stamp(now)).Scan(&failures, &since, &enabled); err != nil {
+		WHERE id = $1 RETURNING consecutive_failures, failing_since, enabled`, t.id, phptime.DateTime(now)).Scan(&failures, &since, &enabled); err != nil {
 		return false, err
 	}
 	if enabled && failures >= disableAfterFailures && !since.After(now.Add(-disableAfter)) {
 		disabled = true
 		if _, err := tx.ExecContext(ctx, `UPDATE scheduled_tasks SET enabled = false, disabled_reason = $2 WHERE id = $1`, t.id,
-			fmt.Sprintf("Disabled automatically after %d failed runs in a row since %s UTC.", failures, stamp(since))); err != nil {
+			fmt.Sprintf("Disabled automatically after %d failed runs in a row since %s UTC.", failures, phptime.DateTime(since))); err != nil {
 			return false, err
 		}
 	}
@@ -484,7 +485,7 @@ func scheduledTaskFailed(ctx context.Context, d *live.Deps, raw json.RawMessage,
 	message := redact(reason(cause))
 	// Only a run that did not reach its end still has an open execution.
 	if _, err := d.DB.ExecContext(ctx, `UPDATE scheduled_task_executions SET status = 'failed', message = $2, error_details = '', finished_at = $3::timestamp, updated_at = $3::timestamp WHERE uuid = $1 AND finished_at IS NULL`,
-		executionID(ctx, 24), fmt.Sprintf("Job permanently failed after %d attempts: %s", live.Attempt(ctx), message), stamp(d.Now())); err != nil {
+		executionID(ctx, 24), fmt.Sprintf("Job permanently failed after %d attempts: %s", live.Attempt(ctx), message), phptime.DateTime(d.Now())); err != nil {
 		return err
 	}
 	disabled, err := t.recordFailure(ctx, d)

@@ -12,8 +12,8 @@ import (
 	"app/internal/dns"
 	"app/internal/domains"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/serverstate"
-	"app/internal/services"
 )
 
 // Part is the kind of a container of a service.
@@ -49,15 +49,14 @@ func (p Part) find(c *apiwrite.Call, ability string) (t target, err error) {
 }
 
 func (t target) server(c *apiwrite.Call) (*serverstate.Server, error) {
-	table := "standalone_dockers"
-	if t.service.Raw("destination_type") == `App\Models\SwarmDocker` {
-		table = "swarm_dockers"
-	}
-	var id int64
-	if err := c.Tx.QueryRowContext(c.Ctx, "SELECT server_id FROM "+table+" WHERE id=$1", t.service.Raw("destination_id")).Scan(&id); err != nil {
+	id, err := c.LiveDestinationServer(t.service.Text("destination_type"), t.service.Raw("destination_id"))
+	if err != nil {
 		return nil, err
 	}
-	return serverstate.Load(c.Ctx, c.Tx, id)
+	if id == nil {
+		return nil, apiwrite.FailMessage(400, "Server is not functional.")
+	}
+	return serverstate.Load(c.Ctx, c.Tx, *id)
 }
 
 // ready gives the server of a part when a command can run on it.
@@ -69,7 +68,7 @@ func (t target) ready(c *apiwrite.Call) (*serverstate.Server, error) {
 	if server.IsSwarm() {
 		return nil, apiwrite.FailMessage(501, "This operation is not supported for Swarm servers yet.")
 	}
-	if !services.ServerFunctional(server.Server) {
+	if !server.FunctionalOrClose() {
 		return nil, apiwrite.FailMessage(400, "Server is not functional.")
 	}
 	return server, nil
@@ -89,7 +88,7 @@ func (p Part) act(class, message string, args func(in apiwrite.Input) handoff.Ar
 			return nil, err
 		}
 		values := args(in)
-		values["serviceApplication"] = model(part.Record)
+		values["serviceApplication"] = part.Record.Ref()
 		c.Dispatch(handoff.Job{Class: `App\Actions\Service\` + class, Args: values})
 		return apiwrite.Message(200, p.label+" "+message+" request queued.")
 	}
@@ -166,7 +165,7 @@ func UpdateApplication(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, apiwrite.Invalid(errs)
 	}
 
-	records := dnsOf(c, part.service.Record)
+	records := dns.Of(c, part.service.Record)
 	ownHostnames := dns.HostnamesOf(part.Record)
 	hostnames, err := records.Hostnames()
 	if err != nil {
@@ -178,7 +177,7 @@ func UpdateApplication(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	if in.Has("noindex_domains") {
-		if err := part.SetNoindexDomains(list(in.Get("noindex_domains"))); err != nil {
+		if err := part.SetNoindexDomains(phpvalue.Items(in.Get("noindex_domains"))); err != nil {
 			return nil, err
 		}
 	}
@@ -270,7 +269,7 @@ func setURL(c *apiwrite.Call, part *apiwrite.Record, value string) error {
 	}
 	var wanted []string
 	for _, url := range urls {
-		wanted = append(wanted, php.Lower(url))
+		wanted = append(wanted, phpvalue.ASCIILower(url))
 	}
 	wanted = unique(wanted)
 	var fqdn *string
@@ -312,8 +311,8 @@ func unique(items []string) (out []string) {
 func hasBothWWW(fqdn string) bool {
 	with, without := false, false
 	for url := range strings.SplitSeq(fqdn, ",") {
-		if parts, ok := php.ParseURL(php.StrTrim(url)); ok && parts.Host != nil && php.Truthy(*parts.Host) {
-			www := strings.HasPrefix(apiwrite.Lower(*parts.Host), "www.")
+		if parts, ok := php.ParseURL(phpvalue.StrTrim(url)); ok && parts.Host != nil && php.Truthy(*parts.Host) {
+			www := strings.HasPrefix(phpvalue.ASCIILower(*parts.Host), "www.")
 			with, without = with || www, without || !www
 		}
 	}
@@ -350,7 +349,7 @@ func UpdateDatabase(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if in.Has("is_public") {
 		public = apiwrite.Bool(in.Get("is_public"))
 	}
-	if public != wasPublic && !canDeploy(c) {
+	if public != wasPublic && !c.P.HasAbility("deploy") {
 		return nil, apiwrite.FailMessage(403, missingDeploy+". Making a database public or private starts or stops its proxy on the server, so it needs a token with the deploy permission.")
 	}
 	if apiwrite.Bool(in.Get("is_log_drain_enabled")) {
@@ -392,7 +391,7 @@ func UpdateDatabase(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if public {
 			class = `App\Actions\Database\StartDatabaseProxy`
 		}
-		c.Dispatch(handoff.Job{Class: class, Args: handoff.Args{"database": model(part.Record)}})
+		c.Dispatch(handoff.Job{Class: class, Args: handoff.Args{"database": part.Record.Ref()}})
 	}
 	if _, err := Database.updated(c, part, in); err != nil {
 		return nil, err

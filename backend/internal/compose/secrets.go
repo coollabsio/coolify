@@ -10,7 +10,7 @@ import (
 	"math/big"
 	"time"
 
-	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // Generator makes the random values of a parse.
@@ -40,7 +40,9 @@ var secretSizes = map[string]int{
 
 var tokenCommands = []string{"SUPABASEANON", "SUPABASESERVICE"}
 
-func (RandomGenerator) PublicID(_ string) string { return php.Lower(randomText(24, letters+digits)) }
+func (RandomGenerator) PublicID(_ string) string {
+	return phpvalue.ASCIILower(randomText(24, letters+digits))
+}
 
 func (RandomGenerator) Secret(_, command string) string {
 	size := secretSizes[command]
@@ -54,7 +56,7 @@ func (RandomGenerator) Secret(_, command string) string {
 	case "HEX_32", "HEX_64", "HEX_128":
 		return hex.EncodeToString(randomBytes(size))
 	case "LOWERCASEUSER":
-		return php.Lower(randomText(size, letters+digits))
+		return phpvalue.ASCIILower(randomText(size, letters+digits))
 	}
 	return randomText(size, letters+digits)
 }
@@ -124,7 +126,7 @@ func (p *parser) supabaseToken(role string, preview bool) *string {
 	if variable == nil {
 		return nil
 	}
-	key := textOf(variable.Value)
+	key := phpvalue.OrEmpty(variable.Value)
 	if key == "" {
 		failAs("InvalidKeyProvided", "Key cannot be empty")
 	}

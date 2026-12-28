@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/scansettings"
 	"app/internal/webauth"
 	"app/models"
@@ -142,13 +143,6 @@ func RemoveIgnore(c *webauth.Context) (*webauth.Response, error) {
 			return nil, err
 		}
 		return []any{"success", nil, "Removed."}, s.Unit.Audit("ui.image_scan.ignore_removed", apiwrite.M("team_id", ignore.TeamID, "scope", s.Kind,
-			"scope_uuid", s.UUID, "vulnerability_id", optional(ignore.VulnerabilityID), "package", optional(ignore.Package)))
+			"scope_uuid", s.UUID, "vulnerability_id", phpvalue.Nullable(ignore.VulnerabilityID), "package", phpvalue.Nullable(ignore.Package)))
 	})
-}
-
-func optional(text *string) any {
-	if text == nil {
-		return nil
-	}
-	return *text
 }

@@ -40,7 +40,7 @@ func stripe(d *delivery) (*apiwrite.Response, error) {
 	err := verifyStripe(d.body, d.headerText("Stripe-Signature"), secret, time.Now().Unix())
 	if err == nil {
 		event, failure := apiwrite.Decode(d.body)
-		if failure == nil && isArray(event) {
+		if failure == nil && phpvalue.IsArray(event) {
 			d.Dispatch(handoff.Job{Class: `App\Jobs\StripeProcessJob`, Args: handoff.Args{"event": event}})
 			return say("Webhook received. Cool cool cool cool cool.")
 		}

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
 )
 
 // GeneratePreviewDomain is generate_preview_fqdn(), for an application with one
@@ -18,7 +19,7 @@ func GeneratePreviewDomain(a *Application, preview *Preview, options PreviewDoma
 			return true, nil
 		}
 	}
-	source := textOf(a.FQDN)
+	source := phpvalue.OrEmpty(a.FQDN)
 	if !php.Truthy(source) && options.WithoutApplicationDomain {
 		source = a.Server.generateURL(a.UUID, false)
 	}

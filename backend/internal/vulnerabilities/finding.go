@@ -31,31 +31,6 @@ func getPath(data any, keys ...string) any {
 	return data
 }
 
-// items are the values of the (array) cast.
-func items(data any) []any {
-	switch data := data.(type) {
-	case nil:
-		return nil
-	case []any:
-		return data
-	case *phpvalue.Map:
-		values := make([]any, 0, data.Len())
-		for _, key := range data.Keys() {
-			values = append(values, data.Get(key))
-		}
-		return values
-	}
-	return []any{data}
-}
-
-func isArray(data any) bool {
-	switch data.(type) {
-	case *phpvalue.Map, []any:
-		return true
-	}
-	return false
-}
-
 // nullable is isset($value) ? (string) $value : null.
 func nullable(value any) *string {
 	if value == nil {
@@ -74,13 +49,6 @@ func isNumeric(value any) bool {
 		return numeric.MatchString(value)
 	}
 	return false
-}
-
-func deref(text *string) string {
-	if text == nil {
-		return ""
-	}
-	return *text
 }
 
 type finding struct {
@@ -104,7 +72,7 @@ func readFindings(raw []byte) ([]finding, error) {
 		return nil, err
 	}
 	var found []finding
-	for _, row := range items(data) {
+	for _, row := range phpvalue.ArrayItems(data) {
 		found = append(found, readFinding(row))
 	}
 	return found, nil
@@ -129,7 +97,7 @@ func readFinding(row any) finding {
 	if isNumeric(get(row, "cvssScore")) {
 		f.cvss = number("cvssScore")
 	}
-	for _, alias := range items(get(row, "aliases")) {
+	for _, alias := range phpvalue.ArrayItems(get(row, "aliases")) {
 		f.aliases = append(f.aliases, apiwrite.String(alias))
 	}
 	f.title = storedTitle(text("title"), f)
@@ -158,14 +126,16 @@ func (f finding) ids() []string {
 	return ids
 }
 
-func (f finding) hasFix() bool { return f.fixState == "fixed" && phpvalue.Filled(deref(f.fixedIn)) }
+func (f finding) hasFix() bool {
+	return f.fixState == "fixed" && phpvalue.Filled(phpvalue.OrEmpty(f.fixedIn))
+}
 
 func (f finding) isOSPackage() bool {
-	return slices.Contains([]string{"apk", "deb", "rpm"}, apiwrite.Lower(f.kind))
+	return slices.Contains([]string{"apk", "deb", "rpm"}, phpvalue.ASCIILower(f.kind))
 }
 
 func (f finding) isSerious() bool {
-	severity := apiwrite.Lower(f.severity)
+	severity := phpvalue.ASCIILower(f.severity)
 	return severity == "critical" || severity == "high"
 }
 
@@ -188,7 +158,7 @@ func (f finding) signal() string {
 
 // isCPEMatch reports an operating system package that only the generic NVD data matches.
 func (f finding) isCPEMatch() bool {
-	return strings.HasPrefix(apiwrite.Lower(f.namespace), "nvd:cpe") && f.isOSPackage()
+	return strings.HasPrefix(phpvalue.ASCIILower(f.namespace), "nvd:cpe") && f.isOSPackage()
 }
 
 type ignore struct {
@@ -228,7 +198,7 @@ func (r relevance) ignored(f finding) *ignore {
 }
 
 func (r relevance) relevant(f finding) bool {
-	medium := apiwrite.Lower(f.severity) == "medium" && (r.countMedium || f.epss != nil && *f.epss >= likelyEPSS)
+	medium := phpvalue.ASCIILower(f.severity) == "medium" && (r.countMedium || f.epss != nil && *f.epss >= likelyEPSS)
 	return !f.isCPEMatch() && (f.signal() != "" || f.isSerious() || medium) && r.ignored(f) == nil
 }
 
@@ -251,7 +221,7 @@ var (
 
 func storedTitle(title string, f finding) string {
 	title = phpvalue.Trim(title)
-	start := strings.TrimLeft(title, " \t\n\r\x00\v")
+	start := phpvalue.TrimLeft(title)
 	if title == "" || strings.HasPrefix(start, "[") || strings.HasPrefix(start, "- ") || strings.Contains(title, "Orabug") || strings.Contains(title, "Resolves:") {
 		return fallbackTitle(f)
 	}

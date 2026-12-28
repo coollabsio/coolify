@@ -10,14 +10,15 @@ import (
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/compose"
-	"app/internal/compose/php"
 
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/previews"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/stopping"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -194,7 +195,7 @@ func updatePreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.I
 		return p.JSON(http.StatusOK, inertia.P("portWarning", port))
 	}
 	before, after := compose.SplitDomain(row.url), compose.SplitDomain(domain)
-	moved := before.Scheme != after.Scheme || php.Lower(before.Host) != php.Lower(after.Host)
+	moved := before.Scheme != after.Scheme || phpvalue.ASCIILower(before.Host) != phpvalue.ASCIILower(after.Host)
 	if after.Port == "" && editor.ports != nil {
 		editor.ports.Delete(compose.DomainWithoutPort(row.url))
 		editor.ports.Delete(compose.DomainWithoutPort(domain))
@@ -233,7 +234,7 @@ func regeneratePreviewHost(p *resources.Page, _ *previewEditor, in apiwrite.Inpu
 	if err != nil {
 		return nil, err
 	}
-	return p.JSON(http.StatusOK, inertia.P("host", resourcepage.OrNil(host)))
+	return p.JSON(http.StatusOK, inertia.P("host", phpvalue.OrNil(host)))
 }
 
 // randomHost is a new host on the wildcard domain of the server. It keeps a leading "www.".
@@ -271,9 +272,9 @@ func removePreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.I
 		return nil, err
 	}
 	if saved == nil {
-		return confirmation(p, "error", "Error", unreadableCompose)
+		return webshell.AnswerToast(p.Context, webshell.HtmlToast("error", unreadableCompose))
 	}
-	return confirmation(p, "success", "Success", "Domain removed.")
+	return webshell.AnswerToast(p.Context, webshell.HtmlToast("success", "Domain removed."))
 }
 
 func checkPreviewDomains(p *resources.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
@@ -320,7 +321,7 @@ func pollPreviewDomains(p *resources.Page, editor *previewEditor, in apiwrite.In
 		if !checking[row.key()] || row.status == "checking" {
 			continue
 		}
-		toasts = append(toasts, resourcepage.CheckedToast(row.status, resources.E(resourcepage.ShownHost(row.url))))
+		toasts = append(toasts, resourcepage.CheckedToast(row.status, phpvalue.EscapeHTML(resourcepage.ShownHost(row.url))))
 	}
 	return resourcepage.Answer(p.Context, inertia.P("rows", shownRows), toasts...)
 }

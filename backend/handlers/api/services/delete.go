@@ -4,14 +4,11 @@ import (
 	"slices"
 
 	"app/internal/apiwrite"
-	"app/internal/dns"
 	"app/internal/handoff"
 	"app/models"
 )
 
 const missingDeploy = "Missing required permissions: deploy"
-
-func canDeploy(c *apiwrite.Call) bool { return c.P.HasAbility("deploy") }
 
 func findFor(c *apiwrite.Call, ability string) (*apiwrite.Resource, apiwrite.Input, error) {
 	in, err := c.All()
@@ -31,17 +28,8 @@ func audit(c *apiwrite.Call, event string, service *apiwrite.Record, more ...any
 	}, more...)...))
 }
 
-func model(rec *apiwrite.Record) handoff.ModelRef {
-	names := map[string]string{"service": "Service", "service_application": "ServiceApplication", "service_database": "ServiceDatabase"}
-	return handoff.Model(names[rec.Model.Type], rec.ID())
-}
-
 func start(c *apiwrite.Call, service *apiwrite.Record) {
-	c.Dispatch(handoff.Job{Class: `App\Actions\Service\StartService`, Args: handoff.Args{"service": model(service)}})
-}
-
-func dnsOf(c *apiwrite.Call, service *apiwrite.Record) *dns.Resource {
-	return dns.New(c.Unit).Resource(service, c.P.TeamID, c.P.Allows("write", "", "", ""))
+	c.Dispatch(handoff.Job{Class: `App\Actions\Service\StartService`, Args: handoff.Args{"service": service.Ref()}})
 }
 
 func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -56,7 +44,7 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	c.Dispatch(handoff.Job{Class: `App\Jobs\DeleteResourceJob`, Args: handoff.Args{
-		"resource":                model(service.Record),
+		"resource":                service.Record.Ref(),
 		"deleteVolumes":           in.Boolean("delete_volumes", true),
 		"deleteConnectedNetworks": in.Boolean("delete_connected_networks", true),
 		"deleteConfigurations":    in.Boolean("delete_configurations", true),

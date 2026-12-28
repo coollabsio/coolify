@@ -64,7 +64,7 @@ func (f flattener) flatten(ctx context.Context, file, directory string) (string,
 	if err != nil {
 		return "", err
 	}
-	version = strings.TrimLeft(php.TrimSpace(version), "v")
+	version = strings.TrimLeft(phpvalue.Trim(version), "v")
 	if !fullVersion.MatchString(version) || phpvalue.CompareVersions(version, oldestTag) < 0 {
 		found := "no Docker Compose"
 		if version != "" {
@@ -264,7 +264,7 @@ var (
 func repositoryPath(value any, directory, label string) (string, error) {
 	text, _ := value.(string)
 	switch {
-	case php.TrimSpace(text) == "":
+	case phpvalue.Trim(text) == "":
 		return "", refuse("Each %s must be a non-empty string.", label)
 	case strings.Contains(text, "://") || scpPath.MatchString(text):
 		return "", refuse("Remote includes are not supported (%s). Add the file to the repository instead.", text)

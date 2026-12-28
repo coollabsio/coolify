@@ -22,6 +22,11 @@ type Resource struct {
 	TeamWide bool
 }
 
+// Of is the DNS of a resource for the user of an API call.
+func Of(c *apiwrite.Call, resource *apiwrite.Record) *Resource {
+	return New(c.Unit).Resource(resource, c.P.TeamID, c.P.Allows("write", "", "", ""))
+}
+
 func (m *Manager) Resource(rec *apiwrite.Record, team int64, teamWide bool) *Resource {
 	return &Resource{m, rec, team, teamWide}
 }

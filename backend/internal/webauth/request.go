@@ -16,7 +16,9 @@ import (
 	"strings"
 
 	"app/internal/access"
+	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/websession"
 )
 
@@ -158,7 +160,7 @@ func normalizeQuery(raw string) string {
 	walk = func(name string, value any) {
 		switch v := value.(type) {
 		case string:
-			out = append(out, rawEncode(name)+"="+rawEncode(v))
+			out = append(out, phpvalue.RawURLEncode(name)+"="+phpvalue.RawURLEncode(v))
 		case []any:
 			for i := range v {
 				walk(name+"["+strconv.Itoa(i)+"]", v[i])
@@ -184,11 +186,6 @@ func sorted(m map[string]any) []string {
 	slices.Sort(keys)
 	return keys
 }
-
-// RawEncode is rawurlencode().
-func RawEncode(s string) string { return rawEncode(s) }
-
-func rawEncode(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
 
 func (c *Context) inertia() bool { return c.R.Header.Get("X-Inertia") != "" }
 
@@ -393,6 +390,11 @@ func Missing(model string) *Abort {
 // Forbidden is a denied policy.
 var Forbidden = &Abort{Status: http.StatusForbidden, Message: "This action is unauthorized.", forbidden: true}
 
+// Refusal is an exception of PHP code with a text for the user.
+type Refusal string
+
+func (r Refusal) Error() string { return string(r) }
+
 // Invalid is a ValidationException.
 type Invalid struct {
 	Errors []websession.FieldError
@@ -403,11 +405,7 @@ func (e *Invalid) Error() string { return "invalid input" }
 
 // Summary is the message of the ValidationException.
 func (e *Invalid) Summary() string {
-	message := e.Errors[0].Message
-	if more := len(e.Errors) - 1; more > 0 {
-		message += fmt.Sprintf(" (and %d more error%s)", more, map[bool]string{true: "s"}[more > 1])
-	}
-	return message
+	return apiwrite.Summary(e.Errors[0].Message, len(e.Errors))
 }
 
 // Fail makes an *Invalid with one message.

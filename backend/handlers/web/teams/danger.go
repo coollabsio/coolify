@@ -130,7 +130,7 @@ func DeleteEmptyTeam(u *apiwrite.Unit, id, user int64) error {
 	if owner, err := u.Exists(`team_user WHERE team_id=$1 AND user_id=$2 AND role='owner'`, id, user); err != nil {
 		return err
 	} else if !owner {
-		return webaction.Refusal("Only team owners can delete a team.")
+		return webauth.Refusal("Only team owners can delete a team.")
 	}
 	applications, err := models.ListOwned[models.Application](u.Ctx, id, "id", "true")
 	if err != nil {
@@ -142,13 +142,13 @@ func DeleteEmptyTeam(u *apiwrite.Unit, id, user int64) error {
 			return err
 		}
 		if strings.HasPrefix(apiwrite.String(status), "running") {
-			return webaction.Refusal("Stop all running applications before deleting this team.")
+			return webauth.Refusal("Stop all running applications before deleting this team.")
 		}
 	}
 	if servers, err := models.ExistsOwned[models.Server](u.Ctx, id, "true"); err != nil {
 		return err
 	} else if servers {
-		return webaction.Refusal("Delete all team servers before deleting this team.")
+		return webauth.Refusal("Delete all team servers before deleting this team.")
 	}
 	for _, blocker := range blockers {
 		var count int
@@ -156,7 +156,7 @@ func DeleteEmptyTeam(u *apiwrite.Unit, id, user int64) error {
 			return err
 		}
 		if count > 0 {
-			return webaction.Refusal("Delete all team resources before deleting this team.")
+			return webauth.Refusal("Delete all team resources before deleting this team.")
 		}
 	}
 	if err := u.EndSessions(`SELECT user_id FROM team_user WHERE team_id=$1 AND user_id<>$2`, id, user); err != nil {

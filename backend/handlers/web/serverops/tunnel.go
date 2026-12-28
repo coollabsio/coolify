@@ -12,6 +12,7 @@ import (
 	"app/internal/integrationtokens"
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
+	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -160,7 +161,7 @@ func TunnelAutomated(c *webauth.Context, s *servers.Server) (*webauth.Response, 
 	}
 	in := c.Form()
 	if errs := in.Validate(nil, apiwrite.F("cloudflare_token", "required", "string"), apiwrite.F("ssh_domain", "required", "string")); errs.Any() {
-		return nil, invalidForm{errs}
+		return nil, webaction.InvalidForm{Errors: errs}
 	}
 	hostname := normalizeDomain(in.Text("ssh_domain"))
 	var id int64
@@ -202,7 +203,7 @@ func TunnelAPI(c *webauth.Context) (*webauth.Response, error) {
 	if errs := form.Validate(apiwrite.Messages{"attributes.cloudflare_integration_token_id": "Cloudflare token", "attributes.api_ssh_domain": "SSH hostname"},
 		apiwrite.F("cloudflare_integration_token_id", "required", "integer"),
 		apiwrite.F("api_ssh_domain", "required", "string", apiwrite.RuleFunc(apiwrite.ValidHostname))); errs.Any() {
-		return toasts(c, nil, data.With("errors", firstMessages(errs)))
+		return toasts(c, nil, data.With("errors", webaction.FirstMessages(errs)))
 	}
 	id := apiwrite.Int(form.Get("cloudflare_integration_token_id"))
 	return setUpTunnel(c, s, id, hostname, data, nil, func() (*webauth.Response, error) {
@@ -260,7 +261,7 @@ func setUpTunnel(c *webauth.Context, s *servers.Server, tokenID int64, hostname 
 	data = data.With("dnsConflict", nil)
 	switch {
 	case errors.Is(err, dns.ErrBusy):
-		return toasts(c, []toast{{"error", escape("Another DNS change for " + hostname + " is in progress. Try again in a few seconds.")}}, data)
+		return toasts(c, []toast{{"error", phpvalue.EscapeHTML(dns.BusyMessage(hostname))}}, data)
 	case err != nil:
 		return errorToast(c, err, data)
 	}

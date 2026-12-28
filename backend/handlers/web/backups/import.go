@@ -123,7 +123,7 @@ func (p *importPage) fileOf(target databaseimport.Target, backup string) any {
 }
 
 func (p *importPage) refuse(message string) (*webauth.Response, error) {
-	return resources.Error(p.Context, resources.E(message))
+	return resources.Error(p.Context, phpvalue.EscapeHTML(message))
 }
 
 // failed shows the message of an error. A missing record, a failure of the database and a request that ended stay errors.
@@ -326,7 +326,7 @@ func CheckStorageFile(p *importPage) (*webauth.Response, error) {
 		return p.failed(err)
 	}
 	return resources.Toasts(p.Context, inertia.P("ok", true, "path", path, "size", size, "sizeText", resourcepage.FormatBytes(size), "sqliteDatabase", p.fileOf(target, strings.TrimLeft(path, "/"))),
-		resourcepage.Toast("success", resources.E("File found in the storage. Size: "+resourcepage.FormatBytes(size))))
+		resourcepage.Toast("success", phpvalue.EscapeHTML("File found in the storage. Size: "+resourcepage.FormatBytes(size))))
 }
 
 // RunImport is DatabaseImportController::run(): it starts the import after the password confirmation.
@@ -356,7 +356,7 @@ func RunImport(p *importPage) (*webauth.Response, error) {
 	}
 	if problem != "" {
 		// The selected file stays.
-		return resources.Toasts(p.Context, inertia.P("keepFile", true), resourcepage.Toast("error", resources.E(problem)))
+		return resources.Toasts(p.Context, inertia.P("keepFile", true), resourcepage.Toast("error", phpvalue.EscapeHTML(problem)))
 	}
 	options, err := p.options()
 	if invalid, ok := errors.AsType[*webauth.Invalid](err); ok {

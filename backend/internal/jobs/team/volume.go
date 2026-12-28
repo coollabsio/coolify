@@ -55,7 +55,7 @@ func (c volumeConfiguration) onHost() bool {
 		return false
 	}
 	for mount := range strings.SplitSeq(c.option("o"), ",") {
-		if mount = strings.Trim(mount, " \n\r\t\v\x00"); mount == "bind" || mount == "rbind" {
+		if mount = phpvalue.Trim(mount); mount == "bind" || mount == "rbind" {
 			return true
 		}
 	}

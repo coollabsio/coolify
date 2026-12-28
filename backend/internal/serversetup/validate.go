@@ -13,6 +13,8 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/config"
+	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
 )
@@ -57,12 +59,12 @@ func (s Setup) System(ctx context.Context) (string, error) {
 func systemOf(release string) string {
 	values := map[string]string{}
 	for line := range strings.SplitSeq(release, "\n") {
-		line = php.TrimSpace(line)
+		line = phpvalue.Trim(line)
 		name, value, found := strings.Cut(line, "=")
 		if !found {
 			value = line
 		}
-		values[name] = strings.NewReplacer(`"`, "", "'", "").Replace(php.Lower(value))
+		values[name] = strings.NewReplacer(`"`, "", "'", "").Replace(phpvalue.ASCIILower(value))
 	}
 	// Amazon Linux 2 has yum and no dnf.
 	if values["ID"] == "amzn" && values["VERSION_ID"] == "2" {
@@ -174,19 +176,14 @@ func (s Setup) versionProblem(version string) string {
 	if s.Server.IsNonRoot() {
 		command = "sudo " + command
 	}
-	return "Coolify could not read the Docker Engine version. Run \"" + command + "\" on the server as the " + EscapeHTML(s.Server.User) +
+	return "Coolify could not read the Docker Engine version. Run \"" + command + "\" on the server as the " + phpvalue.EscapeHTML(s.Server.User) +
 		" user. It must exit without an error and print only JSON. Text from shell startup files (for example ~/.bashrc) breaks the output."
-}
-
-// EscapeHTML is htmlspecialchars() with ENT_QUOTES.
-func EscapeHTML(text string) string {
-	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&#039;").Replace(text)
 }
 
 var link = regexp.MustCompile(`<a [^>]*`)
 
 // CleanLogs is the mutator of servers.validation_logs: it hides secrets and gives the HTML that Purify saves. All markup
-// in the text comes from this package, and other text is escaped with EscapeHTML.
+// in the text comes from this package, and other text is escaped.
 func CleanLogs(text string) string {
 	text = link.ReplaceAllString(remote.Redact(text, nil, nil), `$0 rel="noreferrer noopener"`)
 	text = strings.NewReplacer("\r\n", "\n", "\r", "\n", "&quot;", `"`, "&#039;", "'").Replace(text)
@@ -213,7 +210,7 @@ func (s Setup) SaveMetadata(ctx context.Context) error {
 	last := map[string]string{}
 	current := ""
 	for line := range strings.SplitSeq(out.Text, "\n") {
-		line = php.TrimSpace(line)
+		line = phpvalue.Trim(line)
 		if name, found := strings.CutPrefix(line, "---"); found && strings.HasSuffix(name, "---") && len(name) > 3 && !strings.ContainsAny(name[:len(name)-3], "- ") {
 			current = name[:len(name)-3]
 		} else if current != "" {
@@ -233,11 +230,11 @@ func (s Setup) SaveMetadata(ctx context.Context) error {
 		"os", text("PRETTY_NAME", "Unknown"), "arch", text("ARCH", "Unknown"), "kernel", text("KERNEL", "Unknown"),
 		"cpus", php.Int(last["CPUS"]), "memory_bytes", php.Int(last["MEMORY"]), "uptime_since", text("UPTIME_SINCE", nil),
 		"gpus", gpus(sections["GPUS"]), "nvidia_container_toolkit", len(sections["NVIDIA_TOOLKIT"]) > 0,
-		"collected_at", s.Env.Now().UTC().Format("2006-01-02T15:04:05-07:00"),
+		"collected_at", phptime.ISO(s.Env.Now()),
 	)
 	if software, algorithm, err := s.Env.Remote.Probe(ctx, s.Server.Server); err == nil {
-		fields.Set("ssh_server_software", orNil(software))
-		fields.Set("ssh_key_exchange", orNil(algorithm))
+		fields.Set("ssh_server_software", phpvalue.OrNil(software))
+		fields.Set("ssh_key_exchange", phpvalue.OrNil(algorithm))
 	} else if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -259,20 +256,13 @@ func (s Setup) SaveMetadata(ctx context.Context) error {
 	return nil
 }
 
-func orNil(text string) any {
-	if text == "" {
-		return nil
-	}
-	return text
-}
-
 // gpus is parseNvidiaSmiGpus(). The name is the last column, because it can contain commas.
 func gpus(lines []string) []any {
 	found := []any{}
 	for _, line := range lines {
 		columns := strings.SplitN(line, ",", 4)
 		for i := range columns {
-			columns[i] = php.TrimSpace(columns[i])
+			columns[i] = phpvalue.Trim(columns[i])
 		}
 		if len(columns) != 4 || columns[0] == "" || slices.ContainsFunc([]byte(columns[0]), func(c byte) bool { return c < '0' || c > '9' }) {
 			continue

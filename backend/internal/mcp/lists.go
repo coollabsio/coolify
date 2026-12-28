@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/application"
+	"app/internal/phpvalue"
 )
 
 func init() {
@@ -43,7 +43,7 @@ func (c *call) keepStatus(rows []row, needle string, state func(row) string) []r
 	if c.args.Get("status") == nil {
 		return rows
 	}
-	return slices.DeleteFunc(rows, func(r row) bool { return !strings.Contains(apiwrite.Lower(state(r)), needle) })
+	return slices.DeleteFunc(rows, func(r row) bool { return !strings.Contains(phpvalue.ASCIILower(state(r)), needle) })
 }
 
 func listApplications(c *call) (*response, error) {
@@ -55,14 +55,14 @@ func listApplications(c *call) (*response, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows = c.keepStatus(rows, apiwrite.Lower(apiwrite.String(c.args.Get("status"))), func(r row) string {
+	rows = c.keepStatus(rows, phpvalue.ASCIILower(apiwrite.String(c.args.Get("status"))), func(r row) string {
 		if len(r.replicas) == 0 {
-			return deref(r.status)
+			return phpvalue.OrEmpty(r.status)
 		}
 		return r.state()
 	})
 	return c.listed(rows, given, func(r row) fields {
-		return m("uuid", r.uuid, "name", text(r.name), "status", r.state(), "fqdn", text(r.fqdn), "git_repository", text(r.repository), "project_uuid", r.projectUUID,
+		return m("uuid", r.uuid, "name", phpvalue.Nullable(r.name), "status", r.state(), "fqdn", phpvalue.Nullable(r.fqdn), "git_repository", phpvalue.Nullable(r.repository), "project_uuid", r.projectUUID,
 			"project_name", r.projectName, "environment_name", r.environmentName, "environment_uuid", r.environmentUUID)
 	})
 }
@@ -76,9 +76,9 @@ func listServices(c *call) (*response, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows = c.keepStatus(rows, strings.ToLower(strings.Trim(apiwrite.String(c.args.Get("status")), " \n\r\t\v\x00")), row.state)
+	rows = c.keepStatus(rows, strings.ToLower(phpvalue.Trim(apiwrite.String(c.args.Get("status")))), row.state)
 	return c.listed(rows, given, func(r row) fields {
-		return m("uuid", r.uuid, "name", text(r.name), "status", r.state(), "project_uuid", r.projectUUID, "project_name", r.projectName,
+		return m("uuid", r.uuid, "name", phpvalue.Nullable(r.name), "status", r.state(), "project_uuid", r.projectUUID, "project_name", r.projectName,
 			"environment_name", r.environmentName, "environment_uuid", r.environmentUUID)
 	})
 }
@@ -92,16 +92,16 @@ func listDatabases(c *call) (*response, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows = c.keepStatus(rows, apiwrite.Lower(apiwrite.String(c.args.Get("status"))), func(r row) string { return deref(r.status) })
+	rows = c.keepStatus(rows, phpvalue.ASCIILower(apiwrite.String(c.args.Get("status"))), func(r row) string { return phpvalue.OrEmpty(r.status) })
 	return c.listed(rows, given, summaryOf)
 }
 
 func summaryOf(r row) fields {
-	status := text(r.status)
+	status := phpvalue.Nullable(r.status)
 	if r.kind == "service" {
 		status = r.listState()
 	}
-	return m("uuid", r.uuid, "name", text(r.name), "status", status, "type", r.kindName, "project_uuid", r.projectUUID, "project_name", r.projectName)
+	return m("uuid", r.uuid, "name", phpvalue.Nullable(r.name), "status", status, "type", r.kindName, "project_uuid", r.projectUUID, "project_name", r.projectName)
 }
 
 func listResources(c *call) (*response, error) {
@@ -171,7 +171,7 @@ func getEnvironment(c *call) (*response, error) {
 	}
 	slices.SortStableFunc(of["database"], func(a, b row) int { return slices.Index(allModels, a.model) - slices.Index(allModels, b.model) })
 	slices.SortStableFunc(of["database"], func(a, b row) int {
-		return application.CompareNatural(strings.ToLower(deref(a.name)), strings.ToLower(deref(b.name)))
+		return phpvalue.CompareNatural(strings.ToLower(phpvalue.OrEmpty(a.name)), strings.ToLower(phpvalue.OrEmpty(b.name)))
 	})
 	counts, truncated, next := m(), m(), []any{}
 	for _, kind := range []string{"application", "service", "database"} {
@@ -182,12 +182,12 @@ func getEnvironment(c *call) (*response, error) {
 			of[kind] = of[kind][:size]
 		}
 	}
-	base := func(r row) fields { return m("uuid", r.uuid, "name", text(r.name), "status", r.state()) }
+	base := func(r row) fields { return m("uuid", r.uuid, "name", phpvalue.Nullable(r.name), "status", r.state()) }
 	return c.success(c.respond(m("uuid", uuid, "name", environment.Get("name"), "project", m("uuid", projectUUID, "name", project.Get("name")),
 		"sample_per_type", size, "counts", counts, "truncated", truncated,
 		"applications", mapRows(of["application"], func(r row) fields {
 			item := base(r)
-			item.Set("fqdn", text(r.fqdn))
+			item.Set("fqdn", phpvalue.Nullable(r.fqdn))
 			return item
 		}), "services", mapRows(of["service"], base),
 		"databases", mapRows(of["database"], func(r row) fields {
@@ -198,9 +198,8 @@ func getEnvironment(c *call) (*response, error) {
 }
 
 func searchResources(c *call) (*response, error) {
-	const space = " \n\r\t\v\x00"
 	query, _ := c.args.Get("query").(string)
-	needle := strings.Trim(query, space)
+	needle := phpvalue.Trim(query)
 	if needle == "" {
 		return c.fail("query argument is required.")
 	}
@@ -214,7 +213,7 @@ func searchResources(c *call) (*response, error) {
 		switch v := value.(type) {
 		case string:
 			for _, name := range strings.Split(v, ",") {
-				asked = append(asked, strings.Trim(name, space))
+				asked = append(asked, phpvalue.Trim(name))
 			}
 		case []any:
 			for _, name := range v {
@@ -259,7 +258,7 @@ func searchResources(c *call) (*response, error) {
 	}
 	if slices.Contains(types, "application") {
 		if err := matching([]string{"application"}, " OR lower(COALESCE(r.fqdn,'')) LIKE $3 OR lower(COALESCE(r.git_repository,'')) LIKE $3", "r.name,r.id", func(r row) fields {
-			return m("type", "application", "uuid", r.uuid, "name", text(r.name), "status", r.state(), "fqdn", text(r.fqdn), "project_uuid", r.projectUUID,
+			return m("type", "application", "uuid", r.uuid, "name", phpvalue.Nullable(r.name), "status", r.state(), "fqdn", phpvalue.Nullable(r.fqdn), "project_uuid", r.projectUUID,
 				"project_name", r.projectName, "match", "name_domain_repo_or_uuid")
 		}); err != nil {
 			return nil, err
@@ -267,7 +266,7 @@ func searchResources(c *call) (*response, error) {
 	}
 	if slices.Contains(types, "service") {
 		if err := matching([]string{"service"}, "", "r.id", func(r row) fields {
-			return m("type", "service", "uuid", r.uuid, "name", text(r.name), "status", r.state(), "project_uuid", r.projectUUID, "project_name", r.projectName, "match", "name_or_uuid")
+			return m("type", "service", "uuid", r.uuid, "name", phpvalue.Nullable(r.name), "status", r.state(), "project_uuid", r.projectUUID, "project_name", r.projectName, "match", "name_or_uuid")
 		}); err != nil {
 			return nil, err
 		}
@@ -275,7 +274,7 @@ func searchResources(c *call) (*response, error) {
 	if slices.Contains(types, "database") {
 		for _, model := range apiwrite.Databases {
 			if err := matching([]string{model}, "", "r.id", func(r row) fields {
-				return m("type", r.kindName, "resource_kind", "database", "uuid", r.uuid, "name", text(r.name), "status", r.state(), "project_uuid", r.projectUUID,
+				return m("type", r.kindName, "resource_kind", "database", "uuid", r.uuid, "name", phpvalue.Nullable(r.name), "status", r.state(), "project_uuid", r.projectUUID,
 					"project_name", r.projectName, "match", "name_or_uuid")
 			}); err != nil {
 				return nil, err
@@ -353,7 +352,7 @@ func listUnhealthy(c *call) (*response, error) {
 			case "service":
 				status = r.listState()
 			}
-			for _, pair := range [][2]any{{"uuid", r.uuid}, {"name", text(r.name)}, {"status", status}, {"project_uuid", r.projectUUID}, {"project_name", r.projectName}, {"reason", "status_not_running"}} {
+			for _, pair := range [][2]any{{"uuid", r.uuid}, {"name", phpvalue.Nullable(r.name)}, {"status", status}, {"project_uuid", r.projectUUID}, {"project_name", r.projectName}, {"reason", "status_not_running"}} {
 				item.Set(pair[0].(string), pair[1])
 			}
 			return item

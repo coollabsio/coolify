@@ -21,18 +21,18 @@ func TestRedactedResourceOmitsCredentials(t *testing.T) {
 func TestFunctionalServerRequiresAllSettings(t *testing.T) {
 	settings := map[string]any{"is_usable": true, "is_reachable": true, "force_disabled": false}
 	server := map[string]any{"ip": "example.invalid", "settings": settings}
-	if !applicationServerFunctional(server) {
+	if !serverFunctional(server) {
 		t.Fatal("eligible server was unavailable")
 	}
 	for _, ip := range []string{"1.2.3.4", "::", "0.0.0.0", ""} {
 		server["ip"] = ip
-		if applicationServerFunctional(server) {
+		if serverFunctional(server) {
 			t.Fatal("placeholder server was marked functional")
 		}
 	}
 	server["ip"] = "example.invalid"
 	settings["force_disabled"] = true
-	if applicationServerFunctional(server) {
+	if serverFunctional(server) {
 		t.Fatal("disabled server was marked functional")
 	}
 }

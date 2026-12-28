@@ -15,6 +15,7 @@ import (
 	"app/internal/servers"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/models"
 )
 
@@ -255,16 +256,16 @@ func CreateManualStore(c *webauth.Context) (*webauth.Response, error) {
 		case err != nil:
 			return err
 		case used:
-			return webaction.Refusal("A server with this IP/Domain and SSH port already exists.")
+			return webauth.Refusal("A server with this IP/Domain and SSH port already exists.")
 		case in.Get("private_key_id") == nil:
-			return webaction.Refusal("You must select a private key")
+			return webauth.Refusal("You must select a private key")
 		}
 		if server, err = u.CreateServerWithinLimit(c.Team.ID, apiwrite.M("name", in.Get("name"), "description", in.Get("description"), "ip", ip, "user", in.Get("user"),
 			"port", port, "team_id", c.Team.ID, "private_key_id", apiwrite.Int(in.Get("private_key_id")))); err != nil {
 			return err
 		}
 		if server == nil {
-			return webaction.Refusal("You have reached the server limit for your subscription.")
+			return webauth.Refusal("You have reached the server limit for your subscription.")
 		}
 		proxy := apiwrite.ServerProxy(server)
 		proxy.Set("status", "exited")
@@ -320,11 +321,11 @@ func CreateTokenStore(c *webauth.Context) (*webauth.Response, error) {
 		return again(nil)
 	}
 	if token == nil {
-		Toast(c, "error", "Invalid API token. Please check your token and try again.")
+		webshell.FlashToast(c, webshell.HtmlToast("error", "Invalid API token. Please check your token and try again."))
 		return again(nil)
 	}
 	c.Flash("tokenAdded", token.ID)
-	Toast(c, "success", "Cloud provider token added successfully.")
+	webshell.FlashToast(c, webshell.HtmlToast("success", "Cloud provider token added successfully."))
 	return c.Redirect(c.Path("server.create.token", "type", kind.route, "token_uuid", token.UUID)), nil
 }
 

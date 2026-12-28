@@ -10,9 +10,9 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/backupschedules"
-	"app/internal/databaseops"
 	"app/internal/export"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	storagespkg "app/internal/storages"
 	"app/models"
@@ -224,7 +224,7 @@ func (w *writer) backups(owner *apiwrite.Record, desired any) error {
 	for i, e := range list {
 		attributes := apiwrite.M("team_id", w.Link.Team, "s3_storage_id", nil)
 		if name := get(e.value, "s3_storage"); name != nil {
-			storage, _, err := w.credential("s3_storage", text(name))
+			storage, _, err := w.credential("s3_storage", apiwrite.String(name))
 			if err != nil {
 				return err
 			}
@@ -298,7 +298,7 @@ func (w *writer) secretManager(owner *apiwrite.Record, desired any) error {
 		}
 		settings := apiwrite.M()
 		for _, e := range s.settings {
-			if filled(e.value) {
+			if apiwrite.Filled(e.value) {
 				settings.Set(e.key, e.value)
 			}
 		}
@@ -330,18 +330,18 @@ func (w *writer) additionalServers(app, main int64, desired any) error {
 			return err
 		}
 		if len(servers) == 0 {
-			return fmt.Errorf(`Server "%s" not found.`, text(name))
+			return fmt.Errorf(`Server "%s" not found.`, apiwrite.String(name))
 		}
 		where, args := "server_id=$1", []any{servers[0].ID}
 		if named := get(e.value, "destination"); named != nil {
-			where, args = where+" AND network=$2", append(args, text(named))
+			where, args = where+" AND network=$2", append(args, apiwrite.String(named))
 		}
 		found, err := models.List[models.StandaloneDocker](w.Ctx, "id", where, args...)
 		if err != nil {
 			return err
 		}
 		if len(found) == 0 {
-			return fmt.Errorf(`No destination for server "%s".`, text(name))
+			return fmt.Errorf(`No destination for server "%s".`, apiwrite.String(name))
 		}
 		wanted = append(wanted, network{found[0].ID, servers[0].ID})
 	}
@@ -392,7 +392,7 @@ func (w *writer) additionalServers(app, main int64, desired any) error {
 		if err != nil {
 			return err
 		}
-		if s := server.Settings; s.Reachable && s.Usable && !s.ForceDisabled && !server.HasPlaceholderIP() {
+		if server.Functional() {
 			w.Dispatch(handoff.Job{Class: `App\Actions\Application\StopApplicationOneServer`, Args: handoff.Args{
 				"application": handoff.Model("Application", app), "server": handoff.Model("Server", n.server),
 			}})
@@ -550,7 +550,7 @@ func (w *writer) storageBackups(owner *apiwrite.Record, desired any) error {
 func generate(kind string, length any) string {
 	switch kind {
 	case "uuid":
-		return databaseops.UUID()
+		return phpvalue.UUID()
 	case "base64":
 		size := int(apiwrite.Int(length))
 		random := make([]byte, (size*3+3)/4+3)

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 	"app/internal/remote"
 )
@@ -21,15 +22,29 @@ const (
 
 var dockerTime = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z\n?$`)
 
-// Tail is ReadContainerLogs::tail() for a line count: -1 is every line, and a missing count is 0.
-func Tail(lines int64) string {
+// ViewerLines is the line count that the log viewer reads and shows: -1 is every line, and a missing count is 0.
+func ViewerLines(lines int64) int64 {
 	switch {
 	case lines == -1:
-		return "all"
+		return -1
 	case lines <= 0:
-		return "1000"
+		return 1000
 	}
-	return strconv.FormatInt(min(lines, MaxViewerLines), 10)
+	return min(lines, MaxViewerLines)
+}
+
+// RequestedLines is ViewerLines for the lines input of a request.
+func RequestedLines(input any) int64 {
+	lines, _ := apiwrite.FilterInt(input)
+	return ViewerLines(lines)
+}
+
+// Tail is ReadContainerLogs::tail() for a line count.
+func Tail(lines int64) string {
+	if lines = ViewerLines(lines); lines == -1 {
+		return "all"
+	}
+	return strconv.FormatInt(lines, 10)
 }
 
 // SinceFlags are the options of docker logs for the lines after a Docker timestamp. ok is false for another text.

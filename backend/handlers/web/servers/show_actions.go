@@ -7,13 +7,13 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/jobs/cloud"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/servers"
 	"app/internal/serversetup"
@@ -61,12 +61,12 @@ func toastFailure(c *webauth.Context, err error, props inertia.Props) (*webauth.
 }
 
 func unreachableToast(problem string) toast {
-	return toast{"error", "Server is not reachable.", `Please validate your configuration and connection.<br><br>Check this <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help. <br><br>Error: ` + serversetup.EscapeHTML(problem)}
+	return toast{"error", "Server is not reachable.", `Please validate your configuration and connection.<br><br>Check this <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help. <br><br>Error: ` + phpvalue.EscapeHTML(problem)}
 }
 
 // rejected is ServerSettingsRejected: reset has the values that the form shows again.
 type rejected struct {
-	webaction.Refusal
+	webauth.Refusal
 	reset inertia.Props
 }
 
@@ -222,7 +222,7 @@ var ShowRole = ownAction(func(c *webauth.Context, s *Server) (*webauth.Response,
 	if problem, err := s.roleProblem(c, role); err != nil {
 		return nil, err
 	} else if problem != "" {
-		return c.JSON(http.StatusOK, inertia.P("toasts", toastRows([]toast{{kind: "error", html: serversetup.EscapeHTML(problem)}}), "saved", false))
+		return c.JSON(http.StatusOK, inertia.P("toasts", toastRows([]toast{{kind: "error", html: phpvalue.EscapeHTML(problem)}}), "saved", false))
 	}
 	if role == "both" && s.Role != "both" && !in.Boolean("confirmed", false) {
 		return toasts(c, inertia.P("confirm", true))
@@ -401,7 +401,7 @@ func capitalized(status string) string {
 	if status == "" {
 		status = "unknown"
 	}
-	return serversetup.EscapeHTML(strings.ToUpper(status[:1]) + status[1:])
+	return phpvalue.EscapeHTML(phpvalue.UCFirst(status))
 }
 
 // refreshStatus is RefreshServerProviderStatus::handle().

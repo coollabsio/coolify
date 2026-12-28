@@ -36,7 +36,6 @@ type Github struct {
 	privateKey             sql.NullString
 	token                  string
 	tokenExpires           time.Time
-	webhookSecret          sql.NullString
 	clientID, clientSecret sql.NullString
 }
 
@@ -49,22 +48,15 @@ func (c *Client) Github(ctx context.Context, id int64) (*Github, error) {
 	var organization, deployments sql.NullString
 	// githubAppPrivateKey(): the key must belong to the team of the app.
 	err := c.DB.QueryRowContext(ctx, `SELECT g.team_id,g.uuid,g.name,g.api_url,g.html_url,g.organization,g.app_id,g.installation_id,
-	 g.private_key_id,g.is_public,g.is_system_wide,g.deployments,g.webhook_secret,g.client_id,g.client_secret,k.private_key FROM github_apps g
+	 g.private_key_id,g.is_public,g.is_system_wide,g.deployments,g.client_id,g.client_secret,k.private_key FROM github_apps g
 	 LEFT JOIN private_keys k ON k.id=g.private_key_id AND k.team_id=g.team_id WHERE g.id=$1`, id).
 		Scan(&g.TeamID, &g.UUID, &g.Name, &g.APIURL, &g.HTMLURL, &organization, &g.AppID, &g.InstallationID,
-			&g.PrivateKeyID, &g.Public, &g.SystemWide, &deployments, &g.webhookSecret, &g.clientID, &g.clientSecret, &g.privateKey)
+			&g.PrivateKeyID, &g.Public, &g.SystemWide, &deployments, &g.clientID, &g.clientSecret, &g.privateKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errNoSource
 	}
 	g.Organization, g.Deployments = organization.String, deployments.String
 	return g, err
-}
-
-// WebhookSecret decrypts the secret that signs the webhooks of the app. It is empty when none is set.
-func (c *Client) WebhookSecret(g *Github) (string, error) {
-	secret := g.webhookSecret
-	err := c.decrypt(&secret)
-	return secret.String, err
 }
 
 // GithubJWT is generateGithubToken($source, 'jwt').

@@ -12,6 +12,7 @@ import (
 
 	"app/internal/config"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -33,7 +34,7 @@ type chunk struct {
 func (d *document) tags() (css, app string, err error) {
 	if d.hot != "" {
 		if server, err := os.ReadFile(d.hot); err == nil {
-			url := Escape(strings.TrimRight(string(server), " \t\r\n"))
+			url := phpvalue.EscapeHTML(strings.TrimRight(string(server), " \t\r\n"))
 			client := `<script type="module" src="` + url + `/@vite/client"></script>`
 			return client + `<link rel="stylesheet" href="` + url + `/resources/css/app.css" />`,
 				client + `<script type="module" src="` + url + `/resources/js/inertia/app.ts"></script>`, nil
@@ -75,7 +76,7 @@ func viteTags(chunks map[string]chunk, entry string) (string, error) {
 			return
 		}
 		seen[file] = true
-		url := "{{root}}/build/" + Escape(file)
+		url := "{{root}}/build/" + phpvalue.EscapeHTML(file)
 		if strings.HasSuffix(file, ".css") {
 			styles = append(styles, `<link rel="preload" as="style" href="`+url+`" />`)
 			sheets = append(sheets, `<link rel="stylesheet" href="`+url+`" data-navigate-track="reload" />`)
@@ -108,11 +109,6 @@ func viteTags(chunks map[string]chunk, entry string) (string, error) {
 		add(file)
 	}
 	return strings.Join(append(append(append(styles, scripts...), sheets...), tags...), ""), nil
-}
-
-// Escape is e().
-func Escape(s string) string {
-	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&#039;").Replace(s)
 }
 
 // script encodes a value for a <script> element. PHP's @json escapes <, >, &, ' and ".
@@ -186,7 +182,7 @@ func (d *document) Render(c *webauth.Context, page inertia.Props) ([]byte, error
 			port = "6001"
 		}
 		signedIn = fmt.Sprintf("        \n        <meta name=\"coolify-realtime\" data-key=\"%s\" data-host=\"%s\" data-port=\"%s\">\n        ",
-			Escape(pusher.Key), Escape(pusher.Host), Escape(port))
+			phpvalue.EscapeHTML(pusher.Key), phpvalue.EscapeHTML(pusher.Host), phpvalue.EscapeHTML(port))
 		stars, err := starredItems(c)
 		if err != nil {
 			return nil, err
@@ -198,7 +194,7 @@ func (d *document) Render(c *webauth.Context, page inertia.Props) ([]byte, error
 		csrf = c.Session.Token()
 	}
 	replace := []string{"{{root}}", c.URL("/"), "{{css}}", strings.ReplaceAll(css, "{{root}}", c.URL("/")), "{{app}}", strings.ReplaceAll(app, "{{root}}", c.URL("/")),
-		"{{title}}", Escape(title), "{{csrf}}", Escape(csrf), "{{theme}}", jsText(theme(settings.CustomTheme)), "{{preferred}}", strings.ReplaceAll(jsText(c.PreferredUI()), "'", `"`), "{{auth}}", analytics + signedIn}
+		"{{title}}", phpvalue.EscapeHTML(title), "{{csrf}}", phpvalue.EscapeHTML(csrf), "{{theme}}", jsText(theme(settings.CustomTheme)), "{{preferred}}", strings.ReplaceAll(jsText(c.PreferredUI()), "'", `"`), "{{auth}}", analytics + signedIn}
 	for name, value := range markers {
 		text, err := script(value)
 		if err != nil {

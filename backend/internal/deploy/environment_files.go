@@ -4,8 +4,9 @@ import (
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/config"
 	"app/internal/deployqueue"
-	"app/internal/dockerconf"
+	"app/internal/phpvalue"
 )
 
 // envFile is $lines->implode("\n").
@@ -19,7 +20,7 @@ func envFile(lines *php.Array) string {
 
 // debugFileKeys is logEnvironmentFileKeys(): the names in a file, without their values, on a development instance.
 func (d *deployment) debugFileKeys(path string, lines *php.Array) {
-	if !dockerconf.Dev() {
+	if !config.Get().Local() {
 		return
 	}
 	var keys []string
@@ -69,7 +70,7 @@ func (d *deployment) saveRuntimeEnvironment() *php.Array {
 		})
 		return lines
 	}
-	content := encode(envFile(lines))
+	content := phpvalue.Base64(envFile(lines))
 	d.hiddenLine("Creating .env file with runtime variables for container.")
 	d.run(command{text: d.inHelper("rm -f " + d.workdir + "/.env && echo '" + content + "' | base64 -d | tee " + d.workdir + "/.env > /dev/null"), skipLog: true})
 	d.debugFileKeys(d.workdir+"/.env", lines)
@@ -98,7 +99,7 @@ func (d *deployment) saveBuildtimeEnvironment(variables *php.Array) {
 		}
 	}
 	write := func(path, content string) {
-		d.run(command{text: d.inHelper("echo '" + encode(content) + "' | base64 -d | tee " + path + " > /dev/null"), skipLog: true})
+		d.run(command{text: d.inHelper("echo '" + phpvalue.Base64(content) + "' | base64 -d | tee " + path + " > /dev/null"), skipLog: true})
 	}
 	d.useBuildtimeLauncher = dotted.Len() > 0
 	if !d.useBuildtimeLauncher {

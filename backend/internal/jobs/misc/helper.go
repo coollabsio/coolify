@@ -15,8 +15,6 @@ import (
 	"app/internal/stopping"
 )
 
-func inDev() bool { return config.Get().Local() }
-
 // helperVersion is getHelperVersion().
 func helperVersion(ctx context.Context, d *live.Deps) (string, error) {
 	var upstream struct {
@@ -37,7 +35,7 @@ func helperVersion(ctx context.Context, d *live.Deps) (string, error) {
 	if err := d.DB.QueryRowContext(ctx, `SELECT coalesce(max(helper_version), ''), coalesce(max(dev_helper_version), '') FROM instance_settings WHERE id=0`).Scan(&fetched, &dev); err != nil {
 		return "", err
 	}
-	if inDev() && dev != "" && dev != "0" {
+	if config.Get().Local() && dev != "" && dev != "0" {
 		return dev, nil
 	}
 	if fetched != "" && fetched != "0" && newer(fetched, version) {
@@ -86,7 +84,7 @@ func instanceRegistry(ctx context.Context, d *live.Deps) (configured string, err
 // railpackCommand is railpackBuilderHelperCommand(): it runs a script while it holds the lock of the Railpack builder.
 func railpackCommand(s *stopping.Server, image, script string) string {
 	metadata := "$HOME/.docker/buildx"
-	if inDev() && (s.ID == 0 || s.IP == "host.docker.internal") {
+	if config.Get().Local() && (s.ID == 0 || s.IP == "host.docker.internal") {
 		metadata = "coolify-buildx"
 	}
 	return "docker run --rm -v " + metadata + ":/root/.docker/buildx -v /var/run/docker.sock:/var/run/docker.sock " + image + " bash -c '" +

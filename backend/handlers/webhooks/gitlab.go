@@ -8,6 +8,7 @@ import (
 	"app/internal/cryptreader"
 	"app/internal/deployqueue"
 	"app/internal/gitevents"
+	"app/internal/phpvalue"
 	"app/internal/previews"
 	"app/models"
 )
@@ -110,7 +111,7 @@ func normalizeSystemHook(p payload) {
 		m.Set("object_kind", m.Get("event_name"))
 	}
 	project := m.Get("project")
-	if !isArray(project) || !m.Has("project_id") {
+	if !phpvalue.IsArray(project) || !m.Has("project_id") {
 		return
 	}
 	out := apiwrite.M("id", m.Get("project_id"))
