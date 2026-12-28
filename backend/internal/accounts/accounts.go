@@ -11,6 +11,7 @@ import (
 	"app/internal/servers"
 	// The model events of a deleted team.
 	_ "app/internal/teamrecords"
+	"app/models"
 )
 
 // ErrLastRootMember is the exception for the only user of the root team.
@@ -28,22 +29,18 @@ func init() {
 
 // RevokeTokens is App\Actions\User\RevokeUserTeamTokens. where starts at $2.
 func RevokeTokens(u *apiwrite.Unit, reason, where string, args ...any) error {
-	tokens, err := u.List("personal_access_token", "id", "tokenable_type=$1 AND "+where, append([]any{apiwrite.ModelOf("user").Class}, args...)...)
+	tokens, err := models.List[models.PersonalAccessToken](u.Ctx, "id", "tokenable_type=$1 AND "+where, append([]any{apiwrite.ModelOf("user").Class}, args...)...)
 	if err != nil {
 		return err
 	}
 	for _, token := range tokens {
-		if err := u.DeleteWithoutEvents(token); err != nil {
+		if err := models.Delete(u.Ctx, token); err != nil {
 			return err
 		}
 	}
 	for _, token := range tokens {
-		var team any
-		if token.Raw("team_id") != nil {
-			team = apiwrite.Int(token.Raw("team_id"))
-		}
-		if err := u.Audit("system.api_token.revoked", apiwrite.M("team_id", team, "api_token_name", token.Raw("name"),
-			"token_owner_id", token.Raw("tokenable_id"), "reason", reason)); err != nil {
+		if err := u.Audit("system.api_token.revoked", apiwrite.M("team_id", apiwrite.Int(token.TeamID), "api_token_name", token.Name,
+			"token_owner_id", token.TokenableID, "reason", reason)); err != nil {
 			return err
 		}
 	}
@@ -52,13 +49,14 @@ func RevokeTokens(u *apiwrite.Unit, reason, where string, args ...any) error {
 
 // ForgetTeam is User::clearStoredTeamIfMatches().
 func ForgetTeam(u *apiwrite.Unit, user, team int64) error {
-	_, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET current_team_id=NULL,updated_at=$3::timestamp WHERE id=$1 AND current_team_id=$2`, user, team, stamp(u))
+	_, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET current_team_id=NULL,updated_at=$3 WHERE id=$1 AND current_team_id=$2`, user, team, stamp(u))
 	return err
 }
 
 // ForgetTeamOfMembers is ForgetTeam for every member of a team that is deleted next.
 func ForgetTeamOfMembers(u *apiwrite.Unit, team int64) error {
-	_, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET current_team_id=NULL,updated_at=$2::timestamp WHERE current_team_id=$1 AND id IN (SELECT user_id FROM team_user WHERE team_id=$1)`, team, stamp(u))
+	_, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET current_team_id=NULL,updated_at=$2
+ WHERE current_team_id=$1 AND id IN (SELECT user_id FROM team_user WHERE team_id=$1)`, team, stamp(u))
 	return err
 }
 
@@ -93,33 +91,33 @@ func leaveTeams(u *apiwrite.Unit, user *apiwrite.Record) error {
 	if err := RevokeTokens(u, "user_deleted", "tokenable_id=$2", id); err != nil {
 		return err
 	}
-	teams, err := u.List("team", "id", "id IN (SELECT team_id FROM team_user WHERE user_id=$1)", id)
+	teams, err := models.List[models.Team](u.Ctx, "id", "id IN (SELECT team_id FROM team_user WHERE user_id=$1)", id)
 	if err != nil {
 		return err
 	}
 	for _, team := range teams {
-		list, err := members(u, team.ID())
+		list, err := members(u, team.ID)
 		if err != nil {
 			return err
 		}
 		self := slices.IndexFunc(list, func(m member) bool { return m.id == id })
 		alone := len(list) == 1
-		if alone && team.ID() == 0 {
+		if alone && team.ID == 0 {
 			return ErrLastRootMember
 		}
 		if alone {
-			if err := deleteRecords(u, team.ID()); err != nil {
+			if err := deleteRecords(u, team.ID); err != nil {
 				return err
 			}
 		}
-		if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_user WHERE team_id=$1 AND user_id=$2`, team.ID(), id); err != nil {
+		if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_user WHERE team_id=$1 AND user_id=$2`, team.ID, id); err != nil {
 			return err
 		}
 		if alone {
-			if err := u.Delete(team); err != nil {
+			if err := models.Delete(u.Ctx, team); err != nil {
 				return err
 			}
-			if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_invitations WHERE email=$1`, user.Raw("email")); err != nil {
+			if _, err := models.DeleteWhere[models.TeamInvitation](u.Ctx, "email=$1", user.Raw("email")); err != nil {
 				return err
 			}
 			continue
@@ -129,7 +127,7 @@ func leaveTeams(u *apiwrite.Unit, user *apiwrite.Record) error {
 		if role != "owner" || slices.ContainsFunc(others, func(m member) bool { return m.role == "owner" || m.role == "admin" }) {
 			continue
 		}
-		if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE team_user SET role='owner' WHERE team_id=$1 AND user_id=$2`, team.ID(), others[0].id); err != nil {
+		if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE team_user SET role='owner' WHERE team_id=$1 AND user_id=$2`, team.ID, others[0].id); err != nil {
 			return err
 		}
 	}
@@ -139,12 +137,12 @@ func leaveTeams(u *apiwrite.Unit, user *apiwrite.Record) error {
 // deleteRecords deletes the servers with their resources, and the projects, of a team that is deleted next. Nothing runs on
 // the servers.
 func deleteRecords(u *apiwrite.Unit, team int64) error {
-	list, err := u.List("server", "id", "team_id=$1", team)
+	list, err := models.List[models.Server](u.Ctx, "id", "team_id=$1", team)
 	if err != nil {
 		return err
 	}
 	for _, server := range list {
-		resources, err := servers.Resources(u, server.ID(), u.Principal())
+		resources, err := servers.Resources(u, server.ID, u.Principal())
 		if err != nil {
 			return err
 		}
@@ -161,16 +159,16 @@ func deleteRecords(u *apiwrite.Unit, team int64) error {
 				return err
 			}
 		}
-		if err := u.ForceDelete(server); err != nil {
+		if err := models.ForceDelete(u.Ctx, server); err != nil {
 			return err
 		}
 	}
-	projects, err := u.List("project", "id", "team_id=$1", team)
+	projects, err := models.List[models.Project](u.Ctx, "id", "team_id=$1", team)
 	if err != nil {
 		return err
 	}
 	for _, project := range projects {
-		if err := u.Delete(project); err != nil {
+		if err := models.Delete(u.Ctx, project); err != nil {
 			return err
 		}
 	}
@@ -275,16 +273,15 @@ const neverUsed = `users.email_verified_at IS NULL AND users.force_password_rese
 // NeedsInvitationLogin is User::canReceiveInvitationLoginFrom(): nobody uses the account, and no other team has a valid
 // invitation for it.
 func NeedsInvitationLogin(u *apiwrite.Unit, user, team int64) (bool, error) {
-	return u.Exists(`users WHERE id=$1 AND `+neverUsed+` AND NOT EXISTS(SELECT 1 FROM team_invitations i WHERE i.email=users.email AND i.team_id<>$2 AND i.created_at>=$3::timestamp)`,
-		user, team, u.Now().UTC().Add(-InvitationLifetime).Format(time.DateTime))
+	return models.Exists[models.User](u.Ctx, `id=$1 AND `+neverUsed+` AND NOT EXISTS(SELECT 1 FROM team_invitations i WHERE i.email=users.email AND i.team_id<>$2 AND i.created_at>=$3::timestamp)`, user, team, u.Now().UTC().Add(-InvitationLifetime).Format(time.DateTime))
 }
 
 // DeleteUnused deletes the account of an email address that only an invitation made and that nobody used, when no other
 // invitation needs it.
 func DeleteUnused(u *apiwrite.Unit, email string) error {
-	user, err := u.Load("user", "email=$1 AND "+neverUsed+" AND NOT EXISTS(SELECT 1 FROM team_invitations i WHERE i.email=users.email)", email)
+	user, err := models.Load[models.User](u.Ctx, "email=$1 AND "+neverUsed+" AND NOT EXISTS(SELECT 1 FROM team_invitations i WHERE i.email=users.email)", email)
 	if err != nil || user == nil {
 		return err
 	}
-	return u.Delete(user)
+	return models.Delete(u.Ctx, user)
 }

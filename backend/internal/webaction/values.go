@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 )
 
 // Numeric is is_numeric() of an ID in a form, and the ID.
@@ -29,7 +30,7 @@ func Numeric(value any) (int64, bool) {
 
 // Truthy is filter_var($value, FILTER_VALIDATE_BOOLEAN).
 func Truthy(value any) bool {
-	if on, ok := value.(bool); ok {
+	if on, ok := phpvalue.Plain(value).(bool); ok {
 		return on
 	}
 	return slices.Contains([]string{"1", "true", "on", "yes"}, strings.ToLower(strings.TrimSpace(apiwrite.String(value))))

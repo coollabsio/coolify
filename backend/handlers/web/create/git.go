@@ -21,6 +21,7 @@ import (
 	"app/internal/sitearchive"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 
 	"go.laravel.com/str"
 )
@@ -525,17 +526,17 @@ func deployKeyOptions(c *webauth.Context, u *apiwrite.Unit) ([]inertia.Props, er
 	if c.App.Env != "local" {
 		where += " AND id<>0"
 	}
-	keys, err := u.List("private_key", "id", where, c.Team.ID)
+	keys, err := models.List[models.PrivateKey](u.Ctx, "id", where, c.Team.ID)
 	if err != nil {
 		return nil, err
 	}
 	for _, key := range keys {
-		if err := application.UseDeployKey(call, key.ID()); apiwrite.IsDenied(err) {
+		if err := application.UseDeployKey(call, key.ID); apiwrite.IsDenied(err) {
 			continue
 		} else if err != nil {
 			return nil, err
 		}
-		out = append(out, inertia.P("id", key.ID(), "name", key.Get("name"), "description", key.Get("description")))
+		out = append(out, inertia.P("id", key.ID, "name", key.Name, "description", key.Description))
 	}
 	return out, nil
 }

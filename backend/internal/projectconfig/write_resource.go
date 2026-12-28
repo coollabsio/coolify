@@ -15,6 +15,7 @@ import (
 	"app/internal/gitsource"
 	"app/internal/outbound"
 	"app/internal/services"
+	"app/models"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -70,14 +71,14 @@ func (w *writer) create(d Desired) (*apiwrite.Record, error) {
 	switch d.kind() {
 	case "application":
 		app := w.New("application")
-		if err := app.Fill(apiwrite.M("environment_id", w.Link.Environment.ID(), "config_key", d.Key)); err != nil {
+		if err := app.Fill(apiwrite.M("environment_id", w.Link.Environment.ID, "config_key", d.Key)); err != nil {
 			return nil, err
 		}
 		return app, w.application(app, d, destination, destination)
 	case "service":
 		return w.newService(d, server, destination)
 	}
-	database, err := databases.CreateWithDefaults(w.Unit, d.kind(), w.Link.Environment.ID(), destination)
+	database, err := databases.CreateWithDefaults(w.Unit, d.kind(), w.Link.Environment.ID, destination)
 	if err != nil {
 		return nil, err
 	}
@@ -298,7 +299,7 @@ func (w *writer) labels(app, settings, destination *apiwrite.Record, d Desired) 
 
 func (w *writer) newService(d Desired, server, destination *apiwrite.Record) (*apiwrite.Record, error) {
 	source := services.NewService{
-		Environment: w.Link.Environment.ID(), Server: server.ID(), Destination: destination, Compose: text(d.Entry.Get("compose")),
+		Environment: w.Link.Environment.ID, Server: server.ID(), Destination: destination, Compose: text(d.Entry.Get("compose")),
 		Connect: truthy(d.Entry.Get("connect_to_docker_network")), Name: d.name(), Attributes: columns(d, "services", export.Fields("service")),
 	}
 	source.Attributes.Set("config_key", d.Key)
@@ -387,29 +388,29 @@ func (w *writer) parts(service *apiwrite.Record, desired any) error {
 		}
 		return out
 	}
-	rows, err := w.List("service_application", "id", "service_id=$1", service.ID())
+	applicationRows, err := models.List[models.ServiceApplication](w.Ctx, "id", "service_id=$1", service.ID())
 	if err != nil {
 		return err
 	}
 	managed := []any{}
-	for _, row := range rows {
-		entry := get(desired, row.Text("name"))
+	for _, row := range applicationRows {
+		entry := get(desired, row.Name)
 		attributes := values(entry, applications)
 		wanted := domainsOf(get(entry, "domains"))
 		if len(wanted) > 0 {
 			attributes.Set("fqdn", strings.Join(wanted, ","))
-			managed = append(managed, row.Text("name"))
+			managed = append(managed, row.Name)
 		}
 		if !has(entry, "domain_endpoints") {
 			// Without a mapping in the file, the stored one stays. A null mapping lets the parser import the URLs of the
 			// variables, which would replace the domains of the file.
-			endpoints := row.Get("domain_endpoints")
+			endpoints := row.DomainEndpoints.Decode()
 			if endpoints == nil && len(wanted) > 0 {
 				endpoints = []any{}
 			}
 			attributes.Set("domain_endpoints", endpoints)
 		}
-		if err := w.store(row, attributes); err != nil {
+		if err := models.Update(w.Ctx, row, attributes); err != nil {
 			return err
 		}
 	}
@@ -423,11 +424,12 @@ func (w *writer) parts(service *apiwrite.Record, desired any) error {
 	if err := w.SaveQuietly(service); err != nil {
 		return err
 	}
-	if rows, err = w.List("service_database", "id", "service_id=$1", service.ID()); err != nil {
+	databaseRows, err := models.List[models.ServiceDatabase](w.Ctx, "id", "service_id=$1", service.ID())
+	if err != nil {
 		return err
 	}
-	for _, row := range rows {
-		if err := w.store(row, values(get(desired, row.Text("name")), databases)); err != nil {
+	for _, row := range databaseRows {
+		if err := models.Update(w.Ctx, row, values(get(desired, row.Name), databases)); err != nil {
 			return err
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/servertransfer"
+	"app/models"
 )
 
 const (
@@ -124,7 +125,7 @@ func (c *check) run(ctx context.Context) error {
 // release stops the management of a server that another Coolify instance has claimed.
 func (c *check) release(ctx context.Context, owner string) error {
 	if err := c.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		server, err := u.Load("server", "id=$1", c.server.ID)
+		server, err := models.Load[models.Server](u.Ctx, "id=$1", c.server.ID)
 		if err != nil || server == nil {
 			return err
 		}

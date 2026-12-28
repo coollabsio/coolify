@@ -7,6 +7,7 @@ use Tests\Support\LaravelGoWrites\Support\Calls;
 
 /** The failed jobs of the instance: retry and delete. The workers: pause and continue. */
 return [
+    'runtimes' => ['go'],
     'fixtures' => function (object $f): void {
         $member = User::factory()->create();
         $member->teams()->attach($f->root, ['role' => 'member']);
@@ -34,6 +35,9 @@ return [
         $call('POST', "$path/missing/retry", null, 404, 'instance');
         expect(DB::table('failed_jobs')->pluck('uuid')->all())->toBe([$broken]);
 
+        $audited = fn (): array => DB::table('audit_events')->where('event', 'like', 'api.%')->where('event', 'not like', 'api.auth.%')->orderBy('id')->pluck('event')->all();
+        expect($audited())->toBe(['api.failed_job.retried', 'api.failed_job.deleted']);
+
         LaravelGoWorkers::clear();
         LaravelGoWorkers::fill();
         try {
@@ -48,6 +52,23 @@ return [
             expect(LaravelGoWorkers::paused())->toBe(['node-b']);
             $call('POST', '/api/v1/workers/node-b/continue', null, 200, 'instance write');
             expect(LaravelGoWorkers::paused())->toBe([]);
+
+            $path = '/api/v1/workers/node-b/slots';
+            $body = ['pool' => 'deployments', 'slots' => 5];
+            foreach (['anonymous' => 401, 'root' => 403, 'member' => 403, 'foreign' => 403, 'scoped' => 403, 'rootMember' => 403, 'instance read' => 403] as $role => $status) {
+                $call('POST', $path, $body, $status, $role);
+            }
+            foreach ([['slots' => 5], ['pool' => 'deployments'], ['slots' => 0] + $body, ['slots' => 501] + $body, ['slots' => 'many'] + $body, ['slots' => 1.5] + $body, $body + ['host' => 'node-a']] as $invalid) {
+                $call('POST', $path, $invalid, 422, 'instance');
+            }
+            $call('POST', $path, ['pool' => 'missing', 'slots' => 5], 404, 'instance');
+            $call('POST', '/api/v1/workers/missing/slots', $body, 404, 'instance');
+            expect(LaravelGoWorkers::slots())->toBe([]);
+            $call('POST', $path, $body, 200, 'instance write');
+            expect(LaravelGoWorkers::slots())->toBe(['deployments' => '5']);
+            $call('POST', $path, ['slots' => null] + $body, 200, 'instance write');
+            expect(LaravelGoWorkers::slots())->toBe([])
+                ->and(array_slice($audited(), 2))->toBe(['api.worker.paused', 'api.worker.continued', 'api.worker.slots_changed', 'api.worker.slots_changed']);
         } finally {
             LaravelGoWorkers::clear();
         }

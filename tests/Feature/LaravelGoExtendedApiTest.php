@@ -9,6 +9,7 @@ use App\Models\StandalonePostgresql;
 use App\Models\Tag;
 use App\Models\Team;
 use App\Models\User;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Once;
@@ -150,8 +151,8 @@ it('reads PHP fixtures through the extended Go API with the same access and JSON
             $tokens[$role] = $token->plainTextToken;
         }
         // A role that contains "|" is a plain text token. Extra variables apply to the Go process only.
-        // Ordered also compares the order of object keys.
-        $get = function (string $path, int $status, string $role = 'read', array $env = [], bool $ordered = false) use ($tokens, $case, $go, $compare, $reset): TestResponse {
+        // Ordered also compares the order of object keys. Without $php, only Go has the route.
+        $get = function (string $path, int $status, string $role = 'read', array $env = [], bool $ordered = false, bool $php = true) use ($tokens, $case, $go, $compare, $reset): TestResponse {
             $plain = str_contains($role, '|') ? $role : null;
             $label = $case.' '.($plain === null ? $role : 'token').' GET '.strtok($path, '?');
             if ($plain === null) {
@@ -163,17 +164,22 @@ it('reads PHP fixtures through the extended Go API with the same access and JSON
                 $headers['Authorization'] = 'Bearer '.$token;
             }
             $reset();
-            $php = $this->getJson($path, $headers);
-            $reset();
-            $this->assertSame($status, $php->status(), "PHP $label expected $status, received ".$php->status());
+            if ($php) {
+                $php = $this->getJson($path, $headers);
+                $reset();
+                $this->assertSame($status, $php->status(), "PHP $label expected $status, received ".$php->status());
+            }
             $input = json_encode(['method' => 'GET', 'path' => $path, 'headers' => $headers], JSON_THROW_ON_ERROR);
-            $result = Process::timeout(15)->env($env + $go)->input($input)->run([getenv('LARAVEL_GO_BINARY'), '--request']);
+            $result = Process::timeout(15)->env($env + $go)->input($input)->run([getenv('LARAVEL_GO_COOLIFY'), 'api', '--request']);
             // PHP logs a warning about these secrets too.
             $log = preg_replace('/^.* cannot read the remote secrets of .*\n/m', '', $result->errorOutput());
             $this->assertTrue($result->successful() && $log === '', "Go failed on $label: ".strtok($result->errorOutput(), "\n"));
             $response = json_decode($result->output(), true, flags: JSON_THROW_ON_ERROR);
             $this->assertSame($status, $response['status'], "Go $label expected $status, received ".$response['status']);
             $headers = array_change_key_case($response['headers']);
+            if (! $php) {
+                return TestResponse::fromBaseResponse(new Response($response['body'], $response['status'], $headers));
+            }
             foreach (['content-type', 'cache-control', 'x-ratelimit-limit', 'x-total-count', 'allow'] as $name) {
                 $this->assertSame($php->headers->get($name), $headers[$name] ?? null, "$label $name");
             }
@@ -196,4 +202,4 @@ it('reads PHP fixtures through the extended Go API with the same access and JSON
     if ($failures !== []) {
         $this->fail(implode("\n", $failures));
     }
-})->skip(! getenv('LARAVEL_GO_BINARY'), 'Requires scripts/test-laravel-go.');
+})->skip(! getenv('LARAVEL_GO_COOLIFY'), 'Requires scripts/test-laravel-go.');

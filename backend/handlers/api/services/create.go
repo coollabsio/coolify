@@ -215,11 +215,11 @@ func tagNames(c *apiwrite.Call, in apiwrite.Input) ([]string, error) {
 	if slices.ContainsFunc(names, func(name string) bool { return utf8.RuneCountInString(name) < 2 }) {
 		return nil, apiwrite.InvalidField("tags", "Each tag name must be at least 2 characters after sanitization.")
 	}
-	existing, err := c.List("tag", "id", "team_id=$1 AND name=ANY($2)", c.P.TeamID, names)
+	missing, err := tagspkg.Missing(c, names)
 	if err != nil {
 		return nil, err
 	}
-	if len(existing) < len(names) {
+	if missing {
 		if err := c.AuthorizeTeam("write", ""); err != nil {
 			return nil, err
 		}

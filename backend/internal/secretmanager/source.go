@@ -12,22 +12,24 @@ import (
 	"app/internal/compose/php"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 // Source is a secret_manager_links row of a resource with its token.
 type Source struct {
-	Link, Token *apiwrite.Record
-	unit        *apiwrite.Unit
-	team        int64
+	Link  *models.SecretManagerLink
+	Token *models.IntegrationToken
+	unit  *apiwrite.Unit
+	team  int64
 }
 
 // Find gives the named source of a resource, or nil. team is the team of the resource.
 func Find(u *apiwrite.Unit, resource *apiwrite.Record, team int64, name string) (*Source, error) {
-	links, err := u.List("secret_manager_link", "id", "resourceable_type=$1 AND resourceable_id=$2 AND name=$3", resource.Model.Class, resource.ID(), name)
+	links, err := models.List[models.SecretManagerLink](u.Ctx, "id", "resourceable_type=$1 AND resourceable_id=$2 AND name=$3", resource.Model.Class, resource.ID(), name)
 	if err != nil || len(links) == 0 {
 		return nil, err
 	}
-	tokens, err := u.List("integration_token", "id", "id=$1", links[0].Raw("integration_token_id"))
+	tokens, err := models.List[models.IntegrationToken](u.Ctx, "id", "id=$1", links[0].IntegrationTokenID)
 	if err != nil || len(tokens) == 0 {
 		return nil, err
 	}
@@ -35,16 +37,16 @@ func Find(u *apiwrite.Unit, resource *apiwrite.Record, team int64, name string) 
 }
 
 // Name is the source name in references.
-func (s *Source) Name() string { return s.Link.Text("name") }
+func (s *Source) Name() string { return s.Link.Name }
 
 // Fetch reads all secrets of the source. It commits first, because the provider
 // can take long. settingsURL is the page that the message about a refused
 // internal address names.
 func (s *Source) Fetch(settingsURL string) (map[string]string, error) {
-	if apiwrite.Int(s.Token.Raw("team_id")) != s.team {
+	if s.Token.TeamID != s.team {
 		return nil, errors.New("The secret manager token does not belong to the team of this resource.")
 	}
-	provider := s.Token.Text("provider")
+	provider := s.Token.Provider
 	switch provider {
 	case "doppler", "infisical", "vault":
 	default:
@@ -71,10 +73,10 @@ func get(fields any, key, fallback string) string {
 }
 
 func (s *Source) setting(key, fallback string) string {
-	return get(s.Link.Get("settings"), key, fallback)
+	return get(s.Link.Settings.Decode(), key, fallback)
 }
 func (s *Source) option(key, fallback string) string {
-	return get(s.Token.Get("metadata"), key, fallback)
+	return get(s.Token.Metadata.Decode(), key, fallback)
 }
 
 func (s *Source) doppler() (map[string]string, error) {
@@ -85,7 +87,7 @@ func (s *Source) doppler() (map[string]string, error) {
 		}
 	}
 	response, err := s.unit.HTTP.Do(s.unit.Ctx, outbound.Request{Method: "GET", URL: "https://api.doppler.com/v3/configs/config/secrets/download",
-		Query: query, Token: s.Token.Text("token"), Header: map[string]string{"Accept": "application/json"}})
+		Query: query, Token: s.Token.Token.Text(s.unit.Crypt), Header: map[string]string{"Accept": "application/json"}})
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +158,7 @@ func (s *Source) infisical(settingsURL string) (map[string]string, error) {
 		return nil, err
 	}
 	login, err := server.do(outbound.Request{Method: "POST", URL: "/api/v1/auth/universal-auth/login",
-		JSON: apiwrite.M("clientId", s.option("client_id", ""), "clientSecret", s.Token.Text("token"))})
+		JSON: apiwrite.M("clientId", s.option("client_id", ""), "clientSecret", s.Token.Token.Text(s.unit.Crypt))})
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +221,7 @@ func (s *Source) vault(settingsURL string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	header := map[string]string{"X-Vault-Token": s.Token.Text("token")}
+	header := map[string]string{"X-Vault-Token": s.Token.Token.Text(s.unit.Crypt)}
 	if namespace := s.option("namespace", ""); phpvalue.Filled(namespace) {
 		header["X-Vault-Namespace"] = namespace
 	}

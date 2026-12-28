@@ -3,9 +3,12 @@ package auth
 import (
 	"strings"
 
+	"app/internal/config"
 	"app/internal/inertia"
 	"app/internal/phpserialize"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // flashed is a text of the session for a prop, or null.
@@ -54,18 +57,15 @@ type loginProvider struct {
 }
 
 func loginProviders(c *webauth.Context) ([]loginProvider, error) {
-	rows, err := c.App.DB.QueryContext(c, `SELECT provider,COALESCE(custom_label,''),COALESCE(btrim(client_id),'')<>'',COALESCE(client_secret,'')<>'',COALESCE(btrim(tenant),'')<>'',
- COALESCE(btrim(base_url),'')<>'',COALESCE(allow_registration,false) FROM oauth_settings WHERE enabled ORDER BY id`)
+	settings, err := models.List[models.OauthSetting](c, "id", "enabled")
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	filled := func(text *string) bool { return strings.Trim(phpvalue.OrEmpty(text), " ") != "" }
 	var out []loginProvider
-	for rows.Next() {
-		var p loginProvider
-		if err := rows.Scan(&p.name, &p.label, &p.client, &p.secret, &p.tenant, &p.base, &p.registers); err != nil {
-			return nil, err
-		}
+	for _, s := range settings {
+		p := loginProvider{name: s.Provider, label: phpvalue.OrEmpty(s.CustomLabel), client: filled(s.ClientID), secret: phpvalue.OrEmpty(s.ClientSecret) != "",
+			tenant: filled(s.Tenant), base: filled(s.BaseURL), registers: s.AllowRegistration}
 		if strings.TrimSpace(p.label) == "" {
 			p.label = providerLabel(p.name)
 		}
@@ -78,11 +78,11 @@ func loginProviders(c *webauth.Context) ([]loginProvider, error) {
 		}
 		out = append(out, p)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func providerLabel(provider string) string {
-	if label := webauth.Setting("OIDC_LOGIN_LABEL", ""); provider == "oidc" && strings.TrimSpace(label) != "" {
+	if label := config.Get().OIDCLabel; provider == "oidc" && label != "" {
 		return label
 	}
 	name, found := map[string]string{"authentik": "Authentik", "azure": "Microsoft", "bitbucket": "Bitbucket", "clerk": "Clerk", "discord": "Discord", "github": "GitHub",
@@ -93,10 +93,7 @@ func providerLabel(provider string) string {
 	return "Login with " + name
 }
 
-func hasUsers(c *webauth.Context) (found bool, err error) {
-	err = c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users)`).Scan(&found)
-	return found, err
-}
+func hasUsers(c *webauth.Context) (bool, error) { return models.Exists[models.User](c, "true") }
 
 func Login(c *webauth.Context) (*webauth.Response, error) {
 	settings, err := c.Settings()

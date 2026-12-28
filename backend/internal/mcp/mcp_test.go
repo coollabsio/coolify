@@ -8,17 +8,17 @@ import (
 	"app/internal/apiwrite"
 )
 
-func TestEveryToolIsPorted(t *testing.T) {
+func TestEveryToolHasHandler(t *testing.T) {
 	names := map[string]bool{}
 	for _, tool := range meta().tools {
 		names[tool.name] = true
 		if tool.rest == nil && tools[tool.name] == nil {
-			t.Errorf("the PHP tool %s has no Go port", tool.name)
+			t.Errorf("the tool %s of server.json has no handler", tool.name)
 		}
 	}
 	for name := range tools {
 		if !names[name] {
-			t.Errorf("PHP has no tool %s", name)
+			t.Errorf("server.json has no tool %s", name)
 		}
 	}
 	if len(names) != len(meta().tools) || len(names) < 80 {

@@ -12,6 +12,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/registrylogins"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // registryProvider is a row of LoginDockerRegistry::PROVIDERS. A provider with a host rule has one host per region or
@@ -112,9 +113,9 @@ func RegistryRows(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	var users []registrylogins.User
-	if err := s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) (err error) {
+	if err := s.Change(c, func(u *apiwrite.Unit, _ *models.Server, _ *models.ServerSetting) (err error) {
 		// An admin of the team of the server sees every resource on it.
-		users, err = registrylogins.Users(u, &registrylogins.By{URL: c.URL}, server, s.IsBuild())
+		users, err = registrylogins.Users(u, &registrylogins.By{URL: c.URL}, s.Server)
 		return err
 	}); err != nil {
 		return nil, err
@@ -183,8 +184,8 @@ func RegistryLogout(c *webauth.Context) (*webauth.Response, error) {
 	if refused != "" {
 		return c.JSON(http.StatusOK, inertia.P("toast", toastTitled("error", "Logout failed.", refused)))
 	}
-	if err := s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
-		return registrylogins.Audit(u, "ui", server, "logout", registry, nil)
+	if err := s.Change(c, func(u *apiwrite.Unit, _ *models.Server, _ *models.ServerSetting) error {
+		return registrylogins.Audit(u, "ui", s.Server, "logout", registry, nil)
 	}); err != nil {
 		return nil, err
 	}
@@ -278,8 +279,8 @@ func logInto(c *webauth.Context, targets []*servers.Server, edited string, isEdi
 	changed, failures := []string{}, apiwrite.M()
 	for _, s := range targets {
 		failed := registrylogins.LogIn(c, c.App.Write.Remote, s.Server, registry, form.Text("username"), form.Text("password"))
-		if err := s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
-			return registrylogins.Audit(u, "ui", server, action, registry, failed)
+		if err := s.Change(c, func(u *apiwrite.Unit, _ *models.Server, _ *models.ServerSetting) error {
+			return registrylogins.Audit(u, "ui", s.Server, action, registry, failed)
 		}); err != nil {
 			return nil, err
 		}

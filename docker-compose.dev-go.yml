@@ -8,8 +8,6 @@ services:
     entrypoint: ["/var/www/html/docker/development/go/start.sh"]
     environment:
       COOLIFY_GO_ONLY: "true"
-      # Go keeps the sessions only in the database.
-      SESSION_DRIVER: database
     volumes:
       - go_cache:/root/.cache/go-build
       - go_modules:/root/go/pkg/mod

@@ -3,7 +3,6 @@ package servers
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"hash/crc32"
@@ -17,6 +16,7 @@ import (
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 func init() { live.Register("ServerManagerJob", manage) }
@@ -46,11 +46,11 @@ func manage(ctx context.Context, d *live.Deps, _ json.RawMessage) error {
 	if m.Cloud {
 		m.frequency = "*/5 * * * *"
 	}
-	var zone sql.NullString
-	if err := m.DB.QueryRowContext(ctx, "SELECT instance_timezone FROM instance_settings WHERE id = 0").Scan(&zone); err != nil {
+	zone, err := models.Value[models.InstanceSettings, string](d.Write.Context(ctx), "instance_timezone", "id=0")
+	if err != nil {
 		return err
 	}
-	m.zone = cmp.Or(apiwrite.Timezone(zone.String), time.UTC)
+	m.zone = cmp.Or(apiwrite.Timezone(zone), time.UTC)
 	providers, err := m.cronDue(ctx, "*/5 * * * *", m.zone, "server-cloud-provider-status-checks")
 	if err != nil {
 		return err

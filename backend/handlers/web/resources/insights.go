@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/inertia"
+	"app/models"
 )
 
 // Metrics and Analytics are the sections of the same names.
@@ -24,7 +25,7 @@ func (p *Page) hostFlag(id int64, column string) (enabled bool, uuid string, err
 }
 
 func (p *Page) deploying() (bool, error) {
-	return p.Unit.Exists("application_deployment_queues WHERE application_id=$1 AND status IN ('in_progress','queued')", strconv.FormatInt(p.Record.ID(), 10))
+	return models.Exists[models.ApplicationDeploymentQueue](p.Unit.Ctx, "application_id=$1 AND status IN ('in_progress','queued')", strconv.FormatInt(p.Record.ID(), 10))
 }
 
 // showsMetrics is ResourceMetricsContainers::isRunning().

@@ -21,6 +21,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/websession"
+	"app/models"
 
 	"go.laravel.com/hash"
 	"go.laravel.com/urls"
@@ -145,15 +146,20 @@ func StoreReset(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		used = true
-		var invited, verified bool
-		if err := u.Tx.QueryRowContext(u.Ctx, `SELECT COALESCE(created_by_invitation,false),email_verified_at IS NOT NULL FROM users WHERE id=$1 FOR UPDATE`, user.ID).Scan(&invited, &verified); err != nil {
+		account, err := models.Lock[models.User](u.Ctx, user.ID)
+		if err == nil && account == nil {
+			err = sql.ErrNoRows
+		}
+		if err != nil {
 			return err
 		}
-		verifies = invited && !verified
+		invited := account.CreatedByInvitation
+		verifies = invited && account.EmailVerifiedAt == nil
 		// The hand-over removes every other way into the account of an invitation, so only the owner of the address uses it now.
-		if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET password=$2,force_password_reset=false,created_by_invitation=false,remember_token=$3,updated_at=$4,
- email_verified_at=CASE WHEN $5 THEN $4 ELSE email_verified_at END WHERE id=$1`,
-			user.ID, hashed, identity.NewRememberToken(), c.App.Timestamp(), verifies); err != nil {
+		now := c.App.Timestamp()
+		if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET password=$2,force_password_reset=false,created_by_invitation=false,remember_token=$3,
+ email_verified_at=CASE WHEN $4 THEN $5::timestamp ELSE email_verified_at END,updated_at=$5 WHERE id=$1`,
+			user.ID, hashed, identity.NewRememberToken(), verifies, now); err != nil {
 			return err
 		}
 		if invited {

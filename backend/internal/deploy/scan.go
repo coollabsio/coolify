@@ -92,7 +92,7 @@ func (d *deployment) rememberDockerfileBaseImage() {
 
 // scansOn is ImageScanPolicyResolver::offState() === null.
 func (d *deployment) scansOn(on *host) bool {
-	return yes(on.settings, "is_image_scan_enabled") && yes(d.setting, "is_image_scan_enabled")
+	return on.settings.IsImageScanEnabled && d.setting.IsImageScanEnabled
 }
 
 // dispatchScanAfterStart is DeploymentImageScan::dispatchScanAfterStart(). The images that the gate scanned need no scan.

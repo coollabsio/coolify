@@ -19,6 +19,7 @@ import (
 	"app/internal/remote"
 	"app/internal/webauth"
 	"app/internal/webdownload"
+	"app/models"
 )
 
 func ListVolumeExecutions(p *resources.Page) (*webauth.Response, error) {
@@ -72,8 +73,8 @@ type volumeCopy struct {
 
 func (v *volumeCall) executionPage(page, size int64) (inertia.Props, error) {
 	page, size = max(1, page), max(1, min(100, size))
-	var total int64
-	if err := v.Unit.Tx.QueryRowContext(v.Context, "SELECT count(*) FROM scheduled_volume_backup_executions WHERE scheduled_volume_backup_id=$1", v.Volume.ID()).Scan(&total); err != nil {
+	total, err := models.Count[models.ScheduledVolumeBackupExecution](v.Unit.Ctx, "scheduled_volume_backup_id=$1", v.ID)
+	if err != nil {
 		return nil, err
 	}
 	runs, err := v.runs(size, (page-1)*size)
@@ -92,13 +93,13 @@ func (v *volumeCall) executionPage(page, size int64) (inertia.Props, error) {
 	for _, run := range runs {
 		rows = append(rows, run.props(v.App.Now(), zone, readable))
 	}
-	return append(paged(total, page, size, int64(len(rows))), inertia.P("executions", rows)...), nil
+	return append(paged(int64(total), page, size, int64(len(rows))), inertia.P("executions", rows)...), nil
 }
 
 func (v *volumeCall) runs(limit, offset int64) (list []*volumeRun, err error) {
 	rows, err := v.Unit.Tx.QueryContext(v.Context, `SELECT id,coalesce(status,''),filename,coalesce(recovery_error,''),message,size,created_at,updated_at,finished_at,s3_uploaded,s3_storage_deleted,
  local_storage_deleted,stop_recovery_pending,s3_cleanup_pending,recovery_needs_attention FROM scheduled_volume_backup_executions WHERE scheduled_volume_backup_id=$1 ORDER BY created_at DESC,id LIMIT $2 OFFSET $3`,
-		v.Volume.ID(), limit, offset)
+		v.ID, limit, offset)
 	if err != nil {
 		return nil, err
 	}

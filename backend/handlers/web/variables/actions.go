@@ -17,13 +17,14 @@ import (
 	"app/internal/inertia"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // envCall is a request for one variable of the resource, a production or a preview one.
 type envCall struct {
 	*resources.Page
 	owner    *envvars.Owner
-	variable *apiwrite.Record
+	variable *models.EnvironmentVariable
 }
 
 // OnVariable checks an ability of EnvironmentVariablePolicy.
@@ -58,8 +59,6 @@ func OnVariable(ability string, fn func(*envCall) (*webauth.Response, error)) we
 		return fn(&envCall{p, owner, variable})
 	})
 }
-
-func (e *envCall) flag(field string) bool { return apiwrite.Bool(e.variable.Raw(field)) }
 
 func SaveSettings(p *resources.Page) (*webauth.Response, error) {
 	if err := p.Authorize("update"); err != nil {
@@ -127,7 +126,7 @@ func Add(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	key := in.Text("key")
-	taken, err := p.Unit.Exists("environment_variables WHERE resourceable_type=$1 AND resourceable_id=$2 AND NOT is_preview AND key=$3", p.Record.Model.Class, p.Record.ID(), key)
+	taken, err := models.Exists[models.EnvironmentVariable](p.Unit.Ctx, "resourceable_type=$1 AND resourceable_id=$2 AND NOT is_preview AND key=$3", p.Record.Model.Class, p.Record.ID(), key)
 	if err != nil {
 		return nil, err
 	}
@@ -140,8 +139,8 @@ func Add(p *resources.Page) (*webauth.Response, error) {
 	}
 	last := 0
 	for i, variable := range list {
-		if order := php.Int(apiwrite.String(variable.Raw("order"))); variable.Raw("order") != nil && (i == 0 || order > last) {
-			last = order
+		if variable.Order != nil && (i == 0 || int(*variable.Order) > last) {
+			last = int(*variable.Order)
 		}
 	}
 	attributes := apiwrite.M("key", key, "value", in.Get("value"))
@@ -187,19 +186,20 @@ func SaveAvailability(p *resources.Page) (*webauth.Response, error) {
 	if len(ids) == 0 {
 		return answer("error", "Select at least one environment variable first.", 0)
 	}
-	list, err := p.Unit.List("environment_variable", "id", "resourceable_type=$1 AND resourceable_id=$2 AND id=ANY($3)", p.Record.Model.Class, p.Record.ID(), ids)
+	list, err := models.List[models.EnvironmentVariable](p.Unit.Ctx, "id", "resourceable_type=$1 AND resourceable_id=$2 AND id=ANY($3)", p.Record.Model.Class, p.Record.ID(), ids)
 	if err != nil {
 		return nil, err
 	}
 	updated := 0
 	for _, variable := range list {
-		if key := variable.Text("key"); hasPrefix(key, magicKeys) || isRedisCredential(p.Record, key) || apiwrite.Bool(variable.Raw(field)) == value {
+		current := variable.IsRuntime
+		if field == "is_buildtime" {
+			current = variable.IsBuildtime
+		}
+		if hasPrefix(variable.Key, magicKeys) || isRedisCredential(p.Record, variable.Key) || current == value {
 			continue
 		}
-		if err := variable.Set(field, value); err != nil {
-			return nil, err
-		}
-		if err := p.Unit.Save(variable); err != nil {
+		if err := models.Update(p.Unit.Ctx, variable, apiwrite.M(field, value)); err != nil {
 			return nil, webauth.Keep(err)
 		}
 		updated++
@@ -227,7 +227,7 @@ func ShowValues(e *envCall) (*webauth.Response, error) {
 		return nil, err
 	}
 	var value, real *string
-	if sensitive && !e.flag("is_shown_once") {
+	if sensitive && !e.variable.IsShownOnce {
 		if value, err = envvars.Value(e.Unit, e.variable); err != nil {
 			return nil, err
 		}
@@ -250,7 +250,7 @@ func CopyValue(e *envCall) (*webauth.Response, error) {
 		return nil, err
 	}
 	var value *string
-	if sensitive && !e.flag("is_shown_once") {
+	if sensitive && !e.variable.IsShownOnce {
 		if value, err = e.owner.ReferencedValue(e.variable); err != nil {
 			return nil, err
 		}
@@ -286,7 +286,11 @@ func CopyHardcoded(p *resources.Page) (*webauth.Response, error) {
 	if value != nil {
 		value = php.String(value)
 	}
-	variable, err := t.owner.New(apiwrite.M("value", value, "is_preview", preview))
+	rec, err := t.owner.New(apiwrite.M("value", value, "is_preview", preview))
+	if err != nil {
+		return nil, err
+	}
+	variable, err := models.Of[models.EnvironmentVariable](rec)
 	if err != nil {
 		return nil, err
 	}
@@ -348,27 +352,24 @@ func composeText(p *resources.Page) string {
 }
 
 func UseComposeDefault(e *envCall) (*webauth.Response, error) {
-	info, err := compose.VariableInfoOf(composeText(e.Page), e.variable.Text("key"))
+	info, err := compose.VariableInfoOf(composeText(e.Page), e.variable.Key)
 	if err != nil {
 		return nil, err
 	}
-	if e.flag("is_shown_once") || info == nil || info.Default == nil || info.Required {
+	if e.variable.IsShownOnce || info == nil || info.Default == nil || info.Required {
 		return resources.Toasts(e.Context, nil)
 	}
-	if err := e.variable.Set("preserve_compose_null", false); err != nil {
-		return nil, err
-	}
-	return e.save(apiwrite.Input{Map: apiwrite.M("key", e.variable.Text("key"), "value", nil, "comment", e.variable.Get("comment"),
-		"is_multiline", e.flag("is_multiline"), "is_literal", e.flag("is_literal"),
-		"is_runtime", resourcepage.OrDefault(e.variable.Raw("is_runtime"), true), "is_buildtime", resourcepage.OrDefault(e.variable.Raw("is_buildtime"), true))})
+	return e.save(apiwrite.Input{Map: apiwrite.M("key", e.variable.Key, "value", nil, "comment", optional(e.variable.Comment),
+		"is_multiline", e.variable.IsMultiline, "is_literal", e.variable.IsLiteral,
+		"is_runtime", e.variable.IsRuntime, "is_buildtime", e.variable.IsBuildtime)}, "preserve_compose_null", false)
 }
 
-// save is UpdateEnvironmentVariable with the answer of saveVariable().
-func (e *envCall) save(in apiwrite.Input) (*webauth.Response, error) {
+// save is UpdateEnvironmentVariable with the answer of saveVariable(). changes are more attributes to save.
+func (e *envCall) save(in apiwrite.Input, changes ...any) (*webauth.Response, error) {
 	refused := func(message string, fields ...any) (*webauth.Response, error) {
 		return resources.Toasts(e.Context, append(inertia.P("saved", false), inertia.P(fields...)...), resourcepage.Toast("error", message))
 	}
-	stored, key := e.variable.Text("key"), in.Text("key")
+	stored, key := e.variable.Key, in.Text("key")
 	info, err := compose.VariableInfoOf(composeText(e.Page), stored)
 	if err != nil {
 		return nil, err
@@ -385,7 +386,7 @@ func (e *envCall) save(in apiwrite.Input) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	locked, required := e.flag("is_shown_once"), e.flag("is_required")
+	locked, required := e.variable.IsShownOnce, e.variable.IsRequired
 	replacement := in.Get("newLockedValue")
 	next := in.Get("value")
 	if locked {
@@ -412,7 +413,7 @@ func (e *envCall) save(in apiwrite.Input) (*webauth.Response, error) {
 		containers = containerNames(e.Page)
 	}
 	if len(containers) > 0 {
-		known := append(slices.Clone(containers), names(e.variable.Get("compose_services"))...)
+		known := append(slices.Clone(containers), names(e.variable.ComposeServices.Decode())...)
 		rules = append(rules, apiwrite.F("allContainers", "boolean"), apiwrite.F("compose_services", "array", "required_if:allContainers,false"),
 			apiwrite.F("compose_services.*", "string", apiwrite.RuleFunc(func(_ *apiwrite.Validation, _ string, value any) []string {
 				name := apiwrite.String(value)
@@ -426,7 +427,7 @@ func (e *envCall) save(in apiwrite.Input) (*webauth.Response, error) {
 	if errs := in.Validate(messages, rules...); errs.Any() {
 		return nil, webauth.Errors(errs)
 	}
-	attributes := apiwrite.M("is_required", required, "is_runtime", apiwrite.Bool(in.Get("is_runtime")), "is_buildtime", apiwrite.Bool(in.Get("is_buildtime")))
+	attributes := apiwrite.M(append(changes, "is_required", required, "is_runtime", apiwrite.Bool(in.Get("is_runtime")), "is_buildtime", apiwrite.Bool(in.Get("is_buildtime")))...)
 	if len(containers) > 0 {
 		attributes.Set("compose_services", in.Get("compose_services"))
 		if apiwrite.Bool(in.Get("allContainers")) {
@@ -440,12 +441,7 @@ func (e *envCall) save(in apiwrite.Input) (*webauth.Response, error) {
 	attributes.Set("comment", in.Get("comment"))
 	attributes.Set("is_multiline", apiwrite.Bool(in.Get("is_multiline")))
 	attributes.Set("is_literal", apiwrite.Bool(in.Get("is_literal")))
-	for _, field := range attributes.Keys() {
-		if err := e.variable.Set(field, attributes.Get(field)); err != nil {
-			return nil, err
-		}
-	}
-	if err := e.Unit.Save(e.variable); err != nil {
+	if err := e.owner.Update(e.variable, attributes); err != nil {
 		return nil, err
 	}
 	if required && e.Type == "service" {
@@ -456,15 +452,11 @@ func (e *envCall) save(in apiwrite.Input) (*webauth.Response, error) {
 
 // duplicate is sameKeyVariables()->exists(): another variable of the resource has the key.
 func (e *envCall) duplicate(key string) (bool, error) {
-	return e.Unit.Exists("environment_variables WHERE resourceable_type=$1 AND resourceable_id=$2 AND is_preview=$3 AND key=$4 AND id<>$5",
-		e.Record.Model.Class, e.Record.ID(), e.flag("is_preview"), key, e.variable.ID())
+	return models.Exists[models.EnvironmentVariable](e.Unit.Ctx, "resourceable_type=$1 AND resourceable_id=$2 AND is_preview=$3 AND key=$4 AND id<>$5", e.Record.Model.Class, e.Record.ID(), e.variable.IsPreview, key, e.variable.ID)
 }
 
 func Lock(e *envCall) (*webauth.Response, error) {
-	if err := e.variable.Set("is_shown_once", true); err != nil {
-		return nil, err
-	}
-	if err := e.Unit.Save(e.variable); err != nil {
+	if err := e.owner.Update(e.variable, apiwrite.M("is_shown_once", true)); err != nil {
 		return nil, err
 	}
 	return resources.Toasts(e.Context, nil)
@@ -475,7 +467,7 @@ func inUse(key string) resources.Toast {
 }
 
 func Delete(e *envCall) (*webauth.Response, error) {
-	key := e.variable.Text("key")
+	key := e.variable.Key
 	duplicate, err := e.duplicate(key)
 	if err != nil {
 		return nil, err
@@ -483,7 +475,7 @@ func Delete(e *envCall) (*webauth.Response, error) {
 	if !duplicate && e.Type != "database" && compose.UsesVariable(e.Record.Text("docker_compose"), key) {
 		return resources.Toasts(e.Context, inertia.P("deleted", false), inUse(key))
 	}
-	if err := e.Unit.Delete(e.variable); err != nil {
+	if err := e.owner.Delete(e.variable); err != nil {
 		return resourcepage.Caught(e.Page, err)
 	}
 	return resources.Toasts(e.Context, inertia.P("deleted", true), resourcepage.Toast("success", "Environment variable deleted successfully."))

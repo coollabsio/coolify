@@ -5,9 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"time"
 
+	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/remote"
@@ -55,10 +55,7 @@ func closeDataDirectory(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 	if server.IsTransferredAway() || !usable || server.IsNonRoot() {
 		return nil
 	}
-	directory := os.Getenv("BASE_CONFIG_PATH")
-	if directory == "" {
-		directory = "/data/coolify"
-	}
+	directory := config.Get().Paths.Data
 	_, err = d.Remote.Run(ctx, server, []string{"mkdir -p " + directory + " && chmod 700 " + directory + " || true"}, remote.Opts{IgnoreErrors: true})
 	return err
 }

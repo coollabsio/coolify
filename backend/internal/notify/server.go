@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/models"
 )
 
 func init() {
@@ -205,8 +206,8 @@ func highDiskUsage(b *builder) *Notification {
 	s := b.server()
 	usage, threshold := b.text("disk_usage"), b.text("server_disk_usage_notification_threshold")
 	hours := int64(24)
-	if settings := b.one("server_setting", "server_id=$1", s.ID()); settings != nil && settings.Raw("server_disk_usage_notification_interval_hours") != nil {
-		hours = apiwrite.Int(settings.Raw("server_disk_usage_notification_interval_hours"))
+	if settings := first[models.ServerSetting](b, "server_id=$1", s.ID()); settings != nil {
+		hours = settings.ServerDiskUsageNotificationIntervalHours
 	}
 	n := &Notification{event: "server_disk_usage", thread: "server_disk_usage", about: s.subject, throttled: s.Record, minutes: int(max(1, hours)) * 60}
 	const title, tips = "High disk usage detected", "https://coolify.io/docs/knowledge-base/server/automated-cleanup"
@@ -335,8 +336,8 @@ func patchCheck(b *builder) *Notification {
 		}
 	}
 	automatic := ""
-	if settings := b.one("server_setting", "server_id=$1", s.ID()); settings != nil && apiwrite.Bool(settings.Get("is_auto_security_updates_enabled")) && slices.Contains(automaticManagers, manager) {
-		automatic = settings.Text("auto_security_updates_time")
+	if settings := first[models.ServerSetting](b, "server_id=$1", s.ID()); settings != nil && settings.IsAutoSecurityUpdatesEnabled && slices.Contains(automaticManagers, manager) {
+		automatic = settings.AutoSecurityUpdatesTime
 	}
 	isAutomatic := automatic != ""
 	const others = " (server time). Other updates are not installed automatically."

@@ -1,14 +1,14 @@
 package logdrain
 
 import (
-	"cmp"
 	"context"
 	"encoding/base64"
-	"os"
 
 	"app/internal/apiwrite"
+	settings "app/internal/config"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 const (
@@ -63,12 +63,13 @@ func Start(ctx context.Context, env *serverstate.Env, server *serverstate.Server
 	var config *apiwrite.Map
 	var networks []string
 	if err := env.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		settings, err := u.List("server_setting", "id", "server_id=$1", server.ID)
+		settings, err := models.First[models.ServerSetting](u.Ctx, "id", "server_id=$1", server.ID)
 		if err != nil {
 			return err
 		}
-		if len(settings) > 0 {
-			stored, _ := settings[0].Get("logdrain_config").(*apiwrite.Map)
+		if settings != nil {
+			value, _ := apiwrite.Decode([]byte(settings.LogdrainConfig.Text(u.Crypt)))
+			stored, _ := value.(*apiwrite.Map)
 			config = stored.Child(string(kind))
 		}
 		networks, err = serviceNetworks(u, server.ID)
@@ -87,7 +88,7 @@ func Start(ctx context.Context, env *serverstate.Env, server *serverstate.Server
 	if err != nil {
 		return err
 	}
-	directory := cmp.Or(os.Getenv("BASE_CONFIG_PATH"), "/data/coolify") + "/log-drains"
+	directory := settings.Get().Paths.Data + "/log-drains"
 	composePath := directory + "/docker-compose.yml"
 	write := func(text, path string) string {
 		return "echo '" + base64.StdEncoding.EncodeToString([]byte(text)) + "' | base64 -d | tee " + path + " > /dev/null"

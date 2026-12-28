@@ -10,6 +10,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/models"
 )
 
 // testdata/build.json has what the private methods of ApplicationDeploymentJob gave for each state.
@@ -71,8 +72,12 @@ func buildDeployment(t *testing.T, c buildCase) *deployment {
 	d := &deployment{}
 	d.application = record("application", apiwrite.M("uuid", "app0uuid", "git_branch", "main", "static_image", "nginx:alpine", "limits_cpus", "0", "health_check_method", "GET",
 		"health_check_scheme", "http", "health_check_host", "localhost", "health_check_return_code", int64(200), "health_check_type", "http"), c.Application)
-	// Setting is_static on the real model changes the application in the database.
-	d.setting = record("tag", apiwrite.M(), c.Settings)
+	// The build reads no other column.
+	settings, _ := json.Marshal(c.Settings)
+	d.setting = &models.ApplicationSetting{}
+	if err := json.Unmarshal(settings, d.setting); err != nil {
+		t.Fatal(err)
+	}
 	text := func(key, fallback string) string {
 		if value, ok := c.State[key].(string); ok {
 			return value
@@ -124,7 +129,7 @@ func TestBuildCommandsMatchPHP(t *testing.T) {
 			args += " --build-arg 'COOLIFY_URL'"
 		}
 		files := []string{d.dockerBuild(d.mainBuild(), args)}
-		if yes(d.setting, "is_static") {
+		if d.setting.IsStatic {
 			files = append(files, writtenFiles(d.staticFilesBuild(args))...)
 		}
 		sameFiles(t, files, c.Files)

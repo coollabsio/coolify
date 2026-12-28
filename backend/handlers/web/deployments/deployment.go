@@ -9,13 +9,15 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/models"
 )
 
 // state is deploymentState(): the log viewer and its buttons.
-func state(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *apiwrite.Record) (inertia.Props, error) {
-	status := d.Text("status")
+func state(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue) (inertia.Props, error) {
+	status := d.Status
 	label, kind := statusView(status)
 	gate, blocked, err := scanGate(u, app, d)
 	if err != nil {
@@ -37,10 +39,10 @@ func state(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *
 		lines = append(lines, inertia.P("timestamp", line.time, "text", line.String(), "command", line.command, "hidden", line.hidden, "stderr", line.stderr))
 	}
 	var source any
-	if status == deployqueue.Failed && strings.Contains(d.Text("logs"), hostKeyChangedHint) {
+	if status == deployqueue.Failed && strings.Contains(phpvalue.OrEmpty(d.Logs), hostKeyChangedHint) {
 		source = c.Path("project.application.source", app.Parameters()...)
 	}
-	uuid := d.Text("deployment_uuid")
+	uuid := d.DeploymentUUID
 	url := func(action string) string {
 		return c.Path("resource.deployments."+action, "uuid", app.UUID(), "deployment_uuid", uuid)
 	}
@@ -50,15 +52,15 @@ func state(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *
 		"urls", inertia.P("debug", url("debug"), "cancel", url("cancel"), "forceStart", url("force-start"), "deployAnyway", url("deploy-anyway"), "export", url("export"), "downloadAll", url("download-all"))), nil
 }
 
-func deploymentOf(u *apiwrite.Unit, app *resourcepage.Resource, uuid string) (*apiwrite.Record, error) {
-	d, err := webplace.First(u, deploymentKind, "id", "deployment_uuid=$1 AND application_id=$2", uuid, apiwrite.String(app.ID()))
+func deploymentOf(u *apiwrite.Unit, app *resourcepage.Resource, uuid string) (*models.ApplicationDeploymentQueue, error) {
+	d, err := models.First[models.ApplicationDeploymentQueue](u.Ctx, "id", "deployment_uuid=$1 AND application_id=$2", uuid, apiwrite.String(app.ID()))
 	if err == nil && d == nil {
 		return nil, webauth.Missing("ApplicationDeploymentQueue")
 	}
 	return d, err
 }
 
-type deploymentHandler func(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *apiwrite.Record) (*webauth.Response, error)
+type deploymentHandler func(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue) (*webauth.Response, error)
 
 // OfDeployment finds the application and the deployment of an endpoint under resources/deployments/{uuid}.
 func OfDeployment(h deploymentHandler) webauth.Handler {
@@ -76,8 +78,8 @@ func OfDeployment(h deploymentHandler) webauth.Handler {
 }
 
 // withState answers the toasts and the new state of the deployment.
-func withState(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *apiwrite.Record, toasts ...resources.Toast) (*webauth.Response, error) {
-	if err := u.Refresh(d); err != nil {
+func withState(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue, toasts ...resources.Toast) (*webauth.Response, error) {
+	if err := models.Refresh(u.Ctx, d); err != nil {
 		return nil, err
 	}
 	now, err := state(c, u, app, d)
@@ -87,7 +89,7 @@ func withState(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource,
 	return resourcepage.Answer(c, inertia.P("deployment", now), toasts...)
 }
 
-func ShowState(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *apiwrite.Record) (*webauth.Response, error) {
+func ShowState(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue) (*webauth.Response, error) {
 	now, err := state(c, u, app, d)
 	if err != nil {
 		return nil, err
@@ -103,7 +105,7 @@ func toastOf(c *webauth.Context, err error) (*webauth.Response, error) {
 	return nil, err
 }
 
-func ToggleDebug(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *apiwrite.Record) (*webauth.Response, error) {
+func ToggleDebug(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue) (*webauth.Response, error) {
 	if err := app.AuthorizeAll("update"); err != nil {
 		return toastOf(c, err)
 	}
@@ -111,10 +113,7 @@ func ToggleDebug(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resourc
 	if err != nil {
 		return nil, err
 	}
-	if err := settings.Set("is_debug_enabled", !apiwrite.Bool(settings.Get("is_debug_enabled"))); err != nil {
-		return nil, err
-	}
-	if err := resourcepage.SaveSettings(u, app, settings); err != nil {
+	if err := resourcepage.SaveSettings(u, app, settings, apiwrite.M("is_debug_enabled", !settings.IsDebugEnabled)); err != nil {
 		return nil, err
 	}
 	now, err := state(c, u, app, d)
@@ -125,7 +124,7 @@ func ToggleDebug(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resourc
 }
 
 // Cancel is CancelApplicationDeployment. The deployment stays cancelled when the cleanup on the server fails.
-func Cancel(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *apiwrite.Record) (*webauth.Response, error) {
+func Cancel(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue) (*webauth.Response, error) {
 	if err := app.AuthorizeAll("deploy"); err != nil {
 		text, ok := resourcepage.Shown(err)
 		if !ok {
@@ -133,17 +132,14 @@ func Cancel(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d 
 		}
 		return withState(c, u, app, d, resourcepage.Failure(resources.E(text)))
 	}
-	current, err := u.Load(deploymentKind, "id=$1", d.ID()) // Locks the row.
+	current, err := models.Lock[models.ApplicationDeploymentQueue](u.Ctx, d.ID)
 	if err != nil {
 		return nil, err
 	}
-	if current == nil || !slices.Contains([]string{deployqueue.Queued, deployqueue.InProgress}, current.Text("status")) {
+	if current == nil || !slices.Contains([]string{deployqueue.Queued, deployqueue.InProgress}, current.Status) {
 		return withState(c, u, app, d, resources.Toast{Type: "info", Title: "Info", Text: "This deployment already ended, so it was not cancelled."})
 	}
-	if err := current.Set("status", deployqueue.Cancelled); err != nil {
-		return nil, err
-	}
-	if err := u.Save(current); err != nil {
+	if err := models.Update(u.Ctx, current, apiwrite.M("status", deployqueue.Cancelled)); err != nil {
 		return nil, err
 	}
 	server, err := cancelledOn(u, app, current)
@@ -177,27 +173,27 @@ func Cancel(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d 
 }
 
 // cancelledOn is the server of the team that the deployment used, or nil.
-func cancelledOn(u *apiwrite.Unit, app *resourcepage.Resource, d *apiwrite.Record) (any, error) {
-	id := d.Raw("server_id")
+func cancelledOn(u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue) (*int64, error) {
+	id := d.ServerID
 	if id == nil {
 		server, err := app.Server(u)
 		if err != nil || server == nil {
 			return nil, err
 		}
-		id = server.ID()
+		id = new(server.ID())
 	}
-	owned, err := u.Exists("servers WHERE id=$1 AND team_id=$2 AND deleted_at IS NULL", id, app.Team)
+	owned, err := models.Exists[models.Server](u.Ctx, "id=$1 AND team_id=$2", id, app.Team)
 	if err != nil || !owned {
 		return nil, err
 	}
 	return id, nil
 }
 
-func ForceStart(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *apiwrite.Record) (*webauth.Response, error) {
+func ForceStart(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue) (*webauth.Response, error) {
 	if err := app.AuthorizeAll("deploy"); err != nil {
 		return toastOf(c, err)
 	}
-	started, err := deployqueue.Start(u, d.ID(), true)
+	started, err := deployqueue.Start(u, d.ID, true)
 	if err != nil {
 		return toastOf(c, err)
 	}
@@ -208,35 +204,35 @@ func ForceStart(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource
 }
 
 // DeployAnyway is RedeployBlockedDeployment: it deploys the same commit without the image scan gate.
-func DeployAnyway(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *apiwrite.Record) (*webauth.Response, error) {
+func DeployAnyway(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue) (*webauth.Response, error) {
 	if err := app.AuthorizeAll("update"); err != nil {
 		return nil, err
 	}
-	gate, _ := d.Get("scan_gate_result").(*apiwrite.Map)
+	gate, _ := d.ScanGateResult.Decode().(*apiwrite.Map)
 	if gate == nil || !apiwrite.Bool(gate.Get("blocked")) {
 		return resourcepage.Answer(c, nil, resourcepage.Failure("This deployment was not blocked."))
 	}
-	newer, err := u.Exists("application_deployment_queues WHERE application_id=$1 AND pull_request_id=$2 AND status<>'skipped' AND id>$3", apiwrite.String(app.ID()), d.Raw("pull_request_id"), d.ID())
+	newer, err := models.Exists[models.ApplicationDeploymentQueue](u.Ctx, "application_id=$1 AND pull_request_id=$2 AND status<>'skipped' AND id>$3", apiwrite.String(app.ID()), d.PullRequestID, d.ID)
 	if err != nil {
 		return nil, err
 	}
-	if newer || d.Text("status") == "skipped" {
+	if newer || d.Status == "skipped" {
 		return resourcepage.Answer(c, nil, resourcepage.Failure("A newer deployment exists."))
 	}
 	uuid, err := apiwrite.NewPublicID()
 	if err != nil {
 		return nil, err
 	}
-	request := deployqueue.Request{Application: app.Record, UUID: uuid, PullRequest: apiwrite.Int(d.Raw("pull_request_id")), Commit: d.Text("commit"), GitType: d.Get("git_type"),
-		OnlyThisServer: apiwrite.Bool(d.Get("only_this_server")), ImageTag: d.Get("docker_registry_image_tag"), BypassedBy: c.User.ID}
+	request := deployqueue.Request{Application: app.Record, UUID: uuid, PullRequest: d.PullRequestID, Commit: d.Commit, GitType: d.GitType,
+		OnlyThisServer: d.OnlyThisServer, ImageTag: d.DockerRegistryImageTag, BypassedBy: &c.User.ID}
 	if image, ok := gate.Get("repo_digest").(string); ok && app.Text("build_pack") == "dockerimage" {
 		request.PinnedImage = image
 	}
 	if request.Server, err = deploymentServer(u, app, d); err != nil {
 		return nil, err
 	}
-	if request.Server != nil && d.Raw("destination_id") != nil {
-		if request.Destination, err = webplace.First(u, "standalone_docker", "id", "id=$1 AND server_id=$2", apiwrite.Int(d.Raw("destination_id")), request.Server.ID()); err != nil {
+	if request.Server != nil && d.DestinationID != nil {
+		if request.Destination, err = webplace.First(u, "standalone_docker", "id", "id=$1 AND server_id=$2", apiwrite.Int(*d.DestinationID), request.Server.ID()); err != nil {
 			return nil, err
 		}
 	}
@@ -250,7 +246,7 @@ func DeployAnyway(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resour
 	return resourcepage.Answer(c, inertia.P("redirect", resourcepage.DeploymentURL(c, app, uuid)), resourcepage.Success("Deploy started."))
 }
 
-func Export(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *apiwrite.Record) (*webauth.Response, error) {
+func Export(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue) (*webauth.Response, error) {
 	in, err := resourcepage.Validate(c, apiwrite.F("withTimestamps", "boolean"), apiwrite.F("search", "nullable|string|max:1000"))
 	if err != nil {
 		return nil, err
@@ -267,7 +263,7 @@ func Export(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d 
 	return c.JSON(200, inertia.P("logs", text))
 }
 
-func DownloadAll(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *apiwrite.Record) (*webauth.Response, error) {
+func DownloadAll(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue) (*webauth.Response, error) {
 	if !app.Allows("write") {
 		return nil, &webauth.Abort{Status: 403}
 	}
@@ -283,12 +279,15 @@ func DownloadAll(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resourc
 }
 
 // deploymentServer is Application::deploymentServer(): the server of the deployment, or nil when the application does not run on it anymore.
-func deploymentServer(u *apiwrite.Unit, app *resourcepage.Resource, d *apiwrite.Record) (*apiwrite.Record, error) {
+func deploymentServer(u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue) (*apiwrite.Record, error) {
 	own, err := app.Server(u)
 	if err != nil {
 		return nil, err
 	}
-	id := apiwrite.Int(d.Raw("server_id"))
+	var id int64
+	if d.ServerID != nil {
+		id = *d.ServerID
+	}
 	if own != nil && own.ID() == id {
 		return own, nil
 	}

@@ -8,6 +8,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/sshkeys"
+	"app/models"
 )
 
 // StartChecklist is TransferFinishChecklist::start(): the steps that finish a transfer on the instance that manages the
@@ -15,7 +16,8 @@ import (
 func StartChecklist(u *apiwrite.Unit, id int64) (steps []any, err error) {
 	defer caught(&err)
 	server := must(lock(u, id))
-	steps = (&checklist{exporter: &exporter{Unit: u, server: server, team: apiwrite.Int(server.Raw("team_id")), destinations: map[string]string{}}, instance: instanceURL(u)}).build()
+	record := must(models.Record(u.Ctx, server))
+	steps = (&checklist{exporter: &exporter{Unit: u, server: record, team: server.TeamID, destinations: map[string]string{}}, instance: instanceURL(u)}).build()
 	atomic(u, func() {
 		metadata := Metadata(server)
 		transfer := section(metadata, "transfer")
@@ -97,8 +99,8 @@ func (c *checklist) build() []any {
 // The SSH key moved with the server, so the previous instance still has a copy of it.
 func (c *checklist) previousKey() {
 	hint := "The previous instance keeps a copy of the SSH key. Open the SSH key of this server in Security > Private Keys and use Rotate key. It moves the server to a new key and removes the old public key from ~/.ssh/authorized_keys on the server."
-	if key := c.find("private_key", c.server.Raw("private_key_id")); key != nil {
-		if weak := sshkeys.ValidationError(key.Text("private_key")); weak != "" {
+	if key := must(models.First[models.PrivateKey](c.Ctx, "", "id=$1", c.server.Raw("private_key_id"))); key != nil {
+		if weak := sshkeys.ValidationError(key.PrivateKey.Text(c.Crypt)); weak != "" {
 			hint += " The key is also weak: " + weak + " Rotate key replaces it with an Ed25519 key."
 		}
 	}
@@ -143,7 +145,7 @@ func (c *checklist) gitApps() {
 
 // withoutSource are the applications that used a system-wide Git source, or one that this instance does not have.
 func (c *checklist) withoutSource() []any {
-	return Values(at(Metadata(c.server), "transfer", "git_source_applications"))
+	return Values(at(c.server.Get("server_metadata"), "transfer", "git_source_applications"))
 }
 
 func (c *checklist) webhooks(moved []any) {
@@ -165,32 +167,37 @@ func (c *checklist) webhooks(moved []any) {
 
 // projectConfigs are the environments that a coolify.json managed. Its link stays on the previous instance.
 func (c *checklist) projectConfigs() {
-	environments := []*apiwrite.Record{}
+	environments := []*models.Environment{}
 	for _, resource := range slices.Concat(c.applications, c.services, c.databases) {
 		if filled(resource.Get("config_key")) {
-			if environment := c.find("environment", resource.Raw("environment_id")); environment != nil {
+			environment := c.environment(resource.Raw("environment_id"))
+			if environment != nil && !slices.ContainsFunc(environments, func(e *models.Environment) bool { return e.ID == environment.ID }) {
 				environments = append(environments, environment)
 			}
 		}
 	}
-	for _, environment := range unique(environments) {
-		c.add("project_config", environment.UUID(), "coolify.json of environment "+environment.Text("name"), step{
+	for _, environment := range environments {
+		c.add("project_config", environment.UUID, "coolify.json of environment "+environment.Name, step{
 			hint: "Resources of this environment were managed by coolify.json. Link the environment again on this instance.",
-			link: c.environmentPath(environment.ID(), "/configuration"), linkLabel: "Open coolify.json"})
+			link: c.environmentPath(environment.ID, "/configuration"), linkLabel: "Open coolify.json"})
 	}
+}
+
+func (c *checklist) environment(id any) *models.Environment {
+	return must(models.First[models.Environment](c.Ctx, "", "id=$1", id))
 }
 
 // environmentPath is a page of an environment. It is relative, because the host of the import request can be an internal one.
 func (c *checklist) environmentPath(id any, page string) string {
-	environment := c.find("environment", id)
+	environment := c.environment(id)
 	if environment == nil {
 		return ""
 	}
-	project := c.find("project", environment.Raw("project_id"))
+	project := must(models.Find[models.Project](c.Ctx, environment.ProjectID))
 	if project == nil {
 		return ""
 	}
-	return "/project/" + project.UUID() + "/environment/" + environment.UUID() + page
+	return "/project/" + project.UUID + "/environment/" + environment.UUID + page
 }
 
 func (c *checklist) records(parts []*apiwrite.Record) []*apiwrite.Record {

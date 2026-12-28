@@ -15,6 +15,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/redaction"
 	"app/internal/remote"
+	"app/models"
 )
 
 // command is one entry of execute_remote_command().
@@ -64,8 +65,8 @@ func (d *deployment) entry(e deployqueue.Entry) {
 
 // status reads the status of the deployment.
 func (d *deployment) status() string {
-	var status string
-	d.check(d.DB.QueryRowContext(d.ctx, "SELECT status FROM application_deployment_queues WHERE id=$1", d.id).Scan(&status))
+	status, err := models.Value[models.ApplicationDeploymentQueue, string](d.Write.Context(d.ctx), "status", "id=$1", d.id)
+	d.check(err)
 	return status
 }
 

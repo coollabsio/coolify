@@ -11,10 +11,11 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/cryptreader"
+
 	"app/internal/serverstate"
 	"app/internal/sshkeys"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // Server is a server that the user can open. Row and Settings hold every column as the database stores it: encrypted
@@ -40,15 +41,14 @@ func FindOwn(c *webauth.Context, uuid string) (*Server, error) {
 }
 
 func find(c *webauth.Context, teams []int64, uuid string) (*Server, error) {
-	var id int64
-	err := c.App.DB.QueryRowContext(c, `SELECT id FROM servers WHERE uuid=$1 AND team_id=ANY($2) AND deleted_at IS NULL ORDER BY id LIMIT 1`, uuid, teams).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, webauth.Missing("Server")
+	ids, err := models.Pluck[models.Server, int64](c, "id", "id LIMIT 1", "uuid=$1 AND team_id=ANY($2)", uuid, teams)
+	if err == nil && len(ids) == 0 {
+		err = webauth.Missing("Server")
 	}
 	if err != nil {
 		return nil, err
 	}
-	return Load(c, c.App.DB, id)
+	return Load(c, c.App.DB, ids[0])
 }
 
 // Load reads a server without a check of its team.
@@ -208,14 +208,10 @@ func (s *Server) weakKey(c *webauth.Context) (bool, error) {
 	if !s.PrivateKeyID.Valid {
 		return false, nil
 	}
-	var sealed string
-	err := c.App.DB.QueryRowContext(c, `SELECT COALESCE(private_key,'') FROM private_keys WHERE id=$1`, s.PrivateKeyID.Int64).Scan(&sealed)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
+	key, err := models.Find[models.PrivateKey](c, s.PrivateKeyID.Int64)
+	if err != nil || key == nil {
 		return false, err
 	}
-	private, err := cryptreader.String(c.App.Crypt, sealed)
+	private, err := key.PrivateKey.Open(c.App.Crypt)
 	return err == nil && sshkeys.Weak(private), nil
 }

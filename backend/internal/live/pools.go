@@ -1,14 +1,10 @@
 package live
 
 import (
+	"cmp"
 	_ "embed"
 	"encoding/json"
-	"errors"
-	"log"
-	"os"
 	"slices"
-	"strconv"
-	"strings"
 
 	"app/internal/activity"
 	"app/internal/config"
@@ -29,43 +25,18 @@ type Pool struct {
 //
 // Self-hosted instances have one pool of WORKER_MAX_PROCESSES slots that works on all queues, so no job stays behind.
 func PoolsFromEnv(cloud bool) ([]Pool, error) {
+	settings := config.Get()
+	if err := settings.Err("worker"); err != nil {
+		return nil, err
+	}
 	if !cloud {
-		slots, err := Positive(config.WorkerKey("MAX_PROCESSES"), 4)
-		if err != nil {
-			return nil, err
-		}
-		return []Pool{{Name: "default", Queues: handoff.Queues, Slots: slots}}, nil
+		return []Pool{{Name: "default", Queues: handoff.Queues, Slots: cmp.Or(settings.Worker.MaxProcesses, 4)}}, nil
 	}
 	var pools []Pool
 	for _, name := range handoff.Queues {
-		slots, err := Positive(config.WorkerKey(strings.ToUpper(name)+"_PROCESSES"), queues.CloudPools[name])
-		if err != nil {
-			return nil, err
-		}
-		pools = append(pools, Pool{Name: name, Queues: []string{name}, Slots: slots})
+		pools = append(pools, Pool{Name: name, Queues: []string{name}, Slots: cmp.Or(settings.Worker.Processes[name], queues.CloudPools[name])})
 	}
 	return pools, nil
-}
-
-// Positive reads a whole number above zero from the environment.
-//
-// An invalid number is an error: a worker that silently runs with another number of slots than the one that was set is found
-// only when a queue is late. In a HORIZON_ variable it gives the fallback, as in Horizon, so that an upgrade does not stop
-// the worker.
-func Positive(key string, fallback int) (int, error) {
-	raw := os.Getenv(key)
-	if raw == "" {
-		return fallback, nil
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n < 1 {
-		if strings.HasPrefix(key, "HORIZON_") {
-			log.Printf("live: %s is not a positive number, so the worker uses %d", key, fallback)
-			return fallback, nil
-		}
-		return 0, errors.New(key + " must be a positive number")
-	}
-	return n, nil
 }
 
 // queues.json has the pools of Horizon on Cloud, and the queue of each class of GoHandoff::ALLOWED on both kinds of

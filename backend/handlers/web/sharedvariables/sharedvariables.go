@@ -25,6 +25,7 @@ import (
 	"app/internal/teamresources"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 func variableSearch(c *webauth.Context) ([]inertia.Props, error) {
@@ -157,18 +158,18 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		for _, v := range variables {
-			created = append(created, v.ID())
-			if o.Scope == "server" && slices.Contains(sharedvariables.BuiltIn, v.Text("key")) {
-				fixed = append(fixed, inertia.P("id", v.ID(), "key", v.Get("key"), "value", v.Get("value"), "comment", v.Get("comment")))
+			created = append(created, v.ID)
+			if o.Scope == "server" && slices.Contains(sharedvariables.BuiltIn, v.Key) {
+				fixed = append(fixed, inertia.P("id", v.ID, "key", v.Key, "value", readable(u, v), "comment", v.Comment))
 			} else {
 				rows = append(rows, variableRow(c, o, v))
 			}
 		}
-		slices.SortStableFunc(variables, func(a, b *apiwrite.Record) int { return phpvalue.Compare(a.Text("key"), b.Text("key")) })
+		slices.SortStableFunc(variables, func(a, b *models.SharedEnvironmentVariable) int { return phpvalue.Compare(a.Key, b.Key) })
 		for _, v := range variables {
-			sorted = append(sorted, v.ID())
-			if o.Scope != "server" || !slices.Contains(sharedvariables.BuiltIn, v.Text("key")) {
-				lines = append(lines, variableLine(v, o.Allows("read:sensitive")))
+			sorted = append(sorted, v.ID)
+			if o.Scope != "server" || !slices.Contains(sharedvariables.BuiltIn, v.Key) {
+				lines = append(lines, variableLine(u, v, o.Allows("read:sensitive")))
 			}
 		}
 		return nil
@@ -199,37 +200,35 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 }
 
 // variableLine is formatEnvVariableForDevView() for a shared variable, which has only the flag literal.
-func variableLine(v *apiwrite.Record, visible bool) string {
-	key := v.Text("key")
+func variableLine(u *apiwrite.Unit, v *models.SharedEnvironmentVariable, visible bool) string {
 	switch {
 	case !visible:
-		return key + "=(Hidden, only admins can view)"
-	case v.Get("is_shown_once") == true:
-		return key + "=(Locked Secret, delete and add again to change)"
-	case v.Get("is_multiline") == true:
-		return key + "=(Multiline environment variable, edit in normal view)"
+		return v.Key + "=(Hidden, only admins can view)"
+	case v.IsShownOnce:
+		return v.Key + "=(Locked Secret, delete and add again to change)"
+	case v.IsMultiline:
+		return v.Key + "=(Multiline environment variable, edit in normal view)"
 	}
-	value, ok := envvars.DevViewValue(v.Text("value"))
+	value, ok := envvars.DevViewValue(v.Value.Text(u.Crypt))
 	if !ok {
-		return key + "=(Value cannot be shown in this view, edit in normal view)"
+		return v.Key + "=(Value cannot be shown in this view, edit in normal view)"
 	}
-	if v.Get("is_literal") == true {
-		return "# coolify: literal\n" + key + "=" + value
+	if v.IsLiteral {
+		return "# coolify: literal\n" + v.Key + "=" + value
 	}
-	return key + "=" + value
+	return v.Key + "=" + value
 }
 
-func variableRow(c *webauth.Context, o *sharedvariables.Owner, v *apiwrite.Record) inertia.Props {
-	key := v.Text("key")
+func variableRow(c *webauth.Context, o *sharedvariables.Owner, v *models.SharedEnvironmentVariable) inertia.Props {
 	link := func(name string) string {
-		return c.Path("shared-variables.variable."+name, "variable_id", strconv.FormatInt(v.ID(), 10))
+		return c.Path("shared-variables.variable."+name, "variable_id", strconv.FormatInt(v.ID, 10))
 	}
-	return inertia.P("id", v.ID(), "key", key, "comment", v.Get("comment"), "isPreview", false, "isMultiline", v.Get("is_multiline") == true,
-		"isLiteral", v.Get("is_literal") == true, "isRuntime", true, "isBuildtime", true, "isRequired", false, "isReallyRequired", false,
-		"isLocked", v.Get("is_shown_once") == true,
-		"isMagic", strings.HasPrefix(key, "SERVICE_FQDN") || strings.HasPrefix(key, "SERVICE_URL") || strings.HasPrefix(key, "SERVICE_NAME"),
+	return inertia.P("id", v.ID, "key", v.Key, "comment", v.Comment, "isPreview", false, "isMultiline", v.IsMultiline,
+		"isLiteral", v.IsLiteral, "isRuntime", true, "isBuildtime", true, "isRequired", false, "isReallyRequired", false,
+		"isLocked", v.IsShownOnce,
+		"isMagic", strings.HasPrefix(v.Key, "SERVICE_FQDN") || strings.HasPrefix(v.Key, "SERVICE_URL") || strings.HasPrefix(v.Key, "SERVICE_NAME"),
 		"isRedisCredential", false, "isValueHidden", !o.Allows("read:sensitive"), "canUpdate", o.Allows("write"), "canDelete", o.Allows("write"),
-		"composeInfo", nil, "connectLink", c.URL(o.Canvas(c))+selectVariable(v.ID()),
+		"composeInfo", nil, "connectLink", c.URL(o.Canvas(c))+selectVariable(v.ID),
 		"urls", inertia.P("values", link("values"), "copy", link("copy"), "update", link("update"), "lock", link("lock"), "delete", link("delete"), "useComposeDefault", nil))
 }
 
@@ -269,7 +268,7 @@ func createVariable(u *apiwrite.Unit, c *webauth.Context, o *sharedvariables.Own
 	if o.Scope == "server" && slices.Contains(sharedvariables.BuiltIn, in.Text("key")) {
 		return webshell.PlainText("Cannot create predefined variable.")
 	}
-	taken, err := u.Exists("shared_environment_variables WHERE type=$1 AND "+o.Scope+"_id=$2 AND key=$3", o.Scope, o.ID, in.Text("key"))
+	taken, err := models.Exists[models.SharedEnvironmentVariable](u.Ctx, "type=$1 AND "+o.Scope+"_id=$2 AND key=$3", o.Scope, o.ID, in.Text("key"))
 	if err != nil {
 		return err
 	}
@@ -283,7 +282,7 @@ func createVariable(u *apiwrite.Unit, c *webauth.Context, o *sharedvariables.Own
 	attributes := apiwrite.M("key", in.Get("key"), "value", in.Get("value"), "is_multiline", in.Get("is_multiline"), "is_literal", in.Get("is_literal"),
 		"comment", in.Get("comment"), "type", o.Scope, "team_id", c.Team.ID)
 	attributes.Set(o.Scope+"_id", o.ID)
-	_, err = u.Create("shared_environment_variable", attributes)
+	_, err = models.Create[models.SharedEnvironmentVariable](u.Ctx, attributes)
 	return err
 }
 
@@ -357,16 +356,15 @@ func syncVariables(u *apiwrite.Unit, c *webauth.Context, o *sharedvariables.Owne
 		return false, err
 	}
 	protected := func(key string) bool { return o.Scope == "server" && slices.Contains(sharedvariables.BuiltIn, key) }
-	byKey := map[string]*apiwrite.Record{}
+	byKey := map[string]*models.SharedEnvironmentVariable{}
 	for _, v := range variables {
-		key := v.Text("key")
-		if !protected(key) && !slices.ContainsFunc(lines, func(l envvars.Line) bool { return l.Key == key }) {
-			if err := u.Delete(v); err != nil {
+		if !protected(v.Key) && !slices.ContainsFunc(lines, func(l envvars.Line) bool { return l.Key == v.Key }) {
+			if err := models.Delete(u.Ctx, v); err != nil {
 				return false, err
 			}
 			changed = true
-		} else if byKey[key] == nil {
-			byKey[key] = v
+		} else if byKey[v.Key] == nil {
+			byKey[v.Key] = v
 		}
 	}
 	for _, line := range lines {
@@ -382,24 +380,29 @@ func syncVariables(u *apiwrite.Unit, c *webauth.Context, o *sharedvariables.Owne
 		}
 		literal := line.Settings.Get("is_literal")
 		if found := byKey[line.Key]; found != nil {
-			if found.Get("is_shown_once") == true || found.Get("is_multiline") == true {
+			if found.IsShownOnce || found.IsMultiline {
 				continue
 			}
-			if _, shown := envvars.DevViewValue(found.Text("value")); !shown {
+			value := found.Value.Text(u.Crypt)
+			if _, shown := envvars.DevViewValue(value); !shown {
 				continue
 			}
-			if found.Text("value") == line.Value {
+			if value == line.Value {
 				attributes.Delete("value")
 			}
 			if literal != nil {
 				attributes.Set("is_literal", literal)
 			}
-			if err := found.Fill(attributes); err != nil {
+			rec, err := models.Record(u.Ctx, found)
+			if err != nil {
 				return false, err
 			}
-			if len(found.Dirty()) > 0 {
+			if err := rec.Fill(attributes); err != nil {
+				return false, err
+			}
+			if len(rec.Dirty()) > 0 {
 				changed = true
-				if err := u.Save(found); err != nil {
+				if err := u.Save(rec); err != nil {
 					return false, err
 				}
 			}
@@ -415,7 +418,7 @@ func syncVariables(u *apiwrite.Unit, c *webauth.Context, o *sharedvariables.Owne
 		attributes.Set("type", o.Scope)
 		attributes.Set("team_id", c.Team.ID)
 		attributes.Set(o.Scope+"_id", o.ID)
-		if _, err := u.Create("shared_environment_variable", attributes); err != nil {
+		if _, err := models.Create[models.SharedEnvironmentVariable](u.Ctx, attributes); err != nil {
 			return false, err
 		}
 		changed = true
@@ -425,44 +428,53 @@ func syncVariables(u *apiwrite.Unit, c *webauth.Context, o *sharedvariables.Owne
 
 // variablePage is a request for one shared variable of the current team.
 type variablePage struct {
-	c      *webauth.Context
-	u      *apiwrite.Unit
-	record *apiwrite.Record
-	owner  *sharedvariables.Owner
+	c        *webauth.Context
+	u        *apiwrite.Unit
+	variable *models.SharedEnvironmentVariable
+	owner    *sharedvariables.Owner
 }
 
 // shown is the value for the browser, or nil when it is locked or hidden.
 func (v *variablePage) shown() any {
-	if !v.owner.Allows("read:sensitive") || v.record.Get("is_shown_once") == true {
+	if !v.owner.Allows("read:sensitive") || v.variable.IsShownOnce {
 		return nil
 	}
-	return v.record.Get("value")
+	return readable(v.u, v.variable)
+}
+
+// readable is the value, or nil when it cannot be decrypted.
+func readable(u *apiwrite.Unit, v *models.SharedEnvironmentVariable) any {
+	value, err := v.Value.Open(u.Crypt)
+	if err != nil {
+		return nil
+	}
+	return value
 }
 
 func WithVariable(level string, handler func(*variablePage) (*webauth.Response, error)) webauth.Handler {
 	return func(c *webauth.Context) (response *webauth.Response, err error) {
 		err = c.Write(func(u *apiwrite.Unit) error {
-			record, err := u.Load("shared_environment_variable", "team_id=$1 AND id=$2", c.Team.ID, c.Params["variable_id"])
+			variable, err := models.Load[models.SharedEnvironmentVariable](u.Ctx, "team_id=$1 AND id=$2", c.Team.ID, c.Params["variable_id"])
 			if err != nil {
 				return err
 			}
-			if record == nil {
+			if variable == nil {
 				return &webauth.Abort{Status: http.StatusNotFound, Message: `No query results for model [App\Models\SharedEnvironmentVariable] ` + c.Params["variable_id"]}
 			}
-			v := &variablePage{c: c, u: u, record: record, owner: &sharedvariables.Owner{Scope: record.Text("type"), Admin: c.Team.Admin()}}
+			v := &variablePage{c: c, u: u, variable: variable, owner: &sharedvariables.Owner{Scope: variable.Type, Admin: c.Team.Admin()}}
 			if v.owner.Access, err = c.AccessTo(c.Team.ID); err != nil {
 				return err
 			}
-			query := ""
+			query, owner := "", variable.ProjectID
 			switch v.owner.Scope {
 			case "project":
 				query = `SELECT p.team_id,p.uuid,'' FROM projects p WHERE p.id=$1`
 			case "environment":
-				query = `SELECT p.team_id,p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1`
+				query, owner = `SELECT p.team_id,p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1`, variable.EnvironmentID
 			}
 			if query != "" {
 				p := &places.Place{Project: &places.Project{}, Environment: &places.Environment{}}
-				err := u.Tx.QueryRowContext(u.Ctx, query, record.Raw(v.owner.Scope+"_id")).Scan(&p.Team, &p.Project.UUID, &p.Environment.UUID)
+				err := u.Tx.QueryRowContext(u.Ctx, query, owner).Scan(&p.Team, &p.Project.UUID, &p.Environment.UUID)
 				if errors.Is(err, sql.ErrNoRows) {
 					return webauth.Forbidden
 				}
@@ -512,7 +524,7 @@ func Update(v *variablePage) (*webauth.Response, error) {
 	if err := textFields(v.c.Input); err != nil {
 		return nil, err
 	}
-	locked := v.record.Get("is_shown_once") == true
+	locked := v.variable.IsShownOnce
 	in := variableInput(v.c.Form())
 	in.Set("is_shown_once", in.Boolean("is_shown_once", locked))
 	if errs := in.Validate(apiwrite.MessagesOf("environmentVariableKeyMessages()"), variableRules[0], variableRules[1], variableRules[4], variableRules[2], variableRules[3],
@@ -529,28 +541,21 @@ func Update(v *variablePage) (*webauth.Response, error) {
 	for _, field := range []string{"comment", "is_multiline", "is_literal"} {
 		changes.Set(field, in.Get(field))
 	}
-	err := v.record.Fill(changes)
-	if err == nil {
-		err = v.u.Save(v.record)
-	}
-	if err != nil {
+	if err := models.Update(v.u.Ctx, v.variable, changes); err != nil {
 		return nil, &variableReply{"saved", webauth.Translated(err)}
 	}
 	return resources.Toasts(v.c, inertia.P("saved", true), resources.Toast{Type: "success", Title: "Success", Text: "Environment variable updated."})
 }
 
 func Lock(v *variablePage) (*webauth.Response, error) {
-	if err := v.record.Set("is_shown_once", true); err != nil {
-		return nil, err
-	}
-	if err := v.u.Save(v.record); err != nil {
+	if err := models.Update(v.u.Ctx, v.variable, apiwrite.M("is_shown_once", true)); err != nil {
 		return nil, err
 	}
 	return resources.Toasts(v.c, nil)
 }
 
 func Delete(v *variablePage) (*webauth.Response, error) {
-	if err := v.u.Delete(v.record); err != nil {
+	if err := models.Delete(v.u.Ctx, v.variable); err != nil {
 		return nil, &variableReply{"deleted", webauth.Translated(err)}
 	}
 	return resources.Toasts(v.c, inertia.P("deleted", true), resources.Toast{Type: "success", Title: "Success", Text: "Environment variable deleted successfully."})
@@ -630,13 +635,13 @@ func Index(c *webauth.Context) (*webauth.Response, error) {
 		if err := found.Err(); err != nil {
 			return err
 		}
-		variables, err := u.List("environment_variable", "key", `is_preview=false AND resourceable_type||'#'||resourceable_id=ANY($1)`, slices.Collect(maps.Keys(byKey)))
+		variables, err := models.List[models.EnvironmentVariable](u.Ctx, "key", `is_preview=false AND resourceable_type||'#'||resourceable_id=ANY($1)`, slices.Collect(maps.Keys(byKey)))
 		if err != nil {
 			return err
 		}
 		used := map[string]bool{}
 		for _, v := range variables {
-			r := byKey[v.Text("resourceable_type")+"#"+strconv.FormatInt(apiwrite.Int(v.Raw("resourceable_id")), 10)]
+			r := byKey[*v.ResourceableType+"#"+strconv.FormatInt(*v.ResourceableID, 10)]
 			value, err := envvars.Value(u, v)
 			if err != nil {
 				return err

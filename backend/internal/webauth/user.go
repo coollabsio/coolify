@@ -12,16 +12,16 @@ import (
 	"strconv"
 	"strings"
 
+	"app/internal/websession"
+	"app/models"
+
 	"go.laravel.com/hash"
 	"go.laravel.com/str"
 )
 
-// sha1("Illuminate\Auth\SessionGuard") names the login in the session and the remember-me cookie.
-const guardHash = "59ba36addc2b2f9401580f014c7f58ea4e30989d"
-
 const (
-	loginKey    = "login_web_" + guardHash
-	rememberKey = "remember_web_" + guardHash
+	loginKey    = websession.LoginKey
+	rememberKey = "remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d"
 	passwordKey = "password_hash_web"
 )
 
@@ -71,8 +71,7 @@ func (c *Context) ImageURL(image Image, route string, params ...string) (any, er
 		return nil, err
 	}
 	if image.Storage == "s3" && image.StorageID != nil && *image.StorageID != 0 && settings.ImageCDN != "" {
-		var usable bool
-		err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM s3_storages WHERE id=$1 AND team_id=0 AND is_usable)`, *image.StorageID).Scan(&usable)
+		usable, err := models.Exists[models.S3Storage](c, "id=$1 AND team_id=0 AND is_usable", *image.StorageID)
 		if err != nil {
 			return nil, err
 		}

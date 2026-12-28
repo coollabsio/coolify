@@ -17,13 +17,14 @@ import (
 	"app/internal/serversetup"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const overServerLimit = "You have reached the server limit for your subscription."
 
 // newServerToken is ServerCreateController::cloudToken(): the provider token of the URL, which must be one of the
 // session team, and the page must be open for that team. The middleware checked that the user is an admin.
-func newServerToken(c *webauth.Context, u *apiwrite.Unit) (newServerKind, *apiwrite.Record, error) {
+func newServerToken(c *webauth.Context, u *apiwrite.Unit) (newServerKind, *models.CloudProviderToken, error) {
 	kind, ok := newServerKindOf(c.Params["type"])
 	if !ok {
 		return kind, nil, webauth.NotFound
@@ -31,7 +32,7 @@ func newServerToken(c *webauth.Context, u *apiwrite.Unit) (newServerKind, *apiwr
 	if errors.Is(openedForTeam(c), switchedTeam) {
 		return kind, nil, &webauth.Abort{Status: http.StatusForbidden}
 	}
-	tokens, err := u.List("cloud_provider_token", "id", "team_id=$1 AND provider=$2 AND uuid=$3", c.Team.ID, kind.provider, c.Params["token_uuid"])
+	tokens, err := models.List[models.CloudProviderToken](u.Ctx, "id", "team_id=$1 AND provider=$2 AND uuid=$3", c.Team.ID, kind.provider, c.Params["token_uuid"])
 	if err == nil && len(tokens) == 0 {
 		err = webauth.Missing("CloudProviderToken")
 	}
@@ -50,7 +51,7 @@ func CreateProviderData(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		kind, secret = of, token.Text("token")
+		kind, secret = of, token.Token.Text(u.Crypt)
 		return nil
 	})
 	if err != nil {
@@ -211,7 +212,7 @@ func CreateCloudStore(c *webauth.Context) (*webauth.Response, error) {
 		if reached {
 			return webaction.Refusal(overServerLimit)
 		}
-		key, err := u.Load("private_key", "team_id=$1 AND id=$2", c.Team.ID, apiwrite.Int(form.Get("private_key_id")))
+		key, err := models.Load[models.PrivateKey](u.Ctx, "team_id=$1 AND id=$2", c.Team.ID, apiwrite.Int(form.Get("private_key_id")))
 		if err == nil && key == nil {
 			err = webauth.Missing("PrivateKey")
 		}
@@ -274,10 +275,10 @@ func newServerFailure(c *webauth.Context, err error) (*webauth.Response, error) 
 }
 
 // newServerProblems is ServerCreateController::providerFieldErrors(): the errors that the rules cannot find.
-func newServerProblems(c *webauth.Context, provider string, in apiwrite.Input, token *apiwrite.Record) (inertia.Props, error) {
+func newServerProblems(c *webauth.Context, provider string, in apiwrite.Input, token *models.CloudProviderToken) (inertia.Props, error) {
 	switch provider {
 	case "hetzner":
-		types, err := cloudprovider.NewHetzner(c.App.Write.HTTP, token.Text("token")).ServerTypes(c, nil, true)
+		types, err := cloudprovider.NewHetzner(c.App.Write.HTTP, token.Token.Text(c.App.Crypt)).ServerTypes(c, nil, true)
 		if err != nil {
 			return nil, err
 		}

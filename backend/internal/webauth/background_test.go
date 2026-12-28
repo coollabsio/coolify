@@ -20,3 +20,10 @@ func TestAPanicAfterTheAnswerDoesNotEndTheProgram(t *testing.T) {
 		t.Errorf("the log has %q", line)
 	}
 }
+
+func TestAPanicOfAPageBecomesAnError(t *testing.T) {
+	response, err := caught(func() (*Response, error) { panic("broken page") })
+	if response != nil || err == nil || !strings.Contains(err.Error(), "broken page") {
+		t.Fatalf("got %v, %v", response, err)
+	}
+}

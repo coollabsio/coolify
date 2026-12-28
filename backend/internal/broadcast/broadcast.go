@@ -11,11 +11,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
-	"strings"
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/live"
 	"app/internal/outbound"
 )
@@ -40,19 +39,20 @@ func send(ctx context.Context, d *live.Deps, class string, e event) error {
 		return err
 	}
 	digest := md5.Sum(body)
-	path := "/apps/" + env("PUSHER_APP_ID", "coolify") + "/events"
+	pusher := config.Get().Pusher
+	path := "/apps/" + pusher.ID + "/events"
 	query := url.Values{
-		"auth_key": {env("PUSHER_APP_KEY", "coolify")}, "auth_timestamp": {fmt.Sprint(time.Now().Unix())}, "auth_version": {"1.0"},
+		"auth_key": {pusher.Key}, "auth_timestamp": {fmt.Sprint(time.Now().Unix())}, "auth_version": {"1.0"},
 		"body_md5": {hex.EncodeToString(digest[:])},
 	}
 	// Reverb signs the values without URL escapes. They come from the configuration of the instance.
 	signed, _ := url.QueryUnescape(query.Encode())
-	mac := hmac.New(sha256.New, []byte(env("PUSHER_APP_SECRET", "coolify")))
+	mac := hmac.New(sha256.New, []byte(pusher.Secret))
 	mac.Write([]byte("POST\n" + path + "\n" + signed))
 	query.Set("auth_signature", hex.EncodeToString(mac.Sum(nil)))
 
 	response, err := d.HTTP.Do(ctx, outbound.Request{
-		Method: http.MethodPost, URL: address() + path, Query: query, Body: body, Redirects: outbound.NoRedirects,
+		Method: http.MethodPost, URL: pusher.BackendScheme + "://" + pusher.BackendHost + ":" + pusher.BackendPort + path, Query: query, Body: body, Redirects: outbound.NoRedirects,
 		Header: map[string]string{"Content-Type": "application/json", "X-Pusher-Library": "coolify-go"},
 	})
 	if err != nil {
@@ -62,22 +62,6 @@ func send(ctx context.Context, d *live.Deps, class string, e event) error {
 		return fmt.Errorf("Reverb refused %s with status %d", class, response.Status)
 	}
 	return nil
-}
-
-// address is where Reverb listens of Reverb inside of the container. The former coolify-realtime container is gone.
-func address() string {
-	host := env("PUSHER_BACKEND_HOST", "")
-	if strings.TrimSpace(host) == "" || host == "coolify-realtime" {
-		host = "127.0.0.1"
-	}
-	return env("PUSHER_BACKEND_SCHEME", "http") + "://" + host + ":" + env("PUSHER_BACKEND_PORT", "6001")
-}
-
-func env(name, fallback string) string {
-	if value, found := os.LookupEnv(name); found {
-		return value
-	}
-	return fallback
 }
 
 func init() {

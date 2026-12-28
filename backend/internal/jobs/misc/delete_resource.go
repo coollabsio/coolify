@@ -16,6 +16,7 @@ import (
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/stopping"
+	"app/models"
 )
 
 func init() {
@@ -243,7 +244,7 @@ func (t *target) cleanUpApplication(ctx context.Context, d *live.Deps, stops sto
 		// A uuid such as ".." would point the folder at its parent.
 		if o.DeleteConfigurations && safeUUID.MatchString(t.UUID) {
 			folder := "/data/coolify/applications/" + t.UUID
-			previews, err := column[int64](ctx, d.DB, `SELECT pull_request_id FROM application_previews WHERE application_id=$1 ORDER BY pull_request_id DESC`, t.ID)
+			previews, err := models.Pluck[models.ApplicationPreview, int64](models.WithTrashed(d.Write.Context(ctx)), "pull_request_id", "pull_request_id DESC", "application_id=$1", t.ID)
 			if err != nil {
 				return err
 			}
@@ -324,7 +325,7 @@ func (t *target) removeVolumes(ctx context.Context, d *live.Deps, s *stopping.Se
 
 // usedByOthers reports whether an application uses a volume of this SQLite database.
 func (t *target) usedByOthers(ctx context.Context, d *live.Deps, name string) (found bool, err error) {
-	err = d.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM local_persistent_volumes WHERE standalone_sqlite_id=$1 AND name=$2)`, t.ID, name).Scan(&found)
+	found, err = models.Exists[models.LocalPersistentVolume](d.Write.Context(ctx), "standalone_sqlite_id=$1 AND name=$2", t.ID, name)
 	if err != nil || found || t.Server == nil || t.TeamID == nil {
 		return found, err
 	}
@@ -344,7 +345,7 @@ func (t *target) cleanUpService(ctx context.Context, d *live.Deps, stops stoppin
 	script := "container_ids=$({ " + strings.Join(stopping.OwnerCommands("service", t.UUID, nil, nil, "{{.ID}}"), "; ") +
 		`; } | sort -u); [ -z "$container_ids" ] || docker rm -f $container_ids`
 	commands := []string{"sh -c " + remote.Quote(script)}
-	databases, err := column[string](ctx, d.DB, `SELECT uuid FROM service_databases WHERE service_id=$1 AND deleted_at IS NULL ORDER BY id`, t.ID)
+	databases, err := models.Pluck[models.ServiceDatabase, string](d.Write.Context(ctx), "uuid", "id", "service_id=$1", t.ID)
 	if err != nil {
 		return err
 	}

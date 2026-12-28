@@ -8,6 +8,7 @@ import (
 	"app/internal/gitevents"
 	"app/internal/gitsource"
 	"app/internal/handoff"
+	"app/models"
 )
 
 // Github is Webhook\Github::normal(): the webhook of a connected GitHub App.
@@ -200,8 +201,8 @@ func github(d *delivery) (*apiwrite.Response, error) {
 	}
 	refuse := func(reason string, context *apiwrite.Map) (*apiwrite.Response, error) {
 		if source != nil {
-			context.Set("github_app_id", source.ID())
-			context.Set("github_app_name", source.Get("name"))
+			context.Set("github_app_id", source.ID)
+			context.Set("github_app_name", source.Name)
 		}
 		context.Set("installation_target_id", target)
 		// The same reply for each reason does not tell which GitHub Apps are connected.
@@ -213,20 +214,20 @@ func github(d *delivery) (*apiwrite.Response, error) {
 	if source == nil {
 		return refuse("github_app_not_found", apiwrite.M("mode", "app"))
 	}
-	secret := source.Text("webhook_secret")
+	secret := source.WebhookSecret.Text(d.Crypt)
 	if !apiwrite.Bool(secret) {
 		return refuse("webhook_secret_missing", apiwrite.M("mode", "app"))
 	}
 	if !equal(sign(d.body, secret), signature) {
 		return refuse("invalid_signature", apiwrite.M("mode", "app"))
 	}
-	if err := d.recordWebhook("github_app", source.UUID()); err != nil {
+	if err := d.recordWebhook("github_app", source.UUID); err != nil {
 		return nil, err
 	}
 	switch event {
 	case "installation", "installation_repositories":
 		if d.payload.get("action") == "new_permissions_accepted" {
-			d.Dispatch(handoff.Job{Class: `App\Jobs\GithubAppPermissionJob`, Args: handoff.Args{"github_app": handoff.Model("GithubApp", source.ID())}})
+			d.Dispatch(handoff.Job{Class: `App\Jobs\GithubAppPermissionJob`, Args: handoff.Args{"github_app": handoff.Model("GithubApp", source.ID)}})
 		}
 		return say("cool")
 	case "workflow_job":
@@ -255,18 +256,18 @@ func github(d *delivery) (*apiwrite.Response, error) {
 	if repository == 0 || !apiwrite.Bool(push.branch+pr.branch) || event == "pull_request" && pr.action != "closed" && !apiwrite.Bool(pr.base) {
 		return say("Nothing to do. No id or branch found.")
 	}
-	branch, where, args := push.branch, " AND git_branch=$4", []any{repository, source.ID(), githubApp, push.branch}
+	branch, where, args := push.branch, " AND git_branch=$4", []any{repository, source.ID, githubApp, push.branch}
 	if event == "push" {
 		if d.payload.deletesBranch() {
 			return say("Nothing to do. Branch deleted.")
 		}
-		if err := d.beginConfigPush(&gitSource{githubApp, source.ID()}, []any{d.payload.get("repository.full_name")}, push.branch, push.commit, nil); err != nil {
+		if err := d.beginConfigPush(&gitSource{githubApp, source.ID}, []any{d.payload.get("repository.full_name")}, push.branch, push.commit, nil); err != nil {
 			return nil, err
 		}
 	} else {
 		branch, args[3] = pr.base, pr.base
 		if !pr.fork && slices.Contains([]string{"opened", "synchronize", "reopened"}, pr.action) && apiwrite.Bool(pr.base) {
-			if err := d.commentConfigPlans(source.ID(), name, pr.base, pr.id, pr.commit); err != nil {
+			if err := d.commentConfigPlans(source.ID, name, pr.base, pr.id, pr.commit); err != nil {
 				return nil, err
 			}
 		}
@@ -275,7 +276,7 @@ func github(d *delivery) (*apiwrite.Response, error) {
 		}
 	}
 	var apps []*apiwrite.Record
-	if source.Get("is_public") == false {
+	if !source.IsPublic {
 		if apps, err = d.List("application", "id", "repository_project_id=$1 AND source_id=$2 AND source_type=$3"+where, args...); err != nil {
 			return nil, err
 		}
@@ -284,7 +285,7 @@ func github(d *delivery) (*apiwrite.Response, error) {
 		return say("Nothing to do. No applications found with branch '" + branch + "'.")
 	}
 	if event == "push" && slices.ContainsFunc(apps, func(app *apiwrite.Record) bool { return !apiwrite.Blank(app.Get("watch_paths")) }) {
-		if files, known, err := d.comparedFiles(source.ID(), name); err != nil {
+		if files, known, err := d.comparedFiles(source.ID, name); err != nil {
 			return nil, err
 		} else if known {
 			push.files, push.known = files, true
@@ -310,7 +311,7 @@ func github(d *delivery) (*apiwrite.Response, error) {
 				continue
 			}
 			if result.Status != deployqueue.StatusSkipped && result.UUID != "" {
-				if err := d.audited("github", "app", app, result.UUID, push.commit, "github_app_id", source.ID()); err != nil {
+				if err := d.audited("github", "app", app, result.UUID, push.commit, "github_app_id", source.ID); err != nil {
 					return nil, err
 				}
 			}
@@ -319,7 +320,7 @@ func github(d *delivery) (*apiwrite.Response, error) {
 		case !t.previews && pr.action != "closed":
 			d.reply("application", app.Get("name"), "status", "failed", "message", "Preview deployments disabled.")
 		default:
-			d.processPull(app, source.ID(), pr, name)
+			d.processPull(app, source.ID, pr, name)
 		}
 	}
 	return d.sendReplies()
@@ -328,17 +329,17 @@ func github(d *delivery) (*apiwrite.Response, error) {
 // githubSource is githubAppForWebhook(). Two sources can have the same app and
 // installation, so the signature selects the source, and the installation only
 // chooses among the sources that it verifies.
-func (d *delivery) githubSource(appID, installation any, signature string) (*apiwrite.Record, error) {
+func (d *delivery) githubSource(appID, installation any, signature string) (*models.GithubApp, error) {
 	if appID == nil {
 		return nil, nil
 	}
-	apps, err := d.List("github_app", "id", "app_id=$1", appID)
+	apps, err := models.List[models.GithubApp](d.Ctx, "id", "app_id=$1", appID)
 	if err != nil {
 		return nil, err
 	}
-	signed := []*apiwrite.Record{}
+	signed := []*models.GithubApp{}
 	for _, app := range apps {
-		if secret := app.Text("webhook_secret"); !apiwrite.Blank(secret) && equal(sign(d.body, secret), signature) {
+		if secret := app.WebhookSecret.Text(d.Crypt); !apiwrite.Blank(secret) && equal(sign(d.body, secret), signature) {
 			signed = append(signed, app)
 		}
 	}
@@ -346,7 +347,7 @@ func (d *delivery) githubSource(appID, installation any, signature string) (*api
 		apps = signed
 	}
 	for _, app := range apps {
-		if id := app.Raw("installation_id"); gitevents.IsNumeric(installation) && !apiwrite.Blank(id) && apiwrite.Int(id) == apiwrite.Int(installation) {
+		if id := app.InstallationID; gitevents.IsNumeric(installation) && id != nil && *id == apiwrite.Int(installation) {
 			return app, nil
 		}
 	}

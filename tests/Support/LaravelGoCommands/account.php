@@ -3,6 +3,7 @@
 use App\Models\InstanceSettings;
 use App\Models\Team;
 use App\Models\User;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
@@ -64,6 +65,18 @@ return [
         'takes the root user without an email' => ['command' => 'user:reset-2fa', 'runtimes' => ['go'], 'check' => fn (array $result) => expect($result['output'])->toBe(['root@example.com has no two-factor authentication.'])],
         'moves the identities of a renamed GitLab' => ['command' => 'oauth:rekey gitlab --from=https://git.old.example.com --to=https://git.example.com --force'],
         'finds no identity to move' => ['command' => 'oauth:rekey gitlab --from=https://other.example.com --to=https://git.example.com --force', 'exit' => 0, 'idle' => true],
+        'creates an API token and enables the API' => [
+            'command' => 'api:token ci --abilities=read,deploy --days=30', 'runtimes' => ['go'],
+            'before' => fn () => DB::table('team_user')->insertOrIgnore(['user_id' => 0, 'team_id' => 0, 'role' => 'owner']),
+            'check' => function (array $result) {
+                $token = Arr::first($result['rows']['personal_access_tokens']['added']);
+                expect($result['rows']['instance_settings']['changed'][0]['is_api_enabled'])->toBe([false, true])
+                    ->and($token)->toMatchArray(['name' => 'ci', 'tokenable_id' => 0, 'team_id' => '0', 'abilities' => ['read', 'deploy']])
+                    ->and((string) $token['expires_at'])->toStartWith('2026-04-03')
+                    ->and(end($result['output']))->toMatch('/^\\d+\\|[A-Za-z0-9]{48}$/');
+            },
+        ],
+        'refuses an unknown ability for an API token' => ['command' => 'api:token ci --abilities=read,admin', 'exit' => 1, 'runtimes' => ['go'], 'check' => fn (array $result) => expect($result['rows'])->toBe([])],
         'refuses an unknown provider' => ['command' => 'oauth:rekey nothing --from=a --force', 'exit' => 1, 'idle' => true],
     ],
 ];

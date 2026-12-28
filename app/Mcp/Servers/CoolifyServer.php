@@ -65,7 +65,6 @@ use App\Mcp\Tools\ListStorages;
 use App\Mcp\Tools\ListTags;
 use App\Mcp\Tools\ListTeamMembers;
 use App\Mcp\Tools\ListUnhealthyResources;
-use App\Mcp\Tools\ListWorkers;
 use App\Mcp\Tools\ManageApplication;
 use App\Mcp\Tools\ManageBackup;
 use App\Mcp\Tools\ManageCloudflareTunnel;
@@ -73,7 +72,6 @@ use App\Mcp\Tools\ManageDatabase;
 use App\Mcp\Tools\ManageDestination;
 use App\Mcp\Tools\ManageDns;
 use App\Mcp\Tools\ManageEnv;
-use App\Mcp\Tools\ManageFailedJobs;
 use App\Mcp\Tools\ManageGitSource;
 use App\Mcp\Tools\ManageImageScanning;
 use App\Mcp\Tools\ManageIntegrationTokens;
@@ -91,7 +89,6 @@ use App\Mcp\Tools\ManageService;
 use App\Mcp\Tools\ManageSharedEnv;
 use App\Mcp\Tools\ManageStorage;
 use App\Mcp\Tools\ManageTags;
-use App\Mcp\Tools\ManageWorkers;
 use App\Mcp\Tools\RollbackApplication;
 use App\Mcp\Tools\SearchResources;
 use App\Services\Access\AccessResolver;
@@ -226,9 +223,6 @@ MD;
         CloudProvider::class,
         ManageNotifications::class,
         ListAuditEvents::class,
-        ListWorkers::class,
-        ManageWorkers::class,
-        ManageFailedJobs::class,
         GetServerMetrics::class,
         GetResourceMetrics::class,
         GetTrafficAnalytics::class,
@@ -257,9 +251,6 @@ MD;
         ListGithubRepositories::class,
         ListGithubBranches::class,
         ListAuditEvents::class,
-        ListWorkers::class,
-        ManageWorkers::class,
-        ManageFailedJobs::class,
         ManageTags::class,
         ManageServer::class,
         ManageProxy::class,

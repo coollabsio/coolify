@@ -7,13 +7,13 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"time"
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/configlinks"
 	"app/internal/export"
 	"app/internal/inertia"
@@ -24,6 +24,7 @@ import (
 	"app/internal/projectconfig"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 const configRoute = "project.environment.configuration."
@@ -60,7 +61,7 @@ type configLink struct {
 }
 
 func openLink(c *webauth.Context, u *apiwrite.Unit, p *places.Place) (*configLink, error) {
-	record, err := u.Load("environment_config_link", "environment_id=$1", p.Environment.ID)
+	record, err := models.Load[models.EnvironmentConfigLink](u.Ctx, "environment_id=$1", p.Environment.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -75,8 +76,8 @@ func openLink(c *webauth.Context, u *apiwrite.Unit, p *places.Place) (*configLin
 	return e, err
 }
 
-func (e *configLink) revision() (*apiwrite.Record, error) {
-	revision, err := e.call.Load("environment_config_revision", "link_id=$1 AND uuid=$2", e.link.ID(), e.c.Params["revision_uuid"])
+func (e *configLink) revision() (*models.EnvironmentConfigRevision, error) {
+	revision, err := models.Load[models.EnvironmentConfigRevision](e.call.Ctx, "link_id=$1 AND uuid=$2", e.link.ID, e.c.Params["revision_uuid"])
 	if err == nil && revision == nil {
 		err = webauth.Missing("EnvironmentConfigRevision")
 	}
@@ -127,10 +128,7 @@ func WithLink(success string, change func(*configLink) error) webauth.Handler {
 }
 
 func SetAutoApply(e *configLink) error {
-	if err := e.link.Set("auto_apply", e.c.Form().Boolean("auto_apply", false)); err != nil {
-		return err
-	}
-	return e.call.Save(e.link.Record)
+	return models.Update(e.call.Ctx, e.link.EnvironmentConfigLink, apiwrite.M("auto_apply", e.c.Form().Boolean("auto_apply", false)))
 }
 
 func Suspend(e *configLink) error {
@@ -199,7 +197,7 @@ func ApproveRevision(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		if revision.Raw("status") != projectconfig.WaitingApproval {
+		if revision.Status != projectconfig.WaitingApproval {
 			return webshell.PlainText("This plan does not wait for approval.")
 		}
 		removed, keys := configlinks.Removed(revision), []any{}
@@ -241,7 +239,7 @@ func ExportConfiguration(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		file, err := export.NewReader(u.Ctx, u.Tx, u.Crypt, cmp.Or(os.Getenv("COOLIFY_ROOT"), "..")).File(p.Environment.ID, call.P)
+		file, err := export.NewReader(u.Ctx, u.Tx, u.Crypt, config.Get().Paths.Root).File(p.Environment.ID, call.P)
 		if err != nil {
 			return err
 		}
@@ -366,11 +364,7 @@ func PreviewConnect(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return nil, "", err
 		}
-		environment, err := u.Load("environment", "id=$1", p.Environment.ID)
-		if err != nil {
-			return nil, "", err
-		}
-		link, err := projectconfig.UnsavedGitLink(call, environment, data)
+		link, err := projectconfig.UnsavedGitLink(call, p.Environment.ID, data)
 		if err != nil {
 			return nil, "", err
 		}
@@ -423,7 +417,7 @@ func configServers(call *apiwrite.Call) ([]configServer, error) {
 		} else if err != nil {
 			return nil, err
 		}
-		networks, err := newresource.Networks(call.Unit, server)
+		networks, err := newresource.Networks(call.Unit, server.ID())
 		if err != nil {
 			return nil, err
 		}
@@ -507,12 +501,12 @@ func ChangeConfigServer(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		newest, err := u.List("environment_config_revision", "id DESC", "link_id=$1", e.link.ID())
+		newest, err := models.List[models.EnvironmentConfigRevision](u.Ctx, "id DESC", "link_id=$1", e.link.ID)
 		if err != nil {
 			return err
 		}
 		if len(newest) > 0 {
-			latest = newest[0].UUID()
+			latest = newest[0].UUID
 		}
 		data, err := e.serverData()
 		if err != nil {
@@ -585,17 +579,28 @@ func configSources(call *apiwrite.Call) (inertia.Props, error) {
 	return out, nil
 }
 
-func shortCommit(revision *apiwrite.Record) any {
-	commit := revision.Text("commit_sha")
-	if !apiwrite.Bool(commit) {
+func shortCommit(revision *models.EnvironmentConfigRevision) any {
+	if revision.CommitSha == nil || !apiwrite.Bool(*revision.CommitSha) {
 		return nil
 	}
+	commit := *revision.CommitSha
 	return commit[:min(7, len(commit))]
 }
 
-func timeOf(record *apiwrite.Record, field string) sql.NullTime {
-	at, err := time.Parse(time.DateTime, apiwrite.String(record.Raw(field)))
-	return sql.NullTime{Time: at, Valid: err == nil}
+func timeOf(at *time.Time) sql.NullTime {
+	if at == nil {
+		return sql.NullTime{}
+	}
+	return sql.NullTime{Time: *at, Valid: true}
+}
+
+// secretOf is nil for a value that is missing or cannot be read.
+func secretOf(u *apiwrite.Unit, secret *models.Secret) any {
+	text, err := secret.Open(u.Crypt)
+	if secret == nil || err != nil {
+		return nil
+	}
+	return text
 }
 
 var revisionBadges = map[string]string{projectconfig.Applied: "success", projectconfig.Failed: "error", projectconfig.WaitingApproval: "warning"}
@@ -612,8 +617,8 @@ func Configuration(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan := func(revision *apiwrite.Record) (view *apiwrite.Map, changes []any) {
-		if view, _ = revision.Get("plan").(*apiwrite.Map); view == nil {
+	plan := func(revision *models.EnvironmentConfigRevision) (view *apiwrite.Map, changes []any) {
+		if view, _ = revision.Plan.Decode().(*apiwrite.Map); view == nil {
 			view = apiwrite.M()
 		}
 		shown := view
@@ -639,7 +644,7 @@ func Configuration(c *webauth.Context) (*webauth.Response, error) {
 				servers = append(servers, inertia.P("uuid", s.uuid, "server_uuid", s.server, "name", s.name))
 			}
 		}
-		link, err := u.Load("environment_config_link", "environment_id=$1", p.Environment.ID)
+		link, err := models.Load[models.EnvironmentConfigLink](u.Ctx, "environment_id=$1", p.Environment.ID)
 		if err != nil {
 			return err
 		}
@@ -649,9 +654,9 @@ func Configuration(c *webauth.Context) (*webauth.Response, error) {
 			}
 			return err
 		}
-		git = link.Raw("mode") == "git"
+		git = link.Mode == "git"
 		if git == true && admin {
-			settings, err := u.Load("instance_settings", "id=0")
+			settings, err := models.Load[models.InstanceSettings](u.Ctx, "id=0")
 			if err != nil {
 				return err
 			}
@@ -659,7 +664,7 @@ func Configuration(c *webauth.Context) (*webauth.Response, error) {
 			for _, provider := range []string{"github", "gitlab", "gitea", "bitbucket"} {
 				urls = append(urls, inertia.Prop{Name: provider, Value: base + "/webhooks/source/" + provider + "/events/manual"})
 			}
-			webhook = inertia.P("webhook_secret", link.Get("webhook_secret"), "webhook_urls", urls)
+			webhook = inertia.P("webhook_secret", secretOf(u, link.WebhookSecret), "webhook_urls", urls)
 		}
 		if shown, err = linkProps(u, link, now); err != nil {
 			return err
@@ -668,19 +673,20 @@ func Configuration(c *webauth.Context) (*webauth.Response, error) {
 		case "applying":
 			polls = true
 		case "waiting_first":
-			created := timeOf(link, "created_at")
+			created := timeOf(link.CreatedAt)
 			polls = created.Valid && created.Time.After(now.Add(-5*time.Minute))
 		}
-		records, err := u.List("environment_config_revision", "id DESC LIMIT 20", "link_id=$1", link.ID())
+		records, err := models.List[models.EnvironmentConfigRevision](u.Ctx, "id DESC LIMIT 20", "link_id=$1", link.ID)
 		if err != nil {
 			return err
 		}
 		for _, r := range records {
 			view, changes := plan(r)
-			state, count := r.Text("status"), len(changes)
+			state, count := r.Status, len(changes)
+			hasFile := secretOf(u, r.FileContents) != nil
 			groups := projectconfig.Groups(changes)
 			if waiting == nil && state == projectconfig.WaitingApproval {
-				waiting = inertia.P("uuid", r.UUID(), "commit", shortCommit(r), "changeCount", count, "groups", groups)
+				waiting = inertia.P("uuid", r.UUID, "commit", shortCommit(r), "changeCount", count, "groups", groups)
 			}
 			if latest == nil && state != projectconfig.Skipped && state != projectconfig.Superseded {
 				required := view.Get("missing_required")
@@ -691,21 +697,21 @@ func Configuration(c *webauth.Context) (*webauth.Response, error) {
 				for _, warning := range listOf(view.Get("warnings")) {
 					warnings = append(warnings, strings.ReplaceAll(apiwrite.String(warning), " is not managed by coolify.json.", ""))
 				}
-				latest = inertia.P("uuid", r.UUID(), "error", r.Get("error"), "canRetry", r.Get("file_contents") != nil, "missingRequired", required, "warnings", warnings)
+				latest = inertia.P("uuid", r.UUID, "error", r.Error, "canRetry", hasFile, "missingRequired", required, "warnings", warnings)
 			}
-			trigger := r.Get("trigger")
-			if name := revisionTriggers[r.Text("trigger")]; name != "" {
+			trigger := r.Trigger
+			if name := revisionTriggers[trigger]; name != "" {
 				trigger = name
 			}
-			created := timeOf(r, "created_at")
+			created := timeOf(r.CreatedAt)
 			createdAt := ""
 			if created.Valid {
 				createdAt = created.Time.UTC().Format(time.DateTime)
 			}
-			revisions = append(revisions, inertia.P("uuid", r.UUID(), "status", state, "statusLabel", strings.ToUpper(state[:1])+strings.ReplaceAll(state[1:], "_", " "),
+			revisions = append(revisions, inertia.P("uuid", r.UUID, "status", state, "statusLabel", strings.ToUpper(state[:1])+strings.ReplaceAll(state[1:], "_", " "),
 				"statusType", cmp.Or(revisionBadges[state], "neutral"), "pulse", state == projectconfig.Applying || state == projectconfig.Planned, "commit", shortCommit(r),
-				"changeCount", count, "trigger", trigger, "createdAt", createdAt, "createdAgo", phptime.AgoOrNil(created, now), "error", r.Get("error"), "groups", groups,
-				"canRelease", state == projectconfig.Applying && admin, "canRetry", state == projectconfig.Failed && r.Get("file_contents") != nil && p.Allows("write")))
+				"changeCount", count, "trigger", trigger, "createdAt", createdAt, "createdAgo", phptime.AgoOrNil(created, now), "error", r.Error, "groups", groups,
+				"canRelease", state == projectconfig.Applying && admin, "canRetry", state == projectconfig.Failed && hasFile && p.Allows("write")))
 		}
 		return nil
 	})
@@ -730,25 +736,25 @@ func Configuration(c *webauth.Context) (*webauth.Response, error) {
 		"urls", urls, "breadcrumbs", breadcrumbs))
 }
 
-func linkProps(u *apiwrite.Unit, link *apiwrite.Record, now time.Time) (inertia.Props, error) {
+func linkProps(u *apiwrite.Unit, link *models.EnvironmentConfigLink, now time.Time) (inertia.Props, error) {
 	var server, applied any
-	if id := link.Raw("read_server_id"); id != nil {
-		record, err := u.Load("server", "id=$1", id)
+	if id := link.ReadServerID; id != nil {
+		reader, err := models.Load[models.Server](u.Ctx, "id=$1", id)
 		if err != nil {
 			return nil, err
 		}
-		if record != nil {
-			networks, err := newresource.Networks(u, record)
+		if reader != nil {
+			networks, err := newresource.Networks(u, *id)
 			if err != nil {
 				return nil, err
 			}
 			network := any(nil)
-			if len(networks) > 1 && link.Raw("destination_id") != nil {
+			if len(networks) > 1 && link.DestinationID != nil {
 				kind := "standalone_docker"
-				if link.Raw("destination_type") == `App\Models\SwarmDocker` {
+				if link.DestinationType != nil && *link.DestinationType == `App\Models\SwarmDocker` {
 					kind = "swarm_docker"
 				}
-				destination, err := u.Load(kind, "id=$1", link.Raw("destination_id"))
+				destination, err := u.Load(kind, "id=$1", *link.DestinationID)
 				if err != nil {
 					return nil, err
 				}
@@ -756,11 +762,11 @@ func linkProps(u *apiwrite.Unit, link *apiwrite.Record, now time.Time) (inertia.
 					network = destination.Get("network")
 				}
 			}
-			server = inertia.P("name", record.Get("name"), "network", network)
+			server = inertia.P("name", reader.Name, "network", network)
 		}
 	}
-	if id := link.Raw("last_applied_revision_id"); id != nil {
-		revision, err := u.Load("environment_config_revision", "id=$1", id)
+	if id := link.LastAppliedRevisionID; id != nil {
+		revision, err := models.Load[models.EnvironmentConfigRevision](u.Ctx, "id=$1", *id)
 		if err != nil {
 			return nil, err
 		}
@@ -770,12 +776,12 @@ func linkProps(u *apiwrite.Unit, link *apiwrite.Record, now time.Time) (inertia.
 				commit = "from the API"
 			}
 			var since any
-			if at := timeOf(revision, "applied_at"); at.Valid {
+			if at := timeOf(revision.AppliedAt); at.Valid {
 				since = phptime.Ago(at.Time, now)
 			}
 			applied = inertia.P("commit", commit, "ago", since)
 		}
 	}
-	return inertia.P("isGit", link.Raw("mode") == "git", "isSuspended", link.Raw("suspended_at") != nil, "repository", link.Get("repository"), "branch", link.Get("branch"),
-		"filePath", link.Get("file_path"), "server", server, "lastApplied", applied, "autoApply", link.Get("auto_apply") == true), nil
+	return inertia.P("isGit", link.Mode == "git", "isSuspended", link.SuspendedAt != nil, "repository", link.Repository, "branch", link.Branch,
+		"filePath", link.FilePath, "server", server, "lastApplied", applied, "autoApply", link.AutoApply), nil
 }

@@ -31310,6 +31310,7 @@
                                                                 "name",
                                                                 "queues",
                                                                 "slots",
+                                                                "default_slots",
                                                                 "busy"
                                                             ],
                                                             "properties": {
@@ -31323,6 +31324,11 @@
                                                                     }
                                                                 },
                                                                 "slots": {
+                                                                    "description": "How many jobs the pool runs at the same time. `busy` can be higher for a time after a change to a lower number.",
+                                                                    "type": "integer"
+                                                                },
+                                                                "default_slots": {
+                                                                    "description": "The slots from the environment, which a pool without a saved number uses.",
                                                                     "type": "integer"
                                                                 },
                                                                 "busy": {
@@ -31606,6 +31612,94 @@
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "\/workers\/{host}\/slots": {
+            "post": {
+                "tags": [
+                    "Settings"
+                ],
+                "summary": "Change the slots of a Go worker",
+                "description": "Change how many jobs a pool of a worker runs at the same time. The worker uses the new number in a few seconds without a restart, and keeps it after a restart. A lower number stops no running job. On a self-hosted instance, the number applies to the pool of each worker. Requires a root-team token belonging to a root-team admin or owner.",
+                "operationId": "set-worker-slots",
+                "parameters": [
+                    {
+                        "name": "host",
+                        "in": "path",
+                        "description": "Host of the worker, as in `GET \/workers`.",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "required": [
+                                    "pool",
+                                    "slots"
+                                ],
+                                "properties": {
+                                    "pool": {
+                                        "description": "Name of the pool, as in `GET \/workers`.",
+                                        "type": "string"
+                                    },
+                                    "slots": {
+                                        "description": "The new number, or null for the number from the environment (`default_slots`).",
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
+                                        "maximum": 500,
+                                        "minimum": 1
+                                    }
+                                },
+                                "type": "object",
+                                "additionalProperties": false
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The number is saved.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#\/components\/responses\/400"
+                    },
+                    "401": {
+                        "$ref": "#\/components\/responses\/401"
+                    },
+                    "403": {
+                        "description": "Forbidden."
+                    },
+                    "404": {
+                        "$ref": "#\/components\/responses\/404"
+                    },
+                    "422": {
+                        "$ref": "#\/components\/responses\/422"
                     }
                 },
                 "security": [

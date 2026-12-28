@@ -2,14 +2,13 @@ package vulnerabilities
 
 import (
 	"cmp"
-	"database/sql"
-	"errors"
 	"slices"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/models"
 )
 
 // The rules of App\Services\ImageScan\ScanNotifications. Its comment explains when a team hears about a problem.
@@ -263,9 +262,8 @@ func AfterScan(u *apiwrite.Unit, id int64, event ScanEvent) error {
 		deployment = &s.deployment.Int64
 	}
 	if deployment != nil {
-		var preview bool
-		err := u.Tx.QueryRowContext(u.Ctx, "SELECT COALESCE(pull_request_id,0)<>0 FROM application_deployment_queues WHERE id=$1", *deployment).Scan(&preview)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) || preview {
+		preview, err := models.Exists[models.ApplicationDeploymentQueue](u.Ctx, "id=$1 AND pull_request_id<>0", *deployment)
+		if err != nil || preview {
 			return err
 		}
 	}
@@ -274,7 +272,7 @@ func AfterScan(u *apiwrite.Unit, id int64, event ScanEvent) error {
 		released = id
 	}
 	// The scans are read under the lock of the row, so a scan that lands meanwhile is not recorded without a notice.
-	state, err := u.Load("image_scan_notification_state", "resource_type=$1 AND resource_id=$2", morph+o.model, o.id)
+	state, err := models.Load[models.ImageScanNotificationState](u.Ctx, "resource_type=$1 AND resource_id=$2", morph+o.model, o.id)
 	if err != nil {
 		return err
 	}
@@ -288,24 +286,20 @@ func AfterScan(u *apiwrite.Unit, id int64, event ScanEvent) error {
 	if state == nil {
 		return createState(u, r, o, now, deployment)
 	}
-	set := func(field string, names []string) error { return state.Set(field, anys(names)) }
-	if apiwrite.Bool(state.Get("is_baseline")) && (event.CandidateCheck || extendsBaseline(state, deployment, event.Deployment != nil, l.now)) {
+	if state.IsBaseline && (event.CandidateCheck || extendsBaseline(state, deployment, event.Deployment != nil, l.now)) {
 		if event.CandidateCheck {
 			if now, err = l.see(r, o, []*scan{s}, released); err != nil {
 				return err
 			}
 		}
-		if err := errors.Join(
-			set("notified_ids", merge(texts(state.Get("notified_ids")), ids(signalFindings(now.signal)))),
-			set("digest_ids", merge(texts(state.Get("digest_ids")), ids(now.fixable))),
-			set("notified_candidates", capCandidates(append(texts(state.Get("notified_candidates")), now.candidateKeys...))),
-		); err != nil {
-			return err
-		}
-		return u.Save(state)
+		return models.Update(u.Ctx, state, apiwrite.M(
+			"notified_ids", anys(merge(texts(state.NotifiedIDs.Decode()), ids(signalFindings(now.signal)))),
+			"digest_ids", anys(merge(texts(state.DigestIDs.Decode()), ids(now.fixable))),
+			"notified_candidates", anys(capCandidates(append(texts(state.NotifiedCandidates.Decode()), now.candidateKeys...))),
+		))
 	}
 
-	notified := lowerSet(texts(state.Get("notified_ids")))
+	notified := lowerSet(texts(state.NotifiedIDs.Decode()))
 	var alert []notice
 	var withAction []finding
 	type wait struct {
@@ -331,14 +325,11 @@ func AfterScan(u *apiwrite.Unit, id int64, event ScanEvent) error {
 			withAction = append(withAction, n.finding)
 		}
 	}
-	if err := errors.Join(
-		state.Set("is_baseline", false),
-		set("notified_ids", merge(texts(state.Get("notified_ids")), ids(signalFindings(alert)))),
-		set("digest_ids", merge(texts(state.Get("digest_ids")), ids(withAction))),
-	); err != nil {
-		return err
-	}
-	if err := u.Save(state); err != nil {
+	if err := models.Update(u.Ctx, state, apiwrite.M(
+		"is_baseline", false,
+		"notified_ids", anys(merge(texts(state.NotifiedIDs.Decode()), ids(signalFindings(alert)))),
+		"digest_ids", anys(merge(texts(state.DigestIDs.Decode()), ids(withAction))),
+	)); err != nil {
 		return err
 	}
 	if len(alert) > 0 {
@@ -387,12 +378,11 @@ func createState(u *apiwrite.Unit, r *resource, o *owner, now *seen, deployment 
 }
 
 // extendsBaseline reports a scan of the deployment that started the baseline.
-func extendsBaseline(state *apiwrite.Record, deployment *int64, explicit bool, now time.Time) bool {
-	if deployment == nil || state.Get("baseline_deployment_queue_id") != *deployment {
+func extendsBaseline(state *models.ImageScanNotificationState, deployment *int64, explicit bool, now time.Time) bool {
+	if deployment == nil || state.BaselineDeploymentQueueID == nil || *state.BaselineDeploymentQueueID != *deployment {
 		return false
 	}
-	created, err := time.Parse(time.DateTime, apiwrite.String(state.Raw("created_at")))
-	return explicit || err == nil && created.After(now.Add(-baselineRescanHours*time.Hour))
+	return explicit || state.CreatedAt != nil && state.CreatedAt.After(now.Add(-baselineRescanHours*time.Hour))
 }
 
 // VersionCheck tells what RefreshCandidates checks for a scan.

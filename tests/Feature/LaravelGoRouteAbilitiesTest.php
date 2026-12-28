@@ -10,7 +10,9 @@ it('lists the token abilities of each API route for the Go API', function () {
     $file = fopen(base_path('docs/laravel-go-api.csv'), 'r');
     fgetcsv($file, escape: '');
     while ($row = fgetcsv($file, escape: '')) {
-        $listed["$row[0] $row[1]"] = $row[7];
+        if ($row[5] !== 'Go') {
+            $listed["$row[0] $row[1]"] = $row[7];
+        }
     }
     fclose($file);
 

@@ -14,6 +14,7 @@ import (
 	"app/internal/webauth"
 	"app/internal/webform"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // virtualHosted is S3Storage::VIRTUAL_HOSTED_STYLE_HOST_SUFFIXES.
@@ -39,17 +40,17 @@ func Index(c *webauth.Context) (*webauth.Response, error) { return list(c, false
 func list(c *webauth.Context, withKeys bool) (*webauth.Response, error) {
 	storages := []inertia.Props{}
 	err := c.Write(func(u *apiwrite.Unit) error {
-		records, err := u.List("s3_storage", "name", "team_id=$1", c.Team.ID)
+		records, err := models.List[models.S3Storage](u.Ctx, "name", "team_id=$1", c.Team.ID)
 		for _, storage := range records {
-			description := storage.Get("description")
+			description := phpvalue.OrEmpty(storage.Description)
 			if !apiwrite.Bool(description) {
 				description = "S3-compatible storage"
-				if kind := storage.Text("type"); kind != "s3" {
-					description = storageprobe.Label(kind) + " storage"
+				if storage.Type != "s3" {
+					description = storageprobe.Label(storage.Type) + " storage"
 				}
 			}
-			storages = append(storages, inertia.P("uuid", storage.UUID(), "name", storage.Get("name"), "description", description,
-				"isUsable", apiwrite.Bool(storage.Get("is_usable")), "url", c.Path("storage.show", "storage_uuid", storage.UUID())))
+			storages = append(storages, inertia.P("uuid", storage.UUID, "name", storage.Name, "description", description,
+				"isUsable", storage.IsUsable, "url", c.Path("storage.show", "storage_uuid", storage.UUID)))
 		}
 		return err
 	})
@@ -83,9 +84,9 @@ func createProps(c *webauth.Context) inertia.Props {
 func privateKeys(c *webauth.Context) ([]inertia.Props, error) {
 	options := []inertia.Props{}
 	err := c.Write(func(u *apiwrite.Unit) error {
-		keys, err := u.List("private_key", "name", "team_id=$1 AND NOT is_git_related", c.Team.ID)
+		keys, err := models.List[models.PrivateKey](u.Ctx, "name", "team_id=$1 AND NOT is_git_related", c.Team.ID)
 		for _, key := range keys {
-			options = append(options, inertia.P("value", key.ID(), "label", key.Get("name"), "publicKey", sshkeys.PublicKey(key.Text("private_key"))))
+			options = append(options, inertia.P("value", key.ID, "label", key.Name, "publicKey", sshkeys.PublicKey(key.PrivateKey.Text(u.Crypt))))
 		}
 		return err
 	})

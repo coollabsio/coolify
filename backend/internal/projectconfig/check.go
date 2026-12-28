@@ -17,6 +17,7 @@ import (
 	"app/internal/export"
 	"app/internal/secretmanager"
 	"app/internal/storages"
+	"app/models"
 )
 
 // check adds the problems of one resource: its server, the rights of the actor, and the rules of its type.
@@ -106,11 +107,11 @@ func (c *Context) sharedReferences(d Desired, current *export.Stored, p *Plan) e
 	if !c.Actor {
 		return nil
 	}
-	var project string
-	if err := c.Tx.QueryRowContext(c.Ctx, "SELECT uuid FROM projects WHERE id=$1", c.Link.Environment.Raw("project_id")).Scan(&project); err != nil {
+	project, err := models.Value[models.Project, string](c.Ctx, "uuid", "id=$1", c.Link.Environment.ProjectID)
+	if err != nil {
 		return err
 	}
-	owner := envvars.PlaceOf(c.Unit, c.Link.Team, project, c.Link.Environment.UUID())
+	owner := envvars.PlaceOf(c.Unit, c.Link.Team, project, c.Link.Environment.UUID)
 	add := func(path string, err error) error {
 		refused, ok := errors.AsType[*apiwrite.ValidationError](err)
 		if !ok {
@@ -147,7 +148,7 @@ func (c *Context) savedValues(current *export.Stored, key string) (production, p
 	if current == nil {
 		return "", "", nil
 	}
-	rows, err := c.List("environment_variable", "is_preview", "resourceable_type=$1 AND resourceable_id=$2 AND key=$3", current.Class(), current.ID(), key)
+	rows, err := models.List[models.EnvironmentVariable](c.Ctx, "is_preview", "resourceable_type=$1 AND resourceable_id=$2 AND key=$3", current.Class(), current.ID(), key)
 	if err != nil {
 		return "", "", err
 	}
@@ -157,7 +158,7 @@ func (c *Context) savedValues(current *export.Stored, key string) (production, p
 			return "", "", err
 		}
 		preview = deref(value)
-		if !apiwrite.Bool(row.Raw("is_preview")) {
+		if !row.IsPreview {
 			production = preview
 		}
 	}
@@ -409,7 +410,7 @@ func (v *checker) columns(destination *apiwrite.Record) error {
 	except := ""
 	if v.current != nil {
 		except = v.current.UUID()
-	} else if existing, err := v.Load("application", "environment_id=$1 AND config_key=$2", v.Link.Environment.ID(), v.Key); err != nil {
+	} else if existing, err := v.Load("application", "environment_id=$1 AND config_key=$2", v.Link.Environment.ID, v.Key); err != nil {
 		return err
 	} else if existing != nil {
 		except = existing.UUID()
@@ -564,7 +565,7 @@ func (v *checker) source(path string, value any, single bool, names map[string]b
 		v.add(path+".settings", "Use an object of provider settings.")
 		return nil
 	}
-	rules := secretmanager.SettingRules(token)
+	rules := secretmanager.SettingRules(token.Text("provider"), token.Text("token"))
 	var known []string
 	for _, rule := range rules {
 		known = append(known, strings.TrimPrefix(rule.Name, "settings."))
@@ -758,12 +759,12 @@ func (v *checker) service() error {
 		}
 		except := ""
 		if v.current != nil && v.current.Type() == "service" {
-			part, err := v.Load("service_application", "service_id=$1 AND name=$2", v.current.ID(), e.key)
+			part, err := models.Load[models.ServiceApplication](v.Ctx, "service_id=$1 AND name=$2", v.current.ID(), e.key)
 			if err != nil {
 				return err
 			}
 			if part != nil {
-				except = part.UUID()
+				except = part.UUID
 			}
 		}
 		if err := v.conflicts("services."+e.key+".domains", wanted, except); err != nil {
@@ -840,13 +841,13 @@ func (c *Context) storedVolumes(s *export.Stored) ([]string, error) {
  OR resource_type='App\Models\ServiceDatabase' AND resource_id IN (SELECT id FROM service_databases WHERE service_id=$1 AND deleted_at IS NULL)`
 		args = args[1:]
 	}
-	rows, err := c.List("local_persistent_volume", "id", where, args...)
+	rows, err := models.List[models.LocalPersistentVolume](c.Ctx, "id", where, args...)
 	if err != nil {
 		return nil, err
 	}
 	keys := []string{}
 	for _, row := range rows {
-		keys = append(keys, export.VolumeKey(s.UUID(), row.Text("name")))
+		keys = append(keys, export.VolumeKey(s.UUID(), row.Name))
 	}
 	return keys, nil
 }

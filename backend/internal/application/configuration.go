@@ -4,12 +4,12 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"os"
 	"regexp"
 	"slices"
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/config"
 )
 
 var sharedReference = regexp.MustCompile(`\{\{[\s\v]*[0-9A-Za-z_]+\.[^{}\s\v]+[\s\v]*\}\}`)
@@ -55,7 +55,7 @@ func sensitiveHash(value any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	mac := hmac.New(sha256.New, []byte(os.Getenv("APP_KEY")))
+	mac := hmac.New(sha256.New, []byte(config.Get().App.Key))
 	mac.Write(text)
 	return hex.EncodeToString(mac.Sum(nil)), nil
 }

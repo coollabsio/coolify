@@ -4,6 +4,7 @@ import (
 	"regexp"
 
 	"app/internal/apiwrite"
+	"app/models"
 
 	"go.laravel.com/str"
 )
@@ -52,7 +53,7 @@ func (e Engine) Create(u *apiwrite.Unit, environment int64, destination *apiwrit
 		redisPassword = str.Random(64)
 	}
 	for _, variable := range [][2]any{{"REDIS_PASSWORD", redisPassword}, {"REDIS_USERNAME", "default"}} {
-		if _, err := u.Create("environment_variable", apiwrite.M("key", variable[0], "value", variable[1],
+		if _, err := models.Create[models.EnvironmentVariable](u.Ctx, apiwrite.M("key", variable[0], "value", variable[1],
 			"resourceable_type", database.Model.Class, "resourceable_id", database.ID(), "is_shared", false)); err != nil {
 			return nil, err
 		}

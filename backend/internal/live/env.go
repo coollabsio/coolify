@@ -1,20 +1,17 @@
 package live
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log"
-	"os"
-	"path/filepath"
 	"runtime"
-	"slices"
-	"strconv"
 	"time"
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/latetx"
 	"app/internal/outbound"
@@ -24,23 +21,20 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// FromEnv connects with DATABASE_URL, COOLIFY_CACHE_URL, CACHE_PREFIX and the
-// variables of handoff.FromEnv. It also reads COOLIFY_CLOUD, COOLIFY_VERSION
-// and COOLIFY_ROOT, the directory of the PHP application, and the variables of
-// PoolsFromEnv and databaseConnections.
+// FromEnv connects to the database and the Redis databases of config.Get.
 func FromEnv() (*Deps, error) {
-	var cloud bool
-	var err error
-	if raw := os.Getenv("COOLIFY_CLOUD"); raw != "" {
-		if cloud, err = strconv.ParseBool(raw); err != nil {
-			return nil, errors.New("invalid COOLIFY_CLOUD")
-		}
+	settings := config.Get()
+	if err := settings.Err("worker"); err != nil {
+		return nil, err
 	}
-	pools, err := PoolsFromEnv(cloud)
+	if settings.Version == "" {
+		return nil, errors.New("set COOLIFY_VERSION or COOLIFY_ROOT")
+	}
+	pools, err := PoolsFromEnv(settings.Cloud)
 	if err != nil {
 		return nil, err
 	}
-	connections, err := databaseConnections(cloud)
+	connections, err := databaseConnections(settings.Cloud)
 	if err != nil {
 		return nil, err
 	}
@@ -48,39 +42,28 @@ func FromEnv() (*Deps, error) {
 	if err != nil {
 		return nil, err
 	}
-	cache, err := redis.ParseURL(os.Getenv("COOLIFY_CACHE_URL"))
-	if err != nil || os.Getenv("CACHE_PREFIX") == "" {
-		return nil, errors.New("set COOLIFY_CACHE_URL and CACHE_PREFIX to the Laravel cache settings")
+	cache, err := redis.ParseURL(settings.CacheURL)
+	if err != nil {
+		return nil, errors.New("set COOLIFY_CACHE_URL to the Laravel cache database")
 	}
 	sizeRedis(cache, pools)
-	cfg, err := pgx.ParseConfig(os.Getenv("DATABASE_URL"))
-	if err != nil || os.Getenv("DATABASE_URL") == "" {
+	cfg, err := pgx.ParseConfig(settings.Database.URL)
+	if err != nil || settings.Database.URL == "" {
 		return nil, errors.New("set DATABASE_URL to the PostgreSQL database")
 	}
 	cfg.RuntimeParams["timezone"] = "UTC"
 	cfg.ConnectTimeout = 3 * time.Second
 	db, parts := openParts(cfg, connections)
 	d := &Deps{
-		DB: db, pools: parts, Redis: redis.NewClient(cache), CachePrefix: os.Getenv("REDIS_PREFIX") + os.Getenv("CACHE_PREFIX"),
-		Queue: queue, Key: queue.Key, Now: time.Now, Instance: Instance{Version: os.Getenv("COOLIFY_VERSION"), Root: os.Getenv("COOLIFY_ROOT"), Cloud: cloud},
+		DB: db, pools: parts, Redis: redis.NewClient(cache), CachePrefix: settings.CachePrefix,
+		Queue: queue, Key: queue.Key, Now: time.Now, Instance: Instance{Version: settings.Version, Root: settings.Paths.Root, Cloud: settings.Cloud},
 	}
-	if raw := os.Getenv("COOLIFY_TEST_NOW"); raw != "" && slices.Contains([]string{"testing", "local"}, os.Getenv("APP_ENV")) {
+	if raw := settings.Testing.Now; raw != "" && (settings.App.Env == "testing" || settings.Local()) {
 		now, err := time.Parse(time.RFC3339Nano, raw)
 		if err != nil {
 			return nil, errors.New("invalid COOLIFY_TEST_NOW")
 		}
 		d.Now = func() time.Time { return now }
-	}
-	if d.Instance.Root == "" {
-		d.Instance.Root = ".."
-	}
-	if d.Instance.Version == "" {
-		var release struct{ Stable struct{ Coolify string } }
-		data, err := os.ReadFile(filepath.Join(d.Instance.Root, "release.json"))
-		if err != nil || json.Unmarshal(data, &release) != nil || release.Stable.Coolify == "" {
-			return nil, errors.New("set COOLIFY_VERSION or COOLIFY_ROOT")
-		}
-		d.Instance.Version = release.Stable.Coolify
 	}
 	d.Remote = remote.New(remote.Options{
 		DB: d.DB, Key: d.Key, Now: d.Now,
@@ -108,11 +91,15 @@ func databaseConnections(cloud bool) (int, error) {
 	if cloud {
 		fallback = 64
 	}
-	n, err := Positive("WORKER_DB_CONNECTIONS", fallback)
-	if err == nil && n < 2 {
-		err = errors.New("WORKER_DB_CONNECTIONS must be at least 2: one for transactions and one for single queries")
+	settings := config.Get()
+	if err := settings.Err("worker"); err != nil {
+		return 0, err
 	}
-	return n, err
+	n := cmp.Or(settings.Worker.DBConnections, fallback)
+	if n < 2 {
+		return 0, errors.New("WORKER_DB_CONNECTIONS must be at least 2: one for transactions and one for single queries")
+	}
+	return n, nil
 }
 
 // openParts divides the connections between transactions and single queries. A job with an open transaction also sends
@@ -136,7 +123,7 @@ func sizeRedis(o *redis.Options, pools []Pool) {
 	const others = 16 // The loops of the inbox and the pools, the report and the scheduler.
 	need := others
 	for _, pool := range pools {
-		need += pool.Slots
+		need += max(pool.Slots, MaxSlots) // SetSlots can add slots later.
 	}
 	o.PoolSize = max(o.PoolSize, need, 10*runtime.GOMAXPROCS(0))
 }

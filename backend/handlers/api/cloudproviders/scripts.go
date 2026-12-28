@@ -4,23 +4,27 @@ import (
 	"slices"
 
 	"app/internal/apiwrite"
+	"app/models"
 )
 
-func scriptContext(c *apiwrite.Call, script *apiwrite.Record) *apiwrite.Map {
-	return apiwrite.M("team_id", c.P.TeamID, "cloud_init_script_uuid", script.UUID(), "cloud_init_script_name", script.Get("name"))
+func scriptContext(c *apiwrite.Call, script *models.CloudInitScript) *apiwrite.Map {
+	return apiwrite.M("team_id", c.P.TeamID, "cloud_init_script_uuid", script.UUID, "cloud_init_script_name", script.Name)
 }
 
 // scriptReply shows the script only to a token that can read sensitive data.
-func scriptReply(c *apiwrite.Call, status int, script *apiwrite.Record) (*apiwrite.Response, error) {
-	body := apiwrite.M("uuid", script.UUID(), "name", script.Get("name"), "created_at", script.Get("created_at"), "updated_at", script.Get("updated_at"))
+func scriptReply(c *apiwrite.Call, status int, script *models.CloudInitScript) (*apiwrite.Response, error) {
+	body := apiwrite.M("uuid", script.UUID, "name", script.Name, "created_at", models.JSONTime(script.CreatedAt), "updated_at", models.JSONTime(script.UpdatedAt))
 	if c.P.Sensitive {
-		body.Set("script", script.Get("script"))
+		body.Set("script", nil)
+		if text, err := script.Script.Open(c.Crypt); err == nil {
+			body.Set("script", text)
+		}
 	}
 	return apiwrite.JSON(status, body)
 }
 
-func findScript(c *apiwrite.Call) (*apiwrite.Record, error) {
-	script, err := c.Load("cloud_init_script", "team_id=$1 AND uuid=$2", c.P.TeamID, c.Param("uuid"))
+func findScript(c *apiwrite.Call) (*models.CloudInitScript, error) {
+	script, err := models.Load[models.CloudInitScript](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, c.Param("uuid"))
 	if err == nil && script == nil {
 		err = apiwrite.NotFound("Cloud-init script")
 	}
@@ -45,7 +49,7 @@ func CreateScript(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	script, err := c.Create("cloud_init_script", apiwrite.M("team_id", c.P.TeamID, "name", in.Get("name"), "script", in.Get("script")))
+	script, err := models.Create[models.CloudInitScript](c.Ctx, apiwrite.M("team_id", c.P.TeamID, "name", in.Get("name"), "script", in.Get("script")))
 	if err != nil {
 		return nil, err
 	}
@@ -72,10 +76,7 @@ func UpdateScript(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, apiwrite.Invalid(errs)
 	}
 	changes := in.Only("name", "script")
-	if err := script.Fill(changes.Map); err != nil {
-		return nil, err
-	}
-	if err := c.Save(script); err != nil {
+	if err := models.Update(c.Ctx, script, changes.Map); err != nil {
 		return nil, err
 	}
 	fields := slices.DeleteFunc([]string{"name", "script"}, func(field string) bool { return !changes.Has(field) })
@@ -84,7 +85,7 @@ func UpdateScript(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Audit("api.cloud_init_script.updated", context); err != nil {
 		return nil, err
 	}
-	if err := c.Refresh(script); err != nil {
+	if err := models.Refresh(c.Ctx, script); err != nil {
 		return nil, err
 	}
 	return scriptReply(c, 200, script)
@@ -95,7 +96,7 @@ func DeleteScript(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := c.Delete(script); err != nil {
+	if err := models.Delete(c.Ctx, script); err != nil {
 		return nil, err
 	}
 	if err := c.Audit("api.cloud_init_script.deleted", scriptContext(c, script)); err != nil {

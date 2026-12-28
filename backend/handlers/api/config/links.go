@@ -8,6 +8,7 @@ import (
 	"app/internal/configlinks"
 	"app/internal/notify"
 	"app/internal/projectconfig"
+	"app/models"
 )
 
 const autoApplyMessage = "A link with auto_apply needs the deploy ability. Send auto_apply=false to approve each change."
@@ -53,7 +54,7 @@ func CreateLink(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	if link.IsGit() {
 		link.QueuePlan(c.Unit, "link")
-		settings, err := c.Load("instance_settings", "id=0")
+		settings, err := models.Load[models.InstanceSettings](c.Ctx, "id=0")
 		if err != nil {
 			return nil, err
 		}
@@ -61,7 +62,7 @@ func CreateLink(c *apiwrite.Call) (*apiwrite.Response, error) {
 		for _, provider := range []string{"github", "gitlab", "gitea", "bitbucket"} {
 			urls.Set(provider, base+"/webhooks/source/"+provider+"/events/manual")
 		}
-		body.Set("webhook_secret", record.Get("webhook_secret"))
+		body.Set("webhook_secret", record.WebhookSecret.Text(c.Crypt))
 		body.Set("webhook_urls", urls)
 	}
 	return apiwrite.JSON(201, body)
@@ -71,11 +72,11 @@ type linkRequest struct {
 	*apiwrite.Call
 	link        *projectconfig.Link
 	environment *apiwrite.Resource
-	revision    *apiwrite.Record
+	revision    *models.EnvironmentConfigRevision
 }
 
 // open finds the environment of a link that the caller can see.
-func (r *linkRequest) open(record *apiwrite.Record, label string) error {
+func (r *linkRequest) open(record *models.EnvironmentConfigLink, label string) error {
 	if record == nil {
 		return apiwrite.NotFound(label)
 	}
@@ -83,7 +84,7 @@ func (r *linkRequest) open(record *apiwrite.Record, label string) error {
 	if r.link, err = projectconfig.LinkOf(r.Unit, record); err != nil {
 		return err
 	}
-	if r.environment, err = r.Find("environment", r.link.Environment.UUID()); apiwrite.IsNotFound(err) {
+	if r.environment, err = r.Find("environment", r.link.Environment.UUID); apiwrite.IsNotFound(err) {
 		return apiwrite.NotFound(label)
 	}
 	return err
@@ -91,7 +92,7 @@ func (r *linkRequest) open(record *apiwrite.Record, label string) error {
 
 func links(handle func(*linkRequest) (*apiwrite.Response, error)) apiwrite.Handler {
 	return func(c *apiwrite.Call) (*apiwrite.Response, error) {
-		record, err := c.Load("environment_config_link", "uuid=$1", c.Param("uuid"))
+		record, err := models.Load[models.EnvironmentConfigLink](c.Ctx, "uuid=$1", c.Param("uuid"))
 		if err != nil {
 			return nil, err
 		}
@@ -105,14 +106,14 @@ func links(handle func(*linkRequest) (*apiwrite.Response, error)) apiwrite.Handl
 
 func revisions(handle func(*linkRequest) (*apiwrite.Response, error)) apiwrite.Handler {
 	return func(c *apiwrite.Call) (*apiwrite.Response, error) {
-		revision, err := c.Load("environment_config_revision", "uuid=$1", c.Param("uuid"))
+		revision, err := models.Load[models.EnvironmentConfigRevision](c.Ctx, "uuid=$1", c.Param("uuid"))
 		if err != nil {
 			return nil, err
 		}
 		if revision == nil {
 			return nil, apiwrite.NotFound("Revision")
 		}
-		record, err := c.Load("environment_config_link", "id=$1", revision.Raw("link_id"))
+		record, err := models.Load[models.EnvironmentConfigLink](c.Ctx, "id=$1", revision.LinkID)
 		if err != nil {
 			return nil, err
 		}
@@ -132,7 +133,7 @@ func (r *linkRequest) admin(message string) error {
 }
 
 func (r *linkRequest) showLink() (*apiwrite.Response, error) {
-	body, err := projectconfig.LinkView(r.Unit, r.link.Record)
+	body, err := projectconfig.LinkView(r.Unit, r.link.EnvironmentConfigLink)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +186,7 @@ var ApproveRevision = revisions(func(r *linkRequest) (*apiwrite.Response, error)
 	if !r.P.Allows("delete", r.environment.Project, r.environment.Environment, "") {
 		return nil, apiwrite.FailMessage(403, "Approving needs delete access to the environment.")
 	}
-	if r.revision.Raw("status") != projectconfig.WaitingApproval {
+	if r.revision.Status != projectconfig.WaitingApproval {
 		return nil, apiwrite.FailMessage(422, "This revision does not wait for approval.")
 	}
 	in, err := r.All()

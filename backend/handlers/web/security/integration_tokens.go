@@ -11,14 +11,15 @@ import (
 	"app/internal/phptime"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/models"
 )
 
 // settingsFields are the keys of metadata that the forms edit.
 var settingsFields = []string{"base_url", "client_id", "namespace", "timeout"}
 
-func integrationProps(c *webauth.Context, u *apiwrite.Unit, token *apiwrite.Record) (inertia.Props, error) {
+func integrationProps(c *webauth.Context, u *apiwrite.Unit, token *models.IntegrationToken) (inertia.Props, error) {
 	rows, err := u.Tx.QueryContext(c, `SELECT id,name,account_name,(SELECT count(*) FROM managed_dns_records r WHERE r.dns_provider_zone_id=z.id)
- FROM dns_provider_zones z WHERE integration_token_id=$1 ORDER BY name`, token.ID())
+ FROM dns_provider_zones z WHERE integration_token_id=$1 ORDER BY name`, token.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +37,7 @@ func integrationProps(c *webauth.Context, u *apiwrite.Unit, token *apiwrite.Reco
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	metadata, settings := object(token.Get("metadata")), inertia.Props{}
+	metadata, settings := object(token.Metadata.Decode()), inertia.Props{}
 	for _, item := range metadata {
 		for _, field := range settingsFields {
 			if item.Name == field {
@@ -48,16 +49,16 @@ func integrationProps(c *webauth.Context, u *apiwrite.Unit, token *apiwrite.Reco
 	if t, ok := phptime.Parse(apiwrite.String(metadata.Get("zones_synced_at"))); ok {
 		synced = phptime.Ago(t, c.App.Now())
 	}
-	capabilities := token.Get("capabilities")
+	capabilities := token.Capabilities.Decode()
 	if capabilities == nil {
 		capabilities = []any{}
 	}
-	name, forDNS := integrationtokens.Provider(token.Text("provider"))
+	name, forDNS := integrationtokens.Provider(token.Provider)
 	automatic, proxied := integrationtokens.Flags(token)
 	link := func(action string) string {
-		return c.Path("security.integration-tokens."+action, "token_uuid", token.UUID())
+		return c.Path("security.integration-tokens."+action, "token_uuid", token.UUID)
 	}
-	return inertia.P("uuid", token.UUID(), "name", token.Get("name"), "provider", token.Get("provider"), "providerName", name, "isDnsProvider", forDNS,
+	return inertia.P("uuid", token.UUID, "name", token.Name, "provider", token.Provider, "providerName", name, "isDnsProvider", forDNS,
 		"capabilities", capabilities, "metadata", settings, "automaticDns", automatic, "proxiedDns", proxied, "dnsZonesCount", len(zones), "zones", zones,
 		"zonesSyncedAgo", synced, "canUpdate", c.Team.Admin(), "urls", inertia.P("update", link("update"), "zones", link("zones"), "delete", link("destroy"))), nil
 }
@@ -70,7 +71,7 @@ func integrationList(c *webauth.Context, errs inertia.Props) (*webauth.Response,
 	}
 	list := []inertia.Props{}
 	err := c.Write(func(u *apiwrite.Unit) error {
-		tokens, err := u.List("integration_token", "created_at DESC", "team_id=$1", c.Team.ID)
+		tokens, err := models.List[models.IntegrationToken](u.Ctx, "created_at DESC", "team_id=$1", c.Team.ID)
 		if err != nil {
 			return err
 		}
@@ -155,8 +156,8 @@ func CreateIntegrationToken(c *webauth.Context, show func(errs inertia.Props) (*
 			if err != nil {
 				return err
 			}
-			return u.Audit("ui.integration_token.created", apiwrite.M("team_id", c.Team.ID, "integration_token_uuid", token.UUID(),
-				"integration_token_name", token.Get("name"), "provider", provider))
+			return u.Audit("ui.integration_token.created", apiwrite.M("team_id", c.Team.ID, "integration_token_uuid", token.UUID,
+				"integration_token_name", token.Name, "provider", provider))
 		})
 	}
 	if err != nil {
@@ -170,11 +171,17 @@ func CreateIntegrationToken(c *webauth.Context, show func(errs inertia.Props) (*
 	return show(nil)
 }
 
-func withIntegration(c *webauth.Context, fn func(call *apiwrite.Call, token *apiwrite.Record) error) error {
+func withIntegration(c *webauth.Context, fn func(call *apiwrite.Call, token *models.IntegrationToken) error) error {
 	return c.Write(func(u *apiwrite.Unit) error {
-		token, err := find(c, u, "integration_token", c.Params["token_uuid"], "")
+		token, err := models.Load[models.IntegrationToken](u.Ctx, "team_id=$1 AND uuid=$2", c.Team.ID, c.Params["token_uuid"])
 		if err != nil {
 			return err
+		}
+		if token == nil {
+			return webauth.NotFound
+		}
+		if !c.Team.Admin() {
+			return webauth.Forbidden
 		}
 		return fn(&apiwrite.Call{Unit: u, R: c.R}, token)
 	})
@@ -185,9 +192,9 @@ func UpdateIntegrationToken(c *webauth.Context) (*webauth.Response, error) {
 	var errs *apiwrite.Errors
 	var uuid string
 	opened := false
-	err := withIntegration(c, func(call *apiwrite.Call, token *apiwrite.Record) error {
-		opened, uuid = true, token.UUID()
-		provider := token.Text("provider")
+	err := withIntegration(c, func(call *apiwrite.Call, token *models.IntegrationToken) error {
+		opened, uuid = true, token.UUID
+		provider := token.Provider
 		messages := apiwrite.Messages{"attributes.token": "new token"}
 		for key, text := range integrationMessages {
 			messages[key] = text
@@ -236,13 +243,13 @@ func RefreshZones(c *webauth.Context) (*webauth.Response, error) {
 	var name string
 	var count int64
 	opened := false
-	err := withIntegration(c, func(call *apiwrite.Call, token *apiwrite.Record) error {
+	err := withIntegration(c, func(call *apiwrite.Call, token *models.IntegrationToken) error {
 		opened = true
-		name, _ = integrationtokens.Provider(token.Text("provider"))
+		name, _ = integrationtokens.Provider(token.Provider)
 		if _, err := dns.New(call.Unit).SyncZones(token); err != nil {
 			return err
 		}
-		return call.Tx.QueryRowContext(c, "SELECT count(*) FROM dns_provider_zones WHERE integration_token_id=$1", token.ID()).Scan(&count)
+		return call.Tx.QueryRowContext(c, "SELECT count(*) FROM dns_provider_zones WHERE integration_token_id=$1", token.ID).Scan(&count)
 	})
 	if err != nil && !opened {
 		return nil, err
@@ -258,7 +265,7 @@ func RefreshZones(c *webauth.Context) (*webauth.Response, error) {
 
 func DeleteIntegrationToken(c *webauth.Context) (*webauth.Response, error) {
 	blocker := ""
-	err := withIntegration(c, func(call *apiwrite.Call, token *apiwrite.Record) (err error) {
+	err := withIntegration(c, func(call *apiwrite.Call, token *models.IntegrationToken) (err error) {
 		blocker, err = integrationtokens.Remove(call, token, "ui")
 		return err
 	})

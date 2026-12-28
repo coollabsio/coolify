@@ -140,7 +140,7 @@ func quotedWords(words []string) string {
 // build, so a variable for some services is a build argument in the Compose file.
 func (d *deployment) scopeComposeEnvironment(file *php.Array) {
 	scopes := d.composeEnvironmentScopes()
-	if yes(d.setting, "use_build_secrets") || d.buildArgs == nil {
+	if d.setting.UseBuildSecrets || d.buildArgs == nil {
 		return
 	}
 	services := composeServices(file)
@@ -230,8 +230,11 @@ func (d *deployment) composeEnvironmentScopes() *php.Array {
 		}
 		variables, err := owner.List(d.pullRequest != 0)
 		for _, variable := range variables {
-			if services, ok := php.DecodeJSON(apiwrite.String(variable.Raw("compose_services"))).(*php.Array); ok {
-				scopes.Set(variable.Text("key"), services)
+			if variable.ComposeServices == nil {
+				continue
+			}
+			if services, ok := php.DecodeJSON(string(*variable.ComposeServices)).(*php.Array); ok {
+				scopes.Set(variable.Key, services)
 			}
 		}
 		return err

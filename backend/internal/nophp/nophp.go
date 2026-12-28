@@ -5,16 +5,13 @@ package nophp
 import (
 	"fmt"
 	"log"
-	"os"
-	"strconv"
 	"sync/atomic"
+
+	"app/internal/config"
 )
 
 // On reads COOLIFY_GO_ONLY, which is off by default.
-func On() bool {
-	on, err := strconv.ParseBool(os.Getenv("COOLIFY_GO_ONLY"))
-	return err == nil && on
-}
+func On() bool { return config.Get().GoOnly }
 
 var refused atomic.Int64
 

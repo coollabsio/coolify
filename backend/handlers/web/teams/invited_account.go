@@ -6,11 +6,12 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/identity"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // inviteAccount gives the account of an email address a new temporary password. It makes the account when there is none.
 func inviteAccount(c *webauth.Context, u *apiwrite.Unit, email, password string) error {
-	user, err := u.Load("user", "email=$1", email)
+	user, err := models.Load[models.User](u.Ctx, "email=$1", email)
 	if err != nil {
 		return err
 	}
@@ -27,6 +28,5 @@ func inviteAccount(c *webauth.Context, u *apiwrite.Unit, email, password string)
 	if err != nil {
 		return err
 	}
-	user.SetRaw("password", hashed)
-	return u.Save(user)
+	return models.Update(u.Ctx, user, apiwrite.M("password", hashed))
 }

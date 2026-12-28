@@ -1,0 +1,124 @@
+package models
+
+import "time"
+
+// Application is a row of applications.
+type Application struct {
+	ID                              int64      `db:"id" json:"id"`
+	RepositoryProjectID             *int64     `db:"repository_project_id" json:"repository_project_id"`
+	UUID                            string     `db:"uuid" json:"uuid"`
+	Name                            string     `db:"name" json:"name"`
+	FQDN                            *string    `db:"fqdn" json:"fqdn"`
+	ConfigHash                      *string    `db:"config_hash" json:"config_hash"`
+	GitRepository                   string     `db:"git_repository" json:"git_repository"`
+	GitBranch                       string     `db:"git_branch" json:"git_branch"`
+	GitCommitSha                    string     `db:"git_commit_sha" json:"git_commit_sha"`
+	GitFullURL                      *string    `db:"git_full_url" json:"git_full_url"`
+	DockerRegistryImageName         *string    `db:"docker_registry_image_name" json:"docker_registry_image_name"`
+	DockerRegistryImageTag          *string    `db:"docker_registry_image_tag" json:"docker_registry_image_tag"`
+	BuildPack                       string     `db:"build_pack" json:"build_pack"`
+	StaticImage                     string     `db:"static_image" json:"static_image"`
+	InstallCommand                  *string    `db:"install_command" json:"-"`
+	BuildCommand                    *string    `db:"build_command" json:"-"`
+	StartCommand                    *string    `db:"start_command" json:"-"`
+	PortsExposes                    *string    `db:"ports_exposes" json:"ports_exposes"`
+	PortsMappings                   *string    `db:"ports_mappings" json:"ports_mappings"`
+	BaseDirectory                   string     `db:"base_directory" json:"base_directory"`
+	PublishDirectory                *string    `db:"publish_directory" json:"publish_directory"`
+	HealthCheckPath                 string     `db:"health_check_path" json:"health_check_path"`
+	HealthCheckPort                 *string    `db:"health_check_port" json:"health_check_port"`
+	HealthCheckHost                 string     `db:"health_check_host" json:"health_check_host"`
+	HealthCheckMethod               string     `db:"health_check_method" json:"health_check_method"`
+	HealthCheckReturnCode           int64      `db:"health_check_return_code" json:"health_check_return_code"`
+	HealthCheckScheme               string     `db:"health_check_scheme" json:"health_check_scheme"`
+	HealthCheckResponseText         *string    `db:"health_check_response_text" json:"-"`
+	HealthCheckInterval             int64      `db:"health_check_interval" json:"health_check_interval"`
+	HealthCheckTimeout              int64      `db:"health_check_timeout" json:"health_check_timeout"`
+	HealthCheckRetries              int64      `db:"health_check_retries" json:"health_check_retries"`
+	HealthCheckStartPeriod          int64      `db:"health_check_start_period" json:"health_check_start_period"`
+	LimitsMemory                    string     `db:"limits_memory" json:"limits_memory"`
+	LimitsMemorySwap                string     `db:"limits_memory_swap" json:"limits_memory_swap"`
+	LimitsMemorySwappiness          int64      `db:"limits_memory_swappiness" json:"limits_memory_swappiness"`
+	LimitsMemoryReservation         string     `db:"limits_memory_reservation" json:"limits_memory_reservation"`
+	LimitsCPUs                      string     `db:"limits_cpus" json:"limits_cpus"`
+	LimitsCpuset                    *string    `db:"limits_cpuset" json:"limits_cpuset"`
+	LimitsCPUShares                 int64      `db:"limits_cpu_shares" json:"limits_cpu_shares"`
+	Status                          string     `db:"status" json:"status"`
+	PreviewURLTemplate              string     `db:"preview_url_template" json:"preview_url_template"`
+	DestinationType                 *string    `db:"destination_type" json:"destination_type"`
+	DestinationID                   *int64     `db:"destination_id" json:"destination_id"`
+	SourceType                      *string    `db:"source_type" json:"source_type"`
+	SourceID                        *int64     `db:"source_id" json:"source_id"`
+	PrivateKeyID                    *int64     `db:"private_key_id" json:"private_key_id"`
+	EnvironmentID                   int64      `db:"environment_id" json:"environment_id"`
+	CreatedAt                       *time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt                       *time.Time `db:"updated_at" json:"updated_at"`
+	Description                     *string    `db:"description" json:"description"`
+	Dockerfile                      *string    `db:"dockerfile" json:"-"`
+	HealthCheckEnabled              bool       `db:"health_check_enabled" json:"health_check_enabled"`
+	DockerfileLocation              *string    `db:"dockerfile_location" json:"dockerfile_location"`
+	CustomLabels                    *string    `db:"custom_labels" json:"-"`
+	DockerfileTargetBuild           *string    `db:"dockerfile_target_build" json:"dockerfile_target_build"`
+	ManualWebhookSecretGitHub       *Secret    `db:"manual_webhook_secret_github" json:"-"`
+	ManualWebhookSecretGitLab       *Secret    `db:"manual_webhook_secret_gitlab" json:"-"`
+	DockerComposeLocation           *string    `db:"docker_compose_location" json:"docker_compose_location"`
+	DockerCompose                   *string    `db:"docker_compose" json:"-"`
+	DockerComposeRaw                *string    `db:"docker_compose_raw" json:"-"`
+	DockerComposeDomains            *string    `db:"docker_compose_domains" json:"docker_compose_domains"`
+	DeletedAt                       *time.Time `db:"deleted_at" json:"deleted_at"`
+	DockerComposeCustomStartCommand *string    `db:"docker_compose_custom_start_command" json:"-"`
+	DockerComposeCustomBuildCommand *string    `db:"docker_compose_custom_build_command" json:"-"`
+	SwarmReplicas                   int64      `db:"swarm_replicas" json:"swarm_replicas"`
+	SwarmPlacementConstraints       *string    `db:"swarm_placement_constraints" json:"swarm_placement_constraints"`
+	ManualWebhookSecretBitbucket    *Secret    `db:"manual_webhook_secret_bitbucket" json:"-"`
+	CustomDockerRunOptions          *string    `db:"custom_docker_run_options" json:"-"`
+	PostDeploymentCommand           *string    `db:"post_deployment_command" json:"-"`
+	PostDeploymentCommandContainer  *string    `db:"post_deployment_command_container" json:"post_deployment_command_container"`
+	PreDeploymentCommand            *string    `db:"pre_deployment_command" json:"-"`
+	PreDeploymentCommandContainer   *string    `db:"pre_deployment_command_container" json:"pre_deployment_command_container"`
+	WatchPaths                      *string    `db:"watch_paths" json:"watch_paths"`
+	CustomHealthcheckFound          bool       `db:"custom_healthcheck_found" json:"custom_healthcheck_found"`
+	ManualWebhookSecretGitea        *Secret    `db:"manual_webhook_secret_gitea" json:"-"`
+	Redirect                        string     `db:"redirect" json:"redirect"`
+	ComposeParsingVersion           string     `db:"compose_parsing_version" json:"compose_parsing_version"`
+	LastOnlineAt                    time.Time  `db:"last_online_at" json:"last_online_at"`
+	CustomNginxConfiguration        *string    `db:"custom_nginx_configuration" json:"-"`
+	CustomNetworkAliases            *string    `db:"custom_network_aliases" json:"custom_network_aliases"`
+	IsHTTPBasicAuthEnabled          bool       `db:"is_http_basic_auth_enabled" json:"is_http_basic_auth_enabled"`
+	HTTPBasicAuthUsername           *string    `db:"http_basic_auth_username" json:"http_basic_auth_username"`
+	HTTPBasicAuthPassword           *Secret    `db:"http_basic_auth_password" json:"-"`
+	RestartCount                    int64      `db:"restart_count" json:"restart_count"`
+	LastRestartAt                   *time.Time `db:"last_restart_at" json:"last_restart_at"`
+	LastRestartType                 *string    `db:"last_restart_type" json:"last_restart_type"`
+	HealthCheckType                 string     `db:"health_check_type" json:"health_check_type"`
+	HealthCheckCommand              *string    `db:"health_check_command" json:"-"`
+	MaxRestartCount                 int64      `db:"max_restart_count" json:"max_restart_count"`
+	NoindexDomains                  *JSON      `db:"noindex_domains" json:"noindex_domains"`
+	DomainDNSStatuses               *JSON      `db:"domain_dns_statuses" json:"-"`
+	ContainerPresent                *bool      `db:"container_present" json:"container_present"`
+	RestartLimitReached             bool       `db:"restart_limit_reached" json:"restart_limit_reached"`
+	DomainPortOverrides             *JSON      `db:"domain_port_overrides" json:"-"`
+	IsMaintenanceEnabled            bool       `db:"is_maintenance_enabled" json:"is_maintenance_enabled"`
+	MaintenancePage                 *string    `db:"maintenance_page" json:"maintenance_page"`
+	HTTPBasicAuthHashAlgorithm      string     `db:"http_basic_auth_hash_algorithm" json:"http_basic_auth_hash_algorithm"`
+	HTTPBasicAuthBcryptCost         int64      `db:"http_basic_auth_bcrypt_cost" json:"http_basic_auth_bcrypt_cost"`
+	HTTPBasicAuthArgon2idMemoryCost int64      `db:"http_basic_auth_argon2id_memory_cost" json:"http_basic_auth_argon2id_memory_cost"`
+	HTTPBasicAuthArgon2idTimeCost   int64      `db:"http_basic_auth_argon2id_time_cost" json:"http_basic_auth_argon2id_time_cost"`
+	IPAllowlist                     *string    `db:"ip_allowlist" json:"ip_allowlist"`
+	GitHTTPSUsername                *string    `db:"git_https_username" json:"git_https_username"`
+	GitHTTPSPassword                *Secret    `db:"git_https_password" json:"-"`
+	DockerComposeImageOverrides     *JSON      `db:"docker_compose_image_overrides" json:"docker_compose_image_overrides"`
+	GitSSHKnownHosts                *string    `db:"git_ssh_known_hosts" json:"git_ssh_known_hosts"`
+	ConfigKey                       *string    `db:"config_key" json:"config_key"`
+	IsArchiveSource                 bool       `db:"is_archive_source" json:"is_archive_source"`
+	Replicas                        int64      `db:"replicas" json:"replicas"`
+	LoadBalancerStrategy            string     `db:"load_balancer_strategy" json:"load_balancer_strategy"`
+	IsStickySessionEnabled          bool       `db:"is_sticky_session_enabled" json:"is_sticky_session_enabled"`
+	StickySessionCookieName         string     `db:"sticky_session_cookie_name" json:"sticky_session_cookie_name"`
+	StickySessionMaxAge             *int64     `db:"sticky_session_max_age" json:"sticky_session_max_age"`
+	CustomDockerBuildOptions        *string    `db:"custom_docker_build_options" json:"-"`
+}
+
+func (Application) TableName() string  { return "applications" }
+func (Application) RecordKind() string { return "application" }
+func (Application) softDeletes()       {}

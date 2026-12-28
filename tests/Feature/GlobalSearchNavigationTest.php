@@ -52,7 +52,6 @@ it('lists every instance settings page for the root team', function () {
         route('settings.email'),
         route('settings.oauth'),
         route('settings.image-scanning'),
-        route('settings.workers'),
     );
 });
 

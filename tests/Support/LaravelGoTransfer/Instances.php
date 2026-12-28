@@ -153,7 +153,7 @@ final class Instances
 
             return ['status' => $response->status(), 'body' => $response->json()];
         }
-        $process = new Process([getenv('LARAVEL_GO_BINARY'), '--request'], base_path(), $this->world->goEnvironment() + [
+        $process = new Process([getenv('LARAVEL_GO_COOLIFY'), 'api', '--request'], base_path(), $this->world->goEnvironment() + [
             'APP_KEY' => config('app.key'),
             'DATABASE_URL' => LaravelGoDatabases::url(config('database.connections.pgsql.database')),
             'COOLIFY_ROOT' => base_path(),

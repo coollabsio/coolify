@@ -11,7 +11,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
-	"app/internal/composestore"
+
 	"app/internal/inertia"
 	"app/internal/previews"
 	"app/internal/remote"
@@ -190,14 +190,9 @@ func updatePreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.I
 	}
 	before, after := compose.SplitDomain(row.url), compose.SplitDomain(domain)
 	moved := before.Scheme != after.Scheme || php.Lower(before.Host) != php.Lower(after.Host)
-	if after.Port == "" {
-		if overrides := composestore.PortOverrides(editor.preview); overrides != nil {
-			overrides.Delete(compose.DomainWithoutPort(row.url))
-			overrides.Delete(compose.DomainWithoutPort(domain))
-			if err := editor.setPorts(overrides); err != nil {
-				return nil, err
-			}
-		}
+	if after.Port == "" && editor.ports != nil {
+		editor.ports.Delete(compose.DomainWithoutPort(row.url))
+		editor.ports.Delete(compose.DomainWithoutPort(domain))
 	}
 	row.url = domain
 	if moved {

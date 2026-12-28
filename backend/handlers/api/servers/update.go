@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/remote"
 	"app/internal/servers"
+	"app/models"
 )
 
 var updateFields = strings.Fields(`name description ip port user private_key_uuid server_role is_build_server instant_validate proxy_type
@@ -95,7 +96,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		changes.Set("private_key_id", key.ID())
+		changes.Set("private_key_id", key.ID)
 		c.KeepServerKey(server)
 	}
 	if in.Has("server_disk_usage_check_frequency") && !apiwrite.ValidateCron(in.Text("server_disk_usage_check_frequency")) {
@@ -104,11 +105,11 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := roleConflict(in); err != nil {
 		return nil, err
 	}
-	settings, err := c.ServerSettings(server.ID())
+	settings, err := models.SettingsOf(c.Ctx, server.ID())
 	if err != nil {
 		return nil, err
 	}
-	isBuild := apiwrite.ServerRole(settings) == "build"
+	isBuild := settings.EffectiveRole() == "build"
 	role := ""
 	if in.Filled("server_role") {
 		role = in.Text("server_role")
@@ -130,7 +131,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	if role == "deployment" {
-		runners, err := c.Exists("github_runner_configs WHERE server_id=$1 AND is_enabled", server.ID())
+		runners, err := models.Exists[models.GithubRunnerConfig](c.Ctx, "server_id=$1 AND is_enabled", server.ID())
 		if err != nil {
 			return nil, err
 		}
@@ -152,12 +153,12 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	// The events of the server can write to the settings row.
-	if err := c.Refresh(settings); err != nil {
+	if err := models.Refresh(c.Ctx, settings); err != nil {
 		return nil, err
 	}
 	if role != "" {
 		// Through the model: its events turn Sentinel off on a build server.
-		if err := save(c, settings, apiwrite.M("server_role", role, "is_build_server", role == "build")); err != nil {
+		if err := models.Update(c.Ctx, settings, apiwrite.M("server_role", role, "is_build_server", role == "build")); err != nil {
 			return nil, err
 		}
 	}
@@ -183,7 +184,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	if addresses := in.Only("public_ipv4", "public_ipv6"); addresses.Len() > 0 && server.ID() != 0 && apiwrite.ServerIP(server) != "host.docker.internal" {
-		if err := save(c, settings, addresses.Map); err != nil {
+		if err := models.Update(c.Ctx, settings, addresses.Map); err != nil {
 			return nil, err
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/gitsource"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 var (
@@ -21,11 +22,11 @@ var (
 // Nothing is stored or applied. The comment has keys and kinds of changes, never values.
 func CommentPlan(u *apiwrite.Unit, linkID, pullRequest int64, head string) error {
 	link, err := loadLink(u, linkID)
-	if err != nil || link == nil || link.Raw("source_type") != `App\Models\GithubApp` {
+	if err != nil || link == nil || phpvalue.OrEmpty(link.SourceType) != `App\Models\GithubApp` {
 		return err
 	}
-	var project string
-	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT name FROM projects WHERE id=$1", link.Environment.Raw("project_id")).Scan(&project); err != nil {
+	project, err := models.Value[models.Project, string](u.Ctx, "name", "id=$1", link.Environment.ProjectID)
+	if err != nil {
 		return err
 	}
 	repo := link.newCheckout(u, head)
@@ -45,11 +46,11 @@ func CommentPlan(u *apiwrite.Unit, linkID, pullRequest int64, head string) error
 	if err != nil {
 		return err
 	}
-	marker := "<!-- coolify-config-plan:" + link.UUID() + " -->"
-	body = marker + "\n### coolify.json plan for " + project + " / " + link.Environment.Text("name") + "\n\nCommit `" + head[:min(7, len(head))] +
+	marker := "<!-- coolify-config-plan:" + link.UUID + " -->"
+	body = marker + "\n### coolify.json plan for " + project + " / " + link.Environment.Name + "\n\nCommit `" + head[:min(7, len(head))] +
 		"`. Nothing is applied until the pull request is merged.\n\n" + body
 
-	repository := "/repos/" + gitsource.Slug(link.Text("repository")) + "/issues/"
+	repository := "/repos/" + gitsource.Slug(phpvalue.OrEmpty(link.Repository)) + "/issues/"
 	comments := fmt.Sprint(repository, pullRequest, "/comments")
 	list, _, err := client.GithubAPI(u.Ctx, source, comments+"?per_page=100", "get", nil, true, 0)
 	if err != nil {
@@ -79,7 +80,7 @@ func (c *checkout) commentBody(u *apiwrite.Unit) (body string, unchanged bool) {
 		return unread, false
 	}
 	if file.Missing {
-		return "coolify.json was not found at `" + l.Text("file_path") + "`.", false
+		return "coolify.json was not found at `" + l.FilePath + "`.", false
 	}
 	environment, err := l.Resolve(u, file.Contents)
 	var plan *Plan

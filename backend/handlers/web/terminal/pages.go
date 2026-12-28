@@ -5,13 +5,13 @@ package terminal
 
 import (
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 
 	"app/handlers/web/resources"
 	webservers "app/handlers/web/servers"
 	"app/internal/apiwrite"
+	settings "app/internal/config"
 	"app/internal/dockerconf"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
@@ -23,7 +23,7 @@ const adminsOnly = "Access to terminal functionality is restricted to team admin
 
 // config is ContainerTerminalController::config(): the address of the terminal server for the browser.
 func config() inertia.Props {
-	return inertia.P("protocol", os.Getenv("TERMINAL_PROTOCOL"), "host", os.Getenv("TERMINAL_HOST"), "port", os.Getenv("TERMINAL_PORT"))
+	return inertia.P("protocol", settings.Get().Terminal.Protocol, "host", settings.Get().Terminal.Host, "port", settings.Get().Terminal.Port)
 }
 
 func title(name string) string { return phpvalue.Limit(name, 10) + " > Terminal | Coolify" }

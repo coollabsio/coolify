@@ -14,7 +14,7 @@ import (
 )
 
 // jobVariable names the class of the live job in the environment of each command that the job starts. All jobs run in one
-// process, so HorizonNodeDrainer finds the commands of the jobs that it stops with it.
+// process, so worker:drain finds the commands of the jobs that it stops with it.
 const jobVariable = "COOLIFY_GO_JOB"
 
 type jobKey struct{}

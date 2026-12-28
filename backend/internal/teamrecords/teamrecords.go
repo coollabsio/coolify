@@ -17,6 +17,7 @@ import (
 
 	// The model events of shared variables.
 	_ "app/internal/envvars"
+	"app/models"
 )
 
 func init() {
@@ -72,15 +73,22 @@ func steps(u *apiwrite.Unit, team int64) ([]step, error) {
 			return nil, err
 		}
 	}
-	for _, records := range []struct{ kind, where string }{{"tag", ""}, {"shared_environment_variable", " AND type='team'"}, {"s3_storage", ""}} {
+	tags, err := models.List[models.Tag](u.Ctx, "id", "team_id=$1", team)
+	if err != nil {
+		return nil, err
+	}
+	for _, tag := range tags {
+		list = append(list, func(u *apiwrite.Unit) error { return models.Delete(u.Ctx, tag) })
+	}
+	for _, records := range []struct{ kind, where string }{{"shared_environment_variable", " AND type='team'"}, {"s3_storage", ""}} {
 		if err := remove(records.kind, records.where); err != nil {
 			return nil, err
 		}
 	}
 	return append(list, func(u *apiwrite.Unit) error {
-		_, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM image_scan_policies WHERE scope_type=$1 AND scope_id=$2`, apiwrite.ModelOf("team").Class, team)
+		_, err := models.DeleteWhere[models.ImageScanPolicy](u.Ctx, "scope_type=$1 AND scope_id=$2", apiwrite.ModelOf("team").Class, team)
 		if err == nil {
-			_, err = u.Tx.ExecContext(u.Ctx, `DELETE FROM image_scan_ignores WHERE team_id=$1`, team)
+			_, err = models.DeleteWhere[models.ImageScanIgnore](u.Ctx, "team_id=$1", team)
 		}
 		return err
 	}), nil
@@ -116,29 +124,29 @@ func Delete(ctx context.Context, write *apiwrite.Service, id int64) error {
 		return err
 	}
 	return write.InTx(ctx, func(u *apiwrite.Unit) error {
-		team, err := u.Load("team", "id=$1", id)
+		team, err := models.Load[models.Team](u.Ctx, "id=$1", id)
 		if err != nil || team == nil {
 			return err
 		}
-		return u.Delete(team)
+		return models.Delete(u.Ctx, team)
 	})
 }
 
 // revokeTokens is RevokeUserTeamTokens::forTeam().
 func revokeTokens(u *apiwrite.Unit, team int64) error {
 	user := apiwrite.ModelOf("user").Class
-	tokens, err := u.List("personal_access_token", "id", "team_id=$1 AND tokenable_type=$2", strconv.FormatInt(team, 10), user)
+	tokens, err := models.List[models.PersonalAccessToken](u.Ctx, "id", "team_id=$1 AND tokenable_type=$2", strconv.FormatInt(team, 10), user)
 	if err != nil {
 		return err
 	}
 	for _, token := range tokens {
-		if err := u.DeleteWithoutEvents(token); err != nil {
+		if err := models.Delete(u.Ctx, token); err != nil {
 			return err
 		}
 	}
 	for _, token := range tokens {
-		if err := u.Audit("system.api_token.revoked", apiwrite.M("team_id", apiwrite.Int(token.Raw("team_id")), "api_token_name", token.Raw("name"),
-			"token_owner_id", token.Raw("tokenable_id"), "reason", "team_deleted")); err != nil {
+		if err := u.Audit("system.api_token.revoked", apiwrite.M("team_id", team, "api_token_name", token.Name,
+			"token_owner_id", token.TokenableID, "reason", "team_deleted")); err != nil {
 			return err
 		}
 	}
@@ -165,7 +173,7 @@ func deleteAvatar(u *apiwrite.Unit, team *apiwrite.Record) error {
 		})
 		return nil
 	}
-	found, err := u.Exists("s3_storages WHERE id=$1 AND type='s3' AND is_usable", team.Raw("avatar_s3_storage_id"))
+	found, err := models.Exists[models.S3Storage](u.Ctx, "id=$1 AND type='s3' AND is_usable", team.Raw("avatar_s3_storage_id"))
 	if err != nil || !found {
 		return err
 	}

@@ -1,6 +1,10 @@
 package webauth
 
-import "database/sql"
+import (
+	"database/sql"
+
+	"app/internal/config"
+)
 
 // Settings are the columns of instance_settings that every page needs.
 type Settings struct {
@@ -60,7 +64,7 @@ func (s *Settings) TitlePrefix() string {
 
 // BaseURL is base_url(): the domain of the instance, or its public address. notify.BaseURL is the same for a record.
 func (s *Settings) BaseURL() string {
-	port := ":" + Setting("APP_PORT", "8000")
+	port := ":" + config.Get().Port
 	switch {
 	case s.FQDN != "" && s.FQDN != "0":
 		return s.FQDN
@@ -69,5 +73,5 @@ func (s *Settings) BaseURL() string {
 	case s.publicIPv6 != "":
 		return "http://[" + s.publicIPv6 + "]" + port
 	}
-	return Setting("APP_URL", "http://localhost")
+	return config.Get().App.URL
 }

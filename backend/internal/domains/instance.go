@@ -7,6 +7,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 // Place is where a resource is.
@@ -28,7 +30,7 @@ type Viewer interface {
 func InstanceConflicts(u *apiwrite.Unit, domain string, viewer Viewer) ([]any, error) {
 	c, wanted := &apiwrite.Call{Unit: u}, conflictKey(withoutSlash(domain))
 	conflicts := []any{}
-	applications, err := u.List("application", "id", "(fqdn IS NOT NULL OR custom_labels IS NOT NULL OR docker_compose_domains IS NOT NULL)")
+	applications, err := models.List[models.Application](u.Ctx, "id", "(fqdn IS NOT NULL OR custom_labels IS NOT NULL OR docker_compose_domains IS NOT NULL)")
 	if err != nil {
 		return nil, err
 	}
@@ -41,27 +43,27 @@ func InstanceConflicts(u *apiwrite.Unit, domain string, viewer Viewer) ([]any, e
 			if conflictKey(entry.domain) != wanted {
 				continue
 			}
-			conflict, err := describe(u, viewer, app, "application", entry.domain, entry.service)
+			conflict, err := describe(u, viewer, app.Name, app.UUID, app.EnvironmentID, "application", entry.domain, entry.service)
 			if err != nil {
 				return nil, err
 			}
 			conflicts = append(conflicts, conflict)
 		}
 	}
-	parts, err := u.List("service_application", "id", "fqdn<>'' AND service_id IN (SELECT id FROM services WHERE deleted_at IS NULL)")
+	parts, err := models.List[models.ServiceApplication](u.Ctx, "id", "fqdn<>'' AND service_id IN (SELECT id FROM services WHERE deleted_at IS NULL)")
 	if err != nil {
 		return nil, err
 	}
 	for _, part := range parts {
-		for domain := range strings.SplitSeq(part.Text("fqdn"), ",") {
+		for domain := range strings.SplitSeq(phpvalue.OrEmpty(part.FQDN), ",") {
 			if domain = withoutSlash(domain); domain == "" || conflictKey(domain) != wanted {
 				continue
 			}
-			service, err := u.Load("service", "id=$1", part.Raw("service_id"))
+			service, err := models.Lock[models.Service](u.Ctx, part.ServiceID)
 			if err != nil {
 				return nil, err
 			}
-			conflict, err := describe(u, viewer, service, "service", domain, "")
+			conflict, err := describe(u, viewer, service.Name, service.UUID, service.EnvironmentID, "service", domain, "")
 			if err != nil {
 				return nil, err
 			}
@@ -71,9 +73,9 @@ func InstanceConflicts(u *apiwrite.Unit, domain string, viewer Viewer) ([]any, e
 	return conflicts, nil
 }
 
-func describe(u *apiwrite.Unit, viewer Viewer, rec *apiwrite.Record, kind, domain, part string) (*apiwrite.Map, error) {
-	place := Place{Resource: rec.UUID()}
-	err := u.Tx.QueryRowContext(u.Ctx, "SELECT p.team_id,p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", rec.Raw("environment_id")).
+func describe(u *apiwrite.Unit, viewer Viewer, name, uuid string, environmentID int64, kind, domain, part string) (*apiwrite.Map, error) {
+	place := Place{Resource: uuid}
+	err := u.Tx.QueryRowContext(u.Ctx, "SELECT p.team_id,p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", environmentID).
 		Scan(&place.Team, &place.Project, &place.Environment)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
@@ -85,11 +87,11 @@ func describe(u *apiwrite.Unit, viewer Viewer, rec *apiwrite.Record, kind, domai
 	if !shown {
 		return hidden(domain, kind), nil
 	}
-	message := "Domain " + domain + " is already in use by " + kind + " '" + rec.Text("name") + "'"
+	message := "Domain " + domain + " is already in use by " + kind + " '" + name + "'"
 	if php.Truthy(part) {
 		message += " (service: " + part + ")"
 	}
-	conflict := apiwrite.M("domain", domain, "resource_name", rec.Get("name"), "resource_link", viewer.Link(kind, place), "resource_type", kind, "message", message)
+	conflict := apiwrite.M("domain", domain, "resource_name", name, "resource_link", viewer.Link(kind, place), "resource_type", kind, "message", message)
 	if php.Truthy(part) {
 		conflict.Set("service_name", part)
 	}

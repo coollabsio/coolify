@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/models"
 )
 
 // ForgetResources is ManagedDnsRecordCleanup::forgetResources(). It stops
@@ -21,10 +22,10 @@ func (m *Manager) ForgetResources(resources []*apiwrite.Record) error {
 		return err
 	}
 	for _, record := range records {
-		if err := m.deleteReferences(record, keys); err != nil {
+		if err := m.deleteReferences(record.ID, keys); err != nil {
 			return err
 		}
-		used, err := m.u.Exists("managed_dns_record_references WHERE managed_dns_record_id=$1", record.ID())
+		used, err := models.Exists[models.ManagedDnsRecordReference](m.u.Ctx, "managed_dns_record_id=$1", record.ID)
 		if err != nil {
 			return err
 		}
@@ -64,26 +65,23 @@ func (m *Manager) ParkResources(resources []*apiwrite.Record) ([]any, error) {
 	}
 	parked := []any{}
 	for _, record := range records {
-		shared, err := m.u.Exists("managed_dns_record_references WHERE managed_dns_record_id=$1 AND NOT resource_type||'|'||resource_id=ANY($2)", record.ID(), keyTexts(keys))
+		shared, err := models.Exists[models.ManagedDnsRecordReference](m.u.Ctx, "managed_dns_record_id=$1 AND NOT resource_type||'|'||resource_id=ANY($2)", record.ID, keyTexts(keys))
 		if err != nil {
 			return nil, err
 		}
 		if shared {
-			if err := m.deleteReferences(record, keys); err != nil {
+			if err := m.deleteReferences(record.ID, keys); err != nil {
 				return nil, err
 			}
 			continue
 		}
-		if !apiwrite.Bool(record.Get("owned")) {
+		if !record.Owned {
 			continue
 		}
-		if err := record.Set("owned", false); err != nil {
+		if err := models.Update(m.u.Ctx, record, apiwrite.M("owned", false)); err != nil {
 			return nil, err
 		}
-		if err := m.u.Save(record); err != nil {
-			return nil, err
-		}
-		parked = append(parked, record.ID())
+		parked = append(parked, record.ID)
 	}
 	return parked, nil
 }

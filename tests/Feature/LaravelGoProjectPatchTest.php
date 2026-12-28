@@ -94,7 +94,7 @@ it('updates project metadata through PHP and Go with matching permissions, cache
                 'COOLIFY_ROOT' => base_path(),
                 'COOLIFY_CLOUD' => 'false',
             ])->input(json_encode(['method' => 'PATCH', 'path' => $path, 'headers' => $headers, 'body' => $body], JSON_THROW_ON_ERROR))
-                ->start([getenv('LARAVEL_GO_BINARY'), '--request']);
+                ->start([getenv('LARAVEL_GO_COOLIFY'), 'api', '--request']);
         };
 
         $headers = ['Accept' => 'application/json', 'Content-Type' => 'application/json', 'User-Agent' => 'CoolifyParity/1'];
@@ -217,4 +217,4 @@ it('updates project metadata through PHP and Go with matching permissions, cache
         ->and(AuditEvent::where('event', 'api.project.updated')->count())->toBe($count);
     $resetRequest();
     $this->withToken($read)->getJson($path)->assertOk()->assertJsonPath('name', 'Back on PHP');
-})->skip(! getenv('LARAVEL_GO_BINARY') || ! getenv('TEST_REDIS_URL'), 'Requires scripts/test-laravel-go.');
+})->skip(! getenv('LARAVEL_GO_COOLIFY') || ! getenv('TEST_REDIS_URL'), 'Requires scripts/test-laravel-go.');

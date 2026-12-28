@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/phptime"
+	"app/models"
 )
 
 // dnsZones reuses a zone that the team already has for the same token.
@@ -70,13 +71,13 @@ func (i *importer) dnsRecords(list []any) {
 			record = i.create("managed_dns_record", i.freeUUID("managed_dns_record", i.wanted(payload), 0), apiwrite.M("team_id", i.Team,
 				"integration_token_id", zone.Raw("integration_token_id"), "dns_provider_zone_id", zone.ID(), "provider_record_id", provider,
 				"type", text1(payload.Get("type")), "name", name, "content", text1(payload.Get("content")), "owned", owned))
-			if owned && comment != dns.OwnershipComment(record) {
+			if owned && comment != dns.OwnershipComment(record.UUID()) {
 				i.adoptions = append(i.adoptions, adoption{record, comment})
 			}
 			i.count("managed_dns_records", 1)
 		}
 		for _, user := range users {
-			check1(manager.AddReference(record, user))
+			check1(manager.AddReference(record.ID(), user))
 		}
 	}
 }
@@ -107,7 +108,7 @@ func (i *importer) certificates(list []any) {
 			values.Set("resource_type", owner.Model.Class)
 			values.Set("resource_id", owner.ID())
 		}
-		must(i.Create("ssl_certificate", values))
+		must(models.Create[models.SslCertificate](i.Ctx, values))
 		i.count("ssl_certificates", 1)
 	}
 }
@@ -145,13 +146,13 @@ func (i *importer) scanPolicies(list []any) {
 			i.warn("The vulnerability scan rules of %s were not imported, because they are not valid: %s Set the scan rules again.", label, errs.First())
 			continue
 		}
-		policy := i.find("image_scan_policy", "scope_type=$1 AND scope_id=$2", scope.Model.Class, scope.ID())
+		policy := must(models.First[models.ImageScanPolicy](i.Ctx, "id", "scope_type=$1 AND scope_id=$2", scope.Model.Class, scope.ID()))
 		if policy == nil {
-			policy = i.New("image_scan_policy")
-			check1(policy.Fill(apiwrite.M("scope_type", scope.Model.Class, "scope_id", scope.ID())))
+			policy = must(models.Create[models.ImageScanPolicy](i.Ctx, apiwrite.M("scope_type", scope.Model.Class, "scope_id", scope.ID(),
+				"gate_mode", mode, "on_scan_error", payload.Get("on_scan_error"), "count_medium", payload.Get("count_medium"))))
+		} else {
+			check1(models.Update(i.Ctx, policy, rules))
 		}
-		check1(policy.Fill(rules))
-		check1(i.Save(policy))
 		i.count("image_scan_policies", 1)
 	}
 }
@@ -201,7 +202,7 @@ func (i *importer) scanIgnores(list []any) {
 			pack = nil
 		}
 		// A repeated import finds the ignore that it created before.
-		if must(i.Exists(`image_scan_ignores WHERE team_id=$1 AND resource_type=$2 AND resource_id=$3
+		if must(models.Exists[models.ImageScanIgnore](i.Ctx, `team_id=$1 AND resource_type=$2 AND resource_id=$3
  AND vulnerability_id IS NOT DISTINCT FROM $4::text AND package IS NOT DISTINCT FROM $5::text`, i.Team, resource.Model.Class, resource.ID(), vulnerability, pack)) {
 			continue
 		}
@@ -209,7 +210,7 @@ func (i *importer) scanIgnores(list []any) {
 		if at, ok := phptime.Parse(text1(ignore.Get("expires_at"))); ok {
 			expires = at.Format(time.DateTime)
 		}
-		must(i.Create("image_scan_ignore", apiwrite.M("team_id", i.Team, "resource_type", resource.Model.Class, "resource_id", resource.ID(), "vulnerability_id", vulnerability,
+		must(models.Create[models.ImageScanIgnore](i.Ctx, apiwrite.M("team_id", i.Team, "resource_type", resource.Model.Class, "resource_id", resource.ID(), "vulnerability_id", vulnerability,
 			"package", pack, "reason", ignore.Get("reason"), "expires_at", expires, "created_by", nil)))
 		i.count("image_scan_ignores", 1)
 	}

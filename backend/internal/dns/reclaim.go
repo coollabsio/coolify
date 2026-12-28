@@ -5,17 +5,18 @@ import (
 	"regexp"
 
 	"app/internal/apiwrite"
+	"app/models"
 )
 
 // Reclaim is DnsRecordManager::reclaimRecord(): it takes a record back whose resource came to this instance with a
 // server. The comment at the provider must name this record, from any instance. False means that it did not work.
-func (m *Manager) Reclaim(record *apiwrite.Record) (bool, error) {
+func (m *Manager) Reclaim(record *models.ManagedDnsRecord) (bool, error) {
 	z, err := m.zoneOf(record)
 	if err != nil || z == nil {
 		return false, err
 	}
 	reclaimed := false
-	if m.locked(z.Token.Team, record.Text("name"), func() error {
+	if m.locked(z.Token.Team, record.Name, func() error {
 		reclaimed, err = m.reclaim(z, record)
 		return err
 	}) != nil {
@@ -24,21 +25,20 @@ func (m *Manager) Reclaim(record *apiwrite.Record) (bool, error) {
 	return reclaimed, nil
 }
 
-func (m *Manager) reclaim(z *Zone, record *apiwrite.Record) (bool, error) {
+func (m *Manager) reclaim(z *Zone, record *models.ManagedDnsRecord) (bool, error) {
 	api, err := m.api(z.Token)
 	if err != nil {
 		return false, err
 	}
-	id := record.Text("provider_record_id")
-	remote, err := api.find(z, id)
+	remote, err := api.find(z, record.ProviderRecordID)
 	if err != nil || remote == nil || remote.Comment == nil {
 		return false, err
 	}
 	comment := *remote.Comment
-	if !regexp.MustCompile(`^` + ownershipPrefix + ` \S+/` + regexp.QuoteMeta(record.UUID()) + `\n?$`).MatchString(comment) {
+	if !regexp.MustCompile(`^` + ownershipPrefix + ` \S+/` + regexp.QuoteMeta(record.UUID) + `\n?$`).MatchString(comment) {
 		return false, nil
 	}
-	if owns(record, remote.Comment) {
+	if owns(record.UUID, remote.Comment) {
 		return true, nil
 	}
 	return m.adopt(z, api, record, comment)

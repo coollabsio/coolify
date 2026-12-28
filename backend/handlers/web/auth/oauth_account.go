@@ -8,6 +8,7 @@ import (
 	identitypkg "app/internal/identity"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // oauthIdentity is the key of an account at a provider.
@@ -99,7 +100,7 @@ func (p *oauthProvider) identity(profile *oauthProfile) (oauthIdentity, error) {
 		if profile.issuer == "" || profile.subject == "" {
 			return oauthIdentity{}, denyOAuth("OIDC provider did not return issuer and subject claims")
 		}
-		if p.verified.Bool && !profile.verified {
+		if p.verified && !profile.verified {
 			return oauthIdentity{}, refuseOAuth("OIDC provider did not verify the email address", oauthUnverified)
 		}
 		return oauthIdentity{"oidc", profile.issuer, profile.subject}, nil
@@ -114,7 +115,7 @@ func (p *oauthProvider) identity(profile *oauthProfile) (oauthIdentity, error) {
 	if !phpvalue.Filled(subject) {
 		return oauthIdentity{}, denyOAuth("OAuth provider did not return a valid user ID")
 	}
-	if p.name == "google" && !inWorkspace(p.tenant.String, profile.raw.Get("hd")) {
+	if p.name == "google" && !inWorkspace(phpvalue.OrEmpty(p.tenant), profile.raw.Get("hd")) {
 		return oauthIdentity{}, denyOAuth("Google account is not in the configured Workspace")
 	}
 	issuer := p.issuer()
@@ -135,7 +136,7 @@ func inWorkspace(configured string, claim any) bool {
 }
 
 func (p *oauthProvider) issuer() string {
-	return identitypkg.Issuer(p.name, p.base.String, p.tenant.String)
+	return identitypkg.Issuer(p.name, p.base, phpvalue.OrEmpty(p.tenant))
 }
 
 // provesEmail tells whether the provider checked that the user owns the address.
@@ -186,7 +187,7 @@ func resolveIdentity(c *webauth.Context, u *apiwrite.Unit, p *oauthProvider, pro
 		}
 	}
 	proven := p.provesEmail(profile, email)
-	needsProof := !p.verified.Valid || p.verified.Bool
+	needsProof := p.verified
 	if user != nil {
 		// Only the owner of the address may take over an account. A user from before the identities has no other way in.
 		needsProof = p.name == "oidc" || !before || user.HasPassword()
@@ -204,7 +205,8 @@ func resolveIdentity(c *webauth.Context, u *apiwrite.Unit, p *oauthProvider, pro
 		}
 		if invited || user.ID != 0 && user.HasPassword() && !verified {
 			// Somebody else can have made this account with the address of the user.
-			if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET password=NULL,force_password_reset=false,email_verified_at=$2,created_by_invitation=false,updated_at=$2 WHERE id=$1`, user.ID, now); err != nil {
+			if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET password=NULL,force_password_reset=false,email_verified_at=$2,
+ created_by_invitation=false,updated_at=$2 WHERE id=$1`, user.ID, now); err != nil {
 				return nil, err
 			}
 			if out.handover, err = handOver(c, u, user.ID, "sso_identity_linked"); err != nil {
@@ -226,7 +228,7 @@ func resolveIdentity(c *webauth.Context, u *apiwrite.Unit, p *oauthProvider, pro
 		return nil, err
 	}
 	if before && p.name != "oidc" {
-		_, err = u.Tx.ExecContext(u.Ctx, `UPDATE users SET created_before_oauth_identities=false,updated_at=$2 WHERE id=$1`, out.user, now)
+		_, err = u.Tx.ExecContext(u.Ctx, "UPDATE users SET created_before_oauth_identities=false,updated_at=$2 WHERE id=$1", out.user, now)
 	}
 	return out, err
 }
@@ -244,13 +246,13 @@ func provision(c *webauth.Context, u *apiwrite.Unit, p *oauthProvider, profile *
 	if !apiwrite.Bool(profile.name) {
 		name = email
 	}
-	users, err := u.Exists("users")
+	users, err := models.Exists[models.User](u.Ctx, "true")
 	if err != nil {
 		return err
 	}
 	out.created = true
 	if users && p.autoJoin {
-		root, err := u.Exists("teams WHERE id=0")
+		root, err := models.Exists[models.Team](u.Ctx, "id=0")
 		if err != nil {
 			return err
 		}

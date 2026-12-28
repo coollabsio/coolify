@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/websession"
+	"app/models"
 )
 
 const (
@@ -169,7 +169,7 @@ func AcceptMagicLink(c *webauth.Context) (*webauth.Response, error) {
 			user.ID, hashed, i.via == "email", c.App.Timestamp()); err != nil {
 			return err
 		}
-		_, err = u.Tx.ExecContext(u.Ctx, `DELETE FROM team_invitations WHERE id=$1`, i.id)
+		_, err = models.DeleteWhere[models.TeamInvitation](u.Ctx, "id=$1", i.id)
 		return err
 	})
 	if err != nil {
@@ -210,22 +210,21 @@ func ownInvitation(c *webauth.Context) (*invitation, error) {
 		return nil, webauth.Missing("TeamInvitation")
 	}
 	i := found[0]
-	var user int64
-	var created, verified bool
-	err = c.App.DB.QueryRowContext(c, `SELECT id,COALESCE(created_by_invitation,false),email_verified_at IS NOT NULL FROM users WHERE email=$1`, i.email).Scan(&user, &created, &verified)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, webauth.Missing("User")
-	}
+	user, err := models.First[models.User](c, "", "email=$1", i.email)
 	if err != nil {
 		return nil, err
+	}
+	if user == nil {
+		return nil, webauth.Missing("User")
 	}
 	refuse := func(message string) (*invitation, error) {
 		return nil, &webauth.Abort{Status: http.StatusBadRequest, Message: message}
 	}
-	needsLink := created || !verified
+	created := user.CreatedByInvitation
+	needsLink := created || user.EmailVerifiedAt == nil
 	hasLink := needsLink && matches(c.App, i, c.Input.String("token"))
 	switch {
-	case user != c.User.ID:
+	case user.ID != c.User.ID:
 		return refuse("You are not allowed to accept this invitation.")
 	case c.User.ForcePasswordReset:
 		// A magic link session accepts only the invitation of its own link, until the user sets a password.
@@ -265,11 +264,7 @@ func AcceptInvitation(c *webauth.Context) (*webauth.Response, error) {
 	}
 	err = c.App.Write.InTx(c, func(u *apiwrite.Unit) error {
 		// Another request can use the invitation at the same time.
-		result, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_invitations WHERE id=$1`, i.id)
-		if err != nil {
-			return err
-		}
-		if deleted, err := result.RowsAffected(); err != nil || deleted == 0 {
+		if deleted, err := models.DeleteWhere[models.TeamInvitation](u.Ctx, "id=$1", i.id); err != nil || deleted == 0 {
 			return cmp.Or(err, error(webauth.Missing("TeamInvitation")))
 		}
 		if i.alreadyMember {

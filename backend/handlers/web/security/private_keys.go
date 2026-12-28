@@ -1,7 +1,6 @@
 package security
 
 import (
-	"database/sql"
 	"errors"
 	"slices"
 	"strconv"
@@ -14,6 +13,7 @@ import (
 	"app/internal/sshkeys"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/models"
 )
 
 // keyUses are the tables that use a private key.
@@ -40,18 +40,18 @@ func keyList(c *webauth.Context, errs *apiwrite.Errors) (*webauth.Response, erro
 	list := []inertia.Props{}
 	err := c.Write(func(u *apiwrite.Unit) error {
 		// PHP reads the rows without an order.
-		keys, err := u.List("private_key", "ctid", "team_id=$1", c.Team.ID)
+		keys, err := models.List[models.PrivateKey](u.Ctx, "ctid", "team_id=$1", c.Team.ID)
 		if err != nil {
 			return err
 		}
 		for _, key := range keys {
-			uses, err := usesOf(u, key.ID())
+			uses, err := usesOf(u, key.ID)
 			if err != nil {
 				return err
 			}
-			weak := sshkeys.StrengthOf(key.Text("private_key")).Weak
-			list = append(list, inertia.P("uuid", key.UUID(), "name", key.Get("name"), "description", key.Get("description"), "canView", canViewKeys(c),
-				"isWeak", weak, "isOnlyGithubAppKey", weak && uses.onlyGithub(), "isInUse", uses.any(), "editorUrl", c.Path("security.private-key.editor", "key_uuid", key.UUID())))
+			weak := sshkeys.StrengthOf(key.PrivateKey.Text(u.Crypt)).Weak
+			list = append(list, inertia.P("uuid", key.UUID, "name", key.Name, "description", key.Description, "canView", canViewKeys(c),
+				"isWeak", weak, "isOnlyGithubAppKey", weak && uses.onlyGithub(), "isInUse", uses.any(), "editorUrl", c.Path("security.private-key.editor", "key_uuid", key.UUID)))
 		}
 		return nil
 	})
@@ -107,19 +107,19 @@ func CleanupPrivateKeys(c *webauth.Context) (*webauth.Response, error) {
 		return nil, webauth.Forbidden
 	}
 	err := c.Write(func(u *apiwrite.Unit) error {
-		keys, err := u.List("private_key", "id", "team_id=$1", c.Team.ID)
+		keys, err := models.List[models.PrivateKey](u.Ctx, "id", "team_id=$1", c.Team.ID)
 		if err != nil {
 			return err
 		}
 		for _, key := range keys {
-			uses, err := usesOf(u, key.ID())
+			uses, err := usesOf(u, key.ID)
 			if err != nil {
 				return err
 			}
 			if uses.any() {
 				continue
 			}
-			if err := u.Delete(key); err != nil {
+			if err := models.Delete(u.Ctx, key); err != nil {
 				return err
 			}
 		}
@@ -175,9 +175,9 @@ func StorePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 }
 
 // withKey opens a key of the session team.
-func withKey(c *webauth.Context, fn func(u *apiwrite.Unit, key *apiwrite.Record) error) error {
+func withKey(c *webauth.Context, fn func(u *apiwrite.Unit, key *models.PrivateKey) error) error {
 	return c.Write(func(u *apiwrite.Unit) error {
-		key, err := u.Load("private_key", "team_id=$1 AND uuid=$2", c.Team.ID, c.Params["key_uuid"])
+		key, err := models.Load[models.PrivateKey](u.Ctx, "team_id=$1 AND uuid=$2", c.Team.ID, c.Params["key_uuid"])
 		if err != nil {
 			return err
 		}
@@ -192,8 +192,8 @@ func withKey(c *webauth.Context, fn func(u *apiwrite.Unit, key *apiwrite.Record)
 }
 
 // changeKey is withKey for a user who can update and delete the keys of the team.
-func changeKey(c *webauth.Context, fn func(u *apiwrite.Unit, key *apiwrite.Record) error) error {
-	return withKey(c, func(u *apiwrite.Unit, key *apiwrite.Record) error {
+func changeKey(c *webauth.Context, fn func(u *apiwrite.Unit, key *models.PrivateKey) error) error {
+	return withKey(c, func(u *apiwrite.Unit, key *models.PrivateKey) error {
 		if !c.Team.Admin() {
 			return webauth.Forbidden
 		}
@@ -203,24 +203,25 @@ func changeKey(c *webauth.Context, fn func(u *apiwrite.Unit, key *apiwrite.Recor
 
 func EditPrivateKey(c *webauth.Context) (*webauth.Response, error) {
 	var props inertia.Props
-	var record *apiwrite.Record
-	err := withKey(c, func(u *apiwrite.Unit, key *apiwrite.Record) error {
-		record = key
-		uses, err := usesOf(u, key.ID())
+	var opened *models.PrivateKey
+	err := withKey(c, func(u *apiwrite.Unit, key *models.PrivateKey) error {
+		opened = key
+		uses, err := usesOf(u, key.ID)
 		if err != nil {
 			return err
 		}
-		usages, err := usedBy(c, u.Tx, key.ID(), c.Query("search"))
+		usages, err := usedBy(c, u.Tx, key.ID, c.Query("search"))
 		if err != nil {
 			return err
 		}
-		strength := sshkeys.StrengthOf(key.Text("private_key"))
+		private := key.PrivateKey.Text(u.Crypt)
+		strength := sshkeys.StrengthOf(private)
 		var weak any
 		if strength.Weak {
 			weak = inertia.P("type", strings.ToUpper(strength.Kind), "bits", strength.Bits, "minStrongRsaBits", sshkeys.MinStrongBits, "isOnlyGithubAppKey", uses.onlyGithub())
 		}
-		props = inertia.P("uuid", key.UUID(), "name", key.Get("name"), "description", key.Get("description"), "publicKey", privatekeys.PublicKey(key),
-			"fingerprint", key.Get("fingerprint"), "isGitRelated", apiwrite.Bool(key.Get("is_git_related")), "isInUse", uses.any(), "weak", weak, "usages", usages)
+		props = inertia.P("uuid", key.UUID, "name", key.Name, "description", key.Description, "publicKey", sshkeys.PublicKey(private),
+			"fingerprint", key.Fingerprint, "isGitRelated", key.IsGitRelated, "isInUse", uses.any(), "weak", weak, "usages", usages)
 		return nil
 	})
 	if err != nil {
@@ -236,11 +237,11 @@ func EditPrivateKey(c *webauth.Context) (*webauth.Response, error) {
 	}
 	var rotation any
 	if c.Team.Admin() {
-		if rotation, err = privatekeys.Rotation(c, record); err != nil {
+		if rotation, err = privatekeys.Rotation(c, opened); err != nil {
 			return nil, err
 		}
 	}
-	url := func(action string) string { return c.Path("security.private-key."+action, "key_uuid", record.UUID()) }
+	url := func(action string) string { return c.Path("security.private-key."+action, "key_uuid", opened.UUID) }
 	return c.JSON(200, append(props, inertia.P("canUpdate", c.Team.Admin(), "canDelete", c.Team.Admin(),
 		"skipPassword", !required || c.RecentlyConfirmed() || settings.DisableTwoStepConfirmation, "rotation", rotation,
 		"urls", inertia.P("update", url("update"), "delete", url("destroy"), "reveal", url("reveal"), "rotate", url("rotate")))...))
@@ -252,7 +253,7 @@ const usedByLimit = 20
 var escapeLike = strings.NewReplacer("%", `\%`, "_", `\_`, `\`, `\\`)
 
 // usedBy is ListPrivateKeyUsages::handle(): the count of each type, and the first rows that match the search.
-func usedBy(c *webauth.Context, tx *sql.Tx, key int64, search string) (inertia.Props, error) {
+func usedBy(c *webauth.Context, tx apiwrite.Querier, key int64, search string) (inertia.Props, error) {
 	search = phpvalue.Trim(search)
 	pattern := "%" + escapeLike.Replace(strings.ToLower(search)) + "%"
 	source := func(kind string) func(uuid, _, _ string) string {
@@ -320,7 +321,7 @@ func UpdatePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 	messages["attributes.newPrivateKey"] = "private key"
 	var errs *apiwrite.Errors
 	opened := false
-	err := withKey(c, func(u *apiwrite.Unit, key *apiwrite.Record) error {
+	err := withKey(c, func(u *apiwrite.Unit, key *models.PrivateKey) error {
 		opened = true
 		if !c.Team.Admin() {
 			return webauth.Forbidden
@@ -339,10 +340,7 @@ func UpdatePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 			changes.Set("private_key", private)
 		}
 		changes.Set("is_git_related", in.Boolean("isGitRelated", false))
-		if err := key.Fill(changes); err != nil {
-			return err
-		}
-		return u.Save(key)
+		return models.Update(u.Ctx, key, changes)
 	})
 	if err != nil && !opened {
 		return nil, err
@@ -364,12 +362,12 @@ func UpdatePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 
 func DeletePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 	used := false
-	err := changeKey(c, func(u *apiwrite.Unit, key *apiwrite.Record) error {
-		uses, err := usesOf(u, key.ID())
+	err := changeKey(c, func(u *apiwrite.Unit, key *models.PrivateKey) error {
+		uses, err := usesOf(u, key.ID)
 		if used = uses.any(); err != nil || used {
 			return err
 		}
-		return u.Delete(key)
+		return models.Delete(u.Ctx, key)
 	})
 	if err != nil {
 		return nil, err
@@ -388,7 +386,7 @@ func RevealPrivateKey(c *webauth.Context) (*webauth.Response, error) {
 	refused := func(password any, text string) inertia.Props {
 		return inertia.P("key", nil, "passwordError", password, "toast", webform.ToastJSON("error", webform.Escape(text)))
 	}
-	err := changeKey(c, func(u *apiwrite.Unit, key *apiwrite.Record) error {
+	err := changeKey(c, func(u *apiwrite.Unit, key *models.PrivateKey) error {
 		allowed, wait, err := c.Limit("private-key-reveal:"+strconv.FormatInt(c.User.ID, 10), revealAttempts, 60)
 		if err != nil {
 			return err
@@ -397,7 +395,7 @@ func RevealPrivateKey(c *webauth.Context) (*webauth.Response, error) {
 			props = refused(nil, "Too many attempts. Try again in "+strconv.FormatInt(wait, 10)+" seconds.")
 			return nil
 		}
-		context := apiwrite.M("team_id", key.Raw("team_id"), "private_key_uuid", key.UUID(), "private_key_name", key.Get("name"))
+		context := apiwrite.M("team_id", key.TeamID, "private_key_uuid", key.UUID, "private_key_name", key.Name)
 		var wrong *webauth.Invalid
 		if err := c.EnsurePassword(text(c.Form().Get("password"))); errors.As(err, &wrong) {
 			props = refused(wrong.Errors[0].Message, "The provided password is incorrect.")
@@ -405,7 +403,7 @@ func RevealPrivateKey(c *webauth.Context) (*webauth.Response, error) {
 		} else if err != nil {
 			return err
 		}
-		props = inertia.P("key", key.Text("private_key"))
+		props = inertia.P("key", key.PrivateKey.Text(u.Crypt))
 		return u.Audit("ui.private_key.revealed", context)
 	})
 	if err != nil {
@@ -425,8 +423,8 @@ func notStored(c *webauth.Context, props inertia.Props) (*webauth.Response, erro
 
 func RotatePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 	kind := c.Form().Get("keyType")
-	var record *apiwrite.Record
-	err := withKey(c, func(_ *apiwrite.Unit, key *apiwrite.Record) error {
+	var opened *models.PrivateKey
+	err := withKey(c, func(_ *apiwrite.Unit, key *models.PrivateKey) error {
 		in := apiwrite.Input{Map: apiwrite.M()}
 		if kind != nil {
 			in.Set("keyType", kind)
@@ -437,14 +435,14 @@ func RotatePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 		if !c.Team.Admin() {
 			return webauth.Forbidden
 		}
-		record = key
+		opened = key
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	var refused privatekeys.Refusal
-	switch err := privatekeys.Rotate(c, record, text(kind)); {
+	switch err := privatekeys.Rotate(c, opened, text(kind)); {
 	case errors.As(err, &refused) && (refused == privatekeys.NoServer || refused == privatekeys.Rotating):
 		return c.JSON(200, inertia.P("toast", webform.ToastJSON("error", webform.Escape(string(refused)))))
 	case err != nil:

@@ -39,6 +39,9 @@ final class Calls
 
     private bool $go = false;
 
+    /** PHP does not have the routes of the case, so each call only gives its expected status. */
+    private bool $alone = false;
+
     private ?string $label = null;
 
     private ?object $fixtures = null;
@@ -73,10 +76,10 @@ final class Calls
         $this->guard = config('auth.defaults.guard');
     }
 
-    public function start(bool $go, object $fixtures): void
+    public function start(bool $go, object $fixtures, bool $alone = false): void
     {
         [$this->go, $this->fixtures, $this->step, $this->random, $this->watched, $this->warnings] = [$go, $fixtures, 0, [], [], []];
-        [$this->files, $this->replies] = [null, []];
+        [$this->files, $this->replies, $this->alone] = [null, [], $alone];
         $this->world->rules([], []);
     }
 
@@ -85,7 +88,7 @@ final class Calls
         if (! $this->go) {
             LaravelGoProof::everyReplyWasUsed(array_keys($this->replies, false, true));
         }
-        if ($this->go && $this->step !== count($this->recorded)) {
+        if ($this->go && ! $this->alone && $this->step !== count($this->recorded)) {
             $this->failures[] = 'PHP made '.count($this->recorded)." calls, Go made $this->step";
         }
     }
@@ -316,7 +319,7 @@ final class Calls
             'API_FAILED_REQUEST_RATE_LIMIT' => (string) config('api.failed_request_rate_limit'),
         ];
         // Symfony's process, because TestCase refuses unfaked SSH commands of Laravel's process.
-        $process = new Process([getenv('LARAVEL_GO_BINARY'), '--request'], base_path(), $env, json_encode([
+        $process = new Process([getenv('LARAVEL_GO_COOLIFY'), 'api', '--request'], base_path(), $env, json_encode([
             'method' => $method, 'path' => $path, 'headers' => $headers, ...(mb_check_encoding($body ?? '', 'UTF-8') ? ['raw' => $body ?? ''] : ['bytes' => base64_encode($body)]), 'now' => now()->toRfc3339String(true),
         ], JSON_THROW_ON_ERROR), 60);
         $process->run();
@@ -397,10 +400,10 @@ final class Calls
     {
         $step = $this->step++;
         $label = LaravelGoState::normalize($label, $this->known);
-        if (! $this->go) {
+        if (! $this->go || $this->alone) {
             $this->recorded[] = compact('label', 'result');
             if ($result['status'] !== $expected) {
-                $this->failures[] = "$label: PHP replied {$result['status']}, the case expects $expected. ".json_encode($result['body']);
+                $this->failures[] = "$label: ".($this->go ? 'Go' : 'PHP')." replied {$result['status']}, the case expects $expected. ".json_encode($result['body']);
                 throw new StopCase;
             }
 
@@ -411,6 +414,7 @@ final class Calls
             $this->failures[] = "$label: the case made another call in PHP";
             throw new StopCase;
         }
+        Mcp::withoutGoTools($result['body']);
         foreach (self::differences($php['result'], $result, '') as $difference) {
             // PHP copies config_key to the clone of a database, also when it is null.
             if (preg_match('~/databases/.+/clone$~', $label) && str_ends_with($difference, '.config_key is missing in Go')) {

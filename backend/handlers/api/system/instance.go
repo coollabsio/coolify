@@ -1,6 +1,9 @@
 package system
 
-import "app/internal/apiwrite"
+import (
+	"app/internal/apiwrite"
+	"app/models"
+)
 
 // DisableAPI is OtherController::disable_api().
 func DisableAPI(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -44,14 +47,11 @@ func (s instanceSwitch) handle(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 		return apiwrite.Message(403, s.denied)
 	}
-	settings, err := c.Load("instance_settings", "id=0")
+	settings, err := models.Load[models.InstanceSettings](c.Ctx, "id=0")
 	if err != nil {
 		return nil, err
 	}
-	if err := settings.Set(s.field, s.value); err != nil {
-		return nil, err
-	}
-	if err := c.Save(settings); err != nil {
+	if err := models.Update(c.Ctx, settings, apiwrite.M(s.field, s.value)); err != nil {
 		return nil, err
 	}
 	if err := c.Audit(s.event, team()); err != nil {

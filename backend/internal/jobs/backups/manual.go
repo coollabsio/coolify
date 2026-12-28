@@ -8,6 +8,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/schedule"
+	"app/models"
 )
 
 // Schedule is an enabled schedule for the commands of an operator.
@@ -44,12 +45,12 @@ func List(ctx context.Context, d *live.Deps, kind string) ([]*Schedule, error) {
 			one := &Schedule{ID: s.id, Kind: s.kind, Frequency: s.frequency, Zone: time.UTC, resource: s, isTask: kind == "tasks"}
 			if s.target != nil {
 				one.Zone = s.target.zone
-				if err := d.DB.QueryRowContext(ctx, `SELECT name FROM servers WHERE id = $1`, *s.server).Scan(&one.Server); err != nil {
+				if one.Server, err = models.Value[models.Server, string](models.WithTrashed(d.Write.Context(ctx)), "name", "id=$1", *s.server); err != nil {
 					return nil, err
 				}
 			}
 			if one.isTask {
-				if err := d.DB.QueryRowContext(ctx, `SELECT name FROM scheduled_tasks WHERE id = $1`, s.id).Scan(&one.Name); err != nil {
+				if one.Name, err = models.Value[models.ScheduledTask, string](d.Write.Context(ctx), "name", "id=$1", s.id); err != nil {
 					return nil, err
 				}
 			}

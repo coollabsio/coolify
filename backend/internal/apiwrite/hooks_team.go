@@ -2,7 +2,8 @@ package apiwrite
 
 import (
 	"errors"
-	"os"
+
+	"app/internal/config"
 )
 
 func init() {
@@ -26,7 +27,7 @@ func (u *Unit) DefaultNotificationSettings(team *Record) error {
 	for _, channel := range []string{"email", "discord", "slack", "telegram", "pushover", "webhook", "ntfy", "gotify"} {
 		fields := M("team_id", team.ID())
 		if channel == "email" {
-			fields.Set("use_instance_email_settings", os.Getenv("APP_ENV") == "local")
+			fields.Set("use_instance_email_settings", config.Get().Local())
 		}
 		if _, err := u.Create(channel+"_notification_settings", fields); err != nil {
 			return err

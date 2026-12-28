@@ -13,7 +13,10 @@ import (
 	"app/internal/dns"
 	"app/internal/envvars"
 	"app/internal/notify"
+	"app/internal/phpvalue"
+	"app/internal/previews"
 	"app/internal/secretmanager"
+	"app/models"
 )
 
 // Conditions of a query for environment variables. LIKE has the wildcard "_", as in PHP.
@@ -26,39 +29,39 @@ const (
 )
 
 // variables reads the production or the preview variables of the application.
-func (d *deployment) variables(preview bool, order, where string) (rows []*apiwrite.Record) {
+func (d *deployment) variables(preview bool, order, where string) (rows []*models.EnvironmentVariable) {
 	d.tx(func(u *apiwrite.Unit) (err error) {
-		rows, err = u.List("environment_variable", order, "resourceable_type=$1 AND resourceable_id=$2 AND is_preview=$3"+where, d.application.Model.Class, d.application.ID(), preview)
+		rows, err = models.List[models.EnvironmentVariable](u.Ctx, order, "resourceable_type=$1 AND resourceable_id=$2 AND is_preview=$3"+where, d.application.Model.Class, d.application.ID(), preview)
 		return err
 	})
 	return rows
 }
 
 // ownVariables reads the production variables, or the preview variables in a preview.
-func (d *deployment) ownVariables(order, where string) []*apiwrite.Record {
+func (d *deployment) ownVariables(order, where string) []*models.EnvironmentVariable {
 	return d.variables(d.pullRequest != 0, order, where)
 }
 
 // deployedVariables is ownVariables without the preview variables that this preview must not get.
-func (d *deployment) deployedVariables(order, where string) []*apiwrite.Record {
+func (d *deployment) deployedVariables(order, where string) []*models.EnvironmentVariable {
 	withheld := d.previewIDsWithProductionValues()
-	return slices.DeleteFunc(d.ownVariables(order, where), func(variable *apiwrite.Record) bool { return withheld[variable.ID()] })
+	return slices.DeleteFunc(d.ownVariables(order, where), func(variable *models.EnvironmentVariable) bool { return withheld[variable.ID] })
 }
 
 // variableOrder is orderEnvironmentVariables(): a variable can use the variables above it in the .env file.
 func (d *deployment) variableOrder() string {
-	if yes(d.setting, "is_env_sorting_enabled") {
+	if d.setting.IsEnvSortingEnabled {
 		return "key"
 	}
 	return `"order",id`
 }
 
-func hasKey(variables []*apiwrite.Record, key string) bool {
-	return slices.ContainsFunc(variables, func(variable *apiwrite.Record) bool { return variable.Text("key") == key })
+func hasKey(variables []*models.EnvironmentVariable, key string) bool {
+	return slices.ContainsFunc(variables, func(variable *models.EnvironmentVariable) bool { return variable.Key == key })
 }
 
 // storedValue is $env->value, nil without a value.
-func (d *deployment) storedValue(variable *apiwrite.Record) *string {
+func (d *deployment) storedValue(variable *models.EnvironmentVariable) *string {
 	value, err := envvars.Value(&apiwrite.Unit{Ctx: d.ctx, Service: d.Write}, variable)
 	d.check(err)
 	return value
@@ -75,7 +78,7 @@ func (d *deployment) withOwner(fn func(owner *envvars.Owner) error) {
 }
 
 // sharedResolved replaces the references to shared variables: get_real_environment_variables_with_server().
-func (d *deployment) sharedResolved(variable *apiwrite.Record) string {
+func (d *deployment) sharedResolved(variable *models.EnvironmentVariable) string {
 	value := d.storedValue(variable)
 	if value == nil {
 		return ""
@@ -88,7 +91,7 @@ func (d *deployment) sharedResolved(variable *apiwrite.Record) string {
 }
 
 // legacyValue is getResolvedValueWithServer(), which always has the old escaping.
-func (d *deployment) legacyValue(variable *apiwrite.Record) string {
+func (d *deployment) legacyValue(variable *models.EnvironmentVariable) string {
 	return envvars.LegacyEscaped(variable, d.sharedResolved(variable))
 }
 
@@ -99,9 +102,9 @@ func (d *deployment) hasRemoteBuildSecrets() bool {
 
 // usesRemoteSecret is uses_remote_secret_references(). Without a source, a literal keeps "{{vault.KEY}}" as text; other
 // references fail.
-func (d *deployment) usesRemoteSecret(variable *apiwrite.Record) bool {
+func (d *deployment) usesRemoteSecret(variable *models.EnvironmentVariable) bool {
 	value := d.storedValue(variable)
-	return value != nil && secretmanager.HasReference(*value) && (!yes(variable, "is_literal") || d.hasSecretSource())
+	return value != nil && secretmanager.HasReference(*value) && (!variable.IsLiteral || d.hasSecretSource())
 }
 
 func (d *deployment) hasSecretSource() bool {
@@ -110,7 +113,7 @@ func (d *deployment) hasSecretSource() bool {
 	}
 	if d.secretSource == nil {
 		d.tx(func(u *apiwrite.Unit) error {
-			found, err := u.Exists("secret_manager_links WHERE resourceable_type=$1 AND resourceable_id=$2", d.application.Model.Class, d.application.ID())
+			found, err := models.Exists[models.SecretManagerLink](u.Ctx, "resourceable_type=$1 AND resourceable_id=$2", d.application.Model.Class, d.application.ID())
 			d.secretSource = &found
 			return err
 		})
@@ -119,16 +122,16 @@ func (d *deployment) hasSecretSource() bool {
 }
 
 // resolveVariable is resolve_environment_variable_raw(): the value with shared variables and secrets, without escaping.
-func (d *deployment) resolveVariable(variable *apiwrite.Record) string {
+func (d *deployment) resolveVariable(variable *models.EnvironmentVariable) string {
 	value := d.sharedResolved(variable)
-	if yes(variable, "is_literal") && !d.hasSecretSource() || !secretmanager.HasReference(value) {
+	if variable.IsLiteral && !d.hasSecretSource() || !secretmanager.HasReference(value) {
 		return value
 	}
 	for _, source := range secretmanager.Sources(value) {
 		d.fetchSecrets(source)
 	}
 	if missing := secretmanager.Missing(value, d.remoteSecrets); len(missing) > 0 {
-		message := "Missing secret keys: " + strings.Join(missing, ", ") + " (referenced by " + variable.Text("key") + "). Check the secret manager source of this application."
+		message := "Missing secret keys: " + strings.Join(missing, ", ") + " (referenced by " + variable.Key + "). Check the secret manager source of this application."
 		d.warn("%s", message)
 		throw(loggedFailure(message))
 	}
@@ -158,11 +161,11 @@ func (d *deployment) fetchSecrets(name string) {
 		}
 		throw(failure("Environment variables reference the secret manager source \"%s\" ({{vault.%s.KEY}}), but this application has no source with that name.", name, name))
 	}
-	provider, label := dns.Token{Provider: source.Token.Text("provider")}.ProviderName(), ""
+	provider, label := dns.Token{Provider: source.Token.Provider}.ProviderName(), ""
 	if name != secretmanager.Default {
 		label = "source " + name + ", "
 	}
-	description := provider + " (" + label + source.Token.Text("name") + ", " + source.Summary() + ")"
+	description := provider + " (" + label + source.Token.Name + ", " + source.Summary() + ")"
 	if failed != nil {
 		if d.ctx.Err() != nil {
 			d.throw(failed)
@@ -182,21 +185,21 @@ func (d *deployment) fetchSecrets(name string) {
 }
 
 // generatedByCompose is isGeneratedDockerComposeEnvironmentVariable(): Coolify makes these values for each deployment.
-func (d *deployment) generatedByCompose(variable *apiwrite.Record) bool {
-	key := variable.Text("key")
+func (d *deployment) generatedByCompose(variable *models.EnvironmentVariable) bool {
+	key := variable.Key
 	return d.buildPack == "dockercompose" && (strings.HasPrefix(key, "SERVICE_FQDN_") || strings.HasPrefix(key, "SERVICE_URL_") || strings.HasPrefix(key, "SERVICE_NAME_"))
 }
 
 // omitted is shouldOmitBlankComposeEnvironmentVariable(): Docker Compose applies its own default.
-func (d *deployment) omitted(variable *apiwrite.Record) bool {
-	if d.buildPack != "dockercompose" || yes(variable, "preserve_compose_null") || d.storedValue(variable) != nil {
+func (d *deployment) omitted(variable *models.EnvironmentVariable) bool {
+	if d.buildPack != "dockercompose" || variable.PreserveComposeNull || d.storedValue(variable) != nil {
 		return false
 	}
 	source := d.application.Raw("docker_compose_raw")
 	if source == nil {
 		source = d.application.Raw("docker_compose")
 	}
-	return !apiwrite.Blank(source) && compose.UnsetVariable(apiwrite.String(source), variable.Text("key"))
+	return !apiwrite.Blank(source) && compose.UnsetVariable(apiwrite.String(source), variable.Key)
 }
 
 // checkCompose throws an error of the Compose parser with the class that PHP reports.
@@ -217,10 +220,10 @@ func (d *deployment) checkCompose(err error) {
 // composeServiceNames gives the SERVICE_NAME_ variables of the services in the Compose file.
 func (d *deployment) composeServiceNames() *php.Array {
 	source, pullRequest := "docker_compose", int64(0)
-	if d.pullRequest != 0 || yes(d.setting, "is_raw_compose_deployment_enabled") {
+	if d.pullRequest != 0 || d.setting.IsRawComposeDeploymentEnabled {
 		source = "docker_compose_raw"
 	}
-	if d.pullRequest != 0 && compose.RenamesPreviewServices(composestore.ParsingVersion(d.application), d.application.Text("docker_compose_raw"), yes(d.setting, "connect_to_docker_network")) {
+	if d.pullRequest != 0 && compose.RenamesPreviewServices(composestore.ParsingVersion(d.application), d.application.Text("docker_compose_raw"), d.setting.ConnectToDockerNetwork) {
 		pullRequest = d.pullRequest
 	}
 	names, err := compose.ServiceNameVariables(d.application.Text(source), int(pullRequest))
@@ -234,19 +237,19 @@ func (d *deployment) composeVersion() int64 {
 
 // composeServiceURLs is composeServiceUrlVariables(): the SERVICE_URL_ and SERVICE_FQDN_ variables from the domains.
 func (d *deployment) composeServiceURLs() *php.Array {
-	owner := d.application
+	domains := d.application.Text("docker_compose_domains")
+	overrides, _ := php.DecodeJSON(apiwrite.String(d.application.Raw("domain_port_overrides"))).(*php.Array)
 	if d.pullRequest != 0 {
-		owner = d.preview
-	}
-	if owner == nil {
-		return php.NewArray()
+		if d.preview == nil {
+			return php.NewArray()
+		}
+		domains, overrides = phpvalue.OrEmpty(d.preview.DockerComposeDomains), previews.PortOverrides(d.preview)
 	}
 	var stored []string
 	for _, variable := range d.variables(false, storedOrder, "") {
-		stored = append(stored, variable.Text("key"))
+		stored = append(stored, variable.Key)
 	}
-	overrides, _ := php.DecodeJSON(apiwrite.String(owner.Raw("domain_port_overrides"))).(*php.Array)
-	urls, err := compose.ServiceURLVariables(owner.Text("docker_compose_domains"), stored, overrides)
+	urls, err := compose.ServiceURLVariables(domains, stored, overrides)
 	d.checkCompose(err)
 	return urls
 }

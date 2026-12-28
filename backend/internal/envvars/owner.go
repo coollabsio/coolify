@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/models"
 )
 
 const variables = "environment_variable"
@@ -25,7 +26,7 @@ type Owner struct {
 	Server *int64
 
 	unit     *apiwrite.Unit
-	settings *apiwrite.Record
+	settings *models.ApplicationSetting
 }
 
 // PlaceOf is the owner for a resource that the environment does not have yet. It can only check references.
@@ -88,46 +89,69 @@ func (o *Owner) adopt(variable *apiwrite.Record) {
 func (o *Owner) isApplication() bool { return o.Model.Type == "application" }
 func (o *Owner) isService() bool     { return o.Model.Type == "service" }
 
-// setting is $application->settings?->$field.
-func (o *Owner) setting(field string) (any, error) {
+// applicationSettings is $application->settings. It is nil without a row.
+func (o *Owner) applicationSettings() (*models.ApplicationSetting, error) {
 	if o.settings == nil {
-		list, err := o.unit.List("application_setting", "id", "application_id=$1", o.ID())
+		list, err := models.List[models.ApplicationSetting](o.unit.Ctx, "id", "application_id=$1", o.ID())
 		if err != nil || len(list) == 0 {
 			return nil, err
 		}
 		o.settings = list[0]
 	}
-	return o.settings.Get(field), nil
+	return o.settings, nil
 }
 
 // List reads the variables of the resource in the order of their IDs. preview is ignored for a
 // service and a database, whose relation has no filter.
-func (o *Owner) List(preview bool) ([]*apiwrite.Record, error) {
+func (o *Owner) List(preview bool) ([]*models.EnvironmentVariable, error) {
 	where, args := o.where(preview)
-	list, err := o.unit.List(variables, "id", where, args...)
-	for _, variable := range list {
-		o.adopt(variable)
-	}
-	return list, err
+	return models.List[models.EnvironmentVariable](o.unit.Ctx, "id", where, args...)
 }
 
 // Find gives the variable with this key, or nil.
-func (o *Owner) Find(key string, preview bool) (*apiwrite.Record, error) {
+func (o *Owner) Find(key string, preview bool) (*models.EnvironmentVariable, error) {
 	where, args := o.where(preview)
 	return o.load(where+fmt.Sprintf(" AND key=$%d", len(args)+1), append(args, key)...)
 }
 
 // FindUUID gives the variable with this UUID, a production or a preview one, or nil.
-func (o *Owner) FindUUID(uuid string) (*apiwrite.Record, error) {
+func (o *Owner) FindUUID(uuid string) (*models.EnvironmentVariable, error) {
 	return o.load("resourceable_type=$1 AND resourceable_id=$2 AND uuid=$3", o.Model.Class, o.ID(), uuid)
 }
 
-func (o *Owner) load(where string, args ...any) (*apiwrite.Record, error) {
-	variable, err := o.unit.Load(variables, where, args...)
-	if variable != nil {
-		o.adopt(variable)
+func (o *Owner) load(where string, args ...any) (*models.EnvironmentVariable, error) {
+	return models.Load[models.EnvironmentVariable](o.unit.Ctx, where, args...)
+}
+
+// Edit is the record of a variable, to change it. The hooks of the record use this owner and do not read it again.
+func (o *Owner) Edit(variable *models.EnvironmentVariable) (*apiwrite.Record, error) {
+	rec, err := models.Record(o.unit.Ctx, variable)
+	if err != nil {
+		return nil, err
 	}
-	return variable, err
+	o.adopt(rec)
+	return rec, nil
+}
+
+// Update is $variable->update($attributes).
+func (o *Owner) Update(variable *models.EnvironmentVariable, attributes *apiwrite.Map) error {
+	rec, err := o.Edit(variable)
+	if err != nil {
+		return err
+	}
+	if err := rec.Fill(attributes); err != nil {
+		return err
+	}
+	return o.unit.Save(rec)
+}
+
+// Delete is $variable->delete().
+func (o *Owner) Delete(variable *models.EnvironmentVariable) error {
+	rec, err := o.Edit(variable)
+	if err != nil {
+		return err
+	}
+	return o.unit.Delete(rec)
 }
 
 func (o *Owner) where(preview bool) (string, []any) {
@@ -160,7 +184,7 @@ func (o *Owner) Create(attributes *apiwrite.Map) (*apiwrite.Record, error) {
 
 // FirstOrCreate is firstOrCreate(['key' => $key, 'is_preview' => $preview], $attributes).
 func (o *Owner) FirstOrCreate(key string, preview bool, attributes *apiwrite.Map) (variable *apiwrite.Record, created bool, err error) {
-	if variable, err = o.Find(key, preview); err != nil || variable != nil {
+	if variable, err = o.find(key, preview); err != nil || variable != nil {
 		return variable, false, err
 	}
 	all := apiwrite.M("key", key)
@@ -171,10 +195,18 @@ func (o *Owner) FirstOrCreate(key string, preview bool, attributes *apiwrite.Map
 		all.Set(field, attributes.Get(field))
 	}
 	if variable, err = o.Create(all); errors.Is(err, ErrExists) {
-		variable, err = o.Find(key, preview)
+		variable, err = o.find(key, preview)
 		return variable, false, err
 	}
 	return variable, err == nil, err
+}
+
+func (o *Owner) find(key string, preview bool) (*apiwrite.Record, error) {
+	variable, err := o.Find(key, preview)
+	if err != nil || variable == nil {
+		return nil, err
+	}
+	return o.Edit(variable)
 }
 
 // UpdateOrCreate is updateOrCreate(['key' => $key, 'is_preview' => $preview], $attributes).

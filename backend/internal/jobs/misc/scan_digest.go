@@ -14,6 +14,7 @@ import (
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/vulnerabilities"
+	"app/models"
 )
 
 const (
@@ -73,11 +74,11 @@ func imageScanDigestJob(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 	var base string
 	var found []vulnerabilities.DigestResource
 	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		known, err := u.Load("team", "id=$1", team)
+		known, err := models.Load[models.Team](u.Ctx, "id=$1", team)
 		if err != nil {
 			return err
 		}
-		settings, err := u.Load("instance_settings", "id=0")
+		settings, err := models.Load[models.InstanceSettings](u.Ctx, "id=0")
 		if err != nil {
 			return err
 		}

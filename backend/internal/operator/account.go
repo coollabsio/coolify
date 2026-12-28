@@ -8,6 +8,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/identity"
+	"app/models"
 )
 
 func init() {
@@ -28,23 +29,20 @@ const noRoot = "Root user not found. Create the root account in the browser firs
 // updateRoot changes one field of the root user.
 func (c *Console) updateRoot(field string, value any) error {
 	return c.Write.InTx(c, func(u *apiwrite.Unit) error {
-		user, err := u.Load("user", "id=$1", 0)
+		user, err := models.Lock[models.User](u.Ctx, 0)
 		if err != nil {
 			return err
 		}
 		if user == nil {
 			return c.Fail(noRoot)
 		}
-		if err := user.Set(field, value); err != nil {
-			return err
-		}
-		return u.Save(user)
+		return models.Update(u.Ctx, user, apiwrite.M(field, value))
 	})
 }
 
 func (c *Console) needRoot() error {
-	var found bool
-	if err := c.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users WHERE id=0)`).Scan(&found); err != nil {
+	found, err := models.Exists[models.User](c, "id=0")
+	if err != nil {
 		return err
 	}
 	if !found {
@@ -99,8 +97,8 @@ func changeEmail(c *Console) error {
 	if errs := in.Validate(nil, apiwrite.F("email", "required", "email", "max:255")); errs.Any() {
 		return c.Fail("%s", errs.First())
 	}
-	var taken bool
-	if err := c.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users WHERE email=$1 AND id<>0)`, email).Scan(&taken); err != nil {
+	taken, err := models.Exists[models.User](c, "email=$1 AND id<>0", email)
+	if err != nil {
 		return err
 	}
 	if taken {
@@ -115,17 +113,15 @@ func changeEmail(c *Console) error {
 }
 
 func allowSSOLink(c *Console) error {
-	var id int64
-	var email string
-	var invited bool
-	err := c.DB.QueryRowContext(c, `SELECT id,email,COALESCE(created_by_invitation,false) FROM users WHERE email=$1`, strings.ToLower(strings.TrimSpace(c.Text("email")))).Scan(&id, &email, &invited)
-	if err == sql.ErrNoRows {
-		return c.Fail("No account has this email address.")
-	}
+	user, err := models.First[models.User](c, "", "email=$1", strings.ToLower(strings.TrimSpace(c.Text("email"))))
 	if err != nil {
 		return err
 	}
-	if !invited {
+	if user == nil {
+		return c.Fail("No account has this email address.")
+	}
+	id, email := user.ID, user.Email
+	if !user.CreatedByInvitation {
 		return c.Fail("An invitation did not create this account, or SSO can link it already.")
 	}
 	c.Line("This removes the password, passkeys, two-factor authentication, sessions, and API tokens of %s, and the other members and pending invitations of its personal team.", email)
@@ -136,19 +132,14 @@ func allowSSOLink(c *Console) error {
 		}
 	}
 	if err := c.Write.InTx(c, func(u *apiwrite.Unit) error {
-		user, err := u.Load("user", "id=$1", id)
+		user, err := models.Lock[models.User](u.Ctx, id)
 		if err != nil {
 			return err
 		}
 		if user == nil {
 			return c.Fail("No account has this email address.")
 		}
-		for field, value := range map[string]any{"password": nil, "force_password_reset": false, "created_by_invitation": false} {
-			if err := user.Set(field, value); err != nil {
-				return err
-			}
-		}
-		if err := u.Save(user); err != nil {
+		if err := models.Update(u.Ctx, user, apiwrite.M("password", nil, "force_password_reset", false, "created_by_invitation", false)); err != nil {
 			return err
 		}
 		if err := identity.HandOver(u, id, "sso_link_allowed"); err != nil {
@@ -164,22 +155,19 @@ func allowSSOLink(c *Console) error {
 
 // resetTwoFactor replaces the tinker lines of the documentation. The password and the sessions stay.
 func resetTwoFactor(c *Console) error {
-	where, value := "email=$1", any(strings.ToLower(strings.TrimSpace(c.Text("email"))))
-	if value == "" {
-		where, value = "id=$1", 0
+	condition, args := "id=0", []any{}
+	if email := strings.ToLower(strings.TrimSpace(c.Text("email"))); email != "" {
+		condition, args = "email=$1", []any{email}
 	}
-	var id int64
-	var email string
-	var enabled bool
-	err := c.DB.QueryRowContext(c, `SELECT id,email,two_factor_secret IS NOT NULL OR two_factor_recovery_codes IS NOT NULL OR two_factor_confirmed_at IS NOT NULL FROM users WHERE `+where, value).
-		Scan(&id, &email, &enabled)
-	if err == sql.ErrNoRows {
-		return c.Fail("No account found.")
-	}
+	user, err := models.First[models.User](c, "", condition, args...)
 	if err != nil {
 		return err
 	}
-	if !enabled {
+	if user == nil {
+		return c.Fail("No account found.")
+	}
+	id, email := user.ID, user.Email
+	if user.TwoFactorSecret == nil && user.TwoFactorRecoveryCodes == nil && user.TwoFactorConfirmedAt == nil {
 		c.Line("%s has no two-factor authentication.", email)
 		return nil
 	}
@@ -189,19 +177,14 @@ func resetTwoFactor(c *Console) error {
 		}
 	}
 	if err := c.Write.InTx(c, func(u *apiwrite.Unit) error {
-		user, err := u.Load("user", "id=$1", id)
+		user, err := models.Lock[models.User](u.Ctx, id)
 		if err != nil {
 			return err
 		}
 		if user == nil {
 			return c.Fail("No account found.")
 		}
-		for _, field := range []string{"two_factor_secret", "two_factor_recovery_codes", "two_factor_confirmed_at"} {
-			if err := user.Set(field, nil); err != nil {
-				return err
-			}
-		}
-		if err := u.Save(user); err != nil {
+		if err := models.Update(u.Ctx, user, apiwrite.M("two_factor_secret", nil, "two_factor_recovery_codes", nil, "two_factor_confirmed_at", nil)); err != nil {
 			return err
 		}
 		return u.Audit("cli.user.two_factor_reset", apiwrite.M("resource", "user", "target_user_id", id, "target_user_email", email))

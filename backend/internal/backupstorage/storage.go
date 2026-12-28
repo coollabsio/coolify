@@ -10,7 +10,9 @@ import (
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 	"app/internal/storageprobe"
+	"app/models"
 )
 
 // Storage is an s3_storages row.
@@ -34,17 +36,16 @@ func (s *Storage) IsS3() bool { return s.Type == "s3" }
 // Load reads the storages with a condition, for example "id = $1". The caller checks the team.
 func Load(ctx context.Context, d *live.Deps, order, where string, args ...any) (list []*Storage, err error) {
 	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		rows, err := u.List("s3_storage", order, where, args...)
+		rows, err := models.List[models.S3Storage](u.Ctx, order, where, args...)
 		if err != nil {
 			return err
 		}
 		for _, row := range rows {
-			s := &Storage{ID: row.ID(), Name: row.Text("name"), Type: row.Text("type"), team: apiwrite.Int(row.Raw("team_id"))}
-			s.Storage = outbound.Storage{UUID: row.UUID(), Endpoint: row.Text("endpoint"), Region: row.Text("region"), Bucket: row.Text("bucket"), Key: row.Text("key"), Secret: row.Text("secret"),
-				PathStyle: usesPathStyle(row), SkipTLSVerify: apiwrite.Bool(row.Raw("skip_tls_verification"))}
-			if row.Raw("key") != nil && row.Get("key") == nil || row.Raw("secret") != nil && row.Get("secret") == nil {
-				s.Unreadable = true
-			}
+			key, keyErr := row.Key.Open(u.Crypt)
+			secret, secretErr := row.Secret.Open(u.Crypt)
+			s := &Storage{ID: row.ID, Name: row.Name, Type: row.Type, team: row.TeamID, Unreadable: keyErr != nil || secretErr != nil}
+			s.Storage = outbound.Storage{UUID: row.UUID, Endpoint: phpvalue.OrEmpty(row.Endpoint), Region: row.Region, Bucket: phpvalue.OrEmpty(row.Bucket), Key: key, Secret: secret,
+				PathStyle: row.UsePathStyleEndpoint, SkipTLSVerify: row.SkipTLSVerification}
 			if s.Type == "sftp" {
 				if err := s.loadLogin(u, row); err != nil {
 					return err
@@ -58,20 +59,21 @@ func Load(ctx context.Context, d *live.Deps, order, where string, args ...any) (
 }
 
 // loadLogin is sftpPrivateKey().
-func (s *Storage) loadLogin(u *apiwrite.Unit, row *apiwrite.Record) error {
-	s.hostKey = row.Text("sftp_host_key")
-	if row.Raw("private_key_id") == nil {
+func (s *Storage) loadLogin(u *apiwrite.Unit, row *models.S3Storage) error {
+	s.hostKey = phpvalue.OrEmpty(row.SftpHostKey)
+	if row.PrivateKeyID == nil {
 		return nil
 	}
-	key, err := u.Load("private_key", "id=$1 AND team_id=$2 AND NOT is_git_related", row.Raw("private_key_id"), s.team)
+	key, err := models.Load[models.PrivateKey](u.Ctx, "id=$1 AND team_id=$2 AND NOT is_git_related", *row.PrivateKeyID, s.team)
 	if err != nil {
 		return err
 	}
-	if key == nil || key.Text("private_key") == "" {
-		s.keyError = errors.New("The private key of this storage does not exist, belongs to another team, or is a Git deploy key.")
-		return nil
+	if key != nil {
+		s.privateKey = key.PrivateKey.Text(u.Crypt)
 	}
-	s.privateKey = key.Text("private_key")
+	if s.privateKey == "" {
+		s.keyError = errors.New("The private key of this storage does not exist, belongs to another team, or is a Git deploy key.")
+	}
 	return nil
 }
 
@@ -94,7 +96,7 @@ func (s *Storage) Test(ctx context.Context, d *live.Deps) error {
 	}
 	message := ""
 	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		row, err := u.Load("s3_storage", "id=$1", s.ID)
+		row, err := models.Load[models.S3Storage](u.Ctx, "id=$1", s.ID)
 		if err != nil {
 			return err
 		}
@@ -104,7 +106,7 @@ func (s *Storage) Test(ctx context.Context, d *live.Deps) error {
 		if message, err = storageprobe.Test(u, d, notify.AppURL()+"/settings/advanced", row, false); err != nil {
 			return err
 		}
-		s.PathStyle = usesPathStyle(row)
+		s.PathStyle = row.UsePathStyleEndpoint
 		return nil
 	}); err != nil {
 		return err
@@ -113,8 +115,4 @@ func (s *Storage) Test(ctx context.Context, d *live.Deps) error {
 		return errors.New(message)
 	}
 	return nil
-}
-
-func usesPathStyle(row *apiwrite.Record) bool {
-	return row.Raw("use_path_style_endpoint") == nil || apiwrite.Bool(row.Raw("use_path_style_endpoint"))
 }

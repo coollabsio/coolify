@@ -16,7 +16,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
-	"app/internal/webplace"
+	"app/models"
 )
 
 // listState is the list as the query describes it.
@@ -164,12 +164,12 @@ func (p *page) errorMessages(withDetail bool) ([]inertia.Props, error) {
 
 // running is SecurityCard::runningDeployment() and the short commit that a rebuild builds again. known is false when Coolify
 // does not know the commit.
-func (p *page) running() (deployment *apiwrite.Record, commit string, known bool, err error) {
-	deployment, err = webplace.First(p.u, "application_deployment_queue", "id DESC", "application_id=$1 AND pull_request_id=0 AND status='finished'", apiwrite.String(p.Resource.ID()))
+func (p *page) running() (deployment *models.ApplicationDeploymentQueue, commit string, known bool, err error) {
+	deployment, err = models.First[models.ApplicationDeploymentQueue](p.u.Ctx, "id DESC", "application_id=$1 AND pull_request_id=0 AND status='finished'", apiwrite.String(p.Resource.ID()))
 	if err != nil || deployment == nil {
 		return nil, "", false, err
 	}
-	commit = phpvalue.Trim(deployment.Text("commit"))
+	commit = phpvalue.Trim(deployment.Commit)
 	fromGit := !apiwrite.Bool(p.Resource.Get("dockerfile")) && !apiwrite.Bool(p.Resource.Get("is_archive_source")) && p.Resource.Text("build_pack") != "dockerimage"
 	known = !fromGit || commit != "" && !strings.EqualFold(commit, "HEAD")
 	if commit == "" {

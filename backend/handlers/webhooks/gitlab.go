@@ -9,6 +9,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/gitevents"
 	"app/internal/previews"
+	"app/models"
 )
 
 // Gitlab is Webhook\Gitlab::normal(): the webhook of a connected GitLab application.
@@ -53,7 +54,7 @@ func gitlab(d *delivery) (*apiwrite.Response, error) {
 		}
 		return refuse(http.StatusUnauthorized, "Invalid webhook token.")
 	}
-	if err := d.recordWebhook("gitlab_app", source.UUID()); err != nil {
+	if err := d.recordWebhook("gitlab_app", source.UUID); err != nil {
 		return nil, err
 	}
 	project, err := d.payload.id("project.id", true, maxDatabaseInteger)
@@ -61,7 +62,7 @@ func gitlab(d *delivery) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	if event == "push" {
-		return d.appPush("gitlab", &gitSource{gitlabApp, source.ID()}, project, "project.path_with_namespace")
+		return d.appPush("gitlab", &gitSource{gitlabApp, source.ID}, project, "project.path_with_namespace")
 	}
 	head, base := gitevents.Text(d.payload.get("object_attributes.source_branch")), gitevents.Text(d.payload.get("object_attributes.target_branch"))
 	if !apiwrite.Bool(head) || !apiwrite.Bool(base) {
@@ -71,7 +72,7 @@ func gitlab(d *delivery) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	where, args := "", []any{source.ID(), gitlabApp, project}
+	where, args := "", []any{source.ID, gitlabApp, project}
 	if !slices.Contains(gitlabCloses, mr.action) {
 		where, args = " AND git_branch=$4", append(args, base)
 	}
@@ -80,13 +81,13 @@ func gitlab(d *delivery) (*apiwrite.Response, error) {
 }
 
 // gitlabApp is GitlabApp::findByWebhookToken().
-func (d *delivery) gitlabApp(token string) (*apiwrite.Record, error) {
-	sources, err := d.List("gitlab_app", "id", "webhook_token IS NOT NULL")
+func (d *delivery) gitlabApp(token string) (*models.GitlabApp, error) {
+	sources, err := models.List[models.GitlabApp](d.Ctx, "id", "webhook_token IS NOT NULL")
 	if err != nil {
 		return nil, err
 	}
 	for _, source := range sources {
-		stored := apiwrite.String(source.Raw("webhook_token"))
+		stored := *source.WebhookToken
 		// Old rows have the token as plain text.
 		if plain, err := cryptreader.String(d.Crypt, stored); err == nil {
 			stored = plain

@@ -4,12 +4,12 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/dockerconf"
 	"app/internal/envvars"
 	"app/internal/projectconfig"
 	"app/internal/remote"
+	"app/models"
 )
 
 const (
@@ -49,7 +49,7 @@ func (d *deployment) buildRailpackImage() {
 
 	d.line("Building docker image with Railpack.")
 	d.line("To check the current progress, click on Show Debug Logs.")
-	static, image := yes(d.setting, "is_static"), d.productionImageName
+	static, image := d.setting.IsStatic, d.productionImageName
 	if static {
 		image = d.buildImageName
 		if php.Truthy(d.application.Text("static_image")) {
@@ -65,10 +65,10 @@ func (d *deployment) buildRailpackImage() {
 // railpackVariables is railpack_build_variables(): all variables that must reach the build. Railpack makes each --env of
 // `railpack prepare` a build secret of its plan, which is the only way to give a variable to the build commands.
 func (d *deployment) railpackVariables() *php.Array {
-	records := d.variablesOfBuild(func(v *apiwrite.Record) bool {
-		return yes(v, "is_buildtime") && !controls(v, "NIXPACKS") && !controls(v, "RAILPACK")
+	records := d.variablesOfBuild(func(v *models.EnvironmentVariable) bool {
+		return v.IsBuildtime && !controls(v, "NIXPACKS") && !controls(v, "RAILPACK")
 	})
-	records = d.withoutLegacyKeys(append(records, d.variablesOfBuild(func(v *apiwrite.Record) bool { return controls(v, "RAILPACK") })...))
+	records = d.withoutLegacyKeys(append(records, d.variablesOfBuild(func(v *models.EnvironmentVariable) bool { return controls(v, "RAILPACK") })...))
 	variables := php.NewArray()
 	for _, variable := range d.resolveForBuild(records) {
 		if d.usesRemoteSecret(variable.record) {

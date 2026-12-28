@@ -6,6 +6,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 // Mismatch is the end of the check in validateDNSEntry(): "" when the custom DNS servers send the domain to the server, else the
@@ -23,8 +25,8 @@ func (m *Manager) Mismatch(url string, server *apiwrite.Record) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	var servers string
-	if err := m.u.Tx.QueryRowContext(m.u.Ctx, "SELECT coalesce(custom_dns_servers,'') FROM instance_settings WHERE id=0").Scan(&servers); err != nil {
+	servers, err := models.Value[models.InstanceSettings, *string](m.u.Ctx, "custom_dns_servers", "id=0")
+	if err != nil {
 		return "", err
 	}
 	if strings.Contains(address.Host, sslip) {
@@ -33,7 +35,7 @@ func (m *Manager) Mismatch(url string, server *apiwrite.Record) (string, error) 
 	if err := m.u.Commit(); err != nil {
 		return "", err
 	}
-	for resolver := range strings.SplitSeq(servers, ",") {
+	for resolver := range strings.SplitSeq(phpvalue.OrEmpty(servers), ",") {
 		if resolver == "" {
 			continue
 		}

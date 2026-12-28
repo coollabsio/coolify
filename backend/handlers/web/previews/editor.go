@@ -17,7 +17,9 @@ import (
 	"app/internal/dns"
 	"app/internal/handoff"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/previews"
+	"app/models"
 )
 
 // domainRow is one domain of a preview in PreviewDomainEditor. service is nil without Docker Compose.
@@ -43,37 +45,47 @@ func statusKey(url string, service *string) string {
 
 // previewEditor is PreviewDomainEditor: it reads and changes the domains of a preview.
 type previewEditor struct {
-	u            *apiwrite.Unit
-	app, preview *apiwrite.Record
-	settings     *apiwrite.Record
-	team         int64
-	manyServers  bool
+	u           *apiwrite.Unit
+	app         *apiwrite.Record
+	preview     *models.ApplicationPreview
+	ports       *php.Array // The port overrides with the changes that persist() saves, nil without one.
+	settings    *models.ApplicationSetting
+	team        int64
+	manyServers bool
 }
 
-func newPreviewEditor(p *resources.Page, preview *apiwrite.Record) (*previewEditor, error) {
+func newPreviewEditor(p *resources.Page, preview *models.ApplicationPreview) (*previewEditor, error) {
 	settings, err := resourcepage.Of(p).Settings(p.Unit)
 	if err != nil {
 		return nil, err
 	}
 	many, err := p.Unit.Exists("additional_destinations d JOIN servers s ON s.id=d.server_id WHERE d.application_id=$1 AND s.deleted_at IS NULL", p.Record.ID())
-	return &previewEditor{p.Unit, p.Record, preview, settings, p.TeamID, many}, err
+	return &previewEditor{p.Unit, p.Record, preview, previews.PortOverrides(preview), settings, p.TeamID, many}, err
+}
+
+func (e *previewEditor) refresh() error {
+	if err := models.Refresh(e.u.Ctx, e.preview); err != nil {
+		return err
+	}
+	e.ports = previews.PortOverrides(e.preview)
+	return nil
 }
 
 func (e *previewEditor) isCompose() bool { return e.app.Text("build_pack") == "dockercompose" }
 
 func (e *previewEditor) rows() ([]domainRow, error) {
-	if err := e.u.Refresh(e.preview); err != nil {
+	if err := e.refresh(); err != nil {
 		return nil, err
 	}
-	statuses, _ := e.preview.Get("domain_dns_statuses").(*apiwrite.Map)
+	statuses, _ := e.preview.DomainDNSStatuses.Decode().(*apiwrite.Map)
 	rows := []domainRow{}
 	if !e.isCompose() {
-		for _, url := range resourcepage.SplitDomains(resourcepage.TextPointer(e.preview, "fqdn")) {
+		for _, url := range resourcepage.SplitDomains(e.preview.FQDN) {
 			rows = append(rows, e.row(url, nil, statuses))
 		}
 		return rows, nil
 	}
-	domains := resourcepage.DecodedDomains(e.preview)
+	domains := resourcepage.ComposeDomains(phpvalue.OrEmpty(e.preview.DockerComposeDomains))
 	for _, service := range domains.StringKeys() {
 		for _, url := range resourcepage.SplitDomains(compose.DomainText(domains.Get(service))) {
 			rows = append(rows, e.row(url, &service, statuses))
@@ -97,11 +109,11 @@ func (e *previewEditor) row(url string, service *string, statuses *apiwrite.Map)
 	}
 	r.port, r.overridden = e.internalPort(url, service)
 	if e.isCompose() && service != nil {
-		from := e.preview
+		domains := phpvalue.OrEmpty(e.preview.DockerComposeDomains)
 		if apiwrite.Int(e.app.Raw("compose_parsing_version")) < 3 {
-			from = e.app
+			domains = e.app.Text("docker_compose_domains")
 		}
-		if entry := resourcepage.DecodedDomains(from).Array(*service); entry != nil {
+		if entry := resourcepage.ComposeDomains(domains).Array(*service); entry != nil {
 			if redirect, ok := entry.Get("redirect").(string); ok && slices.Contains([]string{"www", "non-www"}, redirect) {
 				r.redirect = redirect
 			}
@@ -112,9 +124,8 @@ func (e *previewEditor) row(url string, service *string, statuses *apiwrite.Map)
 
 // internalPort is effectiveDomainInternalPort().
 func (e *previewEditor) internalPort(url string, service *string) (port *int, overridden bool) {
-	overrides := composestore.PortOverrides(e.preview)
-	if canonical := compose.DomainWithoutPort(url); overrides != nil && overrides.Has(canonical) {
-		return new(php.Int(overrides.Get(canonical))), true
+	if canonical := compose.DomainWithoutPort(url); e.ports != nil && e.ports.Has(canonical) {
+		return new(php.Int(e.ports.Get(canonical))), true
 	}
 	if legacy := compose.SplitDomain(url).Port; legacy != "" {
 		return new(php.Int(legacy)), true
@@ -127,7 +138,7 @@ func (e *previewEditor) internalPort(url string, service *string) (port *int, ov
 			return nil, false
 		}
 	}
-	if apiwrite.Bool(e.settings.Raw("is_static")) {
+	if e.settings.IsStatic {
 		return new(80), false
 	}
 	if first, _, _ := strings.Cut(e.app.Text("ports_exposes"), ","); php.IsNumeric(first) && php.Int(first) > 0 {
@@ -142,7 +153,7 @@ func (e *previewEditor) composeServices() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	number := int(apiwrite.Int(e.preview.Raw("pull_request_id")))
+	number := int(e.preview.PullRequestID)
 	document, err := loaded.Parse(compose.ApplicationParse{PullRequest: number})
 	if err != nil {
 		return nil, err
@@ -161,7 +172,11 @@ func (e *previewEditor) shownServices() ([]string, error) {
 
 // persist saves the domains of the rows. saved is nil when the Compose file cannot be read; nothing changed then.
 func (e *previewEditor) persist(rows []domainRow) (saved []domainRow, err error) {
-	previous := dns.HostnamesOf(e.preview)
+	preview, err := models.Record(e.u.Ctx, e.preview)
+	if err != nil {
+		return nil, err
+	}
+	previous := dns.HostnamesOf(preview)
 	var urls []string
 	var domains *php.Array
 	if e.isCompose() {
@@ -172,7 +187,7 @@ func (e *previewEditor) persist(rows []domainRow) (saved []domainRow, err error)
 		if err != nil {
 			return nil, err
 		}
-		existing := resourcepage.DecodedDomains(e.preview)
+		existing := resourcepage.DecodedDomains(preview)
 		domains = php.NewArray()
 		for _, service := range services {
 			entry := existing.Array(service)
@@ -197,65 +212,55 @@ func (e *previewEditor) persist(rows []domainRow) (saved []domainRow, err error)
 			urls = append(urls, r.url)
 		}
 	}
-	fqdn, ports := compose.NormalizeDomainPorts(new(strings.Join(urls, ",")), composestore.PortOverrides(e.preview))
-	if err := e.set("fqdn", resourcepage.Pointed(fqdn)); err != nil {
-		return nil, err
-	}
-	if err := e.setPorts(ports); err != nil {
-		return nil, err
-	}
-	if domains != nil {
-		if err := e.set("docker_compose_domains", php.EncodeJSON(domains)); err != nil {
+	fqdn, ports := compose.NormalizeDomainPorts(new(strings.Join(urls, ",")), e.ports)
+	attributes := apiwrite.M("fqdn", resourcepage.Pointed(fqdn), "domain_port_overrides", nil)
+	if ports != nil && ports.Len() > 0 {
+		value, err := apiwrite.Decode([]byte(php.EncodeJSON(ports)))
+		if err != nil {
 			return nil, err
 		}
+		attributes.Set("domain_port_overrides", value)
+	}
+	if domains != nil {
+		attributes.Set("docker_compose_domains", php.EncodeJSON(domains))
+	}
+	if err := preview.Fill(attributes); err != nil {
+		return nil, err
 	}
 	saved = append([]domainRow{}, rows...)
 	for i := range saved {
 		saved[i].url = compose.DomainWithoutPort(saved[i].url)
 	}
 	changed := []any{}
-	for _, field := range e.preview.ChangedFields() {
+	for _, field := range preview.ChangedFields() {
 		if slices.Contains([]string{"fqdn", "docker_compose_domains", "domain_port_overrides"}, field) {
 			changed = append(changed, field)
 		}
 	}
-	if err := e.u.Save(e.preview); err != nil {
+	if err := e.u.Save(preview); err != nil {
 		return nil, err
 	}
 	if len(changed) > 0 {
-		if err := auditPreview(e.u, e.app, e.team, "ui.application.preview_updated", e.preview.Get("pull_request_id"), "changed_fields", changed); err != nil {
+		if err := auditPreview(e.u, e.app, e.team, "ui.application.preview_updated", e.preview.PullRequestID, "changed_fields", changed); err != nil {
 			return nil, err
 		}
 	}
-	if err := dns.New(e.u).QueueReleaseOfRemoved(e.preview, previous, e.team); err != nil {
+	if err := dns.New(e.u).QueueReleaseOfRemoved(preview, previous, e.team); err != nil {
 		return nil, err
 	}
 	return saved, e.persistStatuses(saved)
 }
 
-func (e *previewEditor) set(field string, value any) error { return e.preview.Set(field, value) }
-
-func (e *previewEditor) setPorts(ports *php.Array) error {
-	if ports == nil || ports.Len() == 0 {
-		return e.set("domain_port_overrides", nil)
-	}
-	value, err := apiwrite.Decode([]byte(php.EncodeJSON(ports)))
-	if err != nil {
-		return err
-	}
-	return e.set("domain_port_overrides", value)
-}
-
 // persistStatuses is persistDnsStatuses(). The result of a newer check wins over the row, except for the keys of starting.
 func (e *previewEditor) persistStatuses(rows []domainRow, starting ...string) error {
-	current, err := e.u.Load("application_preview", "id=$1", e.preview.ID()) // Locks the row.
+	current, err := models.Load[models.ApplicationPreview](e.u.Ctx, "id=$1", e.preview.ID) // Locks the row.
 	if err != nil {
 		return err
 	}
 	if current == nil {
 		return errors.New("the preview is gone")
 	}
-	stored, _ := current.Get("domain_dns_statuses").(*apiwrite.Map)
+	stored, _ := current.DomainDNSStatuses.Decode().(*apiwrite.Map)
 	statuses := apiwrite.M()
 	for _, r := range rows {
 		statuses.Set(r.key(), apiwrite.M("status", r.status, "message", r.message, "check_id", resourcepage.Pointed(r.checkID)))
@@ -274,13 +279,10 @@ func (e *previewEditor) persistStatuses(rows []domainRow, starting ...string) er
 	if len(statuses.Keys()) > 0 {
 		value = statuses
 	}
-	if err := current.Set("domain_dns_statuses", value); err != nil {
+	if err := models.Update(e.u.Ctx, current, apiwrite.M("domain_dns_statuses", value)); err != nil {
 		return err
 	}
-	if err := e.u.Save(current); err != nil {
-		return err
-	}
-	return e.u.Refresh(e.preview)
+	return e.refresh()
 }
 
 // queueCheck starts CheckDomainDnsJob for a domain.
@@ -300,7 +302,7 @@ func (e *previewEditor) queueCheck(p *resources.Page, r domainRow) error {
 		}
 	}
 	p.Unit.Dispatch(handoff.Job{Class: `App\Jobs\CheckDomainDnsJob`, Args: handoff.Args{
-		"resource": handoff.Model("ApplicationPreview", e.preview.ID()), "statusKey": r.key(), "url": r.url, "server": on, "expectedIp": address,
+		"resource": handoff.Model("ApplicationPreview", e.preview.ID), "statusKey": r.key(), "url": r.url, "server": on, "expectedIp": address,
 		"checkId": resourcepage.Pointed(r.checkID), "skipForMultipleServers": e.manyServers}})
 	return nil
 }
@@ -326,8 +328,8 @@ func validDomain(parts compose.DomainParts) (domain, refused string) {
 }
 
 func (e *previewEditor) currentPort(url string) *int {
-	if overrides := composestore.PortOverrides(e.preview); overrides != nil {
-		if port := overrides.Get(compose.DomainWithoutPort(url)); !php.Blank(port) && php.Int(port) > 0 {
+	if e.ports != nil {
+		if port := e.ports.Get(compose.DomainWithoutPort(url)); !php.Blank(port) && php.Int(port) > 0 {
 			return new(php.Int(port))
 		}
 	}
@@ -356,20 +358,16 @@ func (e *previewEditor) generatedDomains(service string) (list []string, err err
 		}
 		source = &url
 	}
-	overrides := composestore.PortOverrides(e.preview)
-	if overrides == nil {
-		overrides = php.NewArray()
-	}
 	for _, domain := range resourcepage.SplitDomains(source) {
 		url, port, err := previews.DomainOf(e.app, e.preview, domain)
 		if err != nil {
 			return nil, err
 		}
 		if port != nil {
-			overrides.Set(url, *port)
-			if err := e.setPorts(overrides); err != nil {
-				return nil, err
+			if e.ports == nil {
+				e.ports = php.NewArray()
 			}
+			e.ports.Set(url, *port)
 		}
 		list = append(list, url)
 	}

@@ -184,8 +184,6 @@
                                     <span class="menu-item-label" :class="collapsed && 'lg:hidden'">{{ $child['label'] }}</span>
                                     @if ($child['warning'] ?? false)
                                         <x-attention-mark ::class="collapsed && 'lg:hidden'" />
-                                    @elseif ($child['experimental'] ?? false)
-                                        <x-experimental-icon class="ml-auto shrink-0" ::class="collapsed && 'lg:hidden'" />
                                     @endif
                                 </a>
                             </li>

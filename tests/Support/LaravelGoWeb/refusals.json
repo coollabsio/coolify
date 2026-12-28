@@ -3760,6 +3760,10 @@
     "('member')": {"refused":true},
     "('owner')": {"refused":true}
   },
+  "workers >  workers page > it lets nobody else change the slots of a worker": {
+    "('member')": {"refused":true},
+    "('owner')": {"refused":true}
+  },
   "workers >  workers page > it lets nobody else pause a worker": {
     "('member')": {"refused":true},
     "('owner')": {"refused":true}

@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/notify"
 	"app/internal/sshkeys"
+	"app/models"
 )
 
 // deployment is what a server moves with it: the resources, and the records that they need.
@@ -66,10 +67,10 @@ func Export(u *apiwrite.Unit, server *apiwrite.Record, version string) (bundle *
 	}
 	projectWarnings := e.warnings
 	warnings := slices.Concat(e.resourceWarnings(), dnsWarnings, projectWarnings)
-	if must(u.Exists("image_scan_ignores WHERE team_id=$1 AND resource_type IS NULL", e.team)) {
+	if must(models.Exists[models.ImageScanIgnore](u.Ctx, "team_id=$1 AND resource_type IS NULL", e.team)) {
 		warnings = append(warnings, "Team-wide vulnerability ignores stay on this instance.")
 	}
-	if must(u.Exists("proxy_configuration_versions WHERE server_id=$1", server.ID())) {
+	if must(models.Exists[models.ProxyConfigurationVersion](u.Ctx, "server_id=$1", server.ID())) {
 		warnings = append(warnings, "The proxy configuration history stays on this instance. The current proxy configuration is transferred.")
 	}
 	if e.leftOutLinks > 0 {
@@ -115,8 +116,8 @@ func Export(u *apiwrite.Unit, server *apiwrite.Record, version string) (bundle *
 }
 
 func instanceURL(u *apiwrite.Unit) string {
-	if settings := first(must(u.List("instance_settings", "id", "id=0"))); settings != nil && apiwrite.Bool(settings.Raw("fqdn")) {
-		return strings.TrimRight(settings.Text("fqdn"), "/")
+	if settings := must(models.Find[models.InstanceSettings](u.Ctx, 0)); settings != nil && settings.FQDN != nil && apiwrite.Bool(*settings.FQDN) {
+		return strings.TrimRight(*settings.FQDN, "/")
 	}
 	return strings.TrimRight(notify.AppURL(), "/")
 }

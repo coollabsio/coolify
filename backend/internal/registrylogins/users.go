@@ -7,6 +7,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/servers"
+	"app/internal/serverstate"
+	"app/models"
 )
 
 var (
@@ -88,7 +90,7 @@ func users(u *apiwrite.Unit, by *By, server int64) ([]User, error) {
 
 // buildUsers is applicationsBuiltOnBuildServers(): a build server builds and pushes
 // for any application of its team, because a deployment picks a random build server.
-func buildUsers(u *apiwrite.Unit, by *By, server *apiwrite.Record) ([]User, error) {
+func buildUsers(u *apiwrite.Unit, by *By, server *serverstate.Server) ([]User, error) {
 	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT a.docker_registry_image_name,a.name,a.uuid,p.uuid,e.uuid,s.id,COALESCE(t.is_build_server_enabled,false)
  FROM applications a JOIN environments e ON e.id=a.environment_id JOIN projects p ON p.id=e.project_id
  LEFT JOIN application_settings t ON t.application_id=a.id
@@ -96,7 +98,7 @@ func buildUsers(u *apiwrite.Unit, by *By, server *apiwrite.Record) ([]User, erro
  LEFT JOIN swarm_dockers w ON a.destination_type='App\Models\SwarmDocker' AND w.id=a.destination_id
  JOIN servers s ON s.id=COALESCE(d.server_id,w.server_id) AND s.deleted_at IS NULL
  WHERE a.deleted_at IS NULL AND p.team_id=$1 AND a.docker_registry_image_name<>'' AND a.build_pack NOT IN ('dockerimage','dockercompose') AND s.id<>$2
- ORDER BY a.name`, server.Get("team_id"), server.ID())
+ ORDER BY a.name`, server.TeamID, server.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -126,11 +128,11 @@ func buildUsers(u *apiwrite.Unit, by *By, server *apiwrite.Record) ([]User, erro
 	builds := map[int64]bool{} // The servers that can build themselves.
 	for _, found := range candidates {
 		if _, known := builds[found.server]; !known {
-			settings, err := u.ServerSettings(found.server)
+			settings, err := models.SettingsOf(u.Ctx, found.server)
 			if err != nil {
 				return nil, err
 			}
-			builds[found.server] = apiwrite.ServerRole(settings) != "deployment"
+			builds[found.server] = settings.EffectiveRole() != "deployment"
 		}
 		if found.wanted || !builds[found.server] {
 			list = append(list, found.user)

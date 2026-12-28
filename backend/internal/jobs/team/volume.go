@@ -13,7 +13,9 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
 
 func init() {
@@ -83,7 +85,7 @@ func cloneVolume(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 	}
 	var project string
 	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		row, err := u.Load("local_persistent_volume", "id=$1", args.PersistentVolume.ID)
+		row, err := models.Load[models.LocalPersistentVolume](u.Ctx, "id=$1", args.PersistentVolume.ID)
 		if err == nil && row == nil {
 			err = live.ErrMissingModel
 		}
@@ -194,13 +196,13 @@ func createVolume(c volumeConfiguration, project, name string) string {
 }
 
 // composeProject is the UUID of the service or of the resource that owns the volume, or "" without one.
-func composeProject(u *apiwrite.Unit, volume *apiwrite.Record) (string, error) {
-	class := volume.Text("resource_type")
+func composeProject(u *apiwrite.Unit, volume *models.LocalPersistentVolume) (string, error) {
+	class := phpvalue.OrEmpty(volume.ResourceType)
 	for _, kind := range append([]string{"application", "service_application", "service_database"}, apiwrite.Databases...) {
 		if apiwrite.ModelOf(kind).Class != class {
 			continue
 		}
-		owner, err := u.Load(kind, "id=$1", volume.Raw("resource_id"))
+		owner, err := u.Load(kind, "id=$1", volume.ResourceID)
 		if err != nil || owner == nil {
 			return "", err
 		}
@@ -217,13 +219,10 @@ func composeProject(u *apiwrite.Unit, volume *apiwrite.Record) (string, error) {
 // ignoreComposeOptions gives a volume without driver options the name-only Compose declaration.
 func ignoreComposeOptions(ctx context.Context, d *live.Deps, id int64, name string) error {
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		row, err := u.Load("local_persistent_volume", "id=$1", id)
-		if err != nil || row == nil || row.Text("name") != name || apiwrite.Bool(row.Get("ignores_compose_driver_options")) {
+		row, err := models.Load[models.LocalPersistentVolume](u.Ctx, "id=$1", id)
+		if err != nil || row == nil || row.Name != name || row.IgnoresComposeDriverOptions {
 			return err
 		}
-		if err := row.Set("ignores_compose_driver_options", true); err != nil {
-			return err
-		}
-		return u.SaveQuietly(row)
+		return models.UpdateQuietly(u.Ctx, row, apiwrite.M("ignores_compose_driver_options", true))
 	})
 }

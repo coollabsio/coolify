@@ -23,10 +23,11 @@ func LogsPage(p *Page) (*webauth.Response, error) {
 	}
 	timestamps := p.Record.Raw("is_include_timestamps")
 	if p.Type == "application" {
-		var err error
-		if timestamps, err = p.setting("is_include_timestamps"); err != nil {
+		settings, err := p.Settings()
+		if err != nil {
 			return nil, err
 		}
+		timestamps = settings != nil && settings.IsIncludeTimestamps
 	}
 	member := p.User.TeamByID(p.TeamID)
 	url := func(name string) string {

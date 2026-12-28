@@ -1,6 +1,6 @@
 # Signed-in web pages in Go
 
-`backend/cmd/web` serves Svelte (Inertia) pages with the sessions, cookies and rate limits of the PHP application. It listens on loopback only, behind Nginx. PHP and Go read the same sessions, so users stay signed in when the image changes.
+The server of `backend/cmd/coolify` serves Svelte (Inertia) pages with the sessions, cookies and rate limits of the PHP application. It listens on loopback only, behind Nginx. PHP and Go read the same sessions, so users stay signed in when the image changes.
 
 | Package | Contents |
 | --- | --- |

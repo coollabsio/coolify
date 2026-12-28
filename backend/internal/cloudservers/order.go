@@ -14,6 +14,7 @@ import (
 	"app/internal/cloudprovider"
 	"app/internal/handoff"
 	"app/internal/sshkeys"
+	"app/models"
 )
 
 const (
@@ -31,8 +32,8 @@ type Order struct {
 	Provider string
 	Name     string // Lower case, for RFC 1123.
 	Validate bool
-	Token    *apiwrite.Record
-	Key      *apiwrite.Record
+	Token    *models.CloudProviderToken
+	Key      *models.PrivateKey
 	page     *Page // nil for the API
 }
 
@@ -103,19 +104,21 @@ func (o *Order) orDefault(field string, value any) {
 }
 
 func (o *Order) apiToken() (string, error) {
-	secret, ok := o.Token.Get("token").(string)
-	if !ok {
+	secret, err := o.Token.Token.Open(o.Crypt)
+	if err != nil {
 		return "", ErrToken
 	}
 	return secret, nil
 }
 
-func (o *Order) publicKey() string { return sshkeys.PublicKey(o.Key.Text("private_key")) }
+func (o *Order) privateKey() string { return o.Key.PrivateKey.Text(o.Crypt) }
+
+func (o *Order) publicKey() string { return sshkeys.PublicKey(o.privateKey()) }
 
 // attributes are the columns of the new server.
 func (o *Order) attributes(ip string, more ...any) *apiwrite.Map {
 	return apiwrite.M(append([]any{"name", o.Name, "ip", ip, "user", "root", "port", 22, "team_id", o.P.TeamID,
-		"private_key_id", o.Key.ID(), "cloud_provider_token_id", o.Token.ID()}, more...)...)
+		"private_key_id", o.Key.ID, "cloud_provider_token_id", o.Token.ID}, more...)...)
 }
 
 // insert writes the rows of the server and commits them. saved is true when the
@@ -239,9 +242,9 @@ func createHetzner(o *Order) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	keyID := keyWithFingerprint(keys, sshkeys.MD5Fingerprint(o.Key.Text("private_key")))
+	keyID := keyWithFingerprint(keys, sshkeys.MD5Fingerprint(o.privateKey()))
 	if keyID == nil {
-		uploaded, err := service.UploadSSHKey(o.Ctx, o.Key.Text("name"), o.publicKey())
+		uploaded, err := service.UploadSSHKey(o.Ctx, o.Key.Name, o.publicKey())
 		if err != nil {
 			return nil, err
 		}
@@ -315,9 +318,9 @@ func createDroplet(o *Order) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	keyID := keyWithFingerprint(keys, sshkeys.MD5Fingerprint(o.Key.Text("private_key")))
+	keyID := keyWithFingerprint(keys, sshkeys.MD5Fingerprint(o.privateKey()))
 	if keyID == nil {
-		uploaded, err := service.UploadSSHKey(o.Ctx, o.Key.Text("name"), o.publicKey())
+		uploaded, err := service.UploadSSHKey(o.Ctx, o.Key.Name, o.publicKey())
 		if err != nil {
 			return nil, err
 		}
@@ -384,7 +387,7 @@ func createVultr(o *Order) (*apiwrite.Response, error) {
 	}); i >= 0 {
 		keyID = cloudprovider.Get(keys[i], "id")
 	} else {
-		uploaded, err := service.UploadSSHKey(o.Ctx, o.Key.Text("name"), public)
+		uploaded, err := service.UploadSSHKey(o.Ctx, o.Key.Name, public)
 		if err != nil {
 			return nil, err
 		}
@@ -436,7 +439,7 @@ func createHostinger(o *Order) (*apiwrite.Response, error) {
 		}
 	}
 	setup := apiwrite.M("data_center_id", apiwrite.Int(o.In.Get("data_center_id")), "template_id", apiwrite.Int(o.In.Get("template_id")), "hostname", o.Name,
-		"enable_backups", o.In.Boolean("enable_backups", false), "public_key", apiwrite.M("name", o.Key.Text("name"), "key", o.publicKey()))
+		"enable_backups", o.In.Boolean("enable_backups", false), "public_key", apiwrite.M("name", o.Key.Name, "key", o.publicKey()))
 	if o.In.Filled("post_install_script_id") {
 		setup.Set("post_install_script_id", apiwrite.Int(o.In.Get("post_install_script_id")))
 	}

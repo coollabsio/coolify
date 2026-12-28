@@ -11,16 +11,17 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/cloudprovider"
 	"app/internal/cloudservers"
+	"app/models"
 )
 
 // providerToken loads the token that the request names, and checks that the
 // caller can use it.
-func providerToken(c *apiwrite.Call, in apiwrite.Input, provider string) (*apiwrite.Record, error) {
+func providerToken(c *apiwrite.Call, in apiwrite.Input, provider string) (*models.CloudProviderToken, error) {
 	uuid := in.Get("cloud_provider_token_uuid")
 	if uuid == nil {
 		uuid = in.Get("cloud_provider_token_id")
 	}
-	token, err := c.Load("cloud_provider_token", "team_id=$1 AND uuid=$2 AND provider=$3", c.P.TeamID, apiwrite.String(uuid), provider)
+	token, err := models.Load[models.CloudProviderToken](c.Ctx, "team_id=$1 AND uuid=$2 AND provider=$3", c.P.TeamID, apiwrite.String(uuid), provider)
 	if err == nil && token == nil {
 		err = apiwrite.NotFound(cloudprovider.Labels[provider] + " cloud provider token")
 	}
@@ -147,10 +148,10 @@ func (l List) Handler(provider string) apiwrite.Handler {
 		}
 		c.SlowReply(slowReply)
 		var body any
-		if secret, ok := token.Get("token").(string); ok {
-			body, err = l.fetch(c.Ctx, c, secret)
-		} else {
+		if secret, unreadable := token.Token.Open(c.Crypt); unreadable != nil {
 			err = cloudservers.ErrToken
+		} else {
+			body, err = l.fetch(c.Ctx, c, secret)
 		}
 		if err != nil {
 			return l.failed(provider, err)

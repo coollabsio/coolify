@@ -6,6 +6,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/databaseops"
+	"app/models"
 )
 
 // IsShared is isSharedWithAnotherResource(): a volume of a SQLite database that an application mounts, or that volume in
@@ -17,7 +18,7 @@ func IsShared(u *apiwrite.Unit, resource, volume *apiwrite.Record, team int64) (
 	if resource.Model.Type != "standalone_sqlite" {
 		return false, nil
 	}
-	connected, err := u.Exists("local_persistent_volumes WHERE standalone_sqlite_id=$1 AND name=$2", resource.ID(), volume.Raw("name"))
+	connected, err := models.Exists[models.LocalPersistentVolume](u.Ctx, "standalone_sqlite_id=$1 AND name=$2", resource.ID(), volume.Raw("name"))
 	if err != nil || connected {
 		return connected, err
 	}

@@ -11,15 +11,14 @@ import (
 	"app/internal/gitevents"
 	"app/internal/gitsource"
 	"app/internal/handoff"
+	"app/models"
 )
 
 // ProvisionGithubRunnerJob::MAX_ATTEMPTS.
 const maxProvisionAttempts = 3
 
-const runner = "github_runner_execution"
-
 var (
-	occupying = []any{"provisioning", "idle", "running"}
+	occupying = []string{"provisioning", "idle", "running"}
 	// GithubRunnerContainer::PULL_REQUEST_EVENTS.
 	pullRequestEvents = []string{"pull_request", "pull_request_target", "pull_request_review", "pull_request_review_comment"}
 	// GithubRunnerConfig::DEFAULT_LABELS.
@@ -38,15 +37,15 @@ func limited(value any) any {
 // workflowJob is handleWorkflowJob(): GitHub asks for Actions runners. It can
 // give a job to any idle runner with matching labels, so progress is matched by
 // the name of the runner.
-func (d *delivery) workflowJob(source *apiwrite.Record) (*apiwrite.Response, error) {
+func (d *delivery) workflowJob(source *models.GithubApp) (*apiwrite.Response, error) {
 	p := d.payload
 	job := apiwrite.Int(p.get("workflow_job.id"))
 	if job <= 0 {
 		return say("Nothing to do. No workflow job found.")
 	}
 	// Other accounts can install a public app. Only its own installation may use the runners.
-	own, installation := source.Raw("installation_id"), p.get("installation.id")
-	if apiwrite.Blank(own) || !gitevents.IsNumeric(installation) || apiwrite.Int(installation) != apiwrite.Int(own) {
+	own, installation := source.InstallationID, p.get("installation.id")
+	if own == nil || !gitevents.IsNumeric(installation) || apiwrite.Int(installation) != *own {
 		return say("Nothing to do. The job belongs to another installation of the GitHub App.")
 	}
 	details := apiwrite.M("workflow_job_id", job)
@@ -67,9 +66,9 @@ func (d *delivery) workflowJob(source *apiwrite.Record) (*apiwrite.Response, err
 	if action == "queued" {
 		return d.queueRunner(source, job, details)
 	}
-	var execution *apiwrite.Record
+	var execution *models.GithubRunnerExecution
 	if name := apiwrite.String(p.get("workflow_job.runner_name")); !apiwrite.Blank(name) {
-		found, err := d.List(runner, "id", "github_app_id=$1 AND runner_name=$2", source.ID(), name)
+		found, err := models.List[models.GithubRunnerExecution](d.Ctx, "id", "github_app_id=$1 AND runner_name=$2", source.ID, name)
 		if err != nil {
 			return nil, err
 		}
@@ -95,7 +94,7 @@ func (d *delivery) workflowJob(source *apiwrite.Record) (*apiwrite.Response, err
 	}
 	if execution == nil {
 		// The job ended without a Coolify runner, so its queued runner is not needed anymore.
-		waiting, err := d.List(runner, "id", "github_app_id=$1 AND trigger_workflow_job_id=$2 AND status='queued'", source.ID(), job)
+		waiting, err := models.List[models.GithubRunnerExecution](d.Ctx, "id", "github_app_id=$1 AND trigger_workflow_job_id=$2 AND status='queued'", source.ID, job)
 		if err != nil {
 			return nil, err
 		}
@@ -107,25 +106,22 @@ func (d *delivery) workflowJob(source *apiwrite.Record) (*apiwrite.Response, err
 		return say("Queued runner cancelled.")
 	}
 	changes := merged(details, apiwrite.M("conclusion", limited(p.get("workflow_job.conclusion"))))
-	if err := execution.Fill(changes); err != nil {
-		return nil, err
-	}
-	if err := d.Save(execution); err != nil {
+	if err := models.Update(d.Ctx, execution, changes); err != nil {
 		return nil, err
 	}
 	// A run that Coolify cancelled after the runner container failed stays failed.
-	status := execution.Raw("status")
-	if status == "queued" || slices.Contains(occupying, status) || status == "failed" && execution.Raw("conclusion") != "cancelled" {
+	status := execution.Status
+	if status == "queued" || slices.Contains(occupying, status) || status == "failed" && (execution.Conclusion == nil || *execution.Conclusion != "cancelled") {
 		if err := d.finishRunner(execution, "completed", nil); err != nil {
 			return nil, err
 		}
-		d.Dispatch(handoff.Job{Class: `App\Jobs\CleanupGithubRunnerJob`, Args: handoff.Args{"executionId": execution.ID()}})
+		d.Dispatch(handoff.Job{Class: `App\Jobs\CleanupGithubRunnerJob`, Args: handoff.Args{"executionId": execution.ID}})
 	}
 	return say("Runner cleanup queued.")
 }
 
-func waitsForJob(execution *apiwrite.Record) bool {
-	return execution.Raw("status") == "provisioning" || execution.Raw("status") == "idle"
+func waitsForJob(execution *models.GithubRunnerExecution) bool {
+	return execution.Status == "provisioning" || execution.Status == "idle"
 }
 
 func merged(maps ...*apiwrite.Map) *apiwrite.Map {
@@ -138,32 +134,29 @@ func merged(maps ...*apiwrite.Map) *apiwrite.Map {
 	return out
 }
 
-func (d *delivery) provision(execution *apiwrite.Record) {
-	d.Dispatch(handoff.Job{Class: `App\Jobs\ProvisionGithubRunnerJob`, Args: handoff.Args{"executionId": execution.ID()}})
+func (d *delivery) provision(execution *models.GithubRunnerExecution) {
+	d.Dispatch(handoff.Job{Class: `App\Jobs\ProvisionGithubRunnerJob`, Args: handoff.Args{"executionId": execution.ID}})
 }
 
-func (d *delivery) finishRunner(execution *apiwrite.Record, status string, message any) error {
-	completed := execution.Get("completed_at")
-	if completed == nil {
-		completed = d.Now()
+func (d *delivery) finishRunner(execution *models.GithubRunnerExecution, status string, message any) error {
+	changes := apiwrite.M("status", status, "error_message", message)
+	if execution.CompletedAt == nil {
+		changes.Set("completed_at", d.Now())
 	}
-	if err := execution.Fill(apiwrite.M("status", status, "error_message", message, "completed_at", completed)); err != nil {
-		return err
-	}
-	return d.Save(execution)
+	return models.Update(d.Ctx, execution, changes)
 }
 
 // configsFor lists the enabled runner configurations that match the labels of a job.
-func (d *delivery) configsFor(source any, labels []any) ([]*apiwrite.Record, error) {
-	configs, err := d.List("github_runner_config", "id", "github_app_id=$1 AND is_enabled", source)
-	return slices.DeleteFunc(configs, func(config *apiwrite.Record) bool { return !matchesLabels(config, labels) }), err
+func (d *delivery) configsFor(source any, labels []any) ([]*models.GithubRunnerConfig, error) {
+	configs, err := models.List[models.GithubRunnerConfig](d.Ctx, "id", "github_app_id=$1 AND is_enabled", source)
+	return slices.DeleteFunc(configs, func(config *models.GithubRunnerConfig) bool { return !matchesLabels(config, labels) }), err
 }
 
 // matchesLabels tells whether a job asks for one custom label, and for no label
 // that the runner does not have.
-func matchesLabels(config *apiwrite.Record, requested []any) bool {
+func matchesLabels(config *models.GithubRunnerConfig, requested []any) bool {
 	custom := []string{}
-	for _, label := range gitevents.Entries(config.Get("labels")) {
+	for _, label := range gitevents.Entries(config.Labels.Decode()) {
 		custom = append(custom, strings.ToLower(apiwrite.String(label.Value)))
 	}
 	found := false
@@ -178,11 +171,9 @@ func matchesLabels(config *apiwrite.Record, requested []any) bool {
 	return found
 }
 
-func allowsPullRequests(config *apiwrite.Record) bool {
-	return apiwrite.Bool(config.Raw("allow_pull_requests"))
-}
+func allowsPullRequests(config *models.GithubRunnerConfig) bool { return config.AllowPullRequests }
 
-func (d *delivery) queueRunner(source *apiwrite.Record, job int64, details *apiwrite.Map) (*apiwrite.Response, error) {
+func (d *delivery) queueRunner(source *models.GithubApp, job int64, details *apiwrite.Map) (*apiwrite.Response, error) {
 	labels := []any{}
 	wanted := d.payload.get("workflow_job.labels")
 	if one, ok := wanted.(string); ok {
@@ -193,7 +184,7 @@ func (d *delivery) queueRunner(source *apiwrite.Record, job int64, details *apiw
 			labels = append(labels, name)
 		}
 	}
-	configs, err := d.configsFor(source.ID(), labels)
+	configs, err := d.configsFor(source.ID, labels)
 	if err != nil {
 		return nil, err
 	}
@@ -201,8 +192,8 @@ func (d *delivery) queueRunner(source *apiwrite.Record, job int64, details *apiw
 		return say("Nothing to do. No runner configuration matches the job labels.")
 	}
 	isPullRequest := false
-	if slices.ContainsFunc(configs, func(c *apiwrite.Record) bool { return !allowsPullRequests(c) }) {
-		if isPullRequest, err = d.startedByPullRequest(source.ID()); err != nil {
+	if slices.ContainsFunc(configs, func(c *models.GithubRunnerConfig) bool { return !allowsPullRequests(c) }) {
+		if isPullRequest, err = d.startedByPullRequest(source.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -211,15 +202,15 @@ func (d *delivery) queueRunner(source *apiwrite.Record, job int64, details *apiw
 	}
 
 	// GitHub can send a delivery twice. The unique index keeps one runner for each job.
-	var execution *apiwrite.Record
-	attributes := merged(apiwrite.M("github_app_id", source.ID(), "trigger_workflow_job_id", job), details,
+	var execution *models.GithubRunnerExecution
+	attributes := merged(apiwrite.M("github_app_id", source.ID, "trigger_workflow_job_id", job), details,
 		apiwrite.M("labels", labels, "is_pull_request", isPullRequest, "status", "queued", "queued_at", d.Now()))
 	failure := d.Savepoint(func() (err error) {
-		execution, err = d.Create(runner, attributes)
+		execution, err = models.Create[models.GithubRunnerExecution](d.Ctx, attributes)
 		return err
 	})
 	if failure != nil {
-		exists, err := d.Exists("github_runner_executions WHERE github_app_id=$1 AND trigger_workflow_job_id=$2", source.ID(), job)
+		exists, err := models.Exists[models.GithubRunnerExecution](d.Ctx, "github_app_id=$1 AND trigger_workflow_job_id=$2", source.ID, job)
 		if err != nil || !exists {
 			return nil, failure
 		}
@@ -258,47 +249,46 @@ func rawURLEncode(s string) string { return strings.ReplaceAll(url.QueryEscape(s
 
 // assignJob is GithubRunnerExecution::assignJob(): it marks the runner running.
 // When it took a job that did not start it, the original job gets a new runner.
-func (d *delivery) assignJob(seen *apiwrite.Record, job int64, details *apiwrite.Map) (*apiwrite.Record, error) {
-	replacement, err := d.takeJob(seen.ID(), job, details)
+func (d *delivery) assignJob(seen *models.GithubRunnerExecution, job int64, details *apiwrite.Map) (*models.GithubRunnerExecution, error) {
+	replacement, err := d.takeJob(seen.ID, job, details)
 	if err != nil {
 		return nil, err
 	}
-	return replacement, d.Refresh(seen)
+	return replacement, models.Refresh(d.Ctx, seen)
 }
 
-func (d *delivery) takeJob(id, job int64, details *apiwrite.Map) (*apiwrite.Record, error) {
-	execution, err := d.Load(runner, "id=$1", id)
+func (d *delivery) takeJob(id, job int64, details *apiwrite.Map) (*models.GithubRunnerExecution, error) {
+	execution, err := models.Load[models.GithubRunnerExecution](d.Ctx, "id=$1", id)
 	if err != nil || execution == nil || !waitsForJob(execution) {
 		return nil, err
 	}
 	running := merged(details, apiwrite.M("workflow_job_id", job, "status", "running", "started_at", d.Now()))
-	save := func() error {
-		if err := execution.Fill(running); err != nil {
-			return err
-		}
-		return d.Save(execution)
-	}
+	save := func() error { return models.Update(d.Ctx, execution, running) }
 	owner := execution
-	if apiwrite.Int(execution.Raw("trigger_workflow_job_id")) != job {
-		if owner, err = d.Load(runner, "github_app_id=$1 AND trigger_workflow_job_id=$2", execution.Raw("github_app_id"), job); err != nil {
+	if execution.TriggerWorkflowJobID != job {
+		if owner, err = models.Load[models.GithubRunnerExecution](d.Ctx, "github_app_id=$1 AND trigger_workflow_job_id=$2", execution.GitHubAppID, job); err != nil {
 			return nil, err
 		}
 	}
-	if owner != nil && slices.Contains(occupying, owner.Raw("status")) {
+	if owner != nil && slices.Contains(occupying, owner.Status) {
 		return nil, save()
 	}
 	// The demand of a job that Coolify knows moves to the original job. The attempt
 	// limit only stops runners that unknown jobs keep taking.
 	known := owner != nil
+	taken, err := models.Record(d.Ctx, execution)
+	if err != nil {
+		return nil, err
+	}
 	attributes := apiwrite.M()
 	for _, column := range []string{"github_app_id", "trigger_workflow_job_id", "workflow_job_html_url", "workflow_name", "job_name", "repository_full_name", "labels", "is_pull_request", "provision_attempts"} {
-		attributes.Set(column, execution.Get(column))
+		attributes.Set(column, taken.Get(column))
 	}
-	attributes.Set("workflow_job_id", execution.Get("trigger_workflow_job_id"))
+	attributes.Set("workflow_job_id", execution.TriggerWorkflowJobID)
 	attributes.Set("status", "queued")
 	attributes.Set("queued_at", d.Now())
 	if known {
-		if err := d.Delete(owner); err != nil {
+		if err := models.Delete(d.Ctx, owner); err != nil {
 			return nil, err
 		}
 	}
@@ -318,10 +308,10 @@ func (d *delivery) takeJob(id, job int64, details *apiwrite.Map) (*apiwrite.Reco
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(configs, func(c *apiwrite.Record) bool {
+	if !slices.ContainsFunc(configs, func(c *models.GithubRunnerConfig) bool {
 		return allowsPullRequests(c) || !apiwrite.Bool(attributes.Get("is_pull_request"))
 	}) {
 		return nil, nil
 	}
-	return d.Create(runner, attributes)
+	return models.Create[models.GithubRunnerExecution](d.Ctx, attributes)
 }

@@ -9,14 +9,16 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/cloudprovider"
 	"app/internal/handoff"
+	"app/models"
 )
 
 // Page is an order of the "New server" page: Provision<provider>Server::handle(). The caller validated the input and
 // authorized the user.
 type Page struct {
-	Provider   string // hetzner, digitalocean, vultr or hostinger
-	Name       string
-	Token, Key *apiwrite.Record
+	Provider string // hetzner, digitalocean, vultr or hostinger
+	Name     string
+	Token    *models.CloudProviderToken
+	Key      *models.PrivateKey
 	// Input has the names of the API fields.
 	Input      apiwrite.Input
 	ScanImages bool
@@ -48,11 +50,11 @@ func LimitReached(err error) bool { return errors.Is(err, ErrServerLimit) }
 // Order buys the server and adds it to Coolify.
 func (p *Page) Order(c *apiwrite.Call) (*apiwrite.Record, error) {
 	if script := p.Input.Get("cloud_init_script"); p.SaveScript != "" && apiwrite.Bool(script) {
-		saved, err := c.Create("cloud_init_script", apiwrite.M("team_id", c.P.TeamID, "name", p.SaveScript, "script", script))
+		saved, err := models.Create[models.CloudInitScript](c.Ctx, apiwrite.M("team_id", c.P.TeamID, "name", p.SaveScript, "script", script))
 		if err != nil {
 			return nil, err
 		}
-		if err := c.Audit("ui.cloud_init_script.created", apiwrite.M("team_id", c.P.TeamID, "cloud_init_script_id", saved.ID(), "cloud_init_script_name", saved.Get("name"))); err != nil {
+		if err := c.Audit("ui.cloud_init_script.created", apiwrite.M("team_id", c.P.TeamID, "cloud_init_script_id", saved.ID, "cloud_init_script_name", saved.Name)); err != nil {
 			return nil, err
 		}
 	}
@@ -71,25 +73,19 @@ func (p *Page) finish(o *Order, server *apiwrite.Record) error {
 	p.server = server
 	o.Dispatch(handoff.Job{Class: `App\Jobs\ValidateNewCloudServerJob`, Args: handoff.Args{"server": handoff.Model("Server", server.ID())}})
 	// The first server of a team ends its onboarding.
-	team, err := o.Load("team", "id=$1", o.P.TeamID)
-	if err != nil || team == nil || !apiwrite.Bool(team.Get("show_boarding")) {
+	team, err := models.Lock[models.Team](o.Ctx, o.P.TeamID)
+	if err != nil || team == nil || !team.ShowBoarding {
 		return err
 	}
-	if err := team.Set("show_boarding", false); err != nil {
-		return err
-	}
-	return o.Save(team)
+	return models.Update(o.Ctx, team, apiwrite.M("show_boarding", false))
 }
 
 func scanImages(u *apiwrite.Unit, server *apiwrite.Record) error {
-	settings, err := u.ServerSettings(server.ID())
+	settings, err := models.Load[models.ServerSetting](u.Ctx, "server_id=$1", server.ID())
 	if err != nil {
 		return err
 	}
-	if err := settings.Set("is_image_scan_enabled", true); err != nil {
-		return err
-	}
-	return u.SaveQuietly(settings)
+	return models.UpdateQuietly(u.Ctx, settings, apiwrite.M("is_image_scan_enabled", true))
 }
 
 // offered is ProvisionHostingerServer::selectionErrors(). Hostinger charges for a VPS before its setup fails, so the

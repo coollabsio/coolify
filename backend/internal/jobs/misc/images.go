@@ -11,6 +11,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/remote"
 	"app/internal/stopping"
+	"app/models"
 )
 
 var registryPrefix = regexp.MustCompile(`^[^/]*[.:][^/]*/|^localhost/`)
@@ -61,7 +62,7 @@ func (c *cleanupRun) removeApplicationImages(ctx context.Context, applications [
 	images := readImages(out.Text)
 
 	// A deployment starts its containers only after the build or the pull, so its application keeps all images.
-	deploying, err := column[string](ctx, c.DB, `SELECT application_id FROM application_deployment_queues WHERE `+activeStatus+` AND updated_at>=$1::timestamp`, c.activeSince())
+	deploying, err := models.Pluck[models.ApplicationDeploymentQueue, string](c.Write.Context(ctx), "application_id", "", activeStatus+" AND updated_at>=$1::timestamp", c.activeSince())
 	if err != nil {
 		return nil, err
 	}

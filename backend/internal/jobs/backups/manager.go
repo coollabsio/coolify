@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"os"
-	"strconv"
 	"time"
 
 	"app/internal/apiwrite"
@@ -14,6 +12,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/schedule"
+	"app/models"
 )
 
 const (
@@ -159,12 +158,7 @@ func (m *manager) includes(kind string) bool { return m.kind == "" || m.kind == 
 
 // workerTimeout is horizon.worker_timeout.
 func workerTimeout() time.Duration {
-	raw := os.Getenv(config.WorkerKey("TIMEOUT"))
-	n, err := strconv.Atoi(raw)
-	if err != nil && raw == "" {
-		n = 39600
-	}
-	return seconds(int64(min(max(n, defaultVolumeTimeout+600), 85800)))
+	return seconds(int64(min(max(config.Get().Worker.Timeout, defaultVolumeTimeout+600), 85800)))
 }
 
 func (m *manager) started(ctx context.Context) {
@@ -270,7 +264,7 @@ func occurrenceOf(prefix, jobType, frequency string, id int64, s *target) schedu
 
 // failInterruptedCleanups is DockerCleanupJob::failInterruptedExecutions().
 func (m *manager) failInterruptedCleanups(ctx context.Context) error {
-	ids, err := column[int64](ctx, m.Deps, `SELECT id FROM docker_cleanup_executions WHERE status = 'running' AND finished_at IS NULL AND created_at < $1 ORDER BY id`, stamp(m.Now().Add(-dockerCleanupLock)))
+	ids, err := models.Pluck[models.DockerCleanupExecution, int64](m.Write.Context(ctx), "id", "id", "status = 'running' AND finished_at IS NULL AND created_at < $1", stamp(m.Now().Add(-dockerCleanupLock)))
 	if err != nil {
 		return err
 	}

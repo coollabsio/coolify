@@ -6,6 +6,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 const stuckAfter = 15 * time.Minute
@@ -13,69 +15,68 @@ const stuckAfter = 15 * time.Minute
 // ReleaseStuck is project-config:release-stuck. It fails revisions whose apply did not finish, applies planned revisions
 // whose job was lost, and plans pushes whose webhook request ended early.
 func ReleaseStuck(ctx context.Context, write *apiwrite.Service, now time.Time) error {
-	before := now.UTC().Add(-stuckAfter).Format("2006-01-02 15:04:05")
-	for _, step := range []struct {
-		kind, where string
-		before      string
-		run         func(u *apiwrite.Unit, rec *apiwrite.Record) error
-	}{
-		{revisionKind, "status='applying' AND started_at < $1", before, func(u *apiwrite.Unit, revision *apiwrite.Record) error {
-			link, err := RevisionLink(u, revision)
-			if err != nil {
-				return err
-			}
-			return link.Fail(u, revision, "Apply did not finish.")
-		}},
-		// The apply claims each revision one time, so a second job is safe.
-		{revisionKind, "status='planned' AND updated_at < $1 AND EXISTS (SELECT 1 FROM environment_config_links l WHERE l.id=link_id AND l.suspended_at IS NULL)", before,
-			func(u *apiwrite.Unit, revision *apiwrite.Record) error {
-				QueueApply(u, revision)
-				return nil
-			}},
-		{linkKind, "pending_pushed_at < $1", now.UTC().Add(-2 * time.Minute).Format("2006-01-02 15:04:05"), planLostPush},
-	} {
-		var list []*apiwrite.Record
-		if err := write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-			list, err = u.List(step.kind, "id", step.where, step.before)
-			return err
-		}); err != nil {
+	before := now.UTC().Add(-stuckAfter)
+	if err := releaseEach(ctx, write, "status='applying' AND started_at < $1", before, func(u *apiwrite.Unit, revision *models.EnvironmentConfigRevision) error {
+		link, err := RevisionLink(u, revision)
+		if err != nil {
 			return err
 		}
-		for _, found := range list {
-			if err := write.InTx(ctx, func(u *apiwrite.Unit) error {
-				// Load locks the row. Another process can have changed it since the list.
-				rec, err := u.Load(step.kind, "id=$2 AND "+step.where, step.before, found.ID())
-				if err != nil || rec == nil {
-					return err
-				}
-				return step.run(u, rec)
-			}); err != nil {
+		return link.Fail(u, revision, "Apply did not finish.")
+	}); err != nil {
+		return err
+	}
+	// The apply claims each revision one time, so a second job is safe.
+	const planned = "status='planned' AND updated_at < $1 AND EXISTS (SELECT 1 FROM environment_config_links l WHERE l.id=link_id AND l.suspended_at IS NULL)"
+	if err := releaseEach(ctx, write, planned, before, func(u *apiwrite.Unit, revision *models.EnvironmentConfigRevision) error {
+		QueueApply(u, revision)
+		return nil
+	}); err != nil {
+		return err
+	}
+	return releaseEach(ctx, write, "pending_pushed_at < $1", now.UTC().Add(-2*time.Minute), planLostPush)
+}
+
+// releaseEach runs a function for each row that matches, in a transaction of its own.
+func releaseEach[T models.Model](ctx context.Context, write *apiwrite.Service, where string, before time.Time, run func(*apiwrite.Unit, *T) error) error {
+	limit := before.Format(time.DateTime)
+	var ids []int64
+	if err := write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
+		ids, err = models.Pluck[T, int64](u.Ctx, "id", "id", where, limit)
+		return err
+	}); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := write.InTx(ctx, func(u *apiwrite.Unit) error {
+			// Load locks the row. Another process can have changed it since the list.
+			row, err := models.Load[T](u.Ctx, "id=$2 AND "+where, limit, id)
+			if err != nil || row == nil {
 				return err
 			}
+			return run(u, row)
+		}); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
 // planLostPush is ConfigPushRouter::dispatchPlan().
-func planLostPush(u *apiwrite.Unit, link *apiwrite.Record) error {
-	held, _ := link.Get("pending_held_deployments").([]any)
-	if values, ok := link.Get("pending_held_deployments").(*apiwrite.Map); ok {
+func planLostPush(u *apiwrite.Unit, link *models.EnvironmentConfigLink) error {
+	held := []any{}
+	switch values := link.PendingHeldDeployments.Decode().(type) {
+	case []any:
+		held = values
+	case *apiwrite.Map:
 		for _, key := range values.Keys() {
 			held = append(held, values.Get(key))
 		}
 	}
-	if held == nil {
-		held = []any{}
-	}
-	if err := link.Set("pending_pushed_at", nil); err != nil {
-		return err
-	}
-	if err := u.Save(link); err != nil {
+	if err := models.Update(u.Ctx, link, apiwrite.M("pending_pushed_at", nil)); err != nil {
 		return err
 	}
 	u.Dispatch(handoff.Job{Class: `App\Jobs\PlanEnvironmentConfigJob`, Args: handoff.Args{
-		"link": handoff.Model("EnvironmentConfigLink", link.ID()), "trigger": "push", "commit": link.Raw("pending_commit_sha"), "heldApplicationUuids": held,
+		"link": handoff.Model("EnvironmentConfigLink", link.ID), "trigger": "push", "commit": phpvalue.Nullable(link.PendingCommitSha), "heldApplicationUuids": held,
 	}})
 	return nil
 }

@@ -8,6 +8,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 // Resource is ResourceDnsRecords for one application or service.
@@ -123,7 +124,7 @@ func (r *Resource) prepare(hostname string, token, content *string) (Change, err
 
 // Create points a hostname of the resource at its server. token and content
 // choose the provider and the address. Both can be nil.
-func (r *Resource) Create(hostname string, token, content *string) (*apiwrite.Record, error) {
+func (r *Resource) Create(hostname string, token, content *string) (*models.ManagedDnsRecord, error) {
 	change, err := r.prepare(hostname, token, content)
 	if err != nil {
 		return nil, err
@@ -132,7 +133,7 @@ func (r *Resource) Create(hostname string, token, content *string) (*apiwrite.Re
 }
 
 // Replace points the record of a Conflict at the server.
-func (r *Resource) Replace(hostname string, token *string, recordID, current string, content *string) (*apiwrite.Record, error) {
+func (r *Resource) Replace(hostname string, token *string, recordID, current string, content *string) (*models.ManagedDnsRecord, error) {
 	change, err := r.prepare(hostname, token, content)
 	if err != nil {
 		return nil, err
@@ -281,15 +282,15 @@ func (r *Resource) QueueChanges(previous map[Key][]string) error {
 }
 
 // RecordData is recordData(): a managed record in an API response.
-func (m *Manager) RecordData(record *apiwrite.Record) (*apiwrite.Map, error) {
-	tokens, err := m.u.List("integration_token", "id", "id=$1", record.Raw("integration_token_id"))
+func (m *Manager) RecordData(record *models.ManagedDnsRecord) (*apiwrite.Map, error) {
+	found, err := models.Find[models.IntegrationToken](m.u.Ctx, record.IntegrationTokenID)
 	if err != nil {
 		return nil, err
 	}
 	var token any
-	if len(tokens) > 0 {
-		token = tokens[0].UUID()
+	if found != nil {
+		token = found.UUID
 	}
-	return apiwrite.M("uuid", record.UUID(), "hostname", record.Get("name"), "type", record.Get("type"), "address", record.Get("content"),
-		"owned", record.Get("owned"), "integration_token_uuid", token), nil
+	return apiwrite.M("uuid", record.UUID, "hostname", record.Name, "type", record.Type, "address", record.Content,
+		"owned", record.Owned, "integration_token_uuid", token), nil
 }

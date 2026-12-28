@@ -15,13 +15,13 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const (
 	keptRevisions   = 5
 	templateChanged = "The template changed while you were reviewing it. Review the latest changes and try again."
 	templateApplied = "Template changes applied. Redeploy the service for them to take effect."
-	revisionKind    = "service_template_revision"
 )
 
 // Template is the section that compares a service with its template.
@@ -98,13 +98,16 @@ func templateProps(p *resources.Page) (inertia.Props, error) {
 	hunks, revisions := []compose.Hunk{}, []inertia.Props{}
 	if template.found {
 		hunks = template.hunks(current)
-		list, err := p.Unit.List(revisionKind, "id DESC LIMIT 5", "service_id=$1", p.Record.ID())
+		list, err := models.List[models.ServiceTemplateRevision](p.Unit.Ctx, "id DESC LIMIT 5", "service_id=$1", p.Record.ID())
 		if err != nil {
 			return nil, err
 		}
 		for _, revision := range list {
-			created, _ := resourcepage.TimeOf(revision, "created_at")
-			revisions = append(revisions, inertia.P("id", revision.ID(), "createdAt", created.Format(time.DateTime), "createdAtHuman", phptime.Ago(created, p.App.Now()), "compose", revision.Text("docker_compose_raw")))
+			var created time.Time
+			if revision.CreatedAt != nil {
+				created = *revision.CreatedAt
+			}
+			revisions = append(revisions, inertia.P("id", revision.ID, "createdAt", created.Format(time.DateTime), "createdAtHuman", phptime.Ago(created, p.App.Now()), "compose", revision.DockerComposeRaw))
 		}
 	}
 	url := func(name string) string { return p.Link("template." + name) }
@@ -218,18 +221,18 @@ func RestoreRevision(p *resources.Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	list, err := p.Unit.List(revisionKind, "id", "service_id=$1 AND id=$2", p.Record.ID(), apiwrite.Int(in.Get("revisionId")))
+	revision, err := models.First[models.ServiceTemplateRevision](p.Unit.Ctx, "", "service_id=$1 AND id=$2", p.Record.ID(), apiwrite.Int(in.Get("revisionId")))
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
+	if revision == nil {
 		return resources.Error(p.Context, "The revision was not found.")
 	}
-	return persistTemplate(p, list[0].Text("docker_compose_raw"), list[0].Raw("template_reference_hash"), list[0], "Compose restored. Redeploy the service for it to take effect.")
+	return persistTemplate(p, revision.DockerComposeRaw, resourcepage.Pointed(revision.TemplateReferenceHash), revision, "Compose restored. Redeploy the service for it to take effect.")
 }
 
 // persistTemplate is ServiceTemplateUpdate::persist(): it saves the Compose file and keeps the previous one.
-func persistTemplate(p *resources.Page, source string, hash any, restored *apiwrite.Record, message string) (*webauth.Response, error) {
+func persistTemplate(p *resources.Page, source string, hash any, restored *models.ServiceTemplateRevision, message string) (*webauth.Response, error) {
 	if err := compose.Validate(source); err != nil {
 		if refused, ok := errors.AsType[*compose.Error](err); ok {
 			return resources.Error(p.Context, resources.E("The compose is not valid: "+refused.Message))
@@ -237,21 +240,21 @@ func persistTemplate(p *resources.Page, source string, hash any, restored *apiwr
 		return nil, err
 	}
 	err := resourcepage.InTransaction(p, func() error {
-		_, err := p.Unit.Create(revisionKind, apiwrite.M("docker_compose_raw", p.Record.Text("docker_compose_raw"), "template_reference_hash", p.Record.Raw("template_reference_hash"), "service_id", p.Record.ID()))
+		_, err := models.Create[models.ServiceTemplateRevision](p.Unit.Ctx, apiwrite.M("docker_compose_raw", p.Record.Text("docker_compose_raw"), "template_reference_hash", p.Record.Raw("template_reference_hash"), "service_id", p.Record.ID()))
 		if err != nil {
 			return err
 		}
 		if restored != nil {
-			if err := p.Unit.Delete(restored); err != nil {
+			if err := models.Delete(p.Unit.Ctx, restored); err != nil {
 				return err
 			}
 		}
-		old, err := p.Unit.List(revisionKind, "id DESC OFFSET 5", "service_id=$1", p.Record.ID())
+		old, err := models.List[models.ServiceTemplateRevision](p.Unit.Ctx, "id DESC OFFSET 5", "service_id=$1", p.Record.ID())
 		if err != nil {
 			return err
 		}
 		for _, revision := range old {
-			if err := p.Unit.Delete(revision); err != nil {
+			if err := models.Delete(p.Unit.Ctx, revision); err != nil {
 				return err
 			}
 		}

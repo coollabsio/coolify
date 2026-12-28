@@ -4,17 +4,18 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/outbound"
 	"app/internal/remote"
 	"app/internal/servers"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 // result is one line of the checks before a transfer. ok is nil when the check
@@ -40,8 +41,8 @@ func notChecked(label string) result {
 // sees problems at once, and then hands the transfer to the PHP job. The
 // response is the 429 reply of the validation limit. A Problem is a transfer
 // that did not start. After it, the server row has the log of the checks.
-func Start(c *apiwrite.Call, server *apiwrite.Record, targetURL, targetToken string) (*apiwrite.Response, error) {
-	u, id := c.Unit, server.ID()
+func Start(c *apiwrite.Call, server *models.Server, targetURL, targetToken string) (*apiwrite.Response, error) {
+	u, id := c.Unit, server.ID
 	target, err := normalizeTarget(u, targetURL, c.AdvancedSettingsURL())
 	if err != nil {
 		return nil, err
@@ -54,7 +55,11 @@ func Start(c *apiwrite.Call, server *apiwrite.Record, targetURL, targetToken str
 		return nil, Problem("A transfer of this server is already running.")
 	}
 	// The SSH check logs in to the server like a validation, so it counts against the same limit.
-	if reply, err := servers.ThrottleValidation(u, apiwrite.Int(server.Raw("team_id")), apiwrite.ServerIP(server)); reply != nil || err != nil {
+	ip, err := models.Get(u.Ctx, server, "ip")
+	if err != nil {
+		return nil, err
+	}
+	if reply, err := servers.ThrottleValidation(u, server.TeamID, ip.(string)); reply != nil || err != nil {
 		return reply, err
 	}
 	started := u.Now().Format(isoTime)
@@ -80,7 +85,7 @@ func Start(c *apiwrite.Call, server *apiwrite.Record, targetURL, targetToken str
 	if err != nil {
 		return nil, err
 	}
-	onTarget, missing, err := targetChecks(c, server, sources, target, token)
+	onTarget, missing, err := targetChecks(c, server.UUID, ip.(string), server.Port, sources, target, token)
 	if err != nil {
 		return nil, err
 	}
@@ -137,18 +142,18 @@ func Start(c *apiwrite.Call, server *apiwrite.Record, targetURL, targetToken str
 	return nil, nil
 }
 
-func migrationChecks(u *apiwrite.Unit, server *apiwrite.Record) ([]result, error) {
-	deployments := 0
-	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT COUNT(*) FROM application_deployment_queues WHERE server_id=$1 AND status IN ('queued','in_progress')", server.ID()).Scan(&deployments); err != nil {
+func migrationChecks(u *apiwrite.Unit, server *models.Server) ([]result, error) {
+	deployments, err := models.Count[models.ApplicationDeploymentQueue](u.Ctx, "server_id=$1 AND status IN ('queued','in_progress')", server.ID)
+	if err != nil {
 		return nil, err
 	}
 	checks := []result{
-		check("the server is not the Coolify host", server.ID() != 0, "The Coolify host (localhost) cannot be transferred between instances."),
-		check("this instance manages the server", !apiwrite.TransferredAway(server), "This server was already transferred to another instance."),
+		check("the server is not the Coolify host", server.ID != 0, "The Coolify host (localhost) cannot be transferred between instances."),
+		check("this instance manages the server", !server.IsTransferredAway(), "This server was already transferred to another instance."),
 		check("no deployment is queued or running on the server", deployments == 0,
 			fmt.Sprintf("%d deployment(s) on this server are queued or running. Wait until they finish or cancel them, then transfer the server.", deployments)),
 	}
-	jobs, err := runningJobs(u, server.ID())
+	jobs, err := runningJobs(u, server.ID)
 	for _, job := range jobs {
 		checks = append(checks, check("no "+job.label+" is running on the server", job.count == 0,
 			fmt.Sprintf("%d %s(s) on this server are running. Wait until they finish, then transfer the server.", job.count, job.label)))
@@ -172,14 +177,14 @@ func sshCheck(u *apiwrite.Unit, id int64) (result, error) {
 
 // targetChecks asks the target whether it accepts the token and can import the
 // server. missing has the system-wide sources that the target does not have.
-func targetChecks(c *apiwrite.Call, server *apiwrite.Record, sources []*source, target, token string) ([]result, map[string]bool, error) {
+func targetChecks(c *apiwrite.Call, uuid, ip string, port int64, sources []*source, target, token string) ([]result, map[string]bool, error) {
 	query := []string{}
 	add := func(key, value string) {
 		query = append(query, strings.ReplaceAll(url.QueryEscape(key), "+", "%20")+"="+strings.ReplaceAll(url.QueryEscape(value), "+", "%20"))
 	}
-	add("server_uuid", server.UUID())
-	add("ip", apiwrite.ServerIP(server))
-	add("port", apiwrite.String(server.Get("port")))
+	add("server_uuid", uuid)
+	add("ip", ip)
+	add("port", strconv.FormatInt(port, 10))
 	add("schema_version", strconv.Itoa(SchemaVersion))
 	for _, kind := range []string{"github", "gitlab"} {
 		i := 0
@@ -222,7 +227,7 @@ func targetChecks(c *apiwrite.Call, server *apiwrite.Record, sources []*source, 
 		status         int
 		label, problem string
 	}{
-		{404, "the target instance supports server transfer", "The target instance does not support server transfer. Upgrade it to Coolify " + os.Getenv("COOLIFY_VERSION") + " or newer."},
+		{404, "the target instance supports server transfer", "The target instance does not support server transfer. Upgrade it to Coolify " + config.Get().Version + " or newer."},
 		{401, "the target instance accepts the API token", "The target instance does not accept the API token. Create a new token on the target instance and paste it here."},
 		{403, "the API token can create servers on the target instance", "Use a token with the root permission, or the write and deploy permissions, from an admin or owner. Target response: " + message},
 	} {

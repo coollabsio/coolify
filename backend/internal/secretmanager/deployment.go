@@ -32,7 +32,7 @@ func Substitute(value string, secrets map[string]string) string { return substit
 
 // Summary is sourceSummary(): the place of the secrets at the provider.
 func (s *Source) Summary() string {
-	switch s.Token.Text("provider") {
+	switch s.Token.Provider {
 	case "doppler":
 		var parts []string
 		for _, part := range []string{s.setting("project", ""), s.setting("config", "")} {

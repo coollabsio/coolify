@@ -21,6 +21,7 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/models"
 )
 
 var domainTypes = []string{"application", "service"}
@@ -107,7 +108,7 @@ func (s *domainSet) findProposals(hostnames []string) ([]proposal, error) {
 		if len(zones) == 0 {
 			continue
 		}
-		managed, err := s.Unit.Exists("managed_dns_records WHERE team_id=$1 AND name=$2", s.TeamID, hostname)
+		managed, err := models.Exists[models.ManagedDnsRecord](s.Unit.Ctx, "team_id=$1 AND name=$2", s.TeamID, hostname)
 		if err != nil {
 			return nil, err
 		}

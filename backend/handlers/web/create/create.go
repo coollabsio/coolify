@@ -14,12 +14,14 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/cloneresource"
 	composephp "app/internal/compose/php"
+	"app/internal/config"
 	"app/internal/databases"
 	"app/internal/inertia"
 	"app/internal/newresource"
 	"app/internal/places"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 const (
@@ -178,9 +180,9 @@ func createProps(c *webauth.Context, p *places.Place) (inertia.Props, error) {
 			"branch", "The URL selects the branch:"), "examples", examples), "nixpacksDeprecated", resources.NixpacksDeprecated), "mode", "select"), nil
 }
 
-func networksOf(u *apiwrite.Unit, server *apiwrite.Record) (standalone, swarm []*apiwrite.Record, err error) {
-	if standalone, err = u.List("standalone_docker", "id", "server_id=$1", server.ID()); err == nil {
-		swarm, err = u.List("swarm_docker", "id", "server_id=$1", server.ID())
+func networksOf(u *apiwrite.Unit, server *apiwrite.Record) (standalone []*models.StandaloneDocker, swarm []*models.SwarmDocker, err error) {
+	if standalone, err = models.List[models.StandaloneDocker](u.Ctx, "id", "server_id=$1", server.ID()); err == nil {
+		swarm, err = models.List[models.SwarmDocker](u.Ctx, "id", "server_id=$1", server.ID())
 	}
 	return standalone, swarm, err
 }
@@ -199,10 +201,10 @@ func selectProps(c *webauth.Context, u *apiwrite.Unit) (inertia.Props, error) {
 		}
 		dockers, swarms := []inertia.Props{}, []inertia.Props{}
 		for _, network := range standalone {
-			dockers = append(dockers, inertia.P("uuid", network.UUID(), "name", network.Get("name"), "network", network.Get("network")))
+			dockers = append(dockers, inertia.P("uuid", network.UUID, "name", network.Name, "network", network.Network))
 		}
 		for _, network := range swarm {
-			swarms = append(swarms, inertia.P("uuid", network.UUID(), "name", network.Get("name")))
+			swarms = append(swarms, inertia.P("uuid", network.UUID, "name", network.Name))
 		}
 		description := s.Record.Get("description")
 		if !apiwrite.Bool(description) {
@@ -212,7 +214,8 @@ func selectProps(c *webauth.Context, u *apiwrite.Unit) (inertia.Props, error) {
 			"standaloneDockers", dockers, "swarmDockers", swarms))
 		// A link from the global search opens on the step of the image.
 		if image := newresource.ImageSteps[c.Query("type")]; image != "" && c.Query("server_id") == strconv.FormatInt(s.Record.ID(), 10) &&
-			slices.ContainsFunc(append(standalone, swarm...), func(network *apiwrite.Record) bool { return network.UUID() == c.Query("destination") }) {
+			(slices.ContainsFunc(standalone, func(network *models.StandaloneDocker) bool { return network.UUID == c.Query("destination") }) ||
+				slices.ContainsFunc(swarm, func(network *models.SwarmDocker) bool { return network.UUID == c.Query("destination") })) {
 			step = inertia.P("step", image, "type", c.Query("type"), "serverId", s.Record.ID(), "destination", c.Query("destination"))
 		}
 	}
@@ -286,7 +289,7 @@ func Choose(c *webauth.Context) (*webauth.Response, error) {
 		if selected < 0 {
 			return webauth.NotFound
 		}
-		networks, err := newresource.Networks(u, servers[selected].Record)
+		networks, err := newresource.Networks(u, servers[selected].Record.ID())
 		if err != nil {
 			return err
 		}
@@ -349,7 +352,7 @@ func flowProps(c *webauth.Context, u *apiwrite.Unit, kind string) (any, error) {
 		toS3, err := uploadsToS3(u)
 		return inertia.P("toS3", toS3), err
 	case "docker-compose-empty":
-		example, _ := os.ReadFile(filepath.Join(webauth.Setting("COOLIFY_ROOT", ".."), "templates", "test-database-detection.yaml"))
+		example, _ := os.ReadFile(filepath.Join(config.Get().Paths.Root, "templates", "test-database-detection.yaml"))
 		return inertia.P("dockerComposeRaw", dev(string(example))), nil
 	}
 	return []any{}, nil

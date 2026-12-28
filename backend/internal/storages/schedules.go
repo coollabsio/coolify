@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/models"
 )
 
 const defaultBackupTimeout = 36000 // ScheduledVolumeBackup::DEFAULT_TIMEOUT, also the default of the column.
@@ -33,8 +34,8 @@ func LockSchedule(u *apiwrite.Unit, backup *apiwrite.Record) (release func(), er
 	return release, err
 }
 
-func IsActiveExecution(execution *apiwrite.Record) bool {
-	return execution.Text("status") == "running" || apiwrite.Bool(execution.Raw("stop_recovery_pending")) || apiwrite.Bool(execution.Raw("s3_cleanup_pending"))
+func IsActiveExecution(execution *models.ScheduledVolumeBackupExecution) bool {
+	return execution.Status == "running" || execution.StopRecoveryPending || execution.S3CleanupPending
 }
 
 // DeleteSchedule is DeleteScheduledVolumeBackup without the archives. They stay on the server and on S3.
@@ -44,7 +45,7 @@ func DeleteSchedule(u *apiwrite.Unit, backup *apiwrite.Record) error {
 		return err
 	}
 	defer release()
-	executions, err := u.List("scheduled_volume_backup_execution", "id", "scheduled_volume_backup_id=$1", backup.ID())
+	executions, err := models.List[models.ScheduledVolumeBackupExecution](u.Ctx, "id", "scheduled_volume_backup_id=$1", backup.ID())
 	if err != nil {
 		return err
 	}

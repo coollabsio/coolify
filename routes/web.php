@@ -111,7 +111,6 @@ use App\Http\Controllers\Web\Settings\EmailController as SettingsEmailController
 use App\Http\Controllers\Web\Settings\GeneralController as SettingsGeneralController;
 use App\Http\Controllers\Web\Settings\OauthController as SettingsOauthController;
 use App\Http\Controllers\Web\Settings\UpdatesController as SettingsUpdatesController;
-use App\Http\Controllers\Web\Settings\WorkersController as SettingsWorkersController;
 use App\Http\Controllers\Web\SharedVariables\SharedVariablesController;
 use App\Http\Controllers\Web\ShellController;
 use App\Http\Controllers\Web\Source\GithubAppController;
@@ -233,7 +232,6 @@ use App\Livewire\Server\Transfer as ServerTransfer;
 use App\Livewire\Settings\Advanced as SettingsAdvanced;
 use App\Livewire\Settings\Index as SettingsIndex;
 use App\Livewire\Settings\Updates as SettingsUpdates;
-use App\Livewire\Settings\Workers as SettingsWorkers;
 use App\Livewire\SettingsBackup;
 use App\Livewire\SettingsEmail;
 use App\Livewire\SettingsOauth;
@@ -514,12 +512,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/settings/updates', [SettingsUpdatesController::class, 'save'])->name('settings.updates.save');
         Route::post('/settings/updates/instant-save', [SettingsUpdatesController::class, 'instantSave'])->name('settings.updates.instant-save');
         Route::post('/settings/updates/check', [SettingsUpdatesController::class, 'check'])->name('settings.updates.check');
-        Route::ui('/settings/workers', SettingsWorkers::class, [SettingsWorkersController::class, 'show'])->name('settings.workers');
-        Route::post('/settings/workers/{host}/pause', [SettingsWorkersController::class, 'pause'])->name('settings.workers.pause');
-        Route::post('/settings/workers/{host}/continue', [SettingsWorkersController::class, 'continue'])->name('settings.workers.continue');
-        Route::get('/settings/workers/failed-jobs/{uuid}', [SettingsWorkersController::class, 'failedJob'])->name('settings.workers.failed-jobs.show');
-        Route::post('/settings/workers/failed-jobs/{uuid}/retry', [SettingsWorkersController::class, 'retryFailedJob'])->name('settings.workers.failed-jobs.retry');
-        Route::delete('/settings/workers/failed-jobs/{uuid}', [SettingsWorkersController::class, 'deleteFailedJob'])->name('settings.workers.failed-jobs.delete');
         Route::ui('/settings/image-scanning', InstanceImageScanning::class, [ImageScanningSettingsController::class, 'instance'])->name('settings.image-scanning');
 
         Route::ui('/settings/backup', SettingsBackup::class, [SettingsBackupController::class, 'show'])->name('settings.backup');

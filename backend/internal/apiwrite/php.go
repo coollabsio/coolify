@@ -247,7 +247,7 @@ func floatString(f float64, precision int) string {
 
 // String is the (string) cast of a scalar. Arrays give "Array".
 func String(value any) string {
-	switch v := value.(type) {
+	switch v := phpvalue.Plain(value).(type) {
 	case nil:
 		return ""
 	case string:
@@ -269,7 +269,7 @@ func String(value any) string {
 
 // Bool is the (bool) cast.
 func Bool(value any) bool {
-	switch v := value.(type) {
+	switch v := phpvalue.Plain(value).(type) {
 	case nil:
 		return false
 	case bool:
@@ -294,7 +294,7 @@ var leadingNumber = regexp.MustCompile(`^[ \t\n\r\v\f]*[+-]?(\d+(\.\d*)?|\.\d+)(
 
 // Int is the (int) cast.
 func Int(value any) int64 {
-	switch v := value.(type) {
+	switch v := phpvalue.Plain(value).(type) {
 	case int:
 		return int64(v)
 	case int64:
@@ -324,7 +324,7 @@ func Int(value any) int64 {
 
 // Float is the (float) cast.
 func Float(value any) float64 {
-	switch v := value.(type) {
+	switch v := phpvalue.Plain(value).(type) {
 	case float64:
 		return v
 	case string:
@@ -347,7 +347,7 @@ func isNumeric(value any) bool {
 
 // Blank is the blank() helper: null, whitespace, or an empty array.
 func Blank(value any) bool {
-	switch v := value.(type) {
+	switch v := phpvalue.Plain(value).(type) {
 	case nil:
 		return true
 	case string:

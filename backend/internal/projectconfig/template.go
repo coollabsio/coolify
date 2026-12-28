@@ -4,6 +4,8 @@ import (
 	"errors"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 // Refused is a reason of ConfigTemplate that the user can read.
@@ -12,7 +14,7 @@ type Refused struct{ Reason string }
 func (e Refused) Error() string { return e.Reason }
 
 // UnsavedGitLink is ConfigLinks::unsavedGitLink(): a link that only reads the file of a repository.
-func UnsavedGitLink(c *apiwrite.Call, environment *apiwrite.Record, data apiwrite.Input) (*Link, error) {
+func UnsavedGitLink(c *apiwrite.Call, environment int64, data apiwrite.Input) (*Link, error) {
 	if data.Get("source_type") != "public" && !c.P.CanUseTeamCredentials() {
 		return nil, apiwrite.FailMessage(403, "You need write access on the whole team to use team credentials, such as private keys and git sources.")
 	}
@@ -20,13 +22,9 @@ func UnsavedGitLink(c *apiwrite.Call, environment *apiwrite.Record, data apiwrit
 	if err != nil {
 		return nil, err
 	}
-	attributes.Set("environment_id", environment.ID())
+	attributes.Set("environment_id", environment)
 	attributes.Set("mode", "git")
-	record := c.New(linkKind)
-	if err := record.Fill(attributes); err != nil {
-		return nil, err
-	}
-	return LinkOf(c.Unit, record)
+	return unsavedLink(c.Unit, attributes)
 }
 
 // Template is a planned file that a user adds as new resources.
@@ -40,7 +38,7 @@ type Template struct {
 
 // PlanTemplate is ConfigTemplate::planAt(): it plans the file as the default settings of new resources.
 func PlanTemplate(c *apiwrite.Call, link *Link, commit string) (*Template, error) {
-	if linked, err := c.Exists("environment_config_links WHERE environment_id=$1", link.Environment.ID()); err != nil {
+	if linked, err := models.Exists[models.EnvironmentConfigLink](c.Ctx, "environment_id=$1", link.Environment.ID); err != nil {
 		return nil, err
 	} else if linked {
 		return nil, Refused{"This environment follows coolify.json. Add the resources to its file instead."}
@@ -50,13 +48,13 @@ func PlanTemplate(c *apiwrite.Call, link *Link, commit string) (*Template, error
 		return nil, err
 	}
 	if file.Missing {
-		return nil, Refused{link.Text("file_path") + " was not found on branch " + link.Text("branch") + "."}
+		return nil, Refused{link.FilePath + " was not found on branch " + phpvalue.OrEmpty(link.Branch) + "."}
 	}
 	document, err := Parse(file.Contents, true)
 	if err != nil {
 		return nil, err
 	}
-	environment, err := document.ForTemplate(link.Text("branch"), link.Environment.Text("name"))
+	environment, err := document.ForTemplate(phpvalue.OrEmpty(link.Branch), link.Environment.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -77,11 +75,11 @@ func PlanTemplate(c *apiwrite.Call, link *Link, commit string) (*Template, error
 }
 
 func (l *Link) templateSource(u *apiwrite.Unit) (Source, error) {
-	source := Source{Repository: l.Text("repository"), Branch: l.Text("branch")}
-	kind, id := "", l.Raw("source_id")
-	switch l.Raw("source_type") {
+	source := Source{Repository: phpvalue.OrEmpty(l.Repository), Branch: phpvalue.OrEmpty(l.Branch)}
+	kind, id := "", l.SourceID
+	switch phpvalue.OrEmpty(l.SourceType) {
 	case `App\Models\GithubApp`:
-		if apiwrite.Int(id) != 0 {
+		if id != nil && *id != 0 {
 			kind = "github_app"
 		}
 	case `App\Models\GitlabApp`:
@@ -90,8 +88,8 @@ func (l *Link) templateSource(u *apiwrite.Unit) (Source, error) {
 		kind = "gitea_app"
 	}
 	record := kind
-	if key := l.Raw("private_key_id"); key != nil {
-		kind, record, id = "deploy_key", "private_key", key
+	if l.PrivateKeyID != nil {
+		kind, record, id = "deploy_key", "private_key", l.PrivateKeyID
 	}
 	if kind == "" {
 		return source, nil

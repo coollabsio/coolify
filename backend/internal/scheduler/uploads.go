@@ -1,7 +1,6 @@
 package scheduler
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -9,19 +8,16 @@ import (
 	"path/filepath"
 	"time"
 
+	"app/internal/config"
 	"app/internal/live"
 )
-
-func storageDir(d *live.Deps) string {
-	return cmp.Or(os.Getenv("COOLIFY_STORAGE_PATH"), filepath.Join(d.Instance.Root, "storage"))
-}
 
 const uploadAge = time.Hour
 
 // cleanupUploads is App\Jobs\CleanupLivewireTemporaryUploads. The files are local to one node. A root handle keeps the
 // deletion inside the directory.
 func cleanupUploads(ctx context.Context, d *live.Deps) error {
-	root, err := os.OpenRoot(filepath.Join(storageDir(d), "app/livewire-tmp"))
+	root, err := os.OpenRoot(filepath.Join(config.Get().Paths.Storage, "app/livewire-tmp"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

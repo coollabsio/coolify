@@ -1,18 +1,17 @@
 package privatekeys
 
 import (
-	"database/sql"
 	"errors"
 
-	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/phpserialize"
 	"app/internal/remote"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // Rotation is PrivateKeyController::rotation(): the state of the last rotation of a key and the servers that still use it.
-func Rotation(c *webauth.Context, key *apiwrite.Record) (inertia.Props, error) {
+func Rotation(c *webauth.Context, key *models.PrivateKey) (inertia.Props, error) {
 	cache, err := c.App.Write.Cache()
 	if err != nil {
 		return nil, err
@@ -21,7 +20,7 @@ func Rotation(c *webauth.Context, key *apiwrite.Record) (inertia.Props, error) {
 	if !ok {
 		return nil, errors.New("privatekeys: no Redis cache")
 	}
-	state, err := redis.GetValue(c, "private-key-rotation:"+key.UUID())
+	state, err := redis.GetValue(c, "private-key-rotation:"+key.UUID)
 	if err != nil {
 		return nil, err
 	}
@@ -44,19 +43,19 @@ func Rotation(c *webauth.Context, key *apiwrite.Record) (inertia.Props, error) {
 				"message", text(item.Value.Get("message")), "reachable", true, "transferred", transferred != nil && transferred.Truthy()))
 		}
 		if id, ok := state.Get("new_private_key_id").Integer(); ok {
-			var name string
-			err := c.App.DB.QueryRowContext(c, `SELECT name FROM private_keys WHERE id=$1 AND team_id=$2`, id, key.Raw("team_id")).Scan(&name)
-			if err == nil {
-				newKey = name
-			} else if !errors.Is(err, sql.ErrNoRows) {
+			replacement, err := models.First[models.PrivateKey](c, "", "id=$1 AND team_id=$2", id, key.TeamID)
+			if err != nil {
 				return nil, err
+			}
+			if replacement != nil {
+				newKey = replacement.Name
 			}
 		}
 	}
 
 	servers, err := c.App.DB.QueryContext(c, `SELECT s.uuid,s.name,COALESCE(t.is_reachable,false),COALESCE(s.server_metadata#>>'{transfer,status}','')='transferred'
  FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id WHERE s.team_id=$1 AND s.private_key_id=$2 AND s.deleted_at IS NULL ORDER BY s.ctid`,
-		key.Raw("team_id"), key.ID())
+		key.TeamID, key.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +78,7 @@ func Rotation(c *webauth.Context, key *apiwrite.Record) (inertia.Props, error) {
 	var others bool
 	if err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM applications WHERE private_key_id=$1 AND deleted_at IS NULL)
  OR EXISTS(SELECT 1 FROM github_apps WHERE private_key_id=$1) OR EXISTS(SELECT 1 FROM gitlab_apps WHERE private_key_id=$1)
- OR EXISTS(SELECT 1 FROM gitea_apps WHERE private_key_id=$1)`, key.ID()).Scan(&others); err != nil {
+ OR EXISTS(SELECT 1 FROM gitea_apps WHERE private_key_id=$1)`, key.ID).Scan(&others); err != nil {
 		return nil, err
 	}
 	var status string

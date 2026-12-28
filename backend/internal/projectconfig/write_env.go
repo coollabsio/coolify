@@ -7,9 +7,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/envvars"
+	"app/models"
 )
-
-const variableKind = "environment_variable"
 
 var flags = []string{"buildtime", "runtime", "literal", "multiline"}
 
@@ -37,11 +36,10 @@ func (w *writer) env(resource *apiwrite.Record, desired any) error {
 		}
 		rows = append(rows, more...)
 	}
-	isPreview := func(row *apiwrite.Record) bool { return apiwrite.Bool(row.Raw("is_preview")) }
-	production := map[string]*apiwrite.Record{}
+	production := map[string]*models.EnvironmentVariable{}
 	for _, row := range rows {
-		if key := row.Text("key"); !isPreview(row) && production[key] == nil {
-			production[key] = row
+		if !row.IsPreview && production[row.Key] == nil {
+			production[row.Key] = row
 		}
 	}
 	for i, e := range entries(desired) {
@@ -66,13 +64,16 @@ func (w *writer) env(resource *apiwrite.Record, desired any) error {
 			return err
 		}
 	}
-	for _, row := range rows {
-		key := row.Text("key")
+	for _, variable := range rows {
 		// The file cannot express a variable that only previews have, so it stays.
-		if has(desired, key) || isPreview(row) && production[key] == nil {
+		if has(desired, variable.Key) || variable.IsPreview && production[variable.Key] == nil {
 			continue
 		}
-		generated, err := owner.IsGenerated(key)
+		generated, err := owner.IsGenerated(variable.Key)
+		if err != nil {
+			return err
+		}
+		row, err := owner.Edit(variable)
 		if err != nil {
 			return err
 		}
@@ -90,12 +91,18 @@ func (w *writer) env(resource *apiwrite.Record, desired any) error {
 	return nil
 }
 
-func (v *variables) write(name string, entry any, row *apiwrite.Record, preview bool, order int64) (*apiwrite.Record, error) {
-	if row == nil {
-		var err error
-		if row, err = v.owner.New(apiwrite.M("key", name, "is_preview", preview)); err != nil {
-			return nil, err
-		}
+// record is the stored variable, or a new one.
+func (v *variables) record(stored *models.EnvironmentVariable, name string, preview bool) (*apiwrite.Record, error) {
+	if stored == nil {
+		return v.owner.New(apiwrite.M("key", name, "is_preview", preview))
+	}
+	return v.owner.Edit(stored)
+}
+
+func (v *variables) write(name string, entry any, stored *models.EnvironmentVariable, preview bool, order int64) (*apiwrite.Record, error) {
+	row, err := v.record(stored, name, preview)
+	if err != nil {
+		return nil, err
 	}
 	created := !row.Exists
 	if err := v.value(entry, row); err != nil {
@@ -124,12 +131,16 @@ func (v *variables) write(name string, entry any, row *apiwrite.Record, preview 
 		return row, nil
 	}
 	// The hook of a new variable made a preview copy, which the file describes itself.
-	copies, err := v.List(variableKind, "id", "resourceable_type=$1 AND resourceable_id=$2 AND key=$3 AND is_preview AND id<>$4", v.owner.Model.Class, v.owner.ID(), name, row.ID())
+	copies, err := models.List[models.EnvironmentVariable](v.Ctx, "id", "resourceable_type=$1 AND resourceable_id=$2 AND key=$3 AND is_preview AND id<>$4", v.owner.Model.Class, v.owner.ID(), name, row.ID())
 	if err != nil {
 		return nil, err
 	}
 	for _, copy := range copies {
-		if err := v.DeleteWithoutAudit(copy); err != nil {
+		rec, err := v.owner.Edit(copy)
+		if err != nil {
+			return nil, err
+		}
+		if err := v.DeleteWithoutAudit(rec); err != nil {
 			return nil, err
 		}
 	}
@@ -160,7 +171,7 @@ func (v *variables) value(entry any, row *apiwrite.Record) error {
 		meta.Set("rotation", rotation)
 		if row.Exists && get(stored, "form") == "generate" && get(stored, "generate") == kind && get(stored, "length") == length &&
 			rotation <= apiwrite.Int(or(get(stored, "rotation"), int64(0))) {
-			current, err := envvars.Value(v.Unit, row)
+			current, err := envvars.RecordValue(v.Unit, row)
 			if err != nil {
 				return err
 			}
@@ -190,33 +201,32 @@ func (v *variables) value(entry any, row *apiwrite.Record) error {
 }
 
 // follow is copyToPreview(): the preview of a variable without its own entry follows production.
-func (v *variables) follow(production, preview *apiwrite.Record) error {
-	isCopy, required := preview != nil && apiwrite.Bool(preview.Raw("is_production_value_copy")), get(production.Get("config_meta"), "form") == "required"
+func (v *variables) follow(production *apiwrite.Record, stored *models.EnvironmentVariable) error {
+	isCopy, required := stored != nil && stored.IsProductionValueCopy, get(production.Get("config_meta"), "form") == "required"
 	keeps := false
-	if preview != nil {
-		value, err := envvars.Value(v.Unit, preview)
+	if stored != nil {
+		value, err := envvars.Value(v.Unit, stored)
 		if err != nil {
 			return err
 		}
-		meta := preview.Get("config_meta")
+		meta := stored.ConfigMeta.Decode()
 		keeps = value != nil && filled(*value) && (required || !isCopy && (meta == nil || isEmpty(meta)))
 	}
 	copies := isCopy
 	if !copies {
-		settings, err := v.List("application_setting", "id", "application_id=$1", v.owner.ID())
+		settings, err := models.List[models.ApplicationSetting](v.Ctx, "id", "application_id=$1", v.owner.ID())
 		if err != nil {
 			return err
 		}
-		copies = len(settings) == 0 || settings[0].Get("use_production_values_in_previews") != false
+		copies = len(settings) == 0 || settings[0].UseProductionValuesInPreviews
 	}
-	value, err := envvars.Value(v.Unit, production)
+	value, err := envvars.RecordValue(v.Unit, production)
 	if err != nil {
 		return err
 	}
-	if preview == nil {
-		if preview, err = v.owner.New(apiwrite.M("key", production.Raw("key"), "is_preview", true)); err != nil {
-			return err
-		}
+	preview, err := v.record(stored, production.Text("key"), true)
+	if err != nil {
+		return err
 	}
 	if !keeps {
 		next := any("")
@@ -255,16 +265,13 @@ func (v *variables) follow(production, preview *apiwrite.Record) error {
 
 // forgetFile removes how the file wrote the variables of a resource, because the resource does not follow the file.
 func (w *writer) forgetFile(resource *apiwrite.Record) error {
-	rows, err := w.owned(variableKind, "resourceable", resource, " AND config_meta IS NOT NULL")
+	rows, err := models.List[models.EnvironmentVariable](w.Ctx, "id", "resourceable_type=$1 AND resourceable_id=$2 AND config_meta IS NOT NULL", resource.Model.Class, resource.ID())
 	if err != nil {
 		return err
 	}
 	for _, row := range rows {
-		required := apiwrite.Bool(row.Raw("is_required")) || get(row.Get("config_meta"), "form") == "required"
-		if err := row.Fill(apiwrite.M("is_required", required, "config_meta", nil)); err != nil {
-			return err
-		}
-		if err := w.SaveQuietly(row); err != nil {
+		required := row.IsRequired || get(row.ConfigMeta.Decode(), "form") == "required"
+		if err := models.UpdateQuietly(w.Ctx, row, apiwrite.M("is_required", required, "config_meta", nil)); err != nil {
 			return err
 		}
 	}

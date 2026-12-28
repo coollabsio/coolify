@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/envvars"
 	"app/internal/secretmanager"
@@ -16,7 +15,7 @@ func escapeDollar(value string) string { return strings.ReplaceAll(value, "$", "
 func (v variable) interpolates() bool {
 	start := php.TrimLeft(v.value)
 	document := (strings.HasPrefix(start, "{") || strings.HasPrefix(start, "[")) && php.ValidJSON(v.value)
-	return !document && !apiwrite.Bool(v.record.Raw("is_literal")) && !apiwrite.Bool(v.record.Raw("is_multiline"))
+	return !document && !v.record.IsLiteral && !v.record.IsMultiline
 }
 
 // listed is formatEnvironmentVariableValue(): the value for the environment list of a Compose file.

@@ -14,6 +14,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/remote"
 	storagespkg "app/internal/storages"
+	"app/models"
 
 	"go.laravel.com/str"
 )
@@ -241,20 +242,19 @@ func (w *writer) backups(owner *apiwrite.Record, desired any) error {
 func (w *writer) tags(owner *apiwrite.Record, desired any) error {
 	ids := []int64{}
 	for _, name := range texts(cast(desired)) {
-		found, err := w.List("tag", "id", "name=$1 AND team_id=$2", name, w.Link.Team)
+		tag, err := models.First[models.Tag](w.Ctx, "id", "team_id=$1 AND name=$2", w.Link.Team, name)
 		if err != nil {
 			return err
 		}
-		if len(found) == 0 {
-			if err := w.AsSavepoint(func() error {
-				tag, err := w.Create("tag", apiwrite.M("name", name, "team_id", w.Link.Team))
-				found = append(found, tag)
+		if tag == nil {
+			if err := w.AsSavepoint(func() (err error) {
+				tag, err = models.Create[models.Tag](w.Ctx, apiwrite.M("name", name, "team_id", w.Link.Team))
 				return err
 			}); err != nil {
 				return err
 			}
 		}
-		ids = append(ids, found[0].ID())
+		ids = append(ids, tag.ID)
 	}
 	if _, err := w.Tx.ExecContext(w.Ctx, "DELETE FROM taggables WHERE taggable_id=$1 AND taggable_type=$2 AND NOT tag_id=ANY($3)", owner.ID(), owner.Model.Class, ids); err != nil {
 		return err
@@ -336,14 +336,14 @@ func (w *writer) additionalServers(app *apiwrite.Record, main int64, desired any
 		if named := get(e.value, "destination"); named != nil {
 			where, args = where+" AND network=$2", append(args, text(named))
 		}
-		found, err := w.List("standalone_docker", "id", where, args...)
+		found, err := models.List[models.StandaloneDocker](w.Ctx, "id", where, args...)
 		if err != nil {
 			return err
 		}
 		if len(found) == 0 {
 			return fmt.Errorf(`No destination for server "%s".`, text(name))
 		}
-		wanted = append(wanted, network{found[0].ID(), servers[0].ID()})
+		wanted = append(wanted, network{found[0].ID, servers[0].ID()})
 	}
 	rows, err := w.Tx.QueryContext(w.Ctx, "SELECT a.standalone_docker_id, a.server_id FROM additional_destinations a JOIN standalone_dockers d ON d.id=a.standalone_docker_id WHERE a.application_id=$1 ORDER BY a.id", app.ID())
 	if err != nil {
@@ -436,7 +436,7 @@ func (w *writer) backupVolumes(owner *apiwrite.Record) (*backupVolumes, error) {
 	for _, rows := range all.rows {
 		scheduled := map[int64]int64{}
 		for _, row := range rows {
-			found, err := w.Exists("scheduled_volume_backups WHERE backupable_type=$1 AND backupable_id=$2", row.Model.Class, row.ID())
+			found, err := models.Exists[models.ScheduledVolumeBackup](w.Ctx, "backupable_type=$1 AND backupable_id=$2", row.Model.Class, row.ID())
 			if err != nil {
 				return nil, err
 			}

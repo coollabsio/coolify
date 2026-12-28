@@ -12,8 +12,10 @@ import (
 	"app/internal/compose/yaml"
 	"app/internal/databaseops"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/models"
 )
 
 // The actions for the application that uses a SQLite database.
@@ -22,21 +24,18 @@ var (
 	UnlinkSQLiteApplication  = databaseAction((*databaseEditor).unlinkApplication)
 )
 
-const (
-	volumeKind      = "local_persistent_volume"
-	sqliteDirectory = "/var/lib/sqlite"
-)
+const sqliteDirectory = "/var/lib/sqlite"
 
 // dataVolume is the Docker volume that holds the files of a SQLite database.
 func (p *Page) dataVolume() (string, error) {
-	volume, err := webplace.First(p.Unit, volumeKind, "id", "resource_type=$1 AND resource_id=$2 AND host_path IS NULL", p.Record.Model.Class, p.Record.ID())
+	volume, err := models.First[models.LocalPersistentVolume](p.Unit.Ctx, "id", "resource_type=$1 AND resource_id=$2 AND host_path IS NULL", p.Record.Model.Class, p.Record.ID())
 	if err != nil {
 		return "", err
 	}
-	if volume == nil || volume.Raw("name") == nil {
+	if volume == nil {
 		return "sqlite-data-" + p.Record.UUID(), nil
 	}
-	return volume.Text("name"), nil
+	return volume.Name, nil
 }
 
 // neighbours are the applications of the team on the server of the database that the user can see.
@@ -76,11 +75,11 @@ func mountsExternal(application *apiwrite.Record, volume string) bool {
 }
 
 // connectedApplication is the application of a connected volume, or nil when it is gone or hidden. exists tells which.
-func (p *Page) connectedApplication(volume *apiwrite.Record) (place *webplace.Place, exists bool, err error) {
-	if volume.Raw("resource_type") != apiwrite.ModelOf("application").Class {
+func (p *Page) connectedApplication(volume *models.LocalPersistentVolume) (place *webplace.Place, exists bool, err error) {
+	if phpvalue.OrEmpty(volume.ResourceType) != apiwrite.ModelOf("application").Class || volume.ResourceID == nil {
 		return nil, false, nil
 	}
-	record, err := webplace.First(p.Unit, "application", "id", "id=$1", volume.Raw("resource_id"))
+	record, err := webplace.First(p.Unit, "application", "id", "id=$1", *volume.ResourceID)
 	if err != nil || record == nil {
 		return nil, false, err
 	}
@@ -111,7 +110,7 @@ func (p *Page) sqliteProps() (inertia.Props, error) {
 		}
 		options = append(options, inertia.P("value", application.Resource.UUID(), "label", label))
 	}
-	volumes, err := p.Unit.List(volumeKind, "id", "standalone_sqlite_id=$1", p.Record.ID())
+	volumes, err := models.List[models.LocalPersistentVolume](p.Unit.Ctx, "id", "standalone_sqlite_id=$1", p.Record.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +124,7 @@ func (p *Page) sqliteProps() (inertia.Props, error) {
 		if application != nil {
 			name, url = application.Resource.Text("name"), link(application)
 		}
-		connections = append(connections, inertia.P("id", connected.ID(), "name", name, "link", url, "mountPath", connected.Text("mount_path")))
+		connections = append(connections, inertia.P("id", connected.ID, "name", name, "link", url, "mountPath", connected.MountPath))
 	}
 	if applications, err = p.neighbours("id"); err != nil {
 		return nil, err
@@ -186,16 +185,16 @@ func (e *databaseEditor) connectApplication() (*webauth.Response, error) {
 	if extra {
 		return Error(e.Context, "Applications that use multiple servers cannot have persistent storage because volumes are not shared between servers.")
 	}
-	linked, err := e.Unit.Exists("local_persistent_volumes WHERE resource_type=$1 AND resource_id=$2 AND standalone_sqlite_id=$3", application.Model.Class, application.ID(), e.Record.ID())
+	linked, err := models.Exists[models.LocalPersistentVolume](e.Unit.Ctx, "resource_type=$1 AND resource_id=$2 AND standalone_sqlite_id=$3", application.Model.Class, application.ID(), e.Record.ID())
 	if err != nil {
 		return nil, err
 	}
 	if linked {
 		return Error(e.Context, E(name+" already mounts this database volume."))
 	}
-	var created *apiwrite.Record
+	var created *models.LocalPersistentVolume
 	err = e.Unit.Savepoint(func() (err error) {
-		created, err = e.Unit.Create(volumeKind, apiwrite.M("name", volume, "mount_path", mount, "host_path", nil, "standalone_sqlite_id", e.Record.ID(),
+		created, err = models.Create[models.LocalPersistentVolume](e.Unit.Ctx, apiwrite.M("name", volume, "mount_path", mount, "host_path", nil, "standalone_sqlite_id", e.Record.ID(),
 			"resource_id", application.ID(), "resource_type", application.Model.Class, "is_preview_suffix_enabled", false))
 		return err
 	})
@@ -227,10 +226,14 @@ func volumeSnippet(application *apiwrite.Record, volume, mount string) string {
 }
 
 // auditVolume is auditStorageChange() for a volume of an application that a SQLite database shares.
-func (e *databaseEditor) auditVolume(action string, application *webplace.Place, volume *apiwrite.Record) error {
+func (e *databaseEditor) auditVolume(action string, application *webplace.Place, volume *models.LocalPersistentVolume) error {
+	var hostPath any
+	if volume.HostPath != nil {
+		hostPath = *volume.HostPath
+	}
 	return e.Unit.Audit("ui.application.storage_"+action, apiwrite.M("team_id", application.Team, "application_uuid", application.Resource.UUID(),
-		"application_name", application.Resource.Get("name"), "storage_uuid", volume.UUID(), "storage_id", volume.ID(), "storage_type", "persistent",
-		"storage_name", volume.Get("name"), "mount_path", volume.Get("mount_path"), "host_path", volume.Get("host_path"),
+		"application_name", application.Resource.Get("name"), "storage_uuid", volume.UUID, "storage_id", volume.ID, "storage_type", "persistent",
+		"storage_name", volume.Name, "mount_path", volume.MountPath, "host_path", hostPath,
 		"standalone_sqlite_uuid", e.Record.UUID(), "standalone_sqlite_name", e.Record.Get("name")))
 }
 
@@ -246,7 +249,7 @@ func (e *databaseEditor) unlinkApplication() (*webauth.Response, error) {
 		return nil, err
 	}
 	id := apiwrite.Int(e.in.Get("id"))
-	volume, err := webplace.First(e.Unit, volumeKind, "id", "standalone_sqlite_id=$1 AND id=$2", e.Record.ID(), id)
+	volume, err := models.First[models.LocalPersistentVolume](e.Unit.Ctx, "", "standalone_sqlite_id=$1 AND id=$2", e.Record.ID(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +272,7 @@ func (e *databaseEditor) unlinkApplication() (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := e.Unit.Delete(volume); err != nil {
+	if err := models.Delete(e.Unit.Ctx, volume); err != nil {
 		return nil, err
 	}
 	if application != nil {

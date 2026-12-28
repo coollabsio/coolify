@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -21,6 +22,9 @@ type Context struct {
 	R *http.Request
 	P access.Principal
 }
+
+// ModelContext is the context for reads of app/models.
+func (c *Context) ModelContext() context.Context { return apiwrite.WithReads(c.R.Context(), c.DB) }
 
 // Handler answers a request that only reads, and the project routes.
 type Handler func(*Context)

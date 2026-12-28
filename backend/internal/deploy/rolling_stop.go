@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/deployqueue"
 	"app/internal/dockerconf"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/stopping"
 )
@@ -21,10 +21,12 @@ func (d *deployment) stopCommand(container string, timeout *int) command {
 	seconds := 1
 	if timeout != nil {
 		seconds = *timeout
-	} else if setting := d.setting.Get("stop_grace_period"); setting != nil || !dockerconf.Dev() {
-		seconds = stopping.GracePeriod(apiwrite.Int(setting))
+	} else if setting := d.setting.StopGracePeriod; setting != nil {
+		seconds = stopping.GracePeriod(*setting)
+	} else if !dockerconf.Dev() {
+		seconds = stopping.GracePeriod(0)
 	}
-	return command{text: stopping.StopCommand(seconds, remote.Quote(container), d.server.settings.Text("docker_version")), hidden: true, ignoreErrors: true}
+	return command{text: stopping.StopCommand(seconds, remote.Quote(container), phpvalue.OrEmpty(d.server.settings.DockerVersion)), hidden: true, ignoreErrors: true}
 }
 
 // stopHelper is graceful_shutdown_container(skipRemove: true). A helper container starts with --rm, and it must also
@@ -94,7 +96,7 @@ func (d *deployment) stopRunningContainer(force, immediately bool) {
 
 // oldContainerNames is containerNamesToRemove() with a consistent container name, else oldGeneratedContainerNames().
 func (d *deployment) oldContainerNames(containers []stopping.Container) (names []string) {
-	consistent := yes(d.setting, "is_consistent_container_name_enabled")
+	consistent := d.setting.IsConsistentContainerNameEnabled
 	for _, container := range containers {
 		name := container.Names
 		switch {

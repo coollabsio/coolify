@@ -13,6 +13,7 @@ import (
 	"app/internal/compose/yaml"
 	"app/internal/dockerconf"
 	"app/internal/remote"
+	"app/models"
 )
 
 const buildFingerprintLabel = "coolify.build-fingerprint"
@@ -97,7 +98,7 @@ func (d *deployment) buildComposeImages(file, environment *php.Array) {
 	d.saveBuildtimeEnvironment(variables)
 
 	args := ""
-	if !yes(d.setting, "use_build_secrets") && d.buildArgs != nil && d.buildArgs.Len() > 0 {
+	if !d.setting.UseBuildSecrets && d.buildArgs != nil && d.buildArgs.Len() > 0 {
 		args = joined(d.buildArgs)
 	}
 	prefix := ""
@@ -112,7 +113,7 @@ func (d *deployment) buildComposeImages(file, environment *php.Array) {
 	if d.forceRebuild {
 		build += " --no-cache"
 	}
-	if !yes(d.setting, "use_build_secrets") && d.buildArgs != nil && d.buildArgs.Len() > 0 {
+	if !d.setting.UseBuildSecrets && d.buildArgs != nil && d.buildArgs.Len() > 0 {
 		build += " " + args
 		d.line("Adding build arguments to Docker Compose build command.")
 	}
@@ -322,7 +323,7 @@ func (d *deployment) removeContainersWithRemovedVolumes() {
 	d.tx(func(u *apiwrite.Unit) error {
 		volumes, err := d.volumes(u)
 		for _, volume := range volumes {
-			names = append(names, volume.Text("name"))
+			names = append(names, volume.Name)
 		}
 		return err
 	})
@@ -334,8 +335,8 @@ func (d *deployment) removeContainersWithRemovedVolumes() {
 	}
 }
 
-func (d *deployment) volumes(u *apiwrite.Unit) ([]*apiwrite.Record, error) {
-	return u.List("local_persistent_volume", "id", "resource_type=$1 AND resource_id=$2", d.application.Model.Class, d.application.ID())
+func (d *deployment) volumes(u *apiwrite.Unit) ([]*models.LocalPersistentVolume, error) {
+	return models.List[models.LocalPersistentVolume](u.Ctx, "id", "resource_type=$1 AND resource_id=$2", d.application.Model.Class, d.application.ID())
 }
 
 // startComposeServices is start_docker_compose_services(). writeConfigurations writes the content files first, because

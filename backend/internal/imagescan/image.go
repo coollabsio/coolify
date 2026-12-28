@@ -17,6 +17,7 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/remote"
 	"app/internal/vulnerabilities"
+	"app/models"
 )
 
 const (
@@ -219,10 +220,11 @@ func (i *Images) locked(ctx context.Context, targets []Target, r Request) ([]Res
 func (i *Images) Locked(ctx context.Context, targets []Target, r Request) ([]Result, error) {
 	first := make([]bool, len(targets))
 	for n, t := range targets {
-		if err := i.DB.QueryRowContext(ctx, "SELECT NOT EXISTS(SELECT 1 FROM image_scans WHERE resource_type=$1 AND resource_id=$2 AND status='completed')",
-			t.Owner.Morph(), t.Owner.ID).Scan(&first[n]); err != nil {
+		scanned, err := models.Exists[models.ImageScan](i.Write.Context(ctx), "resource_type=$1 AND resource_id=$2 AND status='completed'", t.Owner.Morph(), t.Owner.ID)
+		if err != nil {
 			return nil, err
 		}
+		first[n] = !scanned
 	}
 	var image *localImage
 	results, err := i.scan(ctx, targets, r, first, &image)
@@ -523,8 +525,6 @@ func (i *Images) inTxTwice(ctx context.Context, fn func(u *apiwrite.Unit) error)
 
 const ownScan = "resource_type=$1 AND resource_id=$2 AND image_id=$3"
 
-func fill(rec *apiwrite.Record, pairs ...any) error { return rec.Fill(apiwrite.M(pairs...)) }
-
 func shortRef(ref string) string {
 	runes := []rune(ref)
 	return string(runes[:min(len(runes), 512)])
@@ -552,40 +552,40 @@ func (i *Images) complete(ctx context.Context, t Target, r Request, image localI
 		if err != nil {
 			return err
 		}
-		rec, err := u.Load("image_scan", ownScan, t.Owner.Morph(), t.Owner.ID, image.id)
+		scan, err := models.Load[models.ImageScan](u.Ctx, ownScan, t.Owner.Morph(), t.Owner.ID, image.id)
 		if err != nil {
 			return err
 		}
-		link, err := deploymentLink(u, t.Owner, rec, r.Deployment)
+		link, err := deploymentLink(u, t.Owner, scan, r.Deployment)
 		if err != nil {
 			return err
 		}
-		if rec == nil {
-			rec = u.New("image_scan")
-			if err := fill(rec, "resource_type", t.Owner.Morph(), "resource_id", t.Owner.ID, "image_id", image.id); err != nil {
-				return err
-			}
+		fields := apiwrite.M()
+		if scan == nil {
+			fields = apiwrite.M("resource_type", t.Owner.Morph(), "resource_id", t.Owner.ID, "image_id", image.id)
 		}
 		if link != nil {
-			if err := rec.Set("deployment_queue_id", *link); err != nil {
-				return err
-			}
+			fields.Set("deployment_queue_id", *link)
 		}
 		if r.BaseImage != "" {
-			if err := rec.Set("base_image_ref", r.BaseImage); err != nil {
-				return err
-			}
+			fields.Set("base_image_ref", r.BaseImage)
 		}
-		if err := fill(rec, "server_id", i.Server.ID, "image_sbom_id", sbom, "repo_digest", nullable(image.digest), "image_ref", shortRef(t.Ref),
+		result := apiwrite.M("server_id", i.Server.ID, "image_sbom_id", sbom, "repo_digest", nullable(image.digest), "image_ref", shortRef(t.Ref),
 			"status", "completed", "error_code", nil, "error_context", nil, "summary", apiwrite.M("ignored", int64(0), "eol_distro", eol, "truncated", report.Truncated),
 			"findings", findings, "builds_image", builds, "is_baseline", first, "grype_db_built_at", built.Format(time.DateTime),
-			"scanned_at", i.Now().UTC().Format(time.DateTime)); err != nil {
+			"scanned_at", i.Now().UTC().Format(time.DateTime))
+		for _, field := range result.Keys() {
+			fields.Set(field, result.Get(field))
+		}
+		if scan == nil {
+			scan, err = models.Create[models.ImageScan](u.Ctx, fields)
+		} else {
+			err = models.Update(u.Ctx, scan, fields)
+		}
+		if err != nil {
 			return err
 		}
-		if err := u.Save(rec); err != nil {
-			return err
-		}
-		id, uuid = rec.ID(), rec.UUID()
+		id, uuid = scan.ID, scan.UUID
 		return vulnerabilities.StoreStatus(u, id, true)
 	})
 	if err != nil {
@@ -600,22 +600,21 @@ func (i *Images) finished(ctx context.Context, o *vulnerabilities.Owner, scan st
 
 // deploymentLink is the deployment that a scan row joins, which decides the current scans of an application. A scan without
 // a deployment joins the latest finished one. A preview never takes over the row of the application.
-func deploymentLink(u *apiwrite.Unit, o *vulnerabilities.Owner, rec *apiwrite.Record, deployment *int64) (*int64, error) {
+func deploymentLink(u *apiwrite.Unit, o *vulnerabilities.Owner, scan *models.ImageScan, deployment *int64) (*int64, error) {
 	var linked sql.NullInt64
 	isPreview := func(id int64) (preview bool, err error) {
-		err = u.Tx.QueryRowContext(u.Ctx, "SELECT COALESCE(bool_or(pull_request_id<>0),false) FROM application_deployment_queues WHERE id=$1", id).Scan(&preview)
-		return preview, err
+		return models.Exists[models.ApplicationDeploymentQueue](u.Ctx, "id=$1 AND pull_request_id<>0", id)
 	}
 	linkedToPreview := false
-	if rec != nil && rec.Get("deployment_queue_id") != nil {
-		linked = sql.NullInt64{Int64: apiwrite.Int(rec.Get("deployment_queue_id")), Valid: true}
+	if scan != nil && scan.DeploymentQueueID != nil {
+		linked = sql.NullInt64{Int64: *scan.DeploymentQueueID, Valid: true}
 		var err error
 		if linkedToPreview, err = isPreview(linked.Int64); err != nil {
 			return nil, err
 		}
 	}
 	if deployment != nil {
-		if preview, err := isPreview(*deployment); err != nil || preview && rec != nil && !linkedToPreview {
+		if preview, err := isPreview(*deployment); err != nil || preview && scan != nil && !linkedToPreview {
 			return nil, err
 		}
 		return deployment, nil
@@ -646,39 +645,38 @@ func (i *Images) unchanged(ctx context.Context, targets []Target, image string, 
 		if err := u.Tx.QueryRowContext(u.Ctx, "SELECT COALESCE(max(id),0) FROM image_sboms WHERE server_id=$1 AND image_id=$2", i.Server.ID, image).Scan(&sbom); err != nil || sbom == 0 {
 			return err
 		}
-		scans := make([]*apiwrite.Record, len(targets))
+		scans := make([]*models.ImageScan, len(targets))
 		for n, t := range targets {
-			rec, err := u.Load("image_scan", ownScan, t.Owner.Morph(), t.Owner.ID, image)
-			if err != nil || rec == nil || rec.Text("status") != "completed" || rec.Get("server_id") != i.Server.ID || rec.Get("image_sbom_id") != sbom ||
-				apiwrite.String(rec.Raw("grype_db_built_at")) != built.UTC().Format(time.DateTime) {
+			scan, err := models.Load[models.ImageScan](u.Ctx, ownScan, t.Owner.Morph(), t.Owner.ID, image)
+			if err != nil || scan == nil || scan.Status != "completed" || scan.ServerID != i.Server.ID || scan.ImageSBOMID == nil || *scan.ImageSBOMID != sbom ||
+				scan.GrypeDBBuiltAt == nil || !scan.GrypeDBBuiltAt.Equal(built.Truncate(time.Second)) {
 				return err
 			}
-			scans[n] = rec
+			scans[n] = scan
 		}
 		now := i.Now().UTC().Format(time.DateTime)
 		if _, err := u.Tx.ExecContext(u.Ctx, "UPDATE image_sboms SET last_used_at=$2 WHERE id=$1", sbom, now); err != nil {
 			return err
 		}
-		for n, rec := range scans {
-			link, err := deploymentLink(u, targets[n].Owner, rec, nil)
+		for n, scan := range scans {
+			link, err := deploymentLink(u, targets[n].Owner, scan, nil)
 			if err != nil {
 				return err
 			}
+			fields := apiwrite.M()
 			if link != nil {
-				if err := rec.Set("deployment_queue_id", *link); err != nil {
-					return err
-				}
+				fields.Set("deployment_queue_id", *link)
 			}
-			if err := fill(rec, "image_ref", shortRef(targets[n].Ref), "is_baseline", false, "scanned_at", now); err != nil {
+			fields.Set("image_ref", shortRef(targets[n].Ref))
+			fields.Set("is_baseline", false)
+			fields.Set("scanned_at", now)
+			if err := models.Update(u.Ctx, scan, fields); err != nil {
 				return err
 			}
-			if err := u.Save(rec); err != nil {
+			if err := vulnerabilities.StoreStatus(u, scan.ID, false); err != nil {
 				return err
 			}
-			if err := vulnerabilities.StoreStatus(u, rec.ID(), false); err != nil {
-				return err
-			}
-			results, uuids[n] = append(results, Result{Scan: rec.ID()}), rec.UUID()
+			results, uuids[n] = append(results, Result{Scan: scan.ID}), scan.UUID
 		}
 		return nil
 	})
@@ -716,8 +714,8 @@ func (i *Images) failOne(ctx context.Context, t Target, image *localImage, deplo
 	result := Result{Code: f.code, Details: details}
 	err := i.inTxTwice(ctx, func(u *apiwrite.Unit) error {
 		uuid = ""
-		rec, err := u.Load("image_scan", ownScan, t.Owner.Morph(), t.Owner.ID, image.id)
-		if err != nil || rec != nil {
+		scan, err := models.Load[models.ImageScan](u.Ctx, ownScan, t.Owner.Morph(), t.Owner.ID, image.id)
+		if err != nil || scan != nil {
 			return err
 		}
 		builds, err := vulnerabilities.BuildsImage(u, t.Owner, t.Ref)
@@ -728,12 +726,12 @@ func (i *Images) failOne(ctx context.Context, t Target, image *localImage, deplo
 		if deployment != nil {
 			link = *deployment
 		}
-		if rec, err = u.Create("image_scan", apiwrite.M("resource_type", t.Owner.Morph(), "resource_id", t.Owner.ID, "image_id", image.id, "server_id", i.Server.ID,
+		if scan, err = models.Create[models.ImageScan](u.Ctx, apiwrite.M("resource_type", t.Owner.Morph(), "resource_id", t.Owner.ID, "image_id", image.id, "server_id", i.Server.ID,
 			"repo_digest", nullable(image.digest), "image_ref", shortRef(t.Ref), "deployment_queue_id", link, "status", "failed", "error_code", f.code,
 			"error_context", details, "builds_image", builds)); err != nil {
 			return err
 		}
-		uuid, result.Scan = rec.UUID(), rec.ID()
+		uuid, result.Scan = scan.UUID, scan.ID
 		return nil
 	})
 	if err != nil {

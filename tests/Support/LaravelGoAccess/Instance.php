@@ -214,7 +214,7 @@ final class Instance
             $address = stream_socket_get_name($socket, false);
             fclose($socket);
             $port = substr(strrchr($address, ':'), 1);
-            $command = $name === 'api' ? [getenv('LARAVEL_GO_BINARY'), '--port', $port] : [getenv('LARAVEL_GO_WEB_BINARY')];
+            $command = $name === 'api' ? [getenv('LARAVEL_GO_COOLIFY'), 'api', '--port', $port] : [getenv('LARAVEL_GO_COOLIFY'), 'web'];
             // Nothing reads a pipe during the requests, so the log goes to a file.
             $command = ['sh', '-c', 'log=$1; shift; exec "$@" >"$log" 2>&1', 'sh', "$this->directory/$name.log", ...$command];
             $process = new Process($command, base_path(), $environment + ['COOLIFY_GO_WEB_LISTEN' => $address]);

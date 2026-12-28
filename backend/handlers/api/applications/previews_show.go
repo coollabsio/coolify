@@ -2,7 +2,6 @@ package applications
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"app/handlers/api/deployments"
 	"app/internal/api"
 	"app/internal/apipage"
+	"app/internal/apiwrite"
 )
 
 type previewDomain struct {
@@ -166,7 +166,7 @@ func readPreviews(c *api.Context, query string, args ...any) ([]map[string]json.
 
 // PreviewJSON is formatPreview() for a write route, which reads the row in its
 // own transaction.
-func PreviewJSON(ctx context.Context, tx *sql.Tx, id int64) (json.RawMessage, error) {
+func PreviewJSON(ctx context.Context, tx apiwrite.Querier, id int64) (json.RawMessage, error) {
 	var data []byte
 	var raw string
 	err := tx.QueryRowContext(ctx, previewFields+` FROM application_previews v

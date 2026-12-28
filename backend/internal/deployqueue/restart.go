@@ -4,19 +4,19 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/cryptreader"
+	"app/models"
 )
 
 // restartCommit is Application::restartCommit(): the commit of the last
 // successful deployment, so that a restart keeps a rollback. It is empty when
 // the source changed since then, or when nobody knows.
 func restartCommit(u *apiwrite.Unit, app *apiwrite.Record) (string, error) {
-	last, err := u.List(kind, "created_at DESC,id DESC LIMIT 1", "application_id=$1 AND status='finished' AND pull_request_id=0", apiwrite.String(app.ID()))
+	last, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "created_at DESC,id DESC LIMIT 1", "application_id=$1 AND status='finished' AND pull_request_id=0", apiwrite.String(app.ID()))
 	if err != nil || len(last) == 0 {
 		return "", err
 	}
-	commit := last[0].Text("commit")
-	previous := snapshotItems(u, last[0].Raw("configuration_snapshot"))
+	commit := last[0].Commit
+	previous := snapshotItems(u, last[0].ConfigurationSnapshot)
 	if apiwrite.Blank(commit) || commit == "HEAD" || previous == nil {
 		return "", nil
 	}
@@ -47,14 +47,14 @@ func restartCommit(u *apiwrite.Unit, app *apiwrite.Record) (string, error) {
 
 // snapshotItems reads the compare values of a configuration snapshot by section
 // and key. The result is nil without a snapshot.
-func snapshotItems(u *apiwrite.Unit, raw any) map[string]any {
-	if apiwrite.String(raw) == "" {
+func snapshotItems(u *apiwrite.Unit, raw *models.Secret) map[string]any {
+	if raw == nil || *raw == "" {
 		return nil
 	}
-	text, err := cryptreader.String(u.Crypt, apiwrite.String(raw))
+	text, err := raw.Open(u.Crypt)
 	if err != nil {
 		// A snapshot from before the encryption of this column.
-		text = apiwrite.String(raw)
+		text = string(*raw)
 	}
 	value, err := apiwrite.Decode([]byte(text))
 	snapshot, ok := value.(*apiwrite.Map)

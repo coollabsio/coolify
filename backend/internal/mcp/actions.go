@@ -13,6 +13,8 @@ import (
 	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/redaction"
+	"app/internal/services"
+	"app/models"
 )
 
 func init() {
@@ -177,10 +179,18 @@ func controlService(u *apiwrite.Unit, service *apiwrite.Record, action, status s
 	switch {
 	case action == "stop":
 		return queue("StopService", "Service stopping request queued.", handoff.Args{})
-	case action == "restart":
-		return queue("RestartService", "Service restart request queued.", handoff.Args{"pullLatestImages": false})
-	case strings.Contains(status, "running"):
+	case action == "start" && strings.Contains(status, "running"):
 		return m("message", "Service is already running."), nil
+	}
+	busy, err := databaseops.Busy(u, service.UUID(), "")
+	if err != nil {
+		return nil, err
+	}
+	if busy {
+		return nil, refusal(services.InProgress)
+	}
+	if action == "restart" {
+		return queue("RestartService", "Service restart request queued.", handoff.Args{"pullLatestImages": false})
 	}
 	return queue("StartService", "Service starting request queued.", handoff.Args{})
 }
@@ -324,7 +334,7 @@ func cancelDeployment(c *call) (*response, error) {
 	}
 	found, status := false, ""
 	if err := c.write(func(u *apiwrite.Unit) error {
-		deployment, err := u.Load("application_deployment_queue", "deployment_uuid=$1", uuid)
+		deployment, err := models.Load[models.ApplicationDeploymentQueue](u.Ctx, "deployment_uuid=$1", uuid)
 		if err != nil || deployment == nil {
 			return err
 		}
@@ -344,7 +354,7 @@ func cancelDeployment(c *call) (*response, error) {
 		if cancelled, err := deployqueue.MarkCancelled(u, deployment); err != nil {
 			return err
 		} else if !cancelled {
-			status = deployment.Text("status")
+			status = deployment.Status
 			return nil
 		}
 		return c.finishCancel(u, deployment, app)
@@ -360,18 +370,15 @@ func cancelDeployment(c *call) (*response, error) {
 	return c.success(c.respond(m("ok", true, "message", "Deployment cancelled successfully.", "deployment_uuid", uuid, "status", deployqueue.Cancelled), nil, nil), "resource_uuid", uuid)
 }
 
-func (c *call) finishCancel(u *apiwrite.Unit, deployment, app *apiwrite.Record) error {
-	var server any
-	if owned, err := u.Exists("servers WHERE id=$1 AND team_id=$2 AND deleted_at IS NULL", deployment.Raw("server_id"), c.p.TeamID); err != nil {
+func (c *call) finishCancel(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue, app *apiwrite.Record) error {
+	var server *int64
+	if owned, err := models.Exists[models.Server](u.Ctx, "id=$1 AND team_id=$2", deployment.ServerID, c.p.TeamID); err != nil {
 		return err
 	} else if owned {
-		server = deployment.Raw("server_id")
+		server = deployment.ServerID
 	}
 	// The deployment is cancelled now. Its container must go also when the client disconnects.
 	if err := u.Detach(); err != nil {
-		return err
-	}
-	if err := deployment.Set("status", deployqueue.Cancelled); err != nil {
 		return err
 	}
 	err := deployqueue.LogOf(deployment).Add(u, deployqueue.Entry{Text: "Deployment cancelled by user via MCP.", Error: true})
@@ -379,13 +386,13 @@ func (c *call) finishCancel(u *apiwrite.Unit, deployment, app *apiwrite.Record) 
 		err = deployqueue.CleanUpCancelled(u, deployment, c.p.TeamID)
 	}
 	if err != nil {
-		log.Printf("cannot clean up cancelled deployment %d", deployment.ID())
+		log.Printf("cannot clean up cancelled deployment %d", deployment.ID)
 		if err := u.Restart(); err != nil {
 			return err
 		}
 	}
-	if err := u.Audit("mcp.deployment.cancelled", m("team_id", c.p.TeamID, "deployment_uuid", deployment.Get("deployment_uuid"),
-		"application_id", deployment.Get("application_id"), "server_id", deployment.Get("server_id"))); err != nil {
+	if err := u.Audit("mcp.deployment.cancelled", m("team_id", c.p.TeamID, "deployment_uuid", deployment.DeploymentUUID,
+		"application_id", deployment.ApplicationID, "server_id", deployment.ServerID)); err != nil {
 		return err
 	}
 	return deployqueue.AdvanceAfterCancel(u, app, server)

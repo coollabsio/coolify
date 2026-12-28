@@ -2,8 +2,9 @@
 
 namespace App\Http\Middleware;
 
-use App\Actions\ApiToken\NotifyFailingApiToken;
 use App\Models\PersonalAccessToken;
+use App\Models\Team;
+use App\Notifications\ApiTokenFailingNotification;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -29,6 +30,8 @@ class ThrottleFailedApiRequests
     private const BLOCK_SECONDS = [60, 300, 900];
 
     private const STRIKE_MEMORY_SECONDS = 3600;
+
+    private const NOTIFICATION_INTERVAL_SECONDS = 86400;
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -95,7 +98,19 @@ class ThrottleFailedApiRequests
         try {
             $bearerToken = $request->bearerToken();
             $token = $bearerToken ? PersonalAccessToken::findToken($bearerToken) : null;
-            NotifyFailingApiToken::run($token, $request->method().' /'.$request->path().' → '.$statusCode);
+            if (! $token instanceof PersonalAccessToken || ! $token->team_id) {
+                return;
+            }
+
+            if (! Cache::add("api-token-failing-notified:{$token->id}", true, self::NOTIFICATION_INTERVAL_SECONDS)) {
+                return;
+            }
+
+            Team::find($token->team_id)?->notify(new ApiTokenFailingNotification(
+                token: $token,
+                failedRequests: (int) config('api.failed_request_rate_limit'),
+                lastRequest: $request->method().' /'.$request->path().' → '.$statusCode,
+            ));
         } catch (Throwable $e) {
             report($e);
         }

@@ -13,8 +13,8 @@ use Laravel\Mcp\Server\Transport\FakeTransporter;
 use ReflectionClass;
 
 /**
- * Describes the MCP server for backend/internal/mcp/server.json: every tool with its schema, prompts, resources, and the
- * lists that decide which tools a token sees. It reads non-public members, so it is a generator and not a test.
+ * Describes the MCP server of PHP in the format of backend/internal/mcp/server.json, to compare the two: every tool with
+ * its schema, prompts, resources, and the lists that decide which tools a token sees. Delete it with the PHP MCP server.
  */
 final class McpMetadata
 {
@@ -26,9 +26,8 @@ final class McpMetadata
         $defaults = (new ReflectionClass(CoolifyServer::class))->getDefaultProperties();
         $describe = fn (string $class): array => app($class)->toArray();
         $primitives = collect($defaults['resources'])->groupBy(fn (string $class): string => is_subclass_of($class, HasUriTemplate::class) ? 'templates' : 'resources');
-        // One tool on each line keeps the diff of a changed tool small.
-        $tools = collect(CoolifyServer::TOOLS)->map(fn (string $class): string => json_encode(self::tool(app($class), $class), self::FLAGS))->implode(",\n");
-        $rest = json_encode([
+
+        return json_encode([
             'server' => ['name' => $defaults['name'], 'version' => $defaults['version']],
             'instructions' => $defaults['instructions'],
             'capabilities' => $defaults['capabilities'],
@@ -41,9 +40,8 @@ final class McpMetadata
             'sensitive_keys' => (new ReflectionClass(CoolifyHelp::class))->getDefaultProperties()['sensitiveKeys'],
             'recipes' => CoolifyHelp::RECIPES,
             'start_here' => (new ReflectionClass(CoolifyHelp::class))->getConstant('START_HERE'),
+            'tools' => array_map(fn (string $class): array => self::tool(app($class), $class), CoolifyServer::TOOLS),
         ], self::FLAGS | JSON_PRETTY_PRINT);
-
-        return substr($rest, 0, -2).",\n    \"tools\": [\n$tools\n    ]\n}\n";
     }
 
     /**

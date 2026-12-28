@@ -14,7 +14,7 @@ import (
 	"app/internal/proxy"
 	"app/internal/remote"
 	"app/internal/webauth"
-	"app/internal/webplace"
+	"app/models"
 )
 
 // The actions of the parts of the general form that not every database has, and of the logs of its proxy.
@@ -229,14 +229,14 @@ func (e *databaseEditor) keepVolume() (*webauth.Response, error) {
 		return Toasts(e.Context, nil, Toast{"info", "Info", "This database already uses its data volume."})
 	}
 	const directory = "/var/lib/clickhouse"
-	volume, err := webplace.First(e.Unit, "local_persistent_volume", "id", "resource_type=$1 AND resource_id=$2 AND mount_path=$3", e.Record.Model.Class, e.Record.ID(), directory)
+	volume, err := models.First[models.LocalPersistentVolume](e.Unit.Ctx, "id", "resource_type=$1 AND resource_id=$2 AND mount_path=$3", e.Record.Model.Class, e.Record.ID(), directory)
 	if err != nil {
 		return nil, err
 	}
 	if volume == nil {
-		_, err = e.Unit.Create("local_persistent_volume", apiwrite.M("name", name, "mount_path", directory, "resource_id", e.Record.ID(), "resource_type", e.Record.Model.Class))
-	} else if err = e.set(volume, "name", name); err == nil {
-		err = e.Page.save(volume)
+		_, err = models.Create[models.LocalPersistentVolume](e.Unit.Ctx, apiwrite.M("name", name, "mount_path", directory, "resource_id", e.Record.ID(), "resource_type", e.Record.Model.Class))
+	} else {
+		err = e.saved(func() error { return models.Update(e.Unit.Ctx, volume, apiwrite.M("name", name)) })
 	}
 	if err != nil {
 		return nil, err

@@ -22,6 +22,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 // Request holds the arguments of queue_application_deployment().
@@ -39,13 +40,13 @@ type Request struct {
 	SkipLimits     bool // no_questions_asked: also starts when the server is busy.
 	OnlyThisServer bool
 	RejectBusy     bool // reject_if_server_busy
-	GitType        any  // nil or string
-	ImageTag       any  // docker_registry_image_tag, nil or string
+	GitType        *string
+	ImageTag       *string // docker_registry_image_tag
 	Destination    *apiwrite.Record
 	Server         *apiwrite.Record
-	ParentUUID     any // nil or string
+	ParentUUID     *string
 	CancelPrevious Cancel
-	BypassedBy     any    // scan_gate_bypassed_by, nil or int64
+	BypassedBy     *int64 // scan_gate_bypassed_by
 	PinnedImage    string // scan_gate_pinned_image
 	WaitsForConfig func(*apiwrite.Unit, *apiwrite.Record) (bool, error)
 }
@@ -145,14 +146,14 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 	attributes := apiwrite.M(
 		"application_id", app.ID(), "application_name", app.Get("name"), "server_id", place.server, "server_name", place.serverName,
 		"destination_id", place.destination, "deployment_uuid", r.UUID, "deployment_url", place.url, "pull_request_id", r.PullRequest,
-		"docker_registry_image_tag", r.ImageTag, "force_rebuild", r.Force, "is_webhook", r.Webhook, "is_api", r.API, "is_mcp", r.MCP,
-		"restart_only", r.RestartOnly, "commit", commit, "rollback", r.Rollback, "git_type", r.GitType, "only_this_server", r.OnlyThisServer,
-		"parent_deployment_uuid", r.ParentUUID, "scan_gate_bypassed_by", r.BypassedBy, "scan_gate_result", pinned,
+		"docker_registry_image_tag", phpvalue.Nullable(r.ImageTag), "force_rebuild", r.Force, "is_webhook", r.Webhook, "is_api", r.API, "is_mcp", r.MCP,
+		"restart_only", r.RestartOnly, "commit", commit, "rollback", r.Rollback, "git_type", phpvalue.Nullable(r.GitType), "only_this_server", r.OnlyThisServer,
+		"parent_deployment_uuid", phpvalue.Nullable(r.ParentUUID), "scan_gate_bypassed_by", phpvalue.Nullable(r.BypassedBy), "scan_gate_result", pinned,
 	)
 	if configuration != nil {
 		attributes.Set("configuration_snapshot", configuration)
 	}
-	deployment, err := u.Create(kind, attributes)
+	deployment, err := models.Create[models.ApplicationDeploymentQueue](u.Ctx, attributes)
 	if err != nil {
 		return Result{}, err
 	}
@@ -164,17 +165,15 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 		return Result{}, err
 	}
 	// After a cancelled build, CancelSupersededDeploymentJob starts the deployment once the build is stopped.
-	start := len(old.building) == 0
+	start, changes := len(old.building) == 0, apiwrite.M()
 	if start && !r.SkipLimits {
-		if start, err = queuable(u, deployment); err != nil {
+		if start, err = queuable(u, deployment, changes); err != nil {
 			return Result{}, err
 		}
 	}
 	if start {
-		if err := deployment.Set("status", InProgress); err != nil {
-			return Result{}, err
-		}
-		if err := u.Save(deployment); err != nil {
+		changes.Set("status", InProgress)
+		if err := models.Update(u.Ctx, deployment, changes); err != nil {
 			return Result{}, err
 		}
 	}
@@ -205,7 +204,7 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 // without a job would block every later one.
 type dispatch struct{ err error }
 
-func (d *dispatch) after(u *apiwrite.Unit, deployment *apiwrite.Record) {
+func (d *dispatch) after(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue) {
 	d.err = needsPreview(u, deployment)
 	u.AfterCommit(func(ctx context.Context) error {
 		switch {
@@ -213,25 +212,24 @@ func (d *dispatch) after(u *apiwrite.Unit, deployment *apiwrite.Record) {
 		case u.Queue == nil:
 			d.err = errors.New("no queue")
 		default:
-			d.err = u.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\ApplicationDeploymentJob`, Args: handoff.Args{"application_deployment_queue_id": deployment.ID()}})
+			d.err = u.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\ApplicationDeploymentJob`, Args: handoff.Args{"application_deployment_queue_id": deployment.ID}})
 		}
 		if d.err == nil {
 			return nil
 		}
 		return u.InTx(ctx, func(u *apiwrite.Unit) error {
-			_, err := Fail(u, deployment.ID(), "Deployment could not be started: "+d.err.Error())
+			_, err := Fail(u, deployment.ID, "Deployment could not be started: "+d.err.Error())
 			return err
 		})
 	})
 }
 
 // needsPreview fails like the constructor of ApplicationDeploymentJob, which loads the preview.
-func needsPreview(u *apiwrite.Unit, deployment *apiwrite.Record) error {
-	pr := apiwrite.Int(deployment.Raw("pull_request_id"))
-	if pr == 0 {
+func needsPreview(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue) error {
+	if deployment.PullRequestID == 0 {
 		return nil
 	}
-	found, err := u.Exists("application_previews WHERE application_id=$1 AND pull_request_id=$2 AND deleted_at IS NULL", apiwrite.Int(deployment.Raw("application_id")), pr)
+	found, err := models.Exists[models.ApplicationPreview](u.Ctx, "application_id=$1 AND pull_request_id=$2", apiwrite.Int(deployment.ApplicationID), deployment.PullRequestID)
 	if err == nil && !found {
 		err = errors.New(`No query results for model [App\Models\ApplicationPreview].`)
 	}
@@ -314,7 +312,7 @@ func admission(u *apiwrite.Unit, r Request, commit string, server int64) (*Resul
 	}
 	app := apiwrite.String(r.Application.ID())
 	if r.RejectBusy {
-		busy, err := u.Exists("application_deployment_queues WHERE application_id=$1 AND pull_request_id=$2 AND server_id=$3 AND status IN ('in_progress','queued')", app, r.PullRequest, server)
+		busy, err := models.Exists[models.ApplicationDeploymentQueue](u.Ctx, "application_id=$1 AND pull_request_id=$2 AND server_id=$3 AND status IN ('in_progress','queued')", app, r.PullRequest, server)
 		if err != nil {
 			return nil, err
 		}
@@ -326,12 +324,12 @@ func admission(u *apiwrite.Unit, r Request, commit string, server int64) (*Resul
 		return nil, nil
 	}
 	// A deployment with finished_at only cleans up, so it does not deploy this commit anymore.
-	existing, err := u.List(kind, "id", `application_id=$1 AND commit=$2 AND pull_request_id=$3 AND docker_registry_image_tag IS NOT DISTINCT FROM $4
+	existing, err := models.Pluck[models.ApplicationDeploymentQueue, string](u.Ctx, "deployment_uuid", "id", `application_id=$1 AND commit=$2 AND pull_request_id=$3 AND docker_registry_image_tag IS NOT DISTINCT FROM $4
  AND (status='queued' OR status='in_progress' AND finished_at IS NULL)`, app, commit, r.PullRequest, r.ImageTag)
 	if err != nil || len(existing) == 0 {
 		return nil, err
 	}
-	return &Result{StatusSkipped, "Deployment already queued for this commit.", existing[0].Text("deployment_uuid")}, nil
+	return &Result{StatusSkipped, "Deployment already queued for this commit.", existing[0]}, nil
 }
 
 // Start starts a queued deployment when the limits allow it, or always with
@@ -353,24 +351,23 @@ func Start(u *apiwrite.Unit, id int64, force bool) (bool, error) {
 		}
 		return false, err
 	}
-	deployment, err := u.Load(kind, "id=$1", id)
-	if err != nil || deployment == nil || deployment.Get("status") != Queued {
+	deployment, err := models.Load[models.ApplicationDeploymentQueue](u.Ctx, "id=$1", id)
+	if err != nil || deployment == nil || deployment.Status != Queued {
 		return false, err
 	}
+	changes := apiwrite.M()
 	if !force {
-		if ok, err := queuable(u, deployment); err != nil || !ok {
+		if ok, err := queuable(u, deployment, changes); err != nil || !ok {
 			return false, err
 		}
 	}
-	if err := deployment.Set("status", InProgress); err != nil {
-		return false, err
-	}
-	if err := u.Save(deployment); err != nil {
+	changes.Set("status", InProgress)
+	if err := models.Update(u.Ctx, deployment, changes); err != nil {
 		return false, err
 	}
 	started := &dispatch{}
 	// PHP refuses such a commit when it creates the job.
-	if _, invalid := GitRef(deployment.Text("commit"), "deployment commit"); invalid != nil {
+	if _, invalid := GitRef(deployment.Commit, "deployment commit"); invalid != nil {
 		if err := u.Commit(); err != nil {
 			return false, err
 		}
@@ -386,17 +383,16 @@ func Start(u *apiwrite.Unit, id int64, force bool) (bool, error) {
 // run now on the server of the application, on server (the one of the deployment
 // that ended, or nil), and on every server where this application waits. A
 // deployment that cannot start does not stop the others.
-func Advance(u *apiwrite.Unit, app *apiwrite.Record, server any) error {
+func Advance(u *apiwrite.Unit, app *apiwrite.Record, server *int64) error {
 	var primary any
+	servers := []int64{}
 	destination, err := destinationOf(u, app)
 	if err == nil {
 		primary = destination.Raw("server_id")
+		servers = append(servers, apiwrite.Int(primary))
 	}
-	servers := []int64{}
-	for _, id := range []any{primary, server} {
-		if id != nil {
-			servers = append(servers, apiwrite.Int(id))
-		}
+	if server != nil {
+		servers = append(servers, *server)
 	}
 	// A build on a build server frees a slot that deployments on other servers of the team can wait for.
 	team := int64(-1)
@@ -416,23 +412,10 @@ func Advance(u *apiwrite.Unit, app *apiwrite.Record, server any) error {
 }
 
 func advance(u *apiwrite.Unit, where string, args ...any) error {
-	ids := []int64{}
-	rows, err := u.Tx.QueryContext(u.Ctx, "SELECT id FROM application_deployment_queues WHERE status='queued' AND ("+where+") ORDER BY created_at,id", args...)
+	ids, err := models.Pluck[models.ApplicationDeploymentQueue, int64](u.Ctx, "id", "created_at,id", "status='queued' AND ("+where+")", args...)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	rows.Close()
 	for _, id := range ids {
 		if _, err := Start(u, id, false); err != nil {
 			log.Print("cannot start a queued deployment")
@@ -454,7 +437,10 @@ func Fail(u *apiwrite.Unit, id int64, reason string) (bool, error) {
 	if n, err := result.RowsAffected(); err != nil || n == 0 {
 		return false, err
 	}
-	deployment, err := one(u, kind, id)
+	deployment, err := models.Find[models.ApplicationDeploymentQueue](u.Ctx, id)
+	if err == nil && deployment == nil {
+		err = fmt.Errorf("no deployment with ID %d", id)
+	}
 	if err != nil {
 		return false, err
 	}
@@ -468,7 +454,7 @@ func Fail(u *apiwrite.Unit, id int64, reason string) (bool, error) {
 			return false, err
 		}
 	}
-	apps, err := u.List("application", "id", "id=$1", apiwrite.Int(deployment.Raw("application_id")))
+	apps, err := u.List("application", "id", "id=$1", apiwrite.Int(deployment.ApplicationID))
 	if err != nil || len(apps) == 0 {
 		return true, err
 	}
@@ -478,22 +464,22 @@ func Fail(u *apiwrite.Unit, id int64, reason string) (bool, error) {
 	if err := u.Commit(); err != nil {
 		return true, err
 	}
-	return true, Advance(u, apps[0], deployment.Raw("server_id"))
+	return true, Advance(u, apps[0], deployment.ServerID)
 }
 
-func notifyFailure(u *apiwrite.Unit, app, deployment *apiwrite.Record) error {
-	if !apiwrite.Blank(deployment.Get("parent_deployment_uuid")) {
+func notifyFailure(u *apiwrite.Unit, app *apiwrite.Record, deployment *models.ApplicationDeploymentQueue) error {
+	if !apiwrite.Blank(phpvalue.OrEmpty(deployment.ParentDeploymentUUID)) {
 		return nil
 	}
-	args := handoff.Args{"application": handoff.Model("Application", app.ID()), "deployment_uuid": deployment.Text("deployment_uuid")}
-	if pr := apiwrite.Int(deployment.Raw("pull_request_id")); pr != 0 {
-		previews, err := u.List("application_preview", "id", "application_id=$1 AND pull_request_id=$2", app.ID(), pr)
+	args := handoff.Args{"application": handoff.Model("Application", app.ID()), "deployment_uuid": deployment.DeploymentUUID}
+	if deployment.PullRequestID != 0 {
+		previews, err := models.Pluck[models.ApplicationPreview, int64](u.Ctx, "id", "id", "application_id=$1 AND pull_request_id=$2", app.ID(), deployment.PullRequestID)
 		if err != nil || len(previews) == 0 {
 			return err
 		}
-		args["preview"] = handoff.Model("ApplicationPreview", previews[0].ID())
+		args["preview"] = handoff.Model("ApplicationPreview", previews[0])
 	}
-	team, err := teamOf(u, app)
+	team, err := teamOf(u, app.Raw("environment_id"))
 	if err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/remote"
 	"app/internal/servers"
+	"app/models"
 )
 
 // queryBool is filter_var($request->query($name, $fallback), FILTER_VALIDATE_BOOLEAN,
@@ -100,12 +101,12 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if len(resources) > 0 {
 			return nil, apiwrite.FailMessage(422, "Delete the resources of the server first, then delete the server with remove_ssh_key.")
 		}
-		if failure, err := removeAuthorizedKey(c, server.Record); failure != nil || err != nil {
+		if failure, err := removeAuthorizedKey(c, server); failure != nil || err != nil {
 			return failure, err
 		}
 	}
 	// Applications that use the server only as an additional destination keep running on their other servers.
-	if err := servers.DetachAdditionalApplications(c.Unit, server.Record, &c.P, removeResources); err != nil {
+	if err := servers.DetachAdditionalApplications(c.Unit, server.ID(), &c.P, removeResources); err != nil {
 		return nil, err
 	}
 	if err := c.Delete(server.Record); err != nil {
@@ -135,7 +136,7 @@ func providerTokens(c *apiwrite.Call, server *apiwrite.Record) error {
 			continue
 		}
 		linked = true
-		found, err := c.Exists("cloud_provider_tokens WHERE team_id=$1 AND provider=$2", server.Raw("team_id"), provider[0])
+		found, err := models.Exists[models.CloudProviderToken](c.Ctx, "team_id=$1 AND provider=$2", server.Raw("team_id"), provider[0])
 		if err != nil {
 			return err
 		}
@@ -149,21 +150,25 @@ func providerTokens(c *apiwrite.Call, server *apiwrite.Record) error {
 	return nil
 }
 
-func removeAuthorizedKey(c *apiwrite.Call, server *apiwrite.Record) (*apiwrite.Response, error) {
-	settings, err := c.ServerSettings(server.ID())
+func removeAuthorizedKey(c *apiwrite.Call, resource *apiwrite.Resource) (*apiwrite.Response, error) {
+	server, err := models.Of[models.Server](resource.Record)
 	if err != nil {
 		return nil, err
 	}
-	if settings == nil || !apiwrite.Bool(settings.Get("is_reachable")) {
+	settings, err := models.SettingsOf(c.Ctx, server.ID)
+	if err != nil {
+		return nil, err
+	}
+	if settings == nil || !settings.IsReachable {
 		return nil, apiwrite.FailMessage(422, "The server is not reachable, so the SSH key cannot be removed from it. Delete the server without remove_ssh_key.")
 	}
-	key, err := c.Load("private_key", "id=$1", server.Raw("private_key_id"))
+	key, err := models.Load[models.PrivateKey](c.Ctx, "id=$1", server.PrivateKeyID)
 	if err != nil {
 		return nil, err
 	}
-	about := apiwrite.M("team_id", c.P.TeamID, "server_uuid", server.UUID(), "server_name", server.Get("name"), "private_key_uuid", nil)
+	about := apiwrite.M("team_id", c.P.TeamID, "server_uuid", server.UUID, "server_name", server.Name, "private_key_uuid", nil)
 	if key != nil {
-		about.Set("private_key_uuid", key.UUID())
+		about.Set("private_key_uuid", key.UUID)
 	}
 	if err := c.Commit(); err != nil {
 		return nil, err

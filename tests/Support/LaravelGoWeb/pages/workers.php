@@ -3,14 +3,14 @@
 use Illuminate\Support\Facades\DB;
 use Tests\Support\LaravelGoWorkers;
 
-function changeFailedJob(LaravelGoWebBrowser $browser, string $method, string $path): LaravelGoWebReply
+function changeFailedJob(LaravelGoWebBrowser $browser, string $method, string $path, array $data = []): LaravelGoWebReply
 {
-    return $browser->send($method, $path, [], ['X-XSRF-TOKEN' => rawurldecode($browser->cookies['XSRF-TOKEN-HTTP'] ?? ''), 'Accept' => 'application/json', 'Content-Type' => 'application/json']);
+    return $browser->send($method, $path, $data, ['X-XSRF-TOKEN' => rawurldecode($browser->cookies['XSRF-TOKEN-HTTP'] ?? ''), 'Accept' => 'application/json', 'Content-Type' => 'application/json']);
 }
 
 describe('workers page', function () {
     it('shows the nodes and queues to an instance admin', function () {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) {
+        inGo(function (LaravelGoWebBrowser $browser) {
             $workers = fn (LaravelGoWebReply $reply): array => json_decode(json_encode($reply->page()->props->workers), true);
             $browser->onlyRefusals(false)->login('root');
             expect($workers($browser->visit('/settings/workers')))->toBe(LaravelGoWorkers::nothing());
@@ -30,7 +30,7 @@ describe('workers page', function () {
     });
 
     it('is only for instance admins', function (string $user, ?string $rootRole = null) {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($user, $rootRole) {
+        inGo(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($user, $rootRole) {
             LaravelGoWorkers::fill();
             if ($rootRole !== null) {
                 $id = $lab->ids['users'][$user];
@@ -51,7 +51,7 @@ describe('workers page', function () {
     })->with(['owner of another team' => ['owner'], 'admin of another team' => ['guarded'], 'member' => ['member'], 'member of the root team' => ['member', 'member'], 'guest' => ['guest']]);
 
     it('gives the details of a failed job only to an instance admin', function () {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) {
+        inGo(function (LaravelGoWebBrowser $browser) {
             LaravelGoWorkers::fail();
             $path = '/settings/workers/failed-jobs';
             $browser->login('root');
@@ -60,7 +60,7 @@ describe('workers page', function () {
             }
             expect($browser->get("$path/missing", ['Accept' => 'application/json'])->status)->toBe(404);
         });
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) {
+        inGo(function (LaravelGoWebBrowser $browser) {
             [$php] = LaravelGoWorkers::fail();
             $browser->onlyRefusals()->login('owner');
             $reply = $browser->get("/settings/workers/failed-jobs/$php", ['Accept' => 'application/json']);
@@ -69,7 +69,7 @@ describe('workers page', function () {
     });
 
     it('retries and deletes failed jobs', function () {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) {
+        inGo(function (LaravelGoWebBrowser $browser) {
             [$php, $go, $broken] = LaravelGoWorkers::fail();
             $path = '/settings/workers/failed-jobs';
             $browser->login('root');
@@ -82,7 +82,7 @@ describe('workers page', function () {
     });
 
     it('lets nobody else change failed jobs', function (string $user) {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user) {
+        inGo(function (LaravelGoWebBrowser $browser) use ($user) {
             [$php] = LaravelGoWorkers::fail();
             $browser->login($user);
             expect(changeFailedJob($browser, 'POST', "/settings/workers/failed-jobs/$php/retry")->status)->toBe(403)
@@ -92,7 +92,7 @@ describe('workers page', function () {
     })->with(['owner', 'member']);
 
     it('pauses and continues a worker', function () {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) {
+        inGo(function (LaravelGoWebBrowser $browser) {
             LaravelGoWorkers::fill();
             $browser->login('root');
             expect(changeFailedJob($browser, 'POST', '/settings/workers/node-b/pause')->status)->toBe(200)
@@ -105,7 +105,7 @@ describe('workers page', function () {
     });
 
     it('lets nobody else pause a worker', function (string $user) {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user) {
+        inGo(function (LaravelGoWebBrowser $browser) use ($user) {
             LaravelGoWorkers::fill();
             $browser->login($user);
             expect(changeFailedJob($browser, 'POST', '/settings/workers/node-b/pause')->status)->toBe(403)
@@ -113,8 +113,32 @@ describe('workers page', function () {
         });
     })->with(['owner', 'member']);
 
+    it('changes the slots of a worker', function () {
+        inGo(function (LaravelGoWebBrowser $browser) {
+            LaravelGoWorkers::fill();
+            $browser->login('root');
+            $change = fn (array $data, string $host = 'node-a'): int => changeFailedJob($browser, 'POST', "/settings/workers/{$host}/slots", $data)->status;
+            expect($change(['pool' => 'default', 'slots' => 7]))->toBe(200)
+                ->and(LaravelGoWorkers::slots())->toBe(['default' => '7'])
+                ->and($change(['pool' => 'default', 'slots' => 0]))->toBe(422)
+                ->and($change(['pool' => 'missing', 'slots' => 7]))->toBe(404)
+                ->and($change(['pool' => 'default', 'slots' => 7], 'missing'))->toBe(404)
+                ->and($change(['pool' => 'default', 'slots' => null]))->toBe(200)
+                ->and(LaravelGoWorkers::slots())->toBe([]);
+        });
+    });
+
+    it('lets nobody else change the slots of a worker', function (string $user) {
+        inGo(function (LaravelGoWebBrowser $browser) use ($user) {
+            LaravelGoWorkers::fill();
+            $browser->login($user);
+            expect(changeFailedJob($browser, 'POST', '/settings/workers/node-a/slots', ['pool' => 'default', 'slots' => 7])->status)->toBe(403)
+                ->and(LaravelGoWorkers::slots())->toBe([]);
+        });
+    })->with(['owner', 'member']);
+
     it('fails when Redis cannot give the queues', function () {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) {
+        inGo(function (LaravelGoWebBrowser $browser) {
             $browser->onlyRefusals()->login('root');
             LaravelGoWorkers::breakQueues();
             expect($browser->visit('/settings/workers')->status)->toBe(500);

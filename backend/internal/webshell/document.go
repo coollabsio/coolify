@@ -10,8 +10,10 @@ import (
 	"regexp"
 	"strings"
 
+	"app/internal/config"
 	"app/internal/inertia"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // root.html is the output of resources/views/inertia.blade.php with {{markers}}. The comparison test writes it.
@@ -178,12 +180,13 @@ func (d *document) Render(c *webauth.Context, page inertia.Props) ([]byte, error
 		analytics = `    <script defer data-domain="app.coolify.io" src="https://analytics.coollabs.io/js/plausible.js"></script>` + "\n        "
 	}
 	if c.User != nil {
-		port := webauth.Setting("PUSHER_PORT", "")
+		pusher := config.Get().Pusher
+		port := pusher.Port
 		if _, given, err := net.SplitHostPort(c.Host()); port == "" && err == nil && given != "" {
 			port = "6001"
 		}
 		signedIn = fmt.Sprintf("        \n        <meta name=\"coolify-realtime\" data-key=\"%s\" data-host=\"%s\" data-port=\"%s\">\n        ",
-			Escape(webauth.Setting("PUSHER_APP_KEY", "")), Escape(webauth.Setting("PUSHER_HOST", "")), Escape(port))
+			Escape(pusher.Key), Escape(pusher.Host), Escape(port))
 		stars, err := starredItems(c)
 		if err != nil {
 			return nil, err
@@ -207,12 +210,12 @@ func (d *document) Render(c *webauth.Context, page inertia.Props) ([]byte, error
 }
 
 func starredItems(c *webauth.Context) (string, error) {
-	var stored []byte
-	if err := c.App.DB.QueryRowContext(c, `SELECT starred_menu_items FROM users WHERE id=$1`, c.User.ID).Scan(&stored); err != nil {
+	stored, err := models.Value[models.User, *string](c, "starred_menu_items", "id=$1", c.User.ID)
+	if err != nil {
 		return "", err
 	}
 	var items any
-	if len(stored) == 0 || json.Unmarshal(stored, &items) != nil || items == nil {
+	if stored == nil || json.Unmarshal([]byte(*stored), &items) != nil || items == nil {
 		return "{}", nil
 	}
 	if list, ok := items.([]any); ok {
@@ -223,5 +226,5 @@ func starredItems(c *webauth.Context) (string, error) {
 		}
 		return script(object)
 	}
-	return script(json.RawMessage(stored))
+	return script(json.RawMessage(*stored))
 }

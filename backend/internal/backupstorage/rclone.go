@@ -6,19 +6,21 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"app/internal/config"
 	"app/internal/live"
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/storageprobe"
+	"app/models"
 )
 
 const (
@@ -34,14 +36,17 @@ const (
 
 // RcloneImage is RcloneTransfer::image(). The default image follows the registry setting of the instance.
 func RcloneImage(ctx context.Context, d *live.Deps) (string, error) {
-	registry := cmp.Or(os.Getenv("REGISTRY_URL"), "docker.io")
-	image := cmp.Or(os.Getenv("RCLONE_IMAGE"), registry+"/"+rclonePin)
+	images := config.Get().Images
+	registry := images.Registry
+	image := cmp.Or(images.Rclone, registry+"/"+rclonePin)
 	rest, isDefault := strings.CutPrefix(image, registry+"/rclone/rclone:")
 	if !isDefault {
 		return image, nil
 	}
-	var configured string
-	err := d.DB.QueryRowContext(ctx, `SELECT coalesce((SELECT docker_registry_url FROM instance_settings WHERE id=0 AND docker_registry_url NOT IN ('', '0')), 'docker.io')`).Scan(&configured)
+	configured, err := models.Value[models.InstanceSettings, string](d.Write.Context(ctx), "docker_registry_url", "id=0 AND docker_registry_url NOT IN ('','0')")
+	if errors.Is(err, sql.ErrNoRows) {
+		configured, err = "docker.io", nil
+	}
 	return configured + "/rclone/rclone:" + rest, err
 }
 

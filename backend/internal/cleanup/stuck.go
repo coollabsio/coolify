@@ -12,6 +12,7 @@ import (
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/teamrecords"
+	"app/models"
 
 	// The model events of the parts of a service.
 	_ "app/internal/composestore"
@@ -160,7 +161,7 @@ func backupHasServer() string {
 
 // cleanupHelpers queues a cleanup for each server that works. On Coolify Cloud, only for paying teams.
 func cleanupHelpers(ctx context.Context, d *live.Deps) error {
-	list, err := ids(ctx, d, `SELECT id FROM servers WHERE deleted_at IS NULL ORDER BY id`)
+	list, err := models.Pluck[models.Server, int64](d.Write.Context(ctx), "id", "id", "true")
 	if err != nil {
 		return err
 	}
@@ -176,11 +177,11 @@ func cleanupHelpers(ctx context.Context, d *live.Deps) error {
 			continue
 		}
 		if d.Instance.Cloud {
-			paid, err := ids(ctx, d, `SELECT team_id FROM (SELECT team_id, stripe_invoice_paid FROM subscriptions WHERE team_id = $1 ORDER BY id LIMIT 1) s WHERE stripe_invoice_paid`, server.TeamID)
+			subscription, err := models.First[models.Subscription](d.Write.Context(ctx), "id", "team_id=$1", server.TeamID)
 			if err != nil {
 				return err
 			}
-			if len(paid) == 0 {
+			if subscription == nil || !subscription.StripeInvoicePaid {
 				continue
 			}
 		}
@@ -194,7 +195,7 @@ func cleanupHelpers(ctx context.Context, d *live.Deps) error {
 // deleteServers deletes the servers that are in the trash for a day. A newer one can still wait for its own job, which
 // knows whether to remove the containers. Here they stay.
 func deleteServers(ctx context.Context, d *live.Deps) error {
-	list, err := ids(ctx, d, `SELECT id FROM servers WHERE deleted_at < $1 ORDER BY id`, d.Now().UTC().AddDate(0, 0, -1).Format(datetime))
+	list, err := models.Pluck[models.Server, int64](models.WithTrashed(d.Write.Context(ctx)), "id", "id", "deleted_at<$1", d.Now().UTC().AddDate(0, 0, -1).Format(datetime))
 	if err != nil {
 		return err
 	}

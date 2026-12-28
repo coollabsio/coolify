@@ -4,11 +4,11 @@ import (
 	"errors"
 	"math"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/gitevents"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
@@ -32,8 +32,8 @@ func stripe(d *delivery) (*apiwrite.Response, error) {
 		}
 		return &apiwrite.Response{Status: http.StatusBadRequest, Body: apiwrite.HTML(message)}, nil
 	}
-	secret := os.Getenv("STRIPE_WEBHOOK_SECRET")
-	if phpvalue.Trim(os.Getenv("STRIPE_API_KEY")) == "" || phpvalue.Trim(secret) == "" {
+	secret := config.Get().Billing.WebhookSecret
+	if phpvalue.Trim(config.Get().Billing.APIKey) == "" || phpvalue.Trim(secret) == "" {
 		return refuse("stripe_not_configured", "Invalid signature.")
 	}
 	// The SDK compares with time(), also when the tests fix the clock of Laravel.

@@ -9,7 +9,6 @@ use App\Models\ScheduledTask;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
-use App\Queue\GoScheduler;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Collection;
@@ -26,17 +25,18 @@ use Symfony\Component\Finder\SplFileInfo;
 use Symfony\Component\Process\Process;
 use Tests\Support\LaravelGoDatabases;
 use Tests\Support\LaravelGoQueue;
+use Tests\Support\LaravelGoScheduler;
 use Tests\Support\LaravelGoState;
 use Tests\Support\LaravelGoStubs\OutsideWorld;
 use Tests\Support\LaravelGoWorker;
 
 /*
- * Runs the events of one minute that App\Queue\GoScheduler gives to Go, in PHP and in Go. Both must queue the same jobs
+ * Runs the events of one minute that Go has (LaravelGoScheduler), in PHP and in Go. Both must queue the same jobs
  * with the same delays, take the same locks, and leave the same rows and files.
  */
 
 beforeEach(function () {
-    if (! getenv('LARAVEL_GO_WORKER')) {
+    if (! getenv('LARAVEL_GO_COOLIFY')) {
         $this->markTestSkipped('Run scripts/test-laravel-go-live-jobs scheduler.');
     }
     $this->travelTo('2026-03-01 00:00:00');
@@ -70,7 +70,7 @@ function dueEvents(bool $go = true): Collection
 {
     Once::flush();
 
-    return app(Kernel::class)->resolveConsoleSchedule()->dueEvents(app())->filter(fn (Event $event): bool => GoScheduler::owns($event) === $go);
+    return app(Kernel::class)->resolveConsoleSchedule()->dueEvents(app())->filter(fn (Event $event): bool => LaravelGoScheduler::owns($event) === $go);
 }
 
 function runInPhpSchedule(): void
@@ -78,7 +78,7 @@ function runInPhpSchedule(): void
     Once::flush();
     $schedule = app(Kernel::class)->resolveConsoleSchedule();
     foreach ($schedule->dueEvents(app()) as $event) {
-        if (! GoScheduler::owns($event) || ! $event->filtersPass(app()) || $event->onOneServer && ! $schedule->serverShouldRun($event, now())) {
+        if (! LaravelGoScheduler::owns($event) || ! $event->filtersPass(app()) || $event->onOneServer && ! $schedule->serverShouldRun($event, now())) {
             continue;
         }
         if ($event->command === null) {
@@ -333,21 +333,8 @@ it('deletes the files of old SSH connections only while multiplexing is on', fun
     expect(file_exists($file))->toBeFalse();
 });
 
-it('gives only the events of Go away while Go runs them', function () {
-    config(['constants.ssh.mux_enabled' => true]);
+it('has every event of the PHP schedule except the metrics of Horizon', function () {
     $this->travelTo('2026-03-04 00:00:00');
-    $passing = fn (bool $go): int => dueEvents($go)->filter(fn (Event $event): bool => $event->filtersPass(app()))->count();
-    [$go, $php] = [$passing(true), $passing(false)];
-    expect($go)->toBeGreaterThan(10)->and($php)->toBe(1)->and($passing(true))->toBe($go);
-
-    // Go runs, but the setting is off.
-    LaravelGoWorker::tick($this->world->goEnvironment());
-    expect($passing(true))->toBe($go);
-
-    config(['constants.coolify.go_scheduler' => true]);
-    expect($passing(true))->toBe(0)->and($passing(false))->toBe($php);
-
-    // Go stopped.
-    Cache::forget(GoScheduler::HEARTBEAT);
-    expect($passing(true))->toBe($go);
+    expect(dueEvents(true)->count())->toBeGreaterThan(10)
+        ->and(dueEvents(false)->map(fn (Event $event): string => Str::after((string) $event->command, "artisan' "))->values()->all())->toBe(['horizon:snapshot']);
 });

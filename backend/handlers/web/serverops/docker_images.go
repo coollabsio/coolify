@@ -15,6 +15,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // DockerImagesPage is ServerDockerImagesController::show().
@@ -198,7 +199,7 @@ func DockerImagesDelete(c *webauth.Context) (*webauth.Response, error) {
 	if _, err := run(c, s, remote.Opts{}, "docker image rm "+remote.Quote(reference)); err != nil {
 		return imageFailure(c, err)
 	}
-	if err := s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	if err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		return u.Audit("ui.server.docker_image_deleted", servers.AuditContext(server, "image", reference))
 	}); err != nil {
 		return nil, err

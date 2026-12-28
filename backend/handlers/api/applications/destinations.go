@@ -7,29 +7,30 @@ import (
 	"app/internal/application"
 	"app/internal/deployqueue"
 	"app/internal/deployresource"
+	"app/models"
 )
 
 const standaloneDocker = `App\Models\StandaloneDocker`
 
 // destination is a Docker network of the token team. It is nil when none matches.
-func destination(c *apiwrite.Call, uuid string) (*apiwrite.Record, error) {
-	found, err := c.List("standalone_docker", "id", "uuid=$1 AND server_id IN (SELECT id FROM servers WHERE team_id=$2 AND deleted_at IS NULL)", uuid, c.P.TeamID)
+func destination(c *apiwrite.Call, uuid string) (*models.StandaloneDocker, error) {
+	found, err := models.List[models.StandaloneDocker](c.Ctx, "id", "uuid=$1 AND server_id IN (SELECT id FROM servers WHERE team_id=$2 AND deleted_at IS NULL)", uuid, c.P.TeamID)
 	if err != nil || len(found) == 0 {
 		return nil, err
 	}
 	return found[0], nil
 }
 
-func isPrimary(app *apiwrite.Resource, network *apiwrite.Record) bool {
-	return apiwrite.Int(app.Raw("destination_id")) == network.ID() && app.Text("destination_type") == standaloneDocker
+func isPrimary(app *apiwrite.Resource, network *models.StandaloneDocker) bool {
+	return apiwrite.Int(app.Raw("destination_id")) == network.ID && app.Text("destination_type") == standaloneDocker
 }
 
 func canHostResources(u *apiwrite.Unit, server int64) (bool, error) {
-	settings, err := u.ServerSettings(server)
+	settings, err := models.SettingsOf(u.Ctx, server)
 	if err != nil {
 		return false, err
 	}
-	return apiwrite.ServerRole(settings) != "build", nil
+	return settings.EffectiveRole() != "build", nil
 }
 
 func attached(c *apiwrite.Call, app *apiwrite.Resource, network int64) (bool, error) {
@@ -55,7 +56,7 @@ func AddDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if network == nil {
 		return nil, apiwrite.NotFound("Destination")
 	}
-	id := apiwrite.Int(network.Raw("server_id"))
+	id := network.ServerID
 	if ok, err := canHostResources(c.Unit, id); err != nil {
 		return nil, err
 	} else if !ok {
@@ -84,20 +85,20 @@ func AddDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := deployqueue.AuthorizeBuildPlan(c.Unit, &c.P, app.Raw("environment_id"), before, after); err != nil {
 		return nil, err
 	}
-	if _, err := c.Tx.ExecContext(c.Ctx, "INSERT INTO additional_destinations (application_id,standalone_docker_id,server_id) VALUES ($1,$2,$3)", app.ID(), network.ID(), id); err != nil {
+	if _, err := c.Tx.ExecContext(c.Ctx, "INSERT INTO additional_destinations (application_id,standalone_docker_id,server_id) VALUES ($1,$2,$3)", app.ID(), network.ID, id); err != nil {
 		return nil, err
 	}
-	if err := c.Audit("api.application.destination_added", apiwrite.M("team_id", c.P.TeamID, "application_uuid", app.UUID(), "destination_uuid", network.UUID())); err != nil {
+	if err := c.Audit("api.application.destination_added", apiwrite.M("team_id", c.P.TeamID, "application_uuid", app.UUID(), "destination_uuid", network.UUID)); err != nil {
 		return nil, err
 	}
-	return apiwrite.JSON(201, apiwrite.M("message", "Destination attached.", "uuid", network.UUID()))
+	return apiwrite.JSON(201, apiwrite.M("message", "Destination attached.", "uuid", network.UUID))
 }
 
-func cannotAttach(c *apiwrite.Call, app *apiwrite.Resource, network, server *apiwrite.Record) (string, error) {
+func cannotAttach(c *apiwrite.Call, app *apiwrite.Resource, network *models.StandaloneDocker, server *apiwrite.Record) (string, error) {
 	if isPrimary(app, network) {
 		return "Destination is already the primary destination.", nil
 	}
-	if found, err := attached(c, app, network.ID()); err != nil || found {
+	if found, err := attached(c, app, network.ID); err != nil || found {
 		return "Destination is already attached.", err
 	}
 	primary, err := application.ServerOf(c.Unit, app.Record)
@@ -117,7 +118,7 @@ func cannotAttach(c *apiwrite.Call, app *apiwrite.Resource, network, server *api
 	if app.Text("build_pack") == "dockercompose" {
 		return "Docker Compose applications cannot use multiple servers.", nil
 	}
-	if found, err := c.Exists("local_persistent_volumes WHERE resource_id=$1 AND resource_type=$2", app.ID(), `App\Models\Application`); err != nil || found {
+	if found, err := models.Exists[models.LocalPersistentVolume](c.Ctx, "resource_id=$1 AND resource_type=$2", app.ID(), `App\Models\Application`); err != nil || found {
 		return "Applications with persistent storage cannot use multiple servers because volumes are not shared between servers.", err
 	}
 	if apiwrite.Int(app.Raw("replicas")) > 1 {
@@ -146,7 +147,7 @@ func RemoveDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if isPrimary(app, network) {
 		return nil, apiwrite.FailMessage(422, "Cannot remove the primary destination.")
 	}
-	result, err := c.Tx.ExecContext(c.Ctx, "DELETE FROM additional_destinations WHERE application_id=$1 AND standalone_docker_id=$2", app.ID(), network.ID())
+	result, err := c.Tx.ExecContext(c.Ctx, "DELETE FROM additional_destinations WHERE application_id=$1 AND standalone_docker_id=$2", app.ID(), network.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +156,7 @@ func RemoveDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	} else if n == 0 {
 		return nil, apiwrite.NotFound("Destination")
 	}
-	if err := c.Audit("api.application.destination_removed", apiwrite.M("team_id", c.P.TeamID, "application_uuid", app.UUID(), "destination_uuid", network.UUID())); err != nil {
+	if err := c.Audit("api.application.destination_removed", apiwrite.M("team_id", c.P.TeamID, "application_uuid", app.UUID(), "destination_uuid", network.UUID)); err != nil {
 		return nil, err
 	}
 	return apiwrite.Message(200, "Destination detached.")
@@ -179,7 +180,7 @@ func DeployDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, apiwrite.NotFound("Destination")
 	}
 	if !isPrimary(app, network) {
-		if found, err := attached(c, app, network.ID()); err != nil {
+		if found, err := attached(c, app, network.ID); err != nil {
 			return nil, err
 		} else if !found {
 			return nil, apiwrite.FailMessage(422, "Destination is not attached to this application.")
@@ -192,7 +193,7 @@ func DeployDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if several && app.Text("docker_registry_image_name") == "" {
 		return nil, apiwrite.FailMessage(422, "A Docker registry image is required to deploy to multiple destinations.")
 	}
-	servers, err := c.List("server", "id", "id=$1", network.Raw("server_id"))
+	servers, err := c.List("server", "id", "id=$1", network.ServerID)
 	if err != nil {
 		return nil, err
 	}
@@ -201,8 +202,12 @@ func DeployDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	} else if !ok {
 		return nil, apiwrite.FailMessage(422, "The server of this destination cannot host resources.")
 	}
+	target, err := models.Record(c.Ctx, network)
+	if err != nil {
+		return nil, err
+	}
 	result, uuid, err := deployresource.Queue(c, deployqueue.Request{
-		Application: app.Record, Force: force, SkipLimits: true, Server: servers[0], Destination: network, OnlyThisServer: true, RejectBusy: true,
+		Application: app.Record, Force: force, SkipLimits: true, Server: servers[0], Destination: target, OnlyThisServer: true, RejectBusy: true,
 	})
 	if err != nil {
 		return nil, err
@@ -213,7 +218,7 @@ func DeployDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	case deployqueue.StatusFull:
 		return apiwrite.Message(400, result.Message)
 	}
-	if err := c.Audit("api.application.destination_deployed", auditContext(c, app, "destination_uuid", network.UUID(), "deployment_uuid", uuid, "force_rebuild", force)); err != nil {
+	if err := c.Audit("api.application.destination_deployed", auditContext(c, app, "destination_uuid", network.UUID, "deployment_uuid", uuid, "force_rebuild", force)); err != nil {
 		return nil, err
 	}
 	return apiwrite.JSON(200, apiwrite.M("message", "Deployment request queued.", "deployment_uuid", uuid))

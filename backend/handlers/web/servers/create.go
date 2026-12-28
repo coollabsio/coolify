@@ -15,6 +15,7 @@ import (
 	"app/internal/servers"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 type newServerKind struct{ route, provider, label string }
@@ -47,7 +48,8 @@ func createPage(c *webauth.Context, route, token string, errors inertia.Props) (
 		if limit, err = u.ServerLimitReached(c.Team.ID); err != nil {
 			return err
 		}
-		return u.Tx.QueryRowContext(u.Ctx, `SELECT COALESCE(scan_images_on_new_servers,false) FROM teams WHERE id=$1`, c.Team.ID).Scan(&scan)
+		scan, err = models.Value[models.Team, bool](u.Ctx, "scan_images_on_new_servers", "id=$1", c.Team.ID)
+		return err
 	}); err != nil {
 		return nil, err
 	}
@@ -118,27 +120,17 @@ func named(c *webauth.Context, id, label, query string) ([]inertia.Props, error)
 }
 
 func cloudProps(c *webauth.Context, kind newServerKind, chosen, scanImages string) (any, error) {
-	rows, err := c.App.DB.QueryContext(c, `SELECT uuid,name,description FROM cloud_provider_tokens WHERE team_id=$1 AND provider=$2 ORDER BY id`, c.Team.ID, kind.provider)
+	list, err := models.List[models.CloudProviderToken](c, "id", "team_id=$1 AND provider=$2", c.Team.ID, kind.provider)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	tokens, selected := []inertia.Props{}, ""
-	for rows.Next() {
-		var uuid string
-		var name, description *string
-		if err := rows.Scan(&uuid, &name, &description); err != nil {
-			return nil, err
+	for _, token := range list {
+		if chosen != "" && token.UUID == chosen {
+			selected = token.UUID
 		}
-		if chosen != "" && uuid == chosen {
-			selected = uuid
-		}
-		tokens = append(tokens, inertia.P("uuid", uuid, "name", name, "description", description, "url", c.Path("server.create.token", "type", kind.route, "token_uuid", uuid)))
+		tokens = append(tokens, tokenOption(c, kind.route, token))
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
 	var form any
 	if selected != "" {
 		if form, err = cloudForm(c, kind, selected, scanImages); err != nil {
@@ -147,6 +139,11 @@ func cloudProps(c *webauth.Context, kind newServerKind, chosen, scanImages strin
 	}
 	return inertia.P("type", kind.route, "provider", kind.provider, "providerLabel", kind.label, "teamId", c.Team.ID, "tokens", tokens,
 		"tokenStoreUrl", c.Path("server.create.token.store", "type", kind.route), "selectAnotherTokenUrl", c.Path("server.create.type", "type", kind.route), "form", form), nil
+}
+
+// tokenOption is a provider token to create a server with.
+func tokenOption(c *webauth.Context, route string, token *models.CloudProviderToken) inertia.Props {
+	return inertia.P("uuid", token.UUID, "name", token.Name, "description", token.Description, "url", c.Path("server.create.token", "type", route, "token_uuid", token.UUID))
 }
 
 func cloudForm(c *webauth.Context, kind newServerKind, token, scanImages string) (any, error) {
@@ -196,7 +193,7 @@ func CreateKeyStore(c *webauth.Context) (*webauth.Response, error) {
 	return newKeyAnswer(c, key, err)
 }
 
-func newKeyAnswer(c *webauth.Context, key *apiwrite.Record, err error) (*webauth.Response, error) {
+func newKeyAnswer(c *webauth.Context, key *models.PrivateKey, err error) (*webauth.Response, error) {
 	if err != nil {
 		return toastFailure(c, err, inertia.P())
 	}
@@ -204,7 +201,7 @@ func newKeyAnswer(c *webauth.Context, key *apiwrite.Record, err error) (*webauth
 	if err != nil {
 		return nil, err
 	}
-	return toasts(c, inertia.P("privateKeys", keys, "selectedId", key.ID()), toast{kind: "success", html: "Private key created successfully."})
+	return toasts(c, inertia.P("privateKeys", keys, "selectedId", key.ID), toast{kind: "success", html: "Private key created successfully."})
 }
 
 func fieldErrors(c *webauth.Context, errs *apiwrite.Errors) (*webauth.Response, error) {
@@ -233,8 +230,7 @@ func ownKey(c *webauth.Context) apiwrite.RuleFunc {
 		if err != nil {
 			return nil
 		}
-		var found bool
-		if err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM private_keys WHERE id=$1 AND team_id=$2)`, id, c.Team.ID).Scan(&found); err == nil && found {
+		if found, err := models.Exists[models.PrivateKey](c, "id=$1 AND team_id=$2", id, c.Team.ID); err == nil && found {
 			return nil
 		}
 		return []string{"The selected Private Key is invalid."}
@@ -279,23 +275,17 @@ func CreateManualStore(c *webauth.Context) (*webauth.Response, error) {
 		if err := u.Save(server); err != nil {
 			return err
 		}
-		settings, err := u.ServerSettings(server.ID())
+		settings, err := models.SettingsOf(u.Ctx, server.ID())
 		if err != nil {
 			return err
 		}
-		if err := settings.Fill(apiwrite.M("server_role", role, "is_build_server", role == "build")); err != nil {
-			return err
-		}
-		if err := u.Save(settings); err != nil {
+		if err := models.Update(u.Ctx, settings, apiwrite.M("server_role", role, "is_build_server", role == "build")); err != nil {
 			return err
 		}
 		if c.Input["scan_images"] != "on" {
 			return nil
 		}
-		if err := settings.Set("is_image_scan_enabled", true); err != nil {
-			return err
-		}
-		return u.SaveQuietly(settings)
+		return models.UpdateQuietly(u.Ctx, settings, apiwrite.M("is_image_scan_enabled", true))
 	})
 	if err != nil {
 		return toastFailure(c, err, inertia.P("ip", ip))
@@ -318,7 +308,7 @@ func CreateTokenStore(c *webauth.Context) (*webauth.Response, error) {
 	if errs := cloudtokens.Check(in); errs.Any() {
 		return again(webaction.FirstMessages(errs))
 	}
-	var token *apiwrite.Record
+	var token *models.CloudProviderToken
 	err := openedForTeam(c)
 	if err == nil {
 		token, err = cloudtokens.Create(c, in, c.Team.ID)
@@ -333,9 +323,9 @@ func CreateTokenStore(c *webauth.Context) (*webauth.Response, error) {
 		Toast(c, "error", "Invalid API token. Please check your token and try again.")
 		return again(nil)
 	}
-	c.Flash("tokenAdded", token.ID())
+	c.Flash("tokenAdded", token.ID)
 	Toast(c, "success", "Cloud provider token added successfully.")
-	return c.Redirect(c.Path("server.create.token", "type", kind.route, "token_uuid", token.UUID())), nil
+	return c.Redirect(c.Path("server.create.token", "type", kind.route, "token_uuid", token.UUID)), nil
 }
 
 // CreateCloudInitScript is ServerCreateController::cloudInitScript(): a saved script of the session team.
@@ -348,14 +338,14 @@ func CreateCloudInitScript(c *webauth.Context) (response *webauth.Response, err 
 		if err != nil {
 			return webauth.Missing("CloudInitScript")
 		}
-		scripts, err := u.List("cloud_init_script", "id", "team_id=$1 AND id=$2", c.Team.ID, id)
+		scripts, err := models.List[models.CloudInitScript](u.Ctx, "id", "team_id=$1 AND id=$2", c.Team.ID, id)
 		if err != nil {
 			return err
 		}
 		if len(scripts) == 0 {
 			return &webauth.Abort{Status: http.StatusNotFound, Message: `No query results for model [App\Models\CloudInitScript] ` + c.Params["id"]}
 		}
-		response, err = c.JSON(http.StatusOK, inertia.P("name", scripts[0].Get("name"), "script", scripts[0].Get("script")))
+		response, err = c.JSON(http.StatusOK, inertia.P("name", scripts[0].Name, "script", scripts[0].Script.Text(u.Crypt)))
 		return err
 	})
 	return response, err

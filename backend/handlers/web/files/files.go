@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/containerfiles"
 	"app/internal/databaseops"
 	"app/internal/dockerconf"
@@ -87,7 +87,7 @@ func (f *files) load() error {
 	if f.server == nil {
 		return errors.New("the server is gone")
 	}
-	if f.image, err = dockerconf.HelperImage(f, f.App.DB, os.Getenv("COOLIFY_ROOT")); err != nil {
+	if f.image, err = dockerconf.HelperImage(f, f.App.DB, config.Get().Paths.Root); err != nil {
 		return err
 	}
 	if p.Type != "service" {
@@ -617,7 +617,7 @@ func Stream(c *webauth.Context) (*webauth.Response, error) {
 	system := &containerfiles.Filesystem{Remote: c.App.Write.Remote, Server: server}
 	system.Container, _ = d.Get("container").Str()
 	system.Helper = d.Get("use_helper").Truthy()
-	if system.Image, err = dockerconf.HelperImage(c, c.App.DB, os.Getenv("COOLIFY_ROOT")); err != nil {
+	if system.Image, err = dockerconf.HelperImage(c, c.App.DB, config.Get().Paths.Root); err != nil {
 		return nil, err
 	}
 	path, _ := d.Get("path").Str()

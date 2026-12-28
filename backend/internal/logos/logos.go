@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"app/internal/composestore"
+	"app/internal/config"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
@@ -21,7 +22,7 @@ func AssetURL(c *webauth.Context, name string) string {
 
 // PublicDirectory is public_path().
 func PublicDirectory() string {
-	return webauth.Setting("COOLIFY_PUBLIC", filepath.Join(webauth.Setting("COOLIFY_ROOT", ".."), "public"))
+	return config.Get().Paths.Public
 }
 
 // URL is resource_logo_url().

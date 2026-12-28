@@ -92,7 +92,7 @@ it('exports the same bundle in Go as in PHP, with every transferred column', fun
         expect($records)->toBeGreaterThan(0, "Go exports no $class.")
             ->and(array_values(array_diff(Schema::getColumnListing((new $class)->getTable()), $keys, $left)))->toBe([], "Go does not export these columns of $class.");
     }
-})->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-transfer.');
+})->skip(! getenv('LARAVEL_GO_COOLIFY'), 'Run scripts/test-laravel-go-transfer.');
 
 it('exports the volume backups of the databases of a Docker Compose application', function () {
     $this->travelTo(TRANSFER_TIME);
@@ -110,7 +110,7 @@ it('exports the volume backups of the databases of a Docker Compose application'
     $bundle = $instances->export('go');
     expect(array_column($bundle['volume_backups'], 'backupable_uuid', 'uuid'))->toHaveKey('compose-backup', 'compose-volume')
         ->and(array_column($bundle['s3_storages'], 'uuid'))->toContain('compose-s3');
-})->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-transfer.');
+})->skip(! getenv('LARAVEL_GO_COOLIFY'), 'Run scripts/test-laravel-go-transfer.');
 
 it('gives the target the same rows for each combination of PHP and Go', function () {
     $instances = transferInstances($this);
@@ -163,7 +163,7 @@ it('gives the target the same rows for each combination of PHP and Go', function
             expect($changed)->toBe([], $run);
         }
     }
-})->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-transfer.');
+})->skip(! getenv('LARAVEL_GO_COOLIFY'), 'Run scripts/test-laravel-go-transfer.');
 
 it('keeps nothing of an import that stops on a database error, and does not show its values in Go', function () {
     $instances = transferInstances($this);
@@ -180,7 +180,7 @@ it('keeps nothing of an import that stops on a database error, and does not show
         ->and(json_encode($response))->not->toContain('store-secret');
     data_set($bundle, 'volume_backups.0.timeout', 60);
     expect($instances->send('go', ['bundle' => $bundle])['status'])->toBe(201);
-})->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-transfer.');
+})->skip(! getenv('LARAVEL_GO_COOLIFY'), 'Run scripts/test-laravel-go-transfer.');
 
 it('refuses imported values that the forms and the API refuse', function () {
     $instances = transferInstances($this);
@@ -217,7 +217,7 @@ it('refuses imported values that the forms and the API refuse', function () {
     data_set($old, $database('StandaloneRedis').'.attributes.redis_password', "a'b$");
     $response = $instances->import('go', $old);
     expect($response['status'])->toBe(201, json_encode($response['body']));
-})->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-transfer.');
+})->skip(! getenv('LARAVEL_GO_COOLIFY'), 'Run scripts/test-laravel-go-transfer.');
 
 it('imports a server with the values of new and empty fields', function (?string $empty) {
     $this->travelTo(TRANSFER_TIME);
@@ -234,4 +234,4 @@ it('imports a server with the values of new and empty fields', function (?string
     $this->beforeApplicationDestroyed($instances->stop(...));
     $response = $instances->import('go', $instances->export('go'));
     expect($response['status'])->toBe(201, json_encode($response['body'], JSON_PRETTY_PRINT));
-})->with(['no value' => [null], 'an empty text' => ['']])->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-transfer.');
+})->with(['no value' => [null], 'an empty text' => ['']])->skip(! getenv('LARAVEL_GO_COOLIFY'), 'Run scripts/test-laravel-go-transfer.');

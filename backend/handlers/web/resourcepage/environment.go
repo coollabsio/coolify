@@ -1,9 +1,7 @@
 package resourcepage
 
 import (
-	"cmp"
 	"errors"
-	"os"
 
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
@@ -23,9 +21,6 @@ func Environment(c *webauth.Context) (*serverstate.Env, error) {
 	}
 	return env, err
 }
-
-// RootDirectory is the directory of the PHP application.
-func RootDirectory() string { return cmp.Or(os.Getenv("COOLIFY_ROOT"), "..") }
 
 // ErrServerGone gives a 500, as the missing record does in PHP.
 var ErrServerGone = errors.New("the server of the resource is gone")

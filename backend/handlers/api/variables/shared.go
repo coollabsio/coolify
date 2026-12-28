@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/models"
 )
 
 const shared = "shared_environment_variable"
@@ -32,14 +33,14 @@ func findScope(c *apiwrite.Call, kind string) (s scope, err error) {
 // findEnvironment looks for the UUID first: a user can name an environment after the UUID of another one.
 func findEnvironment(c *apiwrite.Call, project *apiwrite.Resource, name string) (*apiwrite.Resource, error) {
 	for _, column := range []string{"uuid", "name"} {
-		found, err := c.List("environment", "id", "project_id=$1 AND "+column+"=$2", project.ID(), name)
+		found, err := models.List[models.Environment](c.Ctx, "id", "project_id=$1 AND "+column+"=$2", project.ID(), name)
 		if err != nil {
 			return nil, err
 		}
 		if len(found) == 0 {
 			continue
 		}
-		if environment, err := c.Find("environment", found[0].UUID()); err == nil {
+		if environment, err := c.Find("environment", found[0].UUID); err == nil {
 			return environment, nil
 		}
 	}
@@ -77,7 +78,7 @@ func (s scope) taken(c *apiwrite.Call, key string, except any) (bool, error) {
 			where += " AND " + column + "_id IS NULL"
 		}
 	}
-	return c.Exists("shared_environment_variables WHERE "+where+" AND key=$4 AND ($5::bigint IS NULL OR id<>$5)", append(args, key, except)...)
+	return models.Exists[models.SharedEnvironmentVariable](c.Ctx, where+" AND key=$4 AND ($5::bigint IS NULL OR id<>$5)", append(args, key, except)...)
 }
 
 func (s scope) find(c *apiwrite.Call) (*apiwrite.Record, error) {

@@ -16,11 +16,13 @@ import (
 	"app/internal/activity"
 	"app/internal/apiwrite"
 	"app/internal/cleanup"
+	"app/internal/config"
 	"app/internal/dns"
 	"app/internal/live"
 	"app/internal/projectconfig"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/models"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -222,7 +224,7 @@ func (c *Console) dumpDatabase() error {
 		return err
 	}
 	dump := exec.CommandContext(c, "pg_dump", "--file", path)
-	settings, err := pgx.ParseConfig(os.Getenv("DATABASE_URL"))
+	settings, err := pgx.ParseConfig(config.Get().Database.URL)
 	if err != nil {
 		return errors.New("cannot read the settings of the database")
 	}
@@ -274,14 +276,11 @@ func (c *Console) deployments(where string, args ...any) ([]deployment, error) {
 
 func (c *Console) failDeployment(d deployment) error {
 	return c.Write.InTx(c, func(u *apiwrite.Unit) error {
-		row, err := u.Load("application_deployment_queue", "id=$1 AND status IN ('in_progress','queued')", d.id)
+		row, err := models.Load[models.ApplicationDeploymentQueue](u.Ctx, "id=$1 AND status IN ('in_progress','queued')", d.id)
 		if err != nil || row == nil {
 			return err
 		}
-		if err := row.Set("status", "failed"); err != nil {
-			return err
-		}
-		return u.Save(row)
+		return models.Update(u.Ctx, row, apiwrite.M("status", "failed"))
 	})
 }
 
@@ -348,31 +347,23 @@ func checkDeployments(c *Console) error {
 }
 
 func clearSearch(c *Console) error {
-	where, args := "true", []any(nil)
+	condition, args := "true", []any{}
 	if !c.Flag("all") {
 		if c.Text("team") == "" || c.Text("team") == "0" {
 			return c.Fail("No authenticated user found. Use --team=ID or --all option.")
 		}
-		where, args = "id=$1", []any{c.Number("team")}
+		condition, args = "id=$1", []any{c.Number("team")}
 	}
-	rows, err := c.DB.QueryContext(c, `SELECT id,name FROM teams WHERE `+where+` ORDER BY id`, args...)
+	teams, err := models.List[models.Team](c, "id", condition, args...)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	count, name := 0, ""
-	for ; rows.Next(); count++ {
-		var id int64
-		if err := rows.Scan(&id, &name); err != nil {
-			return err
-		}
-		if err := c.Redis.Del(c, fmt.Sprintf("%sglobal_search_items_%d", c.CachePrefix, id)).Err(); err != nil {
+	for _, team := range teams {
+		if err := c.Redis.Del(c, fmt.Sprintf("%sglobal_search_items_%d", c.CachePrefix, team.ID)).Err(); err != nil {
 			return err
 		}
 	}
-	switch {
-	case rows.Err() != nil:
-		return rows.Err()
+	switch count := len(teams); {
 	case c.Flag("all") && count == 0:
 		c.Line("No teams found.")
 	case c.Flag("all"):
@@ -380,7 +371,7 @@ func clearSearch(c *Console) error {
 	case count == 0:
 		return c.Fail("Team with ID %d not found.", c.Number("team"))
 	default:
-		c.Line("✓ Cleared global search cache for team: %s (ID: %d)", name, c.Number("team"))
+		c.Line("✓ Cleared global search cache for team: %s (ID: %d)", teams[0].Name, c.Number("team"))
 	}
 	return nil
 }

@@ -8,6 +8,8 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/databaseops"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 var wordStart = regexp.MustCompile(`([a-z])([A-Z])`)
@@ -20,46 +22,47 @@ func kindOf(class string) string {
 // ConnectedApplications is connectedApplicationNames() of a SQLite database.
 // connected can be true without names.
 func ConnectedApplications(c *apiwrite.Call, database *apiwrite.Resource) (names []string, connected bool, err error) {
-	add := func(rec *apiwrite.Record) {
+	add := func(name string) {
 		connected = true
-		if rec == nil {
-			return
-		}
-		if name := rec.Text("name"); !apiwrite.Blank(name) && !slices.Contains(names, name) {
+		if !apiwrite.Blank(name) && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
 	}
-	mounts, err := c.List("local_persistent_volume", "id", "standalone_sqlite_id=$1", database.ID())
+	mounts, err := models.List[models.LocalPersistentVolume](c.Ctx, "id", "standalone_sqlite_id=$1", database.ID())
 	if err != nil {
 		return nil, false, err
 	}
 	for _, mount := range mounts {
-		owner, err := c.List(kindOf(mount.Text("resource_type")), "id", "id=$1", mount.Raw("resource_id"))
+		owner, err := c.List(kindOf(phpvalue.OrEmpty(mount.ResourceType)), "id", "id=$1", mount.ResourceID)
 		if err != nil {
 			return nil, false, err
 		}
-		add(append(owner, nil)[0])
+		name := ""
+		if len(owner) > 0 {
+			name = owner[0].Text("name")
+		}
+		add(name)
 	}
 
 	server, err := databaseops.ServerID(c.Unit, database.Record)
 	if err != nil {
 		return nil, false, err
 	}
-	volumes, err := c.List("local_persistent_volume", "id", "resource_type=$1 AND resource_id=$2 AND host_path IS NULL", database.Model.Class, database.ID())
+	volumes, err := models.List[models.LocalPersistentVolume](c.Ctx, "id", "resource_type=$1 AND resource_id=$2 AND host_path IS NULL", database.Model.Class, database.ID())
 	if err != nil {
 		return nil, false, err
 	}
 	// An application of another project of the team can mount the volume too.
-	applications, err := c.List("application", "id", `build_pack='dockercompose' AND environment_id IN (SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1)
+	applications, err := models.List[models.Application](c.Ctx, "id", `build_pack='dockercompose' AND environment_id IN (SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1)
  AND (destination_type='App\Models\StandaloneDocker' AND destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$2)
  OR destination_type='App\Models\SwarmDocker' AND destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$2))`, c.P.TeamID, server)
 	if err != nil {
 		return nil, false, err
 	}
 	for _, application := range applications {
-		external := compose.ExternalVolumeNames(application.Text("docker_compose_raw"))
-		if slices.ContainsFunc(volumes, func(volume *apiwrite.Record) bool { return slices.Contains(external, volume.Text("name")) }) {
-			add(application)
+		external := compose.ExternalVolumeNames(phpvalue.OrEmpty(application.DockerComposeRaw))
+		if slices.ContainsFunc(volumes, func(volume *models.LocalPersistentVolume) bool { return slices.Contains(external, volume.Name) }) {
+			add(application.Name)
 		}
 	}
 	return names, connected, nil

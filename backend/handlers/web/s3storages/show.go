@@ -12,6 +12,7 @@ import (
 	"app/internal/webauth"
 	"app/internal/webform"
 	"app/internal/webshell"
+	"app/models"
 )
 
 type section struct{ name, label, route, icon string }
@@ -30,9 +31,9 @@ func Resources(c *webauth.Context) (*webauth.Response, error) { return sections[
 func Danger(c *webauth.Context) (*webauth.Response, error) { return sections[2].show(c) }
 
 // open runs fn with a storage of the session team. Its members can see the storage, and its admins can change it.
-func open(c *webauth.Context, fn func(u *apiwrite.Unit, storage *apiwrite.Record) error) error {
+func open(c *webauth.Context, fn func(u *apiwrite.Unit, storage *models.S3Storage) error) error {
 	return c.Write(func(u *apiwrite.Unit) error {
-		storage, err := u.Load("s3_storage", "team_id=$1 AND uuid=$2", c.Team.ID, c.Params["storage_uuid"])
+		storage, err := models.Load[models.S3Storage](u.Ctx, "team_id=$1 AND uuid=$2", c.Team.ID, c.Params["storage_uuid"])
 		if err != nil {
 			return err
 		}
@@ -44,8 +45,8 @@ func open(c *webauth.Context, fn func(u *apiwrite.Unit, storage *apiwrite.Record
 }
 
 // openToChange is open for an action that needs the update policy.
-func openToChange(c *webauth.Context, fn func(u *apiwrite.Unit, storage *apiwrite.Record) error) error {
-	return open(c, func(u *apiwrite.Unit, storage *apiwrite.Record) error {
+func openToChange(c *webauth.Context, fn func(u *apiwrite.Unit, storage *models.S3Storage) error) error {
+	return open(c, func(u *apiwrite.Unit, storage *models.S3Storage) error {
 		if !c.Team.Admin() {
 			return webauth.Forbidden
 		}
@@ -54,18 +55,21 @@ func openToChange(c *webauth.Context, fn func(u *apiwrite.Unit, storage *apiwrit
 }
 
 func (s section) show(c *webauth.Context) (*webauth.Response, error) {
-	var storage *apiwrite.Record
+	var storage *models.S3Storage
+	var record *apiwrite.Record
 	var props inertia.Props
-	err := open(c, func(u *apiwrite.Unit, record *apiwrite.Record) (err error) {
-		storage = record
+	err := open(c, func(u *apiwrite.Unit, opened *models.S3Storage) (err error) {
+		storage = opened
 		switch s.name {
+		case "general":
+			record, err = models.Record(u.Ctx, storage)
 		case "resources":
 			var schedules inertia.Props
 			schedules, err = backupSchedules(c, u, storage)
 			props = inertia.P("resources", schedules)
 		case "danger":
 			var count int
-			err = u.Tx.QueryRowContext(u.Ctx, "SELECT (SELECT count(*) FROM scheduled_database_backups b WHERE "+database.uses+") + (SELECT count(*) FROM scheduled_volume_backups b WHERE "+volume.uses+")", storage.ID()).Scan(&count)
+			err = u.Tx.QueryRowContext(u.Ctx, "SELECT (SELECT count(*) FROM scheduled_database_backups b WHERE "+database.uses+") + (SELECT count(*) FROM scheduled_volume_backups b WHERE "+volume.uses+")", storage.ID).Scan(&count)
 			props = inertia.P("backupCount", count)
 		}
 		return err
@@ -73,7 +77,7 @@ func (s section) show(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	uuid, kind := storage.UUID(), storage.Text("type")
+	uuid, kind := storage.UUID, storage.Type
 	menu, links := []inertia.Props{}, []webform.Link{}
 	for _, item := range sections {
 		menu = append(menu, inertia.P("label", item.label, "href", c.RouteURL(item.route, "storage_uuid", uuid), "icon", item.icon, "active", item == s))
@@ -84,19 +88,19 @@ func (s section) show(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	var subtitle any = "S3-compatible backup destination"
-	if description := storage.Get("description"); !webform.Blank(description) {
+	if description := phpvalue.OrEmpty(storage.Description); !webform.Blank(description) {
 		subtitle = description
 	}
-	title := phpvalue.Limit(storage.Text("name"), 20)
-	if title != storage.Text("name") {
+	title := phpvalue.Limit(storage.Name, 20)
+	if title != storage.Name {
 		title += "..."
 	}
 	admin := c.Team.Admin()
 	path := func(route string) string { return c.Path("storage."+route, "storage_uuid", uuid) }
 	page := inertia.P("title", title+" | Storage | Coolify", "section", s.name,
-		"layout", inertia.P("name", storage.Get("name"), "subtitle", subtitle, "menu", menu, "searchItems", search),
-		"navContext", []inertia.Props{inertia.P("depth", 0, "label", "Storage", "backTitle", "Back to Integrations", "name", storage.Get("name"))},
-		"storage", inertia.P("uuid", uuid, "name", storage.Get("name"), "type", kind, "typeLabel", storageprobe.Label(kind), "isS3", kind == "s3", "defaultPort", defaultPort(kind)),
+		"layout", inertia.P("name", storage.Name, "subtitle", subtitle, "menu", menu, "searchItems", search),
+		"navContext", []inertia.Props{inertia.P("depth", 0, "label", "Storage", "backTitle", "Back to Integrations", "name", storage.Name)},
+		"storage", inertia.P("uuid", uuid, "name", storage.Name, "type", kind, "typeLabel", storageprobe.Label(kind), "isS3", kind == "s3", "defaultPort", defaultPort(kind)),
 		"can", inertia.P("update", admin, "delete", admin, "validateConnection", admin),
 		"urls", inertia.P("update", path("update"), "testConnection", path("test-connection"), "resetHostKey", path("reset-host-key"), "moveBackup", path("backups.move"),
 			"removeBackup", path("backups.remove"), "delete", path("destroy")))
@@ -107,7 +111,7 @@ func (s section) show(c *webauth.Context) (*webauth.Response, error) {
 				return nil, err
 			}
 		}
-		props = inertia.P("form", formState(storage, admin), "hostKey", hostKey(storage), "virtualHostedStyleHostSuffixes", virtualHosted, "privateKeys", keys)
+		props = inertia.P("form", formState(record, admin), "hostKey", hostKey(record), "virtualHostedStyleHostSuffixes", virtualHosted, "privateKeys", keys)
 	}
 	return c.Render("Storage/Show", append(page, props...))
 }
@@ -167,8 +171,10 @@ func Update(c *webauth.Context) (*webauth.Response, error) {
 	in := readSent(c)
 	var storage *apiwrite.Record
 	failure := ""
-	err := open(c, func(u *apiwrite.Unit, record *apiwrite.Record) error {
-		storage = record
+	err := open(c, func(u *apiwrite.Unit, opened *models.S3Storage) (err error) {
+		if storage, err = models.Record(u.Ctx, opened); err != nil {
+			return err
+		}
 		if !c.Team.Admin() {
 			failure = unauthorized
 			return nil
@@ -224,8 +230,10 @@ func TestConnection(c *webauth.Context) (*webauth.Response, error) {
 	var storage, tested *apiwrite.Record
 	var asked bool
 	failure := ""
-	err := open(c, func(u *apiwrite.Unit, record *apiwrite.Record) (err error) {
-		storage = record
+	err := open(c, func(u *apiwrite.Unit, opened *models.S3Storage) (err error) {
+		if storage, err = models.Record(u.Ctx, opened); err != nil {
+			return err
+		}
 		if !c.Team.Admin() {
 			return nil
 		}
@@ -271,11 +279,8 @@ func TestConnection(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func ResetHostKey(c *webauth.Context) (*webauth.Response, error) {
-	err := openToChange(c, func(u *apiwrite.Unit, storage *apiwrite.Record) error {
-		if err := storage.Fill(apiwrite.M("sftp_host_key", nil, "is_usable", false)); err != nil {
-			return err
-		}
-		return u.Save(storage)
+	err := openToChange(c, func(u *apiwrite.Unit, storage *models.S3Storage) error {
+		return models.Update(u.Ctx, storage, apiwrite.M("sftp_host_key", nil, "is_usable", false))
 	})
 	if err != nil {
 		return nil, err
@@ -285,11 +290,11 @@ func ResetHostKey(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func Delete(c *webauth.Context) (*webauth.Response, error) {
-	err := open(c, func(u *apiwrite.Unit, storage *apiwrite.Record) error {
+	err := open(c, func(u *apiwrite.Unit, storage *models.S3Storage) error {
 		if !c.Team.Admin() {
 			return nil
 		}
-		return u.Delete(storage)
+		return models.Delete(u.Ctx, storage)
 	})
 	if err != nil {
 		return nil, err

@@ -8,6 +8,7 @@ import (
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/application"
+	"app/models"
 )
 
 const (
@@ -171,14 +172,14 @@ func queuedConfiguration(u *apiwrite.Unit, app *apiwrite.Record, server int64) (
 // RefuseBuild gives the reason when a deployment must not start its build on a build server, or "". The deployment of a
 // user builds only with the build settings that the application had when the user queued it. current is the Snapshot that
 // the caller keeps for the build, and limited is the result of HasLimitedWriter.
-func RefuseBuild(u *apiwrite.Unit, app, deployment *apiwrite.Record, current *apiwrite.Map, limited bool) (string, error) {
+func RefuseBuild(u *apiwrite.Unit, app *apiwrite.Record, deployment *models.ApplicationDeploymentQueue, current *apiwrite.Map, limited bool) (string, error) {
 	if queued := application.StoredSnapshot(u, deployment); queued != nil {
 		if same, err := application.HasBuildSettings(app, current, queued); err != nil || !same {
 			return ChangedBuildMessage, err
 		}
 		return "", nil
 	}
-	if !limited || !apiwrite.Bool(deployment.Raw("is_webhook")) {
+	if !limited || !deployment.IsWebhook {
 		return "", nil
 	}
 	if built, err := application.BuiltWithCurrentSettings(u, app, current); err != nil || !built {
@@ -212,11 +213,8 @@ func HasLimitedWriter(u *apiwrite.Unit, app *apiwrite.Record) (bool, error) {
 
 // refuseUnapproved stores a webhook deployment as failed with the reason, because the reply of a webhook reaches only the
 // Git provider.
-func refuseUnapproved(u *apiwrite.Unit, app, deployment *apiwrite.Record) (Result, error) {
-	if err := deployment.Set("status", Failed); err != nil {
-		return Result{}, err
-	}
-	if err := u.Save(deployment); err != nil {
+func refuseUnapproved(u *apiwrite.Unit, app *apiwrite.Record, deployment *models.ApplicationDeploymentQueue) (Result, error) {
+	if err := models.Update(u.Ctx, deployment, apiwrite.M("status", Failed)); err != nil {
 		return Result{}, err
 	}
 	if err := LogOf(deployment).Add(u, Entry{Text: UnapprovedBuildMessage, Error: true}); err != nil {
@@ -225,5 +223,5 @@ func refuseUnapproved(u *apiwrite.Unit, app, deployment *apiwrite.Record) (Resul
 	if err := notifyFailure(u, app, deployment); err != nil {
 		return Result{}, err
 	}
-	return Result{StatusSkipped, UnapprovedBuildMessage, deployment.Text("deployment_uuid")}, u.Commit()
+	return Result{StatusSkipped, UnapprovedBuildMessage, deployment.DeploymentUUID}, u.Commit()
 }

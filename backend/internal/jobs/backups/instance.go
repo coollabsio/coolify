@@ -14,6 +14,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/models"
 )
 
 const (
@@ -93,7 +94,7 @@ func cleanupInstance(ctx context.Context, d *live.Deps, _ json.RawMessage) error
 
 // expireInvitations deletes the invitations that are too old, each with the account that it made and nobody used.
 func expireInvitations(ctx context.Context, d *live.Deps) error {
-	emails, err := column[string](ctx, d, `SELECT email FROM team_invitations WHERE created_at < $1 ORDER BY id`, stamp(d.Now().AddDate(0, 0, -invitationDays)))
+	emails, err := models.Pluck[models.TeamInvitation, string](d.Write.Context(ctx), "email", "id", "created_at < $1", stamp(d.Now().AddDate(0, 0, -invitationDays)))
 	if err != nil {
 		return err
 	}
@@ -117,7 +118,7 @@ func expireEmailChanges(ctx context.Context, d *live.Deps) error {
 }
 
 func enabledBackups(ctx context.Context, d *live.Deps) ([]int64, error) {
-	return column[int64](ctx, d, `SELECT id FROM scheduled_database_backups WHERE enabled ORDER BY id`)
+	return models.Pluck[models.ScheduledDatabaseBackup, int64](d.Write.Context(ctx), "id", "id", "enabled")
 }
 
 func column[T any](ctx context.Context, d *live.Deps, query string, args ...any) (list []T, err error) {

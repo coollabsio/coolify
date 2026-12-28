@@ -2,6 +2,7 @@ package misc
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"app/internal/gitsource"
 	"app/internal/live"
 	"app/internal/outbound"
+	"app/models"
 )
 
 // runnerAPI calls GitHub for the runners of an organization with the token of a GitHub App.
@@ -86,15 +88,24 @@ func (a *runnerAPI) createGroup(ctx context.Context) (int64, error) {
 		return 0, githubError("Could not create a runner group", reply)
 	}
 	return id, a.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		app, err := model(u, "github_app", a.app.ID)
-		if err == nil {
-			err = app.Fill(apiwrite.M("runner_group_id", id))
+		app, err := models.Find[models.GithubApp](u.Ctx, a.app.ID)
+		if err == nil && app == nil {
+			err = sql.ErrNoRows
 		}
-		if err == nil {
-			err = u.Save(app)
+		if err != nil {
+			return err
 		}
-		return err
+		return models.Update(u.Ctx, app, apiwrite.M("runner_group_id", id))
 	})
+}
+
+// runnerGroup is 0 for an app without a stored group.
+func runnerGroup(ctx context.Context, d *live.Deps, id int64) (int64, error) {
+	app, err := models.Find[models.GithubApp](d.Write.Context(ctx), id)
+	if err != nil || app == nil || app.RunnerGroupID == nil {
+		return 0, err
+	}
+	return *app.RunnerGroupID, nil
 }
 
 // register registers a runner for one job. The configuration has the secret of the runner.

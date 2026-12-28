@@ -14,7 +14,9 @@ import (
 	"app/internal/composestore"
 	"app/internal/dns"
 	"app/internal/dockerconf"
+	"app/internal/phpvalue"
 	"app/internal/storages"
+	"app/models"
 )
 
 // generateComposeFile is generate_compose_file(): the Compose file of an application that is not a Compose application.
@@ -53,8 +55,8 @@ func (d *deployment) generateComposeFile() {
 	}
 	// Always use the .env file.
 	service.Set("env_file", php.List(".env"))
-	if period := d.setting.Get("stop_grace_period"); period != nil {
-		seconds := apiwrite.Int(period)
+	if period := d.setting.StopGracePeriod; period != nil {
+		seconds := *period
 		if seconds < 1 || seconds > 3600 {
 			seconds = 30
 		}
@@ -85,12 +87,12 @@ func (d *deployment) generateComposeFile() {
 		service.Set("labels", php.Strings(labels...))
 		d.addReplicas(service)
 	}
-	if d.mainServer.settings.Raw("logdrain_type") != nil && yes(d.setting, "is_log_drain_enabled") {
-		service.Set("logging", composestore.LogDrain(d.mainServer.settings))
+	if d.mainServer.settings.LogdrainType != nil && d.setting.IsLogDrainEnabled {
+		service.Set("logging", composestore.LogDrain(d.mainServer.settings, d.Write.Crypt))
 	}
-	hasGPU := yes(d.setting, "is_gpu_enabled")
+	hasGPU := d.setting.IsGPUEnabled
 	if hasGPU {
-		options, valid := gpuOptions(d.setting.Text("gpu_options"))
+		options, valid := gpuOptions(phpvalue.OrEmpty(d.setting.GPUOptions))
 		setPath(service, php.List(d.gpuReservation(options)), "deploy", "resources", "reservations", "devices")
 		if !valid {
 			d.line("GPU options are not a valid key=value list or YAML mapping. They are ignored.")
@@ -163,7 +165,7 @@ func getPath(array *php.Array, path ...string) any {
 
 // exposedPorts is main_port(), nil without ports.
 func (d *deployment) exposedPorts() *php.Array {
-	if yes(d.setting, "is_static") {
+	if d.setting.IsStatic {
 		return php.List(80)
 	}
 	ports := d.application.Raw("ports_exposes")
@@ -204,7 +206,7 @@ func (d *deployment) deployToSwarm(file *php.Array, path []string, service *php.
 		}
 		section = section.Merge(own)
 	}
-	if yes(d.setting, "is_swarm_only_worker_nodes") {
+	if d.setting.IsSwarmOnlyWorkerNodes {
 		placement := section.Array("placement")
 		if placement == nil {
 			placement = php.NewArray()
@@ -266,7 +268,7 @@ func (d *deployment) addRunOptions(services *php.Array, network string, hasGPU b
 		d.warn("%s", "Warning: These custom Docker options are not supported and were not applied: "+strings.Join(unsupported, ", ")+". See https://coolify.io/docs/applications/builds/custom-docker-options for the supported options.")
 	}
 	name, service := d.containerName, services.Array(d.containerName)
-	consistent := yes(d.setting, "is_consistent_container_name_enabled")
+	consistent := d.setting.IsConsistentContainerNameEnabled
 	if consistent {
 		name = d.application.UUID()
 		services.Delete(d.containerName)
@@ -300,9 +302,9 @@ func (d *deployment) volumeMounts() (mounts []string, names *php.Array) {
 	d.tx(func(u *apiwrite.Unit) error {
 		volumes, err := d.volumes(u)
 		for _, volume := range volumes {
-			own, host := volume.Text("name"), volume.Text("host_path")
+			own, host := volume.Name, phpvalue.OrEmpty(volume.HostPath)
 			suffixed := func(name string) string {
-				if enabled := volume.Raw("is_preview_suffix_enabled"); enabled == nil || apiwrite.Bool(enabled) {
+				if volume.IsPreviewSuffixEnabled {
 					return withPreviewSuffix(name, d.pullRequest)
 				}
 				return name
@@ -311,10 +313,10 @@ func (d *deployment) volumeMounts() (mounts []string, names *php.Array) {
 			if source == "" {
 				source = own
 			}
-			mounts = append(mounts, suffixed(source)+":"+volume.Text("mount_path"))
+			mounts = append(mounts, suffixed(source)+":"+volume.MountPath)
 			if !php.Truthy(host) {
 				name := suffixed(own)
-				names.Set(name, php.Map("name", name, "external", yes(volume, "is_external") && name == own))
+				names.Set(name, php.Map("name", name, "external", volume.IsExternal && name == own))
 			}
 		}
 		return err
@@ -336,16 +338,16 @@ func (d *deployment) fileMounts() (mounts []string) {
 // gpuReservation is gpuDeviceReservation().
 func (d *deployment) gpuReservation(options *php.Array) *php.Array {
 	device := php.Map("capabilities", php.List("gpu"))
-	if driver := trim(d.setting.Text("gpu_driver")); driver != "" {
+	if driver := trim(d.setting.GPUDriver); driver != "" {
 		device.Set("driver", driver)
 	}
 	var ids []string
-	for id := range strings.SplitSeq(d.setting.Text("gpu_device_ids"), ",") {
+	for id := range strings.SplitSeq(phpvalue.OrEmpty(d.setting.GPUDeviceIDs), ",") {
 		if id = trim(id); id != "" {
 			ids = append(ids, id)
 		}
 	}
-	if count := trim(d.setting.Text("gpu_count")); count == "all" {
+	if count := trim(phpvalue.OrEmpty(d.setting.GPUCount)); count == "all" {
 		device.Set("count", count)
 	} else if count != "" {
 		device.Set("count", php.Int(count))
@@ -413,7 +415,7 @@ func (d *deployment) containerLabels() []string {
 			return read(opened)
 		})
 	}
-	generated := func(preview *apiwrite.Record) (labels []string) {
+	generated := func(preview *models.ApplicationPreview) (labels []string) {
 		open(func(opened *application.Application) (err error) {
 			labels, err = opened.LabelsFor(preview)
 			return err
@@ -435,7 +437,7 @@ func (d *deployment) containerLabels() []string {
 		}
 		d.saveCustomLabels(text)
 		d.saveCustomLabels(strings.Join(labels, "\n"))
-	} else if yes(d.setting, "is_container_label_readonly_enabled") {
+	} else if d.setting.IsContainerLabelReadonlyEnabled {
 		labels = generated(d.preview)
 	} else if d.pullRequest == 0 {
 		throw(&exception{class: "ErrorException", message: "Undefined variable $labels"})
@@ -455,7 +457,7 @@ func (d *deployment) containerLabels() []string {
 			}
 			return "Host(`" + address + "`)"
 		})
-		if yes(d.setting, "is_container_label_escape_enabled") {
+		if d.setting.IsContainerLabelEscapeEnabled {
 			label = strings.ReplaceAll(label, "$", "$$")
 		}
 		labels[i] = label

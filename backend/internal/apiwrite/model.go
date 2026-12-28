@@ -49,7 +49,7 @@ var models = sync.OnceValue(func() map[string]*Model {
 	return out
 })
 
-// ModelOf returns the model by its snake case class name, for example "tag" or
+// ModelOf returns the model by its snake case class name, for example "team" or
 // "standalone_postgresql".
 func ModelOf(kind string) *Model {
 	m := models()[kind]

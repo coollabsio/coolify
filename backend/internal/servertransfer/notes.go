@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/servers"
+	"app/models"
 )
 
 // source is a system-wide Git source with the applications that use it.
@@ -24,15 +26,15 @@ func systemSources(u *apiwrite.Unit, resources []servers.Resource) ([]*source, e
 			continue
 		}
 		seen[resource.ID] = true
-		application, err := u.Load("application", "id=$1", resource.ID)
+		application, err := models.Load[models.Application](u.Ctx, "id=$1", resource.ID)
 		if err != nil {
 			return nil, err
 		}
-		kind := map[string]string{`App\Models\GithubApp`: "github", `App\Models\GitlabApp`: "gitlab"}[application.Text("source_type")]
-		if kind == "" || application.Get("source_id") == nil {
+		kind := map[string]string{`App\Models\GithubApp`: "github", `App\Models\GitlabApp`: "gitlab"}[phpvalue.OrEmpty(application.SourceType)]
+		if kind == "" || application.SourceID == nil {
 			continue
 		}
-		origin, err := u.Load(kind+"_app", "id=$1", apiwrite.Int(application.Raw("source_id")))
+		origin, err := u.Load(kind+"_app", "id=$1", *application.SourceID)
 		if err != nil {
 			return nil, err
 		}
@@ -44,7 +46,7 @@ func systemSources(u *apiwrite.Unit, resources []servers.Resource) ([]*source, e
 			i = len(list[kind])
 			list[kind] = append(list[kind], &source{kind: kind, uuid: origin.UUID(), name: origin.Text("name")})
 		}
-		list[kind][i].applications = append(list[kind][i].applications, application.Text("name"))
+		list[kind][i].applications = append(list[kind][i].applications, application.Name)
 	}
 	return append(list["github"], list["gitlab"]...), nil
 }

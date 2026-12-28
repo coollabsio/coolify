@@ -6,4 +6,4 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/laravel-go-containers.sh
 cd backend
-go test -count=1 -parallel 5 -timeout 5m -v ./cmd/worker -run "^TestNodes.*${1:-}"
+go test -count=1 -parallel 5 -timeout 5m -v ./cmd/coolify -run "^TestNodes.*${1:-}"

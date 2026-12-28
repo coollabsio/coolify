@@ -75,6 +75,7 @@ func (command Command) Start(ctx context.Context, args []string, in io.Reader, o
 			return err
 		}
 		defer c.Deps.Close()
+		c.Context = c.Write.Context(c.Context)
 	}
 	return command.Run(c)
 }

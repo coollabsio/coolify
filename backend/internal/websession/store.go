@@ -18,9 +18,11 @@ import (
 // ErrUnreadable means that Go cannot keep this session intact. Let PHP serve the request and write nothing.
 var ErrUnreadable = errors.New("websession: PHP stored a value that Go cannot keep")
 
-// Store is the "database" session driver with encryption, the default of a production installation.
+// Store is the "database" session driver with encryption, the default of a production installation, or the "redis" driver
+// when Redis is set.
 type Store struct {
 	DB       *sql.DB
+	Redis    *Redis
 	Crypt    *crypt.Encrypter
 	Lifetime time.Duration
 	Now      func() time.Time
@@ -33,6 +35,9 @@ type Visitor struct {
 }
 
 func (st *Store) read(ctx context.Context, id string) (data *Value, exists bool, err error) {
+	if st.Redis != nil {
+		return st.Redis.read(ctx, st.Crypt, id)
+	}
 	var payload string
 	var active int64
 	err = st.DB.QueryRowContext(ctx, `SELECT payload,last_activity FROM sessions WHERE id=$1`, id).Scan(&payload, &active)
@@ -57,8 +62,12 @@ func (st *Store) decode(payload string) (*Value, error) {
 	if err != nil {
 		return List(), nil
 	}
+	return open(st.Crypt, string(raw))
+}
+
+func open(e *crypt.Encrypter, payload string) (*Value, error) {
 	// PHP starts an empty session when no key opens the payload.
-	text, err := st.Crypt.DecryptString(string(raw))
+	text, err := e.DecryptString(payload)
 	if err != nil {
 		return List(), nil
 	}
@@ -77,8 +86,12 @@ func (st *Store) decode(payload string) (*Value, error) {
 	return data, nil
 }
 
+func (st *Store) seal(data *Value) string {
+	return st.Crypt.EncryptString(phpserialize.Text(data.Encode()).Encode())
+}
+
 func (st *Store) encode(data *Value) string {
-	return base64.StdEncoding.EncodeToString([]byte(st.Crypt.EncryptString(phpserialize.Text(data.Encode()).Encode())))
+	return base64.StdEncoding.EncodeToString([]byte(st.seal(data)))
 }
 
 // Load opens the session of a cookie. An invalid or empty id starts a new session.
@@ -123,6 +136,13 @@ func (st *Store) KeepConcurrentTeam(ctx context.Context, s *Session, atStart int
 // Save ages the flash data and writes the session. A row that a logout deleted during the request stays deleted.
 func (st *Store) Save(ctx context.Context, s *Session, v Visitor) error {
 	s.age()
+	if st.Redis != nil {
+		if err := st.Redis.save(ctx, s, st.seal(s.data), st.Lifetime); err != nil {
+			return err
+		}
+		s.exists, s.drop = true, nil
+		return nil
+	}
 	payload := st.encode(s.data)
 	agent := strings.ReplaceAll(strings.ToValidUTF8(v.UserAgent, "?"), "\x00", "")
 	if utf8.RuneCountInString(agent) > 500 {
@@ -153,21 +173,18 @@ func (st *Store) Save(ctx context.Context, s *Session, v Visitor) error {
 	return nil
 }
 
-// Destroy deletes a session at once.
-func (st *Store) Destroy(ctx context.Context, id string) error {
-	_, err := st.DB.ExecContext(ctx, `DELETE FROM sessions WHERE id=$1`, id)
-	return err
-}
-
 // DestroyUser signs a user out everywhere. PHP does this after each password change.
 func (st *Store) DestroyUser(ctx context.Context, user int64) error {
+	if st.Redis != nil {
+		return st.Redis.DestroyUsers(ctx, st.Crypt, user)
+	}
 	_, err := st.DB.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=$1`, user)
 	return err
 }
 
 // Collect deletes expired rows in 2 of 100 calls, as the PHP session lottery does.
 func (st *Store) Collect(ctx context.Context) error {
-	if rand.IntN(100) >= 2 {
+	if st.Redis != nil || rand.IntN(100) >= 2 {
 		return nil
 	}
 	_, err := st.DB.ExecContext(ctx, `DELETE FROM sessions WHERE last_activity<=$1`, st.Now().Add(-st.Lifetime).Unix())

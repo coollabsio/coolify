@@ -2,7 +2,6 @@ package security
 
 import (
 	"crypto/md5"
-	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 	"app/internal/scopes"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/models"
 )
 
 const (
@@ -38,9 +38,7 @@ var expirations = []struct {
 	label string
 }{{7, "7 days"}, {30, "30 days"}, {60, "60 days"}, {90, "90 days"}, {365, "1 year"}}
 
-func isoTime(rec *apiwrite.Record, column string) any {
-	return format(rec, column, "2006-01-02T15:04:05-07:00")
-}
+func isoTime(at *time.Time) any { return format(at, "2006-01-02T15:04:05-07:00") }
 
 func strs(value any) []string {
 	out := []string{}
@@ -78,19 +76,19 @@ func APITokens(c *webauth.Context) (*webauth.Response, error) {
 	var disabled any
 	var audience string
 	err = c.Write(func(u *apiwrite.Unit) error {
-		settings, err := u.List("instance_settings", "id", "id=0")
+		settings, err := models.Find[models.InstanceSettings](u.Ctx, 0)
 		if err != nil {
 			return err
 		}
-		if len(settings) == 0 {
+		if settings == nil {
 			return webauth.NotFound
 		}
-		audience = notify.BaseURL(settings[0])
-		if !apiwrite.Bool(settings[0].Get("is_api_enabled")) {
+		audience = notify.BaseURL(settings)
+		if !settings.IsAPIEnabled {
 			disabled = inertia.P("isInstanceAdmin", c.User.InstanceAdmin(), "settingsUrl", c.Path("settings.advanced"))
 		}
 		// Tokens of trusted publishers live for minutes. The page shows only their number.
-		list, err := u.List("personal_access_token", "created_at DESC", ownTokens+" AND trusted_publisher_id IS NULL", c.User.ID, strconv.FormatInt(c.Team.ID, 10))
+		list, err := models.List[models.PersonalAccessToken](u.Ctx, "created_at DESC", ownTokens+" AND trusted_publisher_id IS NULL", c.User.ID, strconv.FormatInt(c.Team.ID, 10))
 		if err != nil {
 			return err
 		}
@@ -101,7 +99,7 @@ func APITokens(c *webauth.Context) (*webauth.Response, error) {
 			}
 			tokens = append(tokens, props)
 		}
-		owned, err := u.List("trusted_publisher", "created_at DESC, id DESC", "user_id=$1 AND team_id=$2", c.User.ID, c.Team.ID)
+		owned, err := models.List[models.TrustedPublisher](u.Ctx, "created_at DESC, id DESC", "user_id=$1 AND team_id=$2", c.User.ID, c.Team.ID)
 		if err != nil {
 			return err
 		}
@@ -128,9 +126,10 @@ func APITokens(c *webauth.Context) (*webauth.Response, error) {
 	), nil)
 }
 
-func tokenProps(c *webauth.Context, token *apiwrite.Record, labels map[string]string) (inertia.Props, error) {
-	id, saved := token.ID(), savedScopes(token.Get("scopes"))
-	search := append([]string{token.Text("name")}, strs(token.Get("abilities"))...)
+func tokenProps(c *webauth.Context, token *models.PersonalAccessToken, labels map[string]string) (inertia.Props, error) {
+	id, scopes, abilities := token.ID, token.Scopes.Decode(), token.Abilities.Decode()
+	saved := savedScopes(scopes)
+	search := append([]string{token.Name}, strs(abilities)...)
 	selected := []string{}
 	var shown, summary any
 	if saved == nil {
@@ -162,13 +161,13 @@ func tokenProps(c *webauth.Context, token *apiwrite.Record, labels map[string]st
 		}
 		shown, summary = list, strings.Join(kinds, ", ")
 	}
-	raw, err := apiwrite.Encode(token.Get("scopes"))
+	raw, err := apiwrite.Encode(scopes)
 	if err != nil {
 		return nil, err
 	}
 	permissions := []string{"read"}
-	if token.Get("abilities") != nil {
-		permissions = strs(token.Get("abilities"))
+	if abilities != nil {
+		permissions = strs(abilities)
 	}
 	slices.Sort(permissions)
 	mode := "selected"
@@ -177,8 +176,8 @@ func tokenProps(c *webauth.Context, token *apiwrite.Record, labels map[string]st
 	}
 	var expires any = "Never"
 	keep := "Never"
-	if at, ok := at(token, "expires_at"); ok {
-		keep = at.Format(time.DateOnly)
+	if at := token.ExpiresAt; at != nil {
+		keep = at.UTC().Format(time.DateOnly)
 		if expires = keep; at.Before(c.App.Now()) {
 			expires, keep = nil, "expired "+keep
 		}
@@ -186,28 +185,27 @@ func tokenProps(c *webauth.Context, token *apiwrite.Record, labels map[string]st
 	url := func(action string) string {
 		return c.Path("security.api-tokens."+action, "token_id", strconv.FormatInt(id, 10))
 	}
-	return inertia.P("id", id, "name", token.Get("name"), "isPaused", token.Get("paused_at") != nil, "abilities", strs(token.Get("abilities")), "scopes", shown,
-		"scopesKey", fmt.Sprintf("%x", md5.Sum(raw)), "scopeSummary", summary, "lastUsed", ago(c, token, "last_used_at", "Never"), "createdAt", format(token, "created_at", time.DateOnly),
+	return inertia.P("id", id, "name", token.Name, "isPaused", token.PausedAt != nil, "abilities", strs(abilities), "scopes", shown,
+		"scopesKey", fmt.Sprintf("%x", md5.Sum(raw)), "scopeSummary", summary, "lastUsed", ago(c, token.LastUsedAt, "Never"), "createdAt", format(token.CreatedAt, time.DateOnly),
 		"expires", expires, "isOwn", true,
-		"editValues", inertia.P("id", id, "description", token.Get("name"), "permissions", permissions, "scopeMode", mode, "selectedScopes", selected,
+		"editValues", inertia.P("id", id, "description", token.Name, "permissions", permissions, "scopeMode", mode, "selectedScopes", selected,
 			"expiresInDays", keepExpiry, "keepLabel", "Keep current ("+keep+")"),
 		"search", lower(search), "urls", inertia.P("update", url("update"), "pause", url("pause"), "roll", url("roll"), "revoke", url("revoke"))), nil
 }
 
-func publisherProps(c *webauth.Context, u *apiwrite.Unit, publisher *apiwrite.Record) (inertia.Props, error) {
-	var active int
-	err := u.Tx.QueryRowContext(c, "SELECT count(*) FROM personal_access_tokens WHERE trusted_publisher_id=$1 AND expires_at>$2::timestamp", publisher.ID(), u.Now().Format(time.DateTime)).Scan(&active)
+func publisherProps(c *webauth.Context, u *apiwrite.Unit, publisher *models.TrustedPublisher) (inertia.Props, error) {
+	active, err := models.Count[models.PersonalAccessToken](u.Ctx, "trusted_publisher_id=$1 AND expires_at>$2::timestamp", publisher.ID, u.Now().Format(time.DateTime))
 	if err != nil {
 		return nil, err
 	}
 	summary := "All resources in the team"
-	if list, ok := publisher.Get("scopes").([]any); ok {
+	if list, ok := publisher.Scopes.Decode().([]any); ok {
 		summary = strconv.Itoa(len(list)) + " selected"
 	}
-	id := publisher.ID()
-	return inertia.P("id", id, "name", publisher.Get("name"), "issuer", publisher.Get("issuer"), "subject", publisher.Get("subject"), "claims", object(publisher.Get("claims")),
-		"abilities", strs(publisher.Get("abilities")), "scopeSummary", summary, "tokenTtlMinutes", publisher.Get("token_ttl_minutes"), "audience", publisher.Get("audience"),
-		"lastUsed", ago(c, publisher, "last_used_at", "never"), "activeTokens", active, "activeTokensLabel", plural(active, "token"),
+	id := publisher.ID
+	return inertia.P("id", id, "name", publisher.Name, "issuer", publisher.Issuer, "subject", publisher.Subject, "claims", object(publisher.Claims.Decode()),
+		"abilities", strs(publisher.Abilities.Decode()), "scopeSummary", summary, "tokenTtlMinutes", publisher.TokenTTLMinutes, "audience", publisher.Audience,
+		"lastUsed", ago(c, publisher.LastUsedAt, "never"), "activeTokens", active, "activeTokensLabel", plural(active, "token"),
 		"destroyUrl", c.Path("security.api-tokens.publishers.destroy", "publisher_id", strconv.FormatInt(id, 10))), nil
 }
 
@@ -304,7 +302,7 @@ func selectedScopes(c *webauth.Context, selected []string) ([]any, error) {
 			if !allowed.WholeTeam() {
 				return nil, webform.Refusal("Only users with access to the whole team can limit a token to servers.")
 			}
-			err = c.App.DB.QueryRowContext(c, "SELECT EXISTS(SELECT 1 FROM servers WHERE team_id=$1 AND uuid=$2 AND deleted_at IS NULL)", c.Team.ID, uuid).Scan(&found)
+			found, err = models.Exists[models.Server](c, "team_id=$1 AND uuid=$2", c.Team.ID, uuid)
 		} else if _, err = scopes.Resolve(c, c.App.DB, c.Team.ID, kind, uuid); errors.Is(err, sql.ErrNoRows) {
 			found, err = false, nil
 		}
@@ -358,14 +356,14 @@ func StoreAPIToken(c *webauth.Context) (*webauth.Response, error) {
 	}
 	secret, plain := apitokens.NewSecret(), ""
 	err = c.Write(func(u *apiwrite.Unit) error {
-		token, err := u.Create("personal_access_token", apiwrite.M("tokenable_type", userClass, "tokenable_id", c.User.ID, "name", access.description,
-			"token", hashed(secret), "abilities", access.abilities(), "expires_at", expiresAt(u.Now(), access, nil), "team_id", strconv.FormatInt(c.Team.ID, 10), "scopes", access.scopes))
+		token, err := models.Create[models.PersonalAccessToken](u.Ctx, apiwrite.M("tokenable_type", userClass, "tokenable_id", c.User.ID, "name", access.description,
+			"token", apitokens.Hash(secret), "abilities", access.abilities(), "expires_at", expiresAt(u.Now(), access, nil), "team_id", strconv.FormatInt(c.Team.ID, 10), "scopes", access.scopes))
 		if err != nil {
 			return err
 		}
-		plain = strconv.FormatInt(token.ID(), 10) + "|" + secret
+		plain = strconv.FormatInt(token.ID, 10) + "|" + secret
 		return u.Audit("ui.api_token.created", apiwrite.M("team_id", c.Team.ID, "api_token_name", access.description, "abilities", access.abilities(),
-			"scopes", access.scopes, "expires_at", isoTime(token, "expires_at")))
+			"scopes", access.scopes, "expires_at", isoTime(token.ExpiresAt)))
 	})
 	if err != nil {
 		return nil, err
@@ -374,16 +372,14 @@ func StoreAPIToken(c *webauth.Context) (*webauth.Response, error) {
 	return notStored(c, inertia.P("token", plain))
 }
 
-func hashed(secret string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(secret))) }
-
 // withToken finds a token of the user in the session team.
-func withToken(c *webauth.Context, fn func(u *apiwrite.Unit, token *apiwrite.Record) error) error {
+func withToken(c *webauth.Context, fn func(u *apiwrite.Unit, token *models.PersonalAccessToken) error) error {
 	return c.Write(func(u *apiwrite.Unit) error {
 		id, err := strconv.ParseInt(c.Params["token_id"], 10, 64)
 		if err != nil {
 			return webauth.NotFound
 		}
-		token, err := u.Load("personal_access_token", ownTokens+" AND id=$3", c.User.ID, strconv.FormatInt(c.Team.ID, 10), id)
+		token, err := models.Load[models.PersonalAccessToken](u.Ctx, ownTokens+" AND id=$3", c.User.ID, strconv.FormatInt(c.Team.ID, 10), id)
 		if err != nil {
 			return err
 		}
@@ -395,15 +391,15 @@ func withToken(c *webauth.Context, fn func(u *apiwrite.Unit, token *apiwrite.Rec
 }
 
 func UpdateAPIToken(c *webauth.Context) (*webauth.Response, error) {
-	err := withToken(c, func(u *apiwrite.Unit, token *apiwrite.Record) error {
+	err := withToken(c, func(u *apiwrite.Unit, token *models.PersonalAccessToken) error {
 		access, err := checkAccess(c, true, false)
 		if err != nil {
 			return err
 		}
-		before := apiwrite.M("abilities", token.Get("abilities"), "scopes", token.Get("scopes"), "expires_at", isoTime(token, "expires_at"))
+		before := apiwrite.M("abilities", token.Abilities.Decode(), "scopes", token.Scopes.Decode(), "expires_at", isoTime(token.ExpiresAt))
 		var current any
-		if at, ok := at(token, "expires_at"); ok {
-			current = at
+		if token.ExpiresAt != nil {
+			current = token.ExpiresAt.UTC()
 		}
 		expires := expiresAt(u.Now(), access, current)
 		changes := apiwrite.M("name", access.description, "abilities", access.abilities(), "scopes", access.scopes)
@@ -412,14 +408,11 @@ func UpdateAPIToken(c *webauth.Context) (*webauth.Response, error) {
 			changes.Set("expires_at", expires)
 			changes.Set("api_token_expiration_warning_sent_at", nil)
 		}
-		if err := token.Fill(changes); err != nil {
+		if err := models.Update(u.Ctx, token, changes); err != nil {
 			return err
 		}
-		if err := u.Save(token); err != nil {
-			return err
-		}
-		return u.Audit("ui.api_token.updated", apiwrite.M("team_id", c.Team.ID, "api_token_name", token.Get("name"), "before", before,
-			"after", apiwrite.M("abilities", access.abilities(), "scopes", access.scopes, "expires_at", isoTime(token, "expires_at"))))
+		return u.Audit("ui.api_token.updated", apiwrite.M("team_id", c.Team.ID, "api_token_name", token.Name, "before", before,
+			"after", apiwrite.M("abilities", access.abilities(), "scopes", access.scopes, "expires_at", isoTime(token.ExpiresAt))))
 	})
 	if err != nil {
 		return refuse(c, err)
@@ -429,9 +422,9 @@ func UpdateAPIToken(c *webauth.Context) (*webauth.Response, error) {
 
 func PauseAPIToken(c *webauth.Context) (*webauth.Response, error) {
 	paused := c.Form().Boolean("paused", false)
-	err := withToken(c, func(u *apiwrite.Unit, token *apiwrite.Record) error {
+	err := withToken(c, func(u *apiwrite.Unit, token *models.PersonalAccessToken) error {
 		// The browser sends the wanted state, so an old page cannot resume a token that another page paused.
-		if (token.Get("paused_at") != nil) == paused {
+		if (token.PausedAt != nil) == paused {
 			return nil
 		}
 		var at any
@@ -439,13 +432,10 @@ func PauseAPIToken(c *webauth.Context) (*webauth.Response, error) {
 		if paused {
 			at, event = u.Now(), "ui.api_token.paused"
 		}
-		if err := token.Set("paused_at", at); err != nil {
+		if err := models.Update(u.Ctx, token, apiwrite.M("paused_at", at)); err != nil {
 			return err
 		}
-		if err := u.Save(token); err != nil {
-			return err
-		}
-		return u.Audit(event, apiwrite.M("team_id", c.Team.ID, "api_token_name", token.Get("name")))
+		return u.Audit(event, apiwrite.M("team_id", c.Team.ID, "api_token_name", token.Name))
 	})
 	if err != nil {
 		return nil, err
@@ -458,15 +448,12 @@ func PauseAPIToken(c *webauth.Context) (*webauth.Response, error) {
 
 func RollAPIToken(c *webauth.Context) (*webauth.Response, error) {
 	secret, plain := apitokens.NewSecret(), ""
-	err := withToken(c, func(u *apiwrite.Unit, token *apiwrite.Record) error {
-		if err := token.Fill(apiwrite.M("token", hashed(secret), "last_used_at", nil)); err != nil {
+	err := withToken(c, func(u *apiwrite.Unit, token *models.PersonalAccessToken) error {
+		if err := models.Update(u.Ctx, token, apiwrite.M("token", apitokens.Hash(secret), "last_used_at", nil)); err != nil {
 			return err
 		}
-		if err := u.Save(token); err != nil {
-			return err
-		}
-		plain = strconv.FormatInt(token.ID(), 10) + "|" + secret
-		return u.Audit("ui.api_token.rolled", apiwrite.M("team_id", token.Raw("team_id"), "api_token_name", token.Get("name")))
+		plain = strconv.FormatInt(token.ID, 10) + "|" + secret
+		return u.Audit("ui.api_token.rolled", apiwrite.M("team_id", token.TeamID, "api_token_name", token.Name))
 	})
 	if err != nil {
 		return nil, err
@@ -475,11 +462,11 @@ func RollAPIToken(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func RevokeAPIToken(c *webauth.Context) (*webauth.Response, error) {
-	err := withToken(c, func(u *apiwrite.Unit, token *apiwrite.Record) error {
-		if err := u.Delete(token); err != nil {
+	err := withToken(c, func(u *apiwrite.Unit, token *models.PersonalAccessToken) error {
+		if err := models.Delete(u.Ctx, token); err != nil {
 			return err
 		}
-		return u.Audit("ui.api_token.revoked", apiwrite.M("team_id", c.Team.ID, "api_token_name", token.Get("name")))
+		return u.Audit("ui.api_token.revoked", apiwrite.M("team_id", c.Team.ID, "api_token_name", token.Name))
 	})
 	if err != nil {
 		return nil, err
@@ -511,13 +498,13 @@ func StorePublisher(c *webauth.Context) (*webauth.Response, error) {
 	}
 	issuer := map[string]any{"github": githubIssuer, "gitlab": gitlabIssuer, "custom": in.Get("customIssuer")}[in.Text("issuerPreset")]
 	err = c.Write(func(u *apiwrite.Unit) error {
-		publisher, err := u.Create("trusted_publisher", apiwrite.M("issuer", issuer, "audience", in.Get("audience"), "subject", in.Get("subject"), "claims", claims,
+		publisher, err := models.Create[models.TrustedPublisher](u.Ctx, apiwrite.M("issuer", issuer, "audience", in.Get("audience"), "subject", in.Get("subject"), "claims", claims,
 			"token_ttl_minutes", apiwrite.Int(in.Get("tokenTtlMinutes")), "user_id", c.User.ID, "team_id", c.Team.ID, "name", access.description,
 			"abilities", access.abilities(), "scopes", access.scopes))
 		if err != nil {
 			return err
 		}
-		return u.Audit("ui.trusted_publisher.created", apiwrite.M("team_id", c.Team.ID, "trusted_publisher_uuid", publisher.UUID(), "trusted_publisher_name", publisher.Get("name"),
+		return u.Audit("ui.trusted_publisher.created", apiwrite.M("team_id", c.Team.ID, "trusted_publisher_uuid", publisher.UUID, "trusted_publisher_name", publisher.Name,
 			"issuer", issuer, "subject", in.Get("subject"), "claims", claims, "abilities", access.abilities(), "scopes", access.scopes))
 	})
 	if err != nil {
@@ -554,7 +541,7 @@ func DeletePublisher(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return webauth.NotFound
 		}
-		publisher, err := u.Load("trusted_publisher", "user_id=$1 AND team_id=$2 AND id=$3", c.User.ID, c.Team.ID, id)
+		publisher, err := models.Load[models.TrustedPublisher](u.Ctx, "user_id=$1 AND team_id=$2 AND id=$3", c.User.ID, c.Team.ID, id)
 		if err != nil {
 			return err
 		}
@@ -562,13 +549,13 @@ func DeletePublisher(c *webauth.Context) (*webauth.Response, error) {
 			return webauth.NotFound
 		}
 		// The issued tokens stop working at once.
-		if _, err := u.Tx.ExecContext(c, "DELETE FROM personal_access_tokens WHERE trusted_publisher_id=$1", id); err != nil {
+		if _, err := models.DeleteWhere[models.PersonalAccessToken](u.Ctx, "trusted_publisher_id=$1", id); err != nil {
 			return err
 		}
-		if err := u.Delete(publisher); err != nil {
+		if err := models.Delete(u.Ctx, publisher); err != nil {
 			return err
 		}
-		return u.Audit("ui.trusted_publisher.deleted", apiwrite.M("team_id", c.Team.ID, "trusted_publisher_uuid", publisher.UUID(), "trusted_publisher_name", publisher.Get("name")))
+		return u.Audit("ui.trusted_publisher.deleted", apiwrite.M("team_id", c.Team.ID, "trusted_publisher_uuid", publisher.UUID, "trusted_publisher_name", publisher.Name))
 	})
 	if err != nil {
 		return nil, err

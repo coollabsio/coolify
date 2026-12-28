@@ -10,6 +10,7 @@ import (
 	"app/internal/apiview"
 	"app/internal/apiwrite"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 func find(c *apiwrite.Call) (*apiwrite.Resource, error) {
@@ -21,14 +22,14 @@ func find(c *apiwrite.Call) (*apiwrite.Resource, error) {
 }
 
 // open reads the body and then the server with its settings, in the order of the PHP controllers.
-func open(c *apiwrite.Call) (in apiwrite.Input, server *apiwrite.Resource, settings *apiwrite.Record, err error) {
+func open(c *apiwrite.Call) (in apiwrite.Input, server *apiwrite.Resource, settings *models.ServerSetting, err error) {
 	if in, err = c.Body(); err != nil {
 		return
 	}
 	if server, err = find(c); err != nil {
 		return
 	}
-	settings, err = c.ServerSettings(server.ID())
+	settings, err = models.SettingsOf(c.Ctx, server.ID())
 	return
 }
 
@@ -47,15 +48,13 @@ func changed(in apiwrite.Input, allowed []string) []string {
 	return out
 }
 
-func fill(settings *apiwrite.Record, in apiwrite.Input, allowed []string) error {
-	for _, field := range allowed {
-		if in.Has(field) {
-			if err := settings.Set(field, in.Get(field)); err != nil {
-				return err
-			}
-		}
+// given has the allowed fields of the request, in the order of allowed.
+func given(in apiwrite.Input, allowed []string) *apiwrite.Map {
+	values := apiwrite.M()
+	for _, field := range changed(in, allowed) {
+		values.Set(field, in.Get(field))
 	}
-	return nil
+	return values
 }
 
 // show gives the same fields as the GET route.
@@ -102,7 +101,7 @@ type querier interface {
 
 // Setting is the reply of a settings route of one server, for the write routes that show it too.
 // action is the last part of the path, for example "sentinel".
-func Setting(ctx context.Context, tx *sql.Tx, p access.Principal, effects *access.Effects, uuid, action string) (map[string]any, error) {
+func Setting(ctx context.Context, tx apiwrite.Querier, p access.Principal, effects *access.Effects, uuid, action string) (map[string]any, error) {
 	return setting(ctx, tx, p, effects, uuid, action)
 }
 

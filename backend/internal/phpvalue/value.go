@@ -31,7 +31,22 @@ func (m *Map) Set(key string, value any) {
 	if _, ok := m.values[key]; !ok {
 		m.keys = append(m.keys, key)
 	}
-	m.values[key] = value
+	m.values[key] = Plain(value)
+}
+
+// Plain is the value behind a pointer to a scalar, such as a nullable column of app/models. PHP has no such pointers.
+func Plain(value any) any {
+	switch v := value.(type) {
+	case *string:
+		return Nullable(v)
+	case *int64:
+		return Nullable(v)
+	case *bool:
+		return Nullable(v)
+	case *float64:
+		return Nullable(v)
+	}
+	return value
 }
 
 func (m *Map) Get(key string) any {

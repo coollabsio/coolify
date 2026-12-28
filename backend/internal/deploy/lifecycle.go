@@ -15,8 +15,10 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/models"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -287,7 +289,7 @@ func (d *deployment) terminal() bool {
 	return false
 }
 
-func (d *deployment) parent() string { return d.row.Text("parent_deployment_uuid") }
+func (d *deployment) parent() string { return phpvalue.OrEmpty(d.row.ParentDeploymentUUID) }
 
 // afterCancel sends the notification of a multi-server deployment when this was its last server.
 func (d *deployment) afterCancel() {
@@ -318,7 +320,7 @@ func (d *deployment) transition(status string) {
 		d.sideEffectFailed("Post-"+status+" actions failed", e)
 	}
 	if e := attempt(func() {
-		d.tx(func(u *apiwrite.Unit) error { return deployqueue.Advance(u, d.application, d.row.Raw("server_id")) })
+		d.tx(func(u *apiwrite.Unit) error { return deployqueue.Advance(u, d.application, d.row.ServerID) })
 	}); e != nil {
 		d.sideEffectFailed("Starting the next queued deployment failed", e)
 	}
@@ -332,13 +334,10 @@ func (d *deployment) sideEffectFailed(what string, e *exception) {
 // updateRow is $application_deployment_queue->update() of one column, with the model events.
 func (d *deployment) updateRow(field string, value any) {
 	d.tx(func(u *apiwrite.Unit) error {
-		if err := u.Refresh(d.row); err != nil {
+		if err := models.Refresh(u.Ctx, d.row); err != nil {
 			return err
 		}
-		if err := d.row.Set(field, value); err != nil {
-			return err
-		}
-		return u.Save(d.row)
+		return models.Update(u.Ctx, d.row, apiwrite.M(field, value))
 	})
 }
 
@@ -346,26 +345,27 @@ func (d *deployment) updateRow(field string, value any) {
 func (d *deployment) succeeded() {
 	// A status check can read the old restart counts of the containers at any time, so the job resets them.
 	state := apiwrite.M("restart_count", 0, "last_restart_at", nil, "last_restart_type", nil, "restart_limit_reached", false)
-	owner := d.application
-	if d.pullRequest != 0 {
-		owner = d.preview
-	}
-	if owner != nil {
+	if d.pullRequest == 0 {
 		d.tx(func(u *apiwrite.Unit) error {
-			compose := owner.Raw("docker_compose_raw")
-			if err := u.Refresh(owner); err != nil {
-				return err
-			}
-			if err := owner.Fill(state); err != nil {
+			compose := d.application.Raw("docker_compose_raw")
+			if err := u.Refresh(d.application); err != nil {
 				return err
 			}
 			// This is the next save of the application after readRawComposeFile().
-			if owner == d.application && d.buildPack == "dockercompose" && d.rawCompose() {
-				if err := owner.Set("docker_compose_raw", compose); err != nil {
-					return err
-				}
+			if d.buildPack == "dockercompose" && d.rawCompose() {
+				state.Set("docker_compose_raw", compose)
 			}
-			return u.Save(owner)
+			if err := d.application.Fill(state); err != nil {
+				return err
+			}
+			return u.Save(d.application)
+		})
+	} else if d.preview != nil {
+		d.tx(func(u *apiwrite.Unit) error {
+			if err := models.Refresh(u.Ctx, d.preview); err != nil {
+				return err
+			}
+			return models.Update(u.Ctx, d.preview, state)
 		})
 	}
 	if e := attempt(func() {
@@ -373,7 +373,7 @@ func (d *deployment) succeeded() {
 			if err := u.Refresh(d.application); err != nil {
 				return err
 			}
-			if err := u.Refresh(d.row); err != nil {
+			if err := models.Refresh(u.Ctx, d.row); err != nil {
 				return err
 			}
 			return application.MarkDeploymentApplied(u, d.application, d.row, d.startedWith)
@@ -417,24 +417,24 @@ func (d *deployment) notifyMultiServer(parent string) {
 	running := false
 	var parentID int64
 	d.tx(func(u *apiwrite.Unit) error {
-		rows, err := u.List(queueKind, "id", "parent_deployment_uuid=$1", parent)
+		rows, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "id", "parent_deployment_uuid=$1", parent)
 		if err != nil {
 			return err
 		}
 		for _, row := range rows {
-			switch row.Text("status") {
+			switch row.Status {
 			case deployqueue.Finished:
 			case deployqueue.Failed, deployqueue.Cancelled:
 				if failed == "" {
-					failed = row.Text("deployment_uuid")
+					failed = row.DeploymentUUID
 				}
 			default:
 				running = true
 			}
 		}
-		rows, err = u.List(queueKind, "id", "deployment_uuid=$1", parent)
-		if err == nil && len(rows) > 0 {
-			parentID = rows[0].ID()
+		parents, err := models.Pluck[models.ApplicationDeploymentQueue, int64](u.Ctx, "id", "id", "deployment_uuid=$1", parent)
+		if err == nil && len(parents) > 0 {
+			parentID = parents[0]
 		}
 		return err
 	})
@@ -461,7 +461,7 @@ func (d *deployment) notifyMultiServer(parent string) {
 func (d *deployment) notify(class, uuid string, queue int64) {
 	args := handoff.Args{"notifiable": handoff.Model("Team", d.team), "application": handoff.Model("Application", d.application.ID()), "deployment_uuid": uuid}
 	if d.preview != nil {
-		args["preview"] = handoff.Model("ApplicationPreview", d.preview.ID())
+		args["preview"] = handoff.Model("ApplicationPreview", d.preview.ID)
 	}
 	if queue != 0 {
 		args["deployment"] = handoff.Model("ApplicationDeploymentQueue", queue)
@@ -491,17 +491,17 @@ func (d *deployment) failed(fresh core, cause *exception) {
 	f := newDeployment(d.ctx, d.Deps, d.id)
 	f.core, f.batch = fresh, d.batch
 	f.tx(func(u *apiwrite.Unit) error {
-		rows, err := u.List(queueKind, "id", "id=$1", d.id)
-		if err != nil || len(rows) == 0 {
+		row, err := models.Find[models.ApplicationDeploymentQueue](u.Ctx, d.id)
+		if err != nil || row == nil {
 			return err
 		}
-		f.row = rows[0]
+		f.row = row
 		app, err := deployqueue.Application(u, f.row, true)
 		if err != nil || app == nil {
 			return err
 		}
 		f.application = app
-		f.setting, err = u.Load("application_setting", "application_id=$1", app.ID())
+		f.setting, err = models.Load[models.ApplicationSetting](u.Ctx, "application_id=$1", app.ID())
 		return err
 	})
 	if f.row == nil {
@@ -552,7 +552,7 @@ func (d *deployment) failed(fresh core, cause *exception) {
 		return
 	}
 	switch {
-	case yes(f.setting, "is_consistent_container_name_enabled") || f.pullRequest != 0:
+	case f.setting.IsConsistentContainerNameEnabled || f.pullRequest != 0:
 		// The failed deployment can have the name of the container that already runs.
 	case f.newVersionHealthy():
 		f.warn("Deployment failed after the new version became healthy. Keeping the new version of your application running.")
@@ -569,11 +569,9 @@ func (d *deployment) failed(fresh core, cause *exception) {
 func (d *deployment) queueHelperCleanup() {
 	if e := attempt(func() {
 		var ids []int64
-		d.tx(func(u *apiwrite.Unit) error {
-			rows, err := u.List("server", "id", "id IN ($1,$2)", apiwrite.Int(d.row.Raw("server_id")), idOr(d.row.Raw("build_server_id"), apiwrite.Int(d.row.Raw("server_id"))))
-			for _, row := range rows {
-				ids = append(ids, row.ID())
-			}
+		d.tx(func(u *apiwrite.Unit) (err error) {
+			server := idOr(d.row.ServerID, 0)
+			ids, err = models.Pluck[models.Server, int64](u.Ctx, "id", "id", "id IN ($1,$2)", server, idOr(d.row.BuildServerID, server))
 			return err
 		})
 		for _, id := range ids {
@@ -584,11 +582,11 @@ func (d *deployment) queueHelperCleanup() {
 	}
 }
 
-func idOr(value any, other int64) int64 {
-	if value == nil {
+func idOr(id *int64, other int64) int64 {
+	if id == nil {
 		return other
 	}
-	return apiwrite.Int(value)
+	return *id
 }
 
 func newDeployment(ctx context.Context, deps *live.Deps, id int64) *deployment {

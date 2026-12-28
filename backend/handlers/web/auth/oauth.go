@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/websession"
+	"app/models"
 
 	"go.laravel.com/str"
 )
@@ -50,11 +50,10 @@ func brokenOAuth(class, reason string) error { return &oauthError{class, reason,
 
 // oauthProvider is a row of oauth_settings that is ready to use.
 type oauthProvider struct {
-	name, client, secret, redirect, scopes string
-	tenant, base                           sql.NullString
-	registers, autoJoin                    bool
-	verified, pkce                         sql.NullBool
-	skew                                   sql.NullInt64
+	name, client, secret, redirect, scopes, base string
+	tenant                                       *string
+	registers, autoJoin, verified, pkce          bool
+	skew                                         int64
 }
 
 // oauthProfile is the user that a provider reports.
@@ -68,18 +67,17 @@ type oauthProfile struct {
 
 func enabledProvider(c *webauth.Context, name string) (*oauthProvider, error) {
 	disabled := denyOAuth("OAuth provider is not enabled")
-	p := &oauthProvider{name: name}
-	var sealed string
-	err := c.App.DB.QueryRowContext(c, `SELECT COALESCE(client_id,''),COALESCE(client_secret,''),COALESCE(redirect_uri,''),COALESCE(scopes,''),tenant,base_url,
- COALESCE(allow_registration,false),COALESCE(auto_join_root_team,false),require_email_verified,use_pkce,clock_skew_seconds FROM oauth_settings WHERE provider=$1 AND enabled ORDER BY id LIMIT 1`, name).
-		Scan(&p.client, &sealed, &p.redirect, &p.scopes, &p.tenant, &p.base, &p.registers, &p.autoJoin, &p.verified, &p.pkce, &p.skew)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, disabled
-	}
+	stored, err := models.First[models.OauthSetting](c, "id", "provider=$1 AND enabled", name)
 	if err != nil {
 		return nil, err
 	}
-	if sealed != "" && sealed != "0" {
+	if stored == nil {
+		return nil, disabled
+	}
+	p := &oauthProvider{name: name, client: phpvalue.OrEmpty(stored.ClientID), redirect: phpvalue.OrEmpty(stored.RedirectUri), scopes: phpvalue.OrEmpty(stored.Scopes),
+		base: phpvalue.OrEmpty(stored.BaseURL), tenant: stored.Tenant, registers: stored.AllowRegistration, autoJoin: stored.AutoJoinRootTeam,
+		verified: stored.RequireEmailVerified, pkce: stored.UsePkce, skew: stored.ClockSkewSeconds}
+	if sealed := phpvalue.OrEmpty(stored.ClientSecret); sealed != "" && sealed != "0" {
 		if p.secret, err = cryptreader.String(c.App.Crypt, sealed); err != nil {
 			return nil, brokenOAuth(`Illuminate\Contracts\Encryption\DecryptException`, "the client secret cannot be decrypted")
 		}
@@ -87,9 +85,9 @@ func enabledProvider(c *webauth.Context, name string) (*oauthProvider, error) {
 	needed := []string{p.client, p.secret}
 	switch name {
 	case "azure":
-		needed = append(needed, p.tenant.String)
+		needed = append(needed, phpvalue.OrEmpty(p.tenant))
 	case "authentik", "clerk", "oidc":
-		needed = append(needed, p.base.String)
+		needed = append(needed, p.base)
 	}
 	if slices.ContainsFunc(needed, func(text string) bool { return !phpvalue.Filled(text) }) {
 		return nil, disabled
@@ -108,7 +106,7 @@ func enabledProvider(c *webauth.Context, name string) (*oauthProvider, error) {
 type endpoints struct{ authorize, token, user, scope string }
 
 func (p *oauthProvider) endpoints() (endpoints, error) {
-	base := p.base.String
+	base := p.base
 	switch p.name {
 	case "github":
 		return endpoints{"https://github.com/login/oauth/authorize", "https://github.com/login/oauth/access_token", "https://api.github.com/user", "user:email"}, nil
@@ -127,7 +125,7 @@ func (p *oauthProvider) endpoints() (endpoints, error) {
 	case "infomaniak":
 		return endpoints{"https://login.infomaniak.com/authorize", "https://login.infomaniak.com/token", "https://login.infomaniak.com/oauth2/userinfo", "openid email profile"}, nil
 	case "azure":
-		base = "https://login.microsoftonline.com/" + p.tenant.String
+		base = "https://login.microsoftonline.com/" + phpvalue.OrEmpty(p.tenant)
 		return endpoints{base + "/oauth2/v2.0/authorize", base + "/oauth2/v2.0/token", "https://graph.microsoft.com/v1.0/me", "User.Read"}, nil
 	case "authentik":
 		base = strings.TrimRight(base, "/")
@@ -190,8 +188,8 @@ func (p *oauthProvider) authorizeURL(state string) (string, error) {
 	switch {
 	case p.name == "discord":
 		query = append(query, [2]string{"prompt", "none"})
-	case p.name == "google" && p.tenant.Valid:
-		query = append(query, [2]string{"hd", p.tenant.String})
+	case p.name == "google" && p.tenant != nil:
+		query = append(query, [2]string{"hd", *p.tenant})
 	}
 	return e.authorize + "?" + query.encode(), err
 }
@@ -330,8 +328,8 @@ func profileOf(c *webauth.Context, p *oauthProvider) (*oauthProfile, error) {
 		return nil, err
 	}
 	var extra [][2]string
-	if p.name == "google" && p.tenant.Valid {
-		extra = append(extra, [2]string{"hd", p.tenant.String})
+	if p.name == "google" && p.tenant != nil {
+		extra = append(extra, [2]string{"hd", *p.tenant})
 	}
 	tokens, err := exchange(c, p, e.token, extra...)
 	if err != nil {

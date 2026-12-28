@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"golang.org/x/crypto/argon2"
@@ -14,6 +15,8 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/composestore"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 // Server is a server with what the proxy of an application depends on.
@@ -117,10 +120,10 @@ func (a *Application) Labels() (string, error) {
 }
 
 // LabelsFor is generateLabelsApplication() for a preview, or for the application with nil.
-func (a *Application) LabelsFor(preview *apiwrite.Record) ([]string, error) {
+func (a *Application) LabelsFor(preview *models.ApplicationPreview) ([]string, error) {
 	domains := a.Text("fqdn")
 	if preview != nil {
-		domains = preview.Text("fqdn")
+		domains = phpvalue.OrEmpty(preview.FQDN)
 	} else if !apiwrite.Bool(domains) {
 		return nil, nil
 	}
@@ -149,9 +152,12 @@ func (a *Application) LabelsFor(preview *apiwrite.Record) ([]string, error) {
 	if preview == nil {
 		routes.TraefikBalancer, routes.CaddyBalancer, err = a.balancerOptions()
 	} else {
-		routes.UUID += "-pr-" + preview.Text("pull_request_id")
+		routes.UUID += "-pr-" + strconv.FormatInt(preview.PullRequestID, 10)
 		routes.Noindex, routes.Redirect = strings.Split(domains, ","), "both"
-		routes.PortOverrides, _ = php.DecodeJSON(apiwrite.String(preview.Raw("domain_port_overrides"))).(*php.Array)
+		routes.PortOverrides = nil
+		if preview.DomainPortOverrides != nil {
+			routes.PortOverrides, _ = php.DecodeJSON(string(*preview.DomainPortOverrides)).(*php.Array)
+		}
 		if !apiwrite.Bool(domains) {
 			routes.Domains, routes.Noindex = "", nil
 		}

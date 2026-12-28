@@ -11,6 +11,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const duplicateDestination = "Duplicate entry found. Please use a different name."
@@ -30,18 +31,18 @@ func createDestination(c *webauth.Context, serverID int64) (uuid string, err err
 		return "", invalidForm{errs}
 	}
 	err = c.Write(func(u *apiwrite.Unit) error {
-		server, err := u.Load("server", "id=$1 AND deleted_at IS NULL", serverID)
+		server, err := models.Load[models.Server](u.Ctx, "id=$1", serverID)
 		if err != nil {
 			return err
 		}
 		if server == nil {
 			return refusal("Server not found.")
 		}
-		settings, err := u.ServerSettings(serverID)
+		settings, err := models.SettingsOf(u.Ctx, serverID)
 		if err != nil {
 			return err
 		}
-		kind, label := destinationKind(apiwrite.Bool(settings.Raw("is_swarm_manager")) || apiwrite.Bool(settings.Raw("is_swarm_worker")))
+		kind, label := destinationKind(settings.IsSwarmManager || settings.IsSwarmWorker)
 		taken, err := u.Exists(apiwrite.ModelOf(kind).Table+" WHERE server_id=$1 AND network=$2", serverID, in.Text("network"))
 		if err != nil {
 			return err
@@ -57,8 +58,8 @@ func createDestination(c *webauth.Context, serverID int64) (uuid string, err err
 			return err
 		}
 		uuid = docker.UUID()
-		return u.Audit("ui.destination.created", apiwrite.M("team_id", server.Raw("team_id"), "destination_uuid", uuid, "destination_name", docker.Get("name"),
-			"destination_type", label, "server_uuid", server.UUID()))
+		return u.Audit("ui.destination.created", apiwrite.M("team_id", server.TeamID, "destination_uuid", uuid, "destination_name", docker.Get("name"),
+			"destination_type", label, "server_uuid", server.UUID))
 	})
 	return uuid, err
 }

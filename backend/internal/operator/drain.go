@@ -15,7 +15,9 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/jobs/backups"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
 
 func init() {
@@ -35,6 +37,10 @@ func drainNode(c *Console) error {
 	if !c.Instance.Cloud {
 		return c.Fail("worker:drain runs only on Coolify Cloud.")
 	}
+	// killCommands would find no command to stop, and the runs would end only at the timeout.
+	if !c.Flag("dry-run") && live.CanInspectWorker() != nil {
+		return c.Fail("This user cannot stop the commands of the worker. Nothing was changed. Run worker:drain as the user of the worker: docker exec -u www-data coolify coolify worker:drain")
+	}
 	nodes, err := live.Nodes(c, c.Queue)
 	if err != nil {
 		return err
@@ -46,7 +52,7 @@ func drainNode(c *Console) error {
 	if err != nil {
 		return err
 	}
-	deployments, err := c.ids(`SELECT id FROM application_deployment_queues WHERE horizon_job_worker=$1 AND status='in_progress' ORDER BY id`, host)
+	deployments, err := models.Pluck[models.ApplicationDeploymentQueue, int64](c, "id", "id", runningOn, host)
 	if err != nil {
 		return err
 	}
@@ -76,7 +82,7 @@ func drainNode(c *Console) error {
 	}
 	c.Line("The worker of this node is paused.")
 	// A job can have started before the pause.
-	if deployments, err = c.ids(`SELECT id FROM application_deployment_queues WHERE horizon_job_worker=$1 AND status='in_progress' ORDER BY id`, host); err != nil {
+	if deployments, err = models.Pluck[models.ApplicationDeploymentQueue, int64](c, "id", "id", runningOn, host); err != nil {
 		return err
 	}
 	if runs, err = backups.Running(c, c.Deps, host); err != nil {
@@ -151,11 +157,11 @@ func (c *Console) wait(d time.Duration) error {
 func (c *Console) moveDeployment(id int64) (item moved, err error) {
 	item.kind = "deployment"
 	err = c.Write.InTx(c, func(u *apiwrite.Unit) error {
-		old, err := u.Load("application_deployment_queue", "id=$1", id)
+		old, err := models.Load[models.ApplicationDeploymentQueue](u.Ctx, "id=$1", id)
 		if err != nil || old == nil {
 			return err
 		}
-		item.resource, item.old = old.Text("application_name"), old.Text("deployment_uuid")
+		item.resource, item.old = phpvalue.OrEmpty(old.ApplicationName), old.DeploymentUUID
 		app, err := deployqueue.Application(u, old, false)
 		if err != nil {
 			return err
@@ -164,13 +170,13 @@ func (c *Console) moveDeployment(id int64) (item moved, err error) {
 			item.problem = "The application no longer exists."
 			return nil
 		}
-		server, err := u.Load("server", "id=$1", old.Raw("server_id"))
+		server, err := u.Load("server", "id=$1", old.ServerID)
 		if err != nil {
 			return err
 		}
 		var destination *apiwrite.Record
 		if server != nil {
-			if destination, err = u.Load("standalone_docker", "id::text=$1 AND server_id=$2", old.Text("destination_id"), server.ID()); err != nil {
+			if destination, err = u.Load("standalone_docker", "id::text=$1 AND server_id=$2", old.DestinationID, server.ID()); err != nil {
 				return err
 			}
 		}
@@ -180,7 +186,7 @@ func (c *Console) moveDeployment(id int64) (item moved, err error) {
 			item.problem = "It ended before it was cancelled."
 			return nil
 		}
-		if err := u.Refresh(old); err != nil {
+		if err := models.Refresh(u.Ctx, old); err != nil {
 			return err
 		}
 		if err := deployqueue.LogOf(old).Add(u, deployqueue.Entry{Text: backups.MovedMessage, Kind: "stderr"}); err != nil {
@@ -219,11 +225,11 @@ func (c *Console) moveDeployment(id int64) (item moved, err error) {
 			item.new = result.UUID
 			// As a webhook deployment, the copy would cancel newer deployments of webhooks. The job keeps a build server that it chose.
 			if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE application_deployment_queues SET is_webhook=$2,build_server_id=COALESCE(build_server_id,$3),updated_at=$4 WHERE deployment_uuid=$1`,
-				item.new, apiwrite.Bool(old.Raw("is_webhook")), old.Raw("build_server_id"), c.stamp()); err != nil {
+				item.new, old.IsWebhook, old.BuildServerID, c.stamp()); err != nil {
 				return err
 			}
 		}
-		if err := deployqueue.AdvanceAfterCancel(u, app, old.Raw("server_id")); err != nil {
+		if err := deployqueue.AdvanceAfterCancel(u, app, old.ServerID); err != nil {
 			return err
 		}
 		text := "The new deployment was not queued. Deploy the application again."
@@ -236,14 +242,12 @@ func (c *Console) moveDeployment(id int64) (item moved, err error) {
 	return item, err
 }
 
-func copyOf(old, app, server, destination *apiwrite.Record) deployqueue.Request {
-	flag := func(name string) bool { return apiwrite.Bool(old.Raw(name)) }
-	r := deployqueue.Request{Application: app, PullRequest: apiwrite.Int(old.Raw("pull_request_id")), Commit: old.Text("commit"),
-		Force: flag("force_rebuild"), API: flag("is_api"), MCP: flag("is_mcp"), RestartOnly: flag("restart_only"), Rollback: flag("rollback"), OnlyThisServer: flag("only_this_server"),
-		GitType: old.Raw("git_type"), ImageTag: old.Raw("docker_registry_image_tag"), Server: server, Destination: destination, ParentUUID: old.Raw("parent_deployment_uuid")}
-	if by := old.Raw("scan_gate_bypassed_by"); by != nil {
-		r.BypassedBy = apiwrite.Int(by)
-		if result, ok := old.Get("scan_gate_result").(*apiwrite.Map); ok {
+func copyOf(old *models.ApplicationDeploymentQueue, app, server, destination *apiwrite.Record) deployqueue.Request {
+	r := deployqueue.Request{Application: app, PullRequest: old.PullRequestID, Commit: old.Commit,
+		Force: old.ForceRebuild, API: old.IsAPI, MCP: old.IsMCP, RestartOnly: old.RestartOnly, Rollback: old.Rollback, OnlyThisServer: old.OnlyThisServer,
+		GitType: old.GitType, ImageTag: old.DockerRegistryImageTag, Server: server, Destination: destination, ParentUUID: old.ParentDeploymentUUID, BypassedBy: old.ScanGateBypassedBy}
+	if r.BypassedBy != nil {
+		if result, ok := old.ScanGateResult.Decode().(*apiwrite.Map); ok {
 			r.PinnedImage, _ = result.Get("repo_digest").(string)
 		}
 	}
@@ -337,7 +341,7 @@ func killCommands(servers []*remote.Server) {
 		for above > 1 && marked(above) {
 			above = parents[above]
 		}
-		if above <= 1 || !slices.Contains(words(above, "cmdline"), "worker") && filepath.Base(words(above, "cmdline")[0]) != "coolify-go-worker" {
+		if above <= 1 || !slices.Contains(words(above, "cmdline"), "worker") {
 			continue
 		}
 		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {

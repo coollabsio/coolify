@@ -1,19 +1,18 @@
 package resources
 
 import (
-	"cmp"
 	"errors"
 	"net/http"
-	"os"
 
 	"app/internal/apiwrite"
 	"app/internal/cloneresource"
+	"app/internal/config"
 	"app/internal/dockerconf"
 	"app/internal/envvars"
 	"app/internal/export"
 	"app/internal/inertia"
 	"app/internal/webauth"
-	"app/internal/webplace"
+	"app/models"
 )
 
 // ResourceOperations is the section "Resource Operations".
@@ -72,14 +71,14 @@ func (p *Page) targetServers() (servers, builders []inertia.Props, err error) {
 	}
 	call := p.call()
 	for _, server := range records {
-		settings, err := webplace.First(p.Unit, "server_setting", "id", "server_id=$1", server.ID())
+		settings, err := models.First[models.ServerSetting](p.Unit.Ctx, "id", "server_id=$1", server.ID())
 		if err != nil {
 			return nil, nil, err
 		}
 		if settings == nil {
 			return nil, nil, errors.New("a server has no settings")
 		}
-		if apiwrite.ServerRole(settings) == "build" {
+		if settings.EffectiveRole() == "build" {
 			builders = append(builders, inertia.P("id", server.ID(), "name", server.Text("name")))
 			continue
 		}
@@ -109,42 +108,42 @@ func (p *Page) targetServers() (servers, builders []inertia.Props, err error) {
 }
 
 func (p *Page) targetProjects() ([]inertia.Props, error) {
-	projects, err := p.Unit.List("project", "LOWER(name)", "team_id=$1", p.TeamID)
+	projects, err := models.List[models.Project](p.Unit.Ctx, "LOWER(name)", "team_id=$1", p.TeamID)
 	if err != nil {
 		return nil, err
 	}
 	out := []inertia.Props{}
 	for _, project := range projects {
-		if !p.Access.OpensProject(project.UUID()) {
+		if !p.Access.OpensProject(project.UUID) {
 			continue
 		}
-		environments, err := p.Unit.List("environment", "ctid", "project_id=$1", project.ID())
+		environments, err := models.List[models.Environment](p.Unit.Ctx, "ctid", "project_id=$1", project.ID)
 		if err != nil {
 			return nil, err
 		}
 		list := []inertia.Props{}
 		for _, environment := range environments {
-			if p.Access.OpensEnvironment(project.UUID(), environment.UUID()) {
-				list = append(list, inertia.P("id", environment.ID(), "name", environment.Text("name")))
+			if p.Access.OpensEnvironment(project.UUID, environment.UUID) {
+				list = append(list, inertia.P("id", environment.ID, "name", environment.Name))
 			}
 		}
-		out = append(out, inertia.P("id", project.ID(), "name", project.Text("name"), "environments", list))
+		out = append(out, inertia.P("id", project.ID, "name", project.Name, "environments", list))
 	}
 	return out, nil
 }
 
 // target is ResourceOperationTargets::environment() with its project, for a user who can create resources there.
-func (p *Page) target(id int64) (environment *apiwrite.Record, project *apiwrite.Record, err error) {
-	if environment, err = webplace.First(p.Unit, "environment", "id", "id=$1", id); err != nil || environment == nil {
+func (p *Page) target(id int64) (environment *models.Environment, project *models.Project, err error) {
+	if environment, err = models.Find[models.Environment](p.Unit.Ctx, id); err != nil || environment == nil {
 		return nil, nil, err
 	}
-	if project, err = webplace.First(p.Unit, "project", "id", "id=$1 AND team_id=$2", environment.Raw("project_id"), p.TeamID); err != nil || project == nil {
+	if project, err = models.First[models.Project](p.Unit.Ctx, "", "id=$1 AND team_id=$2", environment.ProjectID, p.TeamID); err != nil || project == nil {
 		return nil, nil, err
 	}
-	if !p.Access.OpensProject(project.UUID()) || !p.Access.OpensEnvironment(project.UUID(), environment.UUID()) {
+	if !p.Access.OpensProject(project.UUID) || !p.Access.OpensEnvironment(project.UUID, environment.UUID) {
 		return nil, nil, nil
 	}
-	if !p.Access.Allows("write", project.UUID(), environment.UUID(), "") {
+	if !p.Access.Allows("write", project.UUID, environment.UUID, "") {
 		return nil, nil, refusal("This action is unauthorized.")
 	}
 	return environment, project, nil
@@ -190,16 +189,16 @@ func MoveResource(p *Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := owner.AuthorizeMove(project.ID(), environment.UUID(), project.UUID()); err != nil {
+	if err := owner.AuthorizeMove(project.ID, environment.UUID, project.UUID); err != nil {
 		return operation(p, "", err)
 	}
-	if err := p.set(p.Record, "environment_id", environment.ID()); err != nil {
+	if err := p.set(p.Record, "environment_id", environment.ID); err != nil {
 		return nil, err
 	}
 	if err := p.save(p.Record); err != nil {
 		return nil, err
 	}
-	return operation(p, p.operationsURL(project.UUID(), environment.UUID(), p.Record.UUID()), nil)
+	return operation(p, p.operationsURL(project.UUID, environment.UUID, p.Record.UUID()), nil)
 }
 
 // destination is ResourceOperationTargets::destination(). A refusal is the answer.
@@ -251,12 +250,12 @@ func CloneResource(p *Page) (*webauth.Response, error) {
 	if environment == nil {
 		return Error(p.Context, "Environment not found.")
 	}
-	if environment.ID() != p.Environment.ID {
+	if environment.ID != p.Environment.ID {
 		owner, err := envvars.OwnerOf(p.Unit, p.Record)
 		if err != nil {
 			return nil, err
 		}
-		if err := owner.AuthorizeMove(project.ID(), environment.UUID(), project.UUID()); err != nil {
+		if err := owner.AuthorizeMove(project.ID, environment.UUID, project.UUID); err != nil {
 			return operation(p, "", err)
 		}
 	}
@@ -273,7 +272,7 @@ func CloneResource(p *Page) (*webauth.Response, error) {
 		source = from.Server
 	}
 	if err := p.Unit.Audit("ui.resource.clone_started", apiwrite.M("team_id", p.TeamID, "resource_uuid", p.Record.UUID(), "resource_name", p.Record.Get("name"),
-		"resource_type", p.model().Model, "destination_uuid", to.UUID(), "environment_id", environment.ID())); err != nil {
+		"resource_type", p.model().Model, "destination_uuid", to.UUID(), "environment_id", environment.ID)); err != nil {
 		return nil, err
 	}
 	if p.Type == "database" {
@@ -290,14 +289,14 @@ func CloneResource(p *Page) (*webauth.Response, error) {
 		}
 	}
 	clone, err := cloners[p.Type](p.Unit, cloneresource.Request{Team: p.TeamID, TeamWide: p.Access.Allows("write", "", "", ""), Source: p.Record, From: source,
-		CopyData: copyData, Destination: to, Unmanaged: true, Environment: environment.ID()})
+		CopyData: copyData, Destination: to, Unmanaged: true, Environment: environment.ID})
 	if errors.Is(err, cloneresource.ErrNoServer) && from == nil {
 		return Error(p.Context, noServer)
 	}
 	if err != nil {
 		return operation(p, "", err)
 	}
-	return operation(p, p.operationsURL(project.UUID(), environment.UUID(), clone.UUID()), nil)
+	return operation(p, p.operationsURL(project.UUID, environment.UUID, clone.UUID()), nil)
 }
 
 // MigrateResource moves the resource to another server of the team. It stays in its environment.
@@ -329,7 +328,7 @@ func ExportResource(p *Page) (*webauth.Response, error) {
 	if member := p.User.TeamByID(p.TeamID); member == nil || !member.Admin() {
 		return nil, &webauth.Abort{Status: http.StatusForbidden, Message: "Only a team admin can do this."}
 	}
-	file, err := export.NewReader(p.Unit.Ctx, p.Unit.Tx, p.Unit.Crypt, cmp.Or(os.Getenv("COOLIFY_ROOT"), "..")).Resource(p.Environment.ID, p.Record.UUID(), p.call().P)
+	file, err := export.NewReader(p.Unit.Ctx, p.Unit.Tx, p.Unit.Crypt, config.Get().Paths.Root).Resource(p.Environment.ID, p.Record.UUID(), p.call().P)
 	if err != nil {
 		return nil, err
 	}

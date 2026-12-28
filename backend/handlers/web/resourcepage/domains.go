@@ -14,6 +14,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // SslipWarned is sslipDomainWarning().
@@ -76,7 +77,12 @@ func SplitDomains(domains *string) (list []string) {
 }
 
 func DecodedDomains(rec *apiwrite.Record) *php.Array {
-	if domains, ok := php.DecodeJSON(rec.Text("docker_compose_domains")).(*php.Array); ok {
+	return ComposeDomains(rec.Text("docker_compose_domains"))
+}
+
+// ComposeDomains decodes the column docker_compose_domains.
+func ComposeDomains(text string) *php.Array {
+	if domains, ok := php.DecodeJSON(text).(*php.Array); ok {
 		return domains
 	}
 	return php.NewArray()
@@ -105,7 +111,7 @@ func PositivePort(text string) *int {
 }
 
 // InternalPorts is $application->availableInternalPorts().
-func InternalPorts(app, settings *apiwrite.Record, service string) (ports []int) {
+func InternalPorts(app *apiwrite.Record, settings *models.ApplicationSetting, service string) (ports []int) {
 	if app.Text("build_pack") == "dockercompose" {
 		return compose.ServicePorts(app.Text("docker_compose_raw"), service)
 	}
@@ -114,7 +120,7 @@ func InternalPorts(app, settings *apiwrite.Record, service string) (ports []int)
 			ports = append(ports, port)
 		}
 	}
-	if apiwrite.Bool(settings.Raw("is_static")) {
+	if settings.IsStatic {
 		add(80)
 	} else if app.Raw("ports_exposes") != nil {
 		for port := range strings.SplitSeq(app.Text("ports_exposes"), ",") {

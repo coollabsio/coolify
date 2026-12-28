@@ -4,25 +4,27 @@ import (
 	"errors"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 // placement is EnvironmentConfigLink::defaultPlacement().
 func (l *Link) placement(u *apiwrite.Unit) (DefaultPlacement, error) {
-	server, err := u.Load("server", "id=$1", l.Raw("read_server_id"))
+	server, err := models.Load[models.Server](u.Ctx, "id=$1", l.ReadServerID)
 	if err != nil || server == nil {
 		return DefaultPlacement{}, err
 	}
-	place := DefaultPlacement{Server: server.Text("name")}
+	place := DefaultPlacement{Server: server.Name}
 	kind := "standalone_docker"
-	if l.Raw("destination_type") == `App\Models\SwarmDocker` {
+	if phpvalue.OrEmpty(l.DestinationType) == `App\Models\SwarmDocker` {
 		kind = "swarm_docker"
 	}
-	destinations, err := u.List(kind, "id", "id=$1 AND server_id=$2", l.Raw("destination_id"), server.ID())
+	destinations, err := u.List(kind, "id", "id=$1 AND server_id=$2", l.DestinationID, server.ID)
 	if err != nil || len(destinations) == 0 {
 		return place, err
 	}
 	var count int
-	err = u.Tx.QueryRowContext(u.Ctx, "SELECT (SELECT count(*) FROM standalone_dockers WHERE server_id=$1)+(SELECT count(*) FROM swarm_dockers WHERE server_id=$1)", server.ID()).Scan(&count)
+	err = u.Tx.QueryRowContext(u.Ctx, "SELECT (SELECT count(*) FROM standalone_dockers WHERE server_id=$1)+(SELECT count(*) FROM swarm_dockers WHERE server_id=$1)", server.ID).Scan(&count)
 	if count > 1 {
 		place.Destination = destinations[0].Text("network")
 	}
@@ -30,18 +32,27 @@ func (l *Link) placement(u *apiwrite.Unit) (DefaultPlacement, error) {
 }
 
 // LinkFor is the link of an environment, or an unsaved API link.
-func LinkFor(u *apiwrite.Unit, environment *apiwrite.Record) (*Link, error) {
-	record, err := u.Load(linkKind, "environment_id=$1", environment.ID())
+func LinkFor(u *apiwrite.Unit, environment int64) (*Link, error) {
+	link, err := models.Load[models.EnvironmentConfigLink](u.Ctx, "environment_id=$1", environment)
 	if err != nil {
 		return nil, err
 	}
-	if record == nil {
-		record = u.New(linkKind)
-		if err := record.Fill(apiwrite.M("environment_id", environment.ID(), "mode", "api")); err != nil {
-			return nil, err
-		}
+	if link != nil {
+		return LinkOf(u, link)
 	}
-	return LinkOf(u, record)
+	return unsavedLink(u, apiwrite.M("environment_id", environment, "mode", "api"))
+}
+
+func unsavedLink(u *apiwrite.Unit, attributes *apiwrite.Map) (*Link, error) {
+	record := u.New("environment_config_link")
+	if err := record.Fill(attributes); err != nil {
+		return nil, err
+	}
+	link, err := models.Of[models.EnvironmentConfigLink](record)
+	if err != nil {
+		return nil, err
+	}
+	return LinkOf(u, link)
 }
 
 // Resolve is ConfigRevisions::resolve(). The error of a wrong file is Problems.
@@ -52,9 +63,9 @@ func (l *Link) Resolve(u *apiwrite.Unit, raw string) (*Environment, error) {
 	}
 	var environment *Environment
 	if l.IsGit() {
-		environment, err = document.ForBranch(l.Text("branch"))
+		environment, err = document.ForBranch(phpvalue.OrEmpty(l.Branch))
 	} else {
-		environment, err = document.ForEnvironment(l.Environment.Text("name"))
+		environment, err = document.ForEnvironment(l.Environment.Name)
 	}
 	if err != nil {
 		return nil, err
@@ -83,8 +94,8 @@ func heldValue(held []Held) any {
 }
 
 // Record is ConfigRevisions::record(): it plans a file and stores the plan as a revision.
-func (c *Context) Record(f File) (*apiwrite.Record, error) {
-	attributes := apiwrite.M("link_id", c.Link.ID(), "trigger", f.Trigger, "commit_sha", f.Commit, "file_hash", hash(f.Raw), "file_contents", f.Raw,
+func (c *Context) Record(f File) (*models.EnvironmentConfigRevision, error) {
+	attributes := apiwrite.M("link_id", c.Link.ID, "trigger", f.Trigger, "commit_sha", f.Commit, "file_hash", hash(f.Raw), "file_contents", f.Raw,
 		"created_by", nil, "held_deployments", heldValue(f.Held))
 	if c.Actor {
 		attributes.Set("created_by", c.P.UserID)
@@ -95,7 +106,7 @@ func (c *Context) Record(f File) (*apiwrite.Record, error) {
 		attributes.Set("status", Failed)
 		attributes.Set("error", problems.Error())
 		attributes.Set("plan", apiwrite.M("errors", problems.View()))
-		return c.Create(revisionKind, attributes)
+		return models.Create[models.EnvironmentConfigRevision](c.Ctx, attributes)
 	}
 	if err != nil {
 		return nil, err
@@ -111,8 +122,8 @@ func (c *Context) Record(f File) (*apiwrite.Record, error) {
 	if len(plan.Errors) > 0 {
 		attributes.Set("error", plan.Errors.Error())
 	}
-	revision, err := c.Create(revisionKind, attributes)
-	if err == nil && revision.Raw("status") == WaitingApproval && f.Trigger != "api" {
+	revision, err := models.Create[models.EnvironmentConfigRevision](c.Ctx, attributes)
+	if err == nil && revision.Status == WaitingApproval && f.Trigger != "api" {
 		c.Link.notify(c.Unit, revision, "ConfigApprovalNeeded")
 	}
 	return revision, err
@@ -122,15 +133,15 @@ func (c *Context) status(plan *Plan) string {
 	switch {
 	case len(plan.Errors) > 0:
 		return Failed
-	case plan.Destructive() || !apiwrite.Bool(c.Link.Get("auto_apply")) && len(plan.Changes) > 0:
+	case plan.Destructive() || !c.Link.AutoApply && len(plan.Changes) > 0:
 		return WaitingApproval
 	}
 	return Planned
 }
 
 // SupersedeOlder replaces the older plans of the link. Their held deployments move to this revision.
-func SupersedeOlder(u *apiwrite.Unit, revision *apiwrite.Record) error {
-	older, err := u.List(revisionKind, "id", "link_id=$1 AND id<$2 AND status IN ($3,$4)", revision.Raw("link_id"), revision.ID(), Planned, WaitingApproval)
+func SupersedeOlder(u *apiwrite.Unit, revision *models.EnvironmentConfigRevision) error {
+	older, err := models.List[models.EnvironmentConfigRevision](u.Ctx, "id", "link_id=$1 AND id<$2 AND status IN ($3,$4)", revision.LinkID, revision.ID, Planned, WaitingApproval)
 	if err != nil || len(older) == 0 {
 		return err
 	}
@@ -141,10 +152,7 @@ func SupersedeOlder(u *apiwrite.Unit, revision *apiwrite.Record) error {
 				held = append(held, h)
 			}
 		}
-		if err := old.Set("status", Superseded); err != nil {
-			return err
-		}
-		if err := u.Save(old); err != nil {
+		if err := models.Update(u.Ctx, old, apiwrite.M("status", Superseded)); err != nil {
 			return err
 		}
 	}
@@ -152,18 +160,15 @@ func SupersedeOlder(u *apiwrite.Unit, revision *apiwrite.Record) error {
 	if value == nil {
 		value = []any{}
 	}
-	if err := revision.Set("held_deployments", value); err != nil {
-		return err
-	}
-	return u.Save(revision)
+	return models.Update(u.Ctx, revision, apiwrite.M("held_deployments", value))
 }
 
 // Settle is ConfigLinks::dispatchWhenPlanned(): it applies a safe plan, and reports a failed one.
-func (l *Link) Settle(u *apiwrite.Unit, revision *apiwrite.Record) error {
+func (l *Link) Settle(u *apiwrite.Unit, revision *models.EnvironmentConfigRevision) error {
 	switch {
-	case revision.Raw("status") == Failed:
-		return l.Fail(u, revision, revision.Text("error"))
-	case revision.Raw("status") == Planned && !l.Suspended():
+	case revision.Status == Failed:
+		return l.Fail(u, revision, phpvalue.OrEmpty(revision.Error))
+	case revision.Status == Planned && !l.Suspended():
 		QueueApply(u, revision)
 	}
 	return nil
@@ -171,18 +176,18 @@ func (l *Link) Settle(u *apiwrite.Unit, revision *apiwrite.Record) error {
 
 // LatestFile is the newest file of the link. ok is false without one.
 func (l *Link) LatestFile(u *apiwrite.Unit) (raw string, ok bool, err error) {
-	revisions, err := u.List(revisionKind, "id DESC", "link_id=$1 AND file_contents IS NOT NULL", l.ID())
-	if err != nil || len(revisions) == 0 {
+	revision, err := models.First[models.EnvironmentConfigRevision](u.Ctx, "id DESC", "link_id=$1 AND file_contents IS NOT NULL", l.ID)
+	if err != nil || revision == nil {
 		return "", false, err
 	}
-	return revisions[0].Text("file_contents"), true, nil
+	return revision.FileContents.Text(u.Crypt), true, nil
 }
 
 // LatestCommit is the commit of the newest revision, or nil.
 func (l *Link) LatestCommit(u *apiwrite.Unit) (any, error) {
-	revisions, err := u.List(revisionKind, "id DESC", "link_id=$1", l.ID())
-	if err != nil || len(revisions) == 0 {
+	revision, err := models.First[models.EnvironmentConfigRevision](u.Ctx, "id DESC", "link_id=$1", l.ID)
+	if err != nil || revision == nil {
 		return nil, err
 	}
-	return revisions[0].Raw("commit_sha"), nil
+	return phpvalue.Nullable(revision.CommitSha), nil
 }

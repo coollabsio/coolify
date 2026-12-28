@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"app/internal/config"
 	"app/internal/webauth"
 )
 
@@ -39,9 +40,10 @@ func URL(key, hostname, address string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "https://dash.cloudflare.com/domainconnect/v2/domainTemplates/providers/" + encode(webauth.Setting("DOMAIN_CONNECT_PROVIDER_ID", "coolify.io")) +
-		"/services/" + encode(webauth.Setting("DOMAIN_CONNECT_SERVICE_ID", "hosting")) + "/apply?" + query +
-		"&key=" + encode(webauth.Setting("DOMAIN_CONNECT_KEY_ID", "_dcpubkeyv1")) + "&sig=" + encode(signature), nil
+	settings := config.Get().Domains
+	return "https://dash.cloudflare.com/domainconnect/v2/domainTemplates/providers/" + encode(settings.Provider) +
+		"/services/" + encode(settings.Service) + "/apply?" + query +
+		"&key=" + encode(settings.KeyID) + "&sig=" + encode(signature), nil
 }
 
 func sign(key, query string) (string, error) {

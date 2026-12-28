@@ -23,6 +23,7 @@ import (
 	"app/internal/stopping"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // The endpoints of components/resource/ResourceLayout.svelte: ResourceLayoutController.
@@ -107,16 +108,11 @@ func (p *Page) partStatuses() (string, error) {
 }
 
 func toggleStar(p *Page) (*webauth.Response, error) {
-	class, id := p.Record.Model.Class, p.Record.ID()
-	removed, err := p.Unit.Tx.ExecContext(p.Unit.Ctx, "DELETE FROM stars WHERE user_id=$1 AND starrable_type=$2 AND starrable_id=$3", p.User.ID, class, id)
-	if err != nil {
-		return nil, err
-	}
-	count, err := removed.RowsAffected()
+	count, err := models.DeleteWhere[models.Star](p.Unit.Ctx, ownStar, p.User.ID, p.Record.Model.Class, p.Record.ID())
 	if err == nil && count == 0 {
 		_, err = p.Unit.Tx.ExecContext(p.Unit.Ctx, `INSERT INTO stars(user_id,starrable_type,starrable_id,position,created_at,updated_at)
  SELECT $1,$2,$3,COALESCE(MAX(position),-1)+1,$4,$4 FROM stars WHERE user_id=$1 ON CONFLICT DO NOTHING`,
-			p.User.ID, class, id, p.Unit.Now().UTC().Format(time.DateTime))
+			p.User.ID, p.Record.Model.Class, p.Record.ID(), p.Unit.Now().UTC().Format(time.DateTime))
 	}
 	if err != nil {
 		return nil, err
@@ -243,7 +239,7 @@ func deploy(p *Page, force bool) (outcome, error) {
 		return outcome{toasts: []Toast{{"error", "Error", E(text)}}}, err
 	}
 	if p.Record.Text("docker_registry_image_name") == "" {
-		onBuildServer, err := p.setting("is_build_server_enabled")
+		settings, err := p.Settings()
 		if err != nil {
 			return outcome{}, err
 		}
@@ -254,7 +250,7 @@ func deploy(p *Page, force bool) (outcome, error) {
 		switch {
 		case host.Swarm:
 			return say("error", "Failed to deploy.", "To deploy to a Swarm cluster you must set a Docker image name first.")
-		case apiwrite.Bool(onBuildServer) && !slices.Contains([]string{"dockerimage", "dockercompose"}, pack):
+		case settings != nil && settings.IsBuildServerEnabled && !slices.Contains([]string{"dockerimage", "dockercompose"}, pack):
 			return say("error", "Failed to deploy.", buildServer)
 		case len(extra) > 0:
 			return say("error", "Failed to deploy.", manyServers)
@@ -338,11 +334,15 @@ func stopApplication(p *Page) (outcome, error) {
 	if err := p.Authorize("deploy"); err != nil {
 		return outcome{}, err
 	}
-	period, err := p.setting("stop_grace_period")
+	settings, err := p.Settings()
 	if err != nil {
 		return outcome{}, err
 	}
-	if err := p.stop(`Application\StopApplication`, stopping.GracePeriod(apiwrite.Int(period)), handoff.Args{"previewDeployments": false, "dockerCleanup": p.cleanup()}); err != nil {
+	var period int64
+	if settings != nil && settings.StopGracePeriod != nil {
+		period = *settings.StopGracePeriod
+	}
+	if err := p.stop(`Application\StopApplication`, stopping.GracePeriod(period), handoff.Args{"previewDeployments": false, "dockerCleanup": p.cleanup()}); err != nil {
 		return outcome{}, err
 	}
 	return say("info", "Info", "Gracefully stopping application.<br/>It could take a while depending on the application.")
@@ -450,54 +450,35 @@ func reopen(p *Page) (outcome, error) {
 	return say("info", "Info", "No "+noun+" is currently running.")
 }
 
-// runService is StartService::run().
-func (p *Page) runService(pull, stopFirst bool) (int64, error) {
-	return services.Run(&apiwrite.Call{Unit: p.Unit, R: p.R}, p.Record, pull, stopFirst)
+// runService starts the service, or tells that another start runs. event is the audit event.
+func (p *Page) runService(event string, o services.Options) (outcome, error) {
+	if err := p.Authorize("deploy"); err != nil {
+		return outcome{}, err
+	}
+	id, err := services.Start(&apiwrite.Call{Unit: p.Unit, R: p.R}, p.Record, o)
+	if errors.Is(err, services.ErrInProgress) {
+		return say("error", "Error", services.InProgress)
+	}
+	if err != nil {
+		return outcome{}, err
+	}
+	if event != "" {
+		if err := p.auditUI(event); err != nil {
+			return outcome{}, err
+		}
+	}
+	return answer("activityId", id)
 }
 
 func startService(p *Page) (outcome, error) {
-	if err := p.Authorize("deploy"); err != nil {
-		return outcome{}, err
-	}
-	id, err := p.runService(true, false)
-	if err != nil {
-		return outcome{}, err
-	}
-	if err := p.auditUI("started"); err != nil {
-		return outcome{}, err
-	}
-	return answer("activityId", id)
+	return p.runService("started", services.Options{Pull: true})
 }
 
+// forceDeployService also starts a service whose last start hangs. PHP writes no audit event for it.
 func forceDeployService(p *Page) (outcome, error) {
-	if err := p.Authorize("deploy"); err != nil {
-		return outcome{}, err
-	}
-	// PHP changes the status of the running activities only in memory, so they stay as they are.
-	id, err := p.runService(true, true)
-	if err != nil {
-		return outcome{}, err
-	}
-	return answer("activityId", id)
+	return p.runService("", services.Options{Pull: true, StopFirst: true, Force: true})
 }
 
 func restartService(p *Page, pull bool) (outcome, error) {
-	if err := p.Authorize("deploy"); err != nil {
-		return outcome{}, err
-	}
-	running, err := p.runningActivity()
-	if err != nil {
-		return outcome{}, err
-	}
-	if running != nil {
-		return say("error", "Error", "There is a deployment in progress.")
-	}
-	id, err := p.runService(pull, true)
-	if err != nil {
-		return outcome{}, err
-	}
-	if err := p.auditUI("restarted"); err != nil {
-		return outcome{}, err
-	}
-	return answer("activityId", id)
+	return p.runService("restarted", services.Options{Pull: pull, StopFirst: true})
 }

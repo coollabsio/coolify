@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/identity"
+	"app/models"
 )
 
 // SwitchTeam is App\Actions\Team\SwitchCurrentTeam. It is false for a team that the user is not a member of.
@@ -19,10 +20,12 @@ func (c *Context) SwitchTeam(id int64) (bool, error) {
 // RefreshTeam is refreshSession(): the session team has its current name. The list of teams keeps the names from the start
 // of the request, as in PHP.
 func (c *Context) RefreshTeam() error {
-	fresh := *c.Team
-	if err := c.App.DB.QueryRowContext(c, `SELECT name FROM teams WHERE id=$1`, c.Team.ID).Scan(&fresh.Name); err != nil {
+	name, err := models.Value[models.Team, string](c, "name", "id=$1", c.Team.ID)
+	if err != nil {
 		return err
 	}
+	fresh := *c.Team
+	fresh.Name = name
 	return c.OpenTeam(&fresh)
 }
 
@@ -70,11 +73,11 @@ func (c *Context) CreateTeam() error {
 			apiwrite.F("description", apiwrite.RulesOf("descriptionRules()")...)); errs.Any() {
 			return Errors(errs)
 		}
-		team, err := u.Create("team", apiwrite.M("name", form.Get("name"), "description", form.Get("description"), "personal_team", false, "is_mcp_server_enabled", true))
+		team, err := models.Create[models.Team](u.Ctx, apiwrite.M("name", form.Get("name"), "description", form.Get("description"), "personal_team", false, "is_mcp_server_enabled", true))
 		if err != nil {
 			return err
 		}
-		id = team.ID()
+		id = team.ID
 		return identity.JoinTeam(u, c.User.ID, id, "owner", nil)
 	})
 	if err != nil {

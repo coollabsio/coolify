@@ -16,12 +16,13 @@ import (
 	"testing/synctest"
 	"time"
 
+	"app/database/migrations"
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
-	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"go.laravel.com/crypt"
+	"go.laravel.com/db"
 )
 
 // A new PHP migration needs its Go counterpart: scripts/convert-laravel-go-migrations writes it.
@@ -46,31 +47,26 @@ func TestEveryPHPMigrationHasACounterpart(t *testing.T) {
 	}
 }
 
-func TestFilesAreComplete(t *testing.T) {
-	calls := map[string]bool{}
-	var find func(name string, steps []step)
-	find = func(name string, steps []step) {
-		for _, s := range steps {
-			if s.call {
-				calls[name] = true
-			}
-			find(name, s.steps)
-		}
+// The migrations run in the order of their names, and "laravel make:migration" adds a file and its line in All.
+func TestEveryFileIsInTheList(t *testing.T) {
+	if !slices.IsSorted(Names()) {
+		t.Error("migrations.All is not in the order of the names")
 	}
-	for _, name := range Names() {
-		f, err := load(name)
-		if err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
-		}
-		find(name, f.steps)
-		if calls[name] && functions[name] == nil {
-			t.Errorf("%s calls a function that does not exist", name)
-		}
+	files, err := filepath.Glob("../../database/migrations/20*.go")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for name := range functions {
-		if !calls[name] {
-			t.Errorf("no file calls the function of %s", name)
+	if len(files) != len(Names()) {
+		t.Errorf("%d files for %d migrations", len(files), len(Names()))
+	}
+	for _, file := range files {
+		// "_migration" keeps Go from reading the end of the name as an operating system.
+		name := strings.TrimSuffix(filepath.Base(file), ".go")
+		if !slices.Contains(Names(), name) && !slices.Contains(Names(), strings.TrimSuffix(name, "_migration")) {
+			t.Errorf("%s is not in migrations.All", name)
+		}
+		if source, err := os.ReadFile(file); err != nil || strings.Contains(string(source), "// CHECK: ") {
+			t.Errorf("nobody finished the converted file %s (%v)", name, err)
 		}
 	}
 }
@@ -78,8 +74,9 @@ func TestFilesAreComplete(t *testing.T) {
 // testDatabase is an empty database on the server of TEST_DATABASE_URL.
 type testDatabase struct {
 	*sql.DB
-	t   *testing.T
-	key *crypt.Encrypter
+	conn *db.DB
+	t    *testing.T
+	key  *crypt.Encrypter
 }
 
 func newDatabase(t *testing.T) *testDatabase {
@@ -103,12 +100,12 @@ func newDatabase(t *testing.T) *testDatabase {
 	settings := address.Query()
 	settings.Set("session_replication_role", "replica") // The rows of the tests have no parents.
 	address.RawQuery = settings.Encode()
-	db, err := sql.Open("pgx", address.String())
+	conn, err := Open(address.String())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		db.Close()
+		conn.Close()
 		if _, err := admin.Exec("DROP DATABASE " + name); err != nil {
 			t.Error(err)
 		}
@@ -120,16 +117,18 @@ func newDatabase(t *testing.T) *testDatabase {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &testDatabase{DB: db, t: t, key: key}
+	return &testDatabase{DB: conn.Pool(), conn: conn, t: t, key: key}
 }
 
 // migrate runs the migrations up to one, or all, and returns the log.
 func (d *testDatabase) migrate(until string) (string, error) {
 	var log strings.Builder
 	m := &Migrator{
-		DB:    d.DB,
-		Write: &apiwrite.Service{DB: d.DB, Crypt: d.key, Clock: time.Now, Effects: &access.Effects{Writer: d.DB}},
-		Log:   func(format string, args ...any) { fmt.Fprintf(&log, format+"\n", args...) },
+		DB: d.conn,
+		Services: migrations.Services{
+			Write: &apiwrite.Service{DB: d.DB, Crypt: d.key, Clock: time.Now, Effects: &access.Effects{Writer: d.DB}},
+			Log:   func(format string, args ...any) { fmt.Fprintf(&log, format+"\n", args...) },
+		},
 		until: until,
 	}
 	err := m.Run(d.t.Context())
@@ -260,24 +259,24 @@ func TestRowsOfTheFirstReleases(t *testing.T) {
 
 func TestDeadlockIsRetriedAndOtherErrorsAreNot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		m := &Migrator{Log: t.Logf}
+		m := &Migrator{Services: migrations.Services{Log: t.Logf}}
 		for _, c := range []struct {
-			code string
+			err  error
 			want int
-		}{{"40P01", deadlockAttempts}, {"42703", 1}} {
+		}{{&db.QueryError{Failure: db.Deadlock}, deadlockAttempts}, {&db.QueryError{Failure: db.UniqueViolation}, 1}} {
 			attempts := 0
 			err := m.retry(context.Background(), func() error {
 				attempts++
-				return fmt.Errorf("wrapped: %w", &pgconn.PgError{Code: c.code})
+				return fmt.Errorf("wrapped: %w", c.err)
 			})
 			if err == nil || attempts != c.want {
-				t.Errorf("%s: %d attempts and %v, want %d and an error", c.code, attempts, err, c.want)
+				t.Errorf("%v: %d attempts and %v, want %d and an error", c.err, attempts, err, c.want)
 			}
 		}
 		attempts := 0
 		err := m.retry(context.Background(), func() error {
 			if attempts++; attempts == 1 {
-				return &pgconn.PgError{Code: "40P01"}
+				return &db.QueryError{Failure: db.Deadlock}
 			}
 			return nil
 		})

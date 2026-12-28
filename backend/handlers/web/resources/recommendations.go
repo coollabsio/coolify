@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 // Recommendations of ApplicationRecommendation, in its order.
@@ -22,7 +22,7 @@ func (p *Page) recommendations() (open, dismissed []string, err error) {
 	if err != nil || settings == nil {
 		return nil, nil, err
 	}
-	hidden, _ := settings.Get("dismissed_recommendations").([]any)
+	hidden, _ := settings.DismissedRecommendations.Decode().([]any)
 	for _, name := range []string{useBuildSecrets, useRailpack, useProxyRetry} {
 		wanted, err := p.recommends(name)
 		switch {
@@ -42,17 +42,17 @@ func (p *Page) recommends(name string) (bool, error) {
 	pack, settings := p.Record.Text("build_pack"), p.settings
 	switch name {
 	case useBuildSecrets:
-		if !slices.Contains([]string{"dockerfile", "nixpacks", "dockercompose"}, pack) || apiwrite.Bool(settings.Raw("use_build_secrets")) ||
-			pack == "dockercompose" && apiwrite.Bool(settings.Raw("is_raw_compose_deployment_enabled")) {
+		if !slices.Contains([]string{"dockerfile", "nixpacks", "dockercompose"}, pack) || settings.UseBuildSecrets ||
+			pack == "dockercompose" && settings.IsRawComposeDeploymentEnabled {
 			return false, nil
 		}
-		return p.Unit.Exists(`environment_variables WHERE resourceable_type=$1 AND resourceable_id=$2 AND is_buildtime
+		return models.Exists[models.EnvironmentVariable](p.Unit.Ctx, `resourceable_type=$1 AND resourceable_id=$2 AND is_buildtime
  AND key NOT LIKE 'NIXPACKS_%' AND key NOT LIKE 'RAILPACK_%'`, p.Record.Model.Class, p.Record.ID())
 	case useRailpack:
 		return pack == "nixpacks", nil
 	}
 	labels := p.Record.Text("custom_labels")
-	if pack == "dockercompose" || !phpvalue.Filled(p.Record.Text("fqdn")) || !phpvalue.Filled(labels) || !apiwrite.Bool(settings.Raw("is_container_label_readonly_enabled")) {
+	if pack == "dockercompose" || !phpvalue.Filled(p.Record.Text("fqdn")) || !phpvalue.Filled(labels) || !settings.IsContainerLabelReadonlyEnabled {
 		return false, nil
 	}
 	host, err := p.Host()

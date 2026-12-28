@@ -4,17 +4,19 @@ package teams
 import (
 	"database/sql"
 	"strconv"
+	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/pictures"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
-func navigates(c *webauth.Context) (on bool, err error) {
-	err = c.App.DB.QueryRowContext(c, `SELECT COALESCE(is_wire_navigate_enabled,true) FROM instance_settings WHERE id=0`).Scan(&on)
-	return on, err
+func navigates(c *webauth.Context) (bool, error) {
+	return models.Value[models.InstanceSettings, bool](c, "is_wire_navigate_enabled", "id=0")
 }
 
 // teamLayout is App\Support\TeamLayout::props().
@@ -55,18 +57,21 @@ var teamToggles = []string{"is_mcp_server_enabled", "is_build_server_fallback_en
 func Index(c *webauth.Context) (*webauth.Response, error) { return teamPage(c, c.Team, nil, nil) }
 
 func teamPage(c *webauth.Context, team *webauth.Team, failed, values inertia.Props) (*webauth.Response, error) {
-	var name string
-	var description *string
-	var picture webauth.Image
-	var updated sql.NullTime
-	var mcp, fallback, twoFactor, terminal bool
-	err := c.App.DB.QueryRowContext(c, `SELECT name,description,COALESCE(avatar_path,''),COALESCE(avatar_storage_type,''),avatar_s3_storage_id,updated_at,
- COALESCE(is_mcp_server_enabled,true),COALESCE(is_build_server_fallback_enabled,true),COALESCE(is_two_factor_required,false),COALESCE(is_terminal_api_enabled,false)
- FROM teams WHERE id=$1`, team.ID).Scan(&name, &description, &picture.Path, &picture.Storage, &picture.StorageID, &updated, &mcp, &fallback, &twoFactor, &terminal)
+	row, err := models.Find[models.Team](c, team.ID)
+	if err == nil && row == nil {
+		err = sql.ErrNoRows
+	}
 	if err != nil {
 		return nil, err
 	}
-	picture.Version = updated.Time.Unix()
+	picture := webauth.Image{Path: phpvalue.OrEmpty(row.AvatarPath), Storage: phpvalue.OrEmpty(row.AvatarStorageType), Version: time.Time{}.Unix()}
+	if row.AvatarS3StorageID != nil {
+		id := *row.AvatarS3StorageID
+		picture.StorageID = &id
+	}
+	if row.UpdatedAt != nil {
+		picture.Version = row.UpdatedAt.Unix()
+	}
 	avatar, err := c.ImageURL(picture, "team.avatar", "team_id", strconv.FormatInt(team.ID, 10))
 	if err != nil {
 		return nil, err
@@ -79,8 +84,9 @@ func teamPage(c *webauth.Context, team *webauth.Team, failed, values inertia.Pro
 	if len(values) > 0 {
 		kept = values
 	}
-	props := inertia.P("title", "Teams | Coolify", "team", inertia.P("id", team.ID, "name", name, "description", description, "avatarUrl", avatar, "initial", webaction.Initial(name, ""),
-		"is_mcp_server_enabled", mcp, "is_build_server_fallback_enabled", fallback, "is_two_factor_required", twoFactor, "is_terminal_api_enabled", terminal),
+	props := inertia.P("title", "Teams | Coolify", "team", inertia.P("id", team.ID, "name", row.Name, "description", row.Description, "avatarUrl", avatar, "initial", webaction.Initial(row.Name, ""),
+		"is_mcp_server_enabled", row.IsMCPServerEnabled, "is_build_server_fallback_enabled", row.IsBuildServerFallbackEnabled, "is_two_factor_required", row.IsTwoFactorRequired,
+		"is_terminal_api_enabled", row.IsTerminalAPIEnabled),
 		"values", kept, "canUpdate", team.Admin(), "teamLayout", layout)
 	if len(failed) > 0 {
 		props = props.With("errors", failed)
@@ -132,7 +138,7 @@ func Update(c *webauth.Context) (*webauth.Response, error) {
 	}
 	loaded, _ := sent.Get("loadedToggles").(*apiwrite.Map)
 	err = c.Write(func(u *apiwrite.Unit) error {
-		record, err := u.Load("team", "id=$1", team.ID)
+		record, err := models.Load[models.Team](u.Ctx, "id=$1", team.ID)
 		if err != nil {
 			return err
 		}
@@ -140,7 +146,7 @@ func Update(c *webauth.Context) (*webauth.Response, error) {
 			return webauth.Missing("Team")
 		}
 		requires := loaded != nil && loaded.Has("is_two_factor_required") && webaction.Truthy(loaded.Get("is_two_factor_required"))
-		if apiwrite.Bool(form.Get("is_two_factor_required")) && !requires && !apiwrite.Bool(record.Get("is_two_factor_required")) && !c.User.TwoFactor {
+		if apiwrite.Bool(form.Get("is_two_factor_required")) && !requires && !record.IsTwoFactorRequired && !c.User.TwoFactor {
 			return twoFactorFirst
 		}
 		changes := apiwrite.M("name", form.Text("name"), "description", form.Get("description"))
@@ -150,14 +156,11 @@ func Update(c *webauth.Context) (*webauth.Response, error) {
 				changes.Set(field, on)
 			}
 		}
-		before := apiwrite.Bool(record.Get("is_terminal_api_enabled"))
-		if err := record.Fill(changes); err != nil {
+		before := record.IsTerminalAPIEnabled
+		if err := models.Update(u.Ctx, record, changes); err != nil {
 			return err
 		}
-		if err := u.Save(record); err != nil {
-			return err
-		}
-		if after := apiwrite.Bool(record.Get("is_terminal_api_enabled")); after != before {
+		if after := record.IsTerminalAPIEnabled; after != before {
 			return u.Audit("ui.team.terminal_api_updated", apiwrite.M("team_id", team.ID, "is_terminal_api_enabled", after), "warning")
 		}
 		return nil

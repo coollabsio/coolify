@@ -4,6 +4,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/remote"
 	"app/internal/terminalapi"
+	"app/models"
 )
 
 // Exec runs one shell command. The route needs a token with the terminal ability.
@@ -23,11 +24,11 @@ func Exec(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	settings, err := c.ServerSettings(server.ID())
+	settings, err := models.SettingsOf(c.Ctx, server.ID())
 	if err != nil {
 		return nil, err
 	}
-	if terminalapi.Disabled(server.Record, settings) {
+	if terminalapi.Disabled(settings, apiwrite.TransferredAway(server.Record)) {
 		return nil, apiwrite.FailMessage(403, "Terminal access is disabled on this server.")
 	}
 	if reply, err := terminalapi.RateLimit(c, server.UUID()); reply != nil || err != nil {

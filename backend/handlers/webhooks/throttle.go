@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -84,7 +84,7 @@ var seenMarker = regexp.MustCompile(`"([0-9a-f]{64})"`)
 // each window.
 func (d *delivery) recordFailure(key, attempt string) error {
 	prefix, cache := d.Effects.Prefix, d.Effects.Redis
-	marker := sign([]byte("manual-webhook-failure:"+attempt), os.Getenv("APP_KEY"))
+	marker := sign([]byte("manual-webhook-failure:"+attempt), config.Get().App.Key)
 	attempts, err := d.redisInt(key)
 	if err != nil {
 		return err

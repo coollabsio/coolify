@@ -26,6 +26,7 @@ import (
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // authenticators are the names in laravel/passkeys/resources/aaguids.php.
@@ -200,8 +201,8 @@ func profileError(c *webauth.Context, err error) (*webauth.Response, error) {
 	return profileToast(c, "error", text)
 }
 
-func lockUser(c *webauth.Context, u *apiwrite.Unit) (*apiwrite.Record, error) {
-	user, err := u.Load("user", "id=$1", c.User.ID)
+func lockUser(c *webauth.Context, u *apiwrite.Unit) (*models.User, error) {
+	user, err := models.Load[models.User](u.Ctx, "id=$1", c.User.ID)
 	if err == nil && user == nil {
 		err = webauth.Missing("User")
 	}
@@ -227,10 +228,7 @@ func UpdateProfile(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		if err := user.Set("name", name); err != nil {
-			return err
-		}
-		if err := u.Save(user); err != nil {
+		if err := models.Update(u.Ctx, user, apiwrite.M("name", name)); err != nil {
 			return err
 		}
 		context := userContext(c, name)
@@ -257,7 +255,11 @@ func StoreAvatar(c *webauth.Context) (*webauth.Response, error) {
 			if err != nil {
 				return err
 			}
-			return pictures.Store(u, user, "avatar", "avatars/"+strconv.FormatInt(c.User.ID, 10)+"/avatar.jpg", "profile picture", contents)
+			rec, err := models.Record(u.Ctx, user)
+			if err != nil {
+				return err
+			}
+			return pictures.Store(u, rec, "avatar", "avatars/"+strconv.FormatInt(c.User.ID, 10)+"/avatar.jpg", "profile picture", contents)
 		})
 	}
 	if err != nil {
@@ -275,7 +277,11 @@ func DestroyAvatar(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		return pictures.Delete(u, user, "avatar", false)
+		rec, err := models.Record(u.Ctx, user)
+		if err != nil {
+			return err
+		}
+		return pictures.Delete(u, rec, "avatar", false)
 	})
 	if err != nil {
 		return profileError(c, err)
@@ -306,8 +312,7 @@ func EmailChange(run func(*webauth.Context) (step, error)) webauth.Handler {
 }
 
 func usesSSO(c *webauth.Context) (step, bool, error) {
-	var on bool
-	err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM oauth_identities WHERE user_id=$1)`, c.User.ID).Scan(&on)
+	on, err := models.Exists[models.OauthIdentity](c, "user_id=$1", c.User.ID)
 	return step{kind: "error", text: "Email addresses managed by SSO cannot be changed in Coolify.", dialog: "closed"}, on, err
 }
 
@@ -326,8 +331,8 @@ func RequestEmail(c *webauth.Context) (step, error) {
 	if errs := form.Validate(nil, apiwrite.F("new_email", "required|email")); errs.Any() {
 		return step{}, webauth.Errors(errs)
 	}
-	var taken bool
-	if err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users WHERE email=$1)`, form.Text("new_email")).Scan(&taken); err != nil {
+	taken, err := models.Exists[models.User](c, "email=$1", form.Text("new_email"))
+	if err != nil {
 		return step{}, err
 	}
 	if taken {
@@ -374,23 +379,17 @@ func sendCode(c *webauth.Context, u *apiwrite.Unit, address string) error {
 		return err
 	}
 	code, expires := fmt.Sprintf("%06d", number), u.Now().Add(codeLifetime).UTC()
-	if err := user.Set("pending_email", address); err != nil {
+	if err := models.Update(u.Ctx, user, apiwrite.M("pending_email", address, "email_change_code", code, "email_change_code_expires_at", expires)); err != nil {
 		return err
 	}
-	user.SetRaw("email_change_code", code)
-	user.SetRaw("email_change_code_expires_at", expires.Format(time.DateTime))
-	if err := u.Save(user); err != nil {
-		return err
-	}
-	model := handoff.Model("User", user.ID())
+	model := handoff.Model("User", user.ID)
 	u.Dispatch(handoff.Job{Class: `App\Notifications\TransactionalEmails\EmailChangeVerification`, Args: handoff.Args{
 		"notifiable": model, "user": model, "verificationCode": code, "newEmail": address, "expiresAt": expires.Format("2006-01-02T15:04:05.000000Z07:00")}})
 	return nil
 }
 
-func readPending(u *apiwrite.Unit, user int64) (p pendingEmail, err error) {
-	err = u.Tx.QueryRowContext(u.Ctx, `SELECT pending_email,email_change_code,email_change_code_expires_at FROM users WHERE id=$1 FOR UPDATE`, user).Scan(&p.address, &p.code, &p.expires)
-	return p, err
+func pendingOf(user *models.User) pendingEmail {
+	return pendingEmail{user.PendingEmail, user.EmailChangeCode, user.EmailChangeCodeExpiresAt}
 }
 
 func VerifyEmail(c *webauth.Context) (step, error) {
@@ -415,14 +414,15 @@ func VerifyEmail(c *webauth.Context) (step, error) {
 		return step{}, err
 	}
 	err = c.Write(func(u *apiwrite.Unit) error {
-		pending, err := readPending(u, c.User.ID)
+		user, err := lockUser(c, u)
 		if err != nil {
 			return err
 		}
+		pending := pendingOf(user)
 		if pending.code == nil || *pending.code != form.Text("email_verification_code") || pending.expires == nil || !u.Now().Before(*pending.expires) || pending.address == nil {
 			return wrong
 		}
-		if err := clearPending(c, u, *pending.address); err != nil {
+		if err := clearPending(u, user, *pending.address); err != nil {
 			return err
 		}
 		if plan.ID != 0 {
@@ -446,31 +446,26 @@ func VerifyEmail(c *webauth.Context) (step, error) {
 }
 
 // clearPending ends the email change. The user gets the new address, unless it is empty.
-func clearPending(c *webauth.Context, u *apiwrite.Unit, address string) error {
-	user, err := lockUser(c, u)
-	if err != nil {
-		return err
-	}
+func clearPending(u *apiwrite.Unit, user *models.User, address string) error {
+	changes := apiwrite.M("pending_email", nil, "email_change_code", nil, "email_change_code_expires_at", nil)
 	if address != "" {
-		if err := user.Set("email", address); err != nil {
-			return err
-		}
+		changes.Set("email", address)
 	}
-	for _, field := range []string{"pending_email", "email_change_code", "email_change_code_expires_at"} {
-		user.SetRaw(field, nil)
-	}
-	return u.Save(user)
+	return models.Update(u.Ctx, user, changes)
 }
 
 func ResendEmail(c *webauth.Context) (step, error) {
 	if refused, on, err := usesSSO(c); err != nil || on {
 		return refused, err
 	}
-	var pending pendingEmail
-	err := c.App.DB.QueryRowContext(c, `SELECT pending_email,email_change_code,email_change_code_expires_at FROM users WHERE id=$1`, c.User.ID).Scan(&pending.address, &pending.code, &pending.expires)
+	user, err := models.Find[models.User](c, c.User.ID)
+	if err == nil && user == nil {
+		err = sql.ErrNoRows
+	}
 	if err != nil {
 		return step{}, err
 	}
+	pending := pendingOf(user)
 	now := c.App.Now()
 	if !pending.open(now) {
 		return step{kind: "error", text: "No pending email change request."}, nil
@@ -488,7 +483,13 @@ func ResendEmail(c *webauth.Context) (step, error) {
 }
 
 func CancelEmail(c *webauth.Context) (step, error) {
-	err := c.Write(func(u *apiwrite.Unit) error { return clearPending(c, u, "") })
+	err := c.Write(func(u *apiwrite.Unit) error {
+		user, err := lockUser(c, u)
+		if err != nil {
+			return err
+		}
+		return clearPending(u, user, "")
+	})
 	return step{kind: "success", text: "Email change request cancelled.", dialog: "closed"}, err
 }
 

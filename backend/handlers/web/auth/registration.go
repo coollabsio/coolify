@@ -9,6 +9,7 @@ import (
 	"app/internal/identity"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/models"
 )
 
 type registrationLimit struct {
@@ -73,13 +74,12 @@ func StoreRegistration(c *webauth.Context) (*webauth.Response, error) {
 	if err := limitRegistration(c); err != nil {
 		return nil, err
 	}
-	var failed error
 	invalid := c.Form().Validate(nil, apiwrite.F("name", "required|string|max:255"), apiwrite.F("email", "required|string|email|max:255"))
 	if email := c.Input.String("email"); !invalid.Has("email") {
 		// The column has only lower-case addresses. PHP compares the address as it was typed.
-		var taken bool
-		if failed = c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users WHERE email=$1)`, apiwrite.Lower(email)).Scan(&taken); failed != nil {
-			return nil, failed
+		taken, err := models.Exists[models.User](c, "email=$1", apiwrite.Lower(email))
+		if err != nil {
+			return nil, err
 		}
 		if taken {
 			invalid.Add("email", "The email has already been taken.")

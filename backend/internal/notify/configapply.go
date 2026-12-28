@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/models"
 )
 
 func init() {
@@ -42,8 +43,8 @@ func configApprovalNeeded(b *builder) *Notification {
 
 func configMessage(b *builder, revision *apiwrite.Record, title, message, event string, isError bool) *Notification {
 	at := &subject{Record: revision}
-	if from := b.one("environment_config_link", "id=$1", revision.Raw("link_id")); from != nil {
-		at.environment = b.one("environment", "id=$1", from.Raw("environment_id"))
+	if from := first[models.EnvironmentConfigLink](b, "id=$1", revision.Raw("link_id")); from != nil {
+		at.environment = b.one("environment", "id=$1", from.EnvironmentID)
 	}
 	at.project = b.one("project", "id=$1", at.environment.Raw("project_id"))
 	project, environment, url := at.project.Text("name"), at.environment.Text("name"), at.environmentURL(b.base)+"/configuration"

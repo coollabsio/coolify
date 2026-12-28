@@ -9,6 +9,7 @@ import (
 	"app/internal/destinations"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 const (
@@ -34,7 +35,7 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	server, err := c.Load("server", "team_id=$1 AND uuid=$2", c.P.TeamID, c.Param("server_uuid"))
+	server, err := models.Load[models.Server](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, c.Param("server_uuid"))
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +55,7 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if slices.Contains([]string{"bridge", "host", "none"}, strings.ToLower(network)) {
 		return nil, apiwrite.InvalidField("network", "The network name is reserved by Docker. Use a different name.")
 	}
-	state, err := serverstate.Load(c.Ctx, c.Tx, server.ID())
+	state, err := serverstate.Load(c.Ctx, c.Tx, server.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -67,12 +68,12 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	name := in.Text("name")
 	if !apiwrite.Bool(name) {
-		name = server.Text("name") + "-" + network
+		name = server.Name + "-" + network
 	}
 	if err := c.AuthorizeAdmin(""); err != nil {
 		return nil, err
 	}
-	taken, err := c.Exists(apiwrite.ModelOf(kind).Table+" WHERE server_id=$1 AND network=$2", server.ID(), network)
+	taken, err := c.Exists(apiwrite.ModelOf(kind).Table+" WHERE server_id=$1 AND network=$2", server.ID, network)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +88,7 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	var destination *apiwrite.Record
 	err = c.Savepoint(func() (err error) {
-		destination, err = c.Create(kind, apiwrite.M("name", name, "network", network, "server_id", server.ID()))
+		destination, err = c.Create(kind, apiwrite.M("name", name, "network", network, "server_id", server.ID))
 		return err
 	})
 	if apiwrite.IsUniqueViolation(err) {
@@ -97,10 +98,10 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	if err := c.Audit("api.destination.created", apiwrite.M("team_id", c.P.TeamID, "destination_uuid", destination.UUID(), "destination_name", destination.Get("name"),
-		"destination_type", expected, "server_uuid", server.UUID())); err != nil {
+		"destination_type", expected, "server_uuid", server.UUID)); err != nil {
 		return nil, err
 	}
-	return apiwrite.JSON(201, transform(destination, server.UUID()))
+	return apiwrite.JSON(201, transform(destination, server.UUID))
 }
 
 func networkFree(c *apiwrite.Call, server *serverstate.Server, network string) error {
@@ -145,7 +146,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Audit("api.destination.updated", context); err != nil {
 		return nil, err
 	}
-	return apiwrite.JSON(200, transform(destination, server.UUID()))
+	return apiwrite.JSON(200, transform(destination, server.UUID))
 }
 
 func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -161,7 +162,7 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, apiwrite.FailMessage(409, "Destination has attached resources, detach first.")
 	}
 	if destination.Model.Type == standaloneDocker {
-		target, err := remote.LoadServer(c.Ctx, c.Tx, server.ID())
+		target, err := remote.LoadServer(c.Ctx, c.Tx, server.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -183,7 +184,7 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // destinationOfTeam finds the destination of the path and applies its policy:
 // update and delete need an admin of the team that owns the server.
-func destinationOfTeam(c *apiwrite.Call) (destination, server *apiwrite.Record, err error) {
+func destinationOfTeam(c *apiwrite.Call) (destination *apiwrite.Record, server *models.Server, err error) {
 	for _, kind := range []string{standaloneDocker, swarmDocker} {
 		destination, err = c.Load(kind, "uuid=$2 AND server_id IN (SELECT id FROM servers WHERE team_id=$1 AND deleted_at IS NULL)", c.P.TeamID, c.Param("uuid"))
 		if err != nil {
@@ -199,16 +200,16 @@ func destinationOfTeam(c *apiwrite.Call) (destination, server *apiwrite.Record, 
 	if err := c.AuthorizeAdmin(""); err != nil {
 		return nil, nil, err
 	}
-	servers, err := c.List("server", "id", "id=$1", destination.Raw("server_id"))
+	servers, err := models.List[models.Server](c.Ctx, "id", "id=$1", destination.Raw("server_id"))
 	if err != nil || len(servers) == 0 {
 		return nil, nil, cmp.Or(err, missing("Server"))
 	}
 	return destination, servers[0], nil
 }
 
-func destinationContext(c *apiwrite.Call, destination, server *apiwrite.Record) *apiwrite.Map {
+func destinationContext(c *apiwrite.Call, destination *apiwrite.Record, server *models.Server) *apiwrite.Map {
 	return apiwrite.M("team_id", c.P.TeamID, "destination_uuid", destination.UUID(), "destination_name", destination.Get("name"),
-		"destination_type", destinationType(destination), "server_uuid", server.UUID())
+		"destination_type", destinationType(destination), "server_uuid", server.UUID)
 }
 
 func transform(destination *apiwrite.Record, server string) *apiwrite.Map {

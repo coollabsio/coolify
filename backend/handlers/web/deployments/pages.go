@@ -15,7 +15,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/inertia"
 	"app/internal/webauth"
-	"app/internal/webplace"
+	"app/models"
 )
 
 // ApplicationPage opens the application of the route. A project outside the current team or a missing application goes to the
@@ -71,7 +71,7 @@ func pullRequestOf(text string) (id string, valid bool) {
 
 func Show(p *resources.Page) (*webauth.Response, error) {
 	app := resourcepage.Of(p)
-	deployment, err := webplace.First(p.Unit, deploymentKind, "id", "deployment_uuid=$1 AND application_id=$2", p.Params["deployment_uuid"], apiwrite.String(app.ID()))
+	deployment, err := models.First[models.ApplicationDeploymentQueue](p.Unit.Ctx, "id", "deployment_uuid=$1 AND application_id=$2", p.Params["deployment_uuid"], apiwrite.String(app.ID()))
 	if err != nil {
 		return nil, err
 	}

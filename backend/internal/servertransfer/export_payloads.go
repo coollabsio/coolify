@@ -13,6 +13,7 @@ import (
 	"app/internal/dns"
 	"app/internal/envvars"
 	"app/internal/projecticon"
+	"app/models"
 )
 
 // maxIconBytes is MAX_PROJECT_ICON_BYTES.
@@ -134,7 +135,7 @@ func (e *exporter) icon(project *apiwrite.Record) any {
 		return nil
 	}
 	name := project.Text("name")
-	contents, err := projecticon.Contents(e.Unit, project)
+	contents, err := projecticon.Contents(e.Unit, must(models.Of[models.Project](project)))
 	if err != nil || len(contents) == 0 {
 		e.warnings = append(e.warnings, "The icon of project "+name+" cannot be read, so it is not transferred. Upload it again on the target instance.")
 		return nil
@@ -340,7 +341,7 @@ func (e *exporter) variables(resource *apiwrite.Record, and string) []any {
 	list := []any{}
 	for _, variable := range e.list("environment_variable", "id", "resourceable_type=$1 AND resourceable_id=$2"+and, resource.Model.Class, resource.ID()) {
 		out := apiwrite.M("uuid", variable.UUID(), "key", variable.Get("key"), "value", nil)
-		value, err := envvars.Value(e.Unit, variable)
+		value, err := envvars.RecordValue(e.Unit, variable)
 		if err != nil {
 			panic(stop{Problem("Cannot decrypt the variable " + variable.Text("key") + ". This instance APP_KEY does not match the key that encrypted the data. Restore the original APP_KEY or save the value again.")})
 		}
@@ -348,7 +349,7 @@ func (e *exporter) variables(resource *apiwrite.Record, and string) []any {
 			out.Set("value", *value)
 		}
 		flags(out, variable, "is_literal", "is_multiline", "is_preview", "is_production_value_copy", "is_runtime", "is_buildtime", "is_shown_once")
-		out.Set("is_shared", must(envvars.IsShared(e.Unit, variable)))
+		out.Set("is_shared", envvars.IsReference(value))
 		flags(out, variable, "is_required", "uses_legacy_escaping", "preserve_compose_null")
 		for _, field := range []string{"comment", "compose_services", "order", "config_meta", "version"} {
 			out.Set(field, variable.Get(field))
@@ -391,8 +392,11 @@ func (e *exporter) tasks(resource *apiwrite.Record) []any {
 }
 
 func (e *exporter) tags(resource *apiwrite.Record) []any {
-	return each(e.list("tag", "id", "id IN (SELECT tag_id FROM taggables WHERE taggable_type=$1 AND taggable_id=$2)", resource.Model.Class, resource.ID()),
-		func(tag *apiwrite.Record) *apiwrite.Map { return e.fields(tag, "uuid", "name") })
+	list := []any{}
+	for _, tag := range must(models.TagsOf(e.Ctx, resource)) {
+		list = append(list, apiwrite.M("uuid", tag.UUID, "name", tag.Name))
+	}
+	return list
 }
 
 // destinationsOf sets the storages of a backup schedule: the main one, and all selected ones with the main one first.
@@ -587,7 +591,7 @@ func (d *dnsRecords) record(record *apiwrite.Record) *apiwrite.Map {
 			references = append(references, resource)
 		}
 	}
-	out.Set("ownership_comment", dns.OwnershipComment(record))
+	out.Set("ownership_comment", dns.OwnershipComment(record.UUID()))
 	out.Set("references", references)
 	return out
 }

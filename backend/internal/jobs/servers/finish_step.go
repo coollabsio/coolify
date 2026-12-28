@@ -12,7 +12,9 @@ import (
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 // StepProblem is an exception of TransferFinishChecklist with a text for the user.
@@ -139,17 +141,17 @@ func (c *checklist) setWebhookURL(ctx context.Context, uuid string) error {
 
 // instance is the URL of this Coolify instance.
 func (c *checklist) instance(ctx context.Context) (string, error) {
-	var address string
-	err := c.DB.QueryRowContext(ctx, `SELECT COALESCE((SELECT fqdn FROM instance_settings WHERE id = 0), '')`).Scan(&address)
-	if address == "" {
-		address = notify.AppURL()
+	settings, err := models.Find[models.InstanceSettings](c.Write.Context(ctx), 0)
+	address := notify.AppURL()
+	if settings != nil && phpvalue.OrEmpty(settings.FQDN) != "" {
+		address = *settings.FQDN
 	}
 	return strings.TrimRight(address, "/"), err
 }
 
 func (c *checklist) reclaim(ctx context.Context, uuid string) error {
 	return c.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		record, err := u.Load("managed_dns_record", "uuid=$1", uuid)
+		record, err := models.Load[models.ManagedDnsRecord](u.Ctx, "uuid=$1", uuid)
 		if err != nil {
 			return err
 		}

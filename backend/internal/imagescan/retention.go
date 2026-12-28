@@ -14,6 +14,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/remote"
 	"app/internal/vulnerabilities"
+	"app/models"
 )
 
 const (
@@ -114,8 +115,7 @@ func (i *Images) rollbackImages(ctx context.Context, application int64, running 
 	} else if err != nil {
 		return nil, err
 	}
-	number := func(rows *sql.Rows) (n int64, err error) { return n, rows.Scan(&n) }
-	if r.previews, err = collect(ctx, i.DB, number, "SELECT pull_request_id FROM application_previews WHERE application_id=$1 AND deleted_at IS NULL", application); err != nil || keep == 0 {
+	if r.previews, err = models.Pluck[models.ApplicationPreview, int64](i.Write.Context(ctx), "pull_request_id", "", "application_id=$1", application); err != nil || keep == 0 {
 		return r, err
 	}
 	type deployment struct {

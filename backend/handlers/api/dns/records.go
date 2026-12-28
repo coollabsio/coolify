@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/dns"
+	"app/models"
 )
 
 func dnsResource(c *apiwrite.Call, kind string) (*dns.Resource, error) {
@@ -49,7 +50,7 @@ func changeDNS(kind string, replace bool) apiwrite.Handler {
 			return nil, err
 		}
 		hostname, status := in.Text("hostname"), 201
-		var record *apiwrite.Record
+		var record *models.ManagedDnsRecord
 		if replace {
 			status = 200
 			record, err = resource.Replace(hostname, optional(in, "integration_token_uuid"), in.Text("record_id"), in.Text("current"), optional(in, "address"))

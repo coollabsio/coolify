@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/handoff"
+	"app/models"
 )
 
 func init() {
@@ -166,7 +168,7 @@ func testMessage(b *builder) *Notification {
 	n.ntfy = Card{Title: "Test Ntfy Notification", Message: text("Ntfy"), Buttons: []Button{button}}
 	n.gotify = Card{Title: "Test Gotify Notification", Message: text("Gotify"), Buttons: []Button{button}}
 	n.buttons = []Button{button}
-	if env("APP_ENV", "production") == "local" {
+	if config.Get().Local() {
 		n.buttons = []Button{link("Go to your dashboard", "https://staging-but-dev.coolify.io")}
 	}
 	n.webhook = apiwrite.M("success", true, "message", text("webhook"), "event", "test", "url", b.base)
@@ -213,15 +215,15 @@ func emailChange(b *builder) *Notification {
 func invitation(b *builder) *Notification {
 	user := b.model("user")
 	n := &Notification{personal: b.notified.Text("email")}
-	invited := b.one("team_invitation", "email=$1", user.Text("email"))
+	invited := first[models.TeamInvitation](b, "email=$1", user.Text("email"))
 	if invited == nil {
 		check(errGone)
 	}
-	team := b.one("team", "id=$1", invited.Raw("team_id"))
+	team := first[models.Team](b, "id=$1", invited.TeamID)
 	if team == nil {
 		check(errGone)
 	}
-	n.mail = email("Coolify: Invitation for "+team.Text("name"), "invitation-link", "team", markdownEscape(team.Text("name")), "app", AppName(), "invitation_link", invited.Text("link"))
+	n.mail = email("Coolify: Invitation for "+team.Name, "invitation-link", "team", markdownEscape(team.Name), "app", AppName(), "invitation_link", invited.Link.Text(b.Crypt))
 	return n
 }
 

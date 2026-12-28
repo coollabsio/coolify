@@ -8,6 +8,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/remote"
 	"app/internal/stopping"
+	"app/models"
 )
 
 // Stop is StopProxy. forceStop keeps the server checks from starting the proxy again.
@@ -15,7 +16,7 @@ func (p *Proxy) Stop(forceStop bool, timeout int, restarting bool) error {
 	failure := p.stop(forceStop, timeout, restarting)
 	cache, err := p.U.Cache()
 	if err == nil {
-		err = cache.Forget(p.U.Ctx, dashboardKey(p.Server.ID()))
+		err = cache.Forget(p.U.Ctx, dashboardKey(p.State.ID))
 	}
 	if err != nil {
 		return errors.Join(failure, err)
@@ -37,7 +38,7 @@ func (p *Proxy) stop(forceStop bool, timeout int, restarting bool) error {
 	if !restarting {
 		p.updated(nil)
 	}
-	server, err := stopping.LoadServer(p.U.Ctx, p.U.DB, p.Server.ID(), true)
+	server, err := stopping.LoadServer(p.U.Ctx, p.U.DB, p.State.ID, true)
 	if err != nil {
 		return err
 	}
@@ -76,7 +77,7 @@ func (p *Proxy) changed() {
 }
 
 func (p *Proxy) eventData() *apiwrite.Map {
-	return apiwrite.M("server_id", p.Server.ID(), "team_id", p.Server.Raw("team_id"))
+	return apiwrite.M("server_id", p.State.ID, "team_id", p.State.TeamID)
 }
 
 // Changed is ProxyStatusChangedNotification: it stores the state of the proxy container after a start or a stop, and
@@ -108,7 +109,7 @@ func (p *Proxy) Changed(ctx context.Context, files Files, announce func() error)
 		}
 	}
 	// The first of them stored its hash in the row.
-	if err := p.U.Refresh(p.Server); err != nil {
+	if err := models.Refresh(p.U.Ctx, p.Server); err != nil {
 		return err
 	}
 	if err := p.save("force_stop", false); err != nil {

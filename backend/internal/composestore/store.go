@@ -10,17 +10,14 @@ package composestore
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
+	"app/internal/config"
 	"app/internal/envvars"
 )
 
@@ -150,20 +147,12 @@ func ParsingVersion(rec *apiwrite.Record) string {
 // String is (string) $value of a raw column.
 func String(value any) string { return apiwrite.String(value) }
 
-var release = sync.OnceValues(func() (string, error) {
-	if version := os.Getenv("COOLIFY_VERSION"); version != "" && version != "0" {
+func release() (string, error) {
+	if version := config.Get().Version; version != "" {
 		return version, nil
 	}
-	var file struct{ Stable struct{ Coolify string } }
-	raw, err := os.ReadFile(filepath.Join(root(), "release.json"))
-	if err == nil {
-		err = json.Unmarshal(raw, &file)
-	}
-	if err == nil && file.Stable.Coolify == "" {
-		err = errors.New("missing stable.coolify in release.json")
-	}
-	return file.Stable.Coolify, err
-})
+	return "", errors.New("cannot read the version from release.json")
+}
 
 func text(rec *apiwrite.Record, field string) *string {
 	value := rec.Get(field)

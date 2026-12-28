@@ -19,6 +19,8 @@ type Change struct {
 	Row any
 	// Variable holds the values of a *Variable at the time of the write.
 	Variable Variable
+	// WritesValue tells that the write contains the value of the variable.
+	WritesValue bool
 }
 
 // Columns are changed columns of the service or application. A nil pointer is NULL.

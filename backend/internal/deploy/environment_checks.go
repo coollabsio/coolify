@@ -8,6 +8,7 @@ import (
 	"app/internal/application"
 	"app/internal/compose/php"
 	"app/internal/envvars"
+	"app/models"
 )
 
 const (
@@ -52,7 +53,7 @@ func (d *deployment) suggestShellKey(key string) {
 // hasAdditionalServers is $application->additional_servers()->exists().
 func (d *deployment) hasAdditionalServers() (found bool) {
 	d.tx(func(u *apiwrite.Unit) (err error) {
-		found, err = u.Exists("servers WHERE deleted_at IS NULL AND "+attachedServers, d.application.ID())
+		found, err = models.Exists[models.Server](u.Ctx, attachedServers, d.application.ID())
 		return err
 	})
 	return found
@@ -66,7 +67,7 @@ func (d *deployment) warnAboutVolumesOnMultipleServers() {
 	}
 	var stored bool
 	d.tx(func(u *apiwrite.Unit) (err error) {
-		stored, err = u.Exists("local_persistent_volumes WHERE resource_id=$1 AND resource_type=$2", d.application.ID(), d.application.Model.Class)
+		stored, err = models.Exists[models.LocalPersistentVolume](u.Ctx, "resource_id=$1 AND resource_type=$2", d.application.ID(), d.application.Model.Class)
 		return err
 	})
 	if stored {
@@ -79,26 +80,29 @@ func (d *deployment) warnAboutMixedProxiesOnMultipleServers() {
 	if d.pullRequest != 0 {
 		return
 	}
-	var primary, attached []*apiwrite.Record
+	var primary, attached []*models.Server
 	d.tx(func(u *apiwrite.Unit) (err error) {
-		if attached, err = u.List("server", "ctid", attachedServers, d.application.ID()); err != nil || len(attached) == 0 {
+		if attached, err = models.List[models.Server](u.Ctx, "ctid", attachedServers, d.application.ID()); err != nil || len(attached) == 0 {
 			return err
 		}
 		table := "standalone_dockers"
 		if d.application.Text("destination_type") == apiwrite.ModelOf("swarm_docker").Class {
 			table = "swarm_dockers"
 		}
-		primary, err = u.List("server", "id", "id=(SELECT server_id FROM "+table+" WHERE id=$1)", d.application.Raw("destination_id"))
+		primary, err = models.List[models.Server](u.Ctx, "id", "id=(SELECT server_id FROM "+table+" WHERE id=$1)", d.application.Raw("destination_id"))
 		return err
 	})
 	if len(primary) == 0 {
 		return
 	}
-	proxy := func(server *apiwrite.Record) string { return apiwrite.String(apiwrite.ServerProxy(server).Get("type")) }
+	proxy := func(server *models.Server) string {
+		attributes, _ := server.Proxy.Decode().(*apiwrite.Map)
+		return apiwrite.String(attributes.Get("type"))
+	}
 	routes := func(kind string) bool { return kind == "TRAEFIK" || kind == "CADDY" }
 	own := proxy(primary[0])
 	for _, server := range attached {
-		other, name := proxy(server), server.Text("name")
+		other, name := proxy(server), server.Name
 		if routes(own) && routes(other) && own != other {
 			d.warn("%s", "Warning: The primary server uses "+own+" and "+name+" uses "+other+". All servers of an application must use the same proxy, because they share the same proxy labels. The domains of this application will not work through the proxy on "+name+".")
 		}
@@ -137,15 +141,15 @@ func (d *deployment) passesBuildVariables() bool { return d.buildPack != "docker
 func (d *deployment) validateEnvironmentVariableKeys(buildsImage bool) {
 	builds := d.passesBuildVariables()
 	for _, variable := range d.ownVariables(storedOrder, "") {
-		key := variable.Text("key")
+		key := variable.Key
 		if validKey(key) {
 			continue
 		}
-		inBuild := yes(variable, "is_buildtime")
+		inBuild := variable.IsBuildtime
 		if key == "" || strings.ContainsAny(key, "=\n\r\x00") || inBuild && builds && buildsImage && !legacyKeyPattern.MatchString(key) {
 			d.validBuildtimeKey(key, "the deployment environment")
 		}
-		d.warnAboutLegacyKey(key, inBuild, yes(variable, "is_runtime"), builds)
+		d.warnAboutLegacyKey(key, inBuild, variable.IsRuntime, builds)
 	}
 }
 
@@ -174,13 +178,13 @@ func (d *deployment) warnAboutLegacyKey(key string, inBuild, atRuntime, builds b
 // ensureWebhookPreviewDeploymentsAreEnabled: production values are withheld from a fork only while both settings are on,
 // so a queued preview that starts after one was turned off would get them.
 func (d *deployment) ensureWebhookPreviewDeploymentsAreEnabled() {
-	if d.pullRequest == 0 || !yes(d.row, "is_webhook") {
+	if d.pullRequest == 0 || !d.row.IsWebhook {
 		return
 	}
-	if !yes(d.setting, "is_preview_deployments_enabled") {
+	if !d.setting.IsPreviewDeploymentsEnabled {
 		throw(failure("Preview deployments were disabled after the webhook queued this deployment, so it did not start."))
 	}
-	if (d.preview == nil || !yes(d.preview, "is_same_repository")) && !yes(d.setting, "is_pr_deployments_public_enabled") {
+	if !d.sameRepository() && !d.setting.IsPrDeploymentsPublicEnabled {
 		throw(failure("Public PR deployments were disabled after the webhook queued this preview of a fork, so it did not start."))
 	}
 }
@@ -188,8 +192,8 @@ func (d *deployment) ensureWebhookPreviewDeploymentsAreEnabled() {
 // previewUsesProductionValues: public pull requests can run code of a fork, so they get no production values. A preview
 // from before v4.5.1 keeps them.
 func (d *deployment) previewUsesProductionValues() bool {
-	public := yes(d.setting, "is_preview_deployments_enabled") && yes(d.setting, "is_pr_deployments_public_enabled")
-	return yes(d.setting, "use_production_values_in_previews") && !public || d.preview != nil && yes(d.preview, "keeps_production_values")
+	public := d.setting.IsPreviewDeploymentsEnabled && d.setting.IsPrDeploymentsPublicEnabled
+	return d.setting.UseProductionValuesInPreviews && !public || d.preview != nil && d.preview.KeepsProductionValues
 }
 
 // previewGetsProductionFallback is previewGetsProductionRuntimeFallback(): with at least one runtime preview variable, a
@@ -206,28 +210,28 @@ func (d *deployment) previewIDsWithProductionValues() map[int64]bool {
 	}
 	ids := map[int64]bool{}
 	if d.pullRequest != 0 && !d.previewUsesProductionValues() {
-		withValue := func(preview bool) []*apiwrite.Record {
-			return slices.DeleteFunc(d.variables(preview, storedOrder, ""), func(variable *apiwrite.Record) bool {
+		withValue := func(preview bool) []*models.EnvironmentVariable {
+			return slices.DeleteFunc(d.variables(preview, storedOrder, ""), func(variable *models.EnvironmentVariable) bool {
 				value := d.storedValue(variable)
 				return value == nil || php.Blank(*value)
 			})
 		}
-		production := map[string]*apiwrite.Record{}
+		production := map[string]*models.EnvironmentVariable{}
 		for _, variable := range withValue(false) {
-			production[variable.Text("key")] = variable
+			production[variable.Key] = variable
 		}
 		previews := withValue(true)
 		d.withOwner(func(owner *envvars.Owner) error {
 			for _, variable := range previews {
-				same := yes(variable, "is_production_value_copy")
-				if other := production[variable.Text("key")]; !same && other != nil {
+				same := variable.IsProductionValueCopy
+				if other := production[variable.Key]; !same && other != nil {
 					var err error
 					if same, err = owner.HasSameValue(variable, other); err != nil {
 						return err
 					}
 				}
 				if same {
-					ids[variable.ID()] = true
+					ids[variable.ID] = true
 				}
 			}
 			return nil
@@ -245,8 +249,8 @@ func (d *deployment) warnAboutPreviewVariablesNotPassed() {
 	previews, withheld := d.variables(true, storedOrder, ""), d.previewIDsWithProductionValues()
 	var skipped []string
 	for _, variable := range previews {
-		if withheld[variable.ID()] && !d.generatedByCompose(variable) {
-			skipped = append(skipped, variable.Text("key"))
+		if withheld[variable.ID] && !d.generatedByCompose(variable) {
+			skipped = append(skipped, variable.Key)
 		}
 	}
 	if len(skipped) > 0 {
@@ -256,14 +260,14 @@ func (d *deployment) warnAboutPreviewVariablesNotPassed() {
 	fallback := d.previewGetsProductionFallback()
 	var missing []string
 	for _, variable := range d.variables(false, storedOrder, "") {
-		key, atRuntime := variable.Text("key"), yes(variable, "is_runtime")
+		key, atRuntime := variable.Key, variable.IsRuntime
 		if hasKey(previews, key) || d.generatedByCompose(variable) {
 			continue
 		}
 		switch {
 		case atRuntime && !fallback:
 			missing = append(missing, key)
-		case yes(variable, "is_buildtime") && d.passesBuildVariables():
+		case variable.IsBuildtime && d.passesBuildVariables():
 			if atRuntime {
 				key += " (at build time)"
 			}
@@ -278,8 +282,8 @@ func (d *deployment) warnAboutPreviewVariablesNotPassed() {
 }
 
 // withoutLegacyKeys is withoutLegacyEnvironmentVariableKeys(). validateEnvironmentVariableKeys() warns about them.
-func (d *deployment) withoutLegacyKeys(variables []*apiwrite.Record) []*apiwrite.Record {
-	return slices.DeleteFunc(slices.Clone(variables), func(variable *apiwrite.Record) bool { return !validKey(variable.Text("key")) })
+func (d *deployment) withoutLegacyKeys(variables []*models.EnvironmentVariable) []*models.EnvironmentVariable {
+	return slices.DeleteFunc(slices.Clone(variables), func(variable *models.EnvironmentVariable) bool { return !validKey(variable.Key) })
 }
 
 // withoutDottedVariables is withoutDottedBuildVariables(). Nixpacks and Railpack cut a name at the first dot, and dash

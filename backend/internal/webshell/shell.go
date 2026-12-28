@@ -16,6 +16,7 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/sshkeys"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // Shell makes the shared props of HandleInertiaRequests::share() .
@@ -137,9 +138,8 @@ func popups(c *webauth.Context) (any, error) {
 	}
 	var announcement any
 	if text, ok := c.App.Table.Announcements[c.App.Version]; ok {
-		var read bool
-		if err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM user_changelog_reads WHERE user_id=$1 AND release_tag=$2)`,
-			c.User.ID, "announcement:"+c.App.Version).Scan(&read); err != nil {
+		read, err := models.Exists[models.UserChangelogRead](c, "user_id=$1 AND release_tag=$2", c.User.ID, "announcement:"+c.App.Version)
+		if err != nil {
 			return nil, err
 		}
 		if !read {

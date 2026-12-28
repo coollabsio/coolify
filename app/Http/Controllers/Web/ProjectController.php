@@ -33,11 +33,9 @@ class ProjectController extends Controller
 
         $user = auth()->user();
 
-        $binary = config('ui.go_web_projects');
-        $projects = $binary ? app(ListProjects::class)->withGoSummaries($user, $binary) : null;
-        $page = Inertia::render('Project/Index', [
+        return Inertia::render('Project/Index', [
             'title' => 'Projects | Coolify',
-            'projects' => $projects ?? ListProjects::run($user, absolute: false),
+            'projects' => ListProjects::run($user, absolute: false),
             'viewMode' => $this->listView('projects', 'grid'),
             'canCreate' => Gate::allows('createAnyResource'),
             'urls' => [
@@ -47,14 +45,6 @@ class ProjectController extends Controller
                 'onboarding' => route('onboarding', absolute: false),
             ],
         ]);
-        if (! $binary) {
-            return $page;
-        }
-
-        $response = $page->toResponse(request());
-        $response->headers->set('X-Coolify-Project-Summary', $projects === null ? 'php' : 'go');
-
-        return $response;
     }
 
     /**

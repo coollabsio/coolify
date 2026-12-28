@@ -23,6 +23,7 @@ import (
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
 
 // Deps are the parts of live.Deps that the load needs.
@@ -159,13 +160,13 @@ func (l *load) read(ctx context.Context, id int64) error {
 			}
 			l.app = rows[0]
 		}
-		settings, err := u.List("application_setting", "id", "application_id=$1", id)
+		settings, err := models.List[models.ApplicationSetting](u.Ctx, "id", "application_id=$1", id)
 		if err != nil {
 			return err
 		}
 		if len(settings) > 0 {
-			l.shallow = apiwrite.Bool(settings[0].Raw("is_git_shallow_clone_enabled"))
-			l.submodules = apiwrite.Bool(settings[0].Raw("is_git_submodules_enabled"))
+			l.shallow = settings[0].IsGitShallowCloneEnabled
+			l.submodules = settings[0].IsGitSubmodulesEnabled
 		}
 		return u.Tx.QueryRowContext(ctx, `SELECT coalesce(d.server_id, w.server_id) FROM applications a
  LEFT JOIN standalone_dockers d ON d.id=a.destination_id AND a.destination_type='App\Models\StandaloneDocker'

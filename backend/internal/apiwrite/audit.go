@@ -44,6 +44,11 @@ func Redact(value any) any {
 	switch v := value.(type) {
 	case string:
 		return StripURLCredentials(v)
+	case *string: // A nullable field of a model.
+		if v == nil {
+			return nil
+		}
+		return StripURLCredentials(*v)
 	case []string:
 		out := make([]any, len(v))
 		for i := range v {

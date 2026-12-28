@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"app/internal/apiwrite"
+	"app/models"
 )
 
 const (
@@ -22,14 +23,14 @@ func entry(u *apiwrite.Unit, level, message string) *apiwrite.Map {
 	return apiwrite.M("at", u.Now().Format(isoTime), "level", level, "message", message)
 }
 
-func isRunning(u *apiwrite.Unit, server *apiwrite.Record) bool {
+func isRunning(u *apiwrite.Unit, server *models.Server) bool {
 	migration := section(Metadata(server), "migration")
 	text, _ := migration.Get("started_at").(string)
 	started, err := time.Parse(isoTime, text)
 	return migration.Get("status") == "running" && err == nil && started.After(u.Now().Add(-staleAfter))
 }
 
-func writeMigration(u *apiwrite.Unit, server *apiwrite.Record, migration *apiwrite.Map) error {
+func writeMigration(u *apiwrite.Unit, server *models.Server, migration *apiwrite.Map) error {
 	limited, err := limitStoredSize(migration)
 	if err != nil {
 		return err

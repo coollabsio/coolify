@@ -19,6 +19,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/remote"
 	"app/internal/stopping"
+	"app/models"
 )
 
 // start collects the commands of one start. They run as one script.
@@ -76,10 +77,12 @@ func (s *start) prepare(ctx context.Context) error {
 		}
 	}
 
-	var persistent, files []*apiwrite.Record
+	var persistent []*models.LocalPersistentVolume
+	var files []*apiwrite.Record
 	if err := s.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		if persistent, err = s.volumes(u, "local_persistent_volume"); err == nil {
-			files, err = s.volumes(u, "local_file_volume")
+		const mine = "resource_type=$1 AND resource_id=$2"
+		if persistent, err = models.List[models.LocalPersistentVolume](u.Ctx, "id", mine, s.Model.Class, s.ID()); err == nil {
+			files, err = u.List("local_file_volume", "id", mine, s.Model.Class, s.ID())
 		}
 		return err
 	}); err != nil {
@@ -177,7 +180,7 @@ func (s *start) option(name string, fallback int) any {
 	return fallback
 }
 
-func (s *start) compose(u *apiwrite.Unit, persistent, files []*apiwrite.Record) (string, error) {
+func (s *start) compose(u *apiwrite.Unit, persistent []*models.LocalPersistentVolume, files []*apiwrite.Record) (string, error) {
 	uuid := s.UUID()
 	sqlEngine := s.is("postgresql", "mysql", "mariadb")
 	service := php.Map("image", s.Text("image"))
@@ -209,11 +212,11 @@ func (s *start) compose(u *apiwrite.Unit, persistent, files []*apiwrite.Record) 
 		service.Set("cpuset", cpus)
 	}
 	if s.server.LogDrain.Valid && apiwrite.Bool(s.Raw("is_log_drain_enabled")) {
-		settings, err := u.List("server_setting", "id", "id=$1", s.server.Settings.ID)
-		if err != nil || len(settings) == 0 {
+		settings, err := models.Find[models.ServerSetting](u.Ctx, s.server.Settings.ID)
+		if err != nil || settings == nil {
 			return "", errors.Join(err, errNoServer)
 		}
-		service.Set("logging", composestore.LogDrain(settings[0]))
+		service.Set("logging", composestore.LogDrain(settings, u.Crypt))
 	}
 	if ports := s.Raw("ports_mappings"); ports != nil && !s.is("sqlite") {
 		service.Set("ports", php.Strings(strings.Split(apiwrite.String(ports), ",")...))
@@ -309,8 +312,8 @@ func redact(text string) string { return remote.Redact(text, nil, nil) }
 
 // scanImage queues a scan when the server scans images. A failure does not fail the start.
 func (s *start) scanImage(ctx context.Context) {
-	var enabled bool
-	if err := s.DB.QueryRowContext(ctx, "SELECT coalesce(is_image_scan_enabled, false) FROM server_settings WHERE id=$1", s.server.Settings.ID).Scan(&enabled); err != nil || !enabled {
+	enabled, err := models.Value[models.ServerSetting, bool](s.Write.Context(ctx), "is_image_scan_enabled", "id=$1", s.server.Settings.ID)
+	if err != nil || !enabled {
 		return
 	}
 	_ = s.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\ScanResourceImagesJob`, Delay: 30 * time.Second, Args: handoff.Args{

@@ -33,12 +33,12 @@ func ensureRunnerGroup(ctx context.Context, d *live.Deps, app int64) (standard b
 	if err != nil {
 		return false, err
 	}
-	groups, err := column[int64](ctx, d.DB, `SELECT coalesce(runner_group_id, 0) FROM github_apps WHERE id=$1`, app)
+	group, err := runnerGroup(ctx, d, app)
 	if err != nil {
 		return false, err
 	}
-	if len(groups) > 0 && groups[0] != 0 {
-		reply, err := api.do(ctx, http.MethodGet, "/orgs/"+organization+"/actions/runner-groups/"+strconv.FormatInt(groups[0], 10), nil)
+	if group != 0 {
+		reply, err := api.do(ctx, http.MethodGet, "/orgs/"+organization+"/actions/runner-groups/"+strconv.FormatInt(group, 10), nil)
 		if err != nil {
 			return false, err
 		}

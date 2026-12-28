@@ -21,6 +21,7 @@ import (
 	"app/internal/schedule"
 	"app/internal/stopping"
 	"app/internal/throttle"
+	"app/models"
 )
 
 const (
@@ -157,20 +158,17 @@ func (r *taskRun) update(ctx context.Context, values *apiwrite.Map) error {
 	if r.execution == 0 {
 		return nil
 	}
-	return updateRow(ctx, r.Deps, "scheduled_task_execution", r.execution, values)
+	return updateRow[models.ScheduledTaskExecution](ctx, r.Deps, r.execution, values)
 }
 
 // updateRow is $model->update(). PHP writes nothing when the row was deleted meanwhile.
-func updateRow(ctx context.Context, d *live.Deps, kind string, id int64, values *apiwrite.Map) error {
+func updateRow[T models.Model](ctx context.Context, d *live.Deps, id int64, values *apiwrite.Map) error {
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		rec, err := u.Load(kind, "id=$1", id)
-		if err != nil || rec == nil {
+		row, err := models.Load[T](u.Ctx, "id=$1", id)
+		if err != nil || row == nil {
 			return err
 		}
-		if err := rec.Fill(values); err != nil {
-			return err
-		}
-		return u.Save(rec)
+		return models.Update(u.Ctx, row, values)
 	})
 }
 
@@ -194,9 +192,9 @@ func (r *taskRun) run(ctx context.Context) error {
 		return errors.New(`Attempt to read property "settings" on null`)
 	}
 	if err := r.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		rec, err := u.Create("scheduled_task_execution", apiwrite.M("uuid", executionID(ctx, 24), "scheduled_task_id", r.id, "started_at", stamp(r.started), "retry_count", int64(0)))
+		execution, err := models.Create[models.ScheduledTaskExecution](u.Ctx, apiwrite.M("uuid", executionID(ctx, 24), "scheduled_task_id", r.id, "started_at", stamp(r.started), "retry_count", int64(0)))
 		if err == nil {
-			r.execution = rec.ID()
+			r.execution = execution.ID
 		}
 		return err
 	}); err != nil {

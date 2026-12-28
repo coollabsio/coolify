@@ -11,6 +11,7 @@ import (
 	"app/internal/gitsource"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 var githubFields = []string{"name", "organization", "api_url", "html_url", "custom_user", "custom_port", "app_id",
@@ -19,14 +20,14 @@ var githubFields = []string{"name", "organization", "api_url", "html_url", "cust
 const organizationRule = `regex:/\A[^\s\/?#]+\z/`
 
 func teamKey(c *apiwrite.Call, uuid any, message string) (int64, error) {
-	key, err := c.Load("private_key", "uuid=$1 AND team_id=$2", apiwrite.String(uuid), c.P.TeamID)
+	key, err := models.Load[models.PrivateKey](c.Ctx, "uuid=$1 AND team_id=$2", apiwrite.String(uuid), c.P.TeamID)
 	if err != nil {
 		return 0, err
 	}
 	if key == nil {
 		return 0, apiwrite.FailMessage(404, message)
 	}
-	return key.ID(), nil
+	return key.ID, nil
 }
 
 // CreateGithub is GithubController::create_github_app().

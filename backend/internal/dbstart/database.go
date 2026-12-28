@@ -14,6 +14,7 @@ import (
 	"app/internal/secretmanager"
 	"app/internal/serverstate"
 	"app/internal/stopping"
+	"app/models"
 )
 
 const databaseDirectory = "/data/coolify/databases/"
@@ -109,14 +110,9 @@ func (db *Database) conf(field string) string {
 	return ""
 }
 
-// volumes reads the persistent volumes or the files of the database.
-func (db *Database) volumes(u *apiwrite.Unit, kind string) ([]*apiwrite.Record, error) {
-	return u.List(kind, "id", "resource_type=$1 AND resource_id=$2", db.Model.Class, db.ID())
-}
-
 // variable is an environment variable of a database with its resolved value.
 type variable struct {
-	record *apiwrite.Record
+	record *models.EnvironmentVariable
 	key    string
 	stored string // Without the shared variables.
 	value  string
@@ -145,8 +141,8 @@ func (db *Database) variables(u *apiwrite.Unit) ([]variable, error) {
 	return list, nil
 }
 
-func resolve(u *apiwrite.Unit, owner *envvars.Owner, secrets *secretmanager.Resolver, record *apiwrite.Record) (variable, error) {
-	v := variable{record: record, key: record.Text("key"), null: true}
+func resolve(u *apiwrite.Unit, owner *envvars.Owner, secrets *secretmanager.Resolver, record *models.EnvironmentVariable) (variable, error) {
+	v := variable{record: record, key: record.Key, null: true}
 	stored, err := envvars.Value(u, record)
 	if err != nil {
 		return v, err

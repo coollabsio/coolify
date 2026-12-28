@@ -8,6 +8,7 @@ import (
 	"app/internal/compose"
 	"app/internal/composestore"
 	"app/internal/envvars"
+	"app/models"
 
 	"go.laravel.com/str"
 )
@@ -119,17 +120,14 @@ func applyPrerequisites(c *apiwrite.Unit, service *apiwrite.Record) error {
 	}
 	for field, names := range map[string][]string{"is_gzip_enabled": withoutGzip[name], "is_stripprefix_enabled": withoutStripPrefix[name]} {
 		for _, name := range names {
-			part, err := c.Load("service_application", "service_id=$1 AND name=$2", service.ID(), name)
+			part, err := models.Load[models.ServiceApplication](c.Ctx, "service_id=$1 AND name=$2", service.ID(), name)
 			if err != nil {
 				return err
 			}
 			if part == nil {
 				continue
 			}
-			if err := part.Set(field, false); err != nil {
-				return err
-			}
-			if err := c.Save(part); err != nil {
+			if err := models.Update(c.Ctx, part, apiwrite.M(field, false)); err != nil {
 				return err
 			}
 		}

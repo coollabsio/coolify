@@ -6,6 +6,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/handoff"
+	"app/models"
 )
 
 // Held is a deployment of a push that waits until the file of the same push is applied.
@@ -15,8 +16,8 @@ type Held struct {
 }
 
 // HeldOf reads the held deployments of a revision.
-func HeldOf(revision *apiwrite.Record) []Held {
-	list, _ := revision.Get("held_deployments").([]any)
+func HeldOf(revision *models.EnvironmentConfigRevision) []Held {
+	list, _ := revision.HeldDeployments.Decode().([]any)
 	var held []Held
 	for _, item := range list {
 		if entry, ok := item.(*apiwrite.Map); ok {
@@ -71,7 +72,7 @@ func (l *Link) Deploy(u *apiwrite.Unit, held []Held) error {
 }
 
 func (l *Link) application(u *apiwrite.Unit, uuid string) (*apiwrite.Record, error) {
-	return u.Load("application", "environment_id=$1 AND uuid=$2", l.Raw("environment_id"), uuid)
+	return u.Load("application", "environment_id=$1 AND uuid=$2", l.EnvironmentID, uuid)
 }
 
 func recordFailed(u *apiwrite.Unit, app *apiwrite.Record, commit any, message string) error {
@@ -86,17 +87,17 @@ func recordFailed(u *apiwrite.Unit, app *apiwrite.Record, commit any, message st
 	if app.Raw("destination_type") == `App\Models\SwarmDocker` {
 		table = "swarm_dockers"
 	}
-	servers, err := u.List("server", "id", "id=(SELECT server_id FROM "+table+" WHERE id=$1)", app.Raw("destination_id"))
+	servers, err := models.List[models.Server](u.Ctx, "id", "id=(SELECT server_id FROM "+table+" WHERE id=$1)", app.Raw("destination_id"))
 	if err != nil {
 		return err
 	}
 	attributes := apiwrite.M("application_id", app.ID(), "application_name", app.Get("name"), "server_id", nil, "server_name", nil,
 		"destination_id", app.Raw("destination_id"), "deployment_uuid", uuid, "commit", commit, "is_webhook", true, "status", deployqueue.Failed)
 	if len(servers) == 1 {
-		attributes.Set("server_id", servers[0].ID())
-		attributes.Set("server_name", servers[0].Get("name"))
+		attributes.Set("server_id", servers[0].ID)
+		attributes.Set("server_name", servers[0].Name)
 	}
-	deployment, err := u.Create("application_deployment_queue", attributes)
+	deployment, err := models.Create[models.ApplicationDeploymentQueue](u.Ctx, attributes)
 	if err != nil {
 		return err
 	}
@@ -105,18 +106,16 @@ func recordFailed(u *apiwrite.Unit, app *apiwrite.Record, commit any, message st
 
 // Fail is ConfigRevisions::fail(): it marks the revision failed, fails its held deployments and notifies the team. With
 // from, it changes only a revision that still has one of these statuses.
-func (l *Link) Fail(u *apiwrite.Unit, revision *apiwrite.Record, reason string, from ...string) error {
+func (l *Link) Fail(u *apiwrite.Unit, revision *models.EnvironmentConfigRevision, reason string, from ...string) error {
 	if len(from) > 0 {
-		failed, err := move(u, revision.ID(), from, Failed, ", error=$5", reason)
+		failed, err := move(u, revision.ID, from, Failed, ", error=$5", reason)
 		if err != nil || !failed {
 			return err
 		}
-		if err := u.Refresh(revision); err != nil {
+		if err := models.Refresh(u.Ctx, revision); err != nil {
 			return err
 		}
-	} else if err := revision.Fill(apiwrite.M("status", Failed, "error", reason)); err != nil {
-		return err
-	} else if err := u.Save(revision); err != nil {
+	} else if err := models.Update(u.Ctx, revision, apiwrite.M("status", Failed, "error", reason)); err != nil {
 		return err
 	}
 	for _, h := range HeldOf(revision) {
@@ -131,14 +130,14 @@ func (l *Link) Fail(u *apiwrite.Unit, revision *apiwrite.Record, reason string, 
 			return err
 		}
 	}
-	if revision.Raw("trigger") != "api" {
+	if revision.Trigger != "api" {
 		l.notify(u, revision, "ConfigApplyFailed")
 	}
 	return nil
 }
 
-func (l *Link) notify(u *apiwrite.Unit, revision *apiwrite.Record, class string) {
+func (l *Link) notify(u *apiwrite.Unit, revision *models.EnvironmentConfigRevision, class string) {
 	u.Dispatch(handoff.Job{Class: `App\Notifications\ProjectConfig\` + class, Args: handoff.Args{
-		"notifiable": handoff.Model("Team", l.Team), "revision": handoff.Model("EnvironmentConfigRevision", revision.ID()),
+		"notifiable": handoff.Model("Team", l.Team), "revision": handoff.Model("EnvironmentConfigRevision", revision.ID),
 	}})
 }

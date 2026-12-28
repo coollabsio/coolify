@@ -12,6 +12,7 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const sentinelContainer = "coolify-sentinel"
@@ -175,7 +176,7 @@ func (s *Server) saveSentinel(c *webauth.Context, alwaysAudit bool) (changed []s
 		values.Set(field[0], scalar(in, field[0]))
 		columns.Set(field[1], scalar(in, field[0]))
 	}
-	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		if err := webaction.Validate(apiwrite.Input{Map: values}, nil,
 			apiwrite.F("sentinelToken", "required", "string", "max:500", `regex:/\A[a-zA-Z0-9._\-+=\/]+\z/`),
 			apiwrite.F("sentinelCustomUrl", "nullable", "url"),
@@ -184,13 +185,7 @@ func (s *Server) saveSentinel(c *webauth.Context, alwaysAudit bool) (changed []s
 			apiwrite.F("logArchiveRetentionDays", "sometimes", "required", "integer", "min:1", "max:365")); err != nil {
 			return err
 		}
-		for _, column := range columns.Keys() {
-			if err := settings.Set(column, columns.Get(column)); err != nil {
-				return err
-			}
-		}
-		changed = settings.ChangedFields()
-		if err := u.Save(settings); err != nil || len(changed) == 0 && !alwaysAudit {
+		if changed, err = ChangeSettings(u, settings, columns); err != nil || len(changed) == 0 && !alwaysAudit {
 			return err
 		}
 		return u.Audit("ui.server.sentinel.updated", AuditContext(server, "changed_fields", changed))
@@ -254,7 +249,7 @@ func SentinelCommand(c *webauth.Context) (*webauth.Response, error) {
 		return s.sentinelFailure(c, false, webaction.Refusal(reason))
 	}
 	event, answer, restarting := "restarted", toast{kind: "info", html: "Restarting Sentinel."}, true
-	run := func(u *apiwrite.Unit, _, _ *apiwrite.Record) error {
+	run := func(u *apiwrite.Unit, _ *models.Server, _ *models.ServerSetting) error {
 		var image any
 		if s.local(c) {
 			image = in.Get("customImage")
@@ -267,32 +262,41 @@ func SentinelCommand(c *webauth.Context) (*webauth.Response, error) {
 	switch command {
 	case "regenerate-token":
 		event, answer.kind, answer.html = "token_regenerated", "success", "Token regenerated. Restarting Sentinel."
-		run = func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-			if err := u.GenerateSentinelToken(settings, server); err != nil {
+		run = func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
+			row, err := models.Record(u.Ctx, server)
+			if err != nil {
 				return err
 			}
-			return u.Save(settings)
+			record, err := models.Record(u.Ctx, settings)
+			if err != nil {
+				return err
+			}
+			if err := u.GenerateSentinelToken(record, row); err != nil {
+				return err
+			}
+			return u.Save(record)
 		}
 	case "restore-defaults":
 		restarting = false
 		event, answer.kind, answer.html = "defaults_restored", "success", "Default Sentinel configuration restored. Restarting Sentinel."
-		run = func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-			address, err := u.SentinelURL(server)
+		run = func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
+			row, err := models.Record(u.Ctx, server)
 			if err != nil {
 				return err
 			}
-			if err := settings.Fill(apiwrite.M("sentinel_custom_url", address, "sentinel_metrics_refresh_rate_seconds", 10, "sentinel_metrics_history_days", 7,
-				"sentinel_push_interval_seconds", 60, "is_sentinel_debug_enabled", false)); err != nil {
+			address, err := u.SentinelURL(row)
+			if err != nil {
 				return err
 			}
-			if err := u.SaveQuietly(settings); err != nil {
+			if err := models.UpdateQuietly(u.Ctx, settings, apiwrite.M("sentinel_custom_url", address, "sentinel_metrics_refresh_rate_seconds", 10, "sentinel_metrics_history_days", 7,
+				"sentinel_push_interval_seconds", 60, "is_sentinel_debug_enabled", false)); err != nil {
 				return err
 			}
 			u.RestartSentinel(s.ID)
 			return nil
 		}
 	}
-	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		if err := run(u, server, settings); err != nil {
 			return err
 		}
@@ -313,11 +317,8 @@ func (s *Server) toggleBuildSentinel(c *webauth.Context) (*webauth.Response, err
 		return nil, &webauth.Abort{Status: http.StatusUnprocessableEntity}
 	}
 	enabled := !s.Is("is_build_server_sentinel_enabled")
-	err := s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-		if err := settings.Set("is_build_server_sentinel_enabled", enabled); err != nil {
-			return err
-		}
-		if err := u.Save(settings); err != nil {
+	err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
+		if err := models.Update(u.Ctx, settings, apiwrite.M("is_build_server_sentinel_enabled", enabled)); err != nil {
 			return err
 		}
 		return u.Audit("ui.server.sentinel.updated", AuditContext(server, "changed_fields", []string{"is_build_server_sentinel_enabled"}))

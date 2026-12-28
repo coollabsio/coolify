@@ -12,6 +12,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/resourcestatus"
 	"app/internal/stopping"
+	"app/models"
 )
 
 // resourcesSQL selects the class, id and server of all resources that are not deleted. PHP loads them with the
@@ -135,16 +136,6 @@ func (m *manager) dueSchedules(ctx context.Context, kind string, list []*schedul
 	return due
 }
 
-func (m *manager) delete(ctx context.Context, kind string, id int64) error {
-	return m.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		rec, err := u.Load(kind, "id = $1", id)
-		if err != nil {
-			return err
-		}
-		return u.Delete(rec)
-	})
-}
-
 // removeBackup deletes the schedule of a deleted database. While DeleteResourceJob still has to delete the backup files,
 // the schedule stays, because the job finds the files with it.
 func (m *manager) removeBackup(ctx context.Context, b *scheduled) error {
@@ -163,7 +154,7 @@ func (m *manager) removeBackup(ctx context.Context, b *scheduled) error {
 			return nil
 		}
 	}
-	if err := m.delete(ctx, "scheduled_database_backup", b.id); err != nil {
+	if err := deleteRow[models.ScheduledDatabaseBackup](ctx, m.Deps, b.id); err != nil {
 		return err
 	}
 	m.skip("backup", "database_or_server_deleted", b.id)
@@ -171,7 +162,7 @@ func (m *manager) removeBackup(ctx context.Context, b *scheduled) error {
 }
 
 func (m *manager) removeTask(ctx context.Context, t *scheduled) error {
-	if err := m.delete(ctx, "scheduled_task", t.id); err != nil {
+	if err := deleteRow[models.ScheduledTask](ctx, m.Deps, t.id); err != nil {
 		return err
 	}
 	m.skip("task", "resource_or_server_deleted", t.id)
@@ -319,7 +310,7 @@ func (m *manager) volumeBackup(ctx context.Context, b *scheduled) error {
 	if !s.functional {
 		reason = "server_not_functional"
 	} else if m.Instance.Cloud && b.team != 0 {
-		paid, err := column[bool](ctx, m.Deps, `SELECT COALESCE(stripe_invoice_paid, false) FROM subscriptions WHERE team_id = $1 ORDER BY id LIMIT 1`, b.team)
+		paid, err := models.Pluck[models.Subscription, bool](m.Write.Context(ctx), "stripe_invoice_paid", "id LIMIT 1", "team_id = $1", b.team)
 		if err != nil {
 			return err
 		}

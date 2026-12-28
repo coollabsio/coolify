@@ -22,6 +22,7 @@ import (
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/models"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -228,7 +229,7 @@ func AddVolume(m *mounts) (*webauth.Response, error) {
 		"is_external", existing, "is_preview_suffix_enabled", !existing)); err != nil {
 		return nil, err
 	}
-	taken, err := m.Unit.Exists("local_persistent_volumes WHERE name=$1 AND resource_id=$2 AND resource_type=$3", volume.Raw("name"), m.owner.ID(), m.owner.Model.Class)
+	taken, err := models.Exists[models.LocalPersistentVolume](m.Unit.Ctx, "name=$1 AND resource_id=$2 AND resource_type=$3", volume.Raw("name"), m.owner.ID(), m.owner.Model.Class)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +247,7 @@ func AddVolume(m *mounts) (*webauth.Response, error) {
 
 // addMount creates a file, a directory or a host file mount. message and tab are for the answer.
 func (m *mounts) addMount(message, tab, host, mount string, more ...any) (*webauth.Response, error) {
-	taken, err := m.Unit.Exists("local_file_volumes WHERE fs_path=$1 AND mount_path=$2 AND resource_id=$3 AND resource_type=$4", host, mount, m.owner.ID(), m.owner.Model.Class)
+	taken, err := models.Exists[models.LocalFileVolume](m.Unit.Ctx, "fs_path=$1 AND mount_path=$2 AND resource_id=$3 AND resource_type=$4", host, mount, m.owner.ID(), m.owner.Model.Class)
 	if err != nil {
 		return nil, err
 	}
@@ -675,7 +676,7 @@ func ConvertFile(f *fileCall) (*webauth.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		if settings != nil && apiwrite.Bool(settings.Raw("is_preserve_repository_enabled")) {
+		if settings != nil && settings.IsPreserveRepositoryEnabled {
 			changes = append(changes, "is_based_on_git", true)
 		}
 	}

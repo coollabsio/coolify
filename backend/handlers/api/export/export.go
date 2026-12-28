@@ -2,13 +2,12 @@
 package export
 
 import (
-	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"os"
 
 	"app/internal/api"
+	"app/internal/config"
 	"app/internal/cryptreader"
 	"app/internal/export"
 )
@@ -59,7 +58,7 @@ func serve(c *api.Context, where, only, missing string) {
 		return
 	}
 	// The directory of the PHP application has the service templates.
-	root := cmp.Or(os.Getenv("COOLIFY_ROOT"), "..")
+	root := config.Get().Paths.Root
 	x := export.Exporter{Ctx: c.R.Context(), Tx: tx, Crypt: enc, Root: root}
 	file, err := x.Export(s, c.P, only)
 	if err != nil {

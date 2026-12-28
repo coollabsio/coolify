@@ -6,16 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"time"
 
-	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/containerstatus"
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/models"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/urls"
 )
@@ -36,11 +36,7 @@ func sendVerification(ctx context.Context, d *live.Deps, raw json.RawMessage) er
 
 // SendVerificationEmail sends the link that proves the address of a user.
 func SendVerificationEmail(ctx context.Context, d *live.Deps, id int64) error {
-	var user *apiwrite.Record
-	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		user, err = u.Load("user", "id=$1", id)
-		return err
-	})
+	user, err := models.Find[models.User](d.Write.Context(ctx), id)
 	if err != nil {
 		return err
 	}
@@ -54,9 +50,9 @@ func SendVerificationEmail(ctx context.Context, d *live.Deps, id int64) error {
 	if notify.Provider(settings) == "" {
 		return errors.New("No email settings found.")
 	}
-	email := user.Text("email")
-	links := urls.Generator{Root: notify.BaseURL(settings), Key: os.Getenv("APP_KEY")}
-	link, err := links.TemporarySignedURLUntil(fmt.Sprintf("/email/verify/%d/%x", user.ID(), sha256.Sum256([]byte(email))), d.Now().Add(time.Hour), nil)
+	email := user.Email
+	links := urls.Generator{Root: notify.BaseURLOf(settings), Key: config.Get().App.Key}
+	link, err := links.TemporarySignedURLUntil(fmt.Sprintf("/email/verify/%d/%x", user.ID, sha256.Sum256([]byte(email))), d.Now().Add(time.Hour), nil)
 	if err != nil {
 		return err
 	}

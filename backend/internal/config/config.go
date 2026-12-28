@@ -17,7 +17,7 @@ import (
 	"app/internal/phpvalue"
 )
 
-// Load sets the variables of Environment for this process. Call it first in main. COOLIFY_ROOT is the directory with
+// Load sets the variables of Environment for this process and keeps its Settings. Call it first in main. COOLIFY_ROOT is the directory with
 // .env, release.json and storage, /var/www/html by default.
 func Load() error {
 	root := cmp.Or(os.Getenv("COOLIFY_ROOT"), "/var/www/html")
@@ -30,13 +30,14 @@ func Load() error {
 			return errors.New("cannot set the variable " + name)
 		}
 	}
-	return nil
+	_, err = Use()
+	return err
 }
 
 // Environment returns all variables of the Go programs: those of the container, those of .env that the container does
 // not have, and the settings that Laravel computes from both. The computed settings win.
 func Environment(root string, container []string) (map[string]string, error) {
-	e, err := read(root, container)
+	e, err := readWithFile(root, container)
 	if err != nil {
 		return nil, err
 	}
@@ -89,35 +90,9 @@ func Environment(root string, container []string) (map[string]string, error) {
 	return result, nil
 }
 
-// String is env() of Laravel as text, for a program that called Load: true is "1", and false and null are empty.
-func String(name, fallback string) string {
-	if value, found := os.LookupEnv(name); found {
-		return native(value)
-	}
-	return fallback
-}
-
-// Bool is env() as a condition.
-func Bool(name string, fallback bool) bool {
-	if value, found := os.LookupEnv(name); found {
-		return truthy(native(value))
-	}
-	return fallback
-}
-
-// WorkerKey is the variable that sets an option of the worker that Horizon has too: WORKER_<option>, or HORIZON_<option> of
-// an installation that had PHP. An empty WORKER_ variable counts as not set. Only these options have a meaning in Go:
-// ENABLED, TIMEOUT, MAX_PROCESSES, and <QUEUE>_PROCESSES.
-func WorkerKey(option string) string {
-	if os.Getenv("WORKER_"+option) != "" {
-		return "WORKER_" + option
-	}
-	return "HORIZON_" + option
-}
-
 type environment map[string]string
 
-func read(root string, container []string) (environment, error) {
+func readWithFile(root string, container []string) (environment, error) {
 	e := environment{}
 	for _, variable := range container {
 		if name, value, found := strings.Cut(variable, "="); found {

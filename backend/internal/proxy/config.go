@@ -11,6 +11,7 @@ import (
 	"app/internal/compose/yaml"
 	"app/internal/dockerconf"
 	"app/internal/remote"
+	"app/models"
 )
 
 const (
@@ -74,7 +75,7 @@ func (p *Proxy) checkDashboard(configuration string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return configuration, cache.Put(p.U.Ctx, dashboardKey(p.Server.ID()), available, 0)
+	return configuration, cache.Put(p.U.Ctx, dashboardKey(p.State.ID), available, 0)
 }
 
 func matchesType(kind, configuration string) bool {
@@ -182,18 +183,17 @@ func (p *Proxy) Save(configuration, source string) error {
 // record saves a version when the file differs from the newest version. The first version of a server starts from the
 // file that was saved before the history existed.
 func (p *Proxy) record(configuration, hash, source, previous string) error {
-	const kind = "proxy_configuration_version"
-	id := p.Server.ID()
-	newest, err := p.U.List(kind, "id DESC", "server_id=$1", id)
-	if err != nil || len(newest) > 0 && newest[0].Text("hash") == hash {
+	id := p.State.ID
+	newest, err := models.First[models.ProxyConfigurationVersion](p.U.Ctx, "id DESC", "server_id=$1", id)
+	if err != nil || newest != nil && newest.Hash == hash {
 		return err
 	}
-	if old := Hash(previous); len(newest) == 0 && !apiwrite.Blank(previous) && old != hash {
+	if old := Hash(previous); newest == nil && !apiwrite.Blank(previous) && old != hash {
 		var applied any
 		if p.get("last_applied_settings") == old {
 			applied = p.U.Now()
 		}
-		if _, err := p.U.Create(kind, apiwrite.M("server_id", id, "configuration", previous, "hash", old, "source", "system", "applied_at", applied)); err != nil {
+		if _, err := models.Create[models.ProxyConfigurationVersion](p.U.Ctx, apiwrite.M("server_id", id, "configuration", previous, "hash", old, "source", "system", "applied_at", applied)); err != nil {
 			return err
 		}
 	}
@@ -201,7 +201,7 @@ func (p *Proxy) record(configuration, hash, source, previous string) error {
 	if principal := p.U.Principal(); principal != nil {
 		user = principal.UserID
 	}
-	if _, err := p.U.Create(kind, apiwrite.M("server_id", id, "configuration", configuration, "hash", hash, "source", source, "user_id", user)); err != nil {
+	if _, err := models.Create[models.ProxyConfigurationVersion](p.U.Ctx, apiwrite.M("server_id", id, "configuration", configuration, "hash", hash, "source", source, "user_id", user)); err != nil {
 		return err
 	}
 	_, err = p.U.Tx.ExecContext(p.U.Ctx, `DELETE FROM proxy_configuration_versions WHERE server_id=$1
@@ -220,7 +220,7 @@ func (p *Proxy) destinationNetworks() ([]string, error) {
 
 // strings reads one text column of a query about the server.
 func (p *Proxy) strings(query string) (list []string, err error) {
-	rows, err := p.U.Tx.QueryContext(p.U.Ctx, query, p.Server.ID())
+	rows, err := p.U.Tx.QueryContext(p.U.Ctx, query, p.State.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -257,24 +257,24 @@ func (p *Proxy) generate() (string, error) {
 			names.Append(network)
 		}
 	}
-	var analytics bool
-	if err := p.U.Tx.QueryRowContext(p.U.Ctx, `SELECT coalesce(is_traffic_analytics_enabled, false) FROM server_settings WHERE server_id=$1 ORDER BY id LIMIT 1`, p.Server.ID()).Scan(&analytics); err != nil {
+	settings, err := models.FirstOrFail[models.ServerSetting](p.U.Ctx, "id", "server_id=$1", p.State.ID)
+	if err != nil {
 		return "", err
 	}
 	var config *php.Array
 	switch p.kind() {
 	case Traefik:
-		commands, err := p.accessLog(php.Strings(traefikCommands(swarm)...).Values(), analytics)
+		commands, err := p.accessLog(php.Strings(traefikCommands(swarm)...).Values(), settings.IsTrafficAnalyticsEnabled)
 		if err != nil {
 			return "", err
 		}
 		config = php.Map("name", container, "networks", external, "services", php.Map("traefik", traefikService(swarm, path, names, commands)))
-		if analytics && !swarm {
+		if settings.IsTrafficAnalyticsEnabled && !swarm {
 			config.Array("services").Set("traefik-logrotate", logRotation(path))
 		}
 	case Caddy:
 		service := caddyService(path, names)
-		if analytics {
+		if settings.IsTrafficAnalyticsEnabled {
 			service.Array("volumes").Append(path + ":/traffic")
 		}
 		config = php.Map("networks", external, "services", php.Map("caddy", service))

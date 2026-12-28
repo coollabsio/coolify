@@ -9,10 +9,12 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/deployqueue"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/stopping"
 	"app/internal/storages"
+	"app/models"
 )
 
 // Migration is the result of MigrateResourceToDestination::handle().
@@ -108,8 +110,8 @@ func Migrate(u *apiwrite.Unit, resource *apiwrite.Record, from, to *Destination,
 func hasDomains(u *apiwrite.Unit, resource *apiwrite.Record) (bool, error) {
 	switch resource.Model.Type {
 	case "service":
-		parts, err := u.List("service_application", "id", "service_id=$1", resource.ID())
-		return slices.ContainsFunc(parts, func(part *apiwrite.Record) bool { return !apiwrite.Blank(part.Raw("fqdn")) }), err
+		parts, err := models.List[models.ServiceApplication](u.Ctx, "id", "service_id=$1", resource.ID())
+		return slices.ContainsFunc(parts, func(part *models.ServiceApplication) bool { return !apiwrite.Blank(phpvalue.OrEmpty(part.FQDN)) }), err
 	case "application":
 		list := []string{resource.Text("fqdn")}
 		if resource.Raw("build_pack") == "dockercompose" {
@@ -221,7 +223,7 @@ func hasUnnamedData(u *apiwrite.Unit, database *apiwrite.Record, server *stoppin
 	if kind != "volume" || !apiwrite.PatternOf("VOLUME_NAME_PATTERN").Match(name) {
 		return false, nil
 	}
-	known, err := u.Exists("local_persistent_volumes WHERE resource_type=$1 AND resource_id=$2 AND name=$3", database.Model.Class, database.ID(), name)
+	known, err := models.Exists[models.LocalPersistentVolume](u.Ctx, "resource_type=$1 AND resource_id=$2 AND name=$3", database.Model.Class, database.ID(), name)
 	return !known, err
 }
 

@@ -4,17 +4,18 @@ import (
 	"context"
 	"errors"
 	"log"
-	"os"
 	"time"
 
 	"app/internal/activity"
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/jobs/backups"
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
 
 var errAlreadyRunning = errors.New("Another Coolify upgrade is already running. Wait for it to finish. " +
@@ -28,7 +29,7 @@ func Check(ctx context.Context, d *live.Deps, tries int) error {
 
 // CheckNow is Check for a user who waits for the result: done tells whether the check finished.
 func CheckNow(ctx context.Context, d *live.Deps, tries int) (done bool, err error) {
-	if os.Getenv("APP_ENV") == "local" || d.Instance.Cloud {
+	if config.Get().Local() || d.Instance.Cloud {
 		return false, nil
 	}
 	err = CheckResult(ctx, d)
@@ -41,8 +42,8 @@ func CheckNow(ctx context.Context, d *live.Deps, tries int) (done bool, err erro
 		err = d.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\CheckTraefikVersionJob`})
 	}
 	if err == nil && ok {
-		err = change(ctx, d, func(settings *apiwrite.Record) *apiwrite.Map {
-			return apiwrite.M("new_version_available", settings.Text("update_channel") != "custom" && phpvalue.CompareVersions(v.Coolify, d.Instance.Version) > 0)
+		err = change(ctx, d, func(settings *models.InstanceSettings) *apiwrite.Map {
+			return apiwrite.M("new_version_available", settings.UpdateChannel != "custom" && phpvalue.CompareVersions(v.Coolify, d.Instance.Version) > 0)
 		})
 	}
 	if ctx.Err() != nil {
@@ -57,11 +58,11 @@ func Run(ctx context.Context, d *live.Deps) error {
 	if err := Check(ctx, d, 3); err != nil {
 		return err
 	}
-	settings, err := notify.InstanceSettings(ctx, d)
+	settings, err := notify.Settings(ctx, d)
 	if err != nil {
 		return err
 	}
-	if !apiwrite.Bool(settings.Get("new_version_available")) {
+	if !settings.NewVersionAvailable {
 		return nil
 	}
 	err = update(ctx, d, settings)
@@ -81,7 +82,7 @@ func Run(ctx context.Context, d *live.Deps) error {
 }
 
 // update is UpdateCoolify::handle() of an automatic update.
-func update(ctx context.Context, d *live.Deps, settings *apiwrite.Record) error {
+func update(ctx context.Context, d *live.Deps, settings *models.InstanceSettings) error {
 	server, err := host(ctx, d)
 	if err != nil {
 		return err
@@ -89,7 +90,7 @@ func update(ctx context.Context, d *live.Deps, settings *apiwrite.Record) error 
 	if server == nil {
 		return errors.New(`No query results for model [App\Models\Server] 0`)
 	}
-	if os.Getenv("APP_ENV") == "local" {
+	if config.Get().Local() {
 		if err := backups.BeforeUpdate(ctx, d); err != nil {
 			return err
 		}
@@ -99,7 +100,7 @@ func update(ctx context.Context, d *live.Deps, settings *apiwrite.Record) error 
 		}
 		return ctx.Err()
 	}
-	if settings.Text("update_channel") == "custom" {
+	if settings.UpdateChannel == "custom" {
 		return nil
 	}
 	running := d.Instance.Version
@@ -107,7 +108,7 @@ func update(ctx context.Context, d *live.Deps, settings *apiwrite.Record) error 
 	if err != nil {
 		return err
 	}
-	if !apiwrite.Bool(settings.Get("is_auto_update_enabled")) || phpvalue.CompareVersions(latest.Coolify, running) <= 0 {
+	if !settings.IsAutoUpdateEnabled || phpvalue.CompareVersions(latest.Coolify, running) <= 0 {
 		return nil
 	}
 
@@ -122,7 +123,7 @@ func update(ctx context.Context, d *live.Deps, settings *apiwrite.Record) error 
 	if isRunning(status, d.Now()) {
 		return errAlreadyRunning
 	}
-	err = change(ctx, d, func(*apiwrite.Record) *apiwrite.Map {
+	err = change(ctx, d, func(*models.InstanceSettings) *apiwrite.Map {
 		return apiwrite.M("auto_update_target_version", latest.Coolify, "auto_update_started_at", d.Now().UTC().Format(time.DateTime))
 	})
 	if err != nil {
@@ -132,7 +133,7 @@ func update(ctx context.Context, d *live.Deps, settings *apiwrite.Record) error 
 		return err
 	}
 	notifyRoot(ctx, d, "Automatic update started: Coolify "+running+" to "+latest.Coolify+".", true)
-	return change(ctx, d, func(*apiwrite.Record) *apiwrite.Map { return apiwrite.M("new_version_available", false) })
+	return change(ctx, d, func(*models.InstanceSettings) *apiwrite.Map { return apiwrite.M("new_version_available", false) })
 }
 
 // newest is the version of the CDN, or the stored one when the CDN does not answer.
@@ -153,7 +154,7 @@ func newest(ctx context.Context, d *live.Deps, tries int) (Versions, error) {
 
 // startScript is UpdateCoolify::update(). An empty registry is the one of the instance settings.
 func startScript(ctx context.Context, d *live.Deps, server *remote.Server, target Versions, registry string) error {
-	settings, err := notify.InstanceSettings(ctx, d)
+	settings, err := notify.Settings(ctx, d)
 	if err != nil {
 		return err
 	}
@@ -162,7 +163,7 @@ func startScript(ctx context.Context, d *live.Deps, server *remote.Server, targe
 		return err
 	}
 	if registry == "" {
-		registry = settings.Text("docker_registry_url")
+		registry = settings.DockerRegistryURL
 	}
 	if registry == "" || registry == "0" {
 		registry = "docker.io"
@@ -191,10 +192,10 @@ func Start(ctx context.Context, d *live.Deps) {
 
 // manual is UpdateCoolify::handle(manual_update: true).
 func manual(ctx context.Context, d *live.Deps) error {
-	if os.Getenv("APP_ENV") == "local" {
+	if config.Get().Local() {
 		return backups.BeforeUpdate(ctx, d)
 	}
-	settings, err := notify.InstanceSettings(ctx, d)
+	settings, err := notify.Settings(ctx, d)
 	if err != nil {
 		return err
 	}
@@ -202,9 +203,9 @@ func manual(ctx context.Context, d *live.Deps) error {
 	if err != nil || server == nil {
 		return err
 	}
-	custom, target, registry := settings.Text("update_channel") == "custom", Versions{}, ""
+	custom, target, registry := settings.UpdateChannel == "custom", Versions{}, ""
 	if custom {
-		target.Coolify, registry = settings.Text("update_custom_tag"), "ghcr.io"
+		target.Coolify, registry = phpvalue.OrEmpty(settings.UpdateCustomTag), "ghcr.io"
 		if target.Coolify == "" {
 			return nil
 		}
@@ -226,5 +227,5 @@ func manual(ctx context.Context, d *live.Deps) error {
 	if err := startScript(ctx, d, server, target, registry); err != nil || custom {
 		return err
 	}
-	return change(ctx, d, func(*apiwrite.Record) *apiwrite.Map { return apiwrite.M("new_version_available", false) })
+	return change(ctx, d, func(*models.InstanceSettings) *apiwrite.Map { return apiwrite.M("new_version_available", false) })
 }

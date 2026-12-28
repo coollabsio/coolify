@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"app/internal/access"
+	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 
 	"go.laravel.com/crypt"
@@ -23,7 +24,7 @@ type Scope struct {
 	mode, branch, linkServer, linkNetwork sql.NullString
 }
 
-func (s *Scope) Load(ctx context.Context, tx *sql.Tx, team int64, where string, value any) error {
+func (s *Scope) Load(ctx context.Context, tx apiwrite.Querier, team int64, where string, value any) error {
 	return tx.QueryRowContext(ctx, `
  SELECT e.id,e.name,e.uuid,p.uuid,l.mode,l.branch,s.name,
  CASE WHEN COALESCE(d.server_id,w.server_id)=s.id AND `+destinationCount("s.id")+`>1 THEN COALESCE(d.network,w.network) END
@@ -41,7 +42,7 @@ func destinationCount(server string) string {
 
 type Exporter struct {
 	Ctx   context.Context
-	Tx    *sql.Tx
+	Tx    apiwrite.Querier
 	Crypt *crypt.Encrypter
 	Root  string
 }

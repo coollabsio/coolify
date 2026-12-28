@@ -7,13 +7,14 @@ import (
 	"app/internal/apiwrite"
 )
 
-// server.json is generated from PHP: LARAVEL_GO_UPDATE_METADATA=1 php artisan test --compact
-// tests/Feature/LaravelGoMcpMetadataTest.php. The same test fails when it is out of date.
+// server.json is the source of the tools, prompts, resources and recipes of the MCP server. Edit it by hand. A tool
+// without "rest" also needs a handler in tools. While PHP has an MCP server too,
+// tests/Feature/LaravelGoMcpMetadataTest.php fails when the two differ. Name a tool that only Go has in that test.
 //
 //go:embed server.json
 var serverJSON []byte
 
-// definition is one MCP tool of PHP.
+// definition is one MCP tool.
 type definition struct {
 	name, summary string
 	fields        fields // The entry of tools/list. A REST tool gets its inputSchema from schema().

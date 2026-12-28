@@ -5,10 +5,10 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 
+	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/remote"
 )
@@ -135,7 +135,7 @@ func (u *Unit) SentinelURL(server *Record) (any, error) {
 	if address := InstanceSentinelURL(instance.Raw("fqdn"), instance.Raw("public_ipv4"), instance.Raw("public_ipv6")); address != nil {
 		return address, nil
 	}
-	root := os.Getenv("APP_URL") // The request of a queue worker has this address.
+	root := config.Get().App.URL // The request of a queue worker has this address.
 	if u.actor != nil {
 		root = requestRoot(u.actor.R)
 	}

@@ -34,6 +34,9 @@ type Resource struct {
 	Version   string // Coolify version
 	Now       time.Time
 	Generator Generator `json:"-"`
+	// RotatesKey tells that the instance has previous encryption keys. A written value then counts as changed, also with
+	// the same text, because it gets the new key.
+	RotatesKey bool
 
 	isApplication bool
 }

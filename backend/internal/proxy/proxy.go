@@ -1,20 +1,20 @@
 package proxy
 
 import (
-	"cmp"
 	"context"
 	"crypto/md5"
 	"encoding/base64"
 	"encoding/hex"
-	"os"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 // Types of a proxy that Coolify starts.
@@ -31,21 +31,21 @@ const (
 )
 
 // BasePath is base_configuration_dir().
-func BasePath() string { return cmp.Or(os.Getenv("BASE_CONFIG_PATH"), "/data/coolify") }
+func BasePath() string { return config.Get().Paths.Data }
 
-// Proxy is the proxy of one server inside a unit of work. The server record is the model that PHP keeps in memory,
-// so its proxy attributes can be older than the row.
+// Proxy is the proxy of one server inside a unit of work. The server is the model that PHP keeps in memory, so its
+// proxy attributes can be older than the row.
 type Proxy struct {
 	U      *apiwrite.Unit
-	Server *apiwrite.Record
+	Server *models.Server
 	State  *serverstate.Server // The settings and the SSH connection.
 
 	Activity int64 // The activity of the last Start or Restart, or 0.
 }
 
 // Open reads the state of a loaded server.
-func Open(u *apiwrite.Unit, server *apiwrite.Record) (*Proxy, error) {
-	state, err := serverstate.Load(u.Ctx, u.Tx, server.ID())
+func Open(u *apiwrite.Unit, server *models.Server) (*Proxy, error) {
+	state, err := serverstate.Load(u.Ctx, u.Tx, server.ID)
 	return &Proxy{U: u, Server: server, State: state}, err
 }
 
@@ -62,22 +62,32 @@ func Path(kind string) string {
 	return BasePath() + "/proxy"
 }
 
-func (p *Proxy) get(name string) any     { return apiwrite.ServerProxy(p.Server).Get(name) }
+// attributes is a copy. It is empty only without an open unit of work, and then replace fails too.
+func (p *Proxy) attributes() *apiwrite.Map {
+	attributes, err := models.ServerProxy(p.U.Ctx, p.Server)
+	if err != nil {
+		return apiwrite.M()
+	}
+	return attributes
+}
+
+func (p *Proxy) get(name string) any     { return p.attributes().Get(name) }
 func (p *Proxy) text(name string) string { return apiwrite.String(p.get(name)) }
 func (p *Proxy) kind() string            { return p.text("type") }
 func (p *Proxy) path() string            { return Path(p.kind()) }
-func (p *Proxy) hostPath() string        { return dockerconf.DevHostPath(p.Server.Text("ip"), p.path()) }
+func (p *Proxy) hostPath() string        { return dockerconf.DevHostPath(p.State.IP, p.path()) }
 
 // save sets proxy attributes, as name and value, and saves the server.
 func (p *Proxy) save(pairs ...any) error {
-	attributes := apiwrite.ServerProxy(p.Server)
+	attributes := p.attributes()
 	for i := 0; i < len(pairs); i += 2 {
 		attributes.Set(pairs[i].(string), pairs[i+1])
 	}
-	if err := p.Server.Set("proxy", attributes); err != nil {
-		return err
-	}
-	return p.U.Save(p.Server)
+	return p.replace(attributes)
+}
+
+func (p *Proxy) replace(attributes *apiwrite.Map) error {
+	return models.Update(p.U.Ctx, p.Server, apiwrite.M("proxy", attributes))
 }
 
 // run commits first, so no transaction stays open during SSH.
@@ -89,7 +99,7 @@ func (p *Proxy) run(ignoreErrors bool, commands ...string) (remote.Output, error
 }
 
 func (p *Proxy) updated(activity any) {
-	args := handoff.Args{"teamId": p.Server.Raw("team_id")}
+	args := handoff.Args{"teamId": p.State.TeamID}
 	if activity != nil {
 		args["activityId"] = activity
 	}
@@ -102,14 +112,11 @@ func (p *Proxy) MarkApplied(configuration string) error {
 	if err := p.save("last_applied_settings", hash, "certificates_restart_required", false); err != nil {
 		return err
 	}
-	versions, err := p.U.List("proxy_configuration_version", "id DESC", "server_id=$1 AND hash=$2", p.Server.ID(), hash)
-	if err != nil || len(versions) == 0 {
+	version, err := models.First[models.ProxyConfigurationVersion](p.U.Ctx, "id DESC", "server_id=$1 AND hash=$2", p.State.ID, hash)
+	if err != nil || version == nil {
 		return err
 	}
-	if err := versions[0].Set("applied_at", p.U.Now()); err != nil {
-		return err
-	}
-	return p.U.Save(versions[0])
+	return models.Update(p.U.Ctx, version, apiwrite.M("applied_at", p.U.Now()))
 }
 
 // Hash is ProxyConfigurationVersion::hashOf().

@@ -1,7 +1,6 @@
 package misc
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,11 +10,12 @@ import (
 	"strconv"
 	"strings"
 
+	"app/internal/config"
 	"app/internal/live"
 	"app/internal/stopping"
 )
 
-func inDev() bool { return os.Getenv("APP_ENV") == "local" }
+func inDev() bool { return config.Get().Local() }
 
 // helperVersion is getHelperVersion().
 func helperVersion(ctx context.Context, d *live.Deps) (string, error) {
@@ -66,8 +66,8 @@ func newer(a, b string) bool {
 
 // helperImage is coolifyHelperImage().
 func helperImage(ctx context.Context, d *live.Deps) (string, error) {
-	registry := cmp.Or(os.Getenv("REGISTRY_URL"), "docker.io")
-	if image := os.Getenv("HELPER_IMAGE"); image != "" && image != registry+"/coollabsio/coolify-helper" {
+	images := config.Get().Images
+	if image := images.Helper; image != "" && image != images.Registry+"/coollabsio/coolify-helper" {
 		return image, nil
 	}
 	configured, err := instanceRegistry(ctx, d)

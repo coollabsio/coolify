@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"log"
 	"net"
@@ -14,20 +13,29 @@ import (
 	"path/filepath"
 	"time"
 
+	"app/internal/config"
 	"app/internal/inertia"
 	"app/internal/ingress"
 	"app/internal/latetx"
 	"app/internal/webauth"
 	"app/internal/webshell"
 	routes "app/routes/web"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/redis/go-redis/v9"
 )
 
 //go:embed generated.json
 var generated []byte
 
+// routes.json has the routes that only Go has, in the format of generated.json. Edit it by hand.
+//
+//go:embed routes.json
+var own []byte
+
+// Run serves the pages alone on COOLIFY_GO_WEB_LISTEN until ctx ends.
 func Run(ctx context.Context) error {
-	address := webauth.Setting("COOLIFY_GO_WEB_LISTEN", "")
+	address := config.Get().WebListen
 	if address == "" {
 		return errors.New("COOLIFY_GO_WEB_LISTEN is required, for example 127.0.0.1:8100")
 	}
@@ -35,20 +43,21 @@ func Run(ctx context.Context) error {
 	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
 		return errors.New("COOLIFY_GO_WEB_LISTEN must be a loopback address with a port")
 	}
-	root := webauth.Setting("COOLIFY_ROOT", "..")
-	if os.Getenv("COOLIFY_VERSION") == "" {
-		var release struct{ Stable struct{ Coolify string } }
-		raw, err := os.ReadFile(filepath.Join(root, "release.json"))
-		if err != nil || json.Unmarshal(raw, &release) != nil || release.Stable.Coolify == "" {
-			return errors.New("missing stable.coolify in release.json")
-		}
-		os.Setenv("COOLIFY_VERSION", release.Stable.Coolify)
-	}
-	config, err := webauth.LoadConfig()
+	return Pages(func(handler http.Handler) error {
+		log.Printf("web: listening on %s", address)
+		return ingress.Serve(ctx, &http.Server{Addr: address, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
+			WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}, ingress.StopTime)
+	})
+}
+
+// Pages connects the parts of the web pages, calls run with their handler, and closes the connections when run ends.
+func Pages(run func(http.Handler) error) error {
+	s := config.Get()
+	auth, err := webauth.LoadConfig()
 	if err != nil {
 		return err
 	}
-	dsn, cache := os.Getenv("DATABASE_URL"), os.Getenv("COOLIFY_CACHE_URL")
+	dsn, cache := s.Database.URL, s.CacheURL
 	if dsn == "" || cache == "" {
 		return errors.New("DATABASE_URL and COOLIFY_CACHE_URL are required")
 	}
@@ -68,9 +77,7 @@ func Run(ctx context.Context) error {
 	}
 	client := redis.NewClient(options)
 	defer client.Close()
-	handler, err := New(config, db, client, webshell.Files{
-		Root: root, Storage: webauth.Setting("COOLIFY_STORAGE", filepath.Join(root, "storage")), Public: webauth.Setting("COOLIFY_PUBLIC", filepath.Join(root, "public")),
-	})
+	handler, err := New(auth, db, client, webshell.Files{Root: s.Paths.Root, Storage: s.Paths.WebStorage, Public: s.Paths.Public})
 	if err != nil {
 		return err
 	}
@@ -79,19 +86,20 @@ func Run(ctx context.Context) error {
 		return err
 	}
 	defer queue.Redis.Close()
-	server := &http.Server{Addr: address, Handler: ingress.Peer(webshell.WithSprite(handler)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
-		WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
-	log.Printf("web: listening on %s", address)
-	return ingress.Serve(ctx, server, ingress.StopTime)
+	return run(ingress.Peer(webshell.WithSprite(handler)))
 }
 
 // openPool opens a part of the connections to the database. Transactions and single queries have their own part, because a request
 // with an open transaction also sends single queries. With one part, a few such requests would wait for each other forever.
 func openPool(dsn string, connections int) (*sql.DB, error) {
-	db, err := sql.Open("pgx", dsn)
+	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return nil, errors.New("DATABASE_URL is not valid")
 	}
+	// A page answers in 60 seconds at most. Without a limit, a few queries that wait for a lock would keep all connections.
+	cfg.RuntimeParams["statement_timeout"] = "30000"
+	cfg.ConnectTimeout = 3 * time.Second
+	db := stdlib.OpenDB(*cfg)
 	db.SetMaxOpenConns(connections)
 	db.SetMaxIdleConns(connections) // With the default of two, parallel requests open a new one for almost each query.
 	db.SetConnMaxIdleTime(time.Minute)
@@ -99,7 +107,7 @@ func openPool(dsn string, connections int) (*sql.DB, error) {
 }
 
 func New(config webauth.Config, db *sql.DB, client *redis.Client, dirs webshell.Files) (*webauth.App, error) {
-	table, err := webauth.ParseTable(generated)
+	table, err := webauth.ParseTable(generated, own)
 	if err != nil {
 		return nil, err
 	}

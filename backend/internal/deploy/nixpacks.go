@@ -12,6 +12,7 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/envvars"
 	"app/internal/remote"
+	"app/models"
 )
 
 // generateNixpacksConfiguration is generate_nixpacks_confs().
@@ -95,7 +96,7 @@ func (d *deployment) generateNixpacksConfiguration() {
 func (d *deployment) nixpacksPlanCommand() string {
 	var flags []string
 	add := func(key, value string) { flags = append(flags, "--env "+remote.Quote(key+"="+value)) }
-	for _, variable := range d.buildVariables(func(v *apiwrite.Record) bool { return controls(v, "NIXPACKS") }) {
+	for _, variable := range d.buildVariables(func(v *models.EnvironmentVariable) bool { return controls(v, "NIXPACKS") }) {
 		if !variable.unset {
 			add(variable.key, variable.value)
 		}
@@ -116,24 +117,24 @@ func (d *deployment) nixpacksPlanCommand() string {
 }
 
 // controls is `key LIKE 'NIXPACKS_%'`, where _ stands for any character.
-func controls(variable *apiwrite.Record, builder string) bool {
-	rest, found := strings.CutPrefix(variable.Text("key"), builder)
+func controls(variable *models.EnvironmentVariable, builder string) bool {
+	rest, found := strings.CutPrefix(variable.Key, builder)
 	return found && rest != ""
 }
 
 type buildVariable struct {
-	record     *apiwrite.Record
+	record     *models.EnvironmentVariable
 	key, value string
 	// unset tells that there was no value before the outer quotes went away. An empty literal value is set.
 	unset bool
 }
 
 // buildVariables resolves the variables that keep accepts. A preview gets no variable with the value of production.
-func (d *deployment) buildVariables(keep func(*apiwrite.Record) bool) []buildVariable {
+func (d *deployment) buildVariables(keep func(*models.EnvironmentVariable) bool) []buildVariable {
 	return d.resolveForBuild(d.variablesOfBuild(keep))
 }
 
-func (d *deployment) variablesOfBuild(keep func(*apiwrite.Record) bool) (list []*apiwrite.Record) {
+func (d *deployment) variablesOfBuild(keep func(*models.EnvironmentVariable) bool) (list []*models.EnvironmentVariable) {
 	var hidden map[int64]bool
 	if d.pullRequest != 0 {
 		hidden = d.previewIDsWithProductionValues()
@@ -144,13 +145,13 @@ func (d *deployment) variablesOfBuild(keep func(*apiwrite.Record) bool) (list []
 			return err
 		}
 		all, err := owner.List(d.pullRequest != 0)
-		list = slices.DeleteFunc(all, func(v *apiwrite.Record) bool { return hidden[v.ID()] || !keep(v) })
+		list = slices.DeleteFunc(all, func(v *models.EnvironmentVariable) bool { return hidden[v.ID] || !keep(v) })
 		return err
 	})
 	return list
 }
 
-func (d *deployment) resolveForBuild(list []*apiwrite.Record) []buildVariable {
+func (d *deployment) resolveForBuild(list []*models.EnvironmentVariable) []buildVariable {
 	resolved := make([]buildVariable, len(list))
 	d.tx(func(u *apiwrite.Unit) error {
 		owner, err := envvars.OwnerOf(u, d.application)
@@ -163,10 +164,10 @@ func (d *deployment) resolveForBuild(list []*apiwrite.Record) []buildVariable {
 				return err
 			}
 			unset := value == ""
-			if yes(variable, "is_literal") || yes(variable, "is_multiline") {
+			if variable.IsLiteral || variable.IsMultiline {
 				value = strings.Trim(value, "'")
 			}
-			resolved[i] = buildVariable{variable, variable.Text("key"), value, unset}
+			resolved[i] = buildVariable{variable, variable.Key, value, unset}
 		}
 		return nil
 	})
@@ -199,7 +200,7 @@ func (d *deployment) laravelVariables() (fallback, root any) {
 		}
 		// PHP reads both before it creates one.
 		names, defaults := []string{"NIXPACKS_PHP_FALLBACK_PATH", "NIXPACKS_PHP_ROOT_DIR"}, []string{"/index.php", "/app/public"}
-		found := make([]*apiwrite.Record, len(names))
+		found := make([]*models.EnvironmentVariable, len(names))
 		for i, name := range names {
 			if found[i], err = owner.Find(name, preview); err != nil {
 				return err
@@ -208,7 +209,11 @@ func (d *deployment) laravelVariables() (fallback, root any) {
 		values := []*any{&fallback, &root}
 		for i, variable := range found {
 			if variable == nil {
-				if variable, err = owner.Create(apiwrite.M("key", names[i], "value", defaults[i], "is_preview", preview)); err != nil {
+				created, err := owner.Create(apiwrite.M("key", names[i], "value", defaults[i], "is_preview", preview))
+				if err != nil {
+					return err
+				}
+				if variable, err = models.Of[models.EnvironmentVariable](created); err != nil {
 					return err
 				}
 			}

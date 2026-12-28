@@ -8,6 +8,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/models"
 )
 
 // Resource is the application, service or database of a request, with the fields of its place and its record.
@@ -39,8 +40,8 @@ func (r *Resource) AuthorizeAll(abilities ...string) error {
 }
 
 // Settings are the application settings.
-func (r *Resource) Settings(u *apiwrite.Unit) (*apiwrite.Record, error) {
-	settings, err := webplace.First(u, "application_setting", "id", "application_id=$1", r.ID())
+func (r *Resource) Settings(u *apiwrite.Unit) (*models.ApplicationSetting, error) {
+	settings, err := models.First[models.ApplicationSetting](u.Ctx, "id", "application_id=$1", r.ID())
 	if err == nil && settings == nil {
 		err = errors.New("the application has no settings")
 	}
@@ -61,11 +62,11 @@ func Timezone(u *apiwrite.Unit, server *apiwrite.Record) (string, error) {
 	if server == nil {
 		return "", nil
 	}
-	settings, err := u.ServerSettings(server.ID())
+	settings, err := models.SettingsOf(u.Ctx, server.ID())
 	if err != nil || settings == nil {
 		return "", err
 	}
-	return settings.Text("server_timezone"), nil
+	return settings.ServerTimezone, nil
 }
 
 // Validate is $request->validate() with the default messages.
@@ -97,14 +98,21 @@ func InTransaction(p *resources.Page, fn func() error) error {
 }
 
 // SaveSettings is saveApplicationSettingsWithAudit().
-func SaveSettings(u *apiwrite.Unit, app *Resource, settings *apiwrite.Record) error {
+func SaveSettings(u *apiwrite.Unit, app *Resource, settings *models.ApplicationSetting, attributes *apiwrite.Map) error {
+	rec, err := models.Record(u.Ctx, settings)
+	if err != nil {
+		return err
+	}
+	if err := rec.Fill(attributes); err != nil {
+		return err
+	}
 	changed := []any{}
-	for _, field := range settings.Dirty() {
-		if !apiwrite.LooseEqual(settings.Original(field), settings.Get(field)) {
+	for _, field := range rec.Dirty() {
+		if !apiwrite.LooseEqual(rec.Original(field), rec.Get(field)) {
 			changed = append(changed, field)
 		}
 	}
-	if err := u.Save(settings); err != nil || len(changed) == 0 {
+	if err := u.Save(rec); err != nil || len(changed) == 0 {
 		return err
 	}
 	return u.Audit("ui.application.settings_updated", apiwrite.M("team_id", app.Team, "application_uuid", app.UUID(), "application_name", app.Get("name"), "changed_fields", changed))

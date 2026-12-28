@@ -78,8 +78,7 @@ func schedule(ctx context.Context, q *handoff.Queue) ([]ScheduledEvent, error) {
 }
 
 // nextJobs returns two lists. The waiting jobs of a queue are in the order in which redisqueue takes them, with the counts
-// of its `sizes`: expired leases, ready jobs, and due jobs. The delayed jobs start later. App\Services\GoWorkers has the
-// same script.
+// of its `sizes`: expired leases, ready jobs, and due jobs. The delayed jobs start later.
 var nextJobs = redis.NewScript(`
 local now, limit, waiting, delayed = ARGV[1], tonumber(ARGV[2]), {}, {}
 local function add(jobs, id, due)

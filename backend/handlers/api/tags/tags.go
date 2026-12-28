@@ -1,5 +1,5 @@
 // Package tags serves the tags of a team and of its applications, databases and services. It ports
-// TagsController and HandlesTagsApi, and is the reference area for internal/apiwrite.
+// TagsController and HandlesTagsApi, and is the reference area for writes with a typed model.
 package tags
 
 import (
@@ -8,6 +8,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/tags"
+	"app/models"
 )
 
 func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -18,14 +19,14 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	taken, err := c.Exists("tags WHERE team_id=$1 AND name=$2", c.P.TeamID, name)
+	taken, err := models.Exists[models.Tag](c.Ctx, "team_id=$1 AND name=$2", c.P.TeamID, name)
 	if err != nil {
 		return nil, err
 	}
 	if taken {
 		return nil, errDuplicate
 	}
-	tag, err := c.Create("tag", apiwrite.M("name", name, "team_id", c.P.TeamID))
+	tag, err := models.Create[models.Tag](c.Ctx, apiwrite.M("name", name, "team_id", c.P.TeamID))
 	if err != nil {
 		return nil, duplicate(err)
 	}
@@ -47,17 +48,14 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.AuthorizeTeam("write", ""); err != nil {
 		return nil, err
 	}
-	taken, err := c.Exists("tags WHERE team_id=$1 AND name=$2 AND id<>$3", c.P.TeamID, name, tag.ID())
+	taken, err := models.Exists[models.Tag](c.Ctx, "team_id=$1 AND name=$2 AND id<>$3", c.P.TeamID, name, tag.ID)
 	if err != nil {
 		return nil, err
 	}
 	if taken {
 		return nil, errDuplicate
 	}
-	if err := tag.Set("name", name); err != nil {
-		return nil, err
-	}
-	if err := c.Save(tag); err != nil {
+	if err := models.Update(c.Ctx, tag, apiwrite.M("name", name)); err != nil {
 		return nil, duplicate(err)
 	}
 	context := auditContext(c, tag)
@@ -76,7 +74,7 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.AuthorizeTeam("write", ""); err != nil {
 		return nil, err
 	}
-	if err := c.Delete(tag); err != nil {
+	if err := models.Delete(c.Ctx, tag); err != nil {
 		return nil, err
 	}
 	if err := c.Audit("api.tag.deleted", auditContext(c, tag)); err != nil {
@@ -118,7 +116,7 @@ func Attach(kind string) apiwrite.Handler {
 		if err := tags.AttachNames(c, resource, names); err != nil {
 			return nil, err
 		}
-		tags, err := c.List("tag", "id", "id IN (SELECT tag_id FROM taggables WHERE taggable_id=$1 AND taggable_type=$2)", resource.ID(), resource.Model.Class)
+		tags, err := models.TagsOf(c.Ctx, resource.Record)
 		if err != nil {
 			return nil, err
 		}
@@ -143,7 +141,7 @@ func Detach(kind string) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
-		result, err := c.Tx.ExecContext(c.Ctx, "DELETE FROM taggables WHERE tag_id=$1 AND taggable_id=$2 AND taggable_type=$3", tag.ID(), resource.ID(), resource.Model.Class)
+		result, err := c.Tx.ExecContext(c.Ctx, "DELETE FROM taggables WHERE tag_id=$1 AND taggable_id=$2 AND taggable_type=$3", tag.ID, resource.ID(), resource.Model.Class)
 		if err != nil {
 			return nil, err
 		}
@@ -171,8 +169,8 @@ func tagName(c *apiwrite.Call) (string, error) {
 	return name, nil
 }
 
-func find(c *apiwrite.Call, uuid string) (*apiwrite.Record, error) {
-	tag, err := c.Load("tag", "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
+func find(c *apiwrite.Call, uuid string) (*models.Tag, error) {
+	tag, err := models.Load[models.Tag](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
 	if err == nil && tag == nil {
 		err = apiwrite.NotFound("Tag")
 	}
@@ -188,10 +186,10 @@ func duplicate(err error) error {
 	return err
 }
 
-func auditContext(c *apiwrite.Call, tag *apiwrite.Record) *apiwrite.Map {
-	return apiwrite.M("team_id", c.P.TeamID, "tag_uuid", tag.UUID(), "tag_name", tag.Get("name"))
+func auditContext(c *apiwrite.Call, tag *models.Tag) *apiwrite.Map {
+	return apiwrite.M("team_id", c.P.TeamID, "tag_uuid", tag.UUID, "tag_name", tag.Name)
 }
 
-func serialize(tag *apiwrite.Record) *apiwrite.Map {
-	return apiwrite.M("uuid", tag.UUID(), "name", tag.Get("name"), "created_at", tag.Get("created_at"), "updated_at", tag.Get("updated_at"))
+func serialize(tag *models.Tag) *apiwrite.Map {
+	return apiwrite.M("uuid", tag.UUID, "name", tag.Name, "created_at", models.JSONTime(tag.CreatedAt), "updated_at", models.JSONTime(tag.UpdatedAt))
 }

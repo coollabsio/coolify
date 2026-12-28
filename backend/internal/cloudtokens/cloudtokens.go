@@ -9,6 +9,7 @@ import (
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/models"
 )
 
 var tokenChecks = map[string]string{
@@ -37,7 +38,7 @@ func Check(in apiwrite.Input) *apiwrite.Errors {
 }
 
 // Create is CreateCloudProviderToken::handle() after CheckCloudToken. It gives nil when the provider refuses the token.
-func Create(c *webauth.Context, in apiwrite.Input, team int64) (token *apiwrite.Record, err error) {
+func Create(c *webauth.Context, in apiwrite.Input, team int64) (token *models.CloudProviderToken, err error) {
 	provider := in.Text("provider")
 	request := Request(provider, in.Text("token"))
 	if provider == "digitalocean" || provider == "hostinger" {
@@ -52,11 +53,11 @@ func Create(c *webauth.Context, in apiwrite.Input, team int64) (token *apiwrite.
 		description = text
 	}
 	err = c.Write(func(u *apiwrite.Unit) error {
-		token, err = u.Create("cloud_provider_token", apiwrite.M("team_id", team, "provider", provider, "token", in.Get("token"), "name", in.Get("name"), "description", description))
+		token, err = models.Create[models.CloudProviderToken](u.Ctx, apiwrite.M("team_id", team, "provider", provider, "token", in.Get("token"), "name", in.Get("name"), "description", description))
 		if err != nil {
 			return err
 		}
-		return u.Audit("ui.cloud_token.created", apiwrite.M("team_id", team, "cloud_token_uuid", token.UUID(), "cloud_token_name", token.Get("name"), "provider", provider))
+		return u.Audit("ui.cloud_token.created", apiwrite.M("team_id", team, "cloud_token_uuid", token.UUID, "cloud_token_name", phpvalue.OrEmpty(token.Name), "provider", provider))
 	})
 	return token, err
 }

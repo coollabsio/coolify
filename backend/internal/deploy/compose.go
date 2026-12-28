@@ -12,6 +12,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/envvars"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/storages"
 )
@@ -124,7 +125,7 @@ func (d *deployment) deployCompose() {
 	d.line("New container started.")
 }
 
-func (d *deployment) rawCompose() bool { return yes(d.setting, "is_raw_compose_deployment_enabled") }
+func (d *deployment) rawCompose() bool { return d.setting.IsRawComposeDeploymentEnabled }
 
 // writeInHelper replaces a file in the helper container.
 func (d *deployment) writeInHelper(path, text string) {
@@ -191,7 +192,7 @@ func (d *deployment) parseComposeFile() *php.Array {
 			parser.State.UsePullRequestCompose = d.fromPullRequest
 			options := compose.ApplicationParse{PullRequest: int(d.pullRequest), Commit: d.commit}
 			if d.preview != nil {
-				options.PreviewID = int(d.preview.ID())
+				options.PreviewID = int(d.preview.ID)
 			}
 			file, err = parser.Parse(options)
 			warnings = parser.State.Warnings
@@ -228,7 +229,7 @@ func (d *deployment) sharedNetworkWarnings() []string {
 			if err != nil {
 				return err
 			}
-			variable := compose.NamedValue{Name: row.Text("key")}
+			variable := compose.NamedValue{Name: row.Key}
 			if value != nil {
 				variable.Value = *value
 			}
@@ -236,7 +237,7 @@ func (d *deployment) sharedNetworkWarnings() []string {
 		}
 		return nil
 	})
-	return compose.SharedNetworkWarnings(composestore.ParsingVersion(d.application), d.application.Text("docker_compose_raw"), yes(d.setting, "connect_to_docker_network"), variables)
+	return compose.SharedNetworkWarnings(composestore.ParsingVersion(d.application), d.application.Text("docker_compose_raw"), d.setting.ConnectToDockerNetwork, variables)
 }
 
 // readRawComposeFile is oldRawParser(). As in PHP, it makes the directories on the server of the main destination, also
@@ -268,7 +269,7 @@ func (d *deployment) readRawComposeFile() string {
 // containers of the application and of other previews as orphans. Docker Compose names replicas after the project, so
 // they use the custom prefix.
 func (d *deployment) composeProjectName() string {
-	if prefix := d.setting.Text("custom_container_name_prefix"); d.replicas() > 1 && !php.Blank(prefix) {
+	if prefix := phpvalue.OrEmpty(d.setting.CustomContainerNamePrefix); d.replicas() > 1 && !php.Blank(prefix) {
 		return prefix
 	}
 	return withPreviewSuffix(d.application.UUID(), d.pullRequest)

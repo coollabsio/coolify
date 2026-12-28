@@ -34,7 +34,7 @@ type team struct {
 
 // Tags lists the tags of the team of the token.
 func Tags(c *api.Context) {
-	result, err := tags.List(c.R.Context(), c.DB, c.P.TeamID)
+	result, err := tags.List(c.ModelContext(), c.P.TeamID)
 	reply(c, result, err)
 }
 

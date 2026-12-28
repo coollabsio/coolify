@@ -25,7 +25,7 @@ func (m *Manager) ReleaseOf(rec *apiwrite.Record, team int64, except string) ([]
 			}
 			result = Failed
 		}
-		out = append(out, Released{record.Text("name"), result})
+		out = append(out, Released{record.Name, result})
 	}
 	return out, nil
 }

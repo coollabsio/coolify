@@ -14,9 +14,11 @@ import (
 
 	"app/internal/accounts"
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/jobs/hooks"
 	"app/internal/notify"
 	"app/internal/remote"
+	"app/models"
 )
 
 func init() {
@@ -70,12 +72,12 @@ func cleanupUnverified(c *Console) error {
 	deleted := 0
 	for _, id := range users {
 		if err := c.Write.InTx(c, func(u *apiwrite.Unit) error {
-			user, err := u.Load("user", "id=$1 AND email_verified_at IS NULL", id)
+			user, err := models.Load[models.User](u.Ctx, "id=$1 AND email_verified_at IS NULL", id)
 			if err != nil || user == nil {
 				return err
 			}
 			deleted++
-			return u.Delete(user)
+			return models.Delete(u.Ctx, user)
 		}); err != nil {
 			return err
 		}
@@ -223,7 +225,7 @@ func (c *Console) askStripe(billing hooks.Billing, t *expiredTeam) error {
 	if err != nil {
 		return err
 	}
-	customers, err := c.texts(`SELECT stripe_customer_id FROM subscriptions WHERE team_id=$1 AND stripe_customer_id IS NOT NULL`, t.id)
+	customers, err := models.Pluck[models.Subscription, string](c, "stripe_customer_id", "", "team_id=$1 AND stripe_customer_id IS NOT NULL", t.id)
 	if err != nil {
 		return err
 	}
@@ -265,7 +267,7 @@ func (t *expiredTeam) action() string {
 }
 
 func cleanupUnsubscribed(c *Console) error {
-	days := setting("CLOUD_DATA_RETENTION_DAYS")
+	days := config.Get().Billing.RetentionDays
 	if days == "" {
 		days = "60"
 	}
@@ -389,7 +391,7 @@ func (c *Console) deleteExpiredTeam(billing hooks.Billing, t *expiredTeam, cutof
 			_, err := accounts.Purge(u, t.id)
 			return err
 		}
-		members, err := u.List("user", "id", "id<>0 AND id IN (SELECT user_id FROM team_user WHERE team_id=$1) AND NOT EXISTS(SELECT 1 FROM team_user o JOIN teams ON teams.id=o.team_id WHERE o.user_id=users.id AND o.team_id<>$1)", t.id)
+		members, err := models.List[models.User](u.Ctx, "id", "id<>0 AND id IN (SELECT user_id FROM team_user WHERE team_id=$1) AND NOT EXISTS(SELECT 1 FROM team_user o JOIN teams ON teams.id=o.team_id WHERE o.user_id=users.id AND o.team_id<>$1)", t.id)
 		if err != nil {
 			return err
 		}
@@ -401,7 +403,7 @@ func (c *Console) deleteExpiredTeam(billing hooks.Billing, t *expiredTeam, cutof
 			return err
 		}
 		for _, user := range members {
-			if err := u.Refresh(user); err != nil {
+			if err := models.Refresh(u.Ctx, user); err != nil {
 				return err
 			}
 			if err := accounts.DeleteTeamless(u, user); err != nil {
@@ -415,7 +417,7 @@ func (c *Console) deleteExpiredTeam(billing hooks.Billing, t *expiredTeam, cutof
 
 // saveDeletedUsers appends the users in the format of cloud:export-users before they are deleted, so the email platform can
 // reach them later. A failed write undoes the deletion.
-func saveDeletedUsers(users []*apiwrite.Record) error {
+func saveDeletedUsers(users []*models.User) error {
 	if len(users) == 0 {
 		return nil
 	}
@@ -434,7 +436,7 @@ func saveDeletedUsers(users []*apiwrite.Record) error {
 	}
 	for _, user := range users {
 		if err == nil {
-			err = writeCSV(file, userRow(user.Text("email"), user.Text("name")))
+			err = writeCSV(file, userRow(user.Email, user.Name))
 		}
 	}
 	return cmpErr(err, file.Close())

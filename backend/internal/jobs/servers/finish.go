@@ -21,6 +21,7 @@ import (
 	"app/internal/outbound"
 	"app/internal/serverstate"
 	"app/internal/storageprobe"
+	"app/models"
 )
 
 func init() {
@@ -93,14 +94,14 @@ func finishOf(metadata *apiwrite.Map) *apiwrite.Map {
 // save changes only transfer.finish in the current row, because a user can mark a step or finish the transfer meanwhile.
 func (c *checklist) save(ctx context.Context, change func(finish *apiwrite.Map)) error {
 	err := c.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		server, err := u.Load("server", "id=$1 AND deleted_at IS NULL", c.server.ID)
+		server, err := models.Load[models.Server](u.Ctx, "id=$1", c.server.ID)
 		if err != nil {
 			return err
 		}
 		if server == nil {
 			return sql.ErrNoRows
 		}
-		metadata, _ := server.Get("server_metadata").(*apiwrite.Map)
+		metadata, _ := server.ServerMetadata.Decode().(*apiwrite.Map)
 		if metadata == nil {
 			metadata = apiwrite.M()
 		}
@@ -108,11 +109,8 @@ func (c *checklist) save(ctx context.Context, change func(finish *apiwrite.Map))
 		change(finish)
 		metadata.SetPath("transfer.finish", finish)
 		c.server.Metadata = metadata
-		if err := server.Set("server_metadata", metadata); err != nil {
-			return err
-		}
 		// In a web request, the audit log gets the change.
-		return u.Save(server)
+		return models.Update(u.Ctx, server, apiwrite.M("server_metadata", metadata))
 	})
 	if err != nil {
 		return err
@@ -319,7 +317,7 @@ func (c *checklist) gitSource(ctx context.Context, uuid string) (step, error) {
 
 func (c *checklist) dnsRecord(ctx context.Context, uuid string) (result step, err error) {
 	err = c.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		record, err := u.Load("managed_dns_record", "uuid=$1", uuid)
+		record, err := models.Load[models.ManagedDnsRecord](u.Ctx, "uuid=$1", uuid)
 		if err != nil {
 			return err
 		}
@@ -331,7 +329,7 @@ func (c *checklist) dnsRecord(ctx context.Context, uuid string) (result step, er
 		if err != nil {
 			return err
 		}
-		if record.Get("owned") != true {
+		if !record.Owned {
 			result = todo("This instance does not own the record yet.", "Until it owns the record, this instance does not change or delete it.")
 			return nil
 		}
@@ -347,8 +345,8 @@ func (c *checklist) dnsRecord(ctx context.Context, uuid string) (result step, er
 }
 
 // dnsProvider is dnsProviderName().
-func (c *checklist) dnsProvider(u *apiwrite.Unit, record *apiwrite.Record) (provider string, err error) {
-	err = u.Tx.QueryRowContext(u.Ctx, `SELECT COALESCE((SELECT provider FROM integration_tokens WHERE id = $1), '')`, record.Raw("integration_token_id")).Scan(&provider)
+func (c *checklist) dnsProvider(u *apiwrite.Unit, record *models.ManagedDnsRecord) (provider string, err error) {
+	err = u.Tx.QueryRowContext(u.Ctx, `SELECT COALESCE((SELECT provider FROM integration_tokens WHERE id = $1), '')`, record.IntegrationTokenID).Scan(&provider)
 	if provider = (dns.Token{Provider: provider}).ProviderName(); provider == "" {
 		provider = "the DNS provider"
 	}
@@ -391,7 +389,7 @@ func resolve(ctx context.Context, host string) []string {
 
 func (c *checklist) storage(ctx context.Context, uuid string) (result step, err error) {
 	err = c.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		storage, err := u.Load("s3_storage", "uuid=$1", uuid)
+		storage, err := models.Load[models.S3Storage](u.Ctx, "uuid=$1", uuid)
 		if err != nil {
 			return err
 		}
@@ -399,8 +397,8 @@ func (c *checklist) storage(ctx context.Context, uuid string) (result step, err 
 			result = step{"unchecked", "The S3 storage does not exist on this instance anymore.", ""}
 			return nil
 		}
-		for _, field := range []string{"key", "secret"} {
-			if storage.Raw(field) != nil && storage.Get(field) == nil {
+		for _, secret := range []models.Secret{storage.Key, storage.Secret} {
+			if _, err := secret.Open(u.Crypt); err != nil {
 				result = todo("This instance cannot use the S3 storage.", "The payload is invalid.")
 				return nil
 			}

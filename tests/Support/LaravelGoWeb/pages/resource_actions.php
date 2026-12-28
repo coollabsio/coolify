@@ -360,6 +360,23 @@ describe('clone of a resource with its data', function () {
         expect(actionsToast($answer))->toBe($type === 'application' ? null : ['error', 'Error', 'You cannot reference the shared variable team.LOCKED, because you cannot read its value.'])->and($left)->toBe(1);
     })->with(ACTIONS_PAGES);
 
+    it('refuses a clone into another project whose variables the user cannot read', function (string $type, string $uuid, string $page) {
+        [$answer, $clones] = inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($type, $uuid, $page) {
+            actionsServers();
+            actionsNetworks();
+            $class = ['application' => Application::class, 'service' => Service::class, 'database' => StandalonePostgresql::class][$type];
+            $variable = EnvironmentVariable::create(['key' => 'TOKEN', 'value' => 'plain', 'is_preview' => false, 'resourceable_type' => $class, 'resourceable_id' => $class::firstWhere('uuid', $uuid)->id]);
+            DB::table('environment_variables')->where('id', $variable->id)->update(['value' => encrypt('{{project.LOCKED}}')]);
+            DB::table('team_user')->where('user_id', $lab->ids['users']['granted'])->where('team_id', $lab->ids['teams']['bakery'])->update(['access' => json_encode([['scope' => 'project', 'uuid' => 'project-shop', 'levels' => ['write']], ['scope' => 'environment', 'uuid' => 'env-blog', 'levels' => ['write']]])]);
+            $browser->random(['uuid'], false)->login('granted');
+            $browser->onlyRefusals();
+            $answer = actionsPost($browser, "$page/resource-operations/clone", ['destinationUuid' => 'network-ten', 'environmentId' => DB::table('environments')->where('uuid', 'env-blog')->value('id')]);
+
+            return [$answer, DB::table((new $class)->getTable())->where('name', 'like', '%clone%')->count()];
+        });
+        expect(actionsToast($answer))->toBe(['error', 'Error', 'The resource references the shared variable project.LOCKED, and you cannot read the project variables of the target environment.'])->and($clones)->toBe(0);
+    })->with(ACTIONS_PAGES);
+
     it('needs a destination for the source', function (string $type, string $uuid, string $page) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($type, $uuid, $page) {
             actionsNetworks();
@@ -413,7 +430,7 @@ describe('start of a resource', function () {
             return actionsPost($browser, "/resources/layout/service/service-shop/actions/$action");
         });
         $refused ? expect(actionsToast($answer))->toBe(['error', 'Error', 'There is a deployment in progress.']) : expect($answer->body->activityId)->toBeInt();
-    })->with([['force-deploy', false], ['restart', true], ['pull-and-restart', true]]);
+    })->with([['force-deploy', false], ['start', true], ['restart', true], ['pull-and-restart', true]]);
 
     it('starts a service with a secret manager', function (string $action, bool $works) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($action, $works) {

@@ -6,14 +6,13 @@ import (
 	"encoding/hex"
 	"log"
 	"net/http"
-	"os"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"app/internal/config"
 	"app/internal/outbound"
 	"go.laravel.com/hash"
 	"go.laravel.com/str"
@@ -38,7 +37,7 @@ var AbsentPassword = sync.OnceValue(func() string {
 })
 
 func bcryptRounds() int {
-	if rounds, err := strconv.Atoi(os.Getenv("BCRYPT_ROUNDS")); err == nil && rounds >= bcrypt.MinCost && rounds <= bcrypt.MaxCost {
+	if rounds := config.Get().BcryptRounds; rounds >= bcrypt.MinCost && rounds <= bcrypt.MaxCost {
 		return rounds
 	}
 	return bcrypt.DefaultCost

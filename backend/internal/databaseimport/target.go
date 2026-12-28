@@ -10,6 +10,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/databaseops"
 	"app/internal/remote"
+	"app/models"
 )
 
 // databaseFile is StandaloneSqlite::DATABASES_PATTERN for one file.
@@ -44,7 +45,7 @@ func Standalone(u *apiwrite.Unit, database *apiwrite.Record) (Target, error) {
 		return target, err
 	}
 	if !target.Swarm {
-		err = u.Tx.QueryRowContext(u.Ctx, "SELECT network FROM standalone_dockers WHERE id=$1", database.Raw("destination_id")).Scan(&target.Network)
+		target.Network, err = models.Value[models.StandaloneDocker, string](u.Ctx, "network", "id=$1", database.Raw("destination_id"))
 	}
 	return target, err
 }

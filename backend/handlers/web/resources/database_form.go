@@ -17,7 +17,7 @@ import (
 	"app/internal/serverstate"
 	"app/internal/stopping"
 	"app/internal/webauth"
-	"app/internal/webplace"
+	"app/models"
 )
 
 // The actions of the general form of a database.
@@ -435,7 +435,7 @@ func (e *databaseEditor) logDrain() (*webauth.Response, error) {
 	}
 	drained := false
 	if host != nil {
-		if drained, err = e.Unit.Exists("server_settings WHERE server_id=$1 AND logdrain_type IS NOT NULL", host.ID); err != nil {
+		if drained, err = models.Exists[models.ServerSetting](e.Unit.Ctx, "server_id=$1 AND logdrain_type IS NOT NULL", host.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -483,8 +483,8 @@ func (e *databaseEditor) saveSSL() (*webauth.Response, error) {
 	return Success(e.Context, "SSL configuration updated.")
 }
 
-func (e *databaseEditor) authority(server int64) (*apiwrite.Record, error) {
-	return webplace.First(e.Unit, "ssl_certificate", "id", "server_id=$1 AND is_ca_certificate", server)
+func (e *databaseEditor) authority(server int64) (*models.SslCertificate, error) {
+	return models.First[models.SslCertificate](e.Unit.Ctx, "id", "server_id=$1 AND is_ca_certificate", server)
 }
 
 // regenerateSSL is RegenerateDatabaseSslCertificate.
@@ -492,7 +492,7 @@ func (e *databaseEditor) regenerateSSL() (*webauth.Response, error) {
 	if !e.form.ssl {
 		return nil, webauth.NotFound
 	}
-	certificate, err := webplace.First(e.Unit, "ssl_certificate", "id", "resource_type=$1 AND resource_id=$2", e.Record.Model.Class, e.Record.ID())
+	certificate, err := models.First[models.SslCertificate](e.Unit.Ctx, "id", "resource_type=$1 AND resource_id=$2", e.Record.Model.Class, e.Record.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -534,17 +534,17 @@ func (e *databaseEditor) regenerateSSL() (*webauth.Response, error) {
 			return nil, err
 		}
 	}
-	server, err := remote.LoadServer(e.Unit.Ctx, e.Unit.Tx, apiwrite.Int(certificate.Raw("server_id")))
+	server, err := remote.LoadServer(e.Unit.Ctx, e.Unit.Tx, certificate.ServerID)
 	if err != nil {
 		return nil, err
 	}
-	owner := certs.Database{Class: e.Record.Model.Class, ID: e.Record.ID(), Name: certificate.Text("common_name"), Directory: certificate.Text("configuration_dir"),
-		Mount: certificate.Text("mount_path"), PEM: e.kind == "mongodb"}
-	names, _ := certificate.Get("subject_alternative_names").([]any)
+	owner := certs.Database{Class: e.Record.Model.Class, ID: e.Record.ID(), Name: certificate.CommonName, Directory: phpvalue.OrEmpty(certificate.ConfigurationDir),
+		Mount: phpvalue.OrEmpty(certificate.MountPath), PEM: e.kind == "mongodb"}
+	names, _ := certificate.SubjectAlternativeNames.Decode().([]any)
 	for _, name := range names {
 		owner.Names = append(owner.Names, apiwrite.String(name))
 	}
-	if err := owner.Create(e.Unit, server, &certs.Pair{Certificate: authority.Text("ssl_certificate"), Key: authority.Text("ssl_private_key")}); err != nil {
+	if err := owner.Create(e.Unit, server, &certs.Pair{Certificate: authority.SSLCertificate.Text(e.Unit.Crypt), Key: authority.SSLPrivateKey.Text(e.Unit.Crypt)}); err != nil {
 		return Error(e.Context, E(err.Error()))
 	}
 	uuid, err := e.serverUUID(host.ID)

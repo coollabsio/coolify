@@ -22,6 +22,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/outbound"
 	"app/internal/remote"
+	"app/models"
 )
 
 const (
@@ -124,11 +125,11 @@ func (s *Store) storage(id int64) (*outbound.Storage, error) { return s.disk().s
 
 // Configured is the storage that the instance admin selected for uploads, 0 without one.
 func (s *Store) Configured() (int64, error) {
-	list, err := s.u.List("s3_storage", "id", "id=(SELECT upload_s3_storage_id FROM instance_settings WHERE id=0) AND type='s3' AND team_id=0 AND is_usable")
-	if err != nil || len(list) == 0 {
+	storage, err := models.First[models.S3Storage](s.u.Ctx, "", "id=(SELECT upload_s3_storage_id FROM instance_settings WHERE id=0) AND type='s3' AND team_id=0 AND is_usable")
+	if err != nil || storage == nil {
 		return 0, err
 	}
-	return list[0].ID(), nil
+	return storage.ID, nil
 }
 
 // Stage checks a finished upload and moves it to the staging directory of the

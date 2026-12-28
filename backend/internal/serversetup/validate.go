@@ -4,7 +4,6 @@ package serversetup
 
 import (
 	"context"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/config"
 	"app/internal/remote"
 	"app/internal/serverstate"
 )
@@ -155,10 +155,7 @@ func (s Setup) CheckVersion(ctx context.Context) (problem string, err error) {
 		return s.versionProblem(version), s.usable(ctx, false)
 	}
 	if !s.Server.IsNonRoot() {
-		directory := os.Getenv("BASE_CONFIG_PATH")
-		if directory == "" {
-			directory = "/data/coolify"
-		}
+		directory := config.Get().Paths.Data
 		if _, err := s.run(ctx, true, "mkdir -p "+directory+" && chmod 700 "+directory+" || true"); err != nil {
 			return "", err
 		}

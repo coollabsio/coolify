@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/deployqueue"
 )
@@ -125,7 +124,7 @@ func (d *deployment) addBuildVariablesToDockerfile() {
 	if d.dockerSecrets {
 		return
 	}
-	if inject := d.setting.Get("inject_build_args_to_dockerfile"); inject != nil && !apiwrite.Bool(inject) {
+	if !d.setting.InjectBuildArgsToDockerfile {
 		d.hiddenLine("Skipping Dockerfile ARG injection (disabled in settings).")
 		return
 	}
@@ -139,7 +138,7 @@ func (d *deployment) addBuildVariablesToDockerfile() {
 	variables := d.withoutLegacyKeys(d.deployedVariables(storedOrder, notBuildpackControl+onlyBuildtime))
 	var args []string
 	for _, variable := range variables {
-		args = append(args, "ARG "+variable.Text("key"))
+		args = append(args, "ARG "+variable.Key)
 	}
 	for assignment := range strings.SplitSeq(trim(d.coolifyVariables), " ") {
 		if php.Truthy(assignment) {
@@ -149,7 +148,7 @@ func (d *deployment) addBuildVariablesToDockerfile() {
 	if len(args) > 0 {
 		values := php.NewArray()
 		for _, variable := range variables {
-			values.Set(variable.Text("key"), bashQuoted(d.resolveVariable(variable)))
+			values.Set(variable.Key, bashQuoted(d.resolveVariable(variable)))
 		}
 		args = append(args, "ARG COOLIFY_BUILD_SECRETS_HASH="+d.secretsHash(values))
 	}

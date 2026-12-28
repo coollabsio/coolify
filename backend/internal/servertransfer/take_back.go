@@ -15,14 +15,15 @@ import (
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
 
 // RequestBack is ServerTransferMigrator::requestTransferBack(): it asks the instance that manages the server now to
 // send it back. That instance gets a token of the user for this instance, which works for an hour. address is the URL
 // at which it reaches this instance.
-func RequestBack(c *apiwrite.Call, server *apiwrite.Record, user int64, managerURL, managerToken, address string) error {
+func RequestBack(c *apiwrite.Call, server *models.Server, user int64, managerURL, managerToken, address string) error {
 	u := c.Unit
-	if !apiwrite.TransferredAway(server) {
+	if !server.IsTransferredAway() {
 		return Problem("Only a server that was transferred to another instance can be transferred back.")
 	}
 	manager, err := normalizeTarget(u, managerURL, c.AdvancedSettingsURL())
@@ -38,8 +39,8 @@ func RequestBack(c *apiwrite.Call, server *apiwrite.Record, user int64, managerU
 		return Problem("Enter the URL at which the other instance reaches this instance.")
 	}
 	secret := apitokens.NewSecret()
-	issued, err := u.Create("personal_access_token", apiwrite.M("tokenable_type", `App\Models\User`, "tokenable_id", user, "name", "transfer back "+server.UUID(),
-		"token", fmt.Sprintf("%x", sha256.Sum256([]byte(secret))), "abilities", []any{"write", "deploy"}, "expires_at", u.Now().Add(time.Hour), "team_id", server.Raw("team_id")))
+	issued, err := models.Create[models.PersonalAccessToken](u.Ctx, apiwrite.M("tokenable_type", `App\Models\User`, "tokenable_id", user, "name", "transfer back "+server.UUID,
+		"token", fmt.Sprintf("%x", sha256.Sum256([]byte(secret))), "abilities", []any{"write", "deploy"}, "expires_at", u.Now().Add(time.Hour), "team_id", server.TeamID))
 	if err != nil {
 		return err
 	}
@@ -47,10 +48,10 @@ func RequestBack(c *apiwrite.Call, server *apiwrite.Record, user int64, managerU
 	if err := u.Detach(); err != nil {
 		return err
 	}
-	if err := askManager(c, manager+"/api/v1/servers/"+url.PathEscape(server.UUID())+"/migrate", manager, token, address, strconv.FormatInt(issued.ID(), 10)+"|"+secret); err != nil {
-		return errors.Join(err, u.Delete(issued), u.Commit())
+	if err := askManager(c, manager+"/api/v1/servers/"+url.PathEscape(server.UUID)+"/migrate", manager, token, address, strconv.FormatInt(issued.ID, 10)+"|"+secret); err != nil {
+		return errors.Join(err, models.Delete(u.Ctx, issued), u.Commit())
 	}
-	locked, err := lock(u, server.ID())
+	locked, err := lock(u, server.ID)
 	if err != nil {
 		return err
 	}
@@ -103,7 +104,7 @@ func askManager(c *apiwrite.Call, address, manager, token, target, targetToken s
 // RestoreAfterTakeBack is ServerTransferClaimer::restoreAfterTakeBack(): this instance owns the parked DNS records again
 // where the provider confirms them, and the steps that finish the take back start.
 func RestoreAfterTakeBack(u *apiwrite.Unit, id int64) error {
-	server, err := u.Load("server", "id=$1", id)
+	server, err := models.Load[models.Server](u.Ctx, "id=$1", id)
 	if err != nil {
 		return err
 	}
@@ -114,7 +115,7 @@ func RestoreAfterTakeBack(u *apiwrite.Unit, id int64) error {
 	for _, value := range Values(section(Metadata(server), "transfer").Get("parked_dns_record_ids")) {
 		parked = append(parked, apiwrite.Int(value))
 	}
-	records, err := u.List("managed_dns_record", "id", "id=ANY($1)", parked)
+	records, err := models.List[models.ManagedDnsRecord](u.Ctx, "id", "id=ANY($1)", parked)
 	if err != nil {
 		return err
 	}
@@ -126,10 +127,7 @@ func RestoreAfterTakeBack(u *apiwrite.Unit, id int64) error {
 		if !reclaimed {
 			continue
 		}
-		if err := record.Set("owned", true); err != nil {
-			return err
-		}
-		if err := u.Save(record); err != nil {
+		if err := models.Update(u.Ctx, record, apiwrite.M("owned", true)); err != nil {
 			return err
 		}
 	}

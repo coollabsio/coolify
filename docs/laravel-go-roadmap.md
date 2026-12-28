@@ -8,7 +8,7 @@ Coolify has two images. The published image has only PHP. The [`go` image](../ba
 
 | Part | In Go | Only in PHP |
 | --- | --- | --- |
-| [REST API](laravel-go-api.csv) | 398 of 398 operations | |
+| [REST API](laravel-go-api.csv) | 398 of 398 operations. Only Go has 8 of them: the `/workers` routes, with their page and MCP tools. | |
 | Jobs | 92 of 95. Three cleanups (`CleanupLivewireTemporaryUploads`, `CleanupStaleMultiplexedConnections`, `CleanupUnusedSshKeys`) run in the Go schedule, and nothing queues them. | |
 | Schedule | All events except `horizon:snapshot`, which only stores metrics of Horizon | |
 | Webhooks and MCP | The deliveries of Git providers, GitHub runners and Stripe, and all MCP tools and prompts | `resend/webhook`, a package route that does nothing in Coolify |
@@ -25,7 +25,7 @@ Coolify has two images. The published image has only PHP. The [`go` image](../ba
 These tests count the routes and jobs, and fail when one loses its Go handler.
 
 ```bash
-(cd backend && go test -v -count=1 -run '^(TestRouteInventory|TestLiveJobCoverage|TestWebRouteInventory)$' ./bootstrap/... ./cmd/worker)
+(cd backend && go test -v -count=1 -run '^(TestRouteInventory|TestLiveJobCoverage|TestWebRouteInventory)$' ./bootstrap/... ./cmd/coolify)
 ```
 
 A registered route only shows that Go can answer. The comparisons show that the answer is the same as in PHP. They run in the [Laravel Go workflow](../.github/workflows/laravel-go.yaml).
@@ -56,3 +56,27 @@ A registered route only shows that Go can answer. The comparisons show that the 
 | 4. Go by default | Results of steps 2 and 3, and instructions for the way back |
 
 Stop and [go back to the PHP image](../backend/README.md#the-image-without-php) when a permission, a team boundary, a stored value or a side effect differs, or when a restore fails.
+
+## Planned: replace Nginx in the image without PHP
+
+Status: planned, not started. No release needs it. Nginx stays in the PHP image, and in the static sites and public database proxies on the servers of users.
+
+In the `go` image, Nginx only serves the files of `public/`, compresses, sets three security headers, blocks private paths, forwards the WebSockets and shows the page "Coolify is starting" ([`nginx.conf`](../docker/production/go/nginx.conf)). Go can do this without the extra process and the extra connection for each request. The image gets only about 1.2 MB smaller. The effect on speed is not measured.
+
+**Design:** `coolify start` opens port 8080 and gives the socket to `coolify server`, which then accepts the connections itself. While no server is ready, `coolify start` answers with the start page. A reverse proxy inside `coolify start` is simpler, but keeps the extra connection. Caddy as a library adds many dependencies for features that Coolify does not use here.
+
+| Step | Work | Needed proof |
+| --- | --- | --- |
+| 1 | HTTP tests of the current behavior: headers, blocked paths, compression, WebSockets, the 2 GiB limit, the health check and the start page | They pass with Nginx |
+| 2 | The Go front: static files, compression, headers, `/app/` and `/terminal/ws` | The same tests pass with Go |
+| 3 | The socket handover, with a signal when the server is ready | Tests of a start, a crash, a restart and `docker stop` |
+| 4 | Remove Nginx from the `go` target, `docker/development/go/start.sh` and the backend guide | `scripts/upgrade-test run go` and `rollback` pass, and speed and memory are compared with Nginx |
+
+Rules for the change:
+
+- **Client address:** remove `ingress.Peer` and the header `X-Coolify-Peer` in the same change. Only Nginx may set this header, so a server on a public port must not read it.
+- **Realtime:** serve only `/app/` on port 8080, never the `/apps/` routes.
+- **Slow clients:** Nginx buffers requests and answers, and the Go servers have short time limits. Form uploads already extend them. Check large downloads and the import of a server.
+- **Streams:** compression must not hold back live output or the answers of MCP.
+- **Files:** keep requests inside `public/` with `os.Root`, and keep the blocked paths of `nginx.conf`.
+- **Cache:** the files in `public/build` have a hash in their names, so they can get a long `Cache-Control`. Nginx does not set one.

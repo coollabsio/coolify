@@ -3,16 +3,19 @@
 use Scripts\LaravelGoWrites\McpMetadata;
 
 /*
- * The Go MCP server embeds the tools, prompts, and resources of PHP. TestEveryToolIsPorted in backend/internal/mcp then
- * fails for a tool without a Go port.
+ * Go owns backend/internal/mcp/server.json. This test keeps the PHP MCP server equal to it while both exist, except for
+ * the tools that only Go has. Delete it with the PHP MCP server.
  */
-it('gives the Go MCP server the current tools of PHP', function () {
+it('has the same MCP tools, prompts, and resources in PHP as in Go', function () {
     require_once base_path('scripts/laravel-go-writes-support/McpMetadata.php');
-    $file = base_path('backend/internal/mcp/server.json');
-    $content = McpMetadata::json();
-    if (getenv('LARAVEL_GO_UPDATE_METADATA')) {
-        file_put_contents($file, $content);
-    }
+    // Objects keep {} apart from [], and the order of the keys. The layout of the file does not count.
+    $lines = fn (string $json): array => explode("\n", json_encode(json_decode($json, flags: JSON_THROW_ON_ERROR), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+    $server = json_decode(file_get_contents(base_path('backend/internal/mcp/server.json')), flags: JSON_THROW_ON_ERROR);
+    $onlyGo = ['list_workers', 'manage_workers', 'manage_failed_jobs'];
+    $server->tools = array_values(array_filter($server->tools, fn (object $tool): bool => ! in_array($tool->definition->name, $onlyGo, true)));
+    $go = $lines(json_encode($server, JSON_THROW_ON_ERROR));
+    $php = $lines(McpMetadata::json());
+    $line = collect($go)->search(fn (string $text, int $index): bool => $text !== ($php[$index] ?? null));
 
-    expect($content === file_get_contents($file))->toBeTrue('server.json is old. Run LARAVEL_GO_UPDATE_METADATA=1 php artisan test --compact tests/Feature/LaravelGoMcpMetadataTest.php.');
+    expect($php === $go)->toBeTrue('PHP and backend/internal/mcp/server.json differ. First difference: Go has "'.trim($go[$line] ?? '').'", PHP has "'.trim($php[$line] ?? '').'". Make the same change in both.');
 });

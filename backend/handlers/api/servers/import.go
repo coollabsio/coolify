@@ -2,10 +2,10 @@ package servers
 
 import (
 	"net/http"
-	"os"
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/servers"
 	"app/internal/servertransfer"
 )
@@ -35,7 +35,7 @@ func Import(c *apiwrite.Call) (*apiwrite.Response, error) {
 		bundle = apiwrite.M()
 	}
 	result, reply, err := servertransfer.Import(c.Unit, bundle, servertransfer.Options{Team: c.P.TeamID, DryRun: in.Boolean("dry_run", false),
-		Preserve: in.Boolean("preserve_uuids", true), Adopt: in.Boolean("adopt_mode", true), SafeURL: c.SafeWebhookURL, Version: version()})
+		Preserve: in.Boolean("preserve_uuids", true), Adopt: in.Boolean("adopt_mode", true), SafeURL: c.SafeWebhookURL, Version: config.Get().Version})
 	if reply != nil {
 		return reply, nil
 	}
@@ -55,8 +55,6 @@ func Import(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	return apiwrite.JSON(status, result)
 }
-
-func version() string { return strings.TrimSpace(os.Getenv("COOLIFY_VERSION")) }
 
 // CheckImport tells another instance whether this one can import its server.
 func CheckImport(c *apiwrite.Call) (*apiwrite.Response, error) {

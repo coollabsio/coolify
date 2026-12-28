@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Route is one web route of the PHP application.
+// Route is one web route of generated.json or routes.json.
 type Route struct {
 	Name       string   `json:"name"`
 	Methods    string   `json:"methods"`
@@ -63,11 +63,21 @@ type Table struct {
 
 var parameter = regexp.MustCompile(`\\\{(\w+)\\\}`)
 
-// ParseTable reads the generated route table.
-func ParseTable(raw []byte) (*Table, error) {
+// ParseTable reads the generated route table. The routes that only Go has come first, because the last generated route
+// matches each path.
+func ParseTable(raw []byte, own ...[]byte) (*Table, error) {
 	t := &Table{names: map[string]*Route{}}
 	if err := json.Unmarshal(raw, t); err != nil {
 		return nil, err
+	}
+	for _, raw := range own {
+		var more struct {
+			Routes []*Route `json:"routes"`
+		}
+		if err := json.Unmarshal(raw, &more); err != nil {
+			return nil, err
+		}
+		t.Routes = append(more.Routes, t.Routes...)
 	}
 	for _, route := range t.Routes {
 		pattern := route.Pattern
@@ -125,7 +135,7 @@ func (t *Table) Find(method, path string) (route *Route, params map[string]strin
 func (t *Table) path(name string, params ...string) string {
 	route := t.names[name]
 	if route == nil {
-		panic("webauth: PHP has no route " + name)
+		panic("webauth: no route " + name)
 	}
 	out := "/" + strings.TrimPrefix(route.URI, "/")
 	for i := 0; i+1 < len(params); i += 2 {

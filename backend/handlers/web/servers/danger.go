@@ -15,6 +15,7 @@ import (
 	"app/internal/serversetup"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // deletion has what a delete of the server takes with it.
@@ -26,14 +27,14 @@ type deletion struct {
 
 func (s *Server) deletion(c *webauth.Context) (d deletion, err error) {
 	err = c.Write(func(u *apiwrite.Unit) error {
-		server, err := u.Load("server", "id=$1", s.ID)
+		server, err := models.Load[models.Server](u.Ctx, "id=$1", s.ID)
 		if err != nil || server == nil {
 			return err
 		}
 		if d.empty, err = servers.IsEmpty(u, s.ID, nil); err != nil {
 			return err
 		}
-		d.resources, err = servers.Primary(u, server, nil)
+		d.resources, err = servers.Primary(u, s.ID, nil)
 		return err
 	})
 	if err != nil {
@@ -188,9 +189,13 @@ func (s *Server) remove(c *webauth.Context, d deletion, options map[string]bool)
 			return err
 		}
 	}
-	return s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		if archive {
-			hosts, err := servers.DNSHosts(u, server, d.resources)
+			record, err := models.Record(u.Ctx, server)
+			if err != nil {
+				return err
+			}
+			hosts, err := servers.DNSHosts(u, record, d.resources)
 			if err != nil {
 				return err
 			}
@@ -198,18 +203,18 @@ func (s *Server) remove(c *webauth.Context, d deletion, options map[string]bool)
 				return err
 			}
 		}
-		if err := servers.DetachAdditionalApplications(u, server, nil, options["remove_resources_from_server"]); err != nil {
+		if err := servers.DetachAdditionalApplications(u, s.ID, nil, options["remove_resources_from_server"]); err != nil {
 			return err
 		}
-		if err := u.Delete(server); err != nil {
+		if err := models.Delete(u.Ctx, server); err != nil {
 			return err
 		}
 		u.Dispatch(handoff.Job{Class: `App\Actions\Server\DeleteServer`, Args: handoff.Args{
-			"serverId": s.ID, "deleteFromHetzner": options["delete_from_hetzner"], "hetznerServerId": server.Get("hetzner_server_id"),
-			"cloudProviderTokenId": server.Get("cloud_provider_token_id"), "teamId": server.Get("team_id"),
-			"deleteFromVultr": options["delete_from_vultr"], "vultrInstanceId": server.Get("vultr_instance_id"),
-			"deleteFromDigitalOcean": options["delete_from_digitalocean"], "digitalOceanDropletId": server.Get("digitalocean_droplet_id"),
-			"deleteFromHostinger": options["delete_from_hostinger"], "hostingerVirtualMachineId": server.Get("hostinger_virtual_machine_id"),
+			"serverId": s.ID, "deleteFromHetzner": options["delete_from_hetzner"], "hetznerServerId": server.HetznerServerID,
+			"cloudProviderTokenId": server.CloudProviderTokenID, "teamId": server.TeamID,
+			"deleteFromVultr": options["delete_from_vultr"], "vultrInstanceId": server.VultrInstanceID,
+			"deleteFromDigitalOcean": options["delete_from_digitalocean"], "digitalOceanDropletId": server.DigitalOceanDropletID,
+			"deleteFromHostinger": options["delete_from_hostinger"], "hostingerVirtualMachineId": server.HostingerVirtualMachineID,
 			"removeResourcesFromServer": options["remove_resources_from_server"],
 		}})
 		return nil
@@ -224,14 +229,14 @@ func (s *Server) removeKey(c *webauth.Context, d deletion) error {
 	if !s.Server.Settings.Reachable {
 		return webaction.RefusedHTML("The server is not reachable, so the SSH key cannot be removed from it. Clear the option to delete the server without removing the key.")
 	}
-	return s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-		key, err := u.Load("private_key", "id=$1", server.Raw("private_key_id"))
+	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
+		key, err := models.Load[models.PrivateKey](u.Ctx, "id=$1", server.PrivateKeyID)
 		if err != nil {
 			return err
 		}
 		var uuid any
 		if key != nil {
-			uuid = key.UUID()
+			uuid = key.UUID
 		}
 		if err := u.Commit(); err != nil {
 			return err

@@ -11,6 +11,7 @@ import (
 	"app/internal/databases"
 	"app/internal/handoff"
 	tagspkg "app/internal/tags"
+	"app/models"
 )
 
 const missingDeploy = "Missing required permissions: deploy"
@@ -171,13 +172,13 @@ func findEnvironment(c *apiwrite.Call, in apiwrite.Input) (*apiwrite.Resource, e
 		if value == nil {
 			continue
 		}
-		rec, err := c.Load("environment", "project_id=$1 AND "+by+"=$2", project.ID(), apiwrite.String(value))
+		rec, err := models.Load[models.Environment](c.Ctx, "project_id=$1 AND "+by+"=$2", project.ID(), apiwrite.String(value))
 		if err != nil {
 			return nil, err
 		}
 		if rec != nil {
 			// An environment outside the grants gives the same reply as a missing one.
-			if environment, err := c.Find("environment", rec.UUID()); err == nil {
+			if environment, err := c.Find("environment", rec.UUID); err == nil {
 				return environment, nil
 			}
 		}
@@ -192,14 +193,14 @@ func findDestination(c *apiwrite.Call, in apiwrite.Input) (server *apiwrite.Reso
 	if err := c.Authorize("placeResource", server); err != nil {
 		return nil, nil, err
 	}
-	settings, err := c.ServerSettings(server.ID())
+	settings, err := models.SettingsOf(c.Ctx, server.ID())
 	if err != nil {
 		return nil, nil, err
 	}
 	if settings == nil {
 		return nil, nil, errors.New("the server has no settings")
 	}
-	if role := settings.Raw("server_role"); role == "build" || role == nil && apiwrite.Bool(settings.Get("is_build_server")) {
+	if settings.EffectiveRole() == "build" {
 		return nil, nil, apiwrite.InvalidField("server_uuid", "The specified server is configured as a build server and cannot host resources.")
 	}
 	var destinations []*apiwrite.Record
@@ -237,11 +238,11 @@ func tagNames(c *apiwrite.Call, in apiwrite.Input) ([]string, error) {
 	if slices.ContainsFunc(names, func(name string) bool { return utf8.RuneCountInString(name) < 2 }) {
 		return nil, apiwrite.InvalidField("tags", "Each tag name must be at least 2 characters after sanitization.")
 	}
-	existing, err := c.List("tag", "id", "team_id=$1 AND name=ANY($2)", c.P.TeamID, names)
+	missing, err := tagspkg.Missing(c, names)
 	if err != nil {
 		return nil, err
 	}
-	if len(existing) < len(names) {
+	if missing {
 		if err := c.AuthorizeTeam("write", ""); err != nil {
 			return nil, err
 		}

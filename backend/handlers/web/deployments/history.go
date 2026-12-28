@@ -18,9 +18,8 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
-
-const deploymentKind = "application_deployment_queue"
 
 // option is one choice of a filter of the deployment history.
 type option struct {
@@ -202,15 +201,16 @@ func (s *search) where(app int64) string {
 // and no configuration.
 func historyPage(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, s search) (inertia.Props, error) {
 	where := s.where(app.ID())
-	var count int64
-	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT count(*) FROM application_deployment_queues WHERE "+where, s.placeholders...).Scan(&count); err != nil {
+	found, err := models.Count[models.ApplicationDeploymentQueue](u.Ctx, where, s.placeholders...)
+	if err != nil {
 		return nil, err
 	}
+	count := int64(found)
 	direction := "DESC"
 	if s.oldest {
 		direction = "ASC"
 	}
-	deployments, err := u.List(deploymentKind, fmt.Sprintf("created_at %s,id %s LIMIT %d OFFSET %d", direction, direction, s.take, s.skip), where, s.placeholders...)
+	deployments, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, fmt.Sprintf("created_at %s,id %s LIMIT %d OFFSET %d", direction, direction, s.take, s.skip), where, s.placeholders...)
 	if err != nil {
 		return nil, err
 	}
@@ -255,8 +255,8 @@ func gitApp(u *apiwrite.Unit, app *apiwrite.Record) (*apiwrite.Record, error) {
 
 var commitSHA = regexp.MustCompile(`(?i)^[0-9a-f]{4,64}\n?$`)
 
-func historyRow(c *webauth.Context, app *resourcepage.Resource, d, server, source *apiwrite.Record, zone string, now time.Time) inertia.Props {
-	status := d.Text("status")
+func historyRow(c *webauth.Context, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue, server, source *apiwrite.Record, zone string, now time.Time) inertia.Props {
+	status := d.Status
 	label, kind := statusView(status)
 	switch status {
 	case deployqueue.Finished:
@@ -264,30 +264,33 @@ func historyRow(c *webauth.Context, app *resourcepage.Resource, d, server, sourc
 	case deployqueue.Cancelled:
 		label = "Cancelled"
 	}
-	pr := apiwrite.Int(d.Raw("pull_request_id"))
+	pr := d.PullRequestID
 	number := strconv.FormatInt(pr, 10)
-	is := func(field string) bool { return apiwrite.Bool(d.Get(field)) }
+
 	key, from := "manual", "Manual"
 	switch {
-	case is("rollback"):
+	case d.Rollback:
 		key, from = "rollback", "Rollback"
-	case is("is_mcp"):
+	case d.IsMCP:
 		key, from = "mcp", "MCP"
-	case is("is_api"):
+	case d.IsAPI:
 		key, from = "api", "API"
 	}
 	switch {
-	case is("is_webhook") && pr > 0:
+	case d.IsWebhook && pr > 0:
 		key, from = "pull-request", "Webhook · PR #"+number
-	case is("is_webhook"):
+	case d.IsWebhook:
 		key, from = "webhook", "Webhook"
 	case pr > 0:
 		key, from = "pull-request", "Pull request #"+number
 	}
-	created, _ := resourcepage.TimeOf(d, "created_at")
+	var created time.Time
+	if d.CreatedAt != nil {
+		created = *d.CreatedAt
+	}
 	duration := "-"
-	if finished, ok := resourcepage.TimeOf(d, "finished_at"); ok {
-		duration = phptime.Duration(created, finished)
+	if d.FinishedAt != nil {
+		duration = phptime.Duration(created, *d.FinishedAt)
 	}
 	switch status {
 	case deployqueue.Queued:
@@ -296,17 +299,17 @@ func historyRow(c *webauth.Context, app *resourcepage.Resource, d, server, sourc
 		duration = phptime.Duration(created, now)
 	}
 	var serverID, commit, commitURL, message any
-	if d.Raw("server_id") != nil {
-		serverID = apiwrite.Int(d.Raw("server_id"))
+	if d.ServerID != nil {
+		serverID = *d.ServerID
 	}
-	name := d.Text("server_name")
+	name := phpvalue.OrEmpty(d.ServerName)
 	if name == "" || name == "0" {
 		name = "-"
 		if server != nil && server.Raw("name") != nil {
 			name = server.Text("name")
 		}
 	}
-	if sha := d.Text("commit"); sha != "" && sha != "0" {
+	if sha := d.Commit; sha != "" && sha != "0" {
 		commit = sha[:min(7, len(sha))]
 		if link := ""; commitSHA.MatchString(sha) {
 			if link = gitsource.CommitURL(app.Record, source, sha); link != "" {
@@ -314,10 +317,10 @@ func historyRow(c *webauth.Context, app *resourcepage.Resource, d, server, sourc
 			}
 		}
 	}
-	if text := d.Text("commit_message"); text != "" && text != "0" {
+	if text := phpvalue.OrEmpty(d.CommitMessage); text != "" && text != "0" {
 		message, _, _ = strings.Cut(text, "\n")
 	}
-	return inertia.P("uuid", d.Text("deployment_uuid"), "url", resourcepage.DeploymentURL(c, app, d.Text("deployment_uuid")), "status", status, "statusLabel", label, "statusType", kind,
+	return inertia.P("uuid", d.DeploymentUUID, "url", resourcepage.DeploymentURL(c, app, d.DeploymentUUID), "status", status, "statusLabel", label, "statusType", kind,
 		"sourceLabel", from, "sourceKey", key, "serverId", serverID, "serverName", name, "duration", duration, "commit", commit, "commitUrl", commitURL, "commitMessage", message,
 		"startedTitle", phptime.InServerZone(created, zone), "startedHuman", phptime.Ago(created, now), "startedShort", phptime.Short(created, now))
 }

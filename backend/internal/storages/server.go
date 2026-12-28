@@ -12,6 +12,7 @@ import (
 	"app/internal/compose"
 	"app/internal/dockerconf"
 	"app/internal/remote"
+	"app/models"
 )
 
 var errNoServer = errors.New("the resource of the storage has no server")
@@ -128,12 +129,12 @@ type history struct {
 }
 
 func (f *File) history(server int64) (past history, err error) {
-	settings, err := f.unit.List("application_setting", "id", "application_id=$1", f.Owner.ID())
+	settings, err := models.List[models.ApplicationSetting](f.unit.Ctx, "id", "application_id=$1", f.Owner.ID())
 	if err != nil {
 		return past, err
 	}
 	if len(settings) > 0 {
-		past.isRaw, past.keepsRepository = apiwrite.Bool(settings[0].Raw("is_raw_compose_deployment_enabled")), apiwrite.Bool(settings[0].Raw("is_preserve_repository_enabled"))
+		past.isRaw, past.keepsRepository = settings[0].IsRawComposeDeploymentEnabled, settings[0].IsPreserveRepositoryEnabled
 	}
 	if past.finished, _, err = f.lastDeployment("deployment_uuid", server, " AND status='finished' AND pull_request_id=0 AND restart_only=false"); err != nil {
 		return past, err

@@ -8,6 +8,7 @@ import (
 	"app/internal/databases"
 	"app/internal/envvars"
 	"app/internal/handoff"
+	"app/models"
 )
 
 var healthChecks = []string{"health_check_enabled", "health_check_interval", "health_check_timeout", "health_check_retries", "health_check_start_period"}
@@ -60,7 +61,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	if settings.Get("is_log_drain_enabled") == true {
-		found, err := c.Exists("server_settings WHERE server_id=$1 AND logdrain_type IS NOT NULL", server)
+		found, err := models.Exists[models.ServerSetting](c.Ctx, "server_id=$1 AND logdrain_type IS NOT NULL", server)
 		if err != nil {
 			return nil, err
 		}

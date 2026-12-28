@@ -6,6 +6,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // PlaceableServer is a server of the team where the user can place resources, or nil.
@@ -35,11 +36,11 @@ func PlaceableServers(c *webauth.Context, u *apiwrite.Unit) ([]*apiwrite.Record,
 	}
 	out := []*apiwrite.Record{}
 	for _, server := range servers {
-		settings, err := u.ServerSettings(server.ID())
+		settings, err := models.SettingsOf(u.Ctx, server.ID())
 		if err != nil {
 			return nil, err
 		}
-		if settings == nil || apiwrite.ServerRole(settings) == "build" {
+		if settings == nil || settings.EffectiveRole() == "build" {
 			continue
 		}
 		if err := Call(c, u).Authorize("placeResource", &apiwrite.Resource{Record: server}); apiwrite.IsDenied(err) {
@@ -53,22 +54,21 @@ func PlaceableServers(c *webauth.Context, u *apiwrite.Unit) ([]*apiwrite.Record,
 }
 
 // Networks are the destinations of a server.
-func Networks(u *apiwrite.Unit, server *apiwrite.Record) ([]*apiwrite.Record, error) {
-	networks, err := u.List("standalone_docker", "id", "server_id=$1", server.ID())
+func Networks(u *apiwrite.Unit, server int64) ([]*apiwrite.Record, error) {
+	networks, err := u.List("standalone_docker", "id", "server_id=$1", server)
 	if err != nil {
 		return nil, err
 	}
-	swarms, err := u.List("swarm_docker", "id", "server_id=$1", server.ID())
+	swarms, err := u.List("swarm_docker", "id", "server_id=$1", server)
 	return append(networks, swarms...), err
 }
 
 type Server struct {
-	Record, settings *apiwrite.Record
+	Record   *apiwrite.Record
+	settings *models.ServerSetting
 }
 
-func (s Server) Swarm() bool {
-	return apiwrite.Bool(s.settings.Raw("is_swarm_manager")) || apiwrite.Bool(s.settings.Raw("is_swarm_worker"))
-}
+func (s Server) Swarm() bool { return s.settings.IsSwarmManager || s.settings.IsSwarmWorker }
 
 // UsableServers are Server::isUsable() where the user can place resources, and Server::isUsableBuildServer(), by name.
 func UsableServers(c *webauth.Context, u *apiwrite.Unit) (servers, builders []Server, err error) {
@@ -77,16 +77,15 @@ func UsableServers(c *webauth.Context, u *apiwrite.Unit) (servers, builders []Se
 		return nil, nil, err
 	}
 	for _, record := range records {
-		settings, err := u.ServerSettings(record.ID())
+		settings, err := models.SettingsOf(u.Ctx, record.ID())
 		if err != nil {
 			return nil, nil, err
 		}
-		if settings == nil || !apiwrite.Bool(settings.Raw("is_reachable")) || !apiwrite.Bool(settings.Raw("is_usable")) ||
-			apiwrite.Bool(settings.Raw("is_swarm_worker")) || apiwrite.Bool(settings.Raw("force_disabled")) {
+		if settings == nil || !settings.IsReachable || !settings.IsUsable || settings.IsSwarmWorker || settings.ForceDisabled {
 			continue
 		}
 		server := Server{record, settings}
-		if apiwrite.ServerRole(settings) == "build" {
+		if settings.EffectiveRole() == "build" {
 			builders = append(builders, server)
 			continue
 		}

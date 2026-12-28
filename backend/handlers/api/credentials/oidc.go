@@ -16,6 +16,7 @@ import (
 	"app/internal/idtoken"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
+	"app/models"
 
 	"go.laravel.com/str"
 )
@@ -46,12 +47,6 @@ func (e *refusedToken) Error() string { return e.reason }
 type jwksError struct{ message string }
 
 func (e *jwksError) Error() string { return e.message }
-
-type publisher struct {
-	id, user, team, minutes       int64
-	uuid, name, audience, subject string
-	claims, abilities, scopes     []byte
-}
 
 // ExchangeOIDCToken is TrustedPublisherTokenController::exchange().
 func ExchangeOIDCToken(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -111,7 +106,7 @@ func exchange(c *apiwrite.Call, token string) (string, int64, error) {
 		return "", 0, &refusedToken{message: "The ID token is malformed.", reason: "malformed_token"}
 	}
 	// Only issuers that a publisher names are fetched, so a token cannot make Coolify call any other URL.
-	publishers, err := publishersOf(c, issuer)
+	publishers, err := models.List[models.TrustedPublisher](c.Ctx, "", "issuer=$1", issuer)
 	if err != nil {
 		return "", 0, err
 	}
@@ -124,15 +119,15 @@ func exchange(c *apiwrite.Call, token string) (string, int64, error) {
 	}
 
 	type match struct {
-		publisher publisher
+		publisher *models.TrustedPublisher
 		claims    *apiwrite.Map
 	}
 	var matches []match
 	var subject, failure any
 	audiences := []string{}
 	for _, p := range publishers {
-		if !slices.Contains(audiences, p.audience) {
-			audiences = append(audiences, p.audience)
+		if !slices.Contains(audiences, p.Audience) {
+			audiences = append(audiences, p.Audience)
 		}
 	}
 	for _, audience := range audiences {
@@ -150,10 +145,10 @@ func exchange(c *apiwrite.Call, token string) (string, int64, error) {
 		}
 		subject = claims.Get("sub")
 		for _, p := range publishers {
-			if p.audience != audience {
+			if p.Audience != audience {
 				continue
 			}
-			ok, err := p.matches(claims)
+			ok, err := matchesClaims(p, claims)
 			if err != nil {
 				return "", 0, err
 			}
@@ -166,7 +161,7 @@ func exchange(c *apiwrite.Call, token string) (string, int64, error) {
 	case len(matches) > 1:
 		uuids := []string{}
 		for _, m := range matches {
-			uuids = append(uuids, m.publisher.uuid)
+			uuids = append(uuids, m.publisher.UUID)
 		}
 		return "", 0, &refusedToken{"More than one trusted publisher matches this token.", "ambiguous_publisher", issuer, "Matching publishers: " + strings.Join(uuids, ", ")}
 	case len(matches) == 1:
@@ -192,38 +187,20 @@ func unverifiedIssuer(token string) string {
 	return issuer
 }
 
-func publishersOf(c *apiwrite.Call, issuer string) ([]publisher, error) {
-	rows, err := c.Tx.QueryContext(c.Ctx, `SELECT id, user_id, team_id, token_ttl_minutes, uuid, name, audience, subject, claims, abilities, scopes
- FROM trusted_publishers WHERE issuer=$1`, issuer)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []publisher
-	for rows.Next() {
-		var p publisher
-		if err := rows.Scan(&p.id, &p.user, &p.team, &p.minutes, &p.uuid, &p.name, &p.audience, &p.subject, &p.claims, &p.abilities, &p.scopes); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
-}
-
-// matches is TrustedPublisher::matches(): `*` in the subject matches any text, and
+// matchesClaims is TrustedPublisher::matches(): `*` in the subject matches any text, and
 // each extra claim has exactly the configured value.
-func (p publisher) matches(claims *apiwrite.Map) (bool, error) {
-	pattern, err := regexp.Compile(`(?s)\A` + strings.ReplaceAll(regexp.QuoteMeta(p.subject), `\*`, `.*`) + `\z`)
+func matchesClaims(p *models.TrustedPublisher, claims *apiwrite.Map) (bool, error) {
+	pattern, err := regexp.Compile(`(?s)\A` + strings.ReplaceAll(regexp.QuoteMeta(p.Subject), `\*`, `.*`) + `\z`)
 	if err != nil {
 		return false, err
 	}
 	if !pattern.MatchString(apiwrite.String(claims.Get("sub"))) {
 		return false, nil
 	}
-	if p.claims == nil {
+	if p.Claims == nil {
 		return true, nil
 	}
-	stored, err := apiwrite.Decode(p.claims)
+	stored, err := apiwrite.Decode([]byte(*p.Claims))
 	if err != nil {
 		return false, err
 	}
@@ -337,8 +314,8 @@ func fetchDocument(c *apiwrite.Call, url string) (*apiwrite.Map, error) {
 	return nil, &jwksError{fmt.Sprintf("%s returned HTTP %d or invalid JSON.", url, response.Status)}
 }
 
-func issue(c *apiwrite.Call, p publisher, issuer string, claims *apiwrite.Map) (string, int64, error) {
-	stored, err := apiwrite.Decode(p.abilities)
+func issue(c *apiwrite.Call, p *models.TrustedPublisher, issuer string, claims *apiwrite.Map) (string, int64, error) {
+	stored, err := apiwrite.Decode([]byte(p.Abilities))
 	if err != nil {
 		return "", 0, err
 	}
@@ -352,7 +329,11 @@ func issue(c *apiwrite.Call, p publisher, issuer string, claims *apiwrite.Map) (
 	// The token never has more access than its owner has now, also when the owner lost access after creating the publisher.
 	held := false
 	if len(abilities) > 0 {
-		if held, err = access.UserHolds(c.Ctx, c.DB, p.user, p.team, abilities, p.scopes); err != nil {
+		var scopes []byte
+		if p.Scopes != nil {
+			scopes = []byte(*p.Scopes)
+		}
+		if held, err = access.UserHolds(c.Ctx, c.DB, p.UserID, p.TeamID, abilities, scopes); err != nil {
 			return "", 0, err
 		}
 	}
@@ -363,39 +344,29 @@ func issue(c *apiwrite.Call, p publisher, issuer string, claims *apiwrite.Map) (
 	entropy := str.Random(40)
 	secret := fmt.Sprintf("%s%08x", entropy, crc32.ChecksumIEEE([]byte(entropy)))
 	now := c.Now().Truncate(time.Second)
-	expires := now.Add(time.Duration(p.minutes) * time.Minute)
-	var id int64
+	expires := now.Add(time.Duration(p.TokenTTLMinutes) * time.Minute)
+	var token *models.PersonalAccessToken
 	err = c.Savepoint(func() error {
 		if err := redeem(c, issuer, claims); err != nil {
 			return err
 		}
-		if _, err := c.Tx.ExecContext(c.Ctx, "DELETE FROM personal_access_tokens WHERE trusted_publisher_id=$1 AND expires_at<$2::timestamp", p.id, now.Format(databaseTime)); err != nil {
-			return err
-		}
-		raw, err := apiwrite.Encode(encoded)
-		if err != nil {
+		if _, err := models.DeleteWhere[models.PersonalAccessToken](c.Ctx, "trusted_publisher_id=$1 AND expires_at<$2::timestamp", p.ID, now.Format(databaseTime)); err != nil {
 			return err
 		}
 		var scopes any
-		if p.scopes != nil {
-			value, err := apiwrite.Decode(p.scopes)
-			if err != nil {
+		if p.Scopes != nil {
+			var err error
+			if scopes, err = apiwrite.Decode([]byte(*p.Scopes)); err != nil {
 				return err
 			}
-			text, err := apiwrite.Encode(value)
-			if err != nil {
-				return err
-			}
-			scopes = string(text)
 		}
-		err = c.Tx.QueryRowContext(c.Ctx, `INSERT INTO personal_access_tokens(tokenable_type,tokenable_id,name,token,abilities,expires_at,team_id,scopes,trusted_publisher_id,created_at,updated_at)
- VALUES('App\Models\User',$1,$2,$3,$4,$5::timestamp,$6,$7,$8,$9::timestamp,$9::timestamp) RETURNING id`,
-			p.user, p.name+" (OIDC)", fmt.Sprintf("%x", sha256.Sum256([]byte(secret))), string(raw), expires.Format(databaseTime), fmt.Sprint(p.team), scopes, p.id, now.Format(databaseTime)).Scan(&id)
+		var err error
+		token, err = models.CreateQuietly[models.PersonalAccessToken](c.Ctx, apiwrite.M("tokenable_type", `App\Models\User`, "tokenable_id", p.UserID, "name", p.Name+" (OIDC)",
+			"token", fmt.Sprintf("%x", sha256.Sum256([]byte(secret))), "abilities", encoded, "expires_at", expires, "team_id", fmt.Sprint(p.TeamID), "scopes", scopes, "trusted_publisher_id", p.ID))
 		if err != nil {
 			return err
 		}
-		_, err = c.Tx.ExecContext(c.Ctx, "UPDATE trusted_publishers SET last_used_at=$2::timestamp, updated_at=$2::timestamp WHERE id=$1", p.id, now.Format(databaseTime))
-		return err
+		return models.UpdateQuietly(c.Ctx, p, apiwrite.M("last_used_at", now))
 	})
 	if err != nil {
 		return "", 0, err
@@ -409,10 +380,10 @@ func issue(c *apiwrite.Call, p publisher, issuer string, claims *apiwrite.Map) (
 		return nil
 	}
 	err = c.Audit("api.trusted_publisher.token_issued", apiwrite.M(
-		"team_id", p.team, "trusted_publisher_uuid", p.uuid, "trusted_publisher_name", p.name, "owner_user_id", p.user, "subject", claims.Get("sub"),
+		"team_id", p.TeamID, "trusted_publisher_uuid", p.UUID, "trusted_publisher_name", p.Name, "owner_user_id", p.UserID, "subject", claims.Get("sub"),
 		"repository", first("repository", "project_path"), "run_id", first("run_id", "pipeline_id"), "abilities", encoded,
 		"expires_at", expires.Format("2006-01-02T15:04:05-07:00")))
-	return fmt.Sprintf("%d|%s", id, secret), p.minutes * 60, err
+	return fmt.Sprintf("%d|%s", token.ID, secret), p.TokenTTLMinutes * 60, err
 }
 
 // redeem records the ID token, because a token can be exchanged only once. The unique

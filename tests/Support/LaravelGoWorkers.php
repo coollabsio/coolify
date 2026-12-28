@@ -55,6 +55,15 @@ final class LaravelGoWorkers
         }
     }
 
+    /** One running worker on this host with the pool "default". */
+    public static function report(string $host): void
+    {
+        $node = ['id' => $host, 'host' => $host, 'version' => '4.7.13', 'state' => 'running', 'scheduler' => false, 'started_at' => 1_790_000_000, 'seen_at' => 1_790_000_100,
+            'pools' => [['name' => 'default', 'queues' => ['default'], 'slots' => 2, 'default_slots' => 2, 'busy' => 0]], 'jobs' => []];
+        self::redis()->zAdd(self::key('go-workers:nodes'), time(), $host);
+        self::redis()->set(self::key("go-workers:node:$host"), json_encode($node, JSON_THROW_ON_ERROR));
+    }
+
     /**
      * Three failed jobs, the oldest one first: one of PHP that can run again, one of Go, and one with a broken payload.
      *
@@ -121,6 +130,12 @@ final class LaravelGoWorkers
         return $hosts;
     }
 
+    /** @return array<string, string> the saved slots by pool of a self-hosted instance */
+    public static function slots(): array
+    {
+        return self::redis()->hGetAll(self::key('go-workers:slots'));
+    }
+
     public static function clear(): void
     {
         $redis = self::redis();
@@ -168,9 +183,9 @@ final class LaravelGoWorkers
 
         return [
             ['id' => 'n-1', 'host' => 'node-b', ...$node, 'started_at' => 1_790_000_050],
-            ['id' => 'n-3', 'host' => 'node-a', ...$node, 'state' => 'paused', 'pools' => [['name' => 'default', 'queues' => $queues, 'slots' => 4, 'busy' => 0]]],
+            ['id' => 'n-3', 'host' => 'node-a', ...$node, 'state' => 'paused', 'pools' => [['name' => 'default', 'queues' => $queues, 'slots' => 4, 'default_slots' => 4, 'busy' => 0]]],
             ['id' => 'n-2', 'host' => 'node-b', ...$node, 'scheduler' => true,
-                'pools' => [['name' => 'deployments', 'queues' => ['deployments'], 'slots' => 2, 'busy' => 0], ['name' => 'rest', 'queues' => ['high', 'crons'], 'slots' => 8, 'busy' => 1]],
+                'pools' => [['name' => 'deployments', 'queues' => ['deployments'], 'slots' => 2, 'default_slots' => 2, 'busy' => 0], ['name' => 'rest', 'queues' => ['high', 'crons'], 'slots' => 8, 'default_slots' => 8, 'busy' => 1]],
                 'jobs' => [['id' => 'job-1', 'class' => 'App\\Jobs\\DatabaseBackupJob', 'queue' => 'crons', 'attempt' => 2, 'started_at' => 1_790_000_090]]],
         ];
     }

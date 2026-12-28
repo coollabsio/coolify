@@ -16,6 +16,8 @@
 #   UI     `ui <action>`: a UI action that has no HTTP route of its own. The runner maps the key to the
 #          current UI code and checks the `effect`. A new stack maps the same keys to its own UI.
 #
+# `runtimes: [go]` marks an operation that only the Go backend has.
+#
 # `{name}` in a path is the route key of the fixture record `name` (its uuid, or its `key`).
 # `{session_team}` in a body is the id of the session team of the actor.
 # `instance: {transactional_email: true}` gives the instance an email provider for the operation. The runner does
@@ -1931,6 +1933,7 @@ operations:
       guest: login
   # The Go workers and queues are data of the instance, for instance admins only.
   - operation: GET /settings/workers
+    runtimes: [go]
     expect:
       instance_admin: allow
       instance_member: 403
@@ -1941,6 +1944,7 @@ operations:
       other_team: 403
       guest: login
   - operation: GET /api/v1/workers
+    runtimes: [go]
     expect:
       instance_admin: allow
       instance_member: 403
@@ -1953,6 +1957,7 @@ operations:
       token_read: 403
       token_scoped_server: 403
   - operation: GET /api/v1/workers/failed-jobs
+    runtimes: [go]
     expect:
       instance_admin: allow
       instance_member: 403
@@ -1965,6 +1970,7 @@ operations:
       token_read: 403
       token_scoped_server: 403
   - operation: GET /api/v1/workers/failed-jobs/{failed_job}
+    runtimes: [go]
     expect:
       instance_admin: allow
       instance_member: 403
@@ -1977,6 +1983,7 @@ operations:
       token_read: 403
       token_scoped_server: 403
   - operation: POST /api/v1/workers/failed-jobs/{failed_job}/retry
+    runtimes: [go]
     expect:
       instance_admin: allow
       instance_member: 403
@@ -1989,6 +1996,7 @@ operations:
       token_read: 403
       token_scoped_server: 403
   - operation: DELETE /api/v1/workers/failed-jobs/{failed_job}
+    runtimes: [go]
     expect:
       instance_admin: allow
       instance_member: 403
@@ -2001,6 +2009,7 @@ operations:
       token_read: 403
       token_scoped_server: 403
   - operation: GET /settings/workers/failed-jobs/{failed_job}
+    runtimes: [go]
     expect:
       instance_admin: allow
       instance_member: 403
@@ -2011,6 +2020,7 @@ operations:
       other_team: 403
       guest: login
   - operation: POST /settings/workers/failed-jobs/{failed_job}/retry
+    runtimes: [go]
     expect:
       instance_admin: allow
       instance_member: 403
@@ -2021,6 +2031,7 @@ operations:
       other_team: 403
       guest: login
   - operation: DELETE /settings/workers/failed-jobs/{failed_job}
+    runtimes: [go]
     expect:
       instance_admin: allow
       instance_member: 403
@@ -2031,6 +2042,7 @@ operations:
       other_team: 403
       guest: login
   - operation: POST /api/v1/workers/{worker_host}/pause
+    runtimes: [go]
     expect:
       instance_admin: allow
       instance_member: 403
@@ -2043,6 +2055,7 @@ operations:
       token_read: 403
       token_scoped_server: 403
   - operation: POST /settings/workers/{worker_host}/pause
+    runtimes: [go]
     expect:
       instance_admin: allow
       instance_member: 403
@@ -2053,6 +2066,7 @@ operations:
       other_team: 403
       guest: login
   - operation: POST /api/v1/workers/{worker_host}/continue
+    runtimes: [go]
     expect:
       instance_admin: allow
       instance_member: 403
@@ -2065,6 +2079,33 @@ operations:
       token_read: 403
       token_scoped_server: 403
   - operation: POST /settings/workers/{worker_host}/continue
+    runtimes: [go]
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      grant_env_root: 403
+      other_team: 403
+      guest: login
+  - operation: POST /api/v1/workers/{worker_host}/slots
+    runtimes: [go]
+    body: { pool: default, slots: 4 }
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      grant_env_root: 403
+      other_team: 403
+      guest: login
+      token_read: 403
+      token_scoped_server: 403
+  - operation: POST /settings/workers/{worker_host}/slots
+    runtimes: [go]
+    body: { pool: default, slots: 4 }
     expect:
       instance_admin: allow
       instance_member: 403

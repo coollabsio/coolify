@@ -21,6 +21,7 @@ import (
 //	go-workers:node:<id>     Node as JSON, which expires when the process stops without a goodbye. Only this key tells
 //	                         whether the node is alive, because the clocks of the nodes can differ
 //	go-workers:paused:<host> exists while the workers of this host must not start a job
+//	go-workers:slots         hash with the saved slots by pool name, on Cloud with ":<host>", see slotsKey
 //	go-workers:since         when the Go workers started after a time without any, see sinceKey
 const (
 	reportEvery   = time.Second // The Workers page shows a job as soon as its node reports it.
@@ -51,10 +52,11 @@ type Node struct {
 }
 
 type NodePool struct {
-	Name   string   `json:"name"`
-	Queues []string `json:"queues"`
-	Slots  int      `json:"slots"`
-	Busy   int      `json:"busy"`
+	Name         string   `json:"name"`
+	Queues       []string `json:"queues"`
+	Slots        int      `json:"slots"`
+	DefaultSlots int      `json:"default_slots"` // From the environment, for a pool without saved slots.
+	Busy         int      `json:"busy"`
 }
 
 type NodeJob struct {
@@ -179,7 +181,11 @@ func (w *Worker) node() Node {
 				busy++
 			}
 		}
-		n.Pools = append(n.Pools, NodePool{pool.Name, pool.Queues, pool.Slots, busy})
+		size := pool.Slots
+		if s := w.slots[pool.Name]; s != nil {
+			size = s.size()
+		}
+		n.Pools = append(n.Pools, NodePool{pool.Name, pool.Queues, size, pool.Slots, busy})
 	}
 	return n
 }
@@ -192,10 +198,11 @@ for _, id in ipairs(redis.call('zrange', KEYS[2], 0, -1)) do
     if redis.call('exists', ARGV[5] .. id) == 0 then redis.call('zrem', KEYS[2], id) end
 end
 redis.call('expire', KEYS[4], ARGV[6])
-return redis.call('exists', KEYS[3])
+return {redis.call('exists', KEYS[3]), redis.call('hgetall', KEYS[5])}
 `)
 
-// report writes the node and reads whether it is paused. Without Redis the node keeps its state and its jobs.
+// report writes the node, and reads whether it is paused and its saved slots. Without Redis the node keeps its state, its
+// slots and its jobs.
 func (w *Worker) report(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, reportTimeout)
 	defer cancel()
@@ -204,13 +211,24 @@ func (w *Worker) report(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	paused, err := reportNode.Run(ctx, w.Queue.Redis, []string{nodeKey(w.Queue, w.id), nodesKey(w.Queue), pauseKey(w.Queue, w.host), sinceKey(w.Queue)},
-		value, int(reportFor.Seconds()), n.SeenAt, w.id, nodeKey(w.Queue, ""), int(sinceFor.Seconds())).Bool()
-	if err != nil {
+	reply, err := reportNode.Run(ctx, w.Queue.Redis, []string{nodeKey(w.Queue, w.id), nodesKey(w.Queue), pauseKey(w.Queue, w.host), sinceKey(w.Queue), slotsKey(w.Queue, w.Instance.Cloud, w.host)},
+		value, int(reportFor.Seconds()), n.SeenAt, w.id, nodeKey(w.Queue, ""), int(sinceFor.Seconds())).Slice()
+	if err != nil || len(reply) != 2 {
 		log.Print("live: cannot report this node")
 		return
 	}
-	w.paused.Store(paused)
+	w.paused.Store(reply[0] == int64(1))
+	saved := map[string]string{}
+	pairs, _ := reply[1].([]any)
+	for pair := range slices.Chunk(pairs, 2) {
+		name, _ := pair[0].(string)
+		saved[name], _ = pair[1].(string)
+	}
+	for _, pool := range w.Pools {
+		if s := w.slots[pool.Name]; s != nil && s.resize(slotsOf(pool, saved)) {
+			log.Printf("Go worker uses %d slots in the pool %s", s.size(), pool.Name)
+		}
+	}
 }
 
 // announce reports until ctx ends, and then removes the node.

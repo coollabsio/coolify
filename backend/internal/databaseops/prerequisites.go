@@ -7,6 +7,7 @@ import (
 	"app/internal/dbstart/certs"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 const (
@@ -43,7 +44,7 @@ func PrerequisiteError(u *apiwrite.Unit, database *apiwrite.Record) (string, err
 	if err != nil {
 		return "", err
 	}
-	found, err := u.Exists("ssl_certificates WHERE server_id=$1 AND is_ca_certificate", server)
+	found, err := models.Exists[models.SslCertificate](u.Ctx, "server_id=$1 AND is_ca_certificate", server)
 	if err != nil || found {
 		return "", err
 	}
@@ -92,7 +93,7 @@ func AnonymousDataVolume(u *apiwrite.Unit, database *apiwrite.Record) (string, e
 	if kind != "volume" || !apiwrite.PatternOf("VOLUME_NAME_PATTERN").Match(name) {
 		return "", nil
 	}
-	known, err := u.Exists("local_persistent_volumes WHERE resource_type=$1 AND resource_id=$2 AND name=$3", database.Model.Class, database.ID(), name)
+	known, err := models.Exists[models.LocalPersistentVolume](u.Ctx, "resource_type=$1 AND resource_id=$2 AND name=$3", database.Model.Class, database.ID(), name)
 	if err != nil || known {
 		return "", err
 	}

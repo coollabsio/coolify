@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/models"
 )
 
 func init() {
@@ -119,8 +120,8 @@ func backupSuccess(b *builder) *Notification {
 func backupUploadFailed(b *builder) *Notification {
 	d, failure, page := b.databaseBackup(), b.text("s3_error"), ""
 	if id := d.backup.Raw("s3_storage_id"); id != nil {
-		if s3 := b.one("s3_storage", "id=$1", id); s3 != nil {
-			page = b.base + "/storages/" + s3.UUID()
+		if s3 := first[models.S3Storage](b, "id=$1", id); s3 != nil {
+			page = b.base + "/storages/" + s3.UUID
 		}
 	}
 	n := &Notification{event: "backup_failure", thread: "backup_failure", about: d.subject, ability: "viewSensitive", throttled: d.backup, minutes: reminderMinutes}

@@ -24,6 +24,7 @@ import (
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/models"
 )
 
 // softwarePackage is App\Services\ImageScan\Package.
@@ -34,11 +35,11 @@ type softwarePackage struct {
 
 // viewed is ResourceScans::find() with the view policy: a resource in a team of the user, in the environment of the URL.
 func viewed(c *webauth.Context, u *apiwrite.Unit, kind string) (*resources.Page, error) {
-	models := []string{kind}
+	kinds := []string{kind}
 	if kind == "database" {
-		models = apiwrite.Databases
+		kinds = apiwrite.Databases
 	}
-	for _, model := range models {
+	for _, model := range kinds {
 		record, err := webplace.First(u, model, "id", "uuid=$1", c.Params[kind+"_uuid"])
 		if err != nil {
 			return nil, err
@@ -53,7 +54,7 @@ func viewed(c *webauth.Context, u *apiwrite.Unit, kind string) (*resources.Page,
 		if !found || c.User.TeamByID(team) == nil {
 			break
 		}
-		if same, err := u.Exists("environments WHERE id=$1 AND uuid=$2", record.Raw("environment_id"), c.Params["environment_uuid"]); err != nil || !same {
+		if same, err := models.Exists[models.Environment](u.Ctx, "id=$1 AND uuid=$2", record.Raw("environment_id"), c.Params["environment_uuid"]); err != nil || !same {
 			return nil, cmp.Or(err, error(webauth.NotFound))
 		}
 		p, err := resources.OpenModel(c, u, record.Model.Class, record.ID())

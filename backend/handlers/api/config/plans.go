@@ -6,6 +6,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/configlinks"
 	"app/internal/projectconfig"
+	"app/models"
 )
 
 const changeMessage = "You cannot change this environment."
@@ -40,7 +41,7 @@ func PlanEnvironment(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	link, err := projectconfig.LinkFor(c.Unit, environment.Record)
+	link, err := projectconfig.LinkFor(c.Unit, environment.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +72,7 @@ var RetryRevision = revisions(func(r *linkRequest) (*apiwrite.Response, error) {
 	if err := r.canChange(); err != nil {
 		return nil, err
 	}
-	if r.revision.Raw("file_contents") == nil {
+	if r.revision.FileContents == nil {
 		return nil, apiwrite.FailMessage(422, "This revision has no file.")
 	}
 	var err error
@@ -127,7 +128,7 @@ var ResumeLink = links(func(r *linkRequest) (*apiwrite.Response, error) {
 			body.Set("revision", projectconfig.RevisionView(r.revision, r.P.Sensitive))
 		}
 	}
-	view, err := projectconfig.LinkView(r.Unit, r.link.Record)
+	view, err := projectconfig.LinkView(r.Unit, r.link.EnvironmentConfigLink)
 	if err != nil {
 		return nil, err
 	}
@@ -155,14 +156,11 @@ var UpdateLink = links(func(r *linkRequest) (*apiwrite.Response, error) {
 	if err := r.admin(linkAdminMessage); err != nil {
 		return nil, err
 	}
-	if in.Boolean("auto_apply", false) && !apiwrite.Bool(r.link.Get("auto_apply")) && !r.P.HasAbility("deploy") {
+	if in.Boolean("auto_apply", false) && !r.link.AutoApply && !r.P.HasAbility("deploy") {
 		return nil, apiwrite.FailMessage(403, autoApplyMessage)
 	}
 	if in.Has("auto_apply") {
-		if err := r.link.Set("auto_apply", in.Boolean("auto_apply", false)); err != nil {
-			return nil, err
-		}
-		if err := r.Save(r.link.Record); err != nil {
+		if err := models.Update(r.Ctx, r.link.EnvironmentConfigLink, apiwrite.M("auto_apply", in.Boolean("auto_apply", false))); err != nil {
 			return nil, err
 		}
 		// A wrong server does not undo this change.

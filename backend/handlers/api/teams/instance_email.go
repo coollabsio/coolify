@@ -4,11 +4,12 @@ import (
 	"errors"
 
 	"app/internal/apiwrite"
+	"app/models"
 )
 
 // UpdateInstanceEmail is InstanceEmailSettingsController::update().
 func UpdateInstanceEmail(c *apiwrite.Call) (*apiwrite.Response, error) {
-	settings, err := c.Load("instance_settings", "id=0")
+	settings, err := models.Load[models.InstanceSettings](c.Ctx, "id=0")
 	if err != nil {
 		return nil, err
 	}
@@ -38,17 +39,15 @@ func UpdateInstanceEmail(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs := in.Validate(apiwrite.APIMessages(nil), rules...); errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	changed := []string{}
+	changed, changes := []string{}, apiwrite.M()
 	for _, rule := range rules {
 		if !in.Has(rule.Name) {
 			continue
 		}
 		changed = append(changed, rule.Name)
-		if err := settings.Set(rule.Name, in.Get(rule.Name)); err != nil {
-			return nil, err
-		}
+		changes.Set(rule.Name, in.Get(rule.Name))
 	}
-	if err := c.Save(settings); err != nil {
+	if err := models.Update(c.Ctx, settings, changes); err != nil {
 		return nil, err
 	}
 	if err := c.Audit("api.settings.email.updated", apiwrite.M("changed_fields", changed)); err != nil {

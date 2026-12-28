@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
+	"app/internal/config"
+	"app/models"
 )
 
 // ErrExists is the UniqueConstraintViolationException of a second variable with the same key.
@@ -44,7 +45,8 @@ func init() {
 	apiwrite.RegisterMutator(variables, "value", func(u *apiwrite.Unit, _ *apiwrite.Record, value any) (any, error) { return encrypt(u, value), nil })
 	// PHP reads the attribute from the value, not from the column.
 	apiwrite.RegisterAccessor(variables, "is_shared", func(u *apiwrite.Unit, variable *apiwrite.Record, _ any) (any, error) {
-		return IsShared(u, variable)
+		value, err := RecordValue(u, variable)
+		return isShared(value), err
 	})
 	apiwrite.RegisterHook(variables, "saving", saving)
 	apiwrite.RegisterHook(variables, "creating", creating)
@@ -120,7 +122,7 @@ func saving(u *apiwrite.Unit, rec *apiwrite.Record) error {
 	if err := keepLock(rec); err != nil {
 		return err
 	}
-	value, err := Value(u, rec)
+	value, err := RecordValue(u, rec)
 	if err != nil {
 		return err
 	}
@@ -188,7 +190,7 @@ func creating(u *apiwrite.Unit, rec *apiwrite.Record) error {
 		if _, err := u.Tx.ExecContext(u.Ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", fmt.Sprintf("environment_variables:%s:%s:%d:%s", class, apiwrite.String(id), flag, key)); err != nil {
 			return err
 		}
-		taken, err := u.Exists("environment_variables WHERE resourceable_type=$1 AND resourceable_id=$2 AND is_preview=$3 AND key=$4", class, id, preview, key)
+		taken, err := models.Exists[models.EnvironmentVariable](u.Ctx, "resourceable_type=$1 AND resourceable_id=$2 AND is_preview=$3 AND key=$4", class, id, preview, key)
 		if err != nil {
 			return err
 		}
@@ -196,7 +198,7 @@ func creating(u *apiwrite.Unit, rec *apiwrite.Record) error {
 			return ErrExists
 		}
 	}
-	return rec.Set("version", os.Getenv("COOLIFY_VERSION"))
+	return rec.Set("version", config.Get().Version)
 }
 
 // copyToPreview adds the preview copy of a new production variable of an application.
@@ -216,15 +218,15 @@ func copyToPreview(u *apiwrite.Unit, rec *apiwrite.Record) error {
 	if owner.Text("build_pack") == "dockercompose" && compose.IsGeneratedMagic(key) {
 		return nil
 	}
-	value, err := Value(u, rec)
+	value, err := RecordValue(u, rec)
 	if err != nil {
 		return err
 	}
-	setting, err := owner.setting("use_production_values_in_previews")
+	settings, err := owner.applicationSettings()
 	if err != nil {
 		return err
 	}
-	keepValue := setting != false && rec.Extra["copy to preview"] != false
+	keepValue := (settings == nil || settings.UseProductionValuesInPreviews) && rec.Extra["copy to preview"] != false
 	attributes := apiwrite.M("key", key, "value", "", "is_production_value_copy", keepValue && !php.Blank(deref(value)))
 	if keepValue {
 		attributes.Set("value", nil)
@@ -263,14 +265,14 @@ func moveEndpoint(u *apiwrite.Unit, rec *apiwrite.Record) error {
 	if err != nil || owner == nil {
 		return err
 	}
-	needed, err := u.Exists("service_applications WHERE service_id=$1 AND domain_endpoints IS NOT NULL AND deleted_at IS NULL", owner.ID())
+	needed, err := models.Exists[models.ServiceApplication](u.Ctx, "service_id=$1 AND domain_endpoints IS NOT NULL", owner.ID())
 	if err != nil || !needed {
 		return err
 	}
 	if ApplyServiceEndpoint == nil {
 		return errors.New("the domains of an endpoint variable are not ported")
 	}
-	value, err := Value(u, rec)
+	value, err := RecordValue(u, rec)
 	if err != nil {
 		return err
 	}
@@ -305,7 +307,7 @@ func ForgetGeneratedCompose(u *apiwrite.Unit, where string, args ...any) error {
 	}
 	for _, service := range services {
 		if php.Blank(service.Raw("service_type")) && !php.Blank(service.Raw("docker_compose")) {
-			needed, err := u.Exists("service_applications WHERE service_id=$1 AND deleted_at IS NULL AND trim(fqdn)<>''", service.ID())
+			needed, err := models.Exists[models.ServiceApplication](u.Ctx, "service_id=$1 AND trim(fqdn)<>''", service.ID())
 			if err != nil {
 				return err
 			}

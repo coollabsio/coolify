@@ -30,7 +30,7 @@ use Tests\Support\LaravelGoQueue;
 use Tests\Support\LaravelGoWorker;
 
 beforeEach(function () {
-    if (! getenv('LARAVEL_GO_WORKER')) {
+    if (! getenv('LARAVEL_GO_COOLIFY')) {
         $this->markTestSkipped('Run scripts/test-laravel-go-live-jobs.');
     }
     LaravelGoWorker::connect();

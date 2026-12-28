@@ -6,6 +6,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/pictures"
 	"app/internal/teamrecords"
+	"app/models"
 )
 
 // Purged counts the records that Purge deleted.
@@ -201,10 +202,11 @@ func DeleteTeam(u *apiwrite.Unit, team int64, counted bool) (Purged, error) {
 	if err := ForgetTeamOfMembers(u, team); err != nil {
 		return count, err
 	}
-	for _, query := range []string{`DELETE FROM sessions WHERE user_id IN (SELECT user_id FROM team_user WHERE team_id=$1)`, `DELETE FROM team_user WHERE team_id=$1`} {
-		if _, err := u.Tx.ExecContext(u.Ctx, query, team); err != nil {
-			return count, err
-		}
+	if err := u.EndSessions(`SELECT user_id FROM team_user WHERE team_id=$1`, team); err != nil {
+		return count, err
+	}
+	if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_user WHERE team_id=$1`, team); err != nil {
+		return count, err
 	}
 	record, err := u.Load("team", "id=$1", team)
 	if err != nil || record == nil {
@@ -217,19 +219,22 @@ func DeleteTeam(u *apiwrite.Unit, team int64, counted bool) (Purged, error) {
 }
 
 // DeleteTeamless is DeleteTeamlessUser: the account with its picture, sign-in identities, sessions, and password resets.
-func DeleteTeamless(u *apiwrite.Unit, user *apiwrite.Record) error {
-	id := user.ID()
+func DeleteTeamless(u *apiwrite.Unit, user *models.User) error {
+	id := user.ID
+	record, err := models.Record(u.Ctx, user)
+	if err != nil {
+		return err
+	}
 	// PHP deletes the account also when the picture stays.
-	_ = pictures.Delete(u, user, "avatar", true)
+	_ = pictures.Delete(u, record, "avatar", true)
 	for _, query := range []string{`DELETE FROM oauth_identities WHERE user_id=$1`, `DELETE FROM user_changelog_reads WHERE user_id=$1`,
 		`DELETE FROM password_reset_tokens WHERE email=(SELECT email FROM users WHERE id=$1)`} {
 		if _, err := u.Tx.ExecContext(u.Ctx, query, id); err != nil {
 			return err
 		}
 	}
-	if err := u.Delete(user); err != nil {
+	if err := u.Delete(record); err != nil {
 		return err
 	}
-	_, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM sessions WHERE user_id=$1`, id)
-	return err
+	return u.EndSessions(`SELECT $1::bigint`, id)
 }

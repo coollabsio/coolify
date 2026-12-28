@@ -3,6 +3,7 @@
 package servers
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 // ValidProxyType tells if the text names a case of ProxyTypes in any letter case.
@@ -28,7 +30,7 @@ func ProxyType(server *apiwrite.Record) string {
 
 // ChangeProxy is $server->changeProxy($type, async: true). It starts the new
 // proxy when the server can run it.
-func ChangeProxy(u *apiwrite.Unit, server, settings *apiwrite.Record, proxyType string) error {
+func ChangeProxy(u *apiwrite.Unit, server *apiwrite.Record, settings *models.ServerSetting, proxyType string) error {
 	return ChangeProxyWith(u, server, settings, proxyType, func() error {
 		u.Dispatch(handoff.Job{Class: `App\Actions\Proxy\StartProxy`, Args: handoff.Args{"server": handoff.Model("Server", server.ID())}})
 		return nil
@@ -36,7 +38,7 @@ func ChangeProxy(u *apiwrite.Unit, server, settings *apiwrite.Record, proxyType 
 }
 
 // ChangeProxyWith is $server->changeProxy() with start for the start of the new proxy.
-func ChangeProxyWith(u *apiwrite.Unit, server, settings *apiwrite.Record, proxyType string, start func() error) error {
+func ChangeProxyWith(u *apiwrite.Unit, server *apiwrite.Record, settings *models.ServerSetting, proxyType string, start func() error) error {
 	if !ValidProxyType(proxyType) {
 		return errors.New("Invalid proxy type.")
 	}
@@ -65,7 +67,7 @@ func ChangeProxyWith(u *apiwrite.Unit, server, settings *apiwrite.Record, proxyT
 		}
 	}
 	// Sentinel keeps the traffic log mount, path and log format of the old proxy until it is recreated.
-	if previous != next && apiwrite.Bool(settings.Get("is_sentinel_enabled")) && state.SentinelEnabled() && apiwrite.Bool(settings.Get("is_traffic_analytics_enabled")) {
+	if previous != next && settings.IsSentinelEnabled && state.SentinelEnabled() && settings.IsTrafficAnalyticsEnabled {
 		u.RestartSentinel(server.ID())
 	}
 	return nil
@@ -73,7 +75,7 @@ func ChangeProxyWith(u *apiwrite.Unit, server, settings *apiwrite.Record, proxyT
 
 // EndpointInUse is Server::sshEndpointInUse(). It checks the servers of all teams.
 func EndpointInUse(u *apiwrite.Unit, ip string, port int64, except *int64) (bool, error) {
-	return u.Exists("servers WHERE ip=$1 AND port=$2 AND deleted_at IS NULL AND ($3::bigint IS NULL OR id<>$3)", remote.NormalizeIP(ip), port, except)
+	return models.Exists[models.Server](u.Ctx, "ip=$1 AND port=$2 AND ($3::bigint IS NULL OR id<>$3)", remote.NormalizeIP(ip), port, except)
 }
 
 // ThrottleValidation is Server::throttleValidation(): on Coolify Cloud it limits
@@ -83,11 +85,14 @@ func ThrottleValidation(u *apiwrite.Unit, team int64, ip string) (*apiwrite.Resp
 	if !u.Cloud {
 		return nil, nil
 	}
-	var perIP, perTeam, window int64
-	if err := u.Tx.QueryRowContext(u.Ctx, `SELECT server_validation_max_failures_per_ip,server_validation_max_failures_per_team,
- server_validation_rate_limit_seconds FROM instance_settings WHERE id=0`).Scan(&perIP, &perTeam, &window); err != nil {
+	settings, err := models.Find[models.InstanceSettings](u.Ctx, 0)
+	if err == nil && settings == nil {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
 		return nil, err
 	}
+	window := settings.ServerValidationRateLimitSeconds
 	cache, err := u.Cache()
 	if err != nil {
 		return nil, err
@@ -96,8 +101,8 @@ func ThrottleValidation(u *apiwrite.Unit, team int64, ip string) (*apiwrite.Resp
 		key string
 		max int64
 	}{
-		{"server-validation:ip:" + strings.ToLower(remote.NormalizeIP(ip)), perIP},
-		{fmt.Sprintf("server-validation:team:%d", team), perTeam},
+		{"server-validation:ip:" + strings.ToLower(remote.NormalizeIP(ip)), settings.ServerValidationMaxFailuresPerIP},
+		{fmt.Sprintf("server-validation:team:%d", team), settings.ServerValidationMaxFailuresPerTeam},
 	}
 	now := u.Now().Unix()
 	for _, limit := range limits {

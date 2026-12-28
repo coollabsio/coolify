@@ -3,6 +3,7 @@ package webshell
 import (
 	"app/internal/apiwrite"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // UpgradeTarget is CheckCoolifyUpgrade::handle()['latestVersion']. It takes back the flag of a version that is not newer.
@@ -21,13 +22,10 @@ func UpgradeTarget(c *webauth.Context) (string, error) {
 		return latest, nil
 	}
 	return latest, c.Write(func(u *apiwrite.Unit) error {
-		row, err := u.Load("instance_settings", "id=0")
+		row, err := models.Load[models.InstanceSettings](u.Ctx, "id=0")
 		if err != nil || row == nil {
 			return err
 		}
-		if err := row.Set("new_version_available", false); err != nil {
-			return err
-		}
-		return u.Save(row)
+		return models.Update(u.Ctx, row, apiwrite.M("new_version_available", false))
 	})
 }

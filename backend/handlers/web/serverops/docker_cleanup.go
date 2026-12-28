@@ -18,6 +18,7 @@ import (
 	"app/internal/schedule"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const (
@@ -86,15 +87,14 @@ func cleanupStatus(c *webauth.Context, s *servers.Server) (inertia.Props, error)
 	if err != nil {
 		return nil, err
 	}
-	var last sql.NullTime
-	err = c.App.DB.QueryRowContext(c, `SELECT created_at FROM docker_cleanup_executions WHERE server_id=$1 ORDER BY created_at DESC LIMIT 1`, s.ID).Scan(&last)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	last, err := models.First[models.DockerCleanupExecution](c, "created_at DESC", "server_id=$1", s.ID)
+	if err != nil {
 		return nil, err
 	}
 	stale, shown := false, any(nil)
-	if last.Valid {
+	if last != nil && last.CreatedAt != nil {
 		now := c.App.Now().UTC()
-		shown = phptime.Ago(last.Time, now)
+		shown = phptime.Ago(*last.CreatedAt, now)
 		frequency, saved := cleanupFrequency(s).(string)
 		if !saved {
 			frequency = "0 0 * * *"
@@ -102,7 +102,7 @@ func cleanupStatus(c *webauth.Context, s *servers.Server) (inertia.Props, error)
 		if cron, err := schedule.Parse(frequency); err == nil {
 			if first, err := cron.Next(now); err == nil {
 				if second, err := cron.Next(first); err == nil {
-					stale = now.Sub(last.Time) > max(2*second.Sub(first), 10*time.Minute)
+					stale = now.Sub(*last.CreatedAt) > max(2*second.Sub(first), 10*time.Minute)
 				}
 			}
 		}
@@ -199,17 +199,12 @@ func saveCleanup(c *webauth.Context, s *servers.Server, in apiwrite.Input) error
 	if !apiwrite.ValidateCron(in.Text("dockerCleanupFrequency")) {
 		return refusal(invalidCleanup)
 	}
-	return s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
+	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
+		values := apiwrite.M()
 		for _, field := range cleanupFields {
-			if err := settings.Set(field.column, in.Get(field.name)); err != nil {
-				return err
-			}
+			values.Set(field.column, in.Get(field.name))
 		}
-		changed := settings.ChangedFields()
-		if err := u.Save(settings); err != nil || len(changed) == 0 {
-			return err
-		}
-		return u.Audit("ui.server.docker_cleanup.updated", servers.AuditContext(server, "changed_fields", changed))
+		return servers.SaveSettings(u, server, settings, "ui.server.docker_cleanup.updated", values)
 	})
 }
 
@@ -219,9 +214,9 @@ func DockerCleanupRun(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-		volumes, networks := apiwrite.Bool(settings.Get("delete_unused_volumes")), apiwrite.Bool(settings.Get("delete_unused_networks"))
-		u.Dispatch(handoff.Job{Class: `App\Jobs\DockerCleanupJob`, Args: handoff.Args{"server": handoff.Model("Server", server.ID()), "manualCleanup": true,
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
+		volumes, networks := settings.DeleteUnusedVolumes, settings.DeleteUnusedNetworks
+		u.Dispatch(handoff.Job{Class: `App\Jobs\DockerCleanupJob`, Args: handoff.Args{"server": handoff.Model("Server", s.ID), "manualCleanup": true,
 			"deleteUnusedVolumes": volumes, "deleteUnusedNetworks": networks}})
 		return u.Audit("ui.server.docker_cleanup_started", servers.AuditContext(server, "delete_unused_volumes", volumes, "delete_unused_networks", networks))
 	})
@@ -243,15 +238,12 @@ func DockerCleanupExecutions(c *webauth.Context) (*webauth.Response, error) {
 	}
 	var selected any
 	if wanted := in.Get("selected"); wanted != nil {
-		var id int64
-		var status, message, log *string
-		err := c.App.DB.QueryRowContext(c, `SELECT id,status,message,cleanup_log FROM docker_cleanup_executions WHERE server_id=$1 AND id=$2`, s.ID, apiwrite.Int(wanted)).
-			Scan(&id, &status, &message, &log)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		run, err := models.First[models.DockerCleanupExecution](c, "", "server_id=$1 AND id=$2", s.ID, apiwrite.Int(wanted))
+		if err != nil {
 			return nil, err
 		}
-		if err == nil {
-			selected = inertia.P("id", id, "status", status, "message", textOf(message), "cleanupLog", cleanupLog(textOf(log)))
+		if run != nil {
+			selected = inertia.P("id", run.ID, "status", run.Status, "message", phpvalue.OrEmpty(run.Message), "cleanupLog", cleanupLog(run.CleanupLog.Decode()))
 		}
 	}
 	executions, err := cleanupExecutions(c, s)
@@ -261,17 +253,9 @@ func DockerCleanupExecutions(c *webauth.Context) (*webauth.Response, error) {
 	return c.JSON(http.StatusOK, inertia.P("executions", executions, "selected", selected))
 }
 
-func textOf(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
-}
-
 // cleanupLog lists the commands of a cleanup. A log that is one value is one command, as with collect().
-func cleanupLog(raw string) []inertia.Props {
+func cleanupLog(value any) []inertia.Props {
 	out := []inertia.Props{}
-	value, _ := apiwrite.Decode([]byte(raw))
 	list, ok := value.([]any)
 	if !ok && apiwrite.Bool(value) {
 		list = []any{value}
@@ -293,17 +277,15 @@ func DockerCleanupDownload(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	var uuid string
-	var message *string
-	err = c.App.DB.QueryRowContext(c, `SELECT uuid,message FROM docker_cleanup_executions WHERE server_id=$1 AND uuid=$2`, s.ID, c.Params["execution_uuid"]).Scan(&uuid, &message)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, webauth.Missing("DockerCleanupExecution")
+	run, err := models.First[models.DockerCleanupExecution](c, "", "server_id=$1 AND uuid=$2", s.ID, c.Params["execution_uuid"])
+	if err == nil && run == nil {
+		err = webauth.Missing("DockerCleanupExecution")
 	}
 	if err != nil {
 		return nil, err
 	}
-	return webauth.Download("text/html; charset=utf-8", "attachment; filename=docker-cleanup-"+uuid+".log", -1, func(w io.Writer) error {
-		_, err := io.Copy(w, strings.NewReader(textOf(message)))
+	return webauth.Download("text/html; charset=utf-8", "attachment; filename=docker-cleanup-"+run.UUID+".log", -1, func(w io.Writer) error {
+		_, err := io.Copy(w, strings.NewReader(phpvalue.OrEmpty(run.Message)))
 		return err
 	}), nil
 }

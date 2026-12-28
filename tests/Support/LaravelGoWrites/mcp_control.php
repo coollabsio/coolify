@@ -9,6 +9,7 @@ use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Support\DatabaseOperationReservation;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Tests\Support\LaravelGoWrites\Support\Calls;
 use Tests\Support\LaravelGoWrites\Support\Fixtures;
 use Tests\Support\LaravelGoWrites\Support\Mcp;
@@ -88,6 +89,11 @@ return [
         ServiceDatabase::query()->update(['status' => 'exited']);
         $mcp->ok('control', ['resource' => 'database', 'action' => 'start', 'uuid' => 'store-database']);
         $mcp->ok('control', ['resource' => 'service', 'action' => 'start', 'uuid' => 'store-service']);
+        DB::table('activity_log')->insert(['log_name' => 'default', 'description' => '[]', 'properties' => json_encode(['type_uuid' => 'store-service', 'status' => 'in_progress']), 'created_at' => now(), 'updated_at' => now()]);
+        foreach (['start', 'restart'] as $action) {
+            $mcp->error('control', ['resource' => 'service', 'action' => $action, 'uuid' => 'store-service'], 'There is a deployment in progress.');
+        }
+        DB::table('activity_log')->delete();
         $mcp->ok('control', ['resource' => 'database', 'action' => 'restart', 'uuid' => 'store-mysql']);
         $mcp->error('control', ['resource' => 'database', 'action' => 'start', 'uuid' => 'store-mysql'], 'in progress');
 

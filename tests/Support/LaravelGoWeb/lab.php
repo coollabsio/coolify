@@ -112,7 +112,7 @@ final class LaravelGoWebLab
             'http_proxy' => $this->world->url, 'no_proxy' => '127.0.0.1,localhost',
         ]);
         // The jobs stay on the queue. Go sends its requests to the stub only when APP_ENV is testing.
-        $go = new Process([getenv('LARAVEL_GO_WEB_BINARY')], base_path(), [
+        $go = new Process([getenv('LARAVEL_GO_COOLIFY'), 'web'], base_path(), [
             ...$common, ...$this->world->goEnvironment(), ...$environment ? ['APP_ENV' => $environment] : [], 'COOLIFY_QUEUE_URL' => 'redis://127.0.0.1:'.getenv('REDIS_PORT').'/0', 'COOLIFY_GO_WEB_LISTEN' => "127.0.0.1:{$this->ports['go']}", 'COOLIFY_ROOT' => base_path(),
             // COOLIFY_GO_ONLY=true runs the same scenarios as on an installation without PHP.
             'COOLIFY_GO_ONLY' => (string) getenv('COOLIFY_GO_ONLY'), 'COOLIFY_STORAGE' => "$directory/storage", 'COOLIFY_PUBLIC' => "$directory/public",
@@ -679,8 +679,8 @@ final class LaravelGoWebReply
                 usort($page->props->teams, fn (object $a, object $b): int => $a->id <=> $b->id);
             }
             if (getenv('COOLIFY_GO_ONLY') === 'true') {
-                // Without PHP there is no classic interface and no Horizon, and the pages do not mention them.
-                unset($page->props->uiAlphaBadge, $page->props->withoutHorizon);
+                // Without PHP there is no classic interface, and the pages do not mention it.
+                unset($page->props->uiAlphaBadge);
                 // The error page of PHP shows the answer of the provider, which can hold a secret. The page of Go does not.
                 if (str_starts_with($page->props->message ?? '', 'HTTP request returned status code')) {
                     $page->props->message = 'Server Error';
@@ -695,10 +695,30 @@ final class LaravelGoWebReply
         } elseif (str_contains((string) $headers['Content-Type'], 'json')) {
             $body = json_decode($this->body);
         }
+        $body = withoutGoPages($body);
 
         return ['status' => $this->status, 'headers' => array_filter($headers, fn (mixed $value): bool => $value !== null), 'body' => $body,
             'cookies' => Arr::sortRecursive(array_map(fn (array $cookie): array => Arr::except($cookie, 'value'), $this->setCookies))];
     }
+}
+
+/** Removes what only Go shows: the entries of Settings > Workers in the sidebar and in the search, and its path. */
+function withoutGoPages(mixed $value): mixed
+{
+    if (is_string($value)) {
+        return preg_replace('~,"(?:\\\\)?/settings(?:\\\\)?/workers"|"(?:\\\\)?/settings(?:\\\\)?/workers",?~', '', $value);
+    }
+    if (is_object($value)) {
+        foreach (get_object_vars($value) as $key => $item) {
+            $value->{$key} = withoutGoPages($item);
+        }
+    }
+    if (! is_array($value)) {
+        return $value;
+    }
+    $kept = array_filter($value, fn (mixed $item): bool => ! (is_object($item) && is_string($link = $item->href ?? $item->link ?? null) && str_ends_with($link, '/settings/workers')));
+
+    return array_map(withoutGoPages(...), count($kept) === count($value) ? $value : array_values($kept));
 }
 
 /**

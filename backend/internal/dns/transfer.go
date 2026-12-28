@@ -1,24 +1,27 @@
 package dns
 
-import "app/internal/apiwrite"
+import (
+	"app/internal/apiwrite"
+	"app/models"
+)
 
 // OwnershipComment is $record->ownershipComment(). A transfer sends it with the
 // record, so the next instance can prove that the record came from this one.
-func OwnershipComment(record *apiwrite.Record) string { return ownershipComment(record.UUID()) }
+func OwnershipComment(uuid string) string { return ownershipComment(uuid) }
 
 // AddReference is $record->addReference($user).
-func (m *Manager) AddReference(record, user *apiwrite.Record) error {
+func (m *Manager) AddReference(record int64, user *apiwrite.Record) error {
 	return m.reference(record, []*apiwrite.Record{user})
 }
 
 // Adopt is DnsRecordManager::adoptRecord(): it replaces the ownership comment of the instance that sent the record.
 // False means that the record has another comment or content at the provider now.
-func (m *Manager) Adopt(record *apiwrite.Record, previous string) (adopted bool, err error) {
+func (m *Manager) Adopt(record *models.ManagedDnsRecord, previous string) (adopted bool, err error) {
 	z, err := m.zoneOf(record)
 	if err != nil || z == nil {
 		return false, err
 	}
-	err = m.locked(z.Token.Team, record.Text("name"), func() error {
+	err = m.locked(z.Token.Team, record.Name, func() error {
 		api, err := m.api(z.Token)
 		if err == nil {
 			adopted, err = m.adopt(z, api, record, previous)
@@ -29,11 +32,8 @@ func (m *Manager) Adopt(record *apiwrite.Record, previous string) (adopted bool,
 }
 
 // zoneOf is the zone of a record whose token can still change DNS records, or nil. It saves the rows written before.
-func (m *Manager) zoneOf(record *apiwrite.Record) (*Zone, error) {
-	if record.Raw("dns_provider_zone_id") == nil {
-		return nil, nil
-	}
-	zones, err := m.loadZones("z.id=$1 AND t.provider IN ('cloudflare','hetzner','digitalocean')", record.Raw("dns_provider_zone_id"))
+func (m *Manager) zoneOf(record *models.ManagedDnsRecord) (*Zone, error) {
+	zones, err := m.loadZones("z.id=$1 AND t.provider IN ('cloudflare','hetzner','digitalocean')", record.DNSProviderZoneID)
 	if err != nil || len(zones) == 0 {
 		return nil, err
 	}
@@ -41,16 +41,16 @@ func (m *Manager) zoneOf(record *apiwrite.Record) (*Zone, error) {
 }
 
 // adopt changes the comment of a record that still is as this instance knows it.
-func (m *Manager) adopt(z *Zone, api provider, record *apiwrite.Record, previous string) (bool, error) {
-	remote, err := api.find(z, record.Text("provider_record_id"))
+func (m *Manager) adopt(z *Zone, api provider, record *models.ManagedDnsRecord, previous string) (bool, error) {
+	remote, err := api.find(z, record.ProviderRecordID)
 	if err != nil || remote == nil {
 		return false, err
 	}
-	if remote.Type != record.Text("type") || remote.Name != record.Text("name") || !SameAddress(remote.Content, record.Text("content")) || remote.Comment == nil || *remote.Comment != previous {
+	if remote.Type != record.Type || remote.Name != record.Name || !SameAddress(remote.Content, record.Content) || remote.Comment == nil || *remote.Comment != previous {
 		return false, nil
 	}
-	if err := api.comment(z, *remote, ownershipComment(record.UUID())); err != nil {
+	if err := api.comment(z, *remote, ownershipComment(record.UUID)); err != nil {
 		return false, err
 	}
-	return true, m.audit("ownership_adopted", z.Token, z.Name, record.Text("name"), nil)
+	return true, m.audit("ownership_adopted", z.Token, z.Name, record.Name, nil)
 }

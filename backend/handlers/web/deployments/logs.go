@@ -15,6 +15,7 @@ import (
 	"app/internal/remote"
 	"app/internal/secretmanager"
 	"app/internal/vulnerabilities"
+	"app/models"
 )
 
 // logReader is ReadDeploymentLogs with decode_remote_command_output(). It never gives a line before the secrets are
@@ -22,7 +23,7 @@ import (
 type logReader struct {
 	u          *apiwrite.Unit
 	app        *resourcepage.Resource
-	deployment *apiwrite.Record
+	deployment *models.ApplicationDeploymentQueue
 	debug      bool // is_debug_enabled of the application.
 	canUpdate  bool // can('update'), which is false for an application that coolify.json manages.
 	zone       string
@@ -57,7 +58,7 @@ func (r *logReader) secrets(withRemote bool) (redaction.Secrets, error) {
 			return redaction.Secrets{}, err
 		}
 	}
-	secrets, err := stored.LogSecretsWith(redaction.LogOptions{Preview: apiwrite.Int(r.deployment.Raw("pull_request_id")) != 0, SkipRemote: !withRemote, Remote: r.remote})
+	secrets, err := stored.LogSecretsWith(redaction.LogOptions{Preview: r.deployment.PullRequestID != 0, SkipRemote: !withRemote, Remote: r.remote})
 	if err != nil || r.canUpdate {
 		return secrets, err
 	}
@@ -79,7 +80,7 @@ func (r *logReader) secrets(withRemote bool) (redaction.Secrets, error) {
 // decode is decode_remote_command_output(). Debug lines and the output of the application show only to a user who can
 // change it.
 func (r *logReader) decode(all bool) []logLine {
-	raw := r.deployment.Text("logs")
+	raw := phpvalue.OrEmpty(r.deployment.Logs)
 	if raw == "" || raw == "0" {
 		return nil
 	}
@@ -216,12 +217,12 @@ func (r *logReader) all() (string, error) {
 	return secrets.Redact(strings.Join(out, "\n")), nil
 }
 
-func done(deployment *apiwrite.Record) bool {
-	return slices.Contains([]string{deployqueue.Finished, deployqueue.Failed, "skipped"}, deployment.Text("status"))
+func done(deployment *models.ApplicationDeploymentQueue) bool {
+	return slices.Contains([]string{deployqueue.Finished, deployqueue.Failed, "skipped"}, deployment.Status)
 }
 
 // reader opens the log of a deployment for the user of the request.
-func reader(u *apiwrite.Unit, app *resourcepage.Resource, deployment *apiwrite.Record) (*logReader, error) {
+func reader(u *apiwrite.Unit, app *resourcepage.Resource, deployment *models.ApplicationDeploymentQueue) (*logReader, error) {
 	settings, err := app.Settings(u)
 	if err != nil {
 		return nil, err
@@ -230,7 +231,7 @@ func reader(u *apiwrite.Unit, app *resourcepage.Resource, deployment *apiwrite.R
 	if err != nil {
 		return nil, err
 	}
-	r := &logReader{u: u, app: app, deployment: deployment, debug: apiwrite.Bool(settings.Get("is_debug_enabled"))}
+	r := &logReader{u: u, app: app, deployment: deployment, debug: settings.IsDebugEnabled}
 	if r.zone, err = resourcepage.Timezone(u, server); err != nil {
 		return nil, err
 	}
@@ -239,8 +240,8 @@ func reader(u *apiwrite.Unit, app *resourcepage.Resource, deployment *apiwrite.R
 }
 
 // scanGate is ReadDeploymentLogs::imageScanGate().
-func scanGate(u *apiwrite.Unit, app *resourcepage.Resource, deployment *apiwrite.Record) (gate any, blocked bool, err error) {
-	result, _ := deployment.Get("scan_gate_result").(*apiwrite.Map)
+func scanGate(u *apiwrite.Unit, app *resourcepage.Resource, deployment *models.ApplicationDeploymentQueue) (gate any, blocked bool, err error) {
+	result, _ := deployment.ScanGateResult.Decode().(*apiwrite.Map)
 	if result == nil {
 		return nil, false, nil
 	}
@@ -253,7 +254,7 @@ func scanGate(u *apiwrite.Unit, app *resourcepage.Resource, deployment *apiwrite
 		stored, _ := result.Get("action").(*apiwrite.Map)
 		if stored != nil && !apiwrite.Blank(stored.Get("sentence")) {
 			action = apiwrite.String(stored.Get("sentence"))
-		} else if sentence, err := vulnerabilities.GateAction(u, app.ID(), deployment.ID()); err != nil {
+		} else if sentence, err := vulnerabilities.GateAction(u, app.ID(), deployment.ID); err != nil {
 			return nil, true, err
 		} else if sentence != "" {
 			action = sentence

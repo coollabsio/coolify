@@ -11,14 +11,15 @@ import (
 // MemberCanReplaceImage tells if memberWhoCanReplaceImageOutsideAccess() finds a user: a member of the team who can
 // change this application, but not another resource that runs the image that the application pushes.
 func MemberCanReplaceImage(u *apiwrite.Unit, app *apiwrite.Record, team int64) (bool, error) {
-	if !pushesImage(app) {
+	image := app.Text("docker_registry_image_name")
+	if !pushesImage(image, app.Text("build_pack")) {
 		return false, nil
 	}
 	others, err := u.List("application", "id", inTeam+" AND id<>$2", team, app.ID())
 	if err != nil {
 		return false, err
 	}
-	resources, err := usingImage(u, team, others, registryRepository(app.Text("docker_registry_image_name")))
+	resources, err := usingImage(u, team, others, registryRepository(image))
 	if err != nil || len(resources) == 0 {
 		return false, err
 	}

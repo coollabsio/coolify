@@ -18,6 +18,7 @@ import (
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
 
 const (
@@ -56,11 +57,11 @@ func configureCloudflared(u *apiwrite.Unit, server *remote.Server, token, hostna
 // tunnels is CloudflareTunnelService for one token.
 type tunnels struct {
 	u     *apiwrite.Unit
-	token *apiwrite.Record
+	token *models.IntegrationToken
 }
 
 func (t tunnels) send(method, path string, query url.Values, body any) (*outbound.Response, error) {
-	return t.u.HTTP.Do(t.u.Ctx, outbound.Request{Method: method, URL: cloudflareAPI + path, Query: query, JSON: body, Token: t.token.Text("token"),
+	return t.u.HTTP.Do(t.u.Ctx, outbound.Request{Method: method, URL: cloudflareAPI + path, Query: query, JSON: body, Token: t.token.Token.Text(t.u.Crypt),
 		Header: map[string]string{"Accept": "application/json"}})
 }
 
@@ -91,8 +92,12 @@ func (t tunnels) request(method, path string, query url.Values, body any) (*apiw
 type confirmedConflict struct{ record, current string }
 
 // setUp creates or reuses the tunnel, sends the hostname to it and starts cloudflared. It returns the activity.
-func (t tunnels) setUp(s *servers.Server, server, settings *apiwrite.Record, hostname string, confirmed *confirmedConflict) (int64, error) {
+func (t tunnels) setUp(s *servers.Server, server *models.Server, settings *models.ServerSetting, hostname string, confirmed *confirmedConflict) (int64, error) {
 	if err := s.Server.AssertNotTransferredAway(); err != nil {
+		return 0, err
+	}
+	user, err := models.Record(t.u.Ctx, server)
+	if err != nil {
 		return 0, err
 	}
 	// No transaction stays open during the requests to Cloudflare. A closed browser does not stop the setup.
@@ -110,7 +115,7 @@ func (t tunnels) setUp(s *servers.Server, server, settings *apiwrite.Record, hos
 	}
 	path := "/accounts/" + account + "/cfd_tunnel/" + id
 	proxied := true
-	change := dns.Change{Zone: zone, Hostname: hostname, Content: id + ".cfargotunnel.com", Users: []*apiwrite.Record{server}, Proxied: &proxied}
+	change := dns.Change{Zone: zone, Hostname: hostname, Content: id + ".cfargotunnel.com", Users: []*apiwrite.Record{user}, Proxied: &proxied}
 	_, err = t.request(http.MethodPut, path+"/configurations", nil, apiwrite.M("config", apiwrite.M("ingress", []any{
 		apiwrite.M("hostname", hostname, "service", fmt.Sprintf("ssh://localhost:%d", s.Port)), apiwrite.M("service", "http_status:404")})))
 	switch {
@@ -127,14 +132,12 @@ func (t tunnels) setUp(s *servers.Server, server, settings *apiwrite.Record, hos
 		}
 		return 0, err
 	}
-	if _, err := manager.ReleaseOf(server, s.TeamID, hostname); err != nil {
+	if _, err := manager.ReleaseOf(user, s.TeamID, hostname); err != nil {
 		return 0, err
 	}
 	// Saved before cloudflared starts, so a later "disable" can clean up.
-	settings.Set("cloudflare_tunnel_id", id)
-	settings.Set("cloudflare_tunnel_account_id", account)
-	settings.Set("cloudflare_tunnel_integration_token_id", t.token.ID())
-	if err := t.u.Save(settings); err != nil {
+	if err := models.Update(t.u.Ctx, settings, apiwrite.M("cloudflare_tunnel_id", id, "cloudflare_tunnel_account_id", account,
+		"cloudflare_tunnel_integration_token_id", t.token.ID)); err != nil {
 		return 0, err
 	}
 	if err := t.u.Commit(); err != nil {
@@ -150,7 +153,7 @@ func (t tunnels) zone(manager *dns.Manager, team int64, hostname string) (*dns.Z
 			return nil, err
 		}
 		for _, zone := range zones {
-			if zone.Token.ID == t.token.ID() {
+			if zone.Token.ID == t.token.ID {
 				return zone, nil
 			}
 		}
@@ -170,7 +173,7 @@ func (t tunnels) zone(manager *dns.Manager, team int64, hostname string) (*dns.Z
 		return nil, "", err
 	}
 	if zone == nil {
-		return nil, "", refusal("No Cloudflare zone of the token " + t.token.Text("name") + " manages " + hostname + ".")
+		return nil, "", refusal("No Cloudflare zone of the token " + t.token.Name + " manages " + hostname + ".")
 	}
 	var account *string
 	if err := t.u.Tx.QueryRowContext(t.u.Ctx, "SELECT account_id FROM dns_provider_zones WHERE id=$1", zone.ID).Scan(&account); err != nil {
@@ -229,11 +232,15 @@ func removeConnector(u *apiwrite.Unit, server *remote.Server) error {
 }
 
 // tearDown stops cloudflared and deletes the tunnel and its DNS record. It returns warnings and always forgets the tunnel.
-func tearDown(u *apiwrite.Unit, s *servers.Server, server, settings *apiwrite.Record) ([]string, error) {
+func tearDown(u *apiwrite.Unit, s *servers.Server, server *models.Server, settings *models.ServerSetting) ([]string, error) {
 	if err := removeConnector(u, s.Server.Server); err != nil {
 		return nil, err
 	}
-	released, err := dns.New(u).ReleaseOf(server, s.TeamID, "")
+	user, err := models.Record(u.Ctx, server)
+	if err != nil {
+		return nil, err
+	}
+	released, err := dns.New(u).ReleaseOf(user, s.TeamID, "")
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +254,7 @@ func tearDown(u *apiwrite.Unit, s *servers.Server, server, settings *apiwrite.Re
 		}
 	}
 	name := tunnelName(s.UUID)
-	token, err := u.Load("integration_token", "team_id=$1 AND id=$2", s.TeamID, settings.Raw("cloudflare_tunnel_integration_token_id"))
+	token, err := models.Load[models.IntegrationToken](u.Ctx, "team_id=$1 AND id=$2", s.TeamID, settings.CloudflareTunnelIntegrationTokenID)
 	if err != nil {
 		return nil, err
 	}
@@ -256,13 +263,10 @@ func tearDown(u *apiwrite.Unit, s *servers.Server, server, settings *apiwrite.Re
 	}
 	if token == nil {
 		warnings = append(warnings, "The Cloudflare token of the tunnel no longer exists. Delete the tunnel "+name+" in Cloudflare.")
-	} else if warning := (tunnels{u, token}).deleteStopped(settings.Text("cloudflare_tunnel_account_id"), settings.Text("cloudflare_tunnel_id"), name); warning != "" {
+	} else if warning := (tunnels{u, token}).deleteStopped(phpvalue.OrEmpty(settings.CloudflareTunnelAccountID), phpvalue.OrEmpty(settings.CloudflareTunnelID), name); warning != "" {
 		warnings = append(warnings, warning)
 	}
-	for _, column := range []string{"cloudflare_tunnel_id", "cloudflare_tunnel_account_id", "cloudflare_tunnel_integration_token_id"} {
-		settings.Set(column, nil)
-	}
-	return warnings, u.Save(settings)
+	return warnings, models.Update(u.Ctx, settings, apiwrite.M("cloudflare_tunnel_id", nil, "cloudflare_tunnel_account_id", nil, "cloudflare_tunnel_integration_token_id", nil))
 }
 
 func (t tunnels) deleteStopped(account, id, name string) string {

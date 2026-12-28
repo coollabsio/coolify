@@ -11,9 +11,11 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/notify"
+	"app/internal/phpvalue"
 	"app/internal/serverstate"
 	"app/internal/stripe"
 	"app/internal/throttle"
+	"app/models"
 )
 
 func init() {
@@ -42,56 +44,49 @@ func (b billing) push(ctx context.Context, class string, delay time.Duration, ar
 	return b.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\` + class, Args: args, Delay: delay})
 }
 
-func (b billing) verify(ctx context.Context, subscription *apiwrite.Record, delay time.Duration) error {
-	return b.push(ctx, "VerifyStripeSubscriptionStatusJob", delay, handoff.Args{"subscription": handoff.Model("Subscription", subscription.ID())})
+func (b billing) verify(ctx context.Context, subscription *models.Subscription, delay time.Duration) error {
+	return b.push(ctx, "VerifyStripeSubscriptionStatusJob", delay, handoff.Args{"subscription": handoff.Model("Subscription", subscription.ID)})
 }
 
 // find is the first subscription that matches, or nil.
-func (b billing) find(ctx context.Context, where string, args ...any) (found *apiwrite.Record, err error) {
-	return b.one(ctx, "subscription", where, args...)
+func (b billing) find(ctx context.Context, where string, args ...any) (*models.Subscription, error) {
+	return models.First[models.Subscription](b.Write.Context(ctx), "id", where, args...)
 }
 
-func (b billing) one(ctx context.Context, kind, where string, args ...any) (found *apiwrite.Record, err error) {
-	err = b.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		found, err = first(u.List(kind, "id", where, args...))
-		return err
-	})
-	return found, err
+func one[T models.Model](ctx context.Context, b billing, id int64) (*T, error) {
+	return models.Find[T](b.Write.Context(ctx), id)
 }
 
 // team is null when the team is gone.
-func (b billing) team(ctx context.Context, subscription *apiwrite.Record) (*apiwrite.Record, error) {
-	return b.one(ctx, "team", "id=$1", subscription.Raw("team_id"))
+func (b billing) team(ctx context.Context, subscription *models.Subscription) (*models.Team, error) {
+	return one[models.Team](ctx, b, subscription.TeamID)
 }
 
-// update is $subscription->update(). It gives the record its new values.
-func (b billing) update(ctx context.Context, subscription *apiwrite.Record, pairs ...any) error {
+// update is $subscription->update(). It gives the model its new values.
+func (b billing) update(ctx context.Context, subscription *models.Subscription, pairs ...any) error {
 	return b.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		if err := subscription.Fill(apiwrite.M(pairs...)); err != nil {
-			return err
-		}
-		return u.Save(subscription)
+		return models.Update(u.Ctx, subscription, apiwrite.M(pairs...))
 	})
 }
 
 // ended is Team::subscriptionEnded(): without another paid subscription the
 // servers of the team stop.
-func (b billing) ended(ctx context.Context, team int64, subscription *apiwrite.Record) error {
+func (b billing) ended(ctx context.Context, team int64, subscription *models.Subscription) error {
 	if err := b.update(ctx, subscription, "stripe_subscription_id", nil, "stripe_cancel_at_period_end", false, "stripe_invoice_paid", false,
 		"stripe_trial_already_ended", false, "stripe_past_due", false); err != nil {
 		return err
 	}
-	var servers []*apiwrite.Record
+	var servers []int64
 	paying := false
 	err := b.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		all, err := u.List("subscription", "id", "team_id=$1", team)
+		all, err := models.List[models.Subscription](u.Ctx, "id", "team_id=$1", team)
 		if err != nil {
 			return err
 		}
 		for _, other := range all {
-			paying = paying || apiwrite.Paying(other)
+			paying = paying || isPaying(other)
 		}
-		servers, err = u.List("server", "id", "team_id=$1", team)
+		servers, err = models.Pluck[models.Server, int64](u.Ctx, "id", "id", "team_id=$1", team)
 		return err
 	})
 	if err != nil || paying {
@@ -100,16 +95,16 @@ func (b billing) ended(ctx context.Context, team int64, subscription *apiwrite.R
 	env := &serverstate.Env{DB: b.DB, Queue: b.Queue, Write: b.Write, Now: b.Now, Remote: b.Remote, Cloud: b.Instance.Cloud}
 	const unreachable = `App\Notifications\Server\Unreachable`
 	later := b.Now().Add(time.Second) // NotificationThrottle::record() renews each claim.
-	for _, server := range servers {
+	for _, id := range servers {
 		now := b.Now().UTC().Format(time.DateTime)
-		if _, err := b.DB.ExecContext(ctx, "UPDATE server_settings SET is_usable=false,is_reachable=false,updated_at=$2 WHERE server_id=$1", server.ID(), now); err != nil {
+		if _, err := b.DB.ExecContext(ctx, "UPDATE server_settings SET is_usable=false,is_reachable=false,updated_at=$2 WHERE server_id=$1", id, now); err != nil {
 			return err
 		}
-		if err := env.ReachabilityChanged(ctx, server.ID()); err != nil {
+		if err := env.ReachabilityChanged(ctx, id); err != nil {
 			return err
 		}
 		err := b.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-			server, err := u.Load("server", "id=$1", server.ID())
+			server, err := u.Load("server", "id=$1", id)
 			if err != nil || server == nil {
 				return err
 			}
@@ -123,7 +118,7 @@ func (b billing) ended(ctx context.Context, team int64, subscription *apiwrite.R
 			if err := u.Save(server); err != nil {
 				return err
 			}
-			subject := throttle.Subject{Model: "Server", ID: server.ID()}
+			subject := throttle.Subject{Model: "Server", ID: id}
 			_, err = throttle.Claim(u.Ctx, u.Tx, subject, unreachable, b.Now(), &later)
 			return err
 		})
@@ -149,19 +144,19 @@ func verifySubscription(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 	if subscription == nil {
 		return live.ErrMissingModel
 	}
-	if !filled(subscription, "stripe_subscription_id") && filled(subscription, "stripe_customer_id") {
+	if !truthy(subscription.StripeSubscriptionID) && truthy(subscription.StripeCustomerID) {
 		// Without an answer the job ends below.
-		if id := b.current(ctx, subscription.Text("stripe_customer_id")); id != "" {
+		if id := b.current(ctx, phpvalue.OrEmpty(subscription.StripeCustomerID)); id != "" {
 			if err := b.update(ctx, subscription, "stripe_subscription_id", id); err != nil {
 				return err
 			}
 		}
 	}
-	if !filled(subscription, "stripe_subscription_id") {
+	if !truthy(subscription.StripeSubscriptionID) {
 		return nil
 	}
 	if err := b.adopt(ctx, subscription); err != nil {
-		notify.Internal(ctx, d, "VerifyStripeSubscriptionStatusJob failed for subscription ID "+apiwrite.String(subscription.ID())+": "+err.Error())
+		notify.Internal(ctx, d, "VerifyStripeSubscriptionStatusJob failed for subscription ID "+apiwrite.String(subscription.ID)+": "+err.Error())
 	}
 	return ctx.Err()
 }
@@ -185,8 +180,8 @@ func (b billing) current(ctx context.Context, customer string) string {
 }
 
 // adopt saves the status that Stripe has.
-func (b billing) adopt(ctx context.Context, subscription *apiwrite.Record) error {
-	remote, err := b.stripe.Get(ctx, subscriptions, subscription.Text("stripe_subscription_id"))
+func (b billing) adopt(ctx context.Context, subscription *models.Subscription) error {
+	remote, err := b.stripe.Get(ctx, subscriptions, phpvalue.OrEmpty(subscription.StripeSubscriptionID))
 	if err != nil {
 		return err
 	}
@@ -201,14 +196,17 @@ func (b billing) adopt(ctx context.Context, subscription *apiwrite.Record) error
 		if err != nil || team == nil {
 			return err
 		}
-		return b.ended(ctx, team.ID(), subscription)
+		return b.ended(ctx, team.ID, subscription)
 	default:
-		notify.Internal(ctx, b.Deps, "Unknown subscription status in VerifyStripeSubscriptionStatusJob: "+apiwrite.String(status)+" for customer: "+subscription.Text("stripe_customer_id"))
+		notify.Internal(ctx, b.Deps, "Unknown subscription status in VerifyStripeSubscriptionStatusJob: "+apiwrite.String(status)+" for customer: "+phpvalue.OrEmpty(subscription.StripeCustomerID))
 	}
 	return nil
 }
 
-func filled(record *apiwrite.Record, field string) bool { return apiwrite.Bool(record.Raw(field)) }
+// isPaying is Subscription::isPaying().
+func isPaying(subscription *models.Subscription) bool {
+	return subscription.StripeInvoicePaid || subscription.StripePastDue
+}
 
 func invoiceFailed(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 	var args struct {
@@ -218,14 +216,14 @@ func invoiceFailed(ctx context.Context, d *live.Deps, raw json.RawMessage) error
 		return err
 	}
 	b := billingOf(d)
-	team, err := b.one(ctx, "team", "id=$1", args.Team.ID)
+	team, err := one[models.Team](ctx, b, args.Team.ID)
 	if err != nil {
 		return err
 	}
 	if team == nil {
 		return live.ErrMissingModel
 	}
-	if err := b.warnUnpaid(ctx, team.ID()); err != nil {
+	if err := b.warnUnpaid(ctx, args.Team.ID); err != nil {
 		notify.Internal(ctx, d, "SubscriptionInvoiceFailedJob failed with: "+err.Error())
 		return err
 	}
@@ -238,16 +236,16 @@ func (b billing) warnUnpaid(ctx context.Context, team int64) error {
 	if err != nil {
 		return err
 	}
-	if subscription != nil && filled(subscription, "stripe_customer_id") && filled(subscription, "stripe_subscription_id") {
+	if subscription != nil && truthy(subscription.StripeCustomerID) && truthy(subscription.StripeSubscriptionID) {
 		// The email goes out when Stripe does not answer.
 		if paid, err := b.paid(ctx, subscription); err == nil && paid {
 			return nil
 		}
 	}
-	if subscription == nil || !filled(subscription, "stripe_customer_id") {
+	if subscription == nil || !truthy(subscription.StripeCustomerID) {
 		return errors.New(`Attempt to read property "url" on null`)
 	}
-	portal, err := b.stripe.Do(ctx, "POST", "billing_portal/sessions", url.Values{"customer": {subscription.Text("stripe_customer_id")}, "return_url": {notify.AppURL() + "/subscription"}})
+	portal, err := b.stripe.Do(ctx, "POST", "billing_portal/sessions", url.Values{"customer": {phpvalue.OrEmpty(subscription.StripeCustomerID)}, "return_url": {notify.AppURL() + "/subscription"}})
 	if err != nil {
 		return err
 	}
@@ -284,20 +282,20 @@ func (b billing) mail(ctx context.Context, mail notify.Mail, addresses ...string
 }
 
 // paid asks Stripe, and saves the payment when the webhook of it did not arrive yet.
-func (b billing) paid(ctx context.Context, subscription *apiwrite.Record) (bool, error) {
-	id := subscription.Text("stripe_subscription_id")
+func (b billing) paid(ctx context.Context, subscription *models.Subscription) (bool, error) {
+	id := phpvalue.OrEmpty(subscription.StripeSubscriptionID)
 	remote, err := b.stripe.Get(ctx, subscriptions, id)
 	if err != nil {
 		return false, err
 	}
 	if status := remote.Get("status"); status == "active" || status == "trialing" {
-		if filled(subscription, "stripe_invoice_paid") {
+		if subscription.StripeInvoicePaid {
 			return true, nil
 		}
 		return true, b.update(ctx, subscription, "stripe_invoice_paid", true, "stripe_past_due", false)
 	}
 	// Only an invoice of this subscription proves payment, not one of an older subscription of the customer.
-	page, err := b.stripe.Do(ctx, "GET", "invoices", url.Values{"customer": {subscription.Text("stripe_customer_id")}, "subscription": {id}, "limit": {"3"}})
+	page, err := b.stripe.Do(ctx, "GET", "invoices", url.Values{"customer": {phpvalue.OrEmpty(subscription.StripeCustomerID)}, "subscription": {id}, "limit": {"3"}})
 	if err != nil {
 		return false, err
 	}
@@ -318,14 +316,14 @@ func remindCheckout(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 		return err
 	}
 	b := billingOf(d)
-	user, err := b.one(ctx, "user", "id=$1", args.User.ID)
+	user, err := one[models.User](ctx, b, args.User.ID)
 	if err != nil {
 		return err
 	}
 	if user == nil {
 		return live.ErrMissingModel
 	}
-	return b.mail(ctx, notify.CheckoutReminder(args.URL), user.Text("email"))
+	return b.mail(ctx, notify.CheckoutReminder(args.URL), user.Email)
 }
 
 func updateCustomerEmail(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
@@ -339,7 +337,7 @@ func updateCustomerEmail(ctx context.Context, d *live.Deps, raw json.RawMessage)
 		return err
 	}
 	b := billingOf(d)
-	team, err := b.one(ctx, "team", "id=$1", args.Team.ID)
+	team, err := one[models.Team](ctx, b, args.Team.ID)
 	if err != nil {
 		return err
 	}
@@ -349,18 +347,18 @@ func updateCustomerEmail(ctx context.Context, d *live.Deps, raw json.RawMessage)
 	if !d.Instance.Cloud {
 		return nil
 	}
-	subscription, err := b.find(ctx, "team_id=$1", team.ID())
+	subscription, err := b.find(ctx, "team_id=$1", team.ID)
 	if err != nil || subscription == nil {
 		return err
 	}
 	var owner bool
-	if err := d.DB.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM team_user WHERE team_id=$1 AND user_id=$2 AND role='owner')", team.ID(), args.User).Scan(&owner); err != nil {
+	if err := d.DB.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM team_user WHERE team_id=$1 AND user_id=$2 AND role='owner')", team.ID, args.User).Scan(&owner); err != nil {
 		return err
 	}
-	if !owner || !filled(subscription, "stripe_customer_id") {
+	if !owner || !truthy(subscription.StripeCustomerID) {
 		return nil
 	}
-	id := subscription.Text("stripe_customer_id")
+	id := phpvalue.OrEmpty(subscription.StripeCustomerID)
 	customer, err := b.stripe.Get(ctx, customers, id)
 	if err != nil {
 		return err

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/gitsource"
 	"app/internal/inertia"
 	"app/internal/webaction"
@@ -18,7 +19,7 @@ func (p provider) callback() string { return "/webhooks/source/" + p.kind + "/re
 func (p provider) redirectURI(form apiwrite.Input) string {
 	base, _ := form.Get("webhook_endpoint").(string)
 	if base == "" {
-		base = webauth.Setting("APP_URL", "http://localhost")
+		base = config.Get().App.URL
 	}
 	if custom, _ := form.Get("custom_webhook_endpoint").(string); filled(custom) && webaction.Truthy(form.Get("use_custom_webhook_endpoint")) {
 		base = custom

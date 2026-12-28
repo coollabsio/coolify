@@ -7,16 +7,18 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"app/internal/config"
 )
 
 func TestWorkerOfEachNode(t *testing.T) {
 	for _, test := range []struct{ horizon, worker, schedule, argv, scheduler string }{
-		{"", "", "", "/usr/local/bin/coolify-go-worker", "true"},
-		{"true", "", "false", "/usr/local/bin/coolify-go-worker", "false"},
-		{"false", "", "true", "/usr/local/bin/coolify-go-worker -schedule", "true"},
+		{"", "", "", "/usr/local/bin/coolify worker", "true"},
+		{"true", "", "false", "/usr/local/bin/coolify worker", "false"},
+		{"false", "", "true", "/usr/local/bin/coolify worker -schedule", "true"},
 		{"false", "", "false", "", ""},
-		{"", "false", "true", "/usr/local/bin/coolify-go-worker -schedule", "true"},
-		{"false", "true", "true", "/usr/local/bin/coolify-go-worker", "true"},
+		{"", "false", "true", "/usr/local/bin/coolify worker -schedule", "true"},
+		{"false", "true", "true", "/usr/local/bin/coolify worker", "true"},
 	} {
 		for name, value := range map[string]string{"HORIZON_ENABLED": test.horizon, "WORKER_ENABLED": test.worker, "SCHEDULER_ENABLED": test.schedule} {
 			t.Setenv(name, value)
@@ -24,6 +26,7 @@ func TestWorkerOfEachNode(t *testing.T) {
 				os.Unsetenv(name)
 			}
 		}
+		config.Use() // Another test can have called Load.
 		s, runs := worker()
 		if runs != (test.argv != "") {
 			t.Errorf("%+v runs a worker: %v", test, runs)
@@ -37,6 +40,7 @@ func TestWorkerOfEachNode(t *testing.T) {
 func TestSuperviseRestartsAndStops(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("COOLIFY_ROOT", root)
+	config.Use() // Another test can have called Load.
 	log, program := filepath.Join(root, "log"), filepath.Join(root, "service")
 	script := `#!/bin/sh
 echo "start $OWN $FROM_FILE" >> ` + log + `

@@ -14,6 +14,7 @@ import (
 	"app/internal/servers"
 	"app/internal/serverstate"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const proxyErrorPageMax = 1024 * 1024
@@ -118,8 +119,12 @@ func ProxySelect(c *webauth.Context, s *webservers.Server) (*webauth.Response, e
 	if !servers.ValidProxyType(kind) {
 		return nil, refusal("Invalid proxy type.")
 	}
-	err := s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-		return servers.ChangeProxyWith(u, server, settings, strings.ToUpper(kind), func() error {
+	err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
+		record, err := models.Record(u.Ctx, server)
+		if err != nil {
+			return err
+		}
+		return servers.ChangeProxyWith(u, record, settings, strings.ToUpper(kind), func() error {
 			p, err := proxy.Open(u, server)
 			if err != nil {
 				return err
@@ -138,11 +143,8 @@ func ProxySelect(c *webauth.Context, s *webservers.Server) (*webauth.Response, e
 
 // ProxySwitch is ServerProxyController::switch(): it forgets the proxy.
 func ProxySwitch(c *webauth.Context, s *webservers.Server) (*webauth.Response, error) {
-	err := s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
-		if err := server.Fill(apiwrite.M("proxy", nil, "detected_traefik_version", nil, "traefik_outdated_info", nil)); err != nil {
-			return err
-		}
-		return u.Save(server)
+	err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
+		return models.Update(u.Ctx, server, apiwrite.M("proxy", nil, "detected_traefik_version", nil, "traefik_outdated_info", nil))
 	})
 	if err != nil {
 		return nil, err
@@ -212,7 +214,7 @@ func safeURL(c *webauth.Context) apiwrite.RuleFunc {
 	}
 }
 
-func auditProxy(u *apiwrite.Unit, server *apiwrite.Record, changed ...string) error {
+func auditProxy(u *apiwrite.Unit, server *models.Server, changed ...string) error {
 	if len(changed) == 0 {
 		return nil
 	}
@@ -220,7 +222,7 @@ func auditProxy(u *apiwrite.Unit, server *apiwrite.Record, changed ...string) er
 }
 
 // proxyFiles gives the dynamic files of the stored server. It commits, because the caller runs SSH commands next.
-func proxyFiles(u *apiwrite.Unit, server *apiwrite.Record) (proxy.Files, error) {
+func proxyFiles(u *apiwrite.Unit, server *models.Server) (proxy.Files, error) {
 	env, err := servers.Env(u)
 	if err == nil {
 		err = u.Commit()
@@ -228,11 +230,11 @@ func proxyFiles(u *apiwrite.Unit, server *apiwrite.Record) (proxy.Files, error) 
 	if err != nil {
 		return proxy.Files{}, err
 	}
-	state, err := serverstate.Load(u.Ctx, env.DB, server.ID())
+	state, err := serverstate.Load(u.Ctx, env.DB, server.ID)
 	return proxy.Files{Env: env, Server: state}, err
 }
 
-func writeDefaultRedirect(u *apiwrite.Unit, server *apiwrite.Record) error {
+func writeDefaultRedirect(u *apiwrite.Unit, server *models.Server) error {
 	files, err := proxyFiles(u, server)
 	if err != nil {
 		return err
@@ -241,13 +243,13 @@ func writeDefaultRedirect(u *apiwrite.Unit, server *apiwrite.Record) error {
 }
 
 // saveProxySettings is UpdateProxySettings::handle().
-func saveProxySettings(u *apiwrite.Unit, server, settings *apiwrite.Record, f proxyForm) error {
-	resolver := settings.Get("traefik_certificate_resolver")
-	if err := settings.Fill(apiwrite.M("generate_exact_labels", f.labels, "traefik_certificate_resolver", f.resolver)); err != nil {
-		return err
+func saveProxySettings(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting, f proxyForm) error {
+	var resolver any
+	if settings.TraefikCertificateResolver != nil {
+		resolver = *settings.TraefikCertificateResolver
 	}
-	changed := settings.ChangedFields()
-	if err := u.Save(settings); err != nil {
+	changed, err := webservers.ChangeSettings(u, settings, apiwrite.M("generate_exact_labels", f.labels, "traefik_certificate_resolver", f.resolver))
+	if err != nil {
 		return err
 	}
 	if err := auditProxy(u, server, changed...); err != nil || resolver == f.resolver {
@@ -269,7 +271,7 @@ func ProxySettings(c *webauth.Context, s *webservers.Server) (*webauth.Response,
 	if err != nil {
 		return nil, err
 	}
-	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		return saveProxySettings(u, server, settings, f)
 	})
 	if err != nil {
@@ -284,14 +286,14 @@ func redirectsUnknownHosts(attributes *apiwrite.Map) bool {
 	return value == nil || apiwrite.Bool(value)
 }
 
-// setProxy changes proxy attributes of the server and saves it.
-func setProxy(u *apiwrite.Unit, server *apiwrite.Record, name string, value any) error {
-	attributes := apiwrite.ServerProxy(server)
-	attributes.Set(name, value)
-	if err := server.Set("proxy", attributes); err != nil {
+// setProxy saves the server with one changed proxy attribute.
+func setProxy(u *apiwrite.Unit, server *models.Server, name string, value any) error {
+	attributes, err := models.ServerProxy(u.Ctx, server)
+	if err != nil {
 		return err
 	}
-	return u.Save(server)
+	attributes.Set(name, value)
+	return models.Update(u.Ctx, server, apiwrite.M("proxy", attributes))
 }
 
 func ProxyRedirect(c *webauth.Context, s *webservers.Server) (*webauth.Response, error) {
@@ -315,9 +317,13 @@ func ProxyUnknownHostStatus(c *webauth.Context, s *webservers.Server) (*webauth.
 }
 
 func saveProxyFile(c *webauth.Context, s *webservers.Server, name string, value any, differs func(*apiwrite.Map) bool) (*webauth.Response, error) {
-	err := s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
+		attributes, err := models.ServerProxy(u.Ctx, server)
+		if err != nil {
+			return err
+		}
 		var changed []string
-		if differs(apiwrite.ServerProxy(server)) {
+		if differs(attributes) {
 			changed = []string{name}
 		}
 		if err := setProxy(u, server, name, value); err != nil {
@@ -335,11 +341,8 @@ func saveProxyFile(c *webauth.Context, s *webservers.Server, name string, value 
 }
 
 func ProxyResetErrorPage(c *webauth.Context, s *webservers.Server) (*webauth.Response, error) {
-	err := s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
-		if err := server.Set("proxy_error_page", nil); err != nil {
-			return err
-		}
-		if err := u.Save(server); err != nil {
+	err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
+		if err := models.Update(u.Ctx, server, apiwrite.M("proxy_error_page", nil)); err != nil {
 			return err
 		}
 		return writeDefaultRedirect(u, server)
@@ -385,7 +388,7 @@ func ProxySave(c *webauth.Context, s *webservers.Server) (*webauth.Response, err
 	if !f.validConfigurationSet {
 		return nil, refusal("The proxy configuration is required.")
 	}
-	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		p, err := proxy.Open(u, server)
 		if err != nil {
 			return err
@@ -393,10 +396,12 @@ func ProxySave(c *webauth.Context, s *webservers.Server) (*webauth.Response, err
 		if err := saveCompose(p, f.configuration, "ui"); err != nil {
 			return err
 		}
-		if err := server.Set("proxy_error_page", f.page); err != nil {
+		attributes, err := models.ServerProxy(u.Ctx, server)
+		if err != nil {
 			return err
 		}
-		if err := setProxy(u, server, "redirect_url", f.redirect); err != nil {
+		attributes.Set("redirect_url", f.redirect)
+		if err := models.Update(u.Ctx, server, apiwrite.M("proxy_error_page", f.page, "proxy", attributes)); err != nil {
 			return err
 		}
 		if err := saveProxySettings(u, server, settings, f); err != nil {
@@ -423,7 +428,7 @@ func ProxyConfiguration(c *webauth.Context) (*webauth.Response, error) {
 		return withFile(c, s, nil, inertia.P("configuration", nil), nil)
 	}
 	var configuration string
-	err = s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		p, err := proxy.Open(u, server)
 		if err != nil {
 			return err
@@ -446,7 +451,7 @@ func ProxyConfiguration(c *webauth.Context) (*webauth.Response, error) {
 // ProxyResetConfiguration is ServerProxyController::resetConfiguration().
 func ProxyResetConfiguration(c *webauth.Context, s *webservers.Server) (*webauth.Response, error) {
 	var configuration string
-	err := s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		p, err := proxy.Open(u, server)
 		if err != nil {
 			return err
@@ -465,8 +470,8 @@ func ProxyResetConfiguration(c *webauth.Context, s *webservers.Server) (*webauth
 	return withFile(c, s, []toast{{"success", "Proxy configuration reset to default."}}, inertia.P("configuration", configuration), &configuration)
 }
 
-func proxyVersion(c *webauth.Context, u *apiwrite.Unit, s *webservers.Server) (*apiwrite.Record, error) {
-	version, err := u.Load("proxy_configuration_version", "server_id=$1 AND uuid=$2", s.ID, c.Params["version_uuid"])
+func proxyVersion(c *webauth.Context, u *apiwrite.Unit, s *webservers.Server) (*models.ProxyConfigurationVersion, error) {
+	version, err := models.Load[models.ProxyConfigurationVersion](u.Ctx, "server_id=$1 AND uuid=$2", s.ID, c.Params["version_uuid"])
 	if err == nil && version == nil {
 		err = webauth.Missing("ProxyConfigurationVersion")
 	}
@@ -488,9 +493,12 @@ func ProxyVersionDiff(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		created := strings.Replace(apiwrite.String(version.Raw("created_at")), "T", " ", 1)
-		data = inertia.P("original", version.Get("configuration"), "modified", savedProxyFile(s),
-			"label", created[:min(19, len(created))]+" · "+version.Text("hash")[:min(8, len(version.Text("hash")))])
+		created := ""
+		if version.CreatedAt != nil {
+			created = version.CreatedAt.UTC().Format(time.DateTime)
+		}
+		data = inertia.P("original", version.Configuration.Text(u.Crypt), "modified", savedProxyFile(s),
+			"label", created+" · "+version.Hash[:min(8, len(version.Hash))])
 		return nil
 	})
 	if err != nil {
@@ -509,7 +517,7 @@ func ProxyRestoreVersion(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	var configuration string
-	err = s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		version, err := proxyVersion(c, u, s)
 		if err != nil {
 			return err
@@ -518,11 +526,11 @@ func ProxyRestoreVersion(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		configuration = version.Text("configuration")
+		configuration = version.Configuration.Text(u.Crypt)
 		if err := saveCompose(p, configuration, "restore"); err != nil {
 			return err
 		}
-		return u.Audit("ui.server.proxy.configuration_restored", webservers.AuditContext(server, "version_uuid", version.UUID(), "version_hash", version.Text("hash")))
+		return u.Audit("ui.server.proxy.configuration_restored", webservers.AuditContext(server, "version_uuid", version.UUID, "version_hash", version.Hash))
 	})
 	if abort := (*webauth.Abort)(nil); errors.As(err, &abort) {
 		return nil, err

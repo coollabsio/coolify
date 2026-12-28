@@ -10,6 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/envvars"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 // serviceFieldsJSON lists the settings of Service::extraFields(): the first rule that matches the image of a part gives
@@ -78,20 +79,16 @@ func withoutRegistry(image string) string {
 // serviceVariables are the environment variables of a service in the order of the table, as the queries of PHP have none.
 type serviceVariables struct {
 	unit *apiwrite.Unit
-	rows []*apiwrite.Record
+	rows []*models.EnvironmentVariable
 }
 
-func (v serviceVariables) first(keys ...string) *apiwrite.Record {
+func (v serviceVariables) first(keys ...string) *models.EnvironmentVariable {
 	for _, row := range v.rows {
-		if slices.Contains(keys, row.Text("key")) {
+		if slices.Contains(keys, row.Key) {
 			return row
 		}
 	}
 	return nil
-}
-
-func (v serviceVariables) value(row *apiwrite.Record) (*string, error) {
-	return envvars.Value(v.unit, row)
 }
 
 func (v serviceVariables) field(rule fieldRule, spec fieldSpec) (f serviceField, found bool, err error) {
@@ -102,7 +99,7 @@ func (v serviceVariables) field(rule fieldRule, spec fieldSpec) (f serviceField,
 	if f.order == 0 && f.password {
 		f.order = 1
 	}
-	var row *apiwrite.Record
+	var row *models.EnvironmentVariable
 	for _, keys := range spec.Env {
 		if row = v.first(keys...); row != nil {
 			break
@@ -112,8 +109,8 @@ func (v serviceVariables) field(rule fieldRule, spec fieldSpec) (f serviceField,
 		return f, false, nil
 	}
 	if row != nil {
-		f.key = row.Text("key")
-		if f.value, err = v.value(row); err != nil {
+		f.key = row.Key
+		if f.value, err = envvars.Value(v.unit, row); err != nil {
 			return f, false, err
 		}
 		if f.value == nil {
@@ -127,9 +124,9 @@ func (v serviceVariables) field(rule fieldRule, spec fieldSpec) (f serviceField,
 		return f, true, nil
 	}
 	if target := v.first((*f.value)[1:]); target != nil {
-		if apiwrite.Bool(target.Raw("is_shown_once")) {
+		if target.IsShownOnce {
 			f.value, f.locked = nil, true
-		} else if f.value, err = v.value(target); err != nil {
+		} else if f.value, err = envvars.Value(v.unit, target); err != nil {
 			return f, false, err
 		}
 	}
@@ -142,7 +139,7 @@ func serviceFields(u *apiwrite.Unit, service *apiwrite.Record) ([]serviceField, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := u.List("environment_variable", "ctid", "resourceable_type=$1 AND resourceable_id=$2", service.Model.Class, service.ID())
+	rows, err := models.List[models.EnvironmentVariable](u.Ctx, "ctid", "resourceable_type=$1 AND resourceable_id=$2", service.Model.Class, service.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -181,8 +178,8 @@ func serviceFields(u *apiwrite.Unit, service *apiwrite.Record) ([]serviceField, 
 	}
 	all, locked := []serviceField{}, map[string]bool{}
 	for _, row := range rows {
-		if apiwrite.Bool(row.Raw("is_shown_once")) {
-			locked[row.Text("key")] = true
+		if row.IsShownOnce {
+			locked[row.Key] = true
 		}
 	}
 	for _, name := range names {
@@ -205,7 +202,7 @@ func serviceFields(u *apiwrite.Unit, service *apiwrite.Record) ([]serviceField, 
 // saveServiceFields is Service::saveExtraFields().
 func saveServiceFields(u *apiwrite.Unit, service *apiwrite.Record, fields []serviceField) error {
 	for _, field := range fields {
-		rows, err := u.List("environment_variable", "ctid", "resourceable_type=$1 AND resourceable_id=$2 AND key=$3", service.Model.Class, service.ID(), field.key)
+		rows, err := models.List[models.EnvironmentVariable](u.Ctx, "ctid", "resourceable_type=$1 AND resourceable_id=$2 AND key=$3", service.Model.Class, service.ID(), field.key)
 		if err != nil {
 			return err
 		}
@@ -214,15 +211,12 @@ func saveServiceFields(u *apiwrite.Unit, service *apiwrite.Record, fields []serv
 			value = *field.value
 		}
 		if len(rows) > 0 {
-			if err := rows[0].Set("value", value); err != nil {
-				return err
-			}
-			if err := u.Save(rows[0]); err != nil {
+			if err := models.Update(u.Ctx, rows[0], apiwrite.M("value", value)); err != nil {
 				return err
 			}
 			continue
 		}
-		if _, err := u.Create("environment_variable", apiwrite.M("key", field.key, "value", value, "resourceable_type", service.Model.Class, "resourceable_id", service.ID(), "is_preview", false)); err != nil {
+		if _, err := models.Create[models.EnvironmentVariable](u.Ctx, apiwrite.M("key", field.key, "value", value, "resourceable_type", service.Model.Class, "resourceable_id", service.ID(), "is_preview", false)); err != nil {
 			return err
 		}
 	}

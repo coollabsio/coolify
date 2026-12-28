@@ -9,6 +9,7 @@ import (
 	"app/internal/application"
 	"app/internal/inertia"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // Scaling is the section with the servers, the replicas and the load balancer of an application.
@@ -34,7 +35,7 @@ func scalingProps(p *resources.Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	volumes, err := p.Unit.Exists("local_persistent_volumes WHERE resource_id=$1 AND resource_type=$2", p.Record.ID(), p.Record.Model.Class)
+	volumes, err := models.Exists[models.LocalPersistentVolume](p.Unit.Ctx, "resource_id=$1 AND resource_type=$2", p.Record.ID(), p.Record.Model.Class)
 	if err != nil {
 		return nil, err
 	}

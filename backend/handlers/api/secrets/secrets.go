@@ -9,6 +9,7 @@ import (
 	"app/internal/envvars"
 	"app/internal/phpvalue"
 	"app/internal/secretmanager"
+	"app/models"
 )
 
 const teamCredentialsMessage = "You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages."
@@ -100,7 +101,7 @@ func SetSecretSource(kind string) apiwrite.Handler {
 			return nil, apiwrite.FailMessage(404, "Secret manager integration token not found.")
 		}
 		rules := []apiwrite.FieldRules{apiwrite.F("name", "sometimes|string"), apiwrite.F("integration_token_uuid", "required|string"), apiwrite.F("settings", "sometimes|array")}
-		rules = append(rules, secretmanager.SettingRules(token)...)
+		rules = append(rules, secretmanager.SettingRules(token.Provider, token.Token.Text(r.Crypt))...)
 		if errs := in.Validate(apiwrite.APIMessages(nil), rules...).Extra(in, "name", "integration_token_uuid", "settings"); errs.Any() {
 			return nil, apiwrite.Invalid(errs)
 		}
@@ -114,7 +115,7 @@ func SetSecretSource(kind string) apiwrite.Handler {
 				settings.Set(key, sent.Get(key))
 			}
 		}
-		attributes := apiwrite.M("integration_token_id", token.ID(), "settings", nil)
+		attributes := apiwrite.M("integration_token_id", token.ID, "settings", nil)
 		if settings.Len() > 0 {
 			attributes.Set("settings", settings)
 		}
@@ -122,37 +123,34 @@ func SetSecretSource(kind string) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
-		if err := r.audit("source_updated", "integration_token_uuid", token.UUID(), "provider", token.Get("provider")); err != nil {
+		if err := r.audit("source_updated", "integration_token_uuid", token.UUID, "provider", token.Provider); err != nil {
 			return nil, err
 		}
-		return apiwrite.JSON(200, apiwrite.M("name", r.name, "integration_token_uuid", token.UUID(), "provider", token.Get("provider"), "settings", link.Get("settings")))
+		return apiwrite.JSON(200, apiwrite.M("name", r.name, "integration_token_uuid", token.UUID, "provider", token.Provider, "settings", link.Settings.Decode()))
 	})
 }
 
-func (r *secretRequest) saveSource(attributes *apiwrite.Map) (*apiwrite.Record, error) {
+func (r *secretRequest) saveSource(attributes *apiwrite.Map) (*models.SecretManagerLink, error) {
 	if r.source != nil {
-		if err := r.source.Link.Fill(attributes); err != nil {
-			return nil, err
-		}
-		return r.source.Link, r.Save(r.source.Link)
+		return r.source.Link, models.Update(r.Ctx, r.source.Link, attributes)
 	}
 	attributes.Set("name", r.name)
 	attributes.Set("resourceable_type", r.resource.Model.Class)
 	attributes.Set("resourceable_id", r.resource.ID())
-	return r.Create("secret_manager_link", attributes)
+	return models.Create[models.SecretManagerLink](r.Ctx, attributes)
 }
 
 // token gives a secret manager token of the team of the resource, or nil.
-func (r *secretRequest) token(uuid any) (*apiwrite.Record, error) {
+func (r *secretRequest) token(uuid any) (*models.IntegrationToken, error) {
 	text, ok := uuid.(string)
 	if !ok {
 		return nil, nil
 	}
-	tokens, err := r.List("integration_token", "id", "team_id=$1 AND uuid=$2 AND provider IN ('doppler','infisical','vault')", r.P.TeamID, text)
+	tokens, err := models.List[models.IntegrationToken](r.Ctx, "id", "team_id=$1 AND uuid=$2 AND provider IN ('doppler','infisical','vault')", r.P.TeamID, text)
 	if err != nil || len(tokens) == 0 {
 		return nil, err
 	}
-	capabilities, _ := tokens[0].Get("capabilities").([]any)
+	capabilities, _ := tokens[0].Capabilities.Decode().([]any)
 	if !slices.Contains(capabilities, any("secrets")) {
 		return nil, nil
 	}
@@ -162,10 +160,10 @@ func (r *secretRequest) token(uuid any) (*apiwrite.Record, error) {
 // RemoveSecretSource keeps the variables that reference the source.
 func RemoveSecretSource(kind string) apiwrite.Handler {
 	return sourceSecrets(kind, func(r *secretRequest) (*apiwrite.Response, error) {
-		if err := r.Delete(r.source.Link); err != nil {
+		if err := models.Delete(r.Ctx, r.source.Link); err != nil {
 			return nil, err
 		}
-		if err := r.audit("source_removed", "integration_token_uuid", r.source.Token.UUID(), "provider", r.source.Token.Get("provider")); err != nil {
+		if err := r.audit("source_removed", "integration_token_uuid", r.source.Token.UUID, "provider", r.source.Token.Provider); err != nil {
 			return nil, err
 		}
 		return apiwrite.Message(200, "Secret manager source removed. Existing references to it fail the next deployment until they are removed.")
@@ -247,7 +245,7 @@ func ImportSecrets(kind string) apiwrite.Handler {
 		}
 		existing := map[string]bool{}
 		for _, variable := range variables {
-			existing[variable.Text("key")] = true
+			existing[variable.Key] = true
 		}
 		imported, skipped := []string{}, []string{}
 		for _, key := range secretmanager.Keys(found) {

@@ -5,6 +5,8 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/envvars"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 func newStore(u *apiwrite.Unit, resource *apiwrite.Record) (store, error) {
@@ -60,29 +62,29 @@ func LoadApplication(u *apiwrite.Unit, application *apiwrite.Record) (*Applicati
 	if err != nil {
 		return nil, err
 	}
-	settings := u.New("application_setting")
-	if rows, err := u.List("application_setting", "id", "application_id=$1", application.ID()); err != nil {
+	settings := &models.ApplicationSetting{IncludeCoolifyDefaultVariables: true, UseProductionValuesInPreviews: true}
+	if rows, err := models.List[models.ApplicationSetting](u.Ctx, "id", "application_id=$1", application.ID()); err != nil {
 		return nil, err
 	} else if len(rows) > 0 {
 		settings = rows[0]
 	}
-	resource.EscapeLabels = flag(settings, "is_container_label_escape_enabled")
-	resource.IncludeDefaults = flagOr(settings, "include_coolify_default_variables", true)
+	resource.EscapeLabels = settings.IsContainerLabelEscapeEnabled
+	resource.IncludeDefaults = settings.IncludeCoolifyDefaultVariables
 	a.State = &compose.Application{
 		Resource: *resource, BuildPack: application.Text("build_pack"), FQDN: text(application, "fqdn"),
 		DomainPortOverrides: array(application, "domain_port_overrides"), NoindexDomains: list(application, "noindex_domains"),
 		ComposeDomains: text(application, "docker_compose_domains"), ImageOverrides: array(application, "docker_compose_image_overrides"),
 		GitBranch: application.Text("git_branch"), PreviewURLTemplate: application.Text("preview_url_template"),
 		Settings: compose.ApplicationSettings{
-			ForceHTTPS: flag(settings, "is_force_https_enabled"), PermanentRedirect: flag(settings, "is_permanent_redirect_enabled"),
-			Gzip: flag(settings, "is_gzip_enabled"), StripPrefix: flag(settings, "is_stripprefix_enabled"),
-			LogDrain: flag(settings, "is_log_drain_enabled"), ConnectToDockerNetwork: flag(settings, "connect_to_docker_network"),
-			ConsistentContainerName: flag(settings, "is_consistent_container_name_enabled"),
-			CustomInternalName:      settings.Text("custom_internal_name"), CustomContainerNamePrefix: settings.Text("custom_container_name_prefix"),
-			ProductionValuesInPreviews: flagOr(settings, "use_production_values_in_previews", true),
-			PublicPreviews:             flag(settings, "is_preview_deployments_enabled") && flag(settings, "is_pr_deployments_public_enabled"),
-			RawComposeDeployment:       flag(settings, "is_raw_compose_deployment_enabled"),
-			CertificateResolver:        text(settings, "traefik_certificate_resolver"),
+			ForceHTTPS: settings.IsForceHTTPSEnabled, PermanentRedirect: settings.IsPermanentRedirectEnabled,
+			Gzip: settings.IsGzipEnabled, StripPrefix: settings.IsStripprefixEnabled,
+			LogDrain: settings.IsLogDrainEnabled, ConnectToDockerNetwork: settings.ConnectToDockerNetwork,
+			ConsistentContainerName: settings.IsConsistentContainerNameEnabled,
+			CustomInternalName:      phpvalue.OrEmpty(settings.CustomInternalName), CustomContainerNamePrefix: phpvalue.OrEmpty(settings.CustomContainerNamePrefix),
+			ProductionValuesInPreviews: settings.UseProductionValuesInPreviews,
+			PublicPreviews:             settings.IsPreviewDeploymentsEnabled && settings.IsPrDeploymentsPublicEnabled,
+			RawComposeDeployment:       settings.IsRawComposeDeploymentEnabled,
+			CertificateResolver:        settings.TraefikCertificateResolver,
 		},
 	}
 	if a.State.Storages, err = a.storages(application); err != nil {
@@ -125,7 +127,7 @@ func (s *store) resource() (*compose.Resource, error) {
 	}
 	r := &compose.Resource{
 		UUID: rec.UUID(), Name: rec.Text("name"), ParsingVersion: ParsingVersion(rec), ComposeRaw: rec.Text("docker_compose_raw"), Compose: text(rec, "docker_compose"),
-		Version: version, Now: u.Now(), Generator: compose.RandomGenerator{},
+		Version: version, Now: u.Now(), Generator: compose.RandomGenerator{}, RotatesKey: len(u.Crypt.Keys()) > 1,
 	}
 	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT p.name,e.name FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", s.owner.Environment).Scan(&r.Project, &r.Environment); err != nil {
 		return nil, err
@@ -148,7 +150,7 @@ func (s *store) resource() (*compose.Resource, error) {
 		return nil, err
 	}
 	for _, row := range variables {
-		value, err := envvars.Value(u, row)
+		value, err := envvars.RecordValue(u, row)
 		if err != nil {
 			return nil, err
 		}
@@ -167,12 +169,12 @@ func (s *store) resource() (*compose.Resource, error) {
 		kind string
 		id   int64
 	}{{"team", s.owner.Team}, {"project", s.owner.Project}, {"environment", s.owner.Environment}, {"server", *s.owner.Server}} {
-		shared, err := u.List("shared_environment_variable", "id", "type=$1 AND team_id=$2 AND "+scope.kind+"_id=$3", scope.kind, s.owner.Team, scope.id)
+		shared, err := models.List[models.SharedEnvironmentVariable](u.Ctx, "id", "type=$1 AND team_id=$2 AND "+scope.kind+"_id=$3", scope.kind, s.owner.Team, scope.id)
 		if err != nil {
 			return nil, err
 		}
 		for _, row := range shared {
-			r.Shared = append(r.Shared, compose.SharedVariable{Type: scope.kind, Key: row.Text("key"), Value: row.Text("value")})
+			r.Shared = append(r.Shared, compose.SharedVariable{Type: scope.kind, Key: row.Key, Value: row.Value.Text(u.Crypt)})
 		}
 	}
 	return r, nil
@@ -219,7 +221,7 @@ func (s *store) storages(owner *apiwrite.Record) (out compose.Storages, err erro
 		return out, err
 	}
 	for _, row := range files {
-		backups, err := s.unit.Exists(`scheduled_volume_backups WHERE backupable_type='App\Models\LocalFileVolume' AND backupable_id=$1`, row.ID())
+		backups, err := models.Exists[models.ScheduledVolumeBackup](s.unit.Ctx, `backupable_type='App\Models\LocalFileVolume' AND backupable_id=$1`, row.ID())
 		if err != nil {
 			return out, err
 		}

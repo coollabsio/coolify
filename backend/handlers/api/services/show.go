@@ -10,6 +10,7 @@ import (
 
 	"app/internal/api"
 	"app/internal/apiview"
+	"app/models"
 )
 
 func setHeaders(w http.ResponseWriter) {
@@ -169,8 +170,7 @@ func ImportStatus(c *api.Context) {
 		return
 	}
 	database := c.R.PathValue("database_uuid")
-	var exists bool
-	err := c.DB.QueryRowContext(c.R.Context(), `SELECT EXISTS (SELECT 1 FROM service_databases WHERE service_id=$1 AND uuid=$2 AND application_id IS NULL AND deleted_at IS NULL)`, service.ID, database).Scan(&exists)
+	exists, err := models.Exists[models.ServiceDatabase](c.ModelContext(), "service_id=$1 AND uuid=$2 AND application_id IS NULL", service.ID, database)
 	if err != nil {
 		failure(c.W)
 		return

@@ -10,6 +10,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 // RefusedUpdate is the text for an update that Coolify does not run.
@@ -453,9 +454,8 @@ func (p *ResourcePage) planService(plan *UpdatePlan, changes []*ImageChange) err
 	return nil
 }
 
-func (p *ResourcePage) source() (source string, err error) {
-	err = p.l.tx.QueryRowContext(p.l.ctx, "SELECT COALESCE(docker_compose_raw,'') FROM services WHERE id=$1", p.r.id).Scan(&source)
-	return source, err
+func (p *ResourcePage) source() (string, error) {
+	return models.Value[models.Service, string](models.WithTrashed(p.l.ctx), "docker_compose_raw", "id=$1", p.r.id)
 }
 
 // refuseOtherUses refuses a variable that the Compose file also uses outside of the changed images.

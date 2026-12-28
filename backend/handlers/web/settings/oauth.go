@@ -101,7 +101,7 @@ func showOAuth(c *webauth.Context, selected string, fieldErrors inertia.Props, r
 			}
 		}
 		disabled = apiwrite.Bool(settings.Get(registrationPolicy))
-		base := strings.TrimRight(notify.BaseURL(settings), "/")
+		base := strings.TrimRight(notify.BaseURLOf(settings), "/")
 		for _, oauth := range list {
 			values, err := oauthValues(u, oauth)
 			if err != nil {

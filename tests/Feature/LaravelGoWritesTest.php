@@ -48,7 +48,7 @@ dataset('write areas', function () {
 
 it('changes the same state through the Go API as through the PHP API', function (string $file) {
     $case = require $file;
-    ['fixtures' => $fixtures, 'run' => $run] = (is_array($case) ? $case : ['run' => $case]) + ['fixtures' => null];
+    ['fixtures' => $fixtures, 'run' => $run, 'runtimes' => $runtimes] = (is_array($case) ? $case : ['run' => $case]) + ['fixtures' => null, 'runtimes' => ['php', 'go']];
 
     $world = OutsideWorld::start();
     $world->usePhp();
@@ -84,11 +84,11 @@ it('changes the same state through the Go API as through the PHP API', function 
     $databases[] = $go = LaravelGoDatabases::clone($php);
 
     $call = new Calls($this, $world, $known);
-    foreach (['php' => $php, 'go' => $go] as $runtime => $database) {
+    foreach (array_intersect_key(['php' => $php, 'go' => $go], array_flip($runtimes)) as $runtime => $database) {
         LaravelGoDatabases::use($database);
         LaravelGoWorker::connect();
         $copy = unserialize($f);
-        $call->start($runtime === 'go', $copy);
+        $call->start($runtime === 'go', $copy, alone: count($runtimes) === 1);
         try {
             $run($copy, $call);
             $call->finish();

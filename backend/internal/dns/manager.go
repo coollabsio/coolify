@@ -10,7 +10,6 @@ package dns
 import (
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -18,9 +17,11 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/cryptreader"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
 
 // TeamWideAccessMessage is the reason of ErrTeamWideAccess.
@@ -143,10 +144,16 @@ func (m *Manager) FindZones(team int64, hostname, provider string) ([]*Zone, err
 func (m *Manager) api(token Token) (provider, error) {
 	secret, err := cryptreader.String(m.u.Crypt, token.secret)
 	if err != nil {
-		return nil, &Error{"The payload is invalid."}
+		return nil, errPayload
 	}
+	return m.provider(token.Provider, secret)
+}
+
+var errPayload = &Error{"The payload is invalid."}
+
+func (m *Manager) provider(name, secret string) (provider, error) {
 	c := client{m.u, secret}
-	switch token.Provider {
+	switch name {
 	case "cloudflare":
 		return cloudflare{c}, nil
 	case "hetzner":
@@ -154,13 +161,17 @@ func (m *Manager) api(token Token) (provider, error) {
 	case "digitalocean":
 		return digitalOcean{c}, nil
 	}
-	return nil, &Error{token.ProviderName() + " is not a DNS provider."}
+	return nil, &Error{Token{Provider: name}.ProviderName() + " is not a DNS provider."}
 }
 
-// SyncZones reads the zones of a token (an "integration_token" record) from its
-// provider and returns their number. It commits first, so save the token before.
-func (m *Manager) SyncZones(token *apiwrite.Record) (int, error) {
-	zones, err := m.FetchZones(token)
+// SyncZones reads the zones of a token from its provider and returns their number. It commits first, so save the token
+// before.
+func (m *Manager) SyncZones(token *models.IntegrationToken) (int, error) {
+	secret, err := token.Token.Open(m.u.Crypt)
+	if err != nil {
+		return 0, errPayload
+	}
+	zones, err := m.FetchZones(token.Provider, secret)
 	if err != nil {
 		return 0, err
 	}
@@ -170,10 +181,10 @@ func (m *Manager) SyncZones(token *apiwrite.Record) (int, error) {
 // Zones are the zones of a token as its provider returned them.
 type Zones []remoteZone
 
-// FetchZones reads the zones of a token, which can be a record without a row.
+// FetchZones reads the zones of a secret, which can belong to a token without a row.
 // A caller that must not keep a token without zones saves it before StoreZones.
-func (m *Manager) FetchZones(token *apiwrite.Record) (Zones, error) {
-	api, err := m.api(Token{Provider: token.Text("provider"), secret: apiwrite.String(token.Raw("token"))})
+func (m *Manager) FetchZones(provider, secret string) (Zones, error) {
+	api, err := m.provider(provider, secret)
 	if err != nil {
 		return nil, err
 	}
@@ -184,42 +195,37 @@ func (m *Manager) FetchZones(token *apiwrite.Record) (Zones, error) {
 }
 
 // StoreZones replaces the saved zones of a token. Zones with managed records stay.
-func (m *Manager) StoreZones(token *apiwrite.Record, zones Zones) (int, error) {
-	delete(m.zones, apiwrite.Int(token.Raw("team_id")))
+func (m *Manager) StoreZones(token *models.IntegrationToken, zones Zones) (int, error) {
+	delete(m.zones, token.TeamID)
 	ids := []string{}
 	for _, zone := range zones {
 		id := apiwrite.String(zone.id)
 		ids = append(ids, id)
-		rec, err := m.u.Load("dns_provider_zone", "integration_token_id=$1 AND provider_zone_id=$2", token.ID(), id)
+		name := asciiLower(apiwrite.String(zone.name))
+		stored, err := models.Load[models.DnsProviderZone](m.u.Ctx, "integration_token_id=$1 AND provider_zone_id=$2", token.ID, id)
 		if err != nil {
 			return 0, err
 		}
-		if rec == nil {
-			rec = m.u.New("dns_provider_zone")
-			if err := rec.Fill(apiwrite.M("provider_zone_id", id, "integration_token_id", token.ID())); err != nil {
-				return 0, err
-			}
+		if stored == nil {
+			_, err = models.Create[models.DnsProviderZone](m.u.Ctx, apiwrite.M("provider_zone_id", id, "integration_token_id", token.ID,
+				"name", name, "account_id", zone.account, "account_name", zone.accountName))
+		} else {
+			err = models.Update(m.u.Ctx, stored, apiwrite.M("name", name, "account_id", zone.account, "account_name", zone.accountName))
 		}
-		if err := rec.Fill(apiwrite.M("name", asciiLower(apiwrite.String(zone.name)), "account_id", zone.account, "account_name", zone.accountName)); err != nil {
-			return 0, err
-		}
-		if err := m.u.Save(rec); err != nil {
+		if err != nil {
 			return 0, err
 		}
 	}
 	if _, err := m.u.Tx.ExecContext(m.u.Ctx, `DELETE FROM dns_provider_zones z WHERE integration_token_id=$1 AND NOT provider_zone_id=ANY($2)
- AND NOT EXISTS(SELECT 1 FROM managed_dns_records r WHERE r.dns_provider_zone_id=z.id)`, token.ID(), ids); err != nil {
+ AND NOT EXISTS(SELECT 1 FROM managed_dns_records r WHERE r.dns_provider_zone_id=z.id)`, token.ID, ids); err != nil {
 		return 0, err
 	}
-	metadata, _ := token.Get("metadata").(*phpvalue.Map)
+	metadata, _ := token.Metadata.Decode().(*phpvalue.Map)
 	if metadata == nil {
 		metadata = apiwrite.M()
 	}
 	metadata.Set("zones_synced_at", iso(m.u.Now()))
-	if err := token.Set("metadata", metadata); err != nil {
-		return 0, err
-	}
-	return len(zones), m.u.Save(token)
+	return len(zones), models.Update(m.u.Ctx, token, apiwrite.M("metadata", metadata))
 }
 
 // iso is Carbon's toIso8601String().
@@ -301,7 +307,7 @@ func (m *Manager) locked(team int64, hostname string, fn func() error) error {
 
 // Create creates the record, or references an existing record with the wanted
 // content. An existing record that Coolify did not create is never marked as owned.
-func (m *Manager) Create(change Change) (record *apiwrite.Record, err error) {
+func (m *Manager) Create(change Change) (record *models.ManagedDnsRecord, err error) {
 	if err := m.assertManagedHere(change.Users); err != nil {
 		return nil, err
 	}
@@ -319,12 +325,12 @@ func (m *Manager) Create(change Change) (record *apiwrite.Record, err error) {
 		if record, err = m.create(change); err != nil {
 			return err
 		}
-		return m.reference(record, change.Users)
+		return m.reference(record.ID, change.Users)
 	})
 	return record, err
 }
 
-func (m *Manager) create(change Change) (*apiwrite.Record, error) {
+func (m *Manager) create(change Change) (*models.ManagedDnsRecord, error) {
 	z, hostname, content := change.Zone, change.Hostname, change.Content
 	api, err := m.api(z.Token)
 	if err != nil {
@@ -366,7 +372,7 @@ func (m *Manager) create(change Change) (*apiwrite.Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	record, err := m.u.Create("managed_dns_record", apiwrite.M("uuid", uuid, "team_id", z.Token.Team, "integration_token_id", z.Token.ID,
+	record, err := models.Create[models.ManagedDnsRecord](m.u.Ctx, apiwrite.M("uuid", uuid, "team_id", z.Token.Team, "integration_token_id", z.Token.ID,
 		"dns_provider_zone_id", z.ID, "provider_record_id", id, "type", kind, "name", hostname, "content", content, "owned", true))
 	if err != nil {
 		return nil, err
@@ -377,7 +383,7 @@ func (m *Manager) create(change Change) (*apiwrite.Record, error) {
 // Replace points the conflicting record at the new content. The record must
 // still have the ID and the content that the conflict reported. Only the type,
 // the content and, when Proxied is true, the proxy status change.
-func (m *Manager) Replace(change Change, recordID, current string) (record *apiwrite.Record, err error) {
+func (m *Manager) Replace(change Change, recordID, current string) (record *models.ManagedDnsRecord, err error) {
 	if err := m.assertManagedHere(change.Users); err != nil {
 		return nil, err
 	}
@@ -386,12 +392,12 @@ func (m *Manager) Replace(change Change, recordID, current string) (record *apiw
 		if record, err = m.replace(change, recordID, current); err != nil {
 			return err
 		}
-		return m.reference(record, change.Users)
+		return m.reference(record.ID, change.Users)
 	})
 	return record, err
 }
 
-func (m *Manager) replace(change Change, recordID, current string) (*apiwrite.Record, error) {
+func (m *Manager) replace(change Change, recordID, current string) (*models.ManagedDnsRecord, error) {
 	z, hostname, content := change.Zone, change.Hostname, change.Content
 	api, err := m.api(z.Token)
 	if err != nil {
@@ -480,7 +486,7 @@ const ownershipPrefix = "managed-by: coolify"
 // ownershipComment proves that this instance created the record. Coolify never
 // changes or deletes a record without it on its own.
 func ownershipComment(uuid string) string {
-	instance := os.Getenv("APP_ID")
+	instance := config.Get().ID
 	if instance == "" || instance == "0" {
 		instance = "default"
 	}
@@ -500,24 +506,24 @@ func uuidFromComment(comment *string) string {
 	return uuid
 }
 
-func owns(record *apiwrite.Record, comment *string) bool {
-	return comment != nil && *comment == ownershipComment(record.UUID())
+func owns(uuid string, comment *string) bool {
+	return comment != nil && *comment == ownershipComment(uuid)
 }
 
 // track stores a record that already exists at the provider. A new row is owned
 // only when the comment has a uuid of this instance that no row uses: Coolify
 // created it, but stopped before it saved the row. An owned row loses its
 // ownership when the comment does not match.
-func (m *Manager) track(z *Zone, remote Remote, kind, name, content, newID string) (*apiwrite.Record, error) {
-	record, err := m.u.Load("managed_dns_record", "dns_provider_zone_id=$1 AND provider_record_id=$2", z.ID, remote.ID)
+func (m *Manager) track(z *Zone, remote Remote, kind, name, content, newID string) (*models.ManagedDnsRecord, error) {
+	record, err := models.Load[models.ManagedDnsRecord](m.u.Ctx, "dns_provider_zone_id=$1 AND provider_record_id=$2", z.ID, remote.ID)
 	if err != nil {
 		return nil, err
 	}
+	attributes := apiwrite.M()
 	if record == nil {
-		record = m.u.New("managed_dns_record")
 		uuid := uuidFromComment(remote.Comment)
 		if uuid != "" {
-			used, err := m.u.Exists("managed_dns_records WHERE uuid=$1", uuid)
+			used, err := models.Exists[models.ManagedDnsRecord](m.u.Ctx, "uuid=$1", uuid)
 			if err != nil {
 				return nil, err
 			}
@@ -525,36 +531,35 @@ func (m *Manager) track(z *Zone, remote Remote, kind, name, content, newID strin
 				uuid = ""
 			}
 		}
-		if err := record.Fill(apiwrite.M("dns_provider_zone_id", z.ID, "owned", uuid != "")); err != nil {
-			return nil, err
-		}
+		attributes = apiwrite.M("dns_provider_zone_id", z.ID, "owned", uuid != "")
 		if uuid != "" {
-			if err := record.Set("uuid", uuid); err != nil {
-				return nil, err
-			}
+			attributes.Set("uuid", uuid)
 		}
-	} else if !owns(record, remote.Comment) {
-		if err := record.Set("owned", false); err != nil {
-			return nil, err
-		}
+	} else if !owns(record.UUID, remote.Comment) {
+		attributes.Set("owned", false)
 	}
-	if err := record.Fill(apiwrite.M("provider_record_id", newID, "team_id", z.Token.Team, "integration_token_id", z.Token.ID,
-		"type", kind, "name", name, "content", content)); err != nil {
-		return nil, err
+	attributes.Set("provider_record_id", newID)
+	attributes.Set("team_id", z.Token.Team)
+	attributes.Set("integration_token_id", z.Token.ID)
+	attributes.Set("type", kind)
+	attributes.Set("name", name)
+	attributes.Set("content", content)
+	if record == nil {
+		return models.Create[models.ManagedDnsRecord](m.u.Ctx, attributes)
 	}
-	return record, m.u.Save(record)
+	return record, models.Update(m.u.Ctx, record, attributes)
 }
 
-func (m *Manager) reference(record *apiwrite.Record, users []*apiwrite.Record) error {
+func (m *Manager) reference(record int64, users []*apiwrite.Record) error {
 	for _, user := range users {
-		found, err := m.u.Exists("managed_dns_record_references WHERE managed_dns_record_id=$1 AND resource_type=$2 AND resource_id=$3", record.ID(), user.Model.Class, user.ID())
+		found, err := models.Exists[models.ManagedDnsRecordReference](m.u.Ctx, "managed_dns_record_id=$1 AND resource_type=$2 AND resource_id=$3", record, user.Model.Class, user.ID())
 		if err != nil {
 			return err
 		}
 		if found {
 			continue
 		}
-		if _, err := m.u.Create("managed_dns_record_reference", apiwrite.M("resource_type", user.Model.Class, "resource_id", user.ID(), "managed_dns_record_id", record.ID())); err != nil {
+		if _, err := models.Create[models.ManagedDnsRecordReference](m.u.Ctx, apiwrite.M("resource_type", user.Model.Class, "resource_id", user.ID(), "managed_dns_record_id", record)); err != nil {
 			return err
 		}
 	}

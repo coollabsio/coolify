@@ -8,6 +8,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 // The values of ConfigRevisionStatus.
@@ -21,34 +23,29 @@ const (
 	Skipped         = "skipped"
 )
 
-const (
-	linkKind     = "environment_config_link"
-	revisionKind = "environment_config_revision"
-)
-
 // Link is an EnvironmentConfigLink, which can be unsaved.
 type Link struct {
-	*apiwrite.Record
-	Environment *apiwrite.Record
+	*models.EnvironmentConfigLink
+	Environment *models.Environment
 	Team        int64
 }
 
 // LinkOf loads the environment and the team of a link.
-func LinkOf(u *apiwrite.Unit, link *apiwrite.Record) (*Link, error) {
-	environment, err := u.Load("environment", "id=$1", link.Raw("environment_id"))
+func LinkOf(u *apiwrite.Unit, link *models.EnvironmentConfigLink) (*Link, error) {
+	environment, err := models.Load[models.Environment](u.Ctx, "id=$1", link.EnvironmentID)
 	if err != nil {
 		return nil, err
 	}
 	if environment == nil {
 		return nil, errors.New("the link has no environment")
 	}
-	l := &Link{Record: link, Environment: environment}
-	return l, u.Tx.QueryRowContext(u.Ctx, "SELECT team_id FROM projects WHERE id=$1", environment.Raw("project_id")).Scan(&l.Team)
+	team, err := models.Value[models.Project, int64](u.Ctx, "team_id", "id=$1", environment.ProjectID)
+	return &Link{EnvironmentConfigLink: link, Environment: environment, Team: team}, err
 }
 
 // RevisionLink is $revision->link.
-func RevisionLink(u *apiwrite.Unit, revision *apiwrite.Record) (*Link, error) {
-	link, err := u.Load(linkKind, "id=$1", revision.Raw("link_id"))
+func RevisionLink(u *apiwrite.Unit, revision *models.EnvironmentConfigRevision) (*Link, error) {
+	link, err := models.Load[models.EnvironmentConfigLink](u.Ctx, "id=$1", revision.LinkID)
 	if err != nil {
 		return nil, err
 	}
@@ -58,12 +55,12 @@ func RevisionLink(u *apiwrite.Unit, revision *apiwrite.Record) (*Link, error) {
 	return LinkOf(u, link)
 }
 
-func (l *Link) IsGit() bool     { return l.Text("mode") == "git" }
-func (l *Link) Suspended() bool { return l.Raw("suspended_at") != nil }
+func (l *Link) IsGit() bool     { return l.Mode == "git" }
+func (l *Link) Suspended() bool { return l.SuspendedAt != nil }
 
 // Audit records a system.project_config event of the link.
 func (l *Link) Audit(u *apiwrite.Unit, action string, user int64, more ...any) error {
-	context := apiwrite.M("team_id", l.Team, "environment_uuid", l.Environment.UUID())
+	context := apiwrite.M("team_id", l.Team, "environment_uuid", l.Environment.UUID)
 	for i := 0; i < len(more); i += 2 {
 		context.Set(more[i].(string), more[i+1])
 	}
@@ -77,15 +74,17 @@ func (l *Link) QueuePlan(u *apiwrite.Unit, trigger string) {
 }
 
 func (l *Link) queuePlan(u *apiwrite.Unit, args handoff.Args) {
-	args["link"] = handoff.Model("EnvironmentConfigLink", l.ID())
+	args["link"] = handoff.Model("EnvironmentConfigLink", l.ID)
 	u.Dispatch(handoff.Job{Class: `App\Jobs\PlanEnvironmentConfigJob`, Args: args})
 }
 
 // QueueApply is ApplyEnvironmentConfigJob::dispatch().
-func QueueApply(u *apiwrite.Unit, revision *apiwrite.Record) { queueApply(u, revision, 0) }
+func QueueApply(u *apiwrite.Unit, revision *models.EnvironmentConfigRevision) {
+	queueApply(u, revision, 0)
+}
 
-func queueApply(u *apiwrite.Unit, revision *apiwrite.Record, delay time.Duration) {
-	u.Dispatch(handoff.Job{Class: `App\Jobs\ApplyEnvironmentConfigJob`, Delay: delay, Args: handoff.Args{"revision": handoff.Model("EnvironmentConfigRevision", revision.ID())}})
+func queueApply(u *apiwrite.Unit, revision *models.EnvironmentConfigRevision, delay time.Duration) {
+	u.Dispatch(handoff.Job{Class: `App\Jobs\ApplyEnvironmentConfigJob`, Delay: delay, Args: handoff.Args{"revision": handoff.Model("EnvironmentConfigRevision", revision.ID)}})
 }
 
 // Disconnect is ConfigLinks::disconnect(). The resources and their keys stay.
@@ -93,7 +92,7 @@ func (l *Link) Disconnect(u *apiwrite.Unit, user int64) error {
 	if err := l.Audit(u, "disconnected", user); err != nil {
 		return err
 	}
-	waiting, err := u.List(revisionKind, "id", "link_id=$1 AND status IN ($2,$3)", l.ID(), Planned, WaitingApproval)
+	waiting, err := models.List[models.EnvironmentConfigRevision](u.Ctx, "id", "link_id=$1 AND status IN ($2,$3)", l.ID, Planned, WaitingApproval)
 	if err != nil {
 		return err
 	}
@@ -103,17 +102,17 @@ func (l *Link) Disconnect(u *apiwrite.Unit, user int64) error {
 			held = add(held, h)
 		}
 	}
-	if l.Raw("pending_pushed_at") != nil {
-		pending, _ := l.Get("pending_held_deployments").([]any)
+	if l.PendingPushedAt != nil {
+		pending, _ := l.PendingHeldDeployments.Decode().([]any)
 		for _, uuid := range pending {
-			next := Held{apiwrite.String(uuid), l.Raw("pending_commit_sha")}
+			next := Held{apiwrite.String(uuid), phpvalue.Nullable(l.PendingCommitSha)}
 			// A revision without a commit takes the commit of the push.
 			if i := index(held, next.Application); i < 0 || held[i].Commit == nil {
 				held = add(held, next)
 			}
 		}
 	}
-	if err := u.Delete(l.Record); err != nil {
+	if err := models.Delete(u.Ctx, l.EnvironmentConfigLink); err != nil {
 		return err
 	}
 	if err := u.Commit(); err != nil {

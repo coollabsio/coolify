@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/servers"
+	"app/models"
 )
 
 // TeamPlan is what happens to one team of a user that an administrator deletes.
@@ -63,13 +64,17 @@ func PlanRemoval(u *apiwrite.Unit, user int64) ([]TeamPlan, error) {
 }
 
 func (p *TeamPlan) contents(u *apiwrite.Unit) error {
-	list, err := u.List("server", "id", "team_id=$1", p.ID)
+	list, err := models.List[models.Server](u.Ctx, "id", "team_id=$1", p.ID)
 	if err != nil {
 		return err
 	}
 	for _, server := range list {
-		p.Servers = append(p.Servers, fmt.Sprintf("%s (%s)", server.Text("name"), server.Text("ip")))
-		resources, err := servers.Resources(u, server.ID(), nil)
+		ip, err := models.Get(u.Ctx, server, "ip")
+		if err != nil {
+			return err
+		}
+		p.Servers = append(p.Servers, fmt.Sprintf("%s (%s)", server.Name, ip))
+		resources, err := servers.Resources(u, server.ID, nil)
 		if err != nil {
 			return err
 		}
@@ -89,7 +94,7 @@ func (p *TeamPlan) contents(u *apiwrite.Unit) error {
 // Remove deletes a user as an administrator does: with the teams that have no other user and everything in them. Nothing runs
 // on the servers.
 func Remove(u *apiwrite.Unit, id int64) error {
-	user, err := u.Load("user", "id=$1", id)
+	user, err := models.Load[models.User](u.Ctx, "id=$1", id)
 	if err != nil {
 		return err
 	}
@@ -121,7 +126,7 @@ func Remove(u *apiwrite.Unit, id int64) error {
 			return err
 		}
 	}
-	if err := u.Refresh(user); err != nil {
+	if err := models.Refresh(u.Ctx, user); err != nil {
 		return err
 	}
 	return DeleteTeamless(u, user)

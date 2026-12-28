@@ -19,6 +19,7 @@ import (
 	"app/internal/serversetup"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const (
@@ -109,14 +110,22 @@ var generalMessages = sync.OnceValue(func() apiwrite.Messages {
 
 // saveGeneral is UpdateServerGeneralSettings with the change of ChangeServerRole: an empty role keeps the role.
 func (s *Server) saveGeneral(c *webauth.Context, in apiwrite.Input, role string) error {
-	return s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-		if err := webaction.Validate(in, generalMessages(), generalRules(in.Get("description"), server.Raw("description"))...); err != nil {
+	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
+		var description any
+		if server.Description != nil {
+			description = *server.Description
+		}
+		if err := webaction.Validate(in, generalMessages(), generalRules(in.Get("description"), description)...); err != nil {
 			return err
 		}
 		ip, user, port := remote.NormalizeIP(in.Text("ip")), in.Text("user"), apiwrite.Int(in.Get("port"))
-		moved := ip != remote.NormalizeIP(apiwrite.String(server.Raw("ip"))) || port != apiwrite.ServerPort(server)
-		if s.IsTransferredAway() && (moved || user != apiwrite.ServerUser(server)) {
-			return rejected{"The IP address, SSH user, and SSH port of a transferred server cannot be changed.", inertia.P("ip", s.IP, "user", s.User, "port", apiwrite.ServerPort(server))}
+		savedUser, err := models.Get(u.Ctx, server, "user")
+		if err != nil {
+			return err
+		}
+		moved := ip != remote.NormalizeIP(server.IP) || port != server.Port
+		if s.IsTransferredAway() && (moved || user != savedUser) {
+			return rejected{"The IP address, SSH user, and SSH port of a transferred server cannot be changed.", inertia.P("ip", s.IP, "user", s.User, "port", server.Port)}
 		}
 		if moved {
 			id := s.ID
@@ -125,17 +134,14 @@ func (s *Server) saveGeneral(c *webauth.Context, in apiwrite.Input, role string)
 				return err
 			}
 			if used {
-				return rejected{"A server with this IP/Domain and SSH port already exists.", inertia.P("ip", s.IP, "port", apiwrite.ServerPort(server))}
+				return rejected{"A server with this IP/Domain and SSH port already exists.", inertia.P("ip", s.IP, "port", server.Port)}
 			}
 		}
-		if err := server.Fill(apiwrite.M("name", in.Get("name"), "description", in.Get("description"), "ip", ip, "user", user, "port", port)); err != nil {
-			return err
-		}
-		if err := u.Save(server); err != nil {
+		if err := models.Update(u.Ctx, server, apiwrite.M("name", in.Get("name"), "description", in.Get("description"), "ip", ip, "user", user, "port", port)); err != nil {
 			return err
 		}
 		// The events of the server can write to the settings row.
-		if err := u.Refresh(settings); err != nil {
+		if err := models.Refresh(u.Ctx, settings); err != nil {
 			return err
 		}
 		if !slices.Contains(apiwrite.Timezones(), in.Text("serverTimezone")) {
@@ -154,11 +160,7 @@ func (s *Server) saveGeneral(c *webauth.Context, in apiwrite.Input, role string)
 			values.Set("public_ipv6", in.Get("publicIpv6"))
 		}
 		values.Set("server_timezone", in.Get("serverTimezone"))
-		if err := settings.Fill(values); err != nil {
-			return err
-		}
-		_, err := saveSettings(u, server, settings, "ui.server.settings_updated")
-		return err
+		return SaveSettings(u, server, settings, "ui.server.settings_updated", values)
 	})
 }
 
@@ -237,7 +239,7 @@ func (s *Server) roleProblem(c *webauth.Context, role string) (problem string, e
 	err = c.Write(func(u *apiwrite.Unit) error {
 		switch role {
 		case "deployment":
-			enabled, err := u.Exists("github_runner_configs WHERE server_id=$1 AND is_enabled", s.ID)
+			enabled, err := models.Exists[models.GithubRunnerConfig](u.Ctx, "server_id=$1 AND is_enabled", s.ID)
 			if enabled {
 				problem = "Disable the GitHub runners before you set this server to deployments only."
 			}
@@ -356,7 +358,7 @@ func (s *Server) saveDetails(c *webauth.Context, setup serversetup.Setup) (saved
 	if reflect.DeepEqual(s.Metadata, before) {
 		return true
 	}
-	if err := s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	if err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		return u.Audit("ui.server.updated", AuditContext(server, "changed_fields", []string{"server_metadata"}))
 	}); err != nil {
 		log.Printf("cannot write the audit event of server %d: %v", s.ID, err)

@@ -12,9 +12,10 @@ import (
 
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/inertia"
 	"app/internal/webauth"
-	"app/internal/webplace"
+	"app/models"
 )
 
 var (
@@ -40,9 +41,9 @@ func Authorize(c *webauth.Context) (*webauth.Response, error) {
 	if !allowed {
 		return nil, denied
 	}
-	mac := hmac.New(sha256.New, []byte(webauth.Setting("PUSHER_APP_SECRET", "coolify")))
+	mac := hmac.New(sha256.New, []byte(config.Get().Pusher.Secret))
 	mac.Write([]byte(socket + ":" + channel))
-	return c.JSON(http.StatusOK, inertia.P("auth", webauth.Setting("PUSHER_APP_KEY", "coolify")+":"+hex.EncodeToString(mac.Sum(nil))))
+	return c.JSON(http.StatusOK, inertia.P("auth", config.Get().Pusher.Key+":"+hex.EncodeToString(mac.Sum(nil))))
 }
 
 func listens(c *webauth.Context, channel string) (bool, error) {
@@ -62,11 +63,11 @@ func listens(c *webauth.Context, channel string) (bool, error) {
 	}
 	allowed := false
 	err := c.Write(func(u *apiwrite.Unit) error {
-		deployment, err := webplace.First(u, "application_deployment_queue", "id", "deployment_uuid=$1", found[1])
+		deployment, err := models.First[models.ApplicationDeploymentQueue](u.Ctx, "id", "deployment_uuid=$1", found[1])
 		if err != nil || deployment == nil {
 			return err
 		}
-		p, err := resources.OpenModel(c, u, `App\Models\Application`, apiwrite.Int(deployment.Raw("application_id")))
+		p, err := resources.OpenModel(c, u, `App\Models\Application`, apiwrite.Int(deployment.ApplicationID))
 		if _, refused := errors.AsType[*webauth.Abort](err); refused {
 			return nil
 		}

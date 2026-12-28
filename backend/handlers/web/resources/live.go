@@ -13,7 +13,7 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
 	"app/internal/vulnerabilities"
-	"app/internal/webplace"
+	"app/models"
 )
 
 // Live is ResourceLive::props(): the state of the frame that changes without a page load.
@@ -72,7 +72,7 @@ func (p *Page) applicationLive(status string) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	deploying, err := p.Unit.Exists("application_deployment_queues WHERE application_id=$1 AND status IN ('in_progress','queued')", strconv.FormatInt(p.Record.ID(), 10))
+	deploying, err := p.deploying()
 	if err != nil {
 		return nil, err
 	}
@@ -122,15 +122,15 @@ func (p *Page) containerName(host *Host) (string, error) {
 }
 
 func (p *Page) imageScanGate() (any, error) {
-	enabled, err := p.setting("is_image_scan_enabled")
-	if err != nil || !apiwrite.Bool(enabled) {
+	settings, err := p.Settings()
+	if err != nil || settings == nil || !settings.IsImageScanEnabled {
 		return nil, err
 	}
-	deployment, err := webplace.First(p.Unit, "application_deployment_queue", "id DESC", "application_id=$1 AND pull_request_id=0", strconv.FormatInt(p.Record.ID(), 10))
+	deployment, err := models.First[models.ApplicationDeploymentQueue](p.Unit.Ctx, "id DESC", "application_id=$1 AND pull_request_id=0", strconv.FormatInt(p.Record.ID(), 10))
 	if err != nil || deployment == nil {
 		return nil, err
 	}
-	result, _ := deployment.Get("scan_gate_result").(*apiwrite.Map)
+	result, _ := deployment.ScanGateResult.Decode().(*apiwrite.Map)
 	blocked := apiwrite.Bool(result.Get("blocked"))
 	if !blocked && !phpvalue.Filled(apiwrite.String(result.Get("error"))) {
 		return nil, nil
@@ -140,7 +140,7 @@ func (p *Page) imageScanGate() (any, error) {
 		stored, _ := result.Get("action").(*apiwrite.Map)
 		sentence := apiwrite.String(stored.Get("sentence"))
 		if !phpvalue.Filled(sentence) {
-			if sentence, err = vulnerabilities.GateAction(p.Unit, p.Record.ID(), deployment.ID()); err != nil {
+			if sentence, err = vulnerabilities.GateAction(p.Unit, p.Record.ID(), deployment.ID); err != nil {
 				return nil, err
 			}
 		}
@@ -149,7 +149,7 @@ func (p *Page) imageScanGate() (any, error) {
 		}
 	}
 	return inertia.P("result", result, "action", action, "vulnerabilitiesUrl", p.Link("vulnerabilities"),
-		"deploymentUrl", p.Link("deployment.show", "deployment_uuid", deployment.Text("deployment_uuid"))), nil
+		"deploymentUrl", p.Link("deployment.show", "deployment_uuid", deployment.DeploymentUUID)), nil
 }
 
 func (p *Page) runningActivity() (id any, err error) {
@@ -184,7 +184,7 @@ func (p *Page) serviceLive(string) (inertia.Props, error) {
 
 // missingVariables are the keys of missingRequiredEnvironmentVariables().
 func (p *Page) missingVariables() ([]string, error) {
-	rows, err := p.Unit.List("environment_variable", "ctid", "resourceable_type=$1 AND resourceable_id=$2 AND is_required", p.Record.Model.Class, p.Record.ID())
+	rows, err := models.List[models.EnvironmentVariable](p.Unit.Ctx, "ctid", "resourceable_type=$1 AND resourceable_id=$2 AND is_required", p.Record.Model.Class, p.Record.ID())
 	if err != nil || len(rows) == 0 {
 		return []string{}, err
 	}
@@ -199,7 +199,7 @@ func (p *Page) missingVariables() ([]string, error) {
 			return nil, err
 		}
 		if value == nil || *value == "" {
-			keys = append(keys, row.Text("key"))
+			keys = append(keys, row.Key)
 		}
 	}
 	return keys, nil
@@ -223,8 +223,10 @@ func (p *Page) stopProgress() (any, error) {
 	return inertia.P("timeout", timeout, "secondsLeft", max(0, timeout-(p.Unit.Now().Unix()-started)), "startedAt", started), nil
 }
 
+const ownStar = "user_id=$1 AND starrable_type=$2 AND starrable_id=$3"
+
 func (p *Page) starred() (bool, error) {
-	return p.Unit.Exists("stars WHERE user_id=$1 AND starrable_type=$2 AND starrable_id=$3", p.User.ID, p.Record.Model.Class, p.Record.ID())
+	return models.Exists[models.Star](p.Unit.Ctx, ownStar, p.User.ID, p.Record.Model.Class, p.Record.ID())
 }
 
 // Keys of changes that a member without viewSensitive does not see: Application::COMMAND_AND_CONFIGURATION_ATTRIBUTES and

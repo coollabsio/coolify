@@ -13,6 +13,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/sentinelreport"
+	"app/models"
 )
 
 func init() {
@@ -71,20 +72,16 @@ func checkTraefikVersion(ctx context.Context, d *live.Deps, raw json.RawMessage)
 		return err
 	}
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		records, err := u.ListTrashed("server", "id", "id=$1", state.ID)
+		server, err := models.Find[models.Server](models.WithTrashed(u.Ctx), state.ID)
 		if err != nil {
 			return err
 		}
-		if len(records) == 0 {
+		if server == nil {
 			return live.ErrMissingModel
 		}
-		server := records[0]
-		previous, _ := server.Get("traefik_outdated_info").(*apiwrite.Map)
+		previous, _ := server.TraefikOutdatedInfo.Decode().(*apiwrite.Map)
 		save := func(pairs ...any) error {
-			if err := server.Fill(apiwrite.M(pairs...)); err != nil {
-				return err
-			}
-			if err := u.Save(server); err != nil {
+			if err := models.Update(u.Ctx, server, apiwrite.M(pairs...)); err != nil {
 				return err
 			}
 			return u.Commit()
@@ -92,7 +89,10 @@ func checkTraefikVersion(ctx context.Context, d *live.Deps, raw json.RawMessage)
 		if err := save("detected_traefik_version", nil, "traefik_outdated_info", nil); err != nil {
 			return err
 		}
-		proxy := apiwrite.ServerProxy(server)
+		proxy, err := models.ServerProxy(u.Ctx, server)
+		if err != nil {
+			return err
+		}
 		if proxy.Get("type") != "TRAEFIK" || proxy.Get("status") != "running" {
 			return nil
 		}
@@ -112,7 +112,7 @@ func checkTraefikVersion(ctx context.Context, d *live.Deps, raw json.RawMessage)
 			return err
 		}
 		done := func() error {
-			u.Dispatch(handoff.Job{Class: `App\Events\ProxyStatusChangedUI`, Args: handoff.Args{"teamId": server.Raw("team_id")}})
+			u.Dispatch(handoff.Job{Class: `App\Events\ProxyStatusChangedUI`, Args: handoff.Args{"teamId": server.TeamID}})
 			return nil
 		}
 		if current == "" {
@@ -132,10 +132,7 @@ func checkTraefikVersion(ctx context.Context, d *live.Deps, raw json.RawMessage)
 			return done()
 		}
 		info.Set("checked_at", u.Now().Format("2006-01-02T15:04:05+00:00"))
-		if err := server.Set("traefik_outdated_info", info); err != nil {
-			return err
-		}
-		if err := u.Save(server); err != nil {
+		if err := models.Update(u.Ctx, server, apiwrite.M("traefik_outdated_info", info)); err != nil {
 			return err
 		}
 		key := "latest"
@@ -145,7 +142,7 @@ func checkTraefikVersion(ctx context.Context, d *live.Deps, raw json.RawMessage)
 		if previous.Get("type") == info.Get("type") && previous.Get(key) == info.Get(key) {
 			return done()
 		}
-		found, err := u.Exists("teams WHERE id=$1", server.Raw("team_id"))
+		found, err := models.Exists[models.Team](u.Ctx, "id=$1", state.TeamID)
 		if err != nil {
 			return err
 		}

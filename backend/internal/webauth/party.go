@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"app/internal/config"
 )
 
 // RelyingParty is the domain and the origins that passkeys belong to.
@@ -23,7 +25,7 @@ func (c *Context) RelyingParty() (*RelyingParty, error) {
 		return nil, err
 	}
 	host := Hostname(c.host)
-	for _, address := range []string{settings.FQDN, Setting("APP_URL", "http://localhost")} {
+	for _, address := range []string{settings.FQDN, config.Get().App.URL} {
 		u, err := url.Parse(address)
 		if err != nil || !strings.EqualFold(u.Scheme, "https") || strings.ToLower(u.Hostname()) != host {
 			continue

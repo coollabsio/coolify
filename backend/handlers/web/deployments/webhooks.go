@@ -9,7 +9,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/notify"
 	"app/internal/webauth"
-	"app/internal/webplace"
+	"app/models"
 
 	"go.laravel.com/str"
 )
@@ -28,7 +28,7 @@ var webhookProviders = []webhookProvider{
 }
 
 // baseURL is Url::fromString(base_url()).
-func baseURL(settings *apiwrite.Record) (string, error) {
+func baseURL(settings *models.InstanceSettings) (string, error) {
 	parsed, err := php.NewURL(notify.BaseURL(settings))
 	if err != nil {
 		return "", err
@@ -37,7 +37,7 @@ func baseURL(settings *apiwrite.Record) (string, error) {
 }
 
 func webhooksProps(p *resources.Page) (inertia.Props, error) {
-	settings, err := webplace.First(p.Unit, "instance_settings", "id", "id=0")
+	settings, err := models.Find[models.InstanceSettings](p.Unit.Ctx, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +46,7 @@ func webhooksProps(p *resources.Page) (inertia.Props, error) {
 		return nil, err
 	}
 	props := inertia.P("isApplication", p.Type == "application", "deployWebhook", base+"/api/v1/deploy?uuid="+p.Record.UUID()+"&force=false",
-		"apiEnabled", apiwrite.Bool(settings.Raw("is_api_enabled")), "isInstanceAdmin", p.User.InstanceAdmin(), "advancedSettingsUrl", p.Path("settings.advanced"))
+		"apiEnabled", settings.IsAPIEnabled, "isInstanceAdmin", p.User.InstanceAdmin(), "advancedSettingsUrl", p.Path("settings.advanced"))
 	if p.Type != "application" {
 		return props, nil
 	}

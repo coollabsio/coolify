@@ -10,6 +10,7 @@ import (
 	"app/internal/dbstart/certs"
 	"app/internal/dockerconf"
 	"app/internal/remote"
+	"app/models"
 )
 
 // Refusal is an exception with a text for the user.
@@ -106,11 +107,11 @@ func (s Setup) InstallDocker(ctx context.Context) error {
 				return err
 			}
 		}
-		found, err := u.Exists("standalone_dockers WHERE server_id=$1", s.Server.ID)
+		found, err := models.Exists[models.StandaloneDocker](u.Ctx, "server_id=$1", s.Server.ID)
 		if err != nil || found || s.Server.ID == 0 {
 			return err
 		}
-		_, err = u.Create("standalone_docker", apiwrite.M("name", "coolify", "network", "coolify", "server_id", s.Server.ID))
+		_, err = models.Create[models.StandaloneDocker](u.Ctx, apiwrite.M("name", "coolify", "network", "coolify", "server_id", s.Server.ID))
 		return err
 	})
 	if err != nil {

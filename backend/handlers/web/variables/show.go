@@ -15,6 +15,7 @@ import (
 	"app/internal/compose"
 	"app/internal/envvars"
 	"app/internal/inertia"
+	"app/models"
 )
 
 // EnvironmentVariableAnalyzer::getProblematicVariablesForFrontend() as JSON.
@@ -158,8 +159,8 @@ func names(value any) []string {
 	return out
 }
 
-func (t *envTable) managedProps(variable *apiwrite.Record, containers []string, manage, managed bool) (inertia.Props, error) {
-	key := variable.Text("key")
+func (t *envTable) managedProps(variable *models.EnvironmentVariable, containers []string, manage, managed bool) (inertia.Props, error) {
+	key := variable.Key
 	form := configForm(variable)
 	info, err := t.composeInfo(key)
 	if err != nil {
@@ -183,22 +184,21 @@ func (t *envTable) managedProps(variable *apiwrite.Record, containers []string, 
 	}
 	magic, picker := hasPrefix(key, magicKeys), any(nil)
 	if !magic && len(containers) > 0 {
-		saved := names(variable.Get("compose_services"))
+		saved := names(variable.ComposeServices.Decode())
 		stale := slices.DeleteFunc(slices.Clone(saved), func(name string) bool { return slices.Contains(containers, name) })
 		picker = inertia.P("names", containers, "saved", saved, "stale", stale)
 	}
-	id := []string{"environment_variable", strconv.FormatInt(variable.ID(), 10)}
+	id := []string{"environment_variable", strconv.FormatInt(variable.ID, 10)}
 	var urls inertia.Props
 	for _, action := range []string{"values", "copy", "update", "lock", "delete"} {
 		urls = append(urls, inertia.Prop{Name: action, Value: t.Link("environment-variables."+action, id...)})
 	}
 	urls = append(urls, inertia.Prop{Name: "useComposeDefault", Value: t.Link("environment-variables.compose-default", id...)})
-	flag := func(field string) bool { return apiwrite.Bool(variable.Raw(field)) }
 	return inertia.P(
-		"id", variable.ID(), "key", key, "comment", variable.Get("comment"),
-		"isPreview", flag("is_preview"), "isMultiline", flag("is_multiline"), "isLiteral", flag("is_literal"),
-		"isRuntime", resourcepage.OrDefault(variable.Raw("is_runtime"), true), "isBuildtime", resourcepage.OrDefault(variable.Raw("is_buildtime"), true),
-		"isRequired", flag("is_required"), "isReallyRequired", required, "isLocked", flag("is_shown_once"), "isMagic", magic,
+		"id", variable.ID, "key", key, "comment", variable.Comment,
+		"isPreview", variable.IsPreview, "isMultiline", variable.IsMultiline, "isLiteral", variable.IsLiteral,
+		"isRuntime", variable.IsRuntime, "isBuildtime", variable.IsBuildtime,
+		"isRequired", variable.IsRequired, "isReallyRequired", required, "isLocked", variable.IsShownOnce, "isMagic", magic,
 		"isRedisCredential", isRedisCredential(t.Record, key), "isValueHidden", !t.canView,
 		"canUpdate", manage && (!managed || form == "required"), "canDelete", manage && !managed, "canManageEnvironment", manage,
 		"composeInfo", composeInfoProps(info), "sameAsProduction", same, "configForm", form, "configValueMissing", missing,
@@ -211,8 +211,8 @@ func isRedisCredential(resource *apiwrite.Record, key string) bool {
 }
 
 // configForm is $variable->config_meta['form'].
-func configForm(variable *apiwrite.Record) any {
-	meta, _ := variable.Get("config_meta").(*apiwrite.Map)
+func configForm(variable *models.EnvironmentVariable) any {
+	meta, _ := variable.ConfigMeta.Decode().(*apiwrite.Map)
 	if meta == nil {
 		return nil
 	}
@@ -259,9 +259,9 @@ func envAutocomplete(p *resources.Page) (inertia.Props, error) {
 		if !visible {
 			return out, nil
 		}
-		list, err := p.Unit.List("shared_environment_variable", "id", kind+"_id=$1 AND type=$2", id, kind)
+		list, err := models.List[models.SharedEnvironmentVariable](p.Unit.Ctx, "id", kind+"_id=$1 AND type=$2", id, kind)
 		for _, variable := range list {
-			out = append(out, variable.Text("key"))
+			out = append(out, variable.Key)
 		}
 		return out, err
 	}
@@ -287,13 +287,13 @@ func envAutocomplete(p *resources.Page) (inertia.Props, error) {
 		if server, err = keys("server", *destination, p.Access.Allows("read", "", "", "")); err != nil {
 			return nil, err
 		}
-		var uuid string
-		if err := p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT uuid FROM servers WHERE id=$1", *destination).Scan(&uuid); err != nil {
+		uuid, err := models.Value[models.Server, string](models.WithTrashed(p.Unit.Ctx), "uuid", "id=$1", *destination)
+		if err != nil {
 			return nil, err
 		}
 		serverURL = p.Path("shared-variables.server.show", "server_uuid", uuid)
 	}
-	vault, err := p.Unit.Exists("secret_manager_links WHERE resourceable_type=$1 AND resourceable_id=$2 AND name='default'", owner.Model.Class, owner.ID())
+	vault, err := models.Exists[models.SecretManagerLink](p.Unit.Ctx, "resourceable_type=$1 AND resourceable_id=$2 AND name='default'", owner.Model.Class, owner.ID())
 	if err != nil {
 		return nil, err
 	}

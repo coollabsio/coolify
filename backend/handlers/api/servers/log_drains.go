@@ -6,6 +6,8 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/logdrain"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 func UpdateLogDrains(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -27,7 +29,11 @@ func UpdateLogDrains(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, apiwrite.Invalid(errs)
 	}
 
-	stored, _ := settings.Get("logdrain_config").(*apiwrite.Map)
+	saved, err := models.Get(c.Ctx, settings, "logdrain_config")
+	if err != nil {
+		return nil, err
+	}
+	stored, _ := saved.(*apiwrite.Map)
 	config := apiwrite.M()
 	for _, kind := range stored.Keys() {
 		if values, ok := stored.Get(kind).(*apiwrite.Map); ok {
@@ -52,7 +58,7 @@ func UpdateLogDrains(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 
-	kind := logdrain.Type(settings.Text("logdrain_type"))
+	kind := logdrain.Type(phpvalue.OrEmpty(settings.LogdrainType))
 	var enabled []logdrain.Flag
 	for _, flag := range logdrain.Flags {
 		if in.Has(flag.Name) && in.Boolean(flag.Name, false) {
@@ -103,10 +109,7 @@ func UpdateLogDrains(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if config.Len() > 0 {
 		newConfig = config
 	}
-	if err := settings.Fill(apiwrite.M("logdrain_type", newType, "logdrain_config", newConfig)); err != nil {
-		return nil, err
-	}
-	if err := c.Save(settings); err != nil {
+	if err := models.Update(c.Ctx, settings, apiwrite.M("logdrain_type", newType, "logdrain_config", newConfig)); err != nil {
 		return nil, err
 	}
 	if _, ok, err := functional(c, server); err != nil {

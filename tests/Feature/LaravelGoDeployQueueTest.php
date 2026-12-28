@@ -13,7 +13,7 @@ use Tests\Support\LaravelGoWrites\Support\Fixtures;
  * Deploy requests that reach the Go API at the same moment. scripts/test-laravel-go-writes runs this file.
  */
 beforeEach(function () {
-    if (! getenv('LARAVEL_GO_BINARY')) {
+    if (! getenv('LARAVEL_GO_COOLIFY')) {
         $this->markTestSkipped('Run scripts/test-laravel-go-writes.');
     }
     config(['app.debug' => false, 'constants.coolify.self_hosted' => true]);
@@ -50,7 +50,7 @@ beforeEach(function () {
         DB::beginTransaction();
         DB::select('SELECT id FROM servers WHERE id = ? FOR UPDATE', [$this->store->server->id]);
         $processes = array_map(function (array $body) use ($environment): Process {
-            $process = new Process([getenv('LARAVEL_GO_BINARY'), '--request'], base_path(), $environment, json_encode([
+            $process = new Process([getenv('LARAVEL_GO_COOLIFY'), 'api', '--request'], base_path(), $environment, json_encode([
                 'method' => 'POST', 'path' => '/api/v1/deploy', 'raw' => json_encode($body), 'now' => now()->toRfc3339String(true),
                 'headers' => ['Accept' => 'application/json', 'Content-Type' => 'application/json', 'Authorization' => 'Bearer '.$this->store->tokens['root']],
             ], JSON_THROW_ON_ERROR), 60);

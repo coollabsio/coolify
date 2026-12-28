@@ -18,6 +18,7 @@ import (
 	"app/internal/traffic"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // LayoutActivity is ResourceLayoutController::activity(): the log of a start. The activity can belong to any resource that
@@ -195,9 +196,12 @@ func AnalyticsData(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil || host == nil {
 			return err
 		}
-		collects := false
-		err = p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT is_traffic_analytics_enabled,COALESCE(traffic_ip_mode,'full') FROM server_settings WHERE server_id=$1", host.ID).Scan(&collects, &mode)
-		if err == nil && collects {
+		settings, err := models.FirstOrFail[models.ServerSetting](p.Unit.Ctx, "", "server_id=$1", host.ID)
+		if err != nil {
+			return err
+		}
+		mode = settings.TrafficIPMode
+		if settings.IsTrafficAnalyticsEnabled {
 			server, err = serverstate.Load(p.Unit.Ctx, p.Unit.Tx, host.ID)
 		}
 		return err

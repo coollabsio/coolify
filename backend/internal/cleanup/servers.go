@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/live"
+	"app/models"
 )
 
 // UnreachableServers is cleanup:unreachable-servers: it stops the checks of servers that nobody repaired for a week after
@@ -25,26 +26,20 @@ func UnreachableServers(ctx context.Context, d *live.Deps) error {
 }
 
 func abandon(u *apiwrite.Unit, id int64) error {
-	server, err := u.Load("server", "id=$1", id)
+	server, err := models.Load[models.Server](u.Ctx, "id=$1", id)
 	if err != nil || server == nil {
 		return err
 	}
 	if u.Cloud {
-		if err := server.Set("ip", "1.2.3.4"); err != nil {
-			return err
-		}
-		return u.Save(server)
+		return models.Update(u.Ctx, server, apiwrite.M("ip", "1.2.3.4"))
 	}
-	settings, err := u.ServerSettings(id)
+	settings, err := models.SettingsOf(u.Ctx, id)
 	if err != nil || settings == nil {
 		return err
 	}
-	if err := settings.Set("force_disabled", true); err != nil {
+	if err := models.Update(u.Ctx, settings, apiwrite.M("force_disabled", true)); err != nil {
 		return err
 	}
-	if err := u.Save(settings); err != nil {
-		return err
-	}
-	u.AfterCommit(func(context.Context) error { return u.Remote.DeleteServerKey(server.UUID()) })
+	u.AfterCommit(func(context.Context) error { return u.Remote.DeleteServerKey(server.UUID) })
 	return nil
 }

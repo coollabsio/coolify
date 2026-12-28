@@ -78,7 +78,7 @@ func domainsProps(p *resources.Page) (inertia.Props, error) {
 		view = append(view, inertia.P("serviceApps", apps)...)
 	} else {
 		view = append(view, inertia.P("isCompose", s.isCompose(), "labelsAreWritable", s.labelsAreWritable(), "composeServices", s.services,
-			"isForceHttpsEnabled", apiwrite.Bool(s.settings.Raw("is_force_https_enabled")), "isPermanentRedirectEnabled", apiwrite.Bool(s.settings.Raw("is_permanent_redirect_enabled")))...)
+			"isForceHttpsEnabled", s.settings.IsForceHTTPSEnabled, "isPermanentRedirectEnabled", s.settings.IsPermanentRedirectEnabled)...)
 		props = inertia.P("labelsUrl", p.Link("configuration")+"#container-labels-section")
 	}
 	records, err := s.dnsProps()
@@ -98,7 +98,7 @@ func domainsProps(p *resources.Page) (inertia.Props, error) {
 
 // labelsAreWritable tells that the user edits the labels of the application, so its domains cannot change here.
 func (s *domainSet) labelsAreWritable() bool {
-	return s.settings != nil && s.settings.Raw("is_container_label_readonly_enabled") == false
+	return s.settings != nil && !s.settings.IsContainerLabelReadonlyEnabled
 }
 
 var typedDomain = []apiwrite.FieldRules{
@@ -398,7 +398,7 @@ func (s *domainSet) setComposeDomains(service string, text *string) error {
 
 // writeLabels is resetDefaultLabels(): it generates the container labels when Coolify manages them.
 func (s *domainSet) writeLabels(r *domainResult) error {
-	if !apiwrite.Bool(s.settings.Raw("is_container_label_readonly_enabled")) {
+	if !s.settings.IsContainerLabelReadonlyEnabled {
 		return nil
 	}
 	app, err := application.Open(s.Unit, s.Record)
@@ -888,10 +888,7 @@ func SaveSetting(p *resources.Page) (*webauth.Response, error) {
 			return nil, err
 		}
 	} else {
-		if err := s.settings.Set(column, enabled); err != nil {
-			return nil, err
-		}
-		if err := resourcepage.SaveSettings(p.Unit, resourcepage.Of(p), s.settings); err != nil {
+		if err := resourcepage.SaveSettings(p.Unit, resourcepage.Of(p), s.settings, apiwrite.M(column, enabled)); err != nil {
 			return nil, err
 		}
 		if err := s.writeLabels(r); err != nil {

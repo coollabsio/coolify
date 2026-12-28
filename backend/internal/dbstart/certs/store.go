@@ -14,8 +14,10 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/dockerconf"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 const (
@@ -37,11 +39,11 @@ func CACommands(certificate string) []string {
 }
 
 func storedCA(u *apiwrite.Unit, server int64) (*Pair, error) {
-	rows, err := u.List("ssl_certificate", "id", "server_id=$1 AND is_ca_certificate", server)
+	rows, err := models.List[models.SslCertificate](u.Ctx, "id", "server_id=$1 AND is_ca_certificate", server)
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
-	return &Pair{rows[0].Text("ssl_certificate"), rows[0].Text("ssl_private_key")}, nil
+	return &Pair{rows[0].SSLCertificate.Text(u.Crypt), rows[0].SSLPrivateKey.Text(u.Crypt)}, nil
 }
 
 // EnsureCA is $server->ensureCaCertificate(). It makes a missing CA certificate, writes it to the server and queues new
@@ -80,7 +82,7 @@ func store(u *apiwrite.Unit, pair *Pair, server int64, days int, fields *apiwrit
 	fields.Set("ssl_private_key", pair.Key)
 	fields.Set("server_id", server)
 	fields.Set("valid_until", u.Now().AddDate(0, 0, days).Format(time.DateTime))
-	_, err := u.Create("ssl_certificate", fields)
+	_, err := models.Create[models.SslCertificate](u.Ctx, fields)
 	return err
 }
 
@@ -107,7 +109,7 @@ type Database struct {
 
 // Has tells if the database has a certificate.
 func (d Database) Has(u *apiwrite.Unit) (bool, error) {
-	return u.Exists("ssl_certificates WHERE resource_type=$1 AND resource_id=$2", d.Class, d.ID)
+	return models.Exists[models.SslCertificate](u.Ctx, "resource_type=$1 AND resource_id=$2", d.Class, d.ID)
 }
 
 // Create is generateSslCertificate() for a database: it stores a certificate for the UUID and the address of the
@@ -196,7 +198,7 @@ func (d Database) removeFiles(u *apiwrite.Unit, names ...string) error {
 		if !slices.Contains(names, file.Text("mount_path")) {
 			continue
 		}
-		scheduled, err := u.Exists("scheduled_volume_backups WHERE backupable_type=$1 AND backupable_id=$2", file.Model.Class, file.ID())
+		scheduled, err := models.Exists[models.ScheduledVolumeBackup](u.Ctx, "backupable_type=$1 AND backupable_id=$2", file.Model.Class, file.ID())
 		if err != nil {
 			return err
 		}
@@ -218,13 +220,15 @@ func address(u *apiwrite.Unit, server *remote.Server) (string, error) {
 	if server.IP != "host.docker.internal" && server.ID != 0 {
 		return server.IP, nil
 	}
-	rows, err := u.List("instance_settings", "id", "id=0")
+	settings, err := models.Find[models.InstanceSettings](u.Ctx, 0)
 	if err != nil {
 		return "", err
 	}
-	for _, field := range []string{"public_ipv4", "public_ipv6"} {
-		if len(rows) > 0 && apiwrite.Bool(rows[0].Raw(field)) {
-			return rows[0].Text(field), nil
+	if settings != nil {
+		for _, address := range []*string{settings.PublicIPv4, settings.PublicIPv6} {
+			if text := phpvalue.OrEmpty(address); apiwrite.Bool(text) {
+				return text, nil
+			}
 		}
 	}
 	return "localhost", nil

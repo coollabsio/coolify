@@ -13,6 +13,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/previews"
 	"app/internal/services"
+	"app/models"
 )
 
 // Queue admits a deployment through the API with a new UUID.
@@ -43,8 +44,8 @@ type (
 	Options struct {
 		Force       bool
 		PullRequest int64
-		Tag         any // docker_tag: nil or string
-		gitType     any
+		Tag         *string // docker_tag
+		gitType     *string
 		Cancel      deployqueue.Cancel
 	}
 	outcome struct {
@@ -68,9 +69,9 @@ func Deploy(c *apiwrite.Call, target *apiwrite.Resource, o Options) (result outc
 		if err != nil || refused != "" {
 			return outcome{Message: refused}, err
 		}
-		o.gitType = preview.Get("git_type")
+		o.gitType = preview.GitType
 		if target.Text("build_pack") == "dockerimage" {
-			o.Tag = preview.Get("docker_registry_image_tag")
+			o.Tag = preview.DockerRegistryImageTag
 		}
 	}
 	switch kind {
@@ -99,12 +100,12 @@ func Deploy(c *apiwrite.Call, target *apiwrite.Resource, o Options) (result outc
 
 // previewFor finds the preview of the pull request. A docker_tag opens or
 // changes the preview of a Docker Image application, which needs write access.
-func previewFor(c *apiwrite.Call, app *apiwrite.Resource, o Options) (preview *apiwrite.Record, refused string, err error) {
+func previewFor(c *apiwrite.Call, app *apiwrite.Resource, o Options) (preview *models.ApplicationPreview, refused string, err error) {
 	preview, err = previews.Find(c.Unit, app.Record, o.PullRequest)
 	if err != nil {
 		return nil, "", err
 	}
-	if app.Text("build_pack") == "dockerimage" && o.Tag != nil && (preview == nil || preview.Get("docker_registry_image_tag") != o.Tag) {
+	if app.Text("build_pack") == "dockerimage" && o.Tag != nil && (preview == nil || preview.DockerRegistryImageTag == nil || *preview.DockerRegistryImageTag != *o.Tag) {
 		allowed := c.P.HasAbility("write")
 		if allowed {
 			if err := c.Authorize("update", app); apiwrite.IsDenied(err) {
@@ -117,12 +118,9 @@ func previewFor(c *apiwrite.Call, app *apiwrite.Resource, o Options) (preview *a
 			return nil, "Missing required permissions: write. Opening a preview or changing its docker tag needs the write permission.", nil
 		}
 		if preview != nil {
-			if err := preview.Set("docker_registry_image_tag", o.Tag); err != nil {
-				return nil, "", err
-			}
-			return preview, "", c.Save(preview)
+			return preview, "", models.Update(c.Ctx, preview, apiwrite.M("docker_registry_image_tag", *o.Tag))
 		}
-		preview, err = c.Create("application_preview", apiwrite.M("application_id", app.ID(), "pull_request_id", o.PullRequest, "pull_request_html_url", "", "docker_registry_image_tag", o.Tag))
+		preview, err = models.Create[models.ApplicationPreview](c.Ctx, apiwrite.M("application_id", app.ID(), "pull_request_id", o.PullRequest, "pull_request_html_url", "", "docker_registry_image_tag", *o.Tag))
 		if err != nil {
 			return nil, "", err
 		}
@@ -160,19 +158,15 @@ func deployApplication(c *apiwrite.Call, app *apiwrite.Resource, o Options) (out
 }
 
 func startService(c *apiwrite.Call, service *apiwrite.Resource) (outcome, error) {
-	starting, err := databaseops.LatestRunning(c.Unit, service.UUID())
-	if err != nil {
-		return outcome{}, err
-	}
-	if starting {
-		return outcome{Message: "There is a deployment in progress."}, nil
-	}
 	// A start writes files over SSH, and it must finish when the client disconnects.
 	c.SlowReply(time.Hour)
 	if err := c.Detach(); err != nil {
 		return outcome{}, err
 	}
-	activity, err := services.StartNow(c, service.Record)
+	activity, err := services.Start(c, service.Record, services.Options{Pull: true})
+	if errors.Is(err, services.ErrInProgress) {
+		return outcome{Message: services.InProgress}, nil
+	}
 	if err != nil {
 		return outcome{}, err
 	}

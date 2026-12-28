@@ -16,8 +16,10 @@ import (
 	"app/internal/privatekeys"
 	"app/internal/serversetup"
 	"app/internal/serverstate"
+	"app/internal/sshkeys"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // pick takes the scalar values of the form fields in the order of PHP.
@@ -49,7 +51,7 @@ func SwarmUpdate(c *webauth.Context) (*webauth.Response, error) {
 		return nil, webauth.Errors(errs)
 	}
 	manager, worker := in.Boolean("isSwarmManager", false), in.Boolean("isSwarmWorker", false)
-	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		if err := s.Authorize(c); err != nil {
 			return err
 		}
@@ -60,11 +62,7 @@ func SwarmUpdate(c *webauth.Context) (*webauth.Response, error) {
 		if !uses {
 			return webaction.Refusal("Docker Swarm is deprecated and cannot be enabled for new teams.")
 		}
-		if err := settings.Fill(apiwrite.M("is_swarm_manager", manager, "is_swarm_worker", worker)); err != nil {
-			return err
-		}
-		_, err = saveSettings(u, server, settings, "ui.server.settings_updated")
-		return err
+		return SaveSettings(u, server, settings, "ui.server.settings_updated", apiwrite.M("is_swarm_manager", manager, "is_swarm_worker", worker))
 	})
 	var form inertia.Props
 	if err != nil {
@@ -92,7 +90,7 @@ func AdvancedUpdate(c *webauth.Context) (*webauth.Response, error) {
 	in := pick(c, names)
 	form := props(in)
 	invalidCron := false
-	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		if err := s.Authorize(c); err != nil {
 			return err
 		}
@@ -110,13 +108,11 @@ func AdvancedUpdate(c *webauth.Context) (*webauth.Response, error) {
 			invalidCron = true
 			return webaction.Refusal("Invalid Cron / Human expression for Disk Usage Check Frequency.")
 		}
+		values := apiwrite.M()
 		for _, field := range advancedFields {
-			if err := settings.Set(field.column, in.Get(field.name)); err != nil {
-				return err
-			}
+			values.Set(field.column, in.Get(field.name))
 		}
-		_, err := saveSettings(u, server, settings, "ui.server.settings_updated")
-		return err
+		return SaveSettings(u, server, settings, "ui.server.settings_updated", values)
 	})
 	var messages inertia.Props
 	if err != nil {
@@ -167,7 +163,7 @@ func KeyUse(c *webauth.Context) (*webauth.Response, error) {
 	key, valid := integer(c.Form().Get("privateKeyId"))
 	var owned bool
 	if valid {
-		if err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM private_keys WHERE id=$1 AND team_id=$2)`, key, s.TeamID).Scan(&owned); err != nil {
+		if owned, err = models.Exists[models.PrivateKey](c, "id=$1 AND team_id=$2", key, s.TeamID); err != nil {
 			return nil, err
 		}
 	}
@@ -205,11 +201,8 @@ func (s *Server) setKey(c *webauth.Context, key int64) error {
 		}
 		return unreachable(problem)
 	}
-	return s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
-		if err := server.Set("private_key_id", key); err != nil {
-			return err
-		}
-		return u.Save(server)
+	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
+		return models.Update(u.Ctx, server, apiwrite.M("private_key_id", key))
 	})
 }
 
@@ -258,7 +251,7 @@ func KeyGenerate(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return keyFailure(c, s, err)
 	}
-	c.Flash("copyPublicKey", privatekeys.PublicKey(key))
+	c.Flash("copyPublicKey", sshkeys.PublicKey(key.PrivateKey.Text(c.App.Crypt)))
 	return keyAnswer(c, s, "success", "Private key created successfully.")
 }
 
@@ -323,18 +316,13 @@ func tokenAnswer(c *webauth.Context, s *Server, errors inertia.Props) (*webauth.
 	return cloudTokenPage(c, errors)
 }
 
-// cloudToken reads a token of the team of the server.
-func (s *Server) cloudToken(c *webauth.Context, id int64) (token *apiwrite.Record, err error) {
-	err = c.Write(func(u *apiwrite.Unit) error {
-		token, err = u.Load("cloud_provider_token", "id=$1 AND team_id=$2", id, s.TeamID)
-		return err
-	})
-	return token, err
-}
-
-func (s *Server) auditToken(c *webauth.Context, event string, token *apiwrite.Record, more ...any) error {
-	return s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
-		return u.Audit(event, AuditContext(server, append([]any{"cloud_token_uuid", token.UUID(), "cloud_token_name", token.Get("name"), "provider", token.Get("provider")}, more...)...))
+func (s *Server) auditToken(c *webauth.Context, event string, token *models.CloudProviderToken, more ...any) error {
+	var name any
+	if token.Name != nil {
+		name = *token.Name
+	}
+	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
+		return u.Audit(event, AuditContext(server, append([]any{"cloud_token_uuid", token.UUID, "cloud_token_name", name, "provider", token.Provider}, more...)...))
 	})
 }
 
@@ -348,14 +336,10 @@ func TokenValidate(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	_, name, _ := s.provider()
-	var token *apiwrite.Record
+	var token *models.CloudProviderToken
 	if id, linked := s.Row.Get("cloud_provider_token_id").(int64); linked {
 		// The relation has no check of the team.
-		err = c.Write(func(u *apiwrite.Unit) error {
-			token, err = u.Load("cloud_provider_token", "id=$1", id)
-			return err
-		})
-		if err != nil {
+		if token, err = models.Find[models.CloudProviderToken](c, id); err != nil {
 			return nil, err
 		}
 	}
@@ -363,7 +347,7 @@ func TokenValidate(c *webauth.Context) (*webauth.Response, error) {
 		Toast(c, "error", "No "+name+" token is associated with this server.")
 		return tokenAnswer(c, s, nil)
 	}
-	response, err := c.App.Write.HTTP.Do(c, cloudtokens.Request(token.Text("provider"), token.Text("token")))
+	response, err := c.App.Write.HTTP.Do(c, cloudtokens.Request(token.Provider, token.Token.Text(c.App.Crypt)))
 	if err != nil {
 		Toast(c, "error", serversetup.EscapeHTML(err.Error()))
 		return tokenAnswer(c, s, nil)
@@ -388,8 +372,8 @@ var machineChecks = []struct{ column, url, problem string }{
 }
 
 // refusesToken is AssignServerCloudProviderToken::validateTokenForServer(). It gives the reason, or "".
-func (s *Server) refusesToken(c *webauth.Context, token *apiwrite.Record) (string, error) {
-	request := cloudtokens.Request(token.Text("provider"), token.Text("token"))
+func (s *Server) refusesToken(c *webauth.Context, token *models.CloudProviderToken) (string, error) {
+	request := cloudtokens.Request(token.Provider, token.Token.Text(c.App.Crypt))
 	response, err := c.App.Write.HTTP.Do(c, request)
 	if err != nil {
 		return "Failed to validate token: " + err.Error(), c.Err()
@@ -422,9 +406,9 @@ func TokenUse(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	var token *apiwrite.Record
+	var token *models.CloudProviderToken
 	if id, valid := integer(c.Form().Get("tokenId")); valid {
-		if token, err = s.cloudToken(c, id); err != nil {
+		if token, err = models.First[models.CloudProviderToken](c, "", "id=$1 AND team_id=$2", id, s.TeamID); err != nil {
 			return nil, err
 		}
 	}
@@ -444,11 +428,8 @@ func TokenUse(c *webauth.Context) (*webauth.Response, error) {
 		Toast(c, "error", serversetup.EscapeHTML(problem))
 		return tokenAnswer(c, s, nil)
 	}
-	err = s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
-		if err := server.Set("cloud_provider_token_id", token.ID()); err != nil {
-			return err
-		}
-		return u.Save(server)
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
+		return models.Update(u.Ctx, server, apiwrite.M("cloud_provider_token_id", token.ID))
 	})
 	if err == nil {
 		err = s.auditToken(c, "ui.server.cloud_token_assigned", token)
@@ -475,7 +456,7 @@ func TokenStore(c *webauth.Context) (*webauth.Response, error) {
 	if errs := cloudtokens.Check(in); errs.Any() {
 		return tokenAnswer(c, s, webaction.FirstMessages(errs))
 	}
-	var token *apiwrite.Record
+	var token *models.CloudProviderToken
 	if err = openedForTeam(c); err == nil {
 		token, err = cloudtokens.Create(c, in, c.Team.ID)
 	}
@@ -487,7 +468,7 @@ func TokenStore(c *webauth.Context) (*webauth.Response, error) {
 	case token == nil:
 		Toast(c, "error", "Invalid API token. Please check your token and try again.")
 	default:
-		c.Flash("tokenAdded", token.ID())
+		c.Flash("tokenAdded", token.ID)
 		Toast(c, "success", "Cloud provider token added successfully.")
 	}
 	return tokenAnswer(c, s, nil)
@@ -586,17 +567,14 @@ func LogDrainsSubmit(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	form, config, selected := logDrainInput(c)
-	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		if err := s.Authorize(c); err != nil {
 			return err
 		}
 		if err := validateLogDrains(config, ""); err != nil {
 			return err
 		}
-		if err := settings.Set("logdrain_config", storedLogDrains(config)); err != nil {
-			return err
-		}
-		if err := u.Save(settings); err != nil {
+		if err := models.Update(u.Ctx, settings, apiwrite.M("logdrain_config", storedLogDrains(config))); err != nil {
 			return err
 		}
 		return u.Audit("ui.server.log_drain.updated", AuditContext(server, "provider", nil))
@@ -646,16 +624,12 @@ func LogDrainsToggle(c *webauth.Context) (*webauth.Response, error) {
 // switchLogDrain saves the log drain type, and the fields of every type unless config is nil, and applies it on the
 // server. A server that refuses it keeps the previous type.
 func (s *Server) switchLogDrain(c *webauth.Context, value any, config *apiwrite.Map, event string, kind logdrain.Type, apply func(context.Context, *serverstate.Env, *serverstate.Server) error) error {
-	err := s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-		if err := settings.Set("logdrain_type", value); err != nil {
-			return err
-		}
+	err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
+		values := apiwrite.M("logdrain_type", value)
 		if config != nil {
-			if err := settings.Set("logdrain_config", storedLogDrains(config)); err != nil {
-				return err
-			}
+			values.Set("logdrain_config", storedLogDrains(config))
 		}
-		if err := u.Save(settings); err != nil {
+		if err := models.Update(u.Ctx, settings, values); err != nil {
 			return err
 		}
 		return u.Audit(event, AuditContext(server, "provider", string(kind)))
@@ -676,11 +650,8 @@ func (s *Server) switchLogDrain(c *webauth.Context, value any, config *apiwrite.
 		if s.LogDrain.Valid {
 			previous = s.LogDrain.String
 		}
-		return errors.Join(err, s.Change(c, func(u *apiwrite.Unit, _, settings *apiwrite.Record) error {
-			if err := settings.Set("logdrain_type", previous); err != nil {
-				return err
-			}
-			return u.Save(settings)
+		return errors.Join(err, s.Change(c, func(u *apiwrite.Unit, _ *models.Server, settings *models.ServerSetting) error {
+			return models.Update(u.Ctx, settings, apiwrite.M("logdrain_type", previous))
 		}))
 	}
 	return nil
@@ -713,7 +684,7 @@ func MetricsSave(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	in := metricsInput(c)
-	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		if err := s.Authorize(c); err != nil {
 			return err
 		}
@@ -721,13 +692,11 @@ func MetricsSave(c *webauth.Context) (*webauth.Response, error) {
 			apiwrite.F(metricsFields[2].name, "required", "integer", "min:10")); err != nil {
 			return err
 		}
+		values := apiwrite.M()
 		for _, field := range metricsFields {
-			if err := settings.Set(field.column, in.Get(field.name)); err != nil {
-				return err
-			}
+			values.Set(field.column, in.Get(field.name))
 		}
-		_, err := saveSettings(u, server, settings, "ui.server.sentinel.updated")
-		return err
+		return SaveSettings(u, server, settings, "ui.server.sentinel.updated", values)
 	})
 	return metricsAnswer(c, s, props(in), err, "Metrics settings updated. Restarting Sentinel.")
 }
@@ -739,17 +708,14 @@ func MetricsToggle(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	enable, success := !s.Is("is_metrics_enabled"), "Metrics enabled. Starting Sentinel."
-	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		if err := s.Authorize(c); err != nil {
 			return err
 		}
 		if reason := s.sentinelUnavailable(); enable && reason != "" {
 			return webaction.Refusal(reason)
 		}
-		if err := settings.Set("is_metrics_enabled", enable); err != nil {
-			return err
-		}
-		if err := u.SaveQuietly(settings); err != nil {
+		if err := models.UpdateQuietly(u.Ctx, settings, apiwrite.M("is_metrics_enabled", enable)); err != nil {
 			return err
 		}
 		if err := u.Audit("ui.server.sentinel.updated", AuditContext(server, "changed_fields", []string{"is_metrics_enabled"})); err != nil {
@@ -761,10 +727,7 @@ func MetricsToggle(c *webauth.Context) (*webauth.Response, error) {
 		// Without metrics, Sentinel has no reason to run on a build server where it is off.
 		if s.IsBuild() && !s.BuildSentinel {
 			success = "Metrics disabled. Sentinel stopped, as Sentinel is off on this build server."
-			if err := settings.Set("is_sentinel_enabled", false); err != nil {
-				return err
-			}
-			return u.Save(settings)
+			return models.Update(u.Ctx, settings, apiwrite.M("is_sentinel_enabled", false))
 		}
 		success = "Metrics disabled. Restarting Sentinel."
 		u.RestartSentinel(s.ID)

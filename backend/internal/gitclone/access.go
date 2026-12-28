@@ -17,6 +17,7 @@ import (
 	"app/internal/gitsource"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
 
 var (
@@ -183,9 +184,9 @@ func (c *Credentials) ApplicationKey(ctx context.Context, app *apiwrite.Record) 
 
 func (c *Credentials) privateKey(ctx context.Context, where string, args ...any) (key *string, err error) {
 	err = c.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		rows, err := u.List("private_key", "id", where, args...)
+		rows, err := models.List[models.PrivateKey](u.Ctx, "id", where, args...)
 		if len(rows) > 0 {
-			key = new(rows[0].Text("private_key"))
+			key = new(rows[0].PrivateKey.Text(u.Crypt))
 		}
 		return err
 	})

@@ -10,10 +10,12 @@ import (
 	"app/internal/compose"
 	"app/internal/deployqueue"
 	"app/internal/deployresource"
+	"app/internal/phpvalue"
 	"app/internal/previews"
+	"app/models"
 )
 
-func preview(c *apiwrite.Call, app *apiwrite.Resource) (*apiwrite.Record, error) {
+func preview(c *apiwrite.Call, app *apiwrite.Resource) (*models.ApplicationPreview, error) {
 	id, err := pullRequest(c.Param("pull_request_id"))
 	if err != nil {
 		return nil, err
@@ -35,8 +37,8 @@ func pullRequest(raw string) (int64, error) {
 	return id, nil
 }
 
-func previewJSON(c *apiwrite.Call, preview *apiwrite.Record) (any, error) {
-	raw, err := PreviewJSON(c.Ctx, c.Tx, preview.ID())
+func previewJSON(c *apiwrite.Call, preview *models.ApplicationPreview) (any, error) {
+	raw, err := PreviewJSON(c.Ctx, c.Tx, preview.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -80,15 +82,13 @@ func CreatePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	old := func(field string) any {
-		if preview == nil {
-			return nil
-		}
-		return preview.Get(field)
+	var old models.ApplicationPreview
+	if preview != nil {
+		old = *preview
 	}
 	gitType := in.Get("git_type")
 	if gitType == nil {
-		gitType = old("git_type")
+		gitType = phpvalue.Nullable(old.GitType)
 	}
 	if gitType == nil {
 		if gitType, err = sourceGitType(c, app); err != nil {
@@ -98,12 +98,12 @@ func CreatePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if !isImage && gitType == nil {
 		return nil, apiwrite.InvalidField("git_type", "The git type field is required for applications without a GitHub, GitLab, or Gitea App source.")
 	}
-	if isImage && tag == nil && apiwrite.Blank(old("docker_registry_image_tag")) {
+	if isImage && tag == nil && apiwrite.Blank(phpvalue.OrEmpty(old.DockerRegistryImageTag)) {
 		return nil, apiwrite.InvalidField("docker_tag", "The docker tag field is required for a new Docker Image preview.")
 	}
 	url := in.Get("pull_request_html_url")
-	changes := func(value any, field string) bool { return value != nil && value != old(field) }
-	if preview == nil || changes(url, "pull_request_html_url") || changes(in.Get("git_type"), "git_type") || changes(tag, "docker_registry_image_tag") || in.Filled("commit") {
+	changes := func(value, stored any) bool { return value != nil && value != stored }
+	if preview == nil || changes(url, old.PullRequestHTMLURL) || changes(in.Get("git_type"), phpvalue.Nullable(old.GitType)) || changes(tag, phpvalue.Nullable(old.DockerRegistryImageTag)) || in.Filled("commit") {
 		// Only a token that can write may choose what a preview runs.
 		if !c.P.HasAbility("write") {
 			return nil, apiwrite.FailMessage(403, "Missing required permissions: write. Opening a preview, changing its pull request URL, git type, or docker tag, or choosing a commit needs the write permission. The deploy permission only redeploys an existing preview.")
@@ -118,7 +118,7 @@ func CreatePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 	status, message := http.StatusOK, "Preview updated."
 	if preview == nil {
 		status, message = http.StatusCreated, "Preview created."
-		if preview, err = c.Create("application_preview", apiwrite.M("application_id", app.ID(), "pull_request_id", id,
+		if preview, err = models.Create[models.ApplicationPreview](c.Ctx, apiwrite.M("application_id", app.ID(), "pull_request_id", id,
 			"pull_request_html_url", apiwrite.String(url), "git_type", gitType, "docker_registry_image_tag", tag)); err != nil {
 			return nil, err
 		}
@@ -135,10 +135,7 @@ func CreatePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 				changed.Set(field, value)
 			}
 		}
-		if err := preview.Fill(changed); err != nil {
-			return nil, err
-		}
-		if err := c.Save(preview); err != nil {
+		if err := models.Update(c.Ctx, preview, changed); err != nil {
 			return nil, err
 		}
 	}
@@ -154,7 +151,7 @@ func CreatePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	force := in.Boolean("force", false)
 	result, uuid, err := deployresource.Queue(c, deployqueue.Request{
-		Application: app.Record, PullRequest: id, Commit: in.Text("commit"), Force: force, GitType: preview.Get("git_type"), ImageTag: preview.Get("docker_registry_image_tag"),
+		Application: app.Record, PullRequest: id, Commit: in.Text("commit"), Force: force, GitType: preview.GitType, ImageTag: preview.DockerRegistryImageTag,
 	})
 	if err != nil {
 		return nil, err
@@ -214,7 +211,7 @@ func ApprovePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, apiwrite.Invalid(errs)
 	}
 	commit := apiwrite.Lower(in.Text("commit"))
-	current, err := c.Load("application_preview", "id=$1", preview.ID())
+	current, err := models.Load[models.ApplicationPreview](c.Ctx, "id=$1", preview.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -222,23 +219,22 @@ func ApprovePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if current == nil {
 		return nil, conflict
 	}
-	switch pending := current.Text("pending_approval_commit"); {
+	pending := ""
+	if current.PendingApprovalCommit != nil {
+		pending = *current.PendingApprovalCommit
+	}
+	switch {
 	case !apiwrite.Blank(pending) && pending == commit:
-		for field, value := range map[string]any{"approved_commit": commit, "approved_at": c.Now(), "pending_approval_commit": nil} {
-			if err := current.Set(field, value); err != nil {
-				return nil, err
-			}
-		}
-		if err := c.Save(current); err != nil {
+		if err := models.Update(c.Ctx, current, apiwrite.M("approved_commit", commit, "approved_at", c.Now(), "pending_approval_commit", nil)); err != nil {
 			return nil, err
 		}
-		if err := c.Audit("api.application.preview_commit_approved", apiwrite.M("team_id", c.P.TeamID, "application_uuid", app.UUID(), "pull_request_id", current.Get("pull_request_id"), "commit", commit)); err != nil {
+		if err := c.Audit("api.application.preview_commit_approved", apiwrite.M("team_id", c.P.TeamID, "application_uuid", app.UUID(), "pull_request_id", current.PullRequestID, "commit", commit)); err != nil {
 			return nil, err
 		}
-	case !apiwrite.Blank(pending) || current.Text("approved_commit") != commit:
+	case !apiwrite.Blank(pending) || current.ApprovedCommit == nil || *current.ApprovedCommit != commit:
 		return nil, conflict
 	}
-	result, _, err := deployresource.Queue(c, deployqueue.Request{Application: app.Record, PullRequest: apiwrite.Int(current.Raw("pull_request_id")), Commit: commit, GitType: current.Get("git_type")})
+	result, _, err := deployresource.Queue(c, deployqueue.Request{Application: app.Record, PullRequest: current.PullRequestID, Commit: commit, GitType: current.GitType})
 	if err != nil {
 		return nil, err
 	}
@@ -269,8 +265,8 @@ func DeletePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	id := apiwrite.Int(preview.Raw("pull_request_id"))
-	if err := c.Delete(preview); err != nil {
+	id := preview.PullRequestID
+	if err := models.Delete(c.Ctx, preview); err != nil {
 		return nil, err
 	}
 	// The preview is gone now. Its containers must go also when the client disconnects.

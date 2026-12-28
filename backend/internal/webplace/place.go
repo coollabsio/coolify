@@ -8,7 +8,9 @@ import (
 	"net/http"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // Place is a resource with its project and environment.
@@ -208,13 +210,13 @@ func (p *Place) Managed() (string, error) {
 	if p.Resource.Raw("config_key") == nil {
 		return "", nil
 	}
-	links, err := p.unit.List("environment_config_link", "id", "environment_id=$1", p.Environment.ID)
-	if err != nil || len(links) == 0 || links[0].Raw("suspended_at") != nil {
+	link, err := models.First[models.EnvironmentConfigLink](p.unit.Ctx, "id", "environment_id=$1", p.Environment.ID)
+	if err != nil || link == nil || link.SuspendedAt != nil {
 		return "", err
 	}
 	where := "the API"
-	if links[0].Text("mode") == "git" {
-		where = links[0].Text("file_path") + " on " + links[0].Text("branch")
+	if link.Mode == "git" {
+		where = link.FilePath + " on " + phpvalue.OrEmpty(link.Branch)
 	}
 	return "Managed by coolify.json (" + where + "). Change the file, or ask a team admin to suspend the link.", nil
 }

@@ -49,7 +49,7 @@ type Service struct {
 // Unit is one transaction with its side effects. Live jobs use it through InTx.
 type Unit struct {
 	Ctx context.Context
-	Tx  *sql.Tx
+	Tx  Tx
 	*Service
 	actor  *actor
 	guest  *actor // The client of a request without a user.
@@ -188,7 +188,17 @@ func respond(w http.ResponseWriter, result *Response) {
 }
 
 func (s *Service) unit(ctx context.Context) *Unit {
-	return &Unit{Ctx: ctx, Service: s, actor: s.actor, cache: map[string]bool{}}
+	u := &Unit{Service: s, actor: s.actor, cache: map[string]bool{}}
+	u.Ctx = context.WithValue(s.Context(ctx), unitKey{}, u)
+	return u
+}
+
+// Context lets the queries of app/models use ctx. The context of a unit does that already.
+func (s *Service) Context(ctx context.Context) context.Context {
+	if s == nil || s.DB == nil {
+		return ctx
+	}
+	return WithReads(ctx, s.DB)
 }
 
 func (c *Call) run(h Handler) (result *Response, err error) {
@@ -209,9 +219,13 @@ func (c *Call) run(h Handler) (result *Response, err error) {
 	return result, c.commit()
 }
 
-func (u *Unit) begin() (err error) {
-	u.Tx, err = u.Effects.Writer.BeginTx(u.Ctx, nil)
-	return err
+func (u *Unit) begin() error {
+	tx, err := u.Effects.Writer.BeginTx(u.Ctx, nil)
+	if err != nil {
+		return err
+	}
+	u.Tx = tx
+	return nil
 }
 
 func (u *Unit) commit() error {

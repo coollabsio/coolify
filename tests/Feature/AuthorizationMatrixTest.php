@@ -23,7 +23,6 @@ use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Lorisleiva\Actions\Decorators\JobDecorator;
 use Symfony\Component\HttpKernel\Exception\HttpException;
-use Tests\Support\FakeGoWorkersRedis;
 
 /*
  * Runs the authorization matrix in tests/Fixtures/authz/matrix.yaml: one test for each cell
@@ -37,6 +36,9 @@ uses(RefreshDatabase::class);
 
 dataset('authorization matrix cells', function () {
     foreach (authzMatrix()['operations'] as $index => $operation) {
+        if (! in_array('php', $operation['runtimes'] ?? ['php'], true)) {
+            continue;
+        }
         foreach ($operation['expect'] as $actor => $expected) {
             yield "{$operation['operation']} | {$actor}" => [$index, $actor, (string) $expected];
         }
@@ -59,7 +61,6 @@ beforeEach(function () {
     Mail::fake();
     Http::fake();
     fakeRemoteProcesses([]);
-    FakeGoWorkersRedis::use([['id' => 'matrix', 'host' => 'matrix-worker', 'version' => '1', 'state' => 'running', 'scheduler' => false, 'started_at' => 1, 'seen_at' => 1, 'pools' => [], 'jobs' => []]]);
 });
 
 it('gives the expected result', function (int $index, string $actorName, string $expected) {

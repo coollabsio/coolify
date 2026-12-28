@@ -14,12 +14,15 @@ import (
 	"sync"
 	"time"
 
+	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/redaction"
 	"app/internal/remote"
 	"app/internal/schedule"
 	"app/internal/serverstate"
+	"app/models"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -59,6 +62,21 @@ func findTeam(ctx context.Context, db *sql.DB, id sql.NullInt64) (*int64, error)
 		return nil, nil
 	}
 	return &team, err
+}
+
+func teamName(ctx context.Context, d *live.Deps, id int64) (string, error) {
+	return models.Value[models.Team, string](d.Write.Context(ctx), "name", "id=$1", id)
+}
+
+// deleteRow deletes nothing when the row is gone.
+func deleteRow[T models.Model](ctx context.Context, d *live.Deps, id int64) error {
+	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		row, err := models.Load[T](u.Ctx, "id = $1", id)
+		if err != nil || row == nil {
+			return err
+		}
+		return models.Delete(u.Ctx, row)
+	})
 }
 
 // executionID derives a public ID from the job, so that the failed hook finds
@@ -127,7 +145,7 @@ func baseURL(ctx context.Context, d *live.Deps) (string, error) {
 	if err := d.DB.QueryRowContext(ctx, `SELECT fqdn, public_ipv4, public_ipv6 FROM instance_settings WHERE id = 0`).Scan(&fqdn, &ipv4, &ipv6); err != nil {
 		return "", err
 	}
-	port := cmp.Or(os.Getenv("APP_PORT"), "8000")
+	port := cmp.Or(config.Get().Port, "8000")
 	switch {
 	case fqdn.String != "":
 		return fqdn.String, nil
@@ -138,7 +156,7 @@ func baseURL(ctx context.Context, d *live.Deps) (string, error) {
 	case ipv6.String != "":
 		return "http://[" + ipv6.String + "]:" + port, nil
 	}
-	return cmp.Or(os.Getenv("APP_URL"), "http://localhost"), nil
+	return cmp.Or(config.Get().App.URL, "http://localhost"), nil
 }
 
-func development() bool { return os.Getenv("APP_ENV") == "local" }
+func development() bool { return config.Get().Local() }

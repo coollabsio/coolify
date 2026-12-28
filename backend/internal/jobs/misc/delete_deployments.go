@@ -9,6 +9,7 @@ import (
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/stopping"
+	"app/models"
 )
 
 const activeStatus = "status IN ('queued','in_progress')"
@@ -23,17 +24,19 @@ func model(u *apiwrite.Unit, kind string, id int64) (*apiwrite.Record, error) {
 	return rec, u.Refresh(rec)
 }
 
+// deploymentOf fails without the row.
+func deploymentOf(u *apiwrite.Unit, id int64) (*models.ApplicationDeploymentQueue, error) {
+	return models.FirstOrFail[models.ApplicationDeploymentQueue](u.Ctx, "", "id=$1", id)
+}
+
 // cancelDeployment marks a deployment as cancelled and logs why.
 func cancelDeployment(ctx context.Context, d *live.Deps, id int64, reason string) error {
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		deployment, err := model(u, "application_deployment_queue", id)
+		deployment, err := deploymentOf(u, id)
 		if err != nil {
 			return err
 		}
-		if err := deployment.Fill(apiwrite.M("status", deployqueue.Cancelled, "finished_at", u.Now())); err != nil {
-			return err
-		}
-		if err := u.Save(deployment); err != nil {
+		if err := models.Update(u.Ctx, deployment, apiwrite.M("status", deployqueue.Cancelled, "finished_at", u.Now())); err != nil {
 			return err
 		}
 		return deployqueue.LogOf(deployment).Add(u, deployqueue.Entry{Text: reason, Error: true})
@@ -42,7 +45,7 @@ func cancelDeployment(ctx context.Context, d *live.Deps, id int64, reason string
 
 func logDeployment(ctx context.Context, d *live.Deps, id int64, text string) error {
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		deployment, err := model(u, "application_deployment_queue", id)
+		deployment, err := deploymentOf(u, id)
 		if err != nil {
 			return err
 		}
@@ -57,7 +60,7 @@ func advance(ctx context.Context, d *live.Deps, application, server int64) error
 		if err != nil {
 			return err
 		}
-		return deployqueue.Advance(u, app, server)
+		return deployqueue.Advance(u, app, new(server))
 	})
 }
 
@@ -67,7 +70,7 @@ func cancelDeployments(ctx context.Context, d *live.Deps, t *target) error {
 	if t.TeamID == nil {
 		return nil
 	}
-	ids, err := column[int64](ctx, d.DB, `SELECT id FROM application_deployment_queues WHERE application_id=$1::bigint::text AND `+activeStatus+` ORDER BY id`, t.ID)
+	ids, err := models.Pluck[models.ApplicationDeploymentQueue, int64](d.Write.Context(ctx), "id", "id", "application_id=$1::bigint::text AND "+activeStatus, t.ID)
 	if err != nil {
 		return err
 	}
@@ -96,10 +99,14 @@ func cancelDeployments(ctx context.Context, d *live.Deps, t *target) error {
 	return nil
 }
 
+func deploymentUUID(ctx context.Context, d *live.Deps, id int64) (string, error) {
+	return models.Value[models.ApplicationDeploymentQueue, string](d.Write.Context(ctx), "deployment_uuid", "id=$1", id)
+}
+
 // removeHelper is CleanupCancelledDeployment: it removes the helper container on the build server and the deployment server.
 func removeHelper(ctx context.Context, d *live.Deps, deployment, team int64, t *target) error {
-	var uuid string
-	if err := d.DB.QueryRowContext(ctx, `SELECT deployment_uuid FROM application_deployment_queues WHERE id=$1`, deployment).Scan(&uuid); err != nil {
+	uuid, err := deploymentUUID(ctx, d, deployment)
+	if err != nil {
 		return err
 	}
 	servers, err := column[int64](ctx, d.DB, `SELECT s.id FROM servers s JOIN application_deployment_queues q ON s.id IN (q.build_server_id, q.server_id)
@@ -161,7 +168,7 @@ func removeHelperOn(ctx context.Context, d *live.Deps, id int64, uuid string, ra
 // cancelPreviewDeployments cancels the deployments of one pull request. PHP ignores every error of a deployment, and
 // looks for the helper container only on the server of the application.
 func cancelPreviewDeployments(ctx context.Context, d *live.Deps, t *target, pullRequest int64) error {
-	ids, err := column[int64](ctx, d.DB, `SELECT id FROM application_deployment_queues WHERE application_id=$1::bigint::text AND pull_request_id=$2 AND `+activeStatus+` ORDER BY id`, t.ID, pullRequest)
+	ids, err := models.Pluck[models.ApplicationDeploymentQueue, int64](d.Write.Context(ctx), "id", "id", "application_id=$1::bigint::text AND pull_request_id=$2 AND "+activeStatus, t.ID, pullRequest)
 	if err != nil || len(ids) == 0 {
 		return err
 	}
@@ -183,8 +190,8 @@ func cancelPreviewDeployment(ctx context.Context, d *live.Deps, s *stopping.Serv
 	if err := cancelDeployment(ctx, d, id, "Deployment cancelled: Pull request closed."); err != nil {
 		return err
 	}
-	var uuid string
-	if err := d.DB.QueryRowContext(ctx, `SELECT deployment_uuid FROM application_deployment_queues WHERE id=$1`, id).Scan(&uuid); err != nil {
+	uuid, err := deploymentUUID(ctx, d, id)
+	if err != nil {
 		return err
 	}
 	name := remote.Quote(uuid)

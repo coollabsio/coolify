@@ -17,6 +17,7 @@ import (
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // askedTeam is the switch to the team of a form. It is false for a team that the user is not a member of.
@@ -162,19 +163,16 @@ func UpdateStarredMenuItems(c *webauth.Context) (*webauth.Response, error) {
 		}
 	}
 	err := c.Write(func(u *apiwrite.Unit) error {
-		user, err := u.Load("user", "id=$1", c.User.ID)
+		user, err := lockUser(c, u)
 		if err != nil {
 			return err
 		}
-		starred, ok := user.Get("starred_menu_items").(*apiwrite.Map)
+		starred, ok := user.StarredMenuItems.Decode().(*apiwrite.Map)
 		if !ok {
 			starred = apiwrite.M()
 		}
 		starred.Set(menu, items)
-		if err := user.Set("starred_menu_items", starred); err != nil {
-			return err
-		}
-		return u.Save(user)
+		return models.Update(u.Ctx, user, apiwrite.M("starred_menu_items", starred))
 	})
 	if err != nil {
 		return nil, err

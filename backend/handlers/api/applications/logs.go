@@ -26,7 +26,7 @@ func logs(c *apiwrite.Call, ofPreview bool) (*apiwrite.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		pullRequest = apiwrite.Int(preview.Raw("pull_request_id"))
+		pullRequest = preview.PullRequestID
 	}
 	server, err := application.ServerOf(c.Unit, app.Record)
 	if err != nil {

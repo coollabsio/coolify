@@ -46,9 +46,9 @@ func (r Row) Map() *apiwrite.Map {
 }
 
 // Users is DockerRegistryLogins::usersOf().
-func Users(u *apiwrite.Unit, by *By, server *apiwrite.Record, builds bool) ([]User, error) {
-	list, err := users(u, by, server.ID())
-	if err != nil || !builds {
+func Users(u *apiwrite.Unit, by *By, server *serverstate.Server) ([]User, error) {
+	list, err := users(u, by, server.ID)
+	if err != nil || !server.IsBuild() {
 		return list, err
 	}
 	more, err := buildUsers(u, by, server)
@@ -108,12 +108,12 @@ func LogOut(ctx context.Context, runner *remote.Runner, server *serverstate.Serv
 }
 
 // Audit is DockerRegistryLogins::audit(). source is "api" or "ui".
-func Audit(u *apiwrite.Unit, source string, server *apiwrite.Record, action, registry string, failed error) error {
+func Audit(u *apiwrite.Unit, source string, server *serverstate.Server, action, registry string, failed error) error {
 	outcome, level := "success", "info"
 	if failed != nil {
 		outcome, level = "failed", "warning"
 	}
-	return u.Audit(source+".server.registry_"+action, apiwrite.M("server_uuid", server.UUID(), "server_name", server.Get("name"), "team_id", server.Get("team_id"),
+	return u.Audit(source+".server.registry_"+action, apiwrite.M("server_uuid", server.UUID, "server_name", server.Name, "team_id", server.TeamID,
 		"registry", registry, "outcome", outcome), level)
 }
 

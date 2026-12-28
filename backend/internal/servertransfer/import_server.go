@@ -7,7 +7,9 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/logdrain"
+	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
 
 const legacyUnknownHostStatus = 503 // Server::LEGACY_UNKNOWN_HOST_STATUS
@@ -225,7 +227,7 @@ func (i *importer) sharedVariables(list any, kind, column string, id int64) {
 	for _, value := range Values(list) {
 		variable := asMap(value)
 		if kind != "server" && variable.Get("key") != nil &&
-			must(i.Exists("shared_environment_variables WHERE type=$1 AND "+column+"=$2 AND key=$3", kind, id, text1(variable.Get("key")))) {
+			must(models.Exists[models.SharedEnvironmentVariable](i.Ctx, "type=$1 AND "+column+"=$2 AND key=$3", kind, id, text1(variable.Get("key")))) {
 			continue
 		}
 		i.sharedVariable(variable, kind, column, id)
@@ -237,7 +239,7 @@ func (i *importer) teamVariables(list []any) {
 	for _, value := range list {
 		variable := asMap(value)
 		key := text1(variable.Get("key"))
-		if must(i.Exists("shared_environment_variables WHERE type='team' AND team_id=$1 AND key=$2", i.Team, key)) {
+		if must(models.Exists[models.SharedEnvironmentVariable](i.Ctx, "type='team' AND team_id=$1 AND key=$2", i.Team, key)) {
 			i.warn("Team shared variable %s already exists on this instance. It keeps its value here, which can differ from the value on the source instance.", key)
 			continue
 		}
@@ -256,18 +258,18 @@ func (i *importer) sharedVariable(variable *apiwrite.Map, kind, column string, i
 
 func (i *importer) project(payload *apiwrite.Map) {
 	uuid := i.wanted(payload)
-	project := i.find("project", "uuid=$1 AND team_id=$2", uuid, i.Team)
+	project := must(models.First[models.Project](i.Ctx, "id", "uuid=$1 AND team_id=$2", uuid, i.Team))
 	if project == nil {
 		name := payload.Get("name")
 		if !apiwrite.Bool(name) {
 			name = must(apiwrite.RandomName())
 		}
-		project = must(i.Create("project", apiwrite.M("uuid", i.freeUUID("project", uuid, 0), "name", name, "description", payload.Get("description"), "team_id", i.Team)))
+		project = must(models.Create[models.Project](i.Ctx, apiwrite.M("uuid", i.freeUUID("project", uuid, 0), "name", name, "description", payload.Get("description"), "team_id", i.Team)))
 		i.count("projects", 1)
 	}
-	i.sharedVariables(payload.Get("shared_environment_variables"), "project", "project_id", project.ID())
+	i.sharedVariables(payload.Get("shared_environment_variables"), "project", "project_id", project.ID)
 	// An icon that the project already has on this instance is kept.
-	if icon := payload.Get("icon"); isList(icon) && !filled(project.Get("icon_path")) {
+	if icon := payload.Get("icon"); isList(icon) && !filled(phpvalue.OrEmpty(project.IconPath)) {
 		i.icons = append(i.icons, projectIcon{project, asMap(icon)})
 	}
 	for _, sent := range Values(payload.Get("environments")) {
@@ -287,26 +289,24 @@ func (i *importer) project(payload *apiwrite.Map) {
 	}
 }
 
-func (i *importer) environment(payload *apiwrite.Map, project *apiwrite.Record) *apiwrite.Record {
+func (i *importer) environment(payload *apiwrite.Map, project *models.Project) *models.Environment {
 	uuid, name := i.wanted(payload), text1(get(payload, "name", "production"))
-	environment := i.find("environment", "uuid=$1 AND project_id=$2", uuid, project.ID())
+	environment := must(models.First[models.Environment](i.Ctx, "id", "uuid=$1 AND project_id=$2", uuid, project.ID))
 	if environment == nil {
-		if environment = i.find("environment", "project_id=$1 AND name=$2", project.ID(), name); environment != nil {
+		if environment = must(models.First[models.Environment](i.Ctx, "id", "project_id=$1 AND name=$2", project.ID, name)); environment != nil {
 			if i.Preserve && i.freeUUID("environment", uuid, 0) == uuid {
-				check1(environment.Set("uuid", uuid))
-				check1(i.Save(environment))
+				check1(models.Update(i.Ctx, environment, apiwrite.M("uuid", uuid)))
 			}
 			if filled(payload.Get("description")) {
-				check1(environment.Set("description", payload.Get("description")))
-				check1(i.Save(environment))
+				check1(models.Update(i.Ctx, environment, apiwrite.M("description", payload.Get("description"))))
 			}
 		} else {
-			environment = must(i.Create("environment", apiwrite.M("uuid", i.freeUUID("environment", uuid, 0), "name", name, "description", payload.Get("description"),
-				"project_id", project.ID())))
+			environment = must(models.Create[models.Environment](i.Ctx, apiwrite.M("uuid", i.freeUUID("environment", uuid, 0), "name", name, "description", payload.Get("description"),
+				"project_id", project.ID)))
 			i.count("environments", 1)
 		}
 	}
-	i.sharedVariables(payload.Get("shared_environment_variables"), "environment", "environment_id", environment.ID())
+	i.sharedVariables(payload.Get("shared_environment_variables"), "environment", "environment_id", environment.ID)
 	return environment
 }
 
@@ -320,8 +320,8 @@ func (i *importer) resource(uuid string) *apiwrite.Record {
 	return nil
 }
 
-func (i *importer) canvasPositions(sent *apiwrite.Map, environment *apiwrite.Record) {
-	positions, found := asMap(environment.Get("canvas_positions")), false
+func (i *importer) canvasPositions(sent *apiwrite.Map, environment *models.Environment) {
+	positions, found := asMap(environment.CanvasPositions.Decode()), false
 	for _, uuid := range sent.Keys() {
 		if resource := i.resource(uuid); resource != nil {
 			positions.Set(resource.UUID(), sent.Get(uuid))
@@ -329,21 +329,20 @@ func (i *importer) canvasPositions(sent *apiwrite.Map, environment *apiwrite.Rec
 		}
 	}
 	if found {
-		check1(environment.Set("canvas_positions", positions))
-		check1(i.Save(environment))
+		check1(models.Update(i.Ctx, environment, apiwrite.M("canvas_positions", positions)))
 	}
 }
 
 // resourceLinks imports the links between two resources of the environment. The user who drew one is a user of the
 // source instance, so created_by stays empty.
-func (i *importer) resourceLinks(links []any, environment *apiwrite.Record) {
+func (i *importer) resourceLinks(links []any, environment *models.Environment) {
 	end := func(value any) *apiwrite.Record {
 		kind, _ := at(value, "kind").(string)
 		if !slices.Contains([]string{"application", "database", "service"}, kind) {
 			return nil
 		}
 		record := i.made[kind][text1(at(value, "uuid"))]
-		if record == nil || apiwrite.Int(record.Raw("environment_id")) != environment.ID() {
+		if record == nil || apiwrite.Int(record.Raw("environment_id")) != environment.ID {
 			return nil
 		}
 		return record
@@ -352,11 +351,10 @@ func (i *importer) resourceLinks(links []any, environment *apiwrite.Record) {
 		link := asMap(value)
 		source, target := end(link.Get("source")), end(link.Get("target"))
 		if source == nil || target == nil || source.Model.Type == target.Model.Type && source.ID() == target.ID() {
-			i.warn("A link between resources on the canvas of environment %s was not imported, because one of its resources was not imported.", environment.Text("name"))
+			i.warn("A link between resources on the canvas of environment %s was not imported, because one of its resources was not imported.", environment.Name)
 			continue
 		}
-		if must(i.Exists("resource_links WHERE environment_id=$1 AND source_type=$2 AND source_id=$3 AND target_type=$4 AND target_id=$5",
-			environment.ID(), source.Model.Class, source.ID(), target.Model.Class, target.ID())) {
+		if must(models.Exists[models.ResourceLink](i.Ctx, "environment_id=$1 AND source_type=$2 AND source_id=$3 AND target_type=$4 AND target_id=$5", environment.ID, source.Model.Class, source.ID(), target.Model.Class, target.ID())) {
 			continue
 		}
 		var label any
@@ -367,7 +365,7 @@ func (i *importer) resourceLinks(links []any, environment *apiwrite.Record) {
 			}
 			label = text
 		}
-		i.create("resource_link", i.freeUUID("resource_link", i.wanted(link), 0), apiwrite.M("environment_id", environment.ID(), "source_type", source.Model.Class,
+		i.create("resource_link", i.freeUUID("resource_link", i.wanted(link), 0), apiwrite.M("environment_id", environment.ID, "source_type", source.Model.Class,
 			"source_id", source.ID(), "target_type", target.Model.Class, "target_id", target.ID(), "label", label, "created_by", nil))
 	}
 }

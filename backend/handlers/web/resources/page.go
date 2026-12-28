@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/models"
 )
 
 // Page is one request for an application, a database or a service: its webplace.Place with the transaction of the request.
@@ -22,9 +23,9 @@ type Page struct {
 	TeamID               int64
 	Access               *webauth.Access
 
-	link       *apiwrite.Record
+	link       *models.EnvironmentConfigLink
 	linkLoaded bool
-	settings   *apiwrite.Record
+	settings   *models.ApplicationSetting
 	host       *Host
 }
 
@@ -84,15 +85,15 @@ func (p *Page) CanIgnoringFile() bool { return p.Place.Allows("write") }
 func (p *Page) Authorize(ability string) error { return p.Place.Authorize(ability) }
 
 // configLink is ManagedResources::link(): the coolify.json link that manages the resource, or nil.
-func (p *Page) configLink() (*apiwrite.Record, error) {
+func (p *Page) configLink() (*models.EnvironmentConfigLink, error) {
 	if p.linkLoaded || p.Record.Raw("config_key") == nil {
 		return p.link, nil
 	}
-	link, err := webplace.First(p.Unit, "environment_config_link", "id", "environment_id=$1", p.Environment.ID)
+	link, err := models.First[models.EnvironmentConfigLink](p.Unit.Ctx, "id", "environment_id=$1", p.Environment.ID)
 	if err != nil {
 		return nil, err
 	}
-	if link != nil && link.Raw("suspended_at") == nil {
+	if link != nil && link.SuspendedAt == nil {
 		p.link = link
 	}
 	p.linkLoaded = true
@@ -100,21 +101,17 @@ func (p *Page) configLink() (*apiwrite.Record, error) {
 }
 
 // Settings are the settings of the application, or nil.
-func (p *Page) Settings() (*apiwrite.Record, error) {
+func (p *Page) Settings() (*models.ApplicationSetting, error) {
 	if p.settings != nil {
 		return p.settings, nil
 	}
-	settings, err := webplace.First(p.Unit, "application_setting", "id", "application_id=$1", p.Record.ID())
-	p.settings = settings
-	return settings, err
+	return p.freshSettings()
 }
 
-func (p *Page) setting(name string) (any, error) {
-	settings, err := p.Settings()
-	if err != nil || settings == nil {
-		return nil, err
-	}
-	return settings.Raw(name), nil
+func (p *Page) freshSettings() (settings *models.ApplicationSetting, err error) {
+	settings, err = models.First[models.ApplicationSetting](p.Unit.Ctx, "id", "application_id=$1", p.Record.ID())
+	p.settings = settings
+	return settings, err
 }
 
 // write runs fn in the transaction of one request.

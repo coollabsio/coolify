@@ -14,11 +14,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"app/internal/config"
 	"app/internal/cryptreader"
 	"app/internal/nophp"
 	"github.com/redis/go-redis/v9"
@@ -112,7 +112,8 @@ func FromEnv() (*Queue, error) { return FromEnvWith(func(*redis.Options) {}) }
 
 // FromEnvWith is FromEnv with other options for the Redis connection.
 func FromEnvWith(change func(*redis.Options)) (*Queue, error) {
-	options, err := redis.ParseURL(os.Getenv("COOLIFY_QUEUE_URL"))
+	settings := config.Get()
+	options, err := redis.ParseURL(settings.QueueURL)
 	if err != nil {
 		return nil, errors.New("set COOLIFY_QUEUE_URL to the Laravel queue database")
 	}
@@ -123,8 +124,8 @@ func FromEnvWith(change func(*redis.Options)) (*Queue, error) {
 	}
 	return New(Config{
 		Redis: redis.NewClient(options), Key: key,
-		Prefix: os.Getenv("REDIS_PREFIX"), HorizonPrefix: os.Getenv("HORIZON_PREFIX"),
-		GoJobs: strings.Split(os.Getenv("COOLIFY_GO_JOBS"), ","),
+		Prefix: settings.RedisPrefix, HorizonPrefix: settings.HorizonPrefix,
+		GoJobs: settings.Worker.GoJobs,
 	})
 }
 

@@ -148,7 +148,7 @@ func (c *Console) reencryptColumn(current *crypt.Encrypter, column encryptedColu
 
 // regenerateSentinelTokens replaces the tokens that are encrypted text themselves. Saving one restarts Sentinel with it.
 func (c *Console) regenerateSentinelTokens(current *crypt.Encrypter, dryRun bool) (count int, err error) {
-	ids, err := c.ids(`SELECT s.id FROM servers s WHERE s.deleted_at IS NULL ORDER BY s.id`)
+	ids, err := c.serverIDs()
 	for _, id := range ids {
 		if err := c.Write.InTx(c, func(u *apiwrite.Unit) error {
 			settings, err := u.ServerSettings(id)

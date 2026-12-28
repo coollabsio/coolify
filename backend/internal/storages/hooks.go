@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/models"
 )
 
 func init() {
@@ -17,7 +18,7 @@ func init() {
 	})
 	apiwrite.RegisterHook(kind, "created", created)
 	apiwrite.RegisterHook(kind, "deleting", func(u *apiwrite.Unit, volume *apiwrite.Record) error {
-		found, err := u.Exists("scheduled_volume_backups WHERE backupable_type=$1 AND backupable_id=$2", morph, volume.ID())
+		found, err := models.Exists[models.ScheduledVolumeBackup](u.Ctx, "backupable_type=$1 AND backupable_id=$2", morph, volume.ID())
 		if err == nil && found {
 			err = errors.New("delete the backup schedule and the archives of the directory before the directory")
 		}

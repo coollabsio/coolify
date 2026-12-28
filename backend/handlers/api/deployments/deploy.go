@@ -11,6 +11,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/deployresource"
+	"app/models"
 )
 
 const maxTargets = 100 // DeployController::MAX_DEPLOY_TARGETS
@@ -35,7 +36,7 @@ func Deploy(c *apiwrite.Call) (*apiwrite.Response, error) {
 		o.Cancel = deployqueue.Cancel(apiwrite.Lower(apiwrite.Trim(in.Text("cancel_previous"))))
 	}
 	if text := apiwrite.Trim(in.Text("docker_tag")); apiwrite.Bool(text) {
-		o.Tag = text
+		o.Tag = &text
 	}
 	byUUID, byTag := apiwrite.Bool(uuids), apiwrite.Bool(tags)
 	switch {
@@ -47,7 +48,7 @@ func Deploy(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return refuse("You can only use uuid or tag, not both.")
 	case byTag && o.PullRequest != 0:
 		return refuse("You can only use tag or pr, not both.")
-	case o.Tag != nil && !literalTag.MatchString(o.Tag.(string)):
+	case o.Tag != nil && !literalTag.MatchString(*o.Tag):
 		return refuse("docker_tag must be a valid Docker tag: letters, digits, underscores, periods, and dashes, at most 128 characters.")
 	case o.Tag != nil && o.PullRequest == 0:
 		return refuse("docker_tag requires pull_request_id.")
@@ -140,11 +141,11 @@ func findTarget(c *apiwrite.Call, uuid string) (*apiwrite.Resource, error) {
 	if err != nil || part == nil {
 		return nil, err
 	}
-	services, err := c.List("service", "id", "id=$1", part.Raw("service_id"))
+	services, err := models.List[models.Service](c.Ctx, "id", "id=$1", part.Raw("service_id"))
 	if err != nil || len(services) == 0 {
 		return nil, err
 	}
-	service, err := c.Find("service", services[0].UUID())
+	service, err := c.Find("service", services[0].UUID)
 	if apiwrite.IsNotFound(err) {
 		return nil, nil
 	}
@@ -157,7 +158,7 @@ func findTarget(c *apiwrite.Call, uuid string) (*apiwrite.Resource, error) {
 func deployTags(c *apiwrite.Call, names []string, o deployresource.Options) (*apiwrite.Response, error) {
 	messages, details := []any{}, []any{}
 	for _, name := range names {
-		tags, err := c.List("tag", "id", "name=$1 AND team_id=$2", name, c.P.TeamID)
+		tags, err := models.List[models.Tag](c.Ctx, "id", "team_id=$1 AND name=$2", c.P.TeamID, name)
 		if err != nil {
 			return nil, err
 		}
@@ -166,7 +167,7 @@ func deployTags(c *apiwrite.Call, names []string, o deployresource.Options) (*ap
 		}
 		found := false
 		for _, kind := range []string{"application", "service"} {
-			resources, err := c.List(kind, "id", "id IN (SELECT taggable_id FROM taggables WHERE tag_id=$1 AND taggable_type=$2)", tags[0].ID(), c.New(kind).Model.Class)
+			resources, err := c.List(kind, "id", "id IN (SELECT taggable_id FROM taggables WHERE tag_id=$1 AND taggable_type=$2)", tags[0].ID, c.New(kind).Model.Class)
 			if err != nil {
 				return nil, err
 			}

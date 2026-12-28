@@ -11,6 +11,7 @@ import (
 	"app/internal/accounts"
 	"app/internal/apiwrite"
 	"app/internal/jobs/hooks"
+	"app/models"
 )
 
 func init() {
@@ -126,7 +127,7 @@ func (c *Console) subscriptionsOf(billing hooks.Billing, email string, plans []a
 			continue
 		}
 		deleted = append(deleted, plan.ID)
-		found, err := c.texts(`SELECT stripe_customer_id FROM subscriptions WHERE team_id=$1 AND stripe_customer_id IS NOT NULL`, plan.ID)
+		found, err := models.Pluck[models.Subscription, string](c, "stripe_customer_id", "", "team_id=$1 AND stripe_customer_id IS NOT NULL", plan.ID)
 		if err != nil {
 			return nil, err
 		}

@@ -13,6 +13,7 @@ import (
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/models"
 )
 
 const morph = `App\Models\`
@@ -337,23 +338,27 @@ func (s *Scope) ignores() ([]inertia.Props, error) {
 	if s.Kind != "team" {
 		where, order, args = "team_id=$1 AND (resource_id IS NULL OR "+ignoredFor+")", "resource_id IS NULL, created_at DESC", append(args, s.ownKeys(parts))
 	}
-	list, err := s.Unit.List("image_scan_ignore", order, where, args...)
+	list, err := models.List[models.ImageScanIgnore](s.Unit.Ctx, order, where, args...)
 	if err != nil {
 		return nil, err
 	}
 	for _, ignore := range list {
-		teamWide, expires, setFor := ignore.Raw("resource_id") == nil, "Never", "All team resources"
-		if ignore.Raw("expires_at") != nil {
-			expires = apiwrite.String(ignore.Raw("expires_at"))[:len(time.DateOnly)]
+		teamWide, expires, setFor := ignore.ResourceID == nil, "Never", "All team resources"
+		if ignore.ExpiresAt != nil {
+			expires = ignore.ExpiresAt.Format(time.DateOnly)
 		}
 		if !teamWide {
+			class := ""
+			if ignore.ResourceType != nil {
+				class = *ignore.ResourceType
+			}
 			var known bool
-			if setFor, known = names[ownerKey(ignore.Text("resource_type"), ignore.Raw("resource_id"))]; !known {
+			if setFor, known = names[ownerKey(class, *ignore.ResourceID)]; !known {
 				setFor = "This resource"
 			}
 		}
-		rows = append(rows, inertia.P("uuid", ignore.UUID(), "vulnerabilityId", ignore.Get("vulnerability_id"), "package", ignore.Get("package"),
-			"reason", ignore.Text("reason"), "expires", expires, "setFor", setFor, "isTeamWide", teamWide))
+		rows = append(rows, inertia.P("uuid", ignore.UUID, "vulnerabilityId", ignore.VulnerabilityID, "package", ignore.Package,
+			"reason", ignore.Reason, "expires", expires, "setFor", setFor, "isTeamWide", teamWide))
 	}
 	return rows, nil
 }
@@ -385,16 +390,19 @@ func (s *Scope) State() (inertia.Props, error) {
 }
 
 // OwnIgnore finds an ignore that the page of the scope can remove.
-func (s *Scope) OwnIgnore(uuid string) (*apiwrite.Record, error) {
+func (s *Scope) OwnIgnore(uuid string) (*models.ImageScanIgnore, error) {
+	ignore := func(where string, args ...any) (*models.ImageScanIgnore, error) {
+		return models.First[models.ImageScanIgnore](s.Unit.Ctx, "id", where, args...)
+	}
 	switch {
 	case s.Kind == "team":
-		return webplace.First(s.Unit, "image_scan_ignore", "id", "team_id=$1 AND resource_id IS NULL AND uuid=$2", *s.Team, uuid)
+		return ignore("team_id=$1 AND resource_id IS NULL AND uuid=$2", *s.Team, uuid)
 	case s.isResource():
 		parts, err := s.parts()
 		if err != nil {
 			return nil, err
 		}
-		return webplace.First(s.Unit, "image_scan_ignore", "id", "team_id=$1 AND "+ignoredFor+" AND uuid=$3", *s.Team, s.ownKeys(parts), uuid)
+		return ignore("team_id=$1 AND "+ignoredFor+" AND uuid=$3", *s.Team, s.ownKeys(parts), uuid)
 	}
 	return nil, nil
 }

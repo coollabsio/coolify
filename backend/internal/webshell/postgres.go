@@ -2,11 +2,11 @@ package webshell
 
 import (
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"app/internal/config"
 	"app/internal/inertia"
 	"app/internal/webauth"
 )
@@ -44,7 +44,7 @@ func InstancePostgres(c *webauth.Context) (*Postgres, error) {
 	host := postgresContainer // The database container of the development setup has another name.
 	if c.App.Env != "local" {
 		host = ""
-		if dsn, err := url.Parse(os.Getenv("DATABASE_URL")); err == nil {
+		if dsn, err := url.Parse(config.Get().Database.URL); err == nil {
 			host = dsn.Hostname()
 		}
 	}

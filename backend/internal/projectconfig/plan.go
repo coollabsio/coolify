@@ -12,8 +12,10 @@ import (
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/envvars"
 	"app/internal/export"
+	"app/models"
 )
 
 // Context is an ApplyContext. Call is the request of the actor, or a call without a request in a job.
@@ -40,17 +42,9 @@ func WithoutActor(u *apiwrite.Unit, link *Link) *Context {
 }
 
 func newContext(c *Context) *Context {
-	c.reader = export.NewReader(c.Ctx, c.Tx, c.Crypt, root())
+	c.reader = export.NewReader(c.Ctx, c.Tx, c.Crypt, config.Get().Paths.Root)
 	c.values = map[int]*apiwrite.Map{}
 	return c
-}
-
-// root is the directory of the PHP application.
-func root() string {
-	if dir := os.Getenv("COOLIFY_ROOT"); dir != "" {
-		return dir
-	}
-	return ".."
 }
 
 // Change is one planned change. A change of a variable has no values.
@@ -114,7 +108,7 @@ func (m *managed) remove(key string) {
 
 func (c *Context) load() (*managed, error) {
 	var err error
-	if c.stored, err = c.reader.Resources(c.Link.Environment.ID()); err != nil {
+	if c.stored, err = c.reader.Resources(c.Link.Environment.ID); err != nil {
 		return nil, err
 	}
 	m := &managed{at: map[string]int{}}
@@ -379,7 +373,7 @@ func (c *Context) missingRequired(d Desired, current *export.Stored) ([]string, 
 			continue
 		}
 		if current != nil {
-			rows, err := c.List("environment_variable", "id", "resourceable_type=$1 AND resourceable_id=$2 AND key=$3 AND NOT is_preview", current.Class(), current.ID(), one.key)
+			rows, err := models.List[models.EnvironmentVariable](c.Ctx, "id", "resourceable_type=$1 AND resourceable_id=$2 AND key=$3 AND NOT is_preview", current.Class(), current.ID(), one.key)
 			if err != nil {
 				return nil, err
 			}
@@ -441,7 +435,7 @@ func keysOf(values ...any) []string {
 }
 
 var schemas = sync.OnceValues(func() (any, error) {
-	raw, err := os.ReadFile(filepath.Join(root(), "public", "schemas", "coolify.v1.json"))
+	raw, err := os.ReadFile(filepath.Join(config.Get().Paths.Root, "public", "schemas", "coolify.v1.json"))
 	if err != nil {
 		return nil, err
 	}

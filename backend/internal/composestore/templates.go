@@ -16,6 +16,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/config"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -90,7 +91,7 @@ func Templates(u *apiwrite.Unit) (map[string]*Template, error) {
 }
 
 func templatesFile() string {
-	return filepath.Join(root(), "templates", "service-templates-latest.json")
+	return filepath.Join(config.Get().Paths.Root, "templates", "service-templates-latest.json")
 }
 
 // templateSource names the version of the templates, "" without any. raw is nil
@@ -160,7 +161,7 @@ func parseTemplates(raw []byte) (map[string]*Template, error) {
 func templatesURL(version string) string {
 	const base, file = "https://cdn.coollabs.io/coolify/", "service-templates-latest.json"
 	switch {
-	case isDevelopment():
+	case config.Get().Local():
 		return ""
 	case stableRelease.MatchString(version):
 		return base + file
@@ -170,15 +171,6 @@ func templatesURL(version string) string {
 		return base + "nightly/" + file
 	}
 	return ""
-}
-
-func isDevelopment() bool { return os.Getenv("APP_ENV") == "local" }
-
-func root() string {
-	if root := os.Getenv("COOLIFY_ROOT"); root != "" {
-		return root
-	}
-	return ".."
 }
 
 // serializedStrings reads a serialized PHP array that has only strings.

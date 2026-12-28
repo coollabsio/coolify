@@ -27,12 +27,11 @@ elif (( $# > 0 )); then
     fi
 fi
 source scripts/laravel-go-containers.sh
-export LARAVEL_GO_WORKER="$work/worker" LARAVEL_GO_COOLIFY="$work/coolify"
+export LARAVEL_GO_COOLIFY="$work/coolify"
 (
     cd backend
-    go build -p 2 -o "$LARAVEL_GO_WORKER" ./cmd/worker
     go build -p 2 -o "$LARAVEL_GO_COOLIFY" ./cmd/coolify
-    if (( $# == 0 )); then go test -p 2 -race -count=1 ./internal/handoff ./internal/live ./cmd/worker; fi
+    if (( $# == 0 )); then go test -p 2 -race -count=1 ./internal/handoff ./internal/live ./cmd/coolify; fi
 )
 for test in "${tests[@]}"; do
     vendor/bin/pest -c phpunit.pgsql.xml --compact "$test"

@@ -9,6 +9,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/scansettings"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // requested is the scope of the request. The type comes from the route.
@@ -132,7 +133,7 @@ func RemoveIgnore(c *webauth.Context) (*webauth.Response, error) {
 		if err := s.Authorize(); err != nil {
 			return nil, err
 		}
-		if err := s.Unit.Delete(ignore); err != nil {
+		if err := models.Delete(s.Unit.Ctx, ignore); err != nil {
 			return nil, err
 		}
 		if s.Kind == "team" {
@@ -140,7 +141,14 @@ func RemoveIgnore(c *webauth.Context) (*webauth.Response, error) {
 		} else if err := s.Refresh(); err != nil {
 			return nil, err
 		}
-		return []any{"success", nil, "Removed."}, s.Unit.Audit("ui.image_scan.ignore_removed", apiwrite.M("team_id", ignore.Raw("team_id"), "scope", s.Kind,
-			"scope_uuid", s.UUID, "vulnerability_id", ignore.Get("vulnerability_id"), "package", ignore.Get("package")))
+		return []any{"success", nil, "Removed."}, s.Unit.Audit("ui.image_scan.ignore_removed", apiwrite.M("team_id", ignore.TeamID, "scope", s.Kind,
+			"scope_uuid", s.UUID, "vulnerability_id", optional(ignore.VulnerabilityID), "package", optional(ignore.Package)))
 	})
+}
+
+func optional(text *string) any {
+	if text == nil {
+		return nil
+	}
+	return *text
 }

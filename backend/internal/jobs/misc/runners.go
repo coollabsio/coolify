@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -15,11 +14,13 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/gitsource"
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/stopping"
+	"app/models"
 )
 
 func init() {
@@ -122,7 +123,7 @@ func loadRunnerConfigs(ctx context.Context, db querier, where string, args ...an
 		}
 		c.labels = texts(labels)
 		if strings.TrimSpace(c.image) == "" {
-			c.image = cmp.Or(os.Getenv("GITHUB_RUNNER_IMAGE"), "ghcr.io/actions/actions-runner:latest")
+			c.image = cmp.Or(config.Get().Images.Runner, "ghcr.io/actions/actions-runner:latest")
 		}
 		out = append(out, c)
 	}
@@ -135,7 +136,7 @@ func pushRunnerJob(ctx context.Context, d *live.Deps, class string, delay time.D
 
 // provisionQueued starts the oldest queued executions of a GitHub App.
 func provisionQueued(ctx context.Context, d *live.Deps, app int64) error {
-	ids, err := column[int64](ctx, d.DB, `SELECT id FROM github_runner_executions WHERE github_app_id=$1 AND status='queued' ORDER BY id LIMIT 10`, app)
+	ids, err := models.Pluck[models.GithubRunnerExecution, int64](d.Write.Context(ctx), "id", "id LIMIT 10", "github_app_id=$1 AND status='queued'", app)
 	if err != nil {
 		return err
 	}
@@ -200,10 +201,11 @@ func reserveRunner(ctx context.Context, d *live.Deps, id int64) (execution *runn
 				server.IP == "host.docker.internal" || server.ID == 0 || !environment(d).Functional(server.Server) {
 				continue
 			}
-			var occupied int64
-			if err := u.Tx.QueryRowContext(ctx, `SELECT count(*) FROM github_runner_executions WHERE github_runner_config_id=$1 AND `+occupying, c.id).Scan(&occupied); err != nil {
+			count, err := models.Count[models.GithubRunnerExecution](u.Ctx, "github_runner_config_id=$1 AND "+occupying, c.id)
+			if err != nil {
 				return err
 			}
+			occupied := int64(count)
 			if occupied < c.maxRunners && (config == nil || occupied < least) {
 				config, least = c, occupied
 			}
@@ -237,11 +239,10 @@ func startRunner(ctx context.Context, d *live.Deps, execution *runnerExecution, 
 	if err != nil {
 		return err
 	}
-	groups, err := column[int64](ctx, d.DB, `SELECT coalesce(runner_group_id, 0) FROM github_apps WHERE id=$1`, execution.app)
+	group, err := runnerGroup(ctx, d, execution.app)
 	if err != nil {
 		return err
 	}
-	group := groups[0]
 	if group == 0 {
 		if group, err = api.createGroup(ctx); err != nil {
 			return err
@@ -539,7 +540,7 @@ func reconcileServer(ctx context.Context, d *live.Deps, s *stopping.Server) erro
 	}
 	orphans := slices.DeleteFunc(order, func(uuid string) bool { return known[uuid] || foreign[uuid] })
 	// One host can be more than one server in Coolify, so the list also has the runners of the others.
-	occupied, err := column[string](ctx, d.DB, `SELECT uuid FROM github_runner_executions WHERE uuid=ANY($1) AND `+occupying, append([]string{}, orphans...))
+	occupied, err := models.Pluck[models.GithubRunnerExecution, string](d.Write.Context(ctx), "uuid", "", "uuid=ANY($1) AND "+occupying, append([]string{}, orphans...))
 	if err != nil {
 		return err
 	}
@@ -576,11 +577,8 @@ func runnerFailure(ctx context.Context, d *live.Deps, e *runnerExecution, state 
 	if !e.config.Valid {
 		return "", "", nil
 	}
-	var idle, job int64
-	if err := d.DB.QueryRowContext(ctx, `SELECT idle_timeout, job_timeout FROM github_runner_configs WHERE id=$1`, e.config.Int64).Scan(&idle, &job); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			err = nil
-		}
+	config, err := models.Find[models.GithubRunnerConfig](d.Write.Context(ctx), e.config.Int64)
+	if err != nil || config == nil {
 		return "", "", err
 	}
 	since := func(at sql.NullTime) time.Time {
@@ -590,10 +588,10 @@ func runnerFailure(ctx context.Context, d *live.Deps, e *runnerExecution, state 
 		return e.updated
 	}
 	switch {
-	case e.status == "idle" && before(since(e.ready), idle):
-		return "cancelled", fmt.Sprintf("No job was assigned to the runner within %d minutes.", idle), nil
-	case e.status == "running" && before(since(e.startedAt), job):
-		return "timed_out", fmt.Sprintf("The job ran longer than %d minutes.", job), nil
+	case e.status == "idle" && before(since(e.ready), config.IdleTimeout):
+		return "cancelled", fmt.Sprintf("No job was assigned to the runner within %d minutes.", config.IdleTimeout), nil
+	case e.status == "running" && before(since(e.startedAt), config.JobTimeout):
+		return "timed_out", fmt.Sprintf("The job ran longer than %d minutes.", config.JobTimeout), nil
 	}
 	return "", "", nil
 }
@@ -610,8 +608,7 @@ func reconcileQueued(ctx context.Context, d *live.Deps) error {
 		if err != nil {
 			return err
 		}
-		late, err := column[int64](ctx, d.DB, `SELECT id FROM github_runner_executions WHERE status='queued' AND github_app_id=$1 AND coalesce(queued_at, created_at)<$2::timestamp ORDER BY id`,
-			app, d.Now().Add(-time.Duration(wait[0])*time.Minute).UTC().Format(time.DateTime))
+		late, err := models.Pluck[models.GithubRunnerExecution, int64](d.Write.Context(ctx), "id", "id", "status='queued' AND github_app_id=$1 AND coalesce(queued_at, created_at)<$2::timestamp", app, d.Now().Add(-time.Duration(wait[0])*time.Minute).UTC().Format(time.DateTime))
 		if err != nil {
 			return err
 		}

@@ -6,6 +6,7 @@ import (
 	"app/internal/application"
 	"app/internal/deployqueue"
 	"app/internal/dns"
+	"app/models"
 )
 
 // AuthorizeBuildPlan checks a new application on a server that only deploys. useBuildServers checks its setting.
@@ -42,11 +43,11 @@ func Persist(c *apiwrite.Call, at Place, attributes *apiwrite.Map, static any, r
 		return nil, err
 	}
 	if static != nil {
-		settings, err := c.Load("application_setting", "application_id=$1", app.ID())
+		settings, err := models.Load[models.ApplicationSetting](c.Ctx, "application_id=$1", app.ID())
 		if err != nil {
 			return nil, err
 		}
-		if err := SaveSetting(c, settings, "is_static", static); err != nil {
+		if err := models.Update(c.Ctx, settings, apiwrite.M("is_static", static)); err != nil {
 			return nil, err
 		}
 	}

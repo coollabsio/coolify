@@ -13,6 +13,7 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/envvars"
+	"app/models"
 
 	"go.laravel.com/str"
 )
@@ -95,13 +96,13 @@ func init() {
 		return err
 	})
 	apiwrite.RegisterHook("application", "created", func(u *apiwrite.Unit, app *apiwrite.Record) error {
-		if _, err := u.Create("application_setting", apiwrite.M("application_id", app.ID(), "use_build_secrets", true)); err != nil {
+		if _, err := models.Create[models.ApplicationSetting](u.Ctx, apiwrite.M("application_id", app.ID(), "use_build_secrets", true)); err != nil {
 			return err
 		}
 		if app.Raw("build_pack") != "nixpacks" {
 			return nil
 		}
-		_, err := u.Create("environment_variable", apiwrite.M("key", "NIXPACKS_NODE_VERSION", "value", "22", "is_multiline", false, "is_literal", false,
+		_, err := models.Create[models.EnvironmentVariable](u.Ctx, apiwrite.M("key", "NIXPACKS_NODE_VERSION", "value", "22", "is_multiline", false, "is_literal", false,
 			"is_buildtime", true, "is_runtime", false, "is_preview", false, "resourceable_type", app.Model.Class, "resourceable_id", app.ID()))
 		return err
 	})

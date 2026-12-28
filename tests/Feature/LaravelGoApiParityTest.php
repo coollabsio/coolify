@@ -111,7 +111,7 @@ it('serves the same health, version and team-scoped project responses through PH
 
     $goRequest = function (string $path, ?string $token) use ($headers, $goEnvironment): array {
         $result = Process::timeout(15)->env($goEnvironment())->input(json_encode(['method' => 'GET', 'path' => $path, 'headers' => $headers($token)], JSON_THROW_ON_ERROR))
-            ->run([getenv('LARAVEL_GO_BINARY'), '--request']);
+            ->run([getenv('LARAVEL_GO_COOLIFY'), 'api', '--request']);
 
         $this->assertTrue($result->successful(), "Go request failed for $path");
         $this->assertSame('', $result->errorOutput(), "Go reported a side effect error for $path");
@@ -356,4 +356,4 @@ it('serves the same health, version and team-scoped project responses through PH
     $compare('/api/v1/health', 503);
     config(['constants.migration.is_migration_enabled' => false]);
     $compare('/api/health', 200);
-})->skip(! getenv('LARAVEL_GO_BINARY'), 'Requires the Go pilot binary and phpunit.pgsql.xml.');
+})->skip(! getenv('LARAVEL_GO_COOLIFY'), 'Requires the Go pilot binary and phpunit.pgsql.xml.');

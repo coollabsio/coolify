@@ -14,6 +14,7 @@ import (
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 // Server holds what the tools need.
@@ -109,8 +110,7 @@ func (c *call) visible(t *definition) bool {
 }
 
 func (c *call) hasGithubApp() bool {
-	var found bool
-	err := c.s.DB.QueryRowContext(c.ctx, "SELECT EXISTS(SELECT 1 FROM github_apps)").Scan(&found)
+	found, err := models.Exists[models.GithubApp](c.s.Write.Context(c.ctx), "true")
 	if err != nil {
 		c.s.report(err)
 	}

@@ -9,6 +9,8 @@ import (
 	"app/internal/compose/php"
 	"app/internal/dns"
 	"app/internal/domains"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 var redirects = []any{"www", "non-www", "both"}
@@ -86,7 +88,11 @@ func UpdatePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 			"warning", "Using the same domain for multiple resources can cause routing conflicts and unpredictable behavior."))
 	}
 
-	previous := dns.HostnamesOf(preview)
+	record, err := models.Record(c.Ctx, preview)
+	if err != nil {
+		return nil, err
+	}
+	previous := dns.HostnamesOf(record)
 	var overrides, domain any
 	if ports != nil {
 		if overrides, err = apiwrite.Decode([]byte(php.EncodeJSON(ports))); err != nil {
@@ -113,23 +119,21 @@ func UpdatePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 		values.Set("docker_compose_domains", php.EncodeJSON(stored))
 		shown = list
 	}
-	for _, name := range values.Keys() {
-		if err := preview.Set(name, values.Get(name)); err != nil {
-			return nil, err
-		}
-	}
-	if err := c.Save(preview); err != nil {
+	if err := record.Fill(values); err != nil {
 		return nil, err
 	}
-	if err := dns.New(c.Unit).QueueReleaseOfRemoved(preview, previous, c.P.TeamID); err != nil {
+	if err := c.Save(record); err != nil {
+		return nil, err
+	}
+	if err := dns.New(c.Unit).QueueReleaseOfRemoved(record, previous, c.P.TeamID); err != nil {
 		return nil, err
 	}
 	if err := c.Audit("api.application.preview_updated", apiwrite.M("team_id", c.P.TeamID, "application_uuid", app.UUID(),
-		"pull_request_id", preview.Get("pull_request_id"), "changed_fields", []any{field})); err != nil {
+		"pull_request_id", preview.PullRequestID, "changed_fields", []any{field})); err != nil {
 		return nil, err
 	}
-	return apiwrite.JSON(200, apiwrite.M("uuid", preview.UUID(), "pull_request_id", preview.Get("pull_request_id"), "domains", preview.Get("fqdn"),
-		"docker_compose_domains", shown, "domain_port_overrides", preview.Get("domain_port_overrides")))
+	return apiwrite.JSON(200, apiwrite.M("uuid", preview.UUID, "pull_request_id", preview.PullRequestID, "domains", preview.FQDN,
+		"docker_compose_domains", shown, "domain_port_overrides", preview.DomainPortOverrides.Decode()))
 }
 
 func withoutPorts(domains *string) []string {
@@ -142,7 +146,7 @@ func withoutPorts(domains *string) []string {
 
 // requestedServices gives every service without a database image, with the
 // domains of the request. A redirect stays when the request does not name one.
-func requestedServices(app *apiwrite.Resource, preview *apiwrite.Record, in apiwrite.Input) ([]serviceDomain, error) {
+func requestedServices(app *apiwrite.Resource, preview *models.ApplicationPreview, in apiwrite.Input) ([]serviceDomain, error) {
 	const field = "docker_compose_domains"
 	names, found, err := compose.PublicServiceNames(app.Text("docker_compose_raw"))
 	if err != nil {
@@ -151,7 +155,7 @@ func requestedServices(app *apiwrite.Resource, preview *apiwrite.Record, in apiw
 	if !found {
 		return nil, apiwrite.InvalidField(field, "The Docker Compose configuration must define at least one service.")
 	}
-	existing, _ := php.DecodeJSON(preview.Text("docker_compose_domains")).(*php.Array)
+	existing, _ := php.DecodeJSON(phpvalue.OrEmpty(preview.DockerComposeDomains)).(*php.Array)
 	redirect := func(name string, item *apiwrite.Map) any {
 		var value any
 		if item != nil && item.Has("redirect") {
@@ -194,13 +198,13 @@ func requestedServices(app *apiwrite.Resource, preview *apiwrite.Record, in apiw
 
 // previewConflicts finds the first other preview of the team that uses one of
 // the domains. A limited token sees only the previews of its applications.
-func previewConflicts(c *apiwrite.Call, preview *apiwrite.Record, urls []string) ([]any, error) {
+func previewConflicts(c *apiwrite.Call, preview *models.ApplicationPreview, urls []string) ([]any, error) {
 	if len(urls) == 0 {
 		return nil, nil
 	}
 	rows, err := c.Tx.QueryContext(c.Ctx, `SELECT v.uuid,v.pull_request_id,v.fqdn,p.uuid,e.uuid,a.uuid FROM application_previews v
  JOIN applications a ON a.id=v.application_id JOIN environments e ON e.id=a.environment_id JOIN projects p ON p.id=e.project_id
- WHERE p.team_id=$1 AND a.deleted_at IS NULL AND v.deleted_at IS NULL AND v.id<>$2 AND v.fqdn IS NOT NULL ORDER BY v.id`, c.P.TeamID, preview.ID())
+ WHERE p.team_id=$1 AND a.deleted_at IS NULL AND v.deleted_at IS NULL AND v.id<>$2 AND v.fqdn IS NOT NULL ORDER BY v.id`, c.P.TeamID, preview.ID)
 	if err != nil {
 		return nil, err
 	}

@@ -15,6 +15,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/remote"
 	"app/internal/storages" // also registers the model events of a storage
+	"app/models"
 	"golang.org/x/text/width"
 )
 
@@ -38,8 +39,8 @@ func FindDestination(c *apiwrite.Call, uuid string) (*Destination, error) {
 		if err != nil {
 			return nil, err
 		}
-		settings, err := c.ServerSettings(servers[0].ID())
-		if err != nil || settings == nil || apiwrite.ServerRole(settings) == "build" {
+		settings, err := models.SettingsOf(c.Ctx, servers[0].ID())
+		if err != nil || settings == nil || settings.EffectiveRole() == "build" {
 			return nil, err
 		}
 		return &Destination{found[0], servers[0]}, nil
@@ -221,7 +222,7 @@ func (c *copier) tags() error {
 // volumes replaces the volumes that the clone got from its created event. name gives the name of a volume that
 // Coolify owns; an external volume keeps its name.
 func (c *copier) volumes(source, clone *apiwrite.Record, name func(string) string) error {
-	if _, err := c.Tx.ExecContext(c.Ctx, "DELETE FROM local_persistent_volumes WHERE resource_type=$1 AND resource_id=$2", clone.Model.Class, clone.ID()); err != nil {
+	if _, err := models.DeleteWhere[models.LocalPersistentVolume](c.Ctx, "resource_type=$1 AND resource_id=$2", clone.Model.Class, clone.ID()); err != nil {
 		return err
 	}
 	list, err := c.children("local_persistent_volume", "resource", source, "id")
@@ -316,14 +317,14 @@ func (c *copier) tasks(owner string) error {
 
 // secretLinks is cloneSecretManagerLinkTo().
 func (c *copier) secretLinks() error {
-	list, err := c.List("secret_manager_link", "id", `resourceable_type=$1 AND resourceable_id=$2
+	list, err := models.List[models.SecretManagerLink](c.Ctx, "id", `resourceable_type=$1 AND resourceable_id=$2
  AND integration_token_id IN (SELECT id FROM integration_tokens WHERE team_id=$3)`, c.Source.Model.Class, c.Source.ID(), c.Team)
 	if err != nil {
 		return err
 	}
 	for _, link := range list {
-		if _, err := c.Create("secret_manager_link", apiwrite.M("name", link.Raw("name"), "integration_token_id", link.Raw("integration_token_id"),
-			"settings", link.Get("settings"), "resourceable_id", c.clone.ID(), "resourceable_type", c.clone.Model.Class)); err != nil {
+		if _, err := models.Create[models.SecretManagerLink](c.Ctx, apiwrite.M("name", link.Name, "integration_token_id", link.IntegrationTokenID,
+			"settings", link.Settings.Decode(), "resourceable_id", c.clone.ID(), "resourceable_type", c.clone.Model.Class)); err != nil {
 			return err
 		}
 	}

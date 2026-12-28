@@ -3,6 +3,7 @@ package operator
 import (
 	"cmp"
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"app/internal/jobs/backups"
 	"app/internal/schedule"
 	"app/internal/scheduler"
+	"app/models"
 )
 
 func init() {
@@ -144,15 +146,14 @@ var presets = map[string]string{"every_minute": "* * * * *", "hourly": "0 * * * 
 func expanded(frequency string) string { return cmp.Or(presets[frequency], frequency) }
 
 func (c *Console) lastScheduled(key string) (string, error) {
-	var at sql.NullTime
-	err := c.DB.QueryRowContext(c, `SELECT last_scheduled_for FROM scheduled_job_states WHERE schedule_key=$1`, key).Scan(&at)
-	if err != nil && err != sql.ErrNoRows || !at.Valid {
-		if err == sql.ErrNoRows {
-			err = nil
-		}
+	at, err := models.Value[models.ScheduledJobState, *time.Time](c, "last_scheduled_for", "schedule_key=$1", key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "never", nil
+	}
+	if err != nil || at == nil {
 		return "never", err
 	}
-	return at.Time.UTC().Format("2006-01-02T15:04:05-07:00"), nil
+	return at.UTC().Format("2006-01-02T15:04:05-07:00"), nil
 }
 
 func diagnoseSchedules(c *Console) error {

@@ -13,6 +13,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/remote"
 	"app/internal/vulnerabilities"
+	"app/models"
 )
 
 const (
@@ -151,14 +152,11 @@ func (c *versionCheck) store(ctx context.Context, image checked, base *checked) 
 	}
 	gone := false
 	err := c.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		rec, err := u.Load("image_scan", "id=$1", c.scan.ID)
-		if gone = rec == nil; gone || err != nil {
+		scan, err := models.Load[models.ImageScan](u.Ctx, "id=$1", c.scan.ID)
+		if gone = scan == nil; gone || err != nil {
 			return err
 		}
-		if err := rec.Set("candidates", fields); err != nil {
-			return err
-		}
-		return cmp.Or(u.Save(rec), vulnerabilities.StoreStatus(u, c.scan.ID, true))
+		return cmp.Or(models.Update(u.Ctx, scan, apiwrite.M("candidates", fields)), vulnerabilities.StoreStatus(u, c.scan.ID, true))
 	})
 	if gone || err != nil {
 		return err

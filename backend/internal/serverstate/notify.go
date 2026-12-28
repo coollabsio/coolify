@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"app/internal/handoff"
+	"app/models"
 )
 
 // Throttle is NotificationThrottle::claim(): it reserves the right to send a notification for a server. With
@@ -46,10 +47,8 @@ func (e *Env) Unthrottle(ctx context.Context, server int64, notification string)
 }
 
 // Throttled is NotificationThrottle::wasSent().
-func (e *Env) Throttled(ctx context.Context, server int64, notification string) (found bool, err error) {
-	err = e.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM notification_throttles WHERE notifiable_type = 'App\Models\Server' AND notifiable_id = $1 AND notification = $2)`,
-		server, `App\Notifications\`+notification).Scan(&found)
-	return found, err
+func (e *Env) Throttled(ctx context.Context, server int64, notification string) (bool, error) {
+	return models.Exists[models.NotificationThrottle](e.Write.Context(ctx), `notifiable_type='App\Models\Server' AND notifiable_id=$1 AND notification=$2`, server, `App\Notifications\`+notification)
 }
 
 // channelEnabled holds isEnabled() of each notification settings model.

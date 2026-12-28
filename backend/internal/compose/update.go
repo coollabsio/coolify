@@ -125,8 +125,11 @@ func (p *parser) writeURL(part *Part, url *declaredURL) {
 	}
 	set := func(key, value string) {
 		// This path never writes the comment of a variable.
-		variable := p.firstOrAdd(key, newVariable{value: &value})
-		p.updateValue(variable, &value)
+		if variable := p.variable(key, false); variable != nil {
+			p.updateValue(variable, &value)
+		} else {
+			p.addVariable(key, false, newVariable{value: &value})
+		}
 	}
 	port := parseURL(first).Port
 	set("SERVICE_URL_"+url.name, urlWithoutPort(first))

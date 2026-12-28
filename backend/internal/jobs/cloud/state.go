@@ -11,6 +11,7 @@ import (
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 // machine is the cloud server behind a managed server.
@@ -37,16 +38,16 @@ func load(ctx context.Context, d *live.Deps, server int64) (*machine, error) {
 			return err
 		}
 		record := found[0]
-		token, err := u.Load("cloud_provider_token", "id=$1", record.Get("cloud_provider_token_id"))
+		token, err := models.Load[models.CloudProviderToken](u.Ctx, "id=$1", record.Get("cloud_provider_token_id"))
 		if err != nil || token == nil {
 			return err
 		}
-		names, known := columns[token.Text("provider")]
+		names, known := columns[token.Provider]
 		if !known || !apiwrite.Bool(record.Get(names[0])) {
 			return nil
 		}
-		m = &machine{provider: token.Text("provider"), id: record.Get(names[0]), status: record.Get(names[1])}
-		if m.token, known = token.Get("token").(string); !known {
+		m = &machine{provider: token.Provider, id: record.Get(names[0]), status: record.Get(names[1])}
+		if m.token, err = token.Token.Open(u.Crypt); err != nil {
 			return errors.New("cannot decrypt the cloud provider token")
 		}
 		return nil

@@ -2,18 +2,19 @@ package deployqueue
 
 import (
 	"log"
-	"os"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/dockerconf"
 	"app/internal/remote"
+	"app/models"
 )
 
 // MarkCancelled is the query update of the API and MCP cancel paths, which fires
 // no model event. It reports false when the deployment already ended.
-func MarkCancelled(u *apiwrite.Unit, deployment *apiwrite.Record) (bool, error) {
+func MarkCancelled(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue) (bool, error) {
 	result, err := u.Tx.ExecContext(u.Ctx, `UPDATE application_deployment_queues SET status='cancelled-by-user',finished_at=$2,updated_at=$2
- WHERE id=$1 AND status IN ('queued','in_progress')`, deployment.ID(), stamp(u.Now()))
+ WHERE id=$1 AND status IN ('queued','in_progress')`, deployment.ID, stamp(u.Now()))
 	if err != nil {
 		return false, err
 	}
@@ -26,8 +27,8 @@ func MarkCancelled(u *apiwrite.Unit, deployment *apiwrite.Record) (bool, error) 
 
 // Application is the application of a deployment. It is nil when the row is gone,
 // or in the trash unless trashed is set.
-func Application(u *apiwrite.Unit, deployment *apiwrite.Record, trashed bool) (*apiwrite.Record, error) {
-	id := apiwrite.Int(deployment.Raw("application_id"))
+func Application(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue, trashed bool) (*apiwrite.Record, error) {
+	id := apiwrite.Int(deployment.ApplicationID)
 	apps, err := u.List("application", "id", "id=$1", id)
 	if err != nil {
 		return nil, err
@@ -37,7 +38,7 @@ func Application(u *apiwrite.Unit, deployment *apiwrite.Record, trashed bool) (*
 	}
 	found := false
 	if trashed {
-		found, err = u.Exists("applications WHERE id=$1", id)
+		found, err = models.Exists[models.Application](models.WithTrashed(u.Ctx), "id=$1", id)
 	}
 	if err != nil || !found {
 		return nil, err
@@ -51,7 +52,7 @@ func Application(u *apiwrite.Unit, deployment *apiwrite.Record, trashed bool) (*
 // of a deployment and records the result in its log. Only servers of the team are
 // touched. It commits the rows before each SSH command. The error is the first
 // one of a server, after the rows are saved.
-func CleanUpCancelled(u *apiwrite.Unit, deployment *apiwrite.Record, team int64) error {
+func CleanUpCancelled(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue, team int64) error {
 	stopped, failure := false, error(nil)
 	servers, err := helperServers(u, deployment, team)
 	if err != nil {
@@ -76,10 +77,8 @@ func CleanUpCancelled(u *apiwrite.Unit, deployment *apiwrite.Record, team int64)
 			return err
 		}
 	}
-	if err := deployment.Set("current_process_id", nil); err != nil {
-		return err
-	}
-	if err := u.Save(deployment); err != nil {
+	// MarkCancelled stores the status without the model events.
+	if err := models.Update(u.Ctx, deployment, apiwrite.M("status", Cancelled, "current_process_id", nil)); err != nil {
 		return err
 	}
 	if err := u.Commit(); err != nil {
@@ -90,31 +89,30 @@ func CleanUpCancelled(u *apiwrite.Unit, deployment *apiwrite.Record, team int64)
 
 // helperServers finds where the helper can be. A restart creates it on the
 // deployment server even when a build server was selected.
-func helperServers(u *apiwrite.Unit, deployment *apiwrite.Record, team int64) ([]int64, error) {
+func helperServers(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue, team int64) ([]int64, error) {
 	ids := []int64{}
-	for _, column := range []string{"build_server_id", "server_id"} {
-		if deployment.Raw(column) == nil {
+	for _, id := range []*int64{deployment.BuildServerID, deployment.ServerID} {
+		if id == nil {
 			continue
 		}
-		id := apiwrite.Int(deployment.Raw(column))
-		owned, err := u.Exists("servers WHERE id=$1 AND team_id=$2 AND deleted_at IS NULL", id, team)
+		owned, err := models.Exists[models.Server](u.Ctx, "id=$1 AND team_id=$2", id, team)
 		if err != nil {
 			return nil, err
 		}
-		if owned && (len(ids) == 0 || ids[0] != id) {
-			ids = append(ids, id)
+		if owned && (len(ids) == 0 || ids[0] != *id) {
+			ids = append(ids, *id)
 		}
 	}
 	return ids, nil
 }
 
-func removeHelper(u *apiwrite.Unit, deployment *apiwrite.Record, id int64) (removed bool, err error) {
+func removeHelper(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue, id int64) (removed bool, err error) {
 	server, err := remote.LoadServer(u.Ctx, u.DB, id)
 	if err != nil {
 		return false, err
 	}
 	// The UUID is an ID of Coolify, never a text of a user.
-	name := deployment.Text("deployment_uuid")
+	name := deployment.DeploymentUUID
 	found, err := u.Remote.Run(u.Ctx, server, []string{"docker ps -a --filter name=" + name + " --format '{{.Names}}'"}, remote.Opts{})
 	if err != nil || found.Text == "" {
 		return false, err
@@ -127,7 +125,7 @@ func removeHelper(u *apiwrite.Unit, deployment *apiwrite.Record, id int64) (remo
 	if err != nil || app == nil || app.Text("build_pack") != "railpack" {
 		return true, err
 	}
-	image, err := dockerconf.HelperImage(u.Ctx, u.Tx, os.Getenv("COOLIFY_ROOT"))
+	image, err := dockerconf.HelperImage(u.Ctx, u.Tx, config.Get().Paths.Root)
 	if err != nil {
 		return true, err
 	}
@@ -137,7 +135,7 @@ func removeHelper(u *apiwrite.Unit, deployment *apiwrite.Record, id int64) (remo
 }
 
 // AdvanceAfterCancel is next_after_cancel(). A failure does not undo the cancel.
-func AdvanceAfterCancel(u *apiwrite.Unit, app *apiwrite.Record, server any) error {
+func AdvanceAfterCancel(u *apiwrite.Unit, app *apiwrite.Record, server *int64) error {
 	if err := Advance(u, app, server); err != nil {
 		log.Print("cannot advance the deployment queue after a cancelled deployment")
 		return u.Restart()

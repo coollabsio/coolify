@@ -14,7 +14,9 @@ import (
 	"app/internal/gitsource"
 	"app/internal/handoff"
 	"app/internal/loadcompose"
+	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
 
 const (
@@ -59,8 +61,14 @@ func (l *Link) newCheckout(u *apiwrite.Unit, commit string) *checkout {
 	if commit == "" {
 		commit = "HEAD"
 	}
-	for column, value := range map[string]any{"git_repository": l.Raw("repository"), "git_branch": l.Raw("branch"), "git_commit_sha": commit,
-		"source_type": l.Raw("source_type"), "source_id": l.Raw("source_id"), "private_key_id": l.Raw("private_key_id"), "base_directory": "/"} {
+	id := func(id *int64) any {
+		if id == nil {
+			return nil
+		}
+		return *id
+	}
+	for column, value := range map[string]any{"git_repository": phpvalue.Nullable(l.Repository), "git_branch": phpvalue.Nullable(l.Branch), "git_commit_sha": commit,
+		"source_type": phpvalue.Nullable(l.SourceType), "source_id": id(l.SourceID), "private_key_id": id(l.PrivateKeyID), "base_directory": "/"} {
 		app.SetRaw(column, value)
 	}
 	return &checkout{l, app, &gitclone.Credentials{DB: u.Effects.Writer, Write: u.Service, Client: gitsource.ForJob(u.Service, u.HTTP, u.Remote.Cache)}}
@@ -73,13 +81,13 @@ func (l *Link) ReadRepository(u *apiwrite.Unit, commit string) (*RepositoryFile,
 
 func (c *checkout) read(u *apiwrite.Unit) (*RepositoryFile, error) {
 	noServer := Unreadable{"The link has no server to read the repository."}
-	if c.link.Raw("read_server_id") == nil {
+	if c.link.ReadServerID == nil {
 		return nil, noServer
 	}
 	if err := u.Commit(); err != nil {
 		return nil, err
 	}
-	server, err := remote.LoadServer(u.Ctx, u.Effects.Writer, apiwrite.Int(c.link.Raw("read_server_id")))
+	server, err := remote.LoadServer(u.Ctx, u.Effects.Writer, *c.link.ReadServerID)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +128,7 @@ func (c *checkout) run(u *apiwrite.Unit, server *remote.Server, id string) (stri
 		return "", err
 	}
 	output, err := u.Remote.Run(u.Ctx, server, []string{"rm -rf /tmp/" + id, "mkdir -p /tmp/" + id, "cd /tmp/" + id,
-		"sh -c " + remote.Quote(clone), "cd " + directory, "sh -c " + remote.Quote(readScript(c.link.Text("file_path")))}, remote.Opts{MaxAttempts: 3})
+		"sh -c " + remote.Quote(clone), "cd " + directory, "sh -c " + remote.Quote(readScript(c.link.FilePath))}, remote.Opts{MaxAttempts: 3})
 	return output.Text, err
 }
 
@@ -193,12 +201,12 @@ func PlanPush(u *apiwrite.Unit, linkID int64, p Push) error {
 		if replaced, err := link.replaced(u, p); err != nil || replaced {
 			return err
 		}
-		var revision *apiwrite.Record
+		var revision *models.EnvironmentConfigRevision
 		switch {
 		case failure != nil:
 			revision, err = link.unplanned(u, p, p.commit(), unreadable.Reason, held)
 		case file.Missing:
-			revision, err = link.unplanned(u, p, file.Commit, "coolify.json was not found at "+link.Text("file_path")+" on "+link.Text("branch")+".", held)
+			revision, err = link.unplanned(u, p, file.Commit, "coolify.json was not found at "+link.FilePath+" on "+phpvalue.OrEmpty(link.Branch)+".", held)
 		default:
 			revision, err = WithoutActor(u, link).Record(File{Raw: file.Contents, Trigger: p.Trigger, Commit: file.Commit, Held: held})
 		}
@@ -213,29 +221,29 @@ func PlanPush(u *apiwrite.Unit, linkID int64, p Push) error {
 }
 
 func loadLink(u *apiwrite.Unit, id int64) (*Link, error) {
-	record, err := u.Load(linkKind, "id=$1", id)
-	if err != nil || record == nil {
+	link, err := models.Load[models.EnvironmentConfigLink](u.Ctx, "id=$1", id)
+	if err != nil || link == nil {
 		return nil, err
 	}
-	return LinkOf(u, record)
+	return LinkOf(u, link)
 }
 
 // replaced records a skipped revision when a newer push of the branch replaced this one. Its held deployments wait for the
 // newest push.
 func (l *Link) replaced(u *apiwrite.Unit, p Push) (bool, error) {
-	newest := l.Raw("pending_commit_sha")
-	if p.Commit == nil || newest == nil || newest == *p.Commit {
+	newest := l.PendingCommitSha
+	if p.Commit == nil || newest == nil || *newest == *p.Commit {
 		return false, nil
 	}
-	if _, err := u.Create(revisionKind, apiwrite.M("link_id", l.ID(), "trigger", p.Trigger, "commit_sha", *p.Commit, "status", Skipped, "error", "A newer push replaced this one.")); err != nil {
+	if _, err := models.Create[models.EnvironmentConfigRevision](u.Ctx, apiwrite.M("link_id", l.ID, "trigger", p.Trigger, "commit_sha", *p.Commit, "status", Skipped, "error", "A newer push replaced this one.")); err != nil {
 		return false, err
 	}
 	if len(p.Held) > 0 {
-		l.queuePlan(u, handoff.Args{"trigger": p.Trigger, "commit": newest, "heldApplicationUuids": p.Held})
+		l.queuePlan(u, handoff.Args{"trigger": p.Trigger, "commit": *newest, "heldApplicationUuids": p.Held})
 	}
 	return true, nil
 }
 
-func (l *Link) unplanned(u *apiwrite.Unit, p Push, commit any, reason string, held []Held) (*apiwrite.Record, error) {
-	return u.Create(revisionKind, apiwrite.M("link_id", l.ID(), "trigger", p.Trigger, "commit_sha", commit, "status", Failed, "error", reason, "held_deployments", heldValue(held)))
+func (l *Link) unplanned(u *apiwrite.Unit, p Push, commit any, reason string, held []Held) (*models.EnvironmentConfigRevision, error) {
+	return models.Create[models.EnvironmentConfigRevision](u.Ctx, apiwrite.M("link_id", l.ID, "trigger", p.Trigger, "commit_sha", commit, "status", Failed, "error", reason, "held_deployments", heldValue(held)))
 }

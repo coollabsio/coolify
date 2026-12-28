@@ -2,7 +2,6 @@ package servers
 
 import (
 	"cmp"
-	"database/sql"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const minimumDocker = "24" // constants.docker.minimum_required_version
@@ -56,9 +56,12 @@ func (s *Server) linkedProvider() *cloudProvider {
 }
 
 // hasCloudToken tells whether the cloud provider token of the server exists.
-func (s *Server) hasCloudToken(c *webauth.Context) (found bool, err error) {
-	err = c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM cloud_provider_tokens WHERE id=$1)`, s.Row.Get("cloud_provider_token_id")).Scan(&found)
-	return found, err
+func (s *Server) hasCloudToken(c *webauth.Context) (bool, error) {
+	id, linked := s.Row.Get("cloud_provider_token_id").(int64)
+	if !linked {
+		return false, nil
+	}
+	return models.Exists[models.CloudProviderToken](c, "id=$1", id)
 }
 
 // generalForm is UpdateServerGeneralSettings::values().
@@ -184,16 +187,13 @@ func tenths(value float64) string { return strconv.FormatFloat(rounded(value), '
 
 // linkableProviders is LinkServerCloudProvider::linkable().
 func (s *Server) linkableProviders(c *webauth.Context) ([]inertia.Props, error) {
-	tokens := map[string][]inertia.Props{}
-	if err := each(c, `SELECT id,name,provider FROM cloud_provider_tokens WHERE team_id=$1`, func(rows *sql.Rows) error {
-		var id int64
-		var name *string
-		var provider string
-		err := rows.Scan(&id, &name, &provider)
-		tokens[provider] = append(tokens[provider], inertia.P("value", id, "label", name))
-		return err
-	}, s.TeamID); err != nil {
+	list, err := models.List[models.CloudProviderToken](c, "", "team_id=$1", s.TeamID)
+	if err != nil {
 		return nil, err
+	}
+	tokens := map[string][]inertia.Props{}
+	for _, token := range list {
+		tokens[token.Provider] = append(tokens[token.Provider], inertia.P("value", token.ID, "label", token.Name))
 	}
 	out := []inertia.Props{}
 	for _, p := range cloudProviders {

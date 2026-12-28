@@ -20,6 +20,7 @@ import (
 	"app/internal/activity"
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
+	"app/internal/config"
 	"app/internal/databaseops"
 	"app/internal/dockerconf"
 	"app/internal/live"
@@ -516,7 +517,7 @@ func (i *run) copyIntoContainer(file string, magic []byte) ([]string, error) {
 
 // startHelper starts a helper container and prepares it. When a step fails, it removes the container.
 func (i *run) startHelper(name, options, message string, prepare func() error) (err error) {
-	if i.image, err = dockerconf.HelperImage(i.Ctx, i.DB, os.Getenv("COOLIFY_ROOT")); err != nil {
+	if i.image, err = dockerconf.HelperImage(i.Ctx, i.DB, config.Get().Paths.Root); err != nil {
 		return err
 	}
 	_, err = i.Remote.Run(i.Ctx, i.Server, []string{removeHelper(name), "docker run -d " + options + " " + remote.Quote(i.image) + " sleep 86400"}, remote.Opts{})

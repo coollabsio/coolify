@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"time"
 
@@ -17,14 +16,11 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/outbound"
+	"app/models"
 )
 
 func init() {
-	backoff := 3 * time.Second
-	if os.Getenv("APP_ENV") == "local" {
-		backoff = time.Second
-	}
-	live.Register("GithubAppPermissionJob", githubAppPermission, live.Options{Tries: 4, Backoff: []time.Duration{backoff}})
+	live.Register("GithubAppPermissionJob", githubAppPermission, live.Options{Tries: 4, Backoff: []time.Duration{3 * time.Second}, LocalBackoff: []time.Duration{time.Second}})
 }
 
 func githubAppPermission(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
@@ -106,7 +102,7 @@ func refreshPermissions(ctx context.Context, d *live.Deps, id int64) error {
 	}
 
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		record, err := u.Load("github_app", "id=$1", id)
+		record, err := models.Load[models.GithubApp](u.Ctx, "id=$1", id)
 		if err != nil {
 			return err
 		}
@@ -128,10 +124,7 @@ func refreshPermissions(ctx context.Context, d *live.Deps, id int64) error {
 		if app.Has("events") {
 			values.Set("webhook_events", app.Get("events"))
 		}
-		if err := record.Fill(values); err != nil {
-			return err
-		}
-		return u.Save(record)
+		return models.Update(u.Ctx, record, values)
 	})
 }
 

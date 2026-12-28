@@ -4,16 +4,18 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/identity"
 	"app/internal/instancesettings"
+	"app/internal/phpvalue"
 	"app/internal/proxy"
 	"app/internal/serverstate"
-	"app/internal/webauth"
+	"app/models"
 )
 
 func init() {
 	add(Command{Name: "start:seeder", Help: "Create the rows and SSH keys that an installation needs", Run: func(c *Console) error {
-		if !on(webauth.Setting("SEEDER_ENABLED", "true")) {
+		if !config.Get().SeedDefaults {
 			c.Line("Seeder is disabled on this server.")
 			return nil
 		}
@@ -97,7 +99,7 @@ func seedRows(u *apiwrite.Unit) error {
 func (c *Console) seedLocalhost() error {
 	user := "root"
 	err := c.Write.InTx(c, func(u *apiwrite.Unit) error {
-		if found, err := u.Exists("private_keys WHERE id=0"); err != nil || found {
+		if found, err := models.Exists[models.PrivateKey](u.Ctx, "id=0"); err != nil || found {
 			return err
 		}
 		file, content, ok, err := c.Remote.FindKey("*@host.docker.internal*")
@@ -131,25 +133,22 @@ func (c *Console) seedLocalhost() error {
 	}
 	created := false
 	if err := c.Write.InTx(c, func(u *apiwrite.Unit) error {
-		server, err := u.Load("server", "id=0")
+		server, err := models.Load[models.Server](u.Ctx, "id=0")
 		if err != nil {
 			return err
 		}
 		if created = server == nil; created {
-			if server, err = u.Create("server", apiwrite.M("id", 0, "name", "localhost", "description", "This is the server where Coolify is running on. Don't delete this!",
+			if server, err = models.Create[models.Server](u.Ctx, apiwrite.M("id", 0, "name", "localhost", "description", "This is the server where Coolify is running on. Don't delete this!",
 				"user", user, "ip", "host.docker.internal", "team_id", 0, "private_key_id", 0,
 				"proxy", apiwrite.M("type", proxy.Traefik, "status", "exited", "last_saved_settings", nil, "last_applied_settings", nil))); err != nil {
 				return err
 			}
 		}
-		settings, err := u.ServerSettings(server.ID())
+		settings, err := models.SettingsOf(u.Ctx, server.ID)
 		if err != nil {
 			return err
 		}
-		if err := settings.Fill(apiwrite.M("is_reachable", true, "is_usable", true)); err != nil {
-			return err
-		}
-		return u.Save(settings)
+		return models.Update(u.Ctx, settings, apiwrite.M("is_reachable", true, "is_usable", true))
 	}); err != nil {
 		return err
 	}
@@ -193,11 +192,11 @@ func (c *Console) localhostNeeds(created bool) (jobs []string, err error) {
 
 func (c *Console) withProxy(server int64, run func(*proxy.Proxy) error) error {
 	return c.Write.InTx(c, func(u *apiwrite.Unit) error {
-		record, err := u.Load("server", "id=$1", server)
-		if err != nil || record == nil {
+		model, err := models.Load[models.Server](u.Ctx, "id=$1", server)
+		if err != nil || model == nil {
 			return err
 		}
-		p, err := proxy.Open(u, record)
+		p, err := proxy.Open(u, model)
 		if err != nil {
 			return err
 		}
@@ -207,24 +206,22 @@ func (c *Console) withProxy(server int64, run func(*proxy.Proxy) error) error {
 
 // savePublicAddresses is get_public_ips(): it fills the public addresses that are empty. An error does not stop the start.
 func (c *Console) savePublicAddresses() {
-	columns := []string{"public_ipv4", "public_ipv6"}
-	var missing bool
-	err := c.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM instance_settings WHERE id=0 AND (btrim(coalesce(public_ipv4,''))='' OR btrim(coalesce(public_ipv6,''))=''))`).Scan(&missing)
+	missing, err := models.Exists[models.InstanceSettings](c, "id=0 AND (btrim(coalesce(public_ipv4,''))='' OR btrim(coalesce(public_ipv6,''))='')")
 	if err == nil && missing {
 		found := instancesettings.PublicAddresses(c)
 		err = c.Write.InTx(c, func(u *apiwrite.Unit) error {
-			settings, err := u.Load("instance_settings", "id=0")
+			settings, err := models.Lock[models.InstanceSettings](u.Ctx, 0)
 			if err != nil || settings == nil {
 				return err
 			}
-			for i, column := range columns {
-				if found[i] != "" && apiwrite.Blank(settings.Get(column)) {
-					if err := settings.Set(column, found[i]); err != nil {
-						return err
-					}
-				}
+			addresses := apiwrite.M()
+			if found[0] != "" && phpvalue.Trim(phpvalue.OrEmpty(settings.PublicIPv4)) == "" {
+				addresses.Set("public_ipv4", found[0])
 			}
-			return u.Save(settings)
+			if found[1] != "" && phpvalue.Trim(phpvalue.OrEmpty(settings.PublicIPv6)) == "" {
+				addresses.Set("public_ipv6", found[1])
+			}
+			return models.Update(u.Ctx, settings, addresses)
 		})
 	}
 	if err != nil {
@@ -266,7 +263,7 @@ func seedProviders(u *apiwrite.Unit) error {
 		if provider == "authentik" {
 			fields.Set("require_email_verified", false)
 		}
-		if _, err := u.Create("oauth_setting", fields); err != nil {
+		if _, err := models.Create[models.OauthSetting](u.Ctx, fields); err != nil {
 			return err
 		}
 	}
@@ -276,7 +273,7 @@ func seedProviders(u *apiwrite.Unit) error {
 // storeKeys writes the files of all SSH keys again.
 func (c *Console) storeKeys() error {
 	return c.Write.InTx(c, func(u *apiwrite.Unit) error {
-		keys, err := u.List("private_key", "id", "true")
+		keys, err := models.List[models.PrivateKey](u.Ctx, "id", "true")
 		if err != nil {
 			return err
 		}
@@ -284,10 +281,10 @@ func (c *Console) storeKeys() error {
 			return err
 		}
 		for _, key := range keys {
-			content := key.Text("private_key")
+			content := key.PrivateKey.Text(u.Crypt)
 			if content == "" {
-				c.Line("Error: cannot decrypt the SSH key %s", key.UUID())
-			} else if err := c.Remote.StoreKey(key.UUID(), content); err != nil {
+				c.Line("Error: cannot decrypt the SSH key %s", key.UUID)
+			} else if err := c.Remote.StoreKey(key.UUID, content); err != nil {
 				c.Line("Error: %v", err)
 			}
 		}
@@ -298,7 +295,7 @@ func (c *Console) storeKeys() error {
 
 // seedSentinel gives each server a token and an address for Sentinel, and starts it where it is enabled.
 func (c *Console) seedSentinel() error {
-	servers, err := c.ids(`SELECT id FROM servers WHERE deleted_at IS NULL ORDER BY id`)
+	servers, err := c.serverIDs()
 	if err != nil {
 		return err
 	}
@@ -357,15 +354,16 @@ func (c *Console) seedSentinelOf(id int64) error {
 
 // seedRootUser creates the user that the install script asked for. It prints why it cannot, and the start goes on.
 func seedRootUser(c *Console) error {
-	exists := false
-	if err := c.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users WHERE id=0)`).Scan(&exists); err != nil {
+	exists, err := models.Exists[models.User](c, "id=0")
+	if err != nil {
 		return err
 	}
 	if exists {
 		c.Line("\n  INFO  Root user already exists. Skipping creation.\n")
 		return nil
 	}
-	email, password, name := setting("ROOT_USER_EMAIL"), setting("ROOT_USER_PASSWORD"), setting("ROOT_USERNAME")
+	root := config.Get().RootUser
+	email, password, name := root.Email, root.Password, root.Name
 	if !on(email) || !on(password) {
 		return nil
 	}

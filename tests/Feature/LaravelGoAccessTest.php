@@ -11,6 +11,7 @@ use App\Models\InstanceSettings;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\DatabaseOperationReservation;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
@@ -18,11 +19,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Tests\Support\LaravelGoAccess\Instance;
 use Tests\Support\LaravelGoAccess\Records;
+use Tests\Support\LaravelGoWorkers;
 
 require_once __DIR__.'/../Support/AuthorizationMatrix.php';
 
 beforeEach(function () {
-    if (! getenv('LARAVEL_GO_WEB_BINARY') || ! getenv('LARAVEL_GO_BINARY')) {
+    if (! getenv('LARAVEL_GO_COOLIFY')) {
         $this->markTestSkipped('Run scripts/test-laravel-go-access.');
     }
 });
@@ -74,6 +76,8 @@ it('gives the results of the authorization matrix', function () {
                 Cache::flush();
             }
             $instance->world->rules([], [['match' => 'api.doppler.com', 'body' => ['TOKEN' => 'secret']]]);
+            // reset() empties Redis.
+            LaravelGoWorkers::report($matrix['fixture']['records']['worker_host']['value']);
             [$actor, $target, $isApi] = [$actors[$name], authzMatrixPath($path, $world), str_starts_with($path, '/api/')];
             $body = authzMatrixBody($operation['body'] ?? [], $actor);
             $reply = $isApi ? $instance->api($actor['token'], $method, $target, $body) : $instance->web($actor['user'] === null ? null : $name, $method, $target, $body);
@@ -138,8 +142,10 @@ function goAccessTeams(array $settings = []): Instance
 function goAccessRoutes(): array
 {
     $routes = [];
-    foreach (json_decode(file_get_contents(base_path('backend/bootstrap/web/generated.json')), true)['routes'] as $route) {
-        $routes[] = [explode('|', $route['methods'])[0], $route['uri'], false];
+    foreach (['generated', 'routes'] as $file) {
+        foreach (json_decode(file_get_contents(base_path("backend/bootstrap/web/$file.json")), true)['routes'] as $route) {
+            $routes[] = [explode('|', $route['methods'])[0], $route['uri'], false];
+        }
     }
     foreach (array_slice(file(base_path('docs/laravel-go-api.csv')), 1) as $line) {
         [$method, $uri] = str_getcsv($line, escape: '');
@@ -1099,15 +1105,32 @@ it('clones a database that coolify.json manages', function () {
         ->and(DB::table('standalone_postgresqls')->where('uuid', json_decode((string) $reply->getBody(), true)['uuid'])->value('config_key'))->toBeNull();
 });
 
-it('clones an application only for a user who can read its shared variables', function (bool $preview) {
+it('clones an application in its environment for a user who cannot read its shared variables', function (bool $preview) {
     $instance = goAccessTeams();
     $application = $instance->fixtures->sides['store']->of['application'];
     DB::table('environment_variables')->insert(['uuid' => 'shared-reference', 'key' => 'SHARED', 'value' => encrypt('x {{team.STORE_TEAM}}'), 'is_preview' => $preview, 'resourceable_type' => $application->getMorphClass(), 'resourceable_id' => $application->id]);
     $clone = fn (string $user) => $instance->api($instance->fixtures->tokens[$user], 'POST', '/api/v1/applications/store-application/clone', ['destination_uuid' => 'store-destination']);
-    $count = DB::table('applications')->count();
-    $reply = $clone('writer');
-    expect($reply->getStatusCode())->toBe(422, $reply->getBody().$instance->errors())->and((string) $reply->getBody())->toContain('You cannot reference the shared variable team.STORE_TEAM')
-        ->and(DB::table('applications')->count())->toBe($count);
-    $reply = $clone('owner');
-    expect($reply->getStatusCode())->toBe(201, $reply->getBody().$instance->errors())->and(DB::table('environment_variables')->where('key', 'SHARED')->where('is_preview', $preview)->count())->toBe(2);
+    foreach (['writer', 'owner'] as $i => $user) {
+        $reply = $clone($user);
+        expect($reply->getStatusCode())->toBe(201, $reply->getBody().$instance->errors())
+            ->and(DB::table('environment_variables')->where('key', 'SHARED')->where('is_preview', $preview)->count())->toBe($i + 2);
+    }
 })->with(['production' => [false], 'previews' => [true]]);
+
+it('starts a service only once when two requests come at the same time', function (string $action) {
+    $instance = goAccessTeams();
+    foreach (['service_applications', 'service_databases'] as $table) {
+        DB::table($table)->update(['status' => 'exited']);
+    }
+    $key = DatabaseOperationReservation::key('store-service');
+    $send = fn () => $instance->api($instance->fixtures->tokens['owner'], 'POST', "/api/v1/services/store-service/$action");
+
+    Cache::put($key, 'the other request', 600);
+    $reply = $send();
+    expect($reply->getStatusCode())->toBe(400)->and((string) $reply->getBody())->toContain('There is a deployment in progress.')
+        ->and(Cache::get($key))->toBe('the other request');
+
+    Cache::forget($key);
+    expect((string) $send()->getBody())->not->toContain('There is a deployment in progress.')
+        ->and(Cache::get($key))->toBeNull();
+})->with(['start', 'restart']);

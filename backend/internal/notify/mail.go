@@ -18,7 +18,6 @@ import (
 	"net/http"
 	"net/smtp"
 	"net/textproto"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -26,6 +25,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/live"
 	"app/internal/outbound"
 	"golang.org/x/net/idna"
@@ -168,7 +168,7 @@ var resendErrors = map[string]bool{
 
 // sendResend posts to the Resend API like resend-php. It returns the body of an accepted request.
 func sendResend(ctx context.Context, d *live.Deps, key string, payload *apiwrite.Map) (*apiwrite.Map, error) {
-	base := env("RESEND_BASE_URL", "")
+	base := config.Get().ResendURL
 	if base == "" {
 		base = "api.resend.com"
 	}
@@ -280,9 +280,9 @@ func sendSMTP(ctx context.Context, settings *apiwrite.Record, connect string, me
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 	conn = &deadlineConn{conn, timeout}
-	config := &tls.Config{ServerName: host}
+	tlsConfig := &tls.Config{ServerName: host}
 	if implicit {
-		conn = tls.Client(conn, config)
+		conn = tls.Client(conn, tlsConfig)
 	}
 	client, err := smtp.NewClient(conn, host)
 	if err != nil {
@@ -292,7 +292,7 @@ func sendSMTP(ctx context.Context, settings *apiwrite.Record, connect string, me
 	defer client.Close()
 	domain := settings.Text("smtp_ehlo_domain")
 	if domain == "" {
-		domain = os.Getenv("MAIL_EHLO_DOMAIN")
+		domain = config.Get().EHLODomain
 	}
 	if domain == "" {
 		domain = "[127.0.0.1]"
@@ -301,7 +301,7 @@ func sendSMTP(ctx context.Context, settings *apiwrite.Record, connect string, me
 		return smtpError(err)
 	}
 	if found, _ := client.Extension("STARTTLS"); found && !implicit && encryption != "none" {
-		if err := client.StartTLS(config); err != nil {
+		if err := client.StartTLS(tlsConfig); err != nil {
 			return smtpError(err)
 		}
 	}

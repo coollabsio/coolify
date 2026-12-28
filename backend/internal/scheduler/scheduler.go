@@ -5,8 +5,6 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"log"
-	"os"
-	"strconv"
 	"sync"
 	"time"
 
@@ -17,18 +15,9 @@ import (
 )
 
 const (
-	// While this key exists, PHP leaves the events of this package to Go. It lives a little longer than a minute, so PHP
-	// starts them again soon after Go stops.
-	heartbeat    = "go-scheduler:heartbeat"
-	heartbeatFor = 70 * time.Second
+	publishedFor = 70 * time.Second // A little longer than a minute, so the Workers page keeps the schedule between two ticks.
 	oneServerFor = time.Hour
 )
-
-// Enabled reads COOLIFY_GO_SCHEDULER, which is off by default.
-func Enabled() bool {
-	enabled, err := strconv.ParseBool(os.Getenv("COOLIFY_GO_SCHEDULER"))
-	return err == nil && enabled
-}
 
 // Scheduler starts the events of each minute.
 type Scheduler struct {
@@ -47,7 +36,6 @@ func (s *Scheduler) cache() remote.RedisCache {
 func (s *Scheduler) Run(ctx context.Context) {
 	ctx, running, release := live.Lifetimes(ctx, s.Finish, s.Grace)
 	defer release()
-	s.beat(ctx)
 	if _, err := s.load(ctx); err != nil {
 		log.Print("scheduler: cannot read the instance settings")
 	}
@@ -56,12 +44,8 @@ func (s *Scheduler) Run(ctx context.Context) {
 		next := time.Now().Truncate(time.Minute).Add(time.Minute)
 		select {
 		case <-ctx.Done():
-			// PHP takes over at once.
 			clearing, cancel := context.WithTimeout(running, 5*time.Second)
 			defer cancel()
-			if s.cache().Forget(clearing, heartbeat) != nil {
-				log.Print("scheduler: cannot give the schedule back to PHP")
-			}
 			if live.ForgetSchedule(clearing, s.Queue) != nil {
 				log.Print("scheduler: cannot remove the schedule from the Workers page")
 			}
@@ -73,12 +57,6 @@ func (s *Scheduler) Run(ctx context.Context) {
 	}
 }
 
-func (s *Scheduler) beat(ctx context.Context) {
-	if s.cache().Put(ctx, heartbeat, "1", heartbeatFor) != nil {
-		log.Print("scheduler: cannot tell PHP that Go runs the schedule")
-	}
-}
-
 // load returns the events for the current settings, and shows them on the Workers page.
 func (s *Scheduler) load(ctx context.Context) ([]event, error) {
 	settings, err := loadSettings(ctx, s.Deps)
@@ -86,7 +64,7 @@ func (s *Scheduler) load(ctx context.Context) ([]event, error) {
 		return nil, err
 	}
 	list := events(s.Deps, settings)
-	if live.PublishSchedule(ctx, s.Queue, describeAll(list, s.Now()), heartbeatFor) != nil {
+	if live.PublishSchedule(ctx, s.Queue, describeAll(list, s.Now()), publishedFor) != nil {
 		log.Print("scheduler: cannot show the schedule on the Workers page")
 	}
 	return list, nil
@@ -95,7 +73,6 @@ func (s *Scheduler) load(ctx context.Context) ([]event, error) {
 // Tick runs the events that are due now. PHP and Go use the same locks, so an event for one server runs once for each
 // minute, also while both start it.
 func (s *Scheduler) Tick(ctx context.Context) {
-	s.beat(ctx)
 	now := s.Now().UTC()
 	if n, err := s.Redis.Exists(ctx, s.CachePrefix+downtime.Key).Result(); err != nil || n > 0 {
 		return

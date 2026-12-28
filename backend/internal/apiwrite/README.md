@@ -1,6 +1,6 @@
 # Add a write area
 
-`COOLIFY_API_WRITES=true` turns on every write area. It needs `COOLIFY_API_EFFECTS`, `COOLIFY_EXTENDED_API` and `COOLIFY_QUEUE_URL`. Copy the tag area:
+`COOLIFY_API_WRITES=true` turns on every write area. It needs `COOLIFY_API_EFFECTS`, `COOLIFY_EXTENDED_API` and `COOLIFY_QUEUE_URL`. Copy the tag area. It uses a [typed model](../../models/README.md), which this package writes. Code for several kinds of resources uses the records of this package, as in the example below:
 
 | File | Content |
 | --- | --- |
@@ -50,7 +50,7 @@ Keep the order of the checks in the PHP controller.
 - **Audit.** `c.Create`, `c.Save` and `c.Delete` write the model event of `Auditable`. Add `c.Audit("api.tag.created", ...)` for each `auditLog()` call.
 - **Time.** Use `c.Now()`. `time.Now()` and SQL `now()` fail the comparison.
 - **Values.** JSON integers are `int64`, other numbers `float64`, objects `*Map`, lists `[]any`. `Get` gives the cast value of a column, and `Raw` the stored one.
-- **Team-owned records** such as keys: `c.Load("tag", "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)`, then `c.AuthorizeTeam` or `c.AuthorizeAdmin`. Always put the team in the query.
+- **Team-owned records** such as keys: `c.Load("private_key", "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)`, then `c.AuthorizeTeam` or `c.AuthorizeAdmin`. Always put the team in the query.
 
 ## Port model and rule code
 
@@ -71,7 +71,7 @@ scripts/test-laravel-go-writes --show tags   # with the values that differ
 scripts/test-laravel-go-writes --validator   # the validator and string functions
 ```
 
-A case file returns `run`, and `fixtures` for more rows. `run` executes once in PHP and once in Go, each in its own copy of the database, so its PHP code can also change rows between calls.
+A case file returns `run`, and `fixtures` for more rows. `run` executes once in PHP and once in Go, each in its own copy of the database, so its PHP code can also change rows between calls. For routes that only Go has, add `'runtimes' => ['go']`: then each call only checks its status, and `run` must check the rest.
 
 ```php
 return [

@@ -119,7 +119,7 @@ func readsOnlyInjectedFiles(command string) bool {
 }
 
 func (d *deployment) sameRepository() bool {
-	return d.preview != nil && d.preview.Get("is_same_repository") == true
+	return d.preview != nil && d.preview.IsSameRepository
 }
 
 // previewMayComeFromFork is previewMayComeFromFork().
@@ -127,7 +127,7 @@ func (d *deployment) previewMayComeFromFork() bool { return d.pullRequest != 0 &
 
 // publicPreviews is hasPublicPrDeployments().
 func (d *deployment) publicPreviews() bool {
-	return yes(d.setting, "is_preview_deployments_enabled") && yes(d.setting, "is_pr_deployments_public_enabled")
+	return d.setting.IsPreviewDeploymentsEnabled && d.setting.IsPrDeploymentsPublicEnabled
 }
 
 // usesPullRequestCompose is usesPullRequestComposeFile(). A branch of the repository itself is as trusted as the base

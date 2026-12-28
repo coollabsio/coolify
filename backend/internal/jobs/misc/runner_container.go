@@ -3,11 +3,11 @@ package misc
 import (
 	"cmp"
 	"encoding/base64"
-	"os"
 	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/remote"
 	"app/internal/stopping"
 )
@@ -129,7 +129,7 @@ func (r *runnerContainer) prepare() []string {
 	for _, volume := range []string{"sock", "work", "externals"} {
 		commands = append(commands, "docker volume create "+labels+" "+name+"-"+volume)
 	}
-	dind := remote.Quote(cmp.Or(os.Getenv("GITHUB_RUNNER_DIND_IMAGE"), "docker:29.8-dind"))
+	dind := remote.Quote(cmp.Or(config.Get().Images.RunnerDind, "docker:29.8-dind"))
 	isolation := "--privileged"
 	if r.config.dockerMode == "sysbox" {
 		isolation = "--runtime=sysbox-runc"

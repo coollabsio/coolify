@@ -9,6 +9,7 @@ import (
 	"app/internal/envvars"
 	"app/internal/remote"
 	"app/internal/secretmanager"
+	"app/models"
 )
 
 // serverPassword is the password in the command and the health check, and the argument for the command. The variable
@@ -69,15 +70,12 @@ func (s *start) redis(u *apiwrite.Unit, variables []variable) error {
 	return nil
 }
 
-func (s *start) changeValue(u *apiwrite.Unit, record *apiwrite.Record, value string) (variable, error) {
+func (s *start) changeValue(u *apiwrite.Unit, record *models.EnvironmentVariable, value string) (variable, error) {
 	owner, err := envvars.OwnerOf(u, s.Record)
 	if err != nil {
 		return variable{}, err
 	}
-	if err := record.Set("value", value); err != nil {
-		return variable{}, err
-	}
-	if err := owner.Save(record); err != nil {
+	if err := owner.Update(record, apiwrite.M("value", value)); err != nil {
 		return variable{}, err
 	}
 	return resolve(u, owner, secretmanager.For(u, owner, ""), record)

@@ -19,6 +19,7 @@ import (
 	hosts "app/internal/servers"
 	"app/internal/serverstate"
 	"app/internal/sshkeys"
+	"app/models"
 )
 
 const (
@@ -54,7 +55,7 @@ func rotationArgs(raw json.RawMessage) (args rotation, err error) {
 type rotator struct {
 	*live.Deps
 	env      *serverstate.Env
-	old, new *apiwrite.Record
+	old, new *models.PrivateKey
 	key      hosts.Replacement
 	keyError error
 }
@@ -77,77 +78,76 @@ func rotatePrivateKey(ctx context.Context, d *live.Deps, raw json.RawMessage) er
 		return err
 	}
 	r := rotator{Deps: d, env: envOf(d)}
-	var servers []*apiwrite.Record
+	var servers []*models.Server
 	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		if r.old, err = u.Load("private_key", "id=$1", args.Old); err != nil || r.old == nil {
+		if r.old, err = models.Load[models.PrivateKey](u.Ctx, "id=$1", args.Old); err != nil || r.old == nil {
 			return err
 		}
-		team := r.old.Raw("team_id")
-		if r.new, err = u.Load("private_key", "id=$1 AND team_id=$2", args.New, team); err != nil || r.new == nil {
+		if r.new, err = models.Load[models.PrivateKey](u.Ctx, "id=$1 AND team_id=$2", args.New, r.old.TeamID); err != nil || r.new == nil {
 			return err
 		}
-		servers, err = u.List("server", "id", "team_id=$1 AND private_key_id=$2", team, args.Old)
+		servers, err = models.List[models.Server](u.Ctx, "id", "team_id=$1 AND private_key_id=$2", r.old.TeamID, args.Old)
 		return err
 	})
 	if err != nil || r.old == nil {
 		return err
 	}
-	state, err := rotationState(ctx, r.env, r.old.UUID())
+	state, err := rotationState(ctx, r.env, r.old.UUID)
 	if err != nil {
 		return err
 	}
 	if r.new == nil {
 		state.Set("status", phpserialize.Text("failed"))
 		state.Set("error", phpserialize.Text("The new key does not exist anymore."))
-		return saveRotation(ctx, r.env, r.old.UUID(), state)
+		return saveRotation(ctx, r.env, r.old.UUID, state)
 	}
 	r.readKeys()
 
 	results := phpserialize.List()
 	state.Set("status", phpserialize.Text("running"))
-	state.Set("new_private_key_id", phpserialize.Number(r.new.ID()))
+	state.Set("new_private_key_id", phpserialize.Number(r.new.ID))
 	state.Set("servers", results)
 	counts, good := apiwrite.M(), true
-	for _, record := range servers {
-		status, message, err := r.move(ctx, record)
+	for _, moving := range servers {
+		status, message, err := r.move(ctx, moving.ID)
 		if err != nil {
 			return err
 		}
 		result := phpserialize.List()
-		result.Set("name", phpserialize.Text(record.Text("name")))
+		result.Set("name", phpserialize.Text(moving.Name))
 		result.Set("status", phpserialize.Text(status))
 		result.Set("message", phpserialize.Text(message))
-		results.Set(record.UUID(), result)
-		if err := saveRotation(ctx, r.env, r.old.UUID(), state); err != nil {
+		results.Set(moving.UUID, result)
+		if err := saveRotation(ctx, r.env, r.old.UUID, state); err != nil {
 			return err
 		}
 		counts.Set(status, apiwrite.Int(counts.Get(status))+1)
 		moved := status == oldKeyPending
 		good = good && moved
-		if err := r.audit(ctx, "system.server.ssh_key_rotated", moved, "team_id", r.old.Raw("team_id"), "server_uuid", record.UUID(), "server_name", record.Get("name"),
-			"old_private_key_uuid", r.old.UUID(), "new_private_key_uuid", r.new.UUID(), "result", status); err != nil {
+		if err := r.audit(ctx, "system.server.ssh_key_rotated", moved, "team_id", r.old.TeamID, "server_uuid", moving.UUID, "server_name", moving.Name,
+			"old_private_key_uuid", r.old.UUID, "new_private_key_uuid", r.new.UUID, "result", status); err != nil {
 			return err
 		}
 	}
 	state.Set("status", phpserialize.Text("finished"))
-	if err := saveRotation(ctx, r.env, r.old.UUID(), state); err != nil {
+	if err := saveRotation(ctx, r.env, r.old.UUID, state); err != nil {
 		return err
 	}
 	var summary any = counts
 	if len(servers) == 0 {
 		summary = []any{}
 	}
-	return r.audit(ctx, "system.private_key.rotated", good, "team_id", r.old.Raw("team_id"), "private_key_uuid", r.old.UUID(), "private_key_name", r.old.Get("name"),
-		"new_private_key_uuid", r.new.UUID(), "started_by_user_id", args.StartedBy, "servers", summary)
+	return r.audit(ctx, "system.private_key.rotated", good, "team_id", r.old.TeamID, "private_key_uuid", r.old.UUID, "private_key_name", r.old.Name,
+		"new_private_key_uuid", r.new.UUID, "started_by_user_id", args.StartedBy, "servers", summary)
 }
 
 func (r *rotator) readKeys() {
-	oldBody, oldOK := sshkeys.Body(r.old.Text("private_key"))
-	newBody, newOK := sshkeys.Body(r.new.Text("private_key"))
+	oldBody, oldOK := sshkeys.Body(r.old.PrivateKey.Text(r.Key))
+	newBody, newOK := sshkeys.Body(r.new.PrivateKey.Text(r.Key))
 	if !oldOK || !newOK {
 		r.keyError = errors.New("The private key is invalid.")
 	}
-	r.key = hosts.Replacement{Line: hosts.KeyLine(newBody, r.new.UUID()), OldBody: oldBody}
+	r.key = hosts.Replacement{Line: hosts.KeyLine(newBody, r.new.UUID), OldBody: oldBody}
 }
 
 func (r *rotator) audit(ctx context.Context, event string, good bool, context ...any) error {
@@ -170,8 +170,8 @@ func refusesPostQuantum(s *serverstate.Server) bool {
 }
 
 // move returns an error only when the job must stop.
-func (r *rotator) move(ctx context.Context, record *apiwrite.Record) (status, message string, err error) {
-	server, err := serverstate.Load(ctx, r.DB, record.ID())
+func (r *rotator) move(ctx context.Context, id int64) (status, message string, err error) {
+	server, err := serverstate.Load(ctx, r.DB, id)
 	if err != nil {
 		return "", "", err
 	}
@@ -203,7 +203,7 @@ func (r *rotator) move(ctx context.Context, record *apiwrite.Record) (status, me
 		}
 		return "failed", "Could not add the new key: " + errorWithoutHost(server.Server, failure), nil
 	}
-	works, err := r.env.KeyWorks(ctx, server, r.new.ID())
+	works, err := r.env.KeyWorks(ctx, server, r.new.ID)
 	if err != nil {
 		return "", "", err
 	}
@@ -216,30 +216,29 @@ func (r *rotator) move(ctx context.Context, record *apiwrite.Record) (status, me
 	}
 	delay := int64(oldKeyGrace)
 	err = r.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		settings, err := u.ServerSettings(record.ID())
+		settings, err := models.SettingsOf(u.Ctx, id)
 		if err != nil {
 			return err
 		}
-		delay = max(delay, apiwrite.Int(settings.Raw("dynamic_timeout"))+300)
-		current, err := u.Load("server", "id=$1", record.ID())
+		delay = max(delay, settings.DynamicTimeout+300)
+		current, err := models.Load[models.Server](u.Ctx, "id=$1", id)
 		if err != nil || current == nil {
 			return err
 		}
-		current.Set("private_key_id", r.new.ID())
 		// The saved hook closes the open connections, so the next command logs in with the new key.
-		if err := u.Save(current); err != nil {
+		if err := models.Update(u.Ctx, current, apiwrite.M("private_key_id", r.new.ID)); err != nil {
 			return err
 		}
 		u.Dispatch(handoff.Job{Class: `App\Jobs\RemoveRotatedAuthorizedKeyJob`, Delay: time.Duration(delay) * time.Second, Args: handoff.Args{
-			"serverId": record.ID(), "oldPrivateKeyId": r.old.ID(), "oldPrivateKeyUuid": r.old.UUID(), "oldPublicKeyBody": r.key.OldBody}})
+			"serverId": id, "oldPrivateKeyId": r.old.ID, "oldPrivateKeyUuid": r.old.UUID, "oldPublicKeyBody": r.key.OldBody}})
 		return nil
 	})
 	return oldKeyPending, "Moved to the new key. The old key is removed from the server in " + phptime.InWords(delay, 2) + ", when jobs that started before the rotation have finished.", err
 }
 
 func (r *rotator) undo(ctx context.Context, server *serverstate.Server) error {
-	body, _ := sshkeys.Body(r.new.Text("private_key"))
-	used, err := usedOnSameHost(ctx, r.Deps, server.ID, r.new.ID(), body)
+	body, _ := sshkeys.Body(r.new.PrivateKey.Text(r.Key))
+	used, err := usedOnSameHost(ctx, r.Deps, server.ID, r.new.ID, body)
 	if err != nil || used {
 		return err
 	}
@@ -248,11 +247,11 @@ func (r *rotator) undo(ctx context.Context, server *serverstate.Server) error {
 
 func usedOnSameHost(ctx context.Context, d *live.Deps, serverID, keyID int64, body string) (used bool, err error) {
 	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		server, err := u.Load("server", "id=$1", serverID)
+		server, err := models.Load[models.Server](u.Ctx, "id=$1", serverID)
 		if err != nil || server == nil {
 			return err
 		}
-		settings, err := u.ServerSettings(serverID)
+		settings, err := models.SettingsOf(u.Ctx, serverID)
 		if err != nil {
 			return err
 		}
@@ -278,18 +277,18 @@ func rotationFailed(ctx context.Context, d *live.Deps, raw json.RawMessage, _ er
 	if err != nil {
 		return err
 	}
-	uuid := ""
-	if err := d.DB.QueryRowContext(ctx, "SELECT coalesce(max(uuid),'') FROM private_keys WHERE id = $1", args.Old).Scan(&uuid); err != nil || uuid == "" {
+	key, err := models.Find[models.PrivateKey](d.Write.Context(ctx), args.Old)
+	if err != nil || key == nil {
 		return err
 	}
 	env := envOf(d)
-	state, err := rotationState(ctx, env, uuid)
+	state, err := rotationState(ctx, env, key.UUID)
 	if err != nil {
 		return err
 	}
 	state.Set("status", phpserialize.Text("failed"))
 	state.Set("error", phpserialize.Text("The rotation stopped. Start it again."))
-	return saveRotation(ctx, env, uuid, state)
+	return saveRotation(ctx, env, key.UUID, state)
 }
 
 // removal takes the old key from a server some time after its rotation. It is safe to run again.
@@ -354,7 +353,7 @@ func removalFailed(ctx context.Context, d *live.Deps, raw json.RawMessage, cause
 	return a.report(ctx, d, server, "moved_old_not_removed", "The old key was not removed: "+message)
 }
 
-func (a removal) stillUsed(ctx context.Context, d *live.Deps, server *serverstate.Server) (same bool, err error) {
+func (a removal) stillUsed(ctx context.Context, d *live.Deps, server *serverstate.Server) (bool, error) {
 	if !server.PrivateKeyID.Valid {
 		return false, nil
 	}
@@ -365,19 +364,15 @@ func (a removal) stillUsed(ctx context.Context, d *live.Deps, server *serverstat
 	if fingerprint == "" {
 		return false, nil
 	}
-	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		key, err := u.Load("private_key", "id=$1", server.PrivateKeyID.Int64)
-		if err != nil || key == nil {
-			return err
-		}
-		current := key.Text("fingerprint")
-		if current == "" {
-			current = sshkeys.Fingerprint(key.Text("private_key"))
-		}
-		same = current == fingerprint
-		return nil
-	})
-	return same, err
+	key, err := models.Find[models.PrivateKey](d.Write.Context(ctx), server.PrivateKeyID.Int64)
+	if err != nil || key == nil {
+		return false, err
+	}
+	current := phpvalue.OrEmpty(key.Fingerprint)
+	if current == "" {
+		current = sshkeys.Fingerprint(key.PrivateKey.Text(d.Key))
+	}
+	return current == fingerprint, nil
 }
 
 // report updates the row of the server in the result of the rotation, while the rotation still waits for this job.

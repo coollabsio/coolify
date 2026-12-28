@@ -15,6 +15,7 @@ import (
 	"app/internal/teamresources"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // Write is a change of canvas/api that also needs the data of a canvas.
@@ -88,13 +89,12 @@ type canvasTag struct {
 }
 
 func (c *canvasAPI) tags() ([]canvasTag, error) {
-	out := []canvasTag{}
-	return out, webshell.Rows(c.Context, `SELECT id,uuid,name FROM tags WHERE team_id=$1 ORDER BY name`, func(rows *sql.Rows) error {
-		var t canvasTag
-		err := rows.Scan(&t.id, &t.uuid, &t.name)
-		out = append(out, t)
-		return err
-	}, c.Team.ID)
+	tags, err := models.List[models.Tag](c, "name", "team_id=$1", c.Team.ID)
+	var out []canvasTag
+	for _, tag := range tags {
+		out = append(out, canvasTag{tag.ID, tag.UUID, tag.Name})
+	}
+	return out, err
 }
 
 func (t canvasTag) node() string { return "tag:" + t.uuid }
@@ -312,18 +312,18 @@ func (l *sharedUse) props() inertia.Props {
 }
 
 // uses is SharedVariableCanvas::links().
-func (o *connector) uses(u *apiwrite.Unit, shared []*apiwrite.Record, resources []*teamresources.Resource) ([]*sharedUse, error) {
+func (o *connector) uses(u *apiwrite.Unit, shared []*models.SharedEnvironmentVariable, resources []*teamresources.Resource) ([]*sharedUse, error) {
 	owners, ids := teamresources.ByKey(resources), []string{}
 	for key := range owners {
 		ids = append(ids, key)
 	}
-	variables, err := u.List("environment_variable", "key", `is_preview=false AND resourceable_type||'#'||resourceable_id=ANY($1)`, ids)
+	variables, err := models.List[models.EnvironmentVariable](u.Ctx, "key", `is_preview=false AND resourceable_type||'#'||resourceable_id=ANY($1)`, ids)
 	if err != nil {
 		return nil, err
 	}
 	sources := map[string]string{}
 	for _, v := range shared {
-		sources[v.Text("key")] = variableNode(v.ID())
+		sources[v.Key] = variableNode(v.ID)
 	}
 	var out []*sharedUse
 	links := map[string]*sharedUse{}
@@ -335,7 +335,7 @@ func (o *connector) uses(u *apiwrite.Unit, shared []*apiwrite.Record, resources 
 		if value == nil {
 			continue
 		}
-		resource := owners[teamresources.Key(v.Text("resourceable_type"), apiwrite.Int(v.Raw("resourceable_id")))]
+		resource := owners[teamresources.Key(*v.ResourceableType, *v.ResourceableID)]
 		for _, key := range sharedvariables.ReferencedKeys(o.Scope, *value) {
 			source, known := sources[key]
 			if !known {
@@ -346,8 +346,8 @@ func (o *connector) uses(u *apiwrite.Unit, shared []*apiwrite.Record, resources 
 				link = &sharedUse{source: source, key: key, resource: resource, removable: true, missing: !known}
 				links[source+"|"+resource.UUID], out = link, append(out, link)
 			}
-			if name := v.Text("key"); !slices.Contains(link.keys, name) {
-				link.keys = append(link.keys, name)
+			if !slices.Contains(link.keys, v.Key) {
+				link.keys = append(link.keys, v.Key)
 			}
 			link.removable = link.removable && o.exact(key, *value)
 		}
@@ -372,17 +372,17 @@ func VariablesGraph(c *canvasAPI) (*webauth.Response, error) {
 	hidden := func(key string) bool { return o.Scope == "server" && slices.Contains(sharedvariables.BuiltIn, key) }
 	label := apiwrite.Headline(o.Scope)
 	err = c.Write(func(u *apiwrite.Unit) error {
-		shared, err := u.List("shared_environment_variable", "key", "type=$1 AND "+o.Scope+"_id=$2", o.Scope, o.ID)
+		shared, err := models.List[models.SharedEnvironmentVariable](u.Ctx, "key", "type=$1 AND "+o.Scope+"_id=$2", o.Scope, o.ID)
 		if err != nil {
 			return err
 		}
-		shared = slices.DeleteFunc(shared, func(v *apiwrite.Record) bool { return hidden(v.Text("key")) })
+		shared = slices.DeleteFunc(shared, func(v *models.SharedEnvironmentVariable) bool { return hidden(v.Key) })
 		for _, v := range shared {
-			comment := v.Text("comment")
-			if apiwrite.Blank(comment) {
-				comment = label + " variable"
+			comment := label + " variable"
+			if v.Comment != nil && !apiwrite.Blank(*v.Comment) {
+				comment = *v.Comment
 			}
-			nodes = append(nodes, node(variableNode(v.ID()), v.Text("key"), comment, false))
+			nodes = append(nodes, node(variableNode(v.ID), v.Key, comment, false))
 		}
 		uses, err := o.uses(u, shared, o.resources)
 		if err != nil {
@@ -430,12 +430,12 @@ func (c *canvasAPI) change() (*connector, error) {
 }
 
 // variable is a shared variable of the owner by the ID of its node, or nil.
-func (o *connector) variable(c *apiwrite.Call, node string) (*apiwrite.Record, error) {
+func (o *connector) variable(c *apiwrite.Call, node string) (*models.SharedEnvironmentVariable, error) {
 	id, ok := strings.CutPrefix(node, "variable:")
 	if !ok {
 		return nil, nil
 	}
-	return c.Load("shared_environment_variable", "type=$1 AND "+o.Scope+"_id=$2 AND id=$3", o.Scope, o.ID, apiwrite.Int(id))
+	return models.Load[models.SharedEnvironmentVariable](c.Ctx, "type=$1 AND "+o.Scope+"_id=$2 AND id=$3", o.Scope, o.ID, apiwrite.Int(id))
 }
 
 // UseVariable is SharedVariableCanvasController::storeLink().
@@ -466,8 +466,8 @@ func UseVariable(c *canvasAPI, call *apiwrite.Call) (*apiwrite.Response, error) 
 	if err != nil {
 		return nil, err
 	}
-	key, class := shared.Text("key"), record.Model.Class
-	existing, err := call.List("environment_variable", "id", "is_preview=false AND resourceable_type=$1 AND resourceable_id=$2 AND key=$3", class, resource.ID, key)
+	key, class := shared.Key, record.Model.Class
+	existing, err := models.List[models.EnvironmentVariable](call.Ctx, "id", "is_preview=false AND resourceable_type=$1 AND resourceable_id=$2 AND key=$3", class, resource.ID, key)
 	if err != nil {
 		return nil, err
 	}
@@ -481,16 +481,16 @@ func UseVariable(c *canvasAPI, call *apiwrite.Call) (*apiwrite.Response, error) 
 		}
 		return nil, refusedTarget(resource.Name + " already has a variable named " + key + ". Rename or remove it first.")
 	}
-	if _, err := call.Create("environment_variable", apiwrite.M("key", key, "value", o.reference(key), "is_multiline", shared.Get("is_multiline") == true, "is_literal", shared.Get("is_literal") == true,
+	if _, err := models.Create[models.EnvironmentVariable](call.Ctx, apiwrite.M("key", key, "value", o.reference(key), "is_multiline", shared.IsMultiline, "is_literal", shared.IsLiteral,
 		"resourceable_id", resource.ID, "resourceable_type", class)); err != nil {
 		return nil, err
 	}
-	uses, err := o.uses(call.Unit, []*apiwrite.Record{shared}, []*teamresources.Resource{resource})
+	uses, err := o.uses(call.Unit, []*models.SharedEnvironmentVariable{shared}, []*teamresources.Resource{resource})
 	if err != nil {
 		return nil, err
 	}
 	for _, link := range uses {
-		if link.source == variableNode(shared.ID()) {
+		if link.source == variableNode(shared.ID) {
 			return linkReply(link.props())
 		}
 	}
@@ -511,7 +511,7 @@ func RemoveVariable(c *canvasAPI, call *apiwrite.Call) (*apiwrite.Response, erro
 	}
 	key := strings.TrimPrefix(source, "missing:")
 	if shared != nil {
-		key = shared.Text("key")
+		key = shared.Key
 	} else if key == source {
 		key = ""
 	}
@@ -523,11 +523,11 @@ func RemoveVariable(c *canvasAPI, call *apiwrite.Call) (*apiwrite.Response, erro
 		return nil, err
 	}
 	// The preview copies of the variables of an application go with them.
-	variables, err := call.List("environment_variable", "id", "resourceable_type=$1 AND resourceable_id=$2", record.Model.Class, resource.ID)
+	variables, err := models.List[models.EnvironmentVariable](call.Ctx, "id", "resourceable_type=$1 AND resourceable_id=$2", record.Model.Class, resource.ID)
 	if err != nil {
 		return nil, err
 	}
-	var references []*apiwrite.Record
+	var references []*models.EnvironmentVariable
 	var embedded, names []string
 	saved := false
 	for _, v := range variables {
@@ -538,13 +538,12 @@ func RemoveVariable(c *canvasAPI, call *apiwrite.Call) (*apiwrite.Response, erro
 		if value == nil || !slices.Contains(sharedvariables.ReferencedKeys(o.Scope, *value), key) {
 			continue
 		}
-		name := v.Text("key")
-		references, saved = append(references, v), saved || !apiwrite.Bool(v.Raw("is_preview"))
-		if !slices.Contains(names, name) {
-			names = append(names, name)
+		references, saved = append(references, v), saved || !v.IsPreview
+		if !slices.Contains(names, v.Key) {
+			names = append(names, v.Key)
 		}
-		if !o.exact(key, *value) && !slices.Contains(embedded, name) {
-			embedded = append(embedded, name)
+		if !o.exact(key, *value) && !slices.Contains(embedded, v.Key) {
+			embedded = append(embedded, v.Key)
 		}
 	}
 	if !saved {
@@ -561,7 +560,7 @@ func RemoveVariable(c *canvasAPI, call *apiwrite.Call) (*apiwrite.Response, erro
 		}
 	}
 	for _, v := range references {
-		if err := call.Delete(v); err != nil {
+		if err := models.Delete(call.Ctx, v); err != nil {
 			return nil, err
 		}
 	}

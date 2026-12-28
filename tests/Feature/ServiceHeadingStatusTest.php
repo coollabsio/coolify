@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\ProcessStatus;
 use App\Livewire\Project\Service\Heading as ServiceHeading;
 use App\Livewire\Project\Service\ResourceCard;
 use App\Models\InstanceSettings;
@@ -11,8 +12,10 @@ use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
+use Spatie\Activitylog\Models\Activity;
 
 uses(RefreshDatabase::class);
 
@@ -90,4 +93,15 @@ test('a compose resource row shows the new status when the service status change
     $component->dispatch("echo-private:team.{$this->team->id},ServiceStatusChanged")
         ->assertSee('Running')
         ->assertDontSee('Exited');
+});
+
+test('a second start of a service is refused while the first one runs', function () {
+    Process::fake();
+    Activity::create(['log_name' => 'default', 'description' => '[]', 'properties' => ['type_uuid' => $this->service->uuid, 'status' => ProcessStatus::IN_PROGRESS->value]]);
+
+    Livewire::test(ServiceHeading::class, ['service' => $this->service, 'parameters' => $this->parameters, 'query' => []])
+        ->call('start')
+        ->assertDispatched('error', 'There is a deployment in progress.');
+
+    expect(Activity::query()->count())->toBe(1);
 });

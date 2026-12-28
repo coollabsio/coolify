@@ -10,6 +10,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/stripe"
+	"app/models"
 )
 
 // Billing changes the subscriptions of teams for the jobs and the commands.
@@ -22,17 +23,17 @@ func NewBilling(d *live.Deps) Billing { return billingOf(d) }
 func (b Billing) Stripe() stripe.Client { return b.stripe }
 
 // End is Team::subscriptionEnded().
-func (b Billing) End(ctx context.Context, team int64, subscription *apiwrite.Record) error {
+func (b Billing) End(ctx context.Context, team int64, subscription *models.Subscription) error {
 	return b.ended(ctx, team, subscription)
 }
 
 // Of is the subscription of a team, or nil.
-func (b Billing) Of(ctx context.Context, team int64) (*apiwrite.Record, error) {
+func (b Billing) Of(ctx context.Context, team int64) (*models.Subscription, error) {
 	return b.find(ctx, "team_id=$1", team)
 }
 
 // Change saves the columns at once, so a later error does not undo them.
-func (b Billing) Change(ctx context.Context, subscription *apiwrite.Record, pairs ...any) error {
+func (b Billing) Change(ctx context.Context, subscription *models.Subscription, pairs ...any) error {
 	return b.update(ctx, subscription, pairs...)
 }
 
@@ -49,24 +50,21 @@ func ClampServers(quantity any) int64 {
 
 // LimitServers saves the server limit of a team, and disables the servers above it.
 func (b Billing) LimitServers(ctx context.Context, id, limit int64) error {
-	team, err := b.one(ctx, "team", "id=$1", id)
+	team, err := one[models.Team](ctx, b, id)
 	if err != nil || team == nil {
 		return err
 	}
 	return b.limitServers(ctx, team, limit)
 }
 
-func (b billing) limitServers(ctx context.Context, team *apiwrite.Record, limit int64) error {
+func (b billing) limitServers(ctx context.Context, team *models.Team, limit int64) error {
 	err := b.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		if err := team.Set("custom_server_limit", limit); err != nil {
-			return err
-		}
-		return u.Save(team)
+		return models.Update(u.Ctx, team, apiwrite.M("custom_server_limit", limit))
 	})
 	if err != nil {
 		return err
 	}
-	return b.push(ctx, "ServerLimitCheckJob", 0, handoff.Args{"team": handoff.Model("Team", team.ID())})
+	return b.push(ctx, "ServerLimitCheckJob", 0, handoff.Args{"team": handoff.Model("Team", team.ID)})
 }
 
 // Open is FindOpenStripeSubscriptions: the subscriptions that did not end, of the customers and of every customer with one of
@@ -127,11 +125,7 @@ func (b Billing) Cancel(ctx context.Context, id string) (bool, error) {
 		log.Print("cannot cancel a Stripe subscription")
 		return false, nil
 	}
-	var stored []*apiwrite.Record
-	err = b.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		stored, err = u.List("subscription", "id", "stripe_subscription_id=$1", id)
-		return err
-	})
+	stored, err := models.List[models.Subscription](b.Write.Context(ctx), "id", "stripe_subscription_id=$1", id)
 	if err != nil {
 		return false, err
 	}
@@ -141,7 +135,7 @@ func (b Billing) Cancel(ctx context.Context, id string) (bool, error) {
 			return false, err
 		}
 		if team != nil {
-			if err := b.ended(ctx, team.ID(), subscription); err != nil {
+			if err := b.ended(ctx, team.ID, subscription); err != nil {
 				return false, err
 			}
 		}

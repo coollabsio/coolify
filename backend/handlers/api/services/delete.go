@@ -6,6 +6,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/handoff"
+	"app/models"
 )
 
 const missingDeploy = "Missing required permissions: deploy"
@@ -70,14 +71,14 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // reply is the body of a created or changed service.
 func reply(c *apiwrite.Call, status int, service *apiwrite.Record) (*apiwrite.Response, error) {
-	parts, err := c.List("service_application", "id", "service_id=$1", service.ID())
+	parts, err := models.List[models.ServiceApplication](c.Ctx, "id", "service_id=$1", service.ID())
 	if err != nil {
 		return nil, err
 	}
 	domains := []string{}
 	for _, part := range parts {
-		if fqdn := part.Text("fqdn"); fqdn != "" && fqdn != "0" {
-			domains = append(domains, fqdn)
+		if fqdn := part.FQDN; fqdn != nil && *fqdn != "" && *fqdn != "0" {
+			domains = append(domains, *fqdn)
 		}
 	}
 	slices.Sort(domains)

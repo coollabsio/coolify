@@ -12,6 +12,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/sshkeys"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // Refusal is an exception of PHP with a text for the user.
@@ -22,7 +23,7 @@ func (r Refusal) Error() string { return string(r) }
 const generateLimit = 10
 
 // Generate is PrivateKey::generateNewKeyPair() and createAndStore(). Its record is the new key.
-func Generate(c *webauth.Context, kind string, team int64) (key *apiwrite.Record, err error) {
+func Generate(c *webauth.Context, kind string, team int64) (*models.PrivateKey, error) {
 	if !slices.Contains(sshkeys.GeneratedTypes, kind) {
 		return nil, Refusal("Invalid private key type.")
 	}
@@ -56,9 +57,9 @@ func newPair(c *webauth.Context, kind string) (name, private string, err error) 
 	return name, private, nil
 }
 
-func store(c *webauth.Context, attributes *apiwrite.Map) (key *apiwrite.Record, err error) {
+func store(c *webauth.Context, attributes *apiwrite.Map) (key *models.PrivateKey, err error) {
 	err = c.Write(func(u *apiwrite.Unit) error {
-		key, err = u.Create("private_key", attributes)
+		key, err = models.Create[models.PrivateKey](u.Ctx, attributes)
 		return err
 	})
 	return key, err
@@ -80,7 +81,7 @@ func Check(in apiwrite.Input) *apiwrite.Errors {
 }
 
 // Create is CreatePrivateKey::handle() after CheckKey.
-func Create(c *webauth.Context, in apiwrite.Input, team int64) (*apiwrite.Record, error) {
+func Create(c *webauth.Context, in apiwrite.Input, team int64) (*models.PrivateKey, error) {
 	return store(c, apiwrite.M("name", in.Get("name"), "description", in.Get("description"), "private_key", phpvalue.Trim(in.Text("value"))+"\n", "team_id", team))
 }
 
@@ -92,6 +93,3 @@ func Inspect(value any) inertia.Props {
 	}
 	return inertia.P("publicKey", sshkeys.PublicKey(private), "error", nil)
 }
-
-// PublicKey is $privateKey->public_key.
-func PublicKey(key *apiwrite.Record) string { return sshkeys.PublicKey(key.Text("private_key")) }

@@ -12,12 +12,12 @@ import (
 
 	"app/internal/accounts"
 	"app/internal/apiwrite"
-	"app/internal/cryptreader"
 	"app/internal/inertia"
 	"app/internal/notify"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 
 	"go.laravel.com/str"
 )
@@ -96,13 +96,8 @@ func Members(c *webauth.Context) (*webauth.Response, error) {
 }
 
 // instanceMail tells whether is_transactional_emails_enabled().
-func instanceMail(c *webauth.Context) (enabled bool, err error) {
-	err = c.Write(func(u *apiwrite.Unit) error {
-		settings, err := u.List("instance_settings", "id", "id=0")
-		enabled = len(settings) > 0 && notify.Provider(settings[0]) != ""
-		return err
-	})
-	return enabled, err
+func instanceMail(c *webauth.Context) (bool, error) {
+	return models.Exists[models.InstanceSettings](c, "id=0 AND (resend_enabled OR smtp_enabled)")
 }
 
 func inviteForm(c *webauth.Context, team *webauth.Team) (inertia.Props, error) {
@@ -123,26 +118,28 @@ func inviteForm(c *webauth.Context, team *webauth.Team) (inertia.Props, error) {
 }
 
 func pendingInvitations(c *webauth.Context, team int64) ([]inertia.Props, error) {
+	list, err := models.List[models.TeamInvitation](c, "", "team_id=$1", team)
+	if err != nil {
+		return nil, err
+	}
 	out := []inertia.Props{}
-	return out, webshell.Rows(c, `SELECT id,email,via,role,access,link FROM team_invitations WHERE team_id=$1`, func(rows *sql.Rows) error {
-		var id int64
-		var email, via, role, sealed string
-		var access []byte
-		if err := rows.Scan(&id, &email, &via, &role, &access, &sealed); err != nil {
-			return err
-		}
-		link, err := cryptreader.String(c.App.Crypt, sealed)
+	for _, i := range list {
+		link, err := i.Link.Open(c.App.Crypt)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		var summary any
-		if role == "member" {
+		if i.Role == "member" {
+			var access []byte
+			if i.Access != nil {
+				access = []byte(*i.Access)
+			}
 			grants, isDefault := storedGrants(access)
 			summary = accessSummary(grants, isDefault)
 		}
-		out = append(out, inertia.P("id", id, "email", email, "via", via, "role", role, "roleRank", ranks[role], "accessSummary", summary, "link", link))
-		return nil
-	}, team)
+		out = append(out, inertia.P("id", i.ID, "email", i.Email, "via", i.Via, "role", i.Role, "roleRank", ranks[i.Role], "accessSummary", summary, "link", link))
+	}
+	return out, nil
 }
 
 // member is a user in a team at the time of the request.
@@ -371,7 +368,7 @@ func createInvitation(c *webauth.Context, team *webauth.Team, email, role string
 		}
 		access = grantsJSON(grants)
 	}
-	settings, err := notify.InstanceSettings(c, webshell.Jobs(c))
+	settings, err := notify.Settings(c, webshell.Jobs(c))
 	if err != nil {
 		return "", "", err
 	}
@@ -383,18 +380,18 @@ func createInvitation(c *webauth.Context, team *webauth.Team, email, role string
 			message = email + " is already a member of " + team.Name + "."
 			return nil
 		}
-		old, err := u.Load("team_invitation", "team_id=$1 AND email=$2", team.ID, email)
+		old, err := models.Load[models.TeamInvitation](u.Ctx, "team_id=$1 AND email=$2", team.ID, email)
 		if err != nil {
 			return err
 		}
 		if old != nil {
-			if valid, err := u.Exists("team_invitations WHERE id=$1 AND created_at>=$2::timestamp", old.ID(), u.Now().UTC().Add(-accounts.InvitationLifetime).Format(time.DateTime)); err != nil {
+			if valid, err := models.Exists[models.TeamInvitation](u.Ctx, "id=$1 AND created_at>=$2::timestamp", old.ID, u.Now().UTC().Add(-accounts.InvitationLifetime).Format(time.DateTime)); err != nil {
 				return err
 			} else if valid {
 				message = "Pending invitation already exists for " + email + "."
 				return nil
 			}
-			if err := u.Delete(old); err != nil {
+			if err := models.Delete(u.Ctx, old); err != nil {
 				return err
 			}
 			if err := accounts.DeleteUnused(u, email); err != nil {
@@ -404,13 +401,13 @@ func createInvitation(c *webauth.Context, team *webauth.Team, email, role string
 		// The account is read after the expired invitation is gone, because that can delete an unused account.
 		uuid := strings.ToLower(str.Random(32))
 		link = base + c.Path("team.invitation.show", "uuid", uuid)
-		user, err := u.Load("user", "email=$1", email)
+		user, err := models.Load[models.User](u.Ctx, "email=$1", email)
 		if err != nil {
 			return err
 		}
 		fresh := user == nil
 		if !fresh {
-			if fresh, err = accounts.NeedsInvitationLogin(u, user.ID(), team.ID); err != nil {
+			if fresh, err = accounts.NeedsInvitationLogin(u, user.ID, team.ID); err != nil {
 				return err
 			}
 		}
@@ -421,7 +418,7 @@ func createInvitation(c *webauth.Context, team *webauth.Team, email, role string
 				return err
 			}
 			link = base + c.Path("auth.link") + "?token=" + url.QueryEscape(c.App.Crypt.EncryptString(email+"@@@"+uuid+"@@@"+password))
-		case apiwrite.Bool(user.Get("created_by_invitation")) || user.Raw("email_verified_at") == nil:
+		case user.CreatedByInvitation || user.EmailVerifiedAt == nil:
 			// The login does not prove who uses this account, so it accepts only with the token of this link.
 			link += "?token=" + str.Random(64)
 		}
@@ -429,7 +426,7 @@ func createInvitation(c *webauth.Context, team *webauth.Team, email, role string
 		if mailed {
 			via = "email"
 		}
-		if _, err := u.Create("team_invitation", apiwrite.M("team_id", team.ID, "uuid", uuid, "email", email, "role", role, "link", link, "via", via, "access", access)); err != nil {
+		if _, err := models.Create[models.TeamInvitation](u.Ctx, apiwrite.M("team_id", team.ID, "uuid", uuid, "email", email, "role", role, "link", link, "via", via, "access", access)); err != nil {
 			return err
 		}
 		return u.Audit("ui.team_invitation.created", apiwrite.M("team_id", team.ID, "invitation_uuid", uuid, "invitation_email", email, "role", role, "via", via, "access", access))
@@ -462,17 +459,17 @@ func RevokeInvitation(c *webauth.Context) (*webauth.Response, error) {
 		if !team.Admin() {
 			return missing
 		}
-		invitation, err := u.Load("team_invitation", "team_id=$1 AND id=$2", team.ID, apiwrite.Int(c.Form().Get("invitationId")))
+		invitation, err := models.Load[models.TeamInvitation](u.Ctx, "team_id=$1 AND id=$2", team.ID, apiwrite.Int(c.Form().Get("invitationId")))
 		if err != nil || invitation == nil {
 			return errors.Join(err, missing)
 		}
-		if err := u.Delete(invitation); err != nil {
+		if err := models.Delete(u.Ctx, invitation); err != nil {
 			return err
 		}
-		if err := accounts.DeleteUnused(u, invitation.Text("email")); err != nil {
+		if err := accounts.DeleteUnused(u, invitation.Email); err != nil {
 			return err
 		}
-		return u.Audit("ui.team_invitation.revoked", apiwrite.M("team_id", team.ID, "invitation_uuid", invitation.UUID(), "invitation_email", invitation.Text("email")))
+		return u.Audit("ui.team_invitation.revoked", apiwrite.M("team_id", team.ID, "invitation_uuid", invitation.UUID, "invitation_email", invitation.Email))
 	})
 	switch {
 	case errors.Is(err, missing):

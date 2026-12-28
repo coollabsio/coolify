@@ -8,6 +8,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/models"
 )
 
 var invalidNameCharacters = regexp.MustCompile(`[^\p{L}\p{M}\p{N}\s\x{0b}\x{85}\x{a0}\p{Z}\-_.@/&()#,:+]`)
@@ -29,11 +30,11 @@ func CreatePersonalTeam(u *apiwrite.Unit, user int64, name string) (int64, error
  INSERT INTO team_user(team_id,user_id,role) SELECT 0,0,'owner' WHERE NOT EXISTS(SELECT 1 FROM changed)`)
 		return 0, err
 	}
-	team, err := u.Create("team", apiwrite.M("name", PersonalTeamName(name), "personal_team", true, "show_boarding", true))
+	team, err := models.Create[models.Team](u.Ctx, apiwrite.M("name", PersonalTeamName(name), "personal_team", true, "show_boarding", true))
 	if err != nil {
 		return 0, err
 	}
-	return team.ID(), JoinTeam(u, user, team.ID(), "owner", nil)
+	return team.ID, JoinTeam(u, user, team.ID, "owner", nil)
 }
 
 // JoinTeam is $user->teams()->attach(). access is the JSON of the grants, or nil.
@@ -64,7 +65,7 @@ func CreateUser(u *apiwrite.Unit, name, email, password, now, announcement strin
 		return 0, 0, err
 	}
 	if announcement != "" {
-		if _, err := u.Create("user_changelog_read", apiwrite.M("user_id", user, "release_tag", "announcement:"+announcement, "read_at", now)); err != nil {
+		if _, err := models.Create[models.UserChangelogRead](u.Ctx, apiwrite.M("user_id", user, "release_tag", "announcement:"+announcement, "read_at", now)); err != nil {
 			return 0, 0, err
 		}
 	}
@@ -72,30 +73,24 @@ func CreateUser(u *apiwrite.Unit, name, email, password, now, announcement strin
 		team, err = CreatePersonalTeam(u, user, name)
 		return user, team, err
 	}
-	root, err := u.Load("team", "id=$1", 0)
+	root, err := models.Load[models.Team](u.Ctx, "id=$1", 0)
 	if err != nil {
 		return 0, 0, err
 	}
 	if root == nil {
 		return 0, 0, errors.New("the root team does not exist")
 	}
-	if err := root.Fill(apiwrite.M("name", "Root Team", "personal_team", true, "show_boarding", true)); err != nil {
-		return 0, 0, err
-	}
-	if err := u.Save(root); err != nil {
+	if err := models.Update(u.Ctx, root, apiwrite.M("name", "Root Team", "personal_team", true, "show_boarding", true)); err != nil {
 		return 0, 0, err
 	}
 	if _, err := CreatePersonalTeam(u, 0, name); err != nil {
 		return 0, 0, err
 	}
-	settings, err := u.Load("instance_settings", "id=$1", 0)
+	settings, err := models.Load[models.InstanceSettings](u.Ctx, "id=$1", 0)
 	if err != nil {
 		return 0, 0, err
 	}
-	if err := settings.Set("is_registration_enabled", false); err != nil {
-		return 0, 0, err
-	}
-	return 0, 0, u.Save(settings)
+	return 0, 0, models.Update(u.Ctx, settings, apiwrite.M("is_registration_enabled", false))
 }
 
 // VerifyNewAccount is SendVerificationEmailJob::dispatchForNewAccount(). A new account does not prove its address, whatever the

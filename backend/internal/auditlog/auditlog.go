@@ -4,7 +4,6 @@ package auditlog
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"app/internal/config"
 	"app/internal/phpvalue"
 	"app/internal/remote"
 )
@@ -34,28 +34,21 @@ type File struct {
 
 // FromEnv reads the settings that PHP reads.
 func FromEnv(root string, cloud bool) (*File, error) {
-	f := &File{
-		Storage: filepath.Join(root, "storage"),
-		Env:     cmp.Or(os.Getenv("APP_ENV"), "production"),
-		Level:   strings.ToLower(cmp.Or(os.Getenv("LOG_AUDIT_LEVEL"), "info")),
-		Days:    90,
-		Redact:  true,
+	settings := config.Get()
+	if err := settings.Err("audit"); err != nil {
+		return nil, err
 	}
-	if !slices.Contains(levels, f.Level) {
+	audit := settings.Audit
+	if !slices.Contains(levels, audit.Level) {
 		return nil, errors.New("invalid LOG_AUDIT_LEVEL")
 	}
-	if raw := os.Getenv("LOG_AUDIT_DAYS"); raw != "" {
-		days, err := strconv.Atoi(raw)
-		if err != nil || days < 0 {
-			return nil, errors.New("invalid LOG_AUDIT_DAYS")
-		}
-		f.Days = days
-	}
-	switch strings.ToLower(strings.Trim(os.Getenv("LOG_REDACTION_ENABLED"), "()")) {
-	case "false", "0", "empty", "null":
-		f.Redact = cloud
-	}
-	return f, nil
+	return &File{
+		Storage: filepath.Join(root, "storage"),
+		Env:     string(settings.App.Env),
+		Level:   audit.Level,
+		Days:    audit.Days,
+		Redact:  audit.Redact || cloud,
+	}, nil
 }
 
 // Write appends an event. The context has passed AuditEvent::redactContext() already.

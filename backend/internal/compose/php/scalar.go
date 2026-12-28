@@ -6,11 +6,22 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"app/internal/phpvalue"
 )
+
+// plain also takes the fields of app/models: pointers and int64.
+func plain(v any) any {
+	v = phpvalue.Plain(v)
+	if n, ok := v.(int64); ok {
+		return int(n)
+	}
+	return v
+}
 
 // String is the (string) cast.
 func String(v any) string {
-	switch x := v.(type) {
+	switch x := plain(v).(type) {
 	case nil:
 		return ""
 	case string:
@@ -67,7 +78,7 @@ func floatString(f float64) string {
 
 // Truthy is the (bool) cast.
 func Truthy(v any) bool {
-	switch x := v.(type) {
+	switch x := plain(v).(type) {
 	case nil:
 		return false
 	case string:
@@ -187,7 +198,7 @@ func Float(v any) float64 {
 
 // Int is the (int) cast.
 func Int(v any) int {
-	switch x := v.(type) {
+	switch x := plain(v).(type) {
 	case int:
 		return x
 	case string:

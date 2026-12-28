@@ -137,7 +137,7 @@ function verifyReadback(string $binary, array $groups): void
                 'DATABASE_URL' => sprintf('postgres://%s:%s@postgres:5432/%s?sslmode=disable',
                     rawurlencode($db['username']), rawurlencode($db['password']), rawurlencode($db['database'])),
             ])->input(json_encode(['method' => 'GET', 'path' => $path, 'headers' => $headers], JSON_THROW_ON_ERROR))
-                ->run([$binary, '--request']);
+                ->run([$binary, 'api', '--request']);
             check($result->successful(), "Go request failed for $path");
             $response = json_decode($result->output(), true, flags: JSON_THROW_ON_ERROR);
             $actual = $response['status'];

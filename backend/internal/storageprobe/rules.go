@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 // EndpointRules are the rules of the endpoint in S3Storage::connectionRules(). saved is the current endpoint, which can
@@ -79,7 +80,7 @@ func PrivateKeyRule(u *apiwrite.Unit, column, attribute string, team any) apiwri
 		default:
 			return nil
 		}
-		found, err := u.Exists("private_keys WHERE "+column+"::text=$1 AND team_id=$2 AND NOT is_git_related", apiwrite.String(value), team)
+		found, err := models.Exists[models.PrivateKey](u.Ctx, column+"::text=$1 AND team_id=$2 AND NOT is_git_related", apiwrite.String(value), team)
 		if err != nil || !found {
 			return []string{"The selected " + attribute + " is invalid."}
 		}

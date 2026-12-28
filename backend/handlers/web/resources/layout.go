@@ -10,8 +10,9 @@ import (
 	"app/internal/compose/php"
 	"app/internal/composestore"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/vulnerabilities"
-	"app/internal/webplace"
+	"app/models"
 )
 
 // NixpacksDeprecated is config('deprecations.nixpacks').
@@ -88,18 +89,18 @@ func (p *Page) ConfigLink() (any, error) {
 		return nil, err
 	}
 	commit := any(nil)
-	if link.Raw("last_applied_revision_id") != nil {
-		revision, err := webplace.First(p.Unit, "environment_config_revision", "id", "id=$1", link.Raw("last_applied_revision_id"))
+	if link.LastAppliedRevisionID != nil {
+		revision, err := models.Find[models.EnvironmentConfigRevision](p.Unit.Ctx, *link.LastAppliedRevisionID)
 		if err != nil {
 			return nil, err
 		}
 		if revision != nil {
-			if sha := revision.Text("commit_sha"); filled(sha) {
+			if sha := phpvalue.OrEmpty(revision.CommitSha); filled(sha) {
 				commit = sha[:min(7, len(sha))]
 			}
 		}
 	}
-	return inertia.P("isGit", link.Text("mode") == "git", "filePath", link.Get("file_path"), "repository", link.Get("repository"), "branch", link.Get("branch"),
+	return inertia.P("isGit", link.Mode == "git", "filePath", link.FilePath, "repository", link.Repository, "branch", link.Branch,
 		"commit", commit, "url", p.Path("project.environment.configuration", "project_uuid", p.Project.UUID, "environment_uuid", p.Environment.UUID)), nil
 }
 
@@ -359,11 +360,11 @@ func (p *Page) searchItems(menu []inertia.Props) []inertia.Props {
 
 // Breadcrumbs is ResourceLayout::breadcrumbs(): the switchers for the project, the environment and the resource.
 func Breadcrumbs(p *Page) (inertia.Props, error) {
-	projects, err := p.Unit.List("project", "id", "team_id=$1", p.Context.Team.ID)
+	projects, err := models.List[models.Project](p.Unit.Ctx, "id", "team_id=$1", p.Context.Team.ID)
 	if err != nil {
 		return nil, err
 	}
-	environments, err := p.Unit.List("environment", "ctid", "project_id=$1", p.Project.ID)
+	environments, err := models.List[models.Environment](p.Unit.Ctx, "ctid", "project_id=$1", p.Project.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -372,15 +373,15 @@ func Breadcrumbs(p *Page) (inertia.Props, error) {
 	}
 	access := p.Place.Access
 	projectItems, environmentItems, resources := []inertia.Props{}, []inertia.Props{}, []inertia.Props{}
-	for _, rec := range projects {
-		if access.OpensProject(rec.UUID()) {
-			projectItems = append(projectItems, crumb(rec.Get("name"), rec.UUID(), p.Path("project.show", "project_uuid", rec.UUID()), rec.ID() == p.Project.ID))
+	for _, project := range projects {
+		if access.OpensProject(project.UUID) {
+			projectItems = append(projectItems, crumb(project.Name, project.UUID, p.Path("project.show", "project_uuid", project.UUID), project.ID == p.Project.ID))
 		}
 	}
-	for _, rec := range environments {
-		if access.OpensEnvironment(p.Project.UUID, rec.UUID()) {
-			environmentItems = append(environmentItems, crumb(rec.Get("name"), rec.UUID(),
-				p.Path("project.resource.index", "project_uuid", p.Project.UUID, "environment_uuid", rec.UUID()), rec.ID() == p.Environment.ID))
+	for _, environment := range environments {
+		if access.OpensEnvironment(p.Project.UUID, environment.UUID) {
+			environmentItems = append(environmentItems, crumb(environment.Name, environment.UUID,
+				p.Path("project.resource.index", "project_uuid", p.Project.UUID, "environment_uuid", environment.UUID), environment.ID == p.Environment.ID))
 		}
 	}
 	for _, kind := range slices.Concat([]string{"application"}, apiwrite.Databases, []string{"service"}) {

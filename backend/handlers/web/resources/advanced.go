@@ -19,7 +19,7 @@ import (
 	"app/internal/serversetup"
 	"app/internal/serverstate"
 	"app/internal/webauth"
-	"app/internal/webplace"
+	"app/models"
 )
 
 // Advanced is the section "Advanced".
@@ -81,8 +81,8 @@ func (p *Page) maintenanceHosts() ([]*Host, error) {
 
 // updatesServer is ServerPolicy::update().
 func (p *Page) updatesServer(id int64) (bool, error) {
-	var team int64
-	if err := p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT team_id FROM servers WHERE id=$1", id).Scan(&team); err != nil {
+	team, err := models.Value[models.Server, int64](models.WithTrashed(p.Unit.Ctx), "team_id", "id=$1", id)
+	if err != nil {
 		return false, err
 	}
 	member := p.User.TeamByID(team)
@@ -104,8 +104,8 @@ func advancedProps(p *Page) (inertia.Props, error) {
 	}
 	resolver := any("none")
 	if host != nil {
-		var stored *string
-		if err := p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT traefik_certificate_resolver FROM server_settings WHERE server_id=$1", host.ID).Scan(&stored); err != nil {
+		stored, err := models.Value[models.ServerSetting, *string](p.Unit.Ctx, "traefik_certificate_resolver", "server_id=$1", host.ID)
+		if err != nil {
 			return nil, err
 		}
 		if stored != nil && !apiwrite.Blank(*stored) {
@@ -135,7 +135,7 @@ func advancedProps(p *Page) (inertia.Props, error) {
 		"isGitBased", p.gitBased(),
 		"isArchiveSource", apiwrite.Bool(p.Record.Raw("is_archive_source")),
 		"isCompose", p.Record.Text("build_pack") == "dockercompose",
-		"labelsManagedByCoolify", apiwrite.Bool(settings.Raw("is_container_label_readonly_enabled")),
+		"labelsManagedByCoolify", settings.IsContainerLabelReadonlyEnabled,
 		"isTraefikProxy", host != nil && host.Proxy == "TRAEFIK",
 		"serverCertificateResolver", resolver,
 		"maxContainerNamePrefixLength", 30,
@@ -148,16 +148,11 @@ func advancedProps(p *Page) (inertia.Props, error) {
 }
 
 func (p *Page) gpuServer(h *Host) (inertia.Props, error) {
-	var uuid string
-	var raw []byte
-	if err := p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT uuid,COALESCE(server_metadata,'{}') FROM servers WHERE id=$1", h.ID).Scan(&uuid, &raw); err != nil {
-		return nil, err
-	}
-	decoded, err := apiwrite.Decode(raw)
+	server, err := models.FirstOrFail[models.Server](models.WithTrashed(p.Unit.Ctx), "", "id=$1", h.ID)
 	if err != nil {
 		return nil, err
 	}
-	stored, _ := decoded.(*apiwrite.Map)
+	stored, _ := server.ServerMetadata.Decode().(*apiwrite.Map)
 	if stored == nil {
 		stored = apiwrite.M()
 	}
@@ -184,13 +179,13 @@ func (p *Page) gpuServer(h *Host) (inertia.Props, error) {
 		}
 		found = gpus
 	}
-	return inertia.P("id", h.ID, "name", h.Name, "url", p.Path("server.show", "server_uuid", uuid), "checked", checked, "gpus", found,
+	return inertia.P("id", h.ID, "name", h.Name, "url", p.Path("server.show", "server_uuid", server.UUID), "checked", checked, "gpus", found,
 		"toolkit", apiwrite.Bool(stored.Get("nvidia_container_toolkit"))), nil
 }
 
 // advancedForm is SaveApplicationAdvancedSettings::fields().
-func advancedForm(app, settings *apiwrite.Record) inertia.Props {
-	resolver, mode, name := settings.Text("traefik_certificate_resolver"), "custom", any(nil)
+func advancedForm(app *apiwrite.Record, settings *models.ApplicationSetting) inertia.Props {
+	resolver, mode, name := phpvalue.OrEmpty(settings.TraefikCertificateResolver), "custom", any(nil)
 	switch {
 	case apiwrite.Blank(resolver):
 		mode = "server"
@@ -199,52 +194,41 @@ func advancedForm(app, settings *apiwrite.Record) inertia.Props {
 	default:
 		name = resolver
 	}
-	yes := func(column string) bool { return apiwrite.Bool(settings.Raw(column)) }
-	or := func(column string, fallback bool) bool {
-		if settings.Raw(column) == nil {
-			return fallback
-		}
-		return yes(column)
-	}
-	grace := settings.Get("stop_grace_period")
+	grace := phpvalue.Nullable(settings.StopGracePeriod)
 	if grace == nil {
 		grace = ""
 	}
-	drain := int64(5)
-	if settings.Raw("rolling_update_drain_seconds") != nil {
-		drain = apiwrite.Int(settings.Raw("rolling_update_drain_seconds"))
-	}
 	return inertia.P(
-		"isForceHttpsEnabled", or("is_force_https_enabled", false),
-		"isGzipEnabled", or("is_gzip_enabled", true),
-		"isStripprefixEnabled", or("is_stripprefix_enabled", true),
+		"isForceHttpsEnabled", settings.IsForceHTTPSEnabled,
+		"isGzipEnabled", settings.IsGzipEnabled,
+		"isStripprefixEnabled", settings.IsStripprefixEnabled,
 		"certificateResolverMode", mode,
 		"certificateResolverName", name,
-		"isLogDrainEnabled", or("is_log_drain_enabled", false),
-		"isGitSubmodulesEnabled", yes("is_git_submodules_enabled"),
-		"isGitLfsEnabled", yes("is_git_lfs_enabled"),
-		"isGitShallowCloneEnabled", yes("is_git_shallow_clone_enabled"),
-		"isAutoDeployEnabled", yes("is_auto_deploy_enabled"),
-		"isAutoCancelQueuedDeploymentsEnabled", or("is_auto_cancel_queued_deployments_enabled", true),
-		"isAutoCancelBuildingDeploymentsEnabled", yes("is_auto_cancel_building_deployments_enabled"),
-		"isGpuEnabled", yes("is_gpu_enabled"),
-		"gpuDriver", settings.Text("gpu_driver"),
-		"gpuCount", settings.Get("gpu_count"),
-		"gpuDeviceIds", settings.Get("gpu_device_ids"),
-		"gpuOptions", settings.Get("gpu_options"),
-		"isBuildServerEnabled", yes("is_build_server_enabled"),
-		"isConsistentContainerNameEnabled", yes("is_consistent_container_name_enabled"),
-		"customInternalName", settings.Get("custom_internal_name"),
-		"customContainerNamePrefix", settings.Get("custom_container_name_prefix"),
-		"isRawComposeDeploymentEnabled", yes("is_raw_compose_deployment_enabled"),
-		"isConnectToDockerNetworkEnabled", yes("connect_to_docker_network"),
-		"disableBuildCache", yes("disable_build_cache"),
-		"injectBuildArgsToDockerfile", or("inject_build_args_to_dockerfile", true),
-		"includeSourceCommitInBuild", yes("include_source_commit_in_build"),
-		"includeNetworkHostsInBuild", or("include_network_hosts_in_build", true),
+		"isLogDrainEnabled", settings.IsLogDrainEnabled,
+		"isGitSubmodulesEnabled", settings.IsGitSubmodulesEnabled,
+		"isGitLfsEnabled", settings.IsGitLfsEnabled,
+		"isGitShallowCloneEnabled", settings.IsGitShallowCloneEnabled,
+		"isAutoDeployEnabled", settings.IsAutoDeployEnabled,
+		"isAutoCancelQueuedDeploymentsEnabled", settings.IsAutoCancelQueuedDeploymentsEnabled,
+		"isAutoCancelBuildingDeploymentsEnabled", settings.IsAutoCancelBuildingDeploymentsEnabled,
+		"isGpuEnabled", settings.IsGPUEnabled,
+		"gpuDriver", settings.GPUDriver,
+		"gpuCount", settings.GPUCount,
+		"gpuDeviceIds", settings.GPUDeviceIDs,
+		"gpuOptions", settings.GPUOptions,
+		"isBuildServerEnabled", settings.IsBuildServerEnabled,
+		"isConsistentContainerNameEnabled", settings.IsConsistentContainerNameEnabled,
+		"customInternalName", settings.CustomInternalName,
+		"customContainerNamePrefix", settings.CustomContainerNamePrefix,
+		"isRawComposeDeploymentEnabled", settings.IsRawComposeDeploymentEnabled,
+		"isConnectToDockerNetworkEnabled", settings.ConnectToDockerNetwork,
+		"disableBuildCache", settings.DisableBuildCache,
+		"injectBuildArgsToDockerfile", settings.InjectBuildArgsToDockerfile,
+		"includeSourceCommitInBuild", settings.IncludeSourceCommitInBuild,
+		"includeNetworkHostsInBuild", settings.IncludeNetworkHostsInBuild,
 		"maxRestartCount", apiwrite.Int(app.Raw("max_restart_count")),
 		"stopGracePeriod", grace,
-		"rollingUpdateDrainSeconds", min(max(drain, 0), 300))
+		"rollingUpdateDrainSeconds", min(max(settings.RollingUpdateDrainSeconds, 0), 300))
 }
 
 var advancedActions = map[string]func(*Page) (string, error){
@@ -327,11 +311,11 @@ const (
 
 // saveAdvancedValues is SaveApplicationAdvancedSettings::handle().
 func (p *Page) saveAdvancedValues(values *apiwrite.Map) error {
-	settings, err := webplace.First(p.Unit, "application_setting", "id", "application_id=$1", p.Record.ID())
+	settings, err := p.freshSettings()
 	if err != nil {
 		return err
 	}
-	if prefix := apiwrite.String(values.Get("customContainerNamePrefix")); !apiwrite.Blank(prefix) && settings.Raw("custom_container_name_prefix") != prefix {
+	if prefix := apiwrite.String(values.Get("customContainerNamePrefix")); !apiwrite.Blank(prefix) && phpvalue.OrEmpty(settings.CustomContainerNamePrefix) != prefix {
 		if !apiwrite.Regex(`/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/`).Match(prefix) {
 			return refusal("The container name prefix may only contain lowercase letters, numbers, and single hyphens between them.")
 		}
@@ -339,7 +323,7 @@ func (p *Page) saveAdvancedValues(values *apiwrite.Map) error {
 			return cmpError(err, refusal(prefixInUse))
 		}
 	}
-	if name := apiwrite.String(values.Get("customInternalName")); !apiwrite.Blank(name) && settings.Raw("custom_internal_name") != name {
+	if name := apiwrite.String(values.Get("customInternalName")); !apiwrite.Blank(name) && phpvalue.OrEmpty(settings.CustomInternalName) != name {
 		if used, err := p.nameInUse(name); err != nil || used {
 			return cmpError(err, refusal(nameInUse))
 		}
@@ -347,16 +331,19 @@ func (p *Page) saveAdvancedValues(values *apiwrite.Map) error {
 	if values.Get("isAutoCancelBuildingDeploymentsEnabled") == true {
 		values.Set("isAutoCancelQueuedDeploymentsEnabled", true)
 	}
-	if values.Get("isBuildServerEnabled") == true && !apiwrite.Bool(settings.Raw("is_build_server_enabled")) && !p.Access.Allows("write", "", "", "") {
+	if values.Get("isBuildServerEnabled") == true && !settings.IsBuildServerEnabled && !p.Access.Allows("write", "", "", "") {
 		return webauth.Translated(apiwrite.Denied(deployqueue.UseBuildServersMessage))
 	}
+	rec, err := models.Record(p.Unit.Ctx, settings)
+	if err != nil {
+		return err
+	}
 	for _, field := range advancedColumns {
-		if err := settings.Set(field[1], values.Get(field[0])); err != nil {
+		if err := rec.Set(field[1], values.Get(field[0])); err != nil {
 			return err
 		}
 	}
-	p.settings = settings
-	return p.saveSettings(settings, settings.Dirty())
+	return p.saveSettings(rec, rec.Dirty())
 }
 
 const (
@@ -383,7 +370,7 @@ func cmpError(err, fallback error) error {
 // resetLabels is SaveApplicationAdvancedSettings::resetDefaultLabels().
 func (p *Page) resetLabels() error {
 	settings, err := p.Settings()
-	if err != nil || settings.Raw("is_container_label_readonly_enabled") == false {
+	if err != nil || !settings.IsContainerLabelReadonlyEnabled {
 		return err
 	}
 	return p.generateLabels()
@@ -418,7 +405,7 @@ func saveSwitches(p *Page) (string, error) {
 		if host == nil {
 			return "", errNoServer
 		}
-		enabled, err := p.Unit.Exists("server_settings WHERE server_id=$1 AND logdrain_type IS NOT NULL", host.ID)
+		enabled, err := models.Exists[models.ServerSetting](p.Unit.Ctx, "server_id=$1 AND logdrain_type IS NOT NULL", host.ID)
 		if err != nil {
 			return "", err
 		}
@@ -439,7 +426,7 @@ func saveSwitches(p *Page) (string, error) {
 	for _, name := range []string{"isForceHttpsEnabled", "isGzipEnabled", "isStripprefixEnabled"} {
 		reset = reset || before.Get(name) != values.Get(name)
 	}
-	if apiwrite.Bool(settings.Raw("is_raw_compose_deployment_enabled")) {
+	if settings.IsRawComposeDeploymentEnabled {
 		err = p.prepareRawCompose()
 	} else {
 		_, err = p.parseCompose()
@@ -466,15 +453,15 @@ func saveGPU(p *Page) (string, error) {
 		return "", err
 	}
 	count, ids, options := values.Get("gpuCount"), values.Get("gpuDeviceIds"), values.Get("gpuOptions")
-	changed := func(value any, column string) bool { return !reflect.DeepEqual(value, settings.Get(column)) }
+	changed := func(value any, stored *string) bool { return !reflect.DeepEqual(value, phpvalue.Nullable(stored)) }
 	switch {
-	case (changed(count, "gpu_count") || changed(ids, "gpu_device_ids")) && !apiwrite.Blank(count) && !apiwrite.Blank(ids):
+	case (changed(count, settings.GPUCount) || changed(ids, settings.GPUDeviceIDs)) && !apiwrite.Blank(count) && !apiwrite.Blank(ids):
 		return "", refusal("You cannot set both GPU count and GPU device IDs.")
-	case changed(count, "gpu_count") && !apiwrite.Blank(count) && isArray(count):
+	case changed(count, settings.GPUCount) && !apiwrite.Blank(count) && isArray(count):
 		return "", refusal("trim(): Argument #1 ($string) must be of type string, array given")
-	case changed(count, "gpu_count") && !apiwrite.Blank(count) && !apiwrite.Regex(`/^(all|\d+)$/`).Match(php.StrTrim(apiwrite.String(count))):
+	case changed(count, settings.GPUCount) && !apiwrite.Blank(count) && !apiwrite.Regex(`/^(all|\d+)$/`).Match(php.StrTrim(apiwrite.String(count))):
 		return "", refusal(`GPU count must be a number or "all".`)
-	case changed(options, "gpu_options") && options != nil && !isArray(options) && !application.ValidGPUOptions(apiwrite.String(options)):
+	case changed(options, settings.GPUOptions) && options != nil && !isArray(options) && !application.ValidGPUOptions(apiwrite.String(options)):
 		return "", refusal("GPU options must be key=value pairs (one per line) or a YAML mapping.")
 	}
 	if values, err = p.advancedValues(true); err != nil {
@@ -543,7 +530,7 @@ func saveResolver(p *Page) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	changed := settings.Raw("traefik_certificate_resolver") != stored
+	changed := phpvalue.Nullable(settings.TraefikCertificateResolver) != stored
 	if err := p.saveAdvancedSettings("traefik_certificate_resolver", stored); err != nil {
 		return "", err
 	}

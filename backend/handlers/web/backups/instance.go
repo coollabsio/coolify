@@ -14,6 +14,7 @@ import (
 	"app/internal/backupstorage"
 	"app/internal/inertia"
 	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/redaction"
 	"app/internal/remote"
 	"app/internal/webaction"
@@ -21,6 +22,7 @@ import (
 	"app/internal/webdownload"
 	"app/internal/webform"
 	"app/internal/webshell"
+	"app/models"
 )
 
 const (
@@ -74,11 +76,11 @@ func firstSchedule(u *apiwrite.Unit, database *apiwrite.Record) (*backupschedule
 	if database == nil {
 		return nil, nil
 	}
-	list, err := u.List("scheduled_database_backup", "ctid", "database_type=$1 AND database_id=0", postgresClass)
+	list, err := models.List[models.ScheduledDatabaseBackup](u.Ctx, "ctid", "database_type=$1 AND database_id=0", postgresClass)
 	if err != nil || len(list) == 0 {
 		return nil, err
 	}
-	return &backupschedules.Schedule{Record: list[0], Database: database, HasTeam: true}, nil
+	return &backupschedules.Schedule{ScheduledDatabaseBackup: list[0], Database: database, HasTeam: true}, nil
 }
 
 // openInstance runs fn with the schedule for an instance admin. DatabasePolicy allows an instance admin everything on coolify-db.
@@ -131,8 +133,8 @@ func renderInstance(c *webauth.Context, problems inertia.Props) (*webauth.Respon
 		if err != nil {
 			return err
 		}
-		var beforeUpdate bool
-		if err := u.Tx.QueryRowContext(c, "SELECT coalesce(is_backup_before_update_enabled,false) FROM instance_settings WHERE id=0").Scan(&beforeUpdate); err != nil {
+		beforeUpdate, err := models.Value[models.InstanceSettings, bool](u.Ctx, "is_backup_before_update_enabled", "id=0")
+		if err != nil {
 			return err
 		}
 		urls := inertia.Props{}
@@ -186,10 +188,7 @@ func syncInstance(u *apiwrite.Unit, database *apiwrite.Record, functional bool) 
 	if err != nil || s == nil || functional {
 		return s, err
 	}
-	if err := s.Set("enabled", false); err != nil {
-		return nil, err
-	}
-	return s, u.Save(s.Record)
+	return s, models.Update(u.Ctx, s.ScheduledDatabaseBackup, apiwrite.M("enabled", false))
 }
 
 // answerInstance shows the page again with a toast.
@@ -229,7 +228,7 @@ func onInstanceSchedule(fn func(*webauth.Context, *apiwrite.Unit, *backupschedul
 
 func saveInstance(c *webauth.Context, u *apiwrite.Unit, s *backupschedules.Schedule, input *apiwrite.Map) (string, error) {
 	changed, err := s.Save(u, input, func() (bool, error) {
-		access, err := c.AccessTo(apiwrite.Int(s.Raw("team_id")))
+		access, err := c.AccessTo(s.TeamID)
 		return err == nil && access.Allows("write", "", "", ""), err
 	})
 	if err == nil && len(changed) > 0 {
@@ -243,12 +242,12 @@ func ConfigureInstance(c *webauth.Context) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
 		return nil, &webauth.Abort{Status: http.StatusForbidden}
 	}
-	var missing bool
-	if err := c.App.DB.QueryRowContext(c, "SELECT NOT EXISTS(SELECT 1 FROM standalone_postgresqls WHERE id=0 AND deleted_at IS NULL)").Scan(&missing); err != nil {
+	stored, err := models.Exists[models.StandalonePostgresql](c, "id=0")
+	if err != nil {
 		return nil, err
 	}
 	login := map[string]string{}
-	if missing {
+	if !stored {
 		server, err := remote.LoadServer(c, c.App.DB, 0)
 		if errors.Is(err, remote.ErrServerNotFound) {
 			return answerInstance(c, "error", `No query results for model [App\Models\Server] 0`, nil)
@@ -270,7 +269,7 @@ func ConfigureInstance(c *webauth.Context) (*webauth.Response, error) {
 			}
 		}
 	}
-	err := c.Write(func(u *apiwrite.Unit) error {
+	err = c.Write(func(u *apiwrite.Unit) error {
 		database, err := instanceDatabase(u)
 		if err != nil {
 			return err
@@ -290,12 +289,12 @@ func ConfigureInstance(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil || s != nil {
 			return err
 		}
-		backup, err := u.Create("scheduled_database_backup", apiwrite.M("enabled", true, "save_s3", false, "frequency", "0 0 * * *", "database_id", int64(0), "database_type", postgresClass, "team_id", int64(0)))
+		backup, err := models.Create[models.ScheduledDatabaseBackup](u.Ctx, apiwrite.M("enabled", true, "save_s3", false, "frequency", "0 0 * * *", "database_id", int64(0), "database_type", postgresClass, "team_id", int64(0)))
 		if err != nil {
 			return err
 		}
-		s = &backupschedules.Schedule{Record: backup, Database: database, HasTeam: true}
-		return u.Audit("ui.database.backup_schedule_created", s.AuditContext("frequency", backup.Get("frequency"), "save_s3", false))
+		s = &backupschedules.Schedule{ScheduledDatabaseBackup: backup, Database: database, HasTeam: true}
+		return u.Audit("ui.database.backup_schedule_created", s.AuditContext("frequency", backup.Frequency, "save_s3", false))
 	})
 	if err != nil {
 		return nil, err
@@ -410,21 +409,19 @@ type run struct {
 
 // instanceRuns is one page of the runs of the schedule.
 func instanceRuns(c *webauth.Context, u *apiwrite.Unit, s *backupschedules.Schedule, skip int64) (inertia.Props, error) {
-	var count int64
-	if err := u.Tx.QueryRowContext(c, "SELECT count(*) FROM scheduled_database_backup_executions WHERE scheduled_database_backup_id=$1", s.ID()).Scan(&count); err != nil {
+	count, err := models.Count[models.ScheduledDatabaseBackupExecution](u.Ctx, "scheduled_database_backup_id=$1", s.ID)
+	if err != nil {
 		return nil, err
 	}
-	zone := ""
 	server, err := resourcepage.ServerOf(u, postgresClass, 0)
 	if err != nil {
 		return nil, err
 	}
-	var stored sql.NullString
-	if err := u.Tx.QueryRowContext(c, "SELECT server_timezone FROM server_settings WHERE server_id=$1", server).Scan(&stored); err != nil && !webaction.IsMissing(err) {
+	zone, err := models.Value[models.ServerSetting, string](u.Ctx, "server_timezone", "server_id=$1", server)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	zone = stored.String
-	runs, err := loadRuns(c, u, s.ID(), skip)
+	runs, err := loadRuns(c, u, s.ID, skip)
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +437,7 @@ func instanceRuns(c *webauth.Context, u *apiwrite.Unit, s *backupschedules.Sched
 	}
 	rows := []inertia.Props{}
 	for _, r := range runs {
-		rows = append(rows, r.props(c.App.Now(), zone, apiwrite.Bool(s.Raw("dump_all")), secrets))
+		rows = append(rows, r.props(c.App.Now(), zone, s.DumpAll, secrets))
 	}
 	return inertia.P("count", count, "skip", skip, "take", instanceRunsShown, "executions", rows), nil
 }
@@ -603,8 +600,8 @@ func CleanInstanceDeleted(c *webauth.Context) (*webauth.Response, error) {
 }
 
 // findRun is the run of the schedule that the form names, or nil, with the server of the database.
-func findRun(c *webauth.Context, u *apiwrite.Unit, s *backupschedules.Schedule) (execution *apiwrite.Record, server *remote.Server, err error) {
-	list, err := u.List("scheduled_database_backup_execution", "id", "scheduled_database_backup_id=$1 AND id=$2", s.ID(), apiwrite.Int(c.Form().Get("executionId")))
+func findRun(c *webauth.Context, u *apiwrite.Unit, s *backupschedules.Schedule) (execution *models.ScheduledDatabaseBackupExecution, server *remote.Server, err error) {
+	list, err := models.List[models.ScheduledDatabaseBackupExecution](u.Ctx, "id", "scheduled_database_backup_id=$1 AND id=$2", s.ID, apiwrite.Int(c.Form().Get("executionId")))
 	if err != nil || len(list) == 0 {
 		return nil, nil, err
 	}
@@ -624,7 +621,7 @@ func noRun(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func DeleteInstanceExecution(c *webauth.Context) (*webauth.Response, error) {
-	var execution *apiwrite.Record
+	var execution *models.ScheduledDatabaseBackupExecution
 	var server *remote.Server
 	err := openInstance(c, func(u *apiwrite.Unit, s *backupschedules.Schedule) (err error) {
 		if errs := c.Form().Validate(nil, apiwrite.F("executionId", "required", "integer"), apiwrite.F("selectedActions", "array")); errs.Any() {
@@ -643,14 +640,14 @@ func DeleteInstanceExecution(c *webauth.Context) (*webauth.Response, error) {
 		return noRun(c)
 	}
 	files := &backupschedules.Files{Deps: webshell.Jobs(c), Server: server}
-	if err := files.DeleteExecution(c, execution.ID(), chosen(c, "delete_backup_s3")); err != nil {
+	if err := files.DeleteExecution(c, execution.ID, chosen(c, "delete_backup_s3")); err != nil {
 		return notDeleted(c, err)
 	}
 	return plainToast(c, "success", "Success", "Backup deleted.")
 }
 
 func DownloadInstanceExecution(c *webauth.Context) (*webauth.Response, error) {
-	var execution *apiwrite.Record
+	var execution *models.ScheduledDatabaseBackupExecution
 	var server *remote.Server
 	err := openInstance(c, func(u *apiwrite.Unit, s *backupschedules.Schedule) (err error) {
 		execution, server, err = findRun(c, u, s)
@@ -662,10 +659,10 @@ func DownloadInstanceExecution(c *webauth.Context) (*webauth.Response, error) {
 	if execution == nil {
 		return noRun(c)
 	}
-	if apiwrite.Bool(execution.Raw("local_storage_deleted")) {
+	if execution.LocalStorageDeleted {
 		server = nil
 	}
-	id, name, response, err := startDownload(c, server, execution.Text("filename"), c.RouteURL("download.backup", "executionId", strconv.FormatInt(execution.ID(), 10)))
+	id, name, response, err := startDownload(c, server, phpvalue.OrEmpty(execution.Filename), c.RouteURL("download.backup", "executionId", strconv.FormatInt(execution.ID, 10)))
 	switch {
 	case err != nil || response != nil:
 		return response, err

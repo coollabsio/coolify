@@ -26,7 +26,7 @@ func TestProjectWritesRequireSeparateOptIn(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://localhost/example")
 	t.Setenv("COOLIFY_API_EFFECTS", "false")
 	t.Setenv("COOLIFY_PROJECT_WRITES", "true")
-	if err := API(0); err == nil || !strings.Contains(err.Error(), "COOLIFY_API_EFFECTS") {
+	if err := API(nil); err == nil || !strings.Contains(err.Error(), "COOLIFY_API_EFFECTS") {
 		t.Fatalf("expected missing effects error, got %v", err)
 	}
 }
@@ -37,13 +37,13 @@ func TestEffectsRequireSharedState(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://localhost/example")
 	t.Setenv("COOLIFY_API_EFFECTS", "true")
 	t.Setenv("COOLIFY_CACHE_URL", "")
-	if err := API(0); err == nil || !strings.Contains(err.Error(), "COOLIFY_CACHE_URL") {
+	if err := API(nil); err == nil || !strings.Contains(err.Error(), "COOLIFY_CACHE_URL") {
 		t.Fatalf("expected a missing Redis URL error, got %v", err)
 	}
 	t.Setenv("COOLIFY_CACHE_URL", "redis://localhost/1")
 	t.Setenv("REDIS_PREFIX", "")
 	t.Setenv("CACHE_PREFIX", "")
-	if err := API(0); err == nil || !strings.Contains(err.Error(), "PREFIX") {
+	if err := API(nil); err == nil || !strings.Contains(err.Error(), "PREFIX") {
 		t.Fatalf("expected a missing prefix error, got %v", err)
 	}
 }

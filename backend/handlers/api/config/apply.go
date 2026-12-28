@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/projectconfig"
+	"app/models"
 )
 
 // ApplyLink plans a new file and applies it when the plan is safe. A git link reads the file of its branch.
@@ -36,22 +37,22 @@ var ApplyLink = links(func(r *linkRequest) (*apiwrite.Response, error) {
 })
 
 func (r *linkRequest) applyBranch() (*apiwrite.Response, error) {
-	if err := projectconfig.PlanPush(r.Unit, r.link.ID(), projectconfig.Push{Trigger: "api"}); err != nil {
+	if err := projectconfig.PlanPush(r.Unit, r.link.ID, projectconfig.Push{Trigger: "api"}); err != nil {
 		return nil, err
 	}
-	revisions, err := r.List("environment_config_revision", "id DESC", "link_id=$1", r.link.ID())
+	revision, err := models.First[models.EnvironmentConfigRevision](r.Ctx, "id DESC", "link_id=$1", r.link.ID)
 	if err != nil {
 		return nil, err
 	}
-	if len(revisions) == 0 {
+	if revision == nil {
 		return nil, errors.New("the plan has no revision")
 	}
-	r.revision = revisions[0]
+	r.revision = revision
 	return r.showRevision(applyStatus(r.revision, 202))
 }
 
-func applyStatus(revision *apiwrite.Record, waiting int) int {
-	switch revision.Raw("status") {
+func applyStatus(revision *models.EnvironmentConfigRevision, waiting int) int {
+	switch revision.Status {
 	case projectconfig.Failed:
 		return 422
 	case projectconfig.WaitingApproval:

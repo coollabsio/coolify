@@ -26,18 +26,18 @@ const (
 	serviceInTeam = "service_id IN (SELECT s.id FROM services s JOIN environments e ON e.id=s.environment_id JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1 AND s.deleted_at IS NULL)"
 )
 
-func pushesImage(app *apiwrite.Record) bool {
-	return !apiwrite.Blank(app.Get("docker_registry_image_name")) && app.Raw("build_pack") != "dockerimage" && app.Raw("build_pack") != "dockercompose"
+func pushesImage(image, pack string) bool {
+	return !apiwrite.Blank(image) && pack != "dockerimage" && pack != "dockercompose"
 }
 
 // CheckImageName is sharedImageNameValidationResponse(): two builds must not
 // push the same image, and a caller must not replace an image of a resource
 // that the caller cannot change.
 func CheckImageName(c *apiwrite.Call, app *apiwrite.Record) error {
-	if !pushesImage(app) {
+	image := app.Text("docker_registry_image_name")
+	if !pushesImage(image, app.Text("build_pack")) {
 		return nil
 	}
-	image := app.Text("docker_registry_image_name")
 	repository := registryRepository(image)
 	applications, err := c.List("application", "id", inTeam+" AND id<>$2", c.P.TeamID, app.ID())
 	if err != nil {
@@ -51,7 +51,7 @@ func CheckImageName(c *apiwrite.Call, app *apiwrite.Record) error {
 		return apiwrite.FailMessage(403, "A resource that you cannot change uses the Docker image "+image+". Set a different Docker image name.")
 	}
 	for _, other := range applications {
-		if !pushesImage(other) || registryRepository(other.Text("docker_registry_image_name")) != repository {
+		if name := other.Text("docker_registry_image_name"); !pushesImage(name, other.Text("build_pack")) || registryRepository(name) != repository {
 			continue
 		}
 		res, err := resource(c, other)
@@ -176,16 +176,16 @@ func imageValues(u *apiwrite.Unit, owner *apiwrite.Record, preview bool, images 
 			return nil, err
 		}
 		for _, variable := range variables {
-			if !slices.Contains(keys, variable.Text("key")) {
+			if !slices.Contains(keys, variable.Key) {
 				continue
 			}
 			value, err := envvars.Value(u, variable)
 			if err != nil {
 				return nil, err
 			}
-			values[variable.Text("key")] = ""
+			values[variable.Key] = ""
 			if value != nil {
-				values[variable.Text("key")] = *value
+				values[variable.Key] = *value
 			}
 		}
 	}

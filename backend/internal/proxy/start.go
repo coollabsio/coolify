@@ -33,14 +33,14 @@ func (p *Proxy) StartCommands() ([]string, error) {
 			"echo 'Successfully started coolify-proxy.'",
 		), nil
 	}
-	server, err := stopping.LoadServer(p.U.Ctx, p.U.DB, p.Server.ID(), true)
+	server, err := stopping.LoadServer(p.U.Ctx, p.U.DB, p.State.ID, true)
 	if err != nil {
 		return nil, err
 	}
 	if server == nil {
 		return nil, remote.ErrServerNotFound
 	}
-	maintained, err := maintainedResources(p.U.Ctx, p.U.Tx, p.Server.ID())
+	maintained, err := maintainedResources(p.U.Ctx, p.U.Tx, p.State.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +159,7 @@ func (p *Proxy) networks() (all, running []string, err error) {
 func (p *Proxy) resourceNetworks(add func(running bool, names ...string)) error {
 	type resource struct{ uuid, text, states string }
 	list := func(query string) (out []resource, err error) {
-		rows, err := p.U.Tx.QueryContext(p.U.Ctx, query, p.Server.ID())
+		rows, err := p.U.Tx.QueryContext(p.U.Ctx, query, p.State.ID)
 		if err != nil {
 			return nil, err
 		}

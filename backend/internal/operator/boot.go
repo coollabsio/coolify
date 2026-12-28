@@ -12,6 +12,7 @@ import (
 
 	"app/internal/activity"
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/databaseops"
 	"app/internal/deployqueue"
 	"app/internal/handoff"
@@ -22,6 +23,7 @@ import (
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/webauth"
+	"app/models"
 )
 
 func init() {
@@ -45,8 +47,7 @@ func boot(c *Console) error {
 	c.try("Error in clearing the cache", c.clearCache)
 	c.try("Could not compress the old log file", c.compressOldLog)
 	c.try("Could not open the root setup window", func() error {
-		var users bool
-		if err := c.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users)`).Scan(&users); err != nil || users {
+		if users, err := models.Exists[models.User](c, "true"); err != nil || users {
 			return err
 		}
 		return webauth.OpenSetupWindow(c, c.cache(), c.Now())
@@ -105,7 +106,7 @@ func boot(c *Console) error {
 	}
 	c.try("Could not queue closing the data directory on servers", func() error { return c.call(closeDataDirectories) })
 	c.try("Could not setup dynamic configuration", func() error {
-		if localhost, err := c.ids(`SELECT id FROM servers WHERE id=0 AND deleted_at IS NULL`); err != nil || len(localhost) == 0 {
+		if localhost, err := models.Exists[models.Server](c, "id=0"); err != nil || !localhost {
 			return err
 		}
 		server, err := serverstate.Load(c, c.DB, 0)
@@ -114,8 +115,8 @@ func boot(c *Console) error {
 		}
 		return proxy.Files{Env: c.env(), Server: server}.SetupDashboard(c)
 	})
-	if value, ok := os.LookupEnv("AUTOUPDATE"); ok && value != "null" && value != "(null)" {
-		c.try("Could not change the automatic update", func() error { return c.setAutoUpdate(on(value)) })
+	if update := config.Get().AutoUpdate; update != nil {
+		c.try("Could not change the automatic update", func() error { return c.setAutoUpdate(*update) })
 	}
 	return c.Err()
 }
@@ -178,23 +179,20 @@ func (c *Console) compressOldLog() (err error) {
 }
 
 func (c *Console) sendAliveSignal() error {
-	var silent bool
-	if err := c.DB.QueryRowContext(c, `SELECT coalesce((SELECT do_not_track FROM instance_settings WHERE id=0),true)`).Scan(&silent); err != nil || silent {
+	reports, err := models.Exists[models.InstanceSettings](c, "id=0 AND NOT do_not_track")
+	if err != nil || !reports {
 		return err
 	}
-	_, err := c.HTTP.Do(c, outbound.Request{Method: http.MethodGet, URL: "https://undead.coolify.io/v4/alive", Query: url.Values{"appId": {setting("APP_ID")}, "version": {c.Instance.Version}}})
+	_, err = c.HTTP.Do(c, outbound.Request{Method: http.MethodGet, URL: "https://undead.coolify.io/v4/alive", Query: url.Values{"appId": {config.Get().ID}, "version": {c.Instance.Version}}})
 	return err
 }
 
 // renameEnvironments removes the slash, which breaks the URL of an environment.
 func (c *Console) renameEnvironments() error {
 	return c.Write.InTx(c, func(u *apiwrite.Unit) error {
-		list, err := u.List("environment", "id", "strpos(name,'/')>0")
-		for _, environment := range list {
-			if err := environment.Set("name", strings.ReplaceAll(environment.Text("name"), "/", "-")); err != nil {
-				return err
-			}
-			if err := u.Save(environment); err != nil {
+		list, err := models.List[models.Environment](u.Ctx, "id", "strpos(name,'/')>0")
+		for i := range list {
+			if err := models.Update(u.Ctx, list[i], apiwrite.M("name", strings.ReplaceAll(list[i].Name, "/", "-"))); err != nil {
 				return err
 			}
 		}
@@ -205,37 +203,30 @@ func (c *Console) renameEnvironments() error {
 // restoreInstanceBackup brings back the database of Coolify itself, which a person can delete by mistake, with its backup.
 func (c *Console) restoreInstanceBackup() error {
 	return c.Write.InTx(c, func(u *apiwrite.Unit) error {
-		list, err := u.ListTrashed("standalone_postgresql", "id", "id=0 AND deleted_at IS NOT NULL")
-		if err != nil || len(list) == 0 {
+		database, err := models.First[models.StandalonePostgresql](models.WithTrashed(u.Ctx), "", "id=0 AND deleted_at IS NOT NULL")
+		if err != nil || database == nil {
 			return err
 		}
-		database := list[0]
-		if err := database.Set("deleted_at", nil); err != nil {
+		if err := models.Update(u.Ctx, database, apiwrite.M("deleted_at", nil)); err != nil {
 			return err
 		}
-		if err := u.Save(database); err != nil {
+		if found, err := models.Exists[models.ScheduledDatabaseBackup](u.Ctx, "database_id=0 AND database_type=$1", apiwrite.ModelOf(database.RecordKind()).Class); err != nil || found {
 			return err
 		}
-		if found, err := u.Exists("scheduled_database_backups WHERE database_id=0 AND database_type=$1", database.Model.Class); err != nil || found {
-			return err
-		}
-		_, err = u.Create("scheduled_database_backup", apiwrite.M("enabled", true, "save_s3", false, "frequency", "0 0 * * *", "database_id", 0, "database_type", database.Model.Class, "team_id", 0))
+		_, err = models.Create[models.ScheduledDatabaseBackup](u.Ctx, apiwrite.M("enabled", true, "save_s3", false, "frequency", "0 0 * * *", "database_id", 0, "database_type", apiwrite.ModelOf(database.RecordKind()).Class, "team_id", 0))
 		return err
 	})
 }
 
 func (c *Console) lowerEmails() error {
-	users, err := c.ids(`SELECT id FROM users WHERE email ~ '[A-Z]' ORDER BY id`)
+	users, err := models.Pluck[models.User, int64](c, "id", "id", "email ~ '[A-Z]'")
 	for _, id := range users {
 		if err := c.Write.InTx(c, func(u *apiwrite.Unit) error {
-			user, err := u.Load("user", "id=$1", id)
+			user, err := models.Lock[models.User](u.Ctx, id)
 			if err != nil || user == nil {
 				return err
 			}
-			if err := user.Set("email", user.Text("email")); err != nil {
-				return err
-			}
-			return u.Save(user)
+			return models.Update(u.Ctx, user, apiwrite.M("email", user.Email))
 		}); err != nil {
 			return err
 		}
@@ -248,7 +239,7 @@ func (c *Console) removeUnusedNetworks() {
 	const problem = "Error in cleaning up unused networks from coolify proxy"
 	var servers []int64
 	c.try(problem, func() (err error) {
-		servers, err = c.ids(`SELECT id FROM servers WHERE deleted_at IS NULL ORDER BY id`)
+		servers, err = c.serverIDs()
 		return err
 	})
 	for _, id := range servers {
@@ -303,13 +294,13 @@ func (c *Console) onlyProxyUses(server *serverstate.Server, network string) (boo
 // failDeployments ends the deployments that ran or waited before the restart.
 func (c *Console) failDeployments() error {
 	return c.Write.InTx(c, func(u *apiwrite.Unit) error {
-		list, err := u.List("application_deployment_queue", "id", "status IN ('in_progress','queued')")
+		list, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "id", "status IN ('in_progress','queued')")
 		if err != nil || len(list) == 0 {
 			return err
 		}
 		ids := make([]int64, len(list))
 		for i, deployment := range list {
-			ids[i] = deployment.ID()
+			ids[i] = deployment.ID
 		}
 		if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE application_deployment_queues SET status='failed',finished_at=$2,updated_at=$2 WHERE id=ANY($1)`, ids, c.stamp()); err != nil {
 			return err
@@ -329,20 +320,17 @@ func (c *Console) setAutoUpdate(enabled bool) error {
 	word := map[bool]string{true: "Enabling", false: "Disabling"}[enabled]
 	c.Line("%s auto-update", word)
 	return c.Write.InTx(c, func(u *apiwrite.Unit) error {
-		settings, err := u.Load("instance_settings", "id=0")
+		settings, err := models.Lock[models.InstanceSettings](u.Ctx, 0)
 		if err != nil || settings == nil {
 			return err
 		}
-		if err := settings.Set("is_auto_update_enabled", enabled); err != nil {
-			return err
-		}
-		return u.Save(settings)
+		return models.Update(u.Ctx, settings, apiwrite.M("is_auto_update_enabled", enabled))
 	})
 }
 
 // closeDataDirectories queues one job for each server, so a slow server does not hold up the start.
 func closeDataDirectories(c *Console) error {
-	servers, err := c.ids(`SELECT id FROM servers WHERE deleted_at IS NULL ORDER BY id`)
+	servers, err := c.serverIDs()
 	if err != nil {
 		return err
 	}
@@ -357,8 +345,8 @@ func closeDataDirectories(c *Console) error {
 		}
 		count++
 		if c.Flag("dry-run") {
-			var name string
-			if err := c.DB.QueryRowContext(c, `SELECT name FROM servers WHERE id=$1`, id).Scan(&name); err != nil {
+			name, err := models.Value[models.Server, string](models.WithTrashed(c), "name", "id=$1", id)
+			if err != nil {
 				return err
 			}
 			c.Line("%s %s (%s)", server.UUID, name, server.IP)

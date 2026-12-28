@@ -272,9 +272,6 @@ COPY backend/ ./
 ARG TARGETARCH
 RUN --mount=type=cache,target=/root/.cache/go-build \
     export CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" && \
-    go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/coolify-go . && \
-    go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/coolify-go-web ./cmd/web && \
-    go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/coolify-go-worker ./cmd/worker && \
     go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/coolify ./cmd/coolify
 
 FROM ${ALPINE_IMAGE} AS go

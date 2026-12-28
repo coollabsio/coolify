@@ -12,10 +12,13 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/jobs/hooks"
 	"app/internal/notify"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/stripe"
+	"app/models"
 )
 
 func init() {
@@ -47,21 +50,14 @@ func (b biller) status(id string) (string, *apiwrite.Map, error) {
 	return apiwrite.String(found.Get("status")), found, nil
 }
 
-func (b biller) change(subscription *apiwrite.Record, pairs ...any) error {
+func (b biller) change(subscription *models.Subscription, pairs ...any) error {
 	return b.Console.Write.InTx(b.Context, func(u *apiwrite.Unit) error {
-		if err := subscription.Fill(apiwrite.M(pairs...)); err != nil {
-			return err
-		}
-		return u.Save(subscription)
+		return models.Update(u.Ctx, subscription, apiwrite.M(pairs...))
 	})
 }
 
-func (b biller) subscriptions(where string, args ...any) (list []*apiwrite.Record, err error) {
-	err = b.Console.Write.InTx(b.Context, func(u *apiwrite.Unit) error {
-		list, err = u.List("subscription", "id", where, args...)
-		return err
-	})
-	return list, err
+func (b biller) subscriptions(where string, args ...any) ([]*models.Subscription, error) {
+	return models.List[models.Subscription](b.Console.Write.Context(b.Context), "id", where, args...)
 }
 
 // listed gives the first page of a list.
@@ -74,11 +70,11 @@ func (b biller) listed(collection string, filter url.Values) ([]*apiwrite.Map, e
 }
 
 type discrepancy struct {
-	subscription *apiwrite.Record
+	subscription *models.Subscription
 	id           string // At Stripe.
 	status       string
 	resolution   string
-	replacement  *apiwrite.Record // The row that ends instead of the deleted one.
+	replacement  *models.Subscription // The row that ends instead of the deleted one.
 }
 
 var resolutions = map[string]string{
@@ -87,7 +83,7 @@ var resolutions = map[string]string{
 }
 
 type resubscribed struct {
-	subscription                       *apiwrite.Record
+	subscription                       *models.Subscription
 	email, customer, old, id, newOwner string
 	status                             string
 	linked                             bool
@@ -95,7 +91,7 @@ type resubscribed struct {
 
 // syncSubscriptions is SyncStripeSubscriptions.
 func syncSubscriptions(c *Console) error {
-	if setting("SUBSCRIPTION_PROVIDER") != "stripe" {
+	if config.Get().Billing.Provider != "stripe" {
 		return c.Fail("Stripe is not configured.")
 	}
 	fix := c.Flag("fix")
@@ -128,7 +124,7 @@ func syncSubscriptions(c *Console) error {
 	var problems []string
 	fixed, manual := 0, 0
 	for _, subscription := range paid {
-		id := subscription.Text("stripe_subscription_id")
+		id := phpvalue.OrEmpty(subscription.StripeSubscriptionID)
 		if _, ok := valid[id]; ok && id != "" {
 			continue
 		}
@@ -137,7 +133,7 @@ func syncSubscriptions(c *Console) error {
 			return c.Err()
 		}
 		if err != nil {
-			problems = append(problems, fmt.Sprintf("  - Subscription %d: %v", subscription.ID(), err))
+			problems = append(problems, fmt.Sprintf("  - Subscription %d: %v", subscription.ID, err))
 			continue
 		}
 		if d == nil {
@@ -165,7 +161,7 @@ func syncSubscriptions(c *Console) error {
 			if d.id != "" {
 				id = d.id
 			}
-			list[i] = apiwrite.M("subscription_id", d.subscription.ID(), "team_id", d.subscription.Raw("team_id"), "stripe_subscription_id", id, "stripe_status", d.status, "resolution", d.resolution)
+			list[i] = apiwrite.M("subscription_id", d.subscription.ID, "team_id", d.subscription.TeamID, "stripe_subscription_id", id, "stripe_status", d.status, "resolution", d.resolution)
 		}
 		text, err := json.MarshalIndent(list, "", "    ")
 		if err != nil {
@@ -183,7 +179,7 @@ func syncSubscriptions(c *Console) error {
 			if id == "" {
 				id = "none"
 			}
-			c.Line("  - Subscription ID: %d\n    Team ID: %s\n    Stripe ID: %s\n    Stripe Status: %s\n    Resolution: %s\n", d.subscription.ID(), apiwrite.String(d.subscription.Raw("team_id")), id, d.status, resolutions[d.resolution])
+			c.Line("  - Subscription ID: %d\n    Team ID: %s\n    Stripe ID: %s\n    Stripe Status: %s\n    Resolution: %s\n", d.subscription.ID, apiwrite.String(d.subscription.TeamID), id, d.status, resolutions[d.resolution])
 		}
 		if fix {
 			c.Line("Automatic corrections applied: %d", fixed)
@@ -201,7 +197,7 @@ func syncSubscriptions(c *Console) error {
 			if r.linked {
 				linked = "Yes"
 			}
-			c.Line("  - Team ID: %s | Email: %s\n    Old: %s (cus: %s)\n    New: %s (cus: %s) [%s]\n    Linked to this team: %s", apiwrite.String(r.subscription.Raw("team_id")), r.email, r.old, r.customer, r.id, r.newOwner, r.status, linked)
+			c.Line("  - Team ID: %s | Email: %s\n    Old: %s (cus: %s)\n    New: %s (cus: %s) [%s]\n    Linked to this team: %s", apiwrite.String(r.subscription.TeamID), r.email, r.old, r.customer, r.id, r.newOwner, r.status, linked)
 		}
 	}
 	if len(problems) > 0 {
@@ -214,9 +210,9 @@ func syncSubscriptions(c *Console) error {
 }
 
 // compare finds what is wrong with a paid row whose subscription does not run at Stripe. It is nil when nothing is wrong.
-func (b biller) compare(subscription *apiwrite.Record, valid map[string]string, ids []string) (*discrepancy, *resubscribed, error) {
-	d := &discrepancy{subscription: subscription, id: subscription.Text("stripe_subscription_id"), status: "missing"}
-	customer := subscription.Text("stripe_customer_id")
+func (b biller) compare(subscription *models.Subscription, valid map[string]string, ids []string) (*discrepancy, *resubscribed, error) {
+	d := &discrepancy{subscription: subscription, id: phpvalue.OrEmpty(subscription.StripeSubscriptionID), status: "missing"}
+	customer := phpvalue.OrEmpty(subscription.StripeCustomerID)
 	if d.id == "" {
 		at := slices.IndexFunc(ids, func(id string) bool { return customer != "" && valid[id] == customer })
 		if at >= 0 {
@@ -237,23 +233,23 @@ func (b biller) compare(subscription *apiwrite.Record, valid map[string]string, 
 		d.status, customer = status, apiwrite.String(found.Get("customer"))
 	}
 	again := b.resubscribed(customer)
-	others, err := b.subscriptions("team_id=$1 AND id<>$2", subscription.Raw("team_id"), subscription.ID())
+	others, err := b.subscriptions("team_id=$1 AND id<>$2", subscription.TeamID, subscription.ID)
 	if err != nil {
 		return nil, nil, err
 	}
-	var replacement, inactive *apiwrite.Record
+	var replacement, inactive *models.Subscription
 	for _, other := range others {
-		_, ok := valid[other.Text("stripe_subscription_id")]
-		switch isPaid := apiwrite.Bool(other.Raw("stripe_invoice_paid")); {
-		case isPaid && ok && replacement == nil:
+		_, ok := valid[phpvalue.OrEmpty(other.StripeSubscriptionID)]
+		switch {
+		case other.StripeInvoicePaid && ok && replacement == nil:
 			replacement = other
-		case !isPaid && inactive == nil:
+		case !other.StripeInvoicePaid && inactive == nil:
 			inactive = other
 		}
 	}
 	if again != nil {
 		again.subscription, again.old = subscription, d.id
-		again.linked = replacement != nil && replacement.Text("stripe_subscription_id") == again.id
+		again.linked = replacement != nil && phpvalue.OrEmpty(replacement.StripeSubscriptionID) == again.id
 	}
 	switch {
 	case replacement != nil:
@@ -308,7 +304,7 @@ func (b biller) resolve(d *discrepancy) error {
 	case "link_subscription":
 		return b.change(d.subscription, "stripe_subscription_id", d.id)
 	case "delete_stale":
-		if err := b.Console.Write.InTx(b.Context, func(u *apiwrite.Unit) error { return u.Delete(d.subscription) }); err != nil {
+		if err := b.Console.Write.InTx(b.Context, func(u *apiwrite.Unit) error { return models.Delete(u.Ctx, d.subscription) }); err != nil {
 			return err
 		}
 		if d.replacement == nil {
@@ -320,15 +316,15 @@ func (b biller) resolve(d *discrepancy) error {
 }
 
 // end ends a subscription also when its team is gone.
-func (b biller) end(subscription *apiwrite.Record) error {
-	var team bool
-	if err := b.Console.DB.QueryRowContext(b.Context, `SELECT EXISTS(SELECT 1 FROM teams WHERE id=$1)`, subscription.Raw("team_id")).Scan(&team); err != nil {
+func (b biller) end(subscription *models.Subscription) error {
+	team, err := models.Exists[models.Team](b, "id=$1", subscription.TeamID)
+	if err != nil {
 		return err
 	}
 	if !team {
 		return b.change(subscription, "stripe_invoice_paid", false, "stripe_past_due", false)
 	}
-	return b.End(b.Context, apiwrite.Int(subscription.Raw("team_id")), subscription)
+	return b.End(b.Context, subscription.TeamID, subscription)
 }
 
 // payer is a team with its paid subscription. PHP takes the first row of the team, also one that is not paid.
@@ -336,7 +332,7 @@ type payer struct {
 	id           int64
 	name, emails string
 	addresses    []string
-	*apiwrite.Record
+	*models.Subscription
 }
 
 func (b biller) payers() ([]*payer, error) {
@@ -346,8 +342,8 @@ func (b biller) payers() ([]*payer, error) {
 	}
 	var payers []*payer
 	for _, subscription := range list {
-		p := &payer{id: apiwrite.Int(subscription.Raw("team_id")), Record: subscription}
-		names, err := b.texts(`SELECT name FROM teams WHERE id=$1`, p.id)
+		p := &payer{id: subscription.TeamID, Subscription: subscription}
+		names, err := models.Pluck[models.Team, string](b, "name", "", "id=$1", p.id)
 		if err != nil {
 			return nil, err
 		}
@@ -365,8 +361,8 @@ func (b biller) payers() ([]*payer, error) {
 	return payers, nil
 }
 
-func (p *payer) customer() string { return p.Text("stripe_customer_id") }
-func (p *payer) stripeID() string { return p.Text("stripe_subscription_id") }
+func (p *payer) customer() string { return phpvalue.OrEmpty(p.StripeCustomerID) }
+func (p *payer) stripeID() string { return phpvalue.OrEmpty(p.StripeSubscriptionID) }
 
 func link(kind, id string) string {
 	if id == "" {
@@ -410,20 +406,27 @@ func fixSubscriptions(c *Console) error {
 	return nil
 }
 
-func (p *payer) details(indent string) string {
+func (b biller) details(p *payer, indent string) (string, error) {
 	var out strings.Builder
-	for _, name := range p.Fields() {
-		value := p.Raw(name)
-		text := apiwrite.String(value)
-		switch v := value.(type) {
-		case nil:
-			text = "null"
-		case bool:
-			text = fmt.Sprint(v)
+	err := b.Console.Write.InTx(b.Context, func(u *apiwrite.Unit) error {
+		subscription, err := models.Record(u.Ctx, p.Subscription)
+		if err != nil {
+			return err
 		}
-		fmt.Fprintf(&out, "%s- %s: %s\n", indent, name, text)
-	}
-	return out.String()
+		for _, name := range subscription.Fields() {
+			value := subscription.Raw(name)
+			text := apiwrite.String(value)
+			switch v := value.(type) {
+			case nil:
+				text = "null"
+			case bool:
+				text = fmt.Sprint(v)
+			}
+			fmt.Fprintf(&out, "%s- %s: %s\n", indent, name, text)
+		}
+		return nil
+	})
+	return out.String(), err
 }
 
 func (b biller) fixCanceled(payers []*payer) error {
@@ -453,11 +456,19 @@ func (b biller) fixCanceled(payers []*payer) error {
 			what, id = "missing subscription (not found in Stripe)", "Subscription ID (missing): "+p.stripeID()
 		}
 		about := []string{fmt.Sprintf("Team ID: %d", p.id), "Team Name: " + p.name, "Team Members: " + p.emails, "Customer URL: " + dashboard + "customers/" + p.customer(), id}
+		indent := "  "
 		if dry {
-			c.Line("Would fix %s:\n  %s\n  Current Subscription Data:\n%s", what, strings.Join(about, "\n  "), p.details("    "))
+			indent = "    "
+		}
+		details, err := b.details(p, indent)
+		if err != nil {
+			return err
+		}
+		if dry {
+			c.Line("Would fix %s:\n  %s\n  Current Subscription Data:\n%s", what, strings.Join(about, "\n  "), details)
 		} else {
-			notify.Internal(b.Context, c.Deps, "Fixing "+what+":\n"+strings.Join(about, "\n")+"\nSubscription Data:\n"+p.details("  "))
-			if err := b.End(b.Context, p.id, p.Record); err != nil {
+			notify.Internal(b.Context, c.Deps, "Fixing "+what+":\n"+strings.Join(about, "\n")+"\nSubscription Data:\n"+details)
+			if err := b.End(b.Context, p.id, p.Subscription); err != nil {
 				return err
 			}
 			c.Line("  ✓ Fixed %s for Team ID: %d\n    %s", what, p.id, strings.Join(about[2:], "\n    "))
@@ -593,7 +604,7 @@ func (b biller) verifyAll(payers []*payer) error {
 
 func (v verification) row(p *payer, id, status, action, address string) error {
 	stored := "active"
-	if apiwrite.Bool(p.Raw("stripe_past_due")) {
+	if p.StripePastDue {
 		stored = "past_due"
 	}
 	return writeCSV(v.out, []string{fmt.Sprint(p.id), p.name, p.customer(), id, stored, status, action, p.emails, link("customers", p.customer()), address})
@@ -606,7 +617,7 @@ func (v verification) adopt(p *payer, found *match) error {
 		return nil
 	}
 	v.stats["fixed"]++
-	return v.change(p.Record, "stripe_customer_id", found.customer, "stripe_subscription_id", found.id, "stripe_invoice_paid", true, "stripe_past_due", found.status == "past_due")
+	return v.change(p.Subscription, "stripe_customer_id", found.customer, "stripe_subscription_id", found.id, "stripe_invoice_paid", true, "stripe_past_due", found.status == "past_due")
 }
 
 func (v verification) deactivate(p *payer, status string) error {
@@ -615,7 +626,7 @@ func (v verification) deactivate(p *payer, status string) error {
 	}
 	v.stats["fixed"]++
 	notify.Internal(v.Context, v.Console.Deps, fmt.Sprintf("Fixing subscription for Team ID: %d (Status: %s)\nTeam Name: %s\nCustomer ID: %s\nSubscription ID: %s\n", p.id, status, p.name, p.customer(), p.stripeID()))
-	return v.End(v.Context, p.id, p.Record)
+	return v.End(v.Context, p.id, p.Subscription)
 }
 
 // unknown checks a paid row without the ID of its subscription.
@@ -646,8 +657,8 @@ func (v verification) known(p *payer) error {
 	switch {
 	case err == nil && running(status):
 		v.stats[status]++
-		if v.fix && status == "past_due" && !apiwrite.Bool(p.Raw("stripe_past_due")) {
-			return v.change(p.Record, "stripe_past_due", true)
+		if v.fix && status == "past_due" && !p.StripePastDue {
+			return v.change(p.Subscription, "stripe_past_due", true)
 		}
 		return nil
 	case err == nil && slices.Contains([]string{"canceled", "incomplete_expired", "unpaid", "incomplete"}, status):

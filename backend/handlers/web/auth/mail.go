@@ -28,7 +28,7 @@ func (m Mail) ResetPassword(ctx context.Context, email, token string) error {
 	if err != nil {
 		return err
 	}
-	return notify.SendInstance(ctx, d, settings, notify.ResetPassword(notify.BaseURL(settings), email, token), false, email, "")
+	return notify.SendInstance(ctx, d, settings, notify.ResetPassword(notify.BaseURLOf(settings), email, token), false, email, "")
 }
 
 func (m Mail) VerifyEmail(ctx context.Context, user int64) error {

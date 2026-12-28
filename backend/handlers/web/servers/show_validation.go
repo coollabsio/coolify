@@ -19,6 +19,7 @@ import (
 	"app/internal/serverstate"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const (
@@ -260,11 +261,8 @@ func (v *validation) version() (validationResult, error) {
 	if err != nil || problem != "" {
 		return validationResult{problem: problem}, err
 	}
-	err = v.s.Change(v.c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
-		if err := server.Set("is_validating", false); err != nil {
-			return err
-		}
-		return u.Save(server)
+	err = v.s.Change(v.c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
+		return models.Update(u.Ctx, server, apiwrite.M("is_validating", false))
 	})
 	if err != nil {
 		return validationResult{}, err
@@ -295,7 +293,7 @@ func (v *validation) version() (validationResult, error) {
 }
 
 func (v *validation) startProxy(ctx context.Context) (start bool, err error) {
-	err = v.s.Change(v.c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	err = v.s.Change(v.c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		p, err := proxy.Open(u, server)
 		if err != nil {
 			return err

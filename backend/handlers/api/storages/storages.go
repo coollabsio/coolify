@@ -11,6 +11,7 @@ import (
 	"app/internal/envvars"
 	"app/internal/remote"
 	"app/internal/storages"
+	"app/models"
 )
 
 const (
@@ -130,8 +131,7 @@ func (t *target) show(rec *apiwrite.Record) *apiwrite.Map {
 func isDetached(rec *apiwrite.Record) bool { return rec.Raw("compose_status") == any("detached") }
 
 func (t *target) hasDuplicateName(rec *apiwrite.Record) error {
-	found, err := t.call.Exists("local_persistent_volumes WHERE name=$1 AND resource_id=$2 AND resource_type=$3 AND id<>$4",
-		rec.Raw("name"), rec.Raw("resource_id"), rec.Raw("resource_type"), rec.ID())
+	found, err := models.Exists[models.LocalPersistentVolume](t.call.Ctx, "name=$1 AND resource_id=$2 AND resource_type=$3 AND id<>$4", rec.Raw("name"), rec.Raw("resource_id"), rec.Raw("resource_type"), rec.ID())
 	if err == nil && found {
 		err = apiwrite.InvalidField("name", "The name is in use by another storage of this resource.")
 	}
@@ -515,7 +515,7 @@ func Delete(kind string) apiwrite.Handler {
 				return nil, apiwrite.FailMessage(422, "This volume is mounted by an application. Unlink it on the SQLite database page first.")
 			}
 		}
-		backups, err := c.Exists("scheduled_volume_backups WHERE backupable_type=$1 AND backupable_id=$2", s.Model.Class, s.ID())
+		backups, err := models.Exists[models.ScheduledVolumeBackup](c.Ctx, "backupable_type=$1 AND backupable_id=$2", s.Model.Class, s.ID())
 		if err != nil {
 			return nil, err
 		}

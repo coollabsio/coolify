@@ -20,6 +20,7 @@ import (
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/models"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -174,15 +175,15 @@ func ImportState(p *importPage) (*webauth.Response, error) {
 			first = &files[0]
 		}
 	}
-	var saved []*apiwrite.Record
+	var saved []*models.S3Storage
 	if resourcepage.UsesTeamCredentials(p.Page) {
-		if saved, err = p.Unit.List("s3_storage", "name", "team_id=$1 AND is_usable", p.TeamID); err != nil {
+		if saved, err = models.List[models.S3Storage](p.Unit.Ctx, "name", "team_id=$1 AND is_usable", p.TeamID); err != nil {
 			return nil, err
 		}
 	}
 	storages := []inertia.Props{}
 	for _, storage := range saved {
-		storages = append(storages, inertia.P("id", storage.ID(), "name", storage.Get("name"), "description", storage.Get("description")))
+		storages = append(storages, inertia.P("id", storage.ID, "name", storage.Name, "description", storage.Description))
 	}
 	external, err := databaseimport.UploadStorage(p.Unit)
 	if err != nil {

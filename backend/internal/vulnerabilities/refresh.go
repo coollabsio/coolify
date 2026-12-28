@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/models"
 )
 
 // reason is one finding in the short list that tells why an action matters.
@@ -127,8 +128,8 @@ func (l *loader) refreshOwner(u *apiwrite.Unit, r *resource, o *owner) error {
 
 // refresh stores the status of a scan in its summary. count also counts the ignored findings again.
 func (l *loader) refresh(u *apiwrite.Unit, s *scan, rules relevance, count bool) error {
-	rows, err := u.List("image_scan", "id", "id=$1", s.id)
-	if err != nil || len(rows) == 0 {
+	row, err := models.Find[models.ImageScan](u.Ctx, s.id)
+	if err != nil || row == nil {
 		return err
 	}
 	summary := apiwrite.M()
@@ -163,10 +164,7 @@ func (l *loader) refresh(u *apiwrite.Unit, s *scan, rules relevance, count bool)
 		}
 		summary.Set("security", status.stored(s.owner, buttons))
 	}
-	if err := rows[0].Set("summary", summary); err != nil {
-		return err
-	}
-	return u.Save(rows[0])
+	return models.Update(u.Ctx, row, apiwrite.M("summary", summary))
 }
 
 // buttons gives the action types that Coolify can run for the image of a scan.

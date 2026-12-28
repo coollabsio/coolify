@@ -6,9 +6,11 @@ import (
 	"strings"
 
 	"app/handlers/web/resources"
+	"app/internal/config"
 	"app/internal/dns"
 	"app/internal/domainconnect"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // Cloudflare Domain Connect works only on Coolify Cloud.
@@ -23,16 +25,16 @@ func (s *domainSet) connectKey() (string, error) {
 	if !s.Unit.Cloud {
 		return "", nil
 	}
-	settings, err := s.Unit.Load("instance_settings", "id=0")
+	settings, err := models.Load[models.InstanceSettings](s.Unit.Ctx, "id=0")
 	if err != nil {
 		return "", err
 	}
 	key := ""
 	if settings != nil {
-		key = settings.Text("domain_connect_private_key")
+		key = settings.DomainConnectPrivateKey.Text(s.Unit.Crypt)
 	}
 	if strings.TrimSpace(key) == "" {
-		key = webauth.Setting("DOMAIN_CONNECT_PRIVATE_KEY", "")
+		key = config.Get().Domains.PrivateKey
 	}
 	if strings.TrimSpace(key) == "" {
 		return "", nil

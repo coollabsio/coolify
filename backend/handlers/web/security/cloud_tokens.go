@@ -9,16 +9,17 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/models"
 )
 
 // cloudProviders is CheckCloudProviderToken::providerName().
 var cloudProviders = map[string]string{"digitalocean": "DigitalOcean", "vultr": "Vultr", "hostinger": "Hostinger", "hetzner": "Hetzner"}
 
-func cloudTokenProps(c *webauth.Context, token *apiwrite.Record) inertia.Props {
-	provider, uuid := token.Text("provider"), token.UUID()
+func cloudTokenProps(c *webauth.Context, token *models.CloudProviderToken) inertia.Props {
+	provider, uuid := token.Provider, token.UUID
 	url := func(action string) string { return c.Path("security.cloud-tokens."+action, "token_uuid", uuid) }
-	return inertia.P("uuid", uuid, "name", token.Get("name"), "description", token.Get("description"), "provider", provider,
-		"providerLabel", cloudProviders[provider], "providerName", cloudProviders[provider], "createdAt", format(token, "created_at", "2006-01-02 15:04"),
+	return inertia.P("uuid", uuid, "name", token.Name, "description", token.Description, "provider", provider,
+		"providerLabel", cloudProviders[provider], "providerName", cloudProviders[provider], "createdAt", format(token.CreatedAt, "2006-01-02 15:04"),
 		"canUpdate", c.Team.Admin(), "canDelete", c.Team.Admin(), "urls", inertia.P("show", c.Path("security.cloud-tokens.show", "cloud_token_uuid", uuid),
 			"update", url("update"), "validate", url("validate"), "delete", url("destroy")))
 }
@@ -32,7 +33,7 @@ func cloudTokenList(c *webauth.Context, errs *apiwrite.Errors) (*webauth.Respons
 	list := []inertia.Props{}
 	err := c.Write(func(u *apiwrite.Unit) error {
 		// PHP reads the rows without an order.
-		tokens, err := u.List("cloud_provider_token", "ctid", "team_id=$1", c.Team.ID)
+		tokens, err := models.List[models.CloudProviderToken](u.Ctx, "ctid", "team_id=$1", c.Team.ID)
 		for _, token := range tokens {
 			list = append(list, cloudTokenProps(c, token))
 		}
@@ -44,9 +45,9 @@ func cloudTokenList(c *webauth.Context, errs *apiwrite.Errors) (*webauth.Respons
 	return render(c, "Security/CloudTokens", "Cloud Tokens", inertia.P("tokens", list, "create", createProps(c, "security.cloud-tokens.store")), errs)
 }
 
-func withCloudToken(c *webauth.Context, uuid string, fn func(u *apiwrite.Unit, token *apiwrite.Record) error) error {
+func withCloudToken(c *webauth.Context, uuid string, fn func(u *apiwrite.Unit, token *models.CloudProviderToken) error) error {
 	return c.Write(func(u *apiwrite.Unit) error {
-		token, err := find(c, u, "cloud_provider_token", uuid, "You do not have permission to view this cloud token.")
+		token, err := find[models.CloudProviderToken](c, u, uuid, "You do not have permission to view this cloud token.")
 		if err != nil {
 			return err
 		}
@@ -61,8 +62,8 @@ func CloudToken(c *webauth.Context) (*webauth.Response, error) {
 func cloudTokenPage(c *webauth.Context, uuid string, errs *apiwrite.Errors) (*webauth.Response, error) {
 	var props inertia.Props
 	var name string
-	err := withCloudToken(c, uuid, func(_ *apiwrite.Unit, token *apiwrite.Record) error {
-		name, props = token.Text("name"), cloudTokenProps(c, token)
+	err := withCloudToken(c, uuid, func(_ *apiwrite.Unit, token *models.CloudProviderToken) error {
+		name, props = phpvalue.OrEmpty(token.Name), cloudTokenProps(c, token)
 		return nil
 	})
 	if err != nil {
@@ -80,7 +81,7 @@ func StoreCloudToken(c *webauth.Context) (*webauth.Response, error) {
 	if errs := cloudtokens.Check(in); errs.Any() {
 		return cloudTokenList(c, errs)
 	}
-	var token *apiwrite.Record
+	var token *models.CloudProviderToken
 	err := sameTeam(c)
 	if err == nil {
 		token, err = cloudtokens.Create(c, in, c.Team.ID)
@@ -94,13 +95,16 @@ func StoreCloudToken(c *webauth.Context) (*webauth.Response, error) {
 		}
 		return cloudTokenList(c, nil)
 	}
-	c.Flash("tokenAdded", token.ID())
+	c.Flash("tokenAdded", token.ID)
 	webform.Toast(c, "success", "Cloud provider token added successfully.")
 	return cloudTokenList(c, nil)
 }
 
-func auditCloudToken(u *apiwrite.Unit, action string, token *apiwrite.Record, more ...any) error {
-	context := apiwrite.M("team_id", token.Raw("team_id"), "cloud_token_uuid", token.UUID(), "cloud_token_name", token.Get("name"), "provider", token.Get("provider"))
+func auditCloudToken(u *apiwrite.Unit, action string, token *models.CloudProviderToken, more ...any) error {
+	context := apiwrite.M("team_id", token.TeamID, "cloud_token_uuid", token.UUID, "cloud_token_name", nil, "provider", token.Provider)
+	if token.Name != nil {
+		context.Set("cloud_token_name", *token.Name)
+	}
 	for i := 0; i < len(more); i += 2 {
 		context.Set(more[i].(string), more[i+1])
 	}
@@ -111,7 +115,7 @@ func UpdateCloudToken(c *webauth.Context) (*webauth.Response, error) {
 	uuid := c.Params["token_uuid"]
 	in := c.Form().Only("name", "description")
 	errs := in.Validate(apiwrite.Messages{"name.required": "Token name is required."}, apiwrite.F("name", "required|string|max:255"), apiwrite.F("description", "nullable|string|max:1000"))
-	err := withCloudToken(c, uuid, func(u *apiwrite.Unit, token *apiwrite.Record) error {
+	err := withCloudToken(c, uuid, func(u *apiwrite.Unit, token *models.CloudProviderToken) error {
 		if errs.Any() {
 			return nil
 		}
@@ -119,10 +123,7 @@ func UpdateCloudToken(c *webauth.Context) (*webauth.Response, error) {
 		if text := phpvalue.Trim(in.Text("description")); text != "" {
 			description = text
 		}
-		if err := token.Fill(apiwrite.M("name", in.Get("name"), "description", description)); err != nil {
-			return err
-		}
-		if err := u.Save(token); err != nil {
+		if err := models.Update(u.Ctx, token, apiwrite.M("name", in.Get("name"), "description", description)); err != nil {
 			return err
 		}
 		return auditCloudToken(u, "updated", token)
@@ -144,13 +145,13 @@ func UpdateCloudToken(c *webauth.Context) (*webauth.Response, error) {
 func ValidateCloudToken(c *webauth.Context) (*webauth.Response, error) {
 	var provider string
 	valid := false
-	err := withCloudToken(c, c.Params["token_uuid"], func(u *apiwrite.Unit, token *apiwrite.Record) error {
-		provider = token.Text("provider")
+	err := withCloudToken(c, c.Params["token_uuid"], func(u *apiwrite.Unit, token *models.CloudProviderToken) error {
+		provider = token.Provider
 		if err := u.Commit(); err != nil {
 			return err
 		}
 		if cloudProviders[provider] != "" {
-			request := cloudtokens.Request(provider, token.Text("token"))
+			request := cloudtokens.Request(provider, token.Token.Text(u.Crypt))
 			switch provider {
 			case "hetzner":
 				request.URL += "?per_page=1"
@@ -177,16 +178,16 @@ func ValidateCloudToken(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func DeleteCloudToken(c *webauth.Context) (*webauth.Response, error) {
-	var servers int64
-	err := withCloudToken(c, c.Params["token_uuid"], func(u *apiwrite.Unit, token *apiwrite.Record) error {
+	var servers int
+	err := withCloudToken(c, c.Params["token_uuid"], func(u *apiwrite.Unit, token *models.CloudProviderToken) (err error) {
 		// Deleted servers count too: the delete of their cloud server can still wait in the queue.
-		if err := u.Tx.QueryRowContext(c, "SELECT count(*) FROM servers WHERE cloud_provider_token_id=$1", token.ID()).Scan(&servers); err != nil || servers > 0 {
+		if servers, err = models.Count[models.Server](models.WithTrashed(u.Ctx), "cloud_provider_token_id=$1", token.ID); err != nil || servers > 0 {
 			return err
 		}
 		if err := auditCloudToken(u, "deleted", token); err != nil {
 			return err
 		}
-		return u.Delete(token)
+		return models.Delete(u.Ctx, token)
 	})
 	if err != nil {
 		return nil, err

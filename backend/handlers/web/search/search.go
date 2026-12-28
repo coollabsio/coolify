@@ -27,6 +27,7 @@ import (
 	"app/internal/privatekeys"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 const searchLifetime = 5 * time.Minute
@@ -315,15 +316,15 @@ func searchServers(c *webauth.Context, access *webauth.Access, items *phpseriali
 		return nil
 	}
 	return c.Write(func(u *apiwrite.Unit) error {
-		settings, err := u.Load("instance_settings", "id=0")
+		settings, err := models.Load[models.InstanceSettings](u.Ctx, "id=0")
 		if err != nil {
 			return err
 		}
-		servers, err := u.List("server", "name,id", "team_id=$1", c.Team.ID)
+		servers, err := models.List[models.Server](u.Ctx, "name,id", "team_id=$1", c.Team.ID)
 		for _, server := range servers {
-			items.Append(found(server.ID(), server.Text("name"), "server", "uuid", server.UUID(), "description", server.Get("description"),
-				"link", notify.BaseURL(settings)+"/server/"+server.UUID(), "project", nil, "environment", nil,
-				"search_text", phpvalue.ASCIILower(server.Text("name")+" "+server.Text("ip")+" "+server.Text("description")+" server servers")))
+			items.Append(found(server.ID, server.Name, "server", "uuid", server.UUID, "description", server.Description,
+				"link", notify.BaseURL(settings)+"/server/"+server.UUID, "project", nil, "environment", nil,
+				"search_text", phpvalue.ASCIILower(server.Name+" "+server.IP+" "+textOr(server.Description)+" server servers")))
 		}
 		return err
 	})

@@ -3,9 +3,9 @@ package bootstrap
 import (
 	"errors"
 	"net/http"
-	"os"
 
 	"app/internal/api"
+	"app/internal/config"
 	"app/routes"
 
 	"go.laravel.com/crypt"
@@ -14,11 +14,11 @@ import (
 )
 
 // Router registers the routes that the settings of the app turn on.
-func Router(a *api.App) (*routing.Router, error) {
+func Router(a *api.App) (_ *routing.Router, err error) {
 	if a.ProjectWrites && a.Effects != nil {
 		// Coolify fixes the cipher in config/app.php. Only new audit rows are
 		// encrypted here, so the writer needs only the current application key.
-		audit, err := crypt.New(os.Getenv("APP_KEY"), crypt.AES256CBC)
+		audit, err := crypt.New(config.Get().App.Key, crypt.AES256CBC)
 		if err != nil {
 			return nil, errors.New("project writes require a valid AES-256-CBC APP_KEY")
 		}

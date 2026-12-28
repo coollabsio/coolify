@@ -50,7 +50,6 @@ use App\Http\Controllers\Api\TrustedPublisherTokenController;
 use App\Http\Controllers\Api\VolumeBackupsController;
 use App\Http\Controllers\Api\VulnerabilitiesController;
 use App\Http\Controllers\Api\VultrController;
-use App\Http\Controllers\Api\WorkersController;
 use App\Http\Middleware\ApiAllowed;
 use Illuminate\Support\Facades\Route;
 
@@ -555,14 +554,6 @@ Route::group([
     Route::delete('/services/{uuid}/scheduled-tasks/{task_uuid}', [ScheduledTasksController::class, 'delete_scheduled_task_by_service_uuid'])->middleware(['api.ability:delete']);
     Route::get('/services/{uuid}/scheduled-tasks/{task_uuid}/executions', [ScheduledTasksController::class, 'executions_by_service_uuid'])->middleware(['api.ability:read']);
     Route::post('/services/{uuid}/scheduled-tasks/{task_uuid}/execute', [ScheduledTasksController::class, 'execute_scheduled_task_by_service_uuid'])->middleware(['api.ability:deploy']);
-
-    Route::get('/workers', [WorkersController::class, 'index'])->middleware(['api.ability:read']);
-    Route::get('/workers/failed-jobs', [WorkersController::class, 'failedJobs'])->middleware(['api.ability:read']);
-    Route::post('/workers/failed-jobs/{uuid}/retry', [WorkersController::class, 'retryFailedJob'])->middleware(['api.ability:write']);
-    Route::delete('/workers/failed-jobs/{uuid}', [WorkersController::class, 'deleteFailedJob'])->middleware(['api.ability:delete']);
-    Route::get('/workers/failed-jobs/{uuid}', [WorkersController::class, 'failedJob'])->middleware(['api.ability:read']);
-    Route::post('/workers/{host}/pause', [WorkersController::class, 'pause'])->middleware(['api.ability:write']);
-    Route::post('/workers/{host}/continue', [WorkersController::class, 'continue'])->middleware(['api.ability:write']);
 });
 
 Route::group([

@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use Illuminate\Testing\TestResponse;
 use Tests\Support\LaravelGoWorkers;
 
 return static function (object $f, Closure $get): void {
@@ -9,19 +10,20 @@ return static function (object $f, Closure $get): void {
     $member = User::factory()->create();
     $member->teams()->attach(0, ['role' => 'member']);
     $rootMember = $member->createToken('root member', ['read'], teamId: 0)->plainTextToken;
+    $get = fn (string $path, int $status, string $role, array $env): TestResponse => $get($path, $status, $role, $env, php: false);
     try {
         LaravelGoWorkers::clear();
-        $get($path, 200, 'instance', $go, true)->assertExactJson(LaravelGoWorkers::nothing());
+        $get($path, 200, 'instance', $go)->assertExactJson(LaravelGoWorkers::nothing());
 
         LaravelGoWorkers::fill();
-        $get($path, 200, 'instance', $go, true)->assertExactJson(LaravelGoWorkers::expected());
+        $get($path, 200, 'instance', $go)->assertExactJson(LaravelGoWorkers::expected());
 
-        $get("$path/failed-jobs", 200, 'instance', $go, true)->assertExactJson(['failed_jobs' => []]);
+        $get("$path/failed-jobs", 200, 'instance', $go)->assertExactJson(['failed_jobs' => []]);
         LaravelGoWorkers::fail();
-        $get("$path/failed-jobs", 200, 'instance', $go, true)->assertExactJson(['failed_jobs' => LaravelGoWorkers::failed()]);
+        $get("$path/failed-jobs", 200, 'instance', $go)->assertExactJson(['failed_jobs' => LaravelGoWorkers::failed()]);
         foreach (LaravelGoWorkers::details() as $uuid => $details) {
-            $get("$path/failed-jobs/$uuid", 200, 'instanceSensitive', $go, true)->assertExactJson($details);
-            $get("$path/failed-jobs/$uuid", 200, 'instance', $go, true)->assertExactJson(array_diff_key($details, ['exception' => null]));
+            $get("$path/failed-jobs/$uuid", 200, 'instanceSensitive', $go)->assertExactJson($details);
+            $get("$path/failed-jobs/$uuid", 200, 'instance', $go)->assertExactJson(array_diff_key($details, ['exception' => null]));
             $get("$path/failed-jobs/$uuid", 403, $rootMember, $go)->assertJsonMissingPath('uuid');
         }
         $get("$path/failed-jobs/missing", 404, 'instance', $go)->assertExactJson(['message' => 'Failed job not found.']);

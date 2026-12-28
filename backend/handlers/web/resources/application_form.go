@@ -19,6 +19,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/stopping"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // The actions of the general form of an application.
@@ -322,7 +323,7 @@ func (e *applicationEditor) fill() error {
 	if e.values.Get("httpBasicAuthHashAlgorithm") == "argon2id" && !e.server.SupportsArgon2id() {
 		return refusal("Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.")
 	}
-	if e.flag("isBuildServerEnabled") && !apiwrite.Bool(settings.Get("is_build_server_enabled")) && !e.Access.Allows("write", "", "", "") {
+	if e.flag("isBuildServerEnabled") && !settings.IsBuildServerEnabled && !e.Access.Allows("write", "", "", "") {
 		return refusal(deployqueue.UseBuildServersMessage)
 	}
 	before, err := deployqueue.BuildPlanOf(e.Unit, e.Record)
@@ -475,7 +476,7 @@ func (e *applicationEditor) submit(force bool) error {
 	if err != nil {
 		return err
 	}
-	ports, escaped, domains := e.Record.Get("ports_exposes"), settings.Get("is_container_label_escape_enabled"), apiwrite.String(e.fqdn)
+	ports, escaped, domains := e.Record.Get("ports_exposes"), settings.IsContainerLabelEscapeEnabled, apiwrite.String(e.fqdn)
 	directory, location := e.Record.Get("base_directory"), e.composeLocation
 	warned := slices.ContainsFunc(strings.Split(domains, ","), func(domain string) bool {
 		return strings.Contains(domain, "https") && strings.Contains(domain, "sslip")
@@ -558,7 +559,7 @@ func (e *applicationEditor) afterSave(ports, escaped any, force bool) error {
 	if err != nil {
 		return err
 	}
-	if !apiwrite.Bool(e.values.Get("customLabels")) && e.host.Proxy != "NONE" && !apiwrite.Bool(settings.Get("is_container_label_readonly_enabled")) {
+	if !apiwrite.Bool(e.values.Get("customLabels")) && e.host.Proxy != "NONE" && !settings.IsContainerLabelReadonlyEnabled {
 		if err := e.generateLabels(); err != nil {
 			return err
 		}
@@ -626,7 +627,7 @@ func (e *applicationEditor) checkDomains(list string, force bool) (bool, error) 
 
 // checkRecords is validateDNSEntry() of each domain. It commits first.
 func (e *applicationEditor) checkRecords(wanted []string) error {
-	checks, err := e.Unit.Exists("instance_settings WHERE id=0 AND is_dns_validation_enabled")
+	checks, err := models.Exists[models.InstanceSettings](e.Unit.Ctx, "id=0 AND is_dns_validation_enabled")
 	if err != nil || !checks {
 		return err
 	}
@@ -676,14 +677,14 @@ func (e *applicationEditor) instantSave(confirmed bool) error {
 	if err != nil {
 		return err
 	}
-	if !confirmed && e.flag("isContainerLabelReadonlyEnabled") && !apiwrite.Bool(settings.Get("is_container_label_readonly_enabled")) {
+	if !confirmed && e.flag("isContainerLabelReadonlyEnabled") && !settings.IsContainerLabelReadonlyEnabled {
 		if e.lost = e.lostHosts(settings); len(e.lost) > 0 {
 			e.values.Set("isContainerLabelReadonlyEnabled", false)
 			return nil
 		}
 	}
-	ports, escaped := e.Record.Get("ports_exposes"), settings.Get("is_container_label_escape_enabled")
-	preserved, spa, protected := settings.Get("is_preserve_repository_enabled"), settings.Get("is_spa"), e.Record.Get("is_http_basic_auth_enabled")
+	ports, escaped := e.Record.Get("ports_exposes"), settings.IsContainerLabelEscapeEnabled
+	preserved, spa, protected := settings.IsPreserveRepositoryEnabled, settings.IsSpa, e.Record.Get("is_http_basic_auth_enabled")
 	if err := e.fill(); err != nil {
 		return e.refused(err, false)
 	}
@@ -712,15 +713,12 @@ func (e *applicationEditor) instantSave(confirmed bool) error {
 		}
 	}
 	if preserved != e.values.Get("isPreserveRepositoryEnabled") && !e.flag("isPreserveRepositoryEnabled") {
-		files, err := e.Unit.List("local_file_volume", "id", "resource_type=$1 AND resource_id=$2", e.Record.Model.Class, e.Record.ID())
+		files, err := models.List[models.LocalFileVolume](e.Unit.Ctx, "id", "resource_type=$1 AND resource_id=$2", e.Record.Model.Class, e.Record.ID())
 		if err != nil {
 			return err
 		}
 		for _, file := range files {
-			if err := e.set(file, "is_based_on_git", false); err != nil {
-				return err
-			}
-			if err := e.save(file); err != nil {
+			if err := e.Page.saved(func() error { return models.Update(e.Unit.Ctx, file, apiwrite.M("is_based_on_git", false)) }); err != nil {
 				return err
 			}
 		}
@@ -729,9 +727,9 @@ func (e *applicationEditor) instantSave(confirmed bool) error {
 }
 
 // lostHosts are the hosts that only the labels of the user route.
-func (e *applicationEditor) lostHosts(settings *apiwrite.Record) []string {
+func (e *applicationEditor) lostHosts(settings *models.ApplicationSetting) []string {
 	lost := []string{}
-	if labels := e.Record.Text("custom_labels"); !composePack(e.Record) && settings.Raw("is_container_label_readonly_enabled") == false && phpvalue.Filled(labels) {
+	if labels := e.Record.Text("custom_labels"); !composePack(e.Record) && !settings.IsContainerLabelReadonlyEnabled && phpvalue.Filled(labels) {
 		host := func(url string) string {
 			parsed, _ := phpvalue.ParseURL(url)
 			return strings.ToLower(parsed.Host)
@@ -828,7 +826,7 @@ func ApplyRecommendation(p *Page) (*webauth.Response, error) {
 		if err := p.set(p.Record, "build_pack", "railpack"); err != nil {
 			return nil, err
 		}
-		labels = apiwrite.Bool(settings.Get("is_container_label_readonly_enabled"))
+		labels = settings.IsContainerLabelReadonlyEnabled
 	}
 	if labels {
 		if err := p.generateLabels(); err != nil {

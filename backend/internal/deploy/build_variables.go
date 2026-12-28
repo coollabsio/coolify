@@ -4,11 +4,11 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"os"
 	"slices"
 	"strings"
 
 	"app/internal/compose/php"
+	"app/internal/config"
 	"app/internal/remote"
 )
 
@@ -142,7 +142,7 @@ func (d *deployment) ensureEnvironment() {
 // Invalid names stay out: a build fails on them before it starts, and a deployment without a build does not need them.
 func (d *deployment) secretFlags() string {
 	d.helperSecretKeys = nil
-	if !yes(d.setting, "use_build_secrets") || !d.passesBuildVariables() {
+	if !d.setting.UseBuildSecrets || !d.passesBuildVariables() {
 		return ""
 	}
 	d.ensureEnvironment()
@@ -167,7 +167,7 @@ func (d *deployment) secretFlags() string {
 func (d *deployment) rawBuildSecrets(variables *php.Array) *php.Array {
 	raw := variables.Clone()
 	for _, variable := range d.deployedVariables(storedOrder, onlyBuildtime) {
-		if key := variable.Text("key"); raw.Has(key) {
+		if key := variable.Key; raw.Has(key) {
 			raw.Set(key, d.resolveVariable(variable))
 		}
 	}
@@ -186,7 +186,7 @@ func (d *deployment) withoutHelperSecrets(command string) string {
 // secretsHash is generate_secrets_hash(). APP_KEY keeps the hash the same between deployments, so the build cache works.
 func (d *deployment) secretsHash(variables *php.Array) string {
 	if d.secretsHashKey == "" {
-		d.secretsHashKey = os.Getenv("APP_KEY")
+		d.secretsHashKey = config.Get().App.Key
 	}
 	keys := variables.Keys()
 	slices.SortStableFunc(keys, php.Compare)

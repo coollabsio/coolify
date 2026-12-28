@@ -9,6 +9,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/remote"
+	"app/models"
 )
 
 // ValidateConnection is Server::validateConnection(). It tests a fresh SSH login once and saves whether the server is
@@ -117,8 +118,8 @@ func (e *Env) refundValidation(ctx context.Context, s *Server) error {
 	if !e.Cloud {
 		return nil
 	}
-	var seconds int64
-	if err := e.DB.QueryRowContext(ctx, "SELECT server_validation_rate_limit_seconds FROM instance_settings WHERE id = 0").Scan(&seconds); err != nil {
+	seconds, err := models.Value[models.InstanceSettings, int64](e.Write.Context(ctx), "server_validation_rate_limit_seconds", "id=0")
+	if err != nil {
 		return err
 	}
 	window := time.Duration(seconds) * time.Second

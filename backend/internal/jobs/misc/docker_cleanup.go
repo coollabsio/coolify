@@ -19,6 +19,7 @@ import (
 	"app/internal/remote"
 	"app/internal/schedule"
 	"app/internal/stopping"
+	"app/models"
 )
 
 const (
@@ -65,7 +66,7 @@ func cleanupServerUUID(ctx context.Context, d *live.Deps, raw json.RawMessage) (
 	if err != nil {
 		return "", err
 	}
-	err = d.DB.QueryRowContext(ctx, `SELECT uuid FROM servers WHERE id=$1`, a.Server.ID).Scan(&uuid)
+	uuid, err = models.Value[models.Server, string](models.WithTrashed(d.Write.Context(ctx)), "uuid", "id=$1", a.Server.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = live.ErrMissingModel
 	}
@@ -119,9 +120,9 @@ func dockerCleanupJob(ctx context.Context, d *live.Deps, raw json.RawMessage) er
 	env := environment(d)
 	var execution int64
 	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		rec, err := u.Create("docker_cleanup_execution", apiwrite.M("server_id", server.ID))
+		created, err := models.Create[models.DockerCleanupExecution](u.Ctx, apiwrite.M("server_id", server.ID))
 		if err == nil {
-			execution = rec.ID()
+			execution = created.ID
 		}
 		return err
 	})
@@ -202,7 +203,7 @@ func cleanupSuccess(ctx context.Context, d *live.Deps, s *stopping.Server, messa
 	if failed, err := env.Unthrottle(ctx, s.ID, `Server\DockerCleanupFailed`); err != nil || !failed {
 		return err
 	}
-	settings, err := notify.InstanceSettings(ctx, d)
+	settings, err := notify.Settings(ctx, d)
 	if err != nil {
 		return err
 	}

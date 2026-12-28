@@ -3,7 +3,6 @@ package export
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"strings"
 
@@ -18,7 +17,7 @@ import (
 type Reader struct{ x Exporter }
 
 // NewReader reads through a transaction. root is the directory of the PHP application.
-func NewReader(ctx context.Context, tx *sql.Tx, enc *crypt.Encrypter, root string) Reader {
+func NewReader(ctx context.Context, tx apiwrite.Querier, enc *crypt.Encrypter, root string) Reader {
 	return Reader{Exporter{Ctx: ctx, Tx: tx, Crypt: enc, Root: root}}
 }
 

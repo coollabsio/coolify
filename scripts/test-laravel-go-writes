@@ -26,8 +26,8 @@ fi
 source scripts/laravel-go-containers.sh
 export LARAVEL_GO_BEHAVIOR="$work/behavior.json"
 if [[ "${filter[*]-}" != *validat* ]]; then
-    export LARAVEL_GO_BINARY="$work/coolify-go"
-    go -C backend build -p 2 -o "$LARAVEL_GO_BINARY" .
+    export LARAVEL_GO_COOLIFY="$work/coolify"
+    go -C backend build -p 2 -o "$LARAVEL_GO_COOLIFY" ./cmd/coolify
 fi
 vendor/bin/pest -c phpunit.pgsql.xml --compact ${filter[@]+"${filter[@]}"} tests/Feature/LaravelGoWritesTest.php
 if (( ${#areas[@]} + ${#filter[@]} == 0 )); then

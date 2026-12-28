@@ -16,6 +16,7 @@ import (
 	"app/internal/notify"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 // mustBuildElsewhere is mustBuildOnBuildServer().
@@ -42,7 +43,7 @@ func (d *deployment) selectBuildServer() {
 		return
 	}
 	elsewhere := d.mustBuildElsewhere()
-	if !elsewhere && !(d.supportsBuildServer() && yes(d.setting, "is_build_server_enabled")) {
+	if !elsewhere && !(d.supportsBuildServer() && d.setting.IsBuildServerEnabled) {
 		return
 	}
 	if elsewhere && !d.restartOnly && !filled(d.registryImage()) {
@@ -54,7 +55,8 @@ func (d *deployment) selectBuildServer() {
 		if candidates, err = deployqueue.BuildServers(u, d.application, d.server.ID); err != nil {
 			return err
 		}
-		return u.Tx.QueryRowContext(u.Ctx, "SELECT is_build_server_fallback_enabled FROM teams WHERE id=$1", d.team).Scan(&fallback)
+		fallback, err = models.Value[models.Team, bool](u.Ctx, "is_build_server_fallback_enabled", "id=$1", d.team)
+		return err
 	})
 	if len(candidates) == 0 {
 		// A restart only rebuilds when the image is missing, so it may still run on the deployment server.
@@ -94,7 +96,7 @@ func (d *deployment) approveBuild() {
 	var refusal string
 	d.tx(func(u *apiwrite.Unit) error {
 		limited, err := deployqueue.HasLimitedWriter(u, d.application)
-		if err != nil || !limited && d.row.Raw("configuration_snapshot") == nil {
+		if err != nil || !limited && d.row.ConfigurationSnapshot == nil {
 			return err
 		}
 		current, err := application.Snapshot(u, d.application)
@@ -112,8 +114,9 @@ func (d *deployment) approveBuild() {
 	}
 }
 
-func (d *deployment) buildServerID() (id *int64) {
-	d.check(d.DB.QueryRowContext(d.ctx, "SELECT build_server_id FROM application_deployment_queues WHERE id=$1", d.id).Scan(&id))
+func (d *deployment) buildServerID() *int64 {
+	id, err := models.Value[models.ApplicationDeploymentQueue, *int64](d.Write.Context(d.ctx), "build_server_id", "id=$1", d.id)
+	d.check(err)
 	return id
 }
 
@@ -147,7 +150,7 @@ func (d *deployment) leastBusy(servers []int64) int64 {
 // networkHostFlags gives the --add-host flags for the build, from the containers on the destination network. A build
 // server cannot reach these addresses, so it gets none.
 func (d *deployment) networkHostFlags() string {
-	if include := d.setting.Get("include_network_hosts_in_build"); d.useBuildServer || include != nil && !apiwrite.Bool(include) {
+	if d.useBuildServer || !d.setting.IncludeNetworkHostsInBuild {
 		return ""
 	}
 	output := d.instant(d.server, "docker network inspect "+remote.Quote(d.destination.Text("network"))+" -f '{{json .Containers}}' ")
@@ -184,8 +187,8 @@ func (d *deployment) addHostFlags(containers *php.Array) string {
 			!php.Truthy(name), !php.Truthy(address):
 			continue
 		}
-		var helper bool
-		d.check(d.DB.QueryRowContext(d.ctx, "SELECT EXISTS(SELECT 1 FROM application_deployment_queues WHERE deployment_uuid=$1)", name).Scan(&helper))
+		helper, err := models.Exists[models.ApplicationDeploymentQueue](d.Write.Context(d.ctx), "deployment_uuid=$1", name)
+		d.check(err)
 		if helper {
 			continue
 		}
@@ -231,7 +234,7 @@ func (d *deployment) detectBuildKit() {
 		} else {
 			d.line("%s", "Docker "+version+" on "+name+" does not support BuildKit. Build output progress will be limited.")
 		}
-		if yes(d.setting, "use_build_secrets") && d.buildkit {
+		if d.setting.UseBuildSecrets && d.buildkit {
 			if supported("docker build --help 2>&1 | grep -q 'secret' && echo 'supported' || echo 'not-supported'", "supported") {
 				d.dockerSecrets = true
 				d.line("Build secrets are enabled and will be used for enhanced security.")
@@ -247,17 +250,14 @@ func (d *deployment) detectBuildKit() {
 
 func (d *deployment) rememberDockerVersion(on *host, version string) {
 	d.tx(func(u *apiwrite.Unit) error {
-		if err := u.Refresh(on.settings); err != nil {
+		if err := models.Refresh(u.Ctx, on.settings); err != nil {
 			return err
 		}
 		var parsed any
 		if text := serverstate.ParseVersion(version); text != "" {
 			parsed = text
 		}
-		if err := on.settings.Fill(apiwrite.M("docker_version", parsed, "docker_version_checked_at", d.Now())); err != nil {
-			return err
-		}
-		return u.Save(on.settings)
+		return models.Update(u.Ctx, on.settings, apiwrite.M("docker_version", parsed, "docker_version_checked_at", d.Now()))
 	})
 }
 
@@ -309,10 +309,9 @@ func (d *deployment) deployToAdditionalDestinations() int {
 			if err != nil {
 				return err
 			}
-			var parent any = d.uuid
 			result, err = deployqueue.Queue(u, deployqueue.Request{
-				Application: d.application, UUID: uuid, Commit: d.commit, Webhook: yes(d.row, "is_webhook"), API: yes(d.row, "is_api"), MCP: yes(d.row, "is_mcp"),
-				SkipLimits: true, Server: server.row, Destination: rows[0], Rollback: d.rollback, ImageTag: d.row.Get("docker_registry_image_tag"), ParentUUID: parent,
+				Application: d.application, UUID: uuid, Commit: d.commit, Webhook: d.row.IsWebhook, API: d.row.IsAPI, MCP: d.row.IsMCP,
+				SkipLimits: true, Server: server.row, Destination: rows[0], Rollback: d.rollback, ImageTag: d.row.DockerRegistryImageTag, ParentUUID: &d.uuid,
 			})
 			return err
 		})
@@ -323,8 +322,8 @@ func (d *deployment) deployToAdditionalDestinations() int {
 			log.Printf("deploy: deployment %d cannot queue the deployment to server %d", d.id, server.ID)
 			d.warn("%s", "Deployment to "+server.Name+" could not be started: "+err.Error())
 			// A deployment that failed to dispatch has failed already. It counts for the combined notification.
-			var exists bool
-			d.check(d.DB.QueryRowContext(d.ctx, "SELECT EXISTS(SELECT 1 FROM application_deployment_queues WHERE deployment_uuid=$1)", uuid).Scan(&exists))
+			exists, err := models.Exists[models.ApplicationDeploymentQueue](d.Write.Context(d.ctx), "deployment_uuid=$1", uuid)
+			d.check(err)
 			if exists {
 				queued++
 			}
@@ -344,7 +343,7 @@ func (d *deployment) deployToAdditionalDestinations() int {
 
 // baseURL is base_url().
 func (d *deployment) baseURL() string {
-	settings, err := notify.InstanceSettings(d.ctx, d.Deps)
+	settings, err := notify.Settings(d.ctx, d.Deps)
 	d.check(err)
 	return notify.BaseURL(settings)
 }

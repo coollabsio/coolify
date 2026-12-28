@@ -14,6 +14,7 @@ import (
 	"app/internal/remote"
 	"app/internal/sentinelreport"
 	"app/internal/serverstate"
+	"app/models"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -66,14 +67,14 @@ func withProxy(ctx context.Context, d *live.Deps, raw json.RawMessage, run func(
 		return err
 	}
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		records, err := u.ListTrashed("server", "id", "id=$1", server.ID)
+		model, err := models.Find[models.Server](models.WithTrashed(u.Ctx), server.ID)
 		if err != nil {
 			return err
 		}
-		if len(records) == 0 {
+		if model == nil {
 			return live.ErrMissingModel
 		}
-		p, err := proxy.Open(u, records[0])
+		p, err := proxy.Open(u, model)
 		if err != nil {
 			return err
 		}
@@ -121,11 +122,11 @@ func proxyChanged(ctx context.Context, d *live.Deps, raw json.RawMessage) error 
 		return nil
 	}
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		records, err := u.List("server", "id", "id=$1 AND team_id=$2", args.Data.ServerID, *args.Data.TeamID)
-		if err != nil || len(records) == 0 {
+		server, err := models.First[models.Server](u.Ctx, "", "id=$1 AND team_id=$2", args.Data.ServerID, *args.Data.TeamID)
+		if err != nil || server == nil {
 			return err
 		}
-		p, err := proxy.Open(u, records[0])
+		p, err := proxy.Open(u, server)
 		if err != nil {
 			return err
 		}

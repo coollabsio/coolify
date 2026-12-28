@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 
+	"app/internal/config"
 	"app/internal/vulnerabilities"
 )
 
@@ -23,7 +24,7 @@ type Querier interface {
 }
 
 // Dev is isDev().
-func Dev() bool { return os.Getenv("APP_ENV") == "local" }
+func Dev() bool { return config.Get().Local() }
 
 var volumeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 
@@ -33,9 +34,10 @@ func DevHostPath(ip, file string) string {
 	if !Dev() || ip != "coolify-testing-host" {
 		return file
 	}
-	for _, mount := range [][3]string{{"/data/coolify/backups", "DEV_COOLIFY_BACKUPS_VOLUME", "coolify_dev_backups_data"}, {"/data/coolify", "DEV_COOLIFY_DATA_VOLUME", "coolify_dev_coolify_data"}} {
+	volumes := config.Get().Development
+	for _, mount := range [][3]string{{"/data/coolify/backups", volumes.BackupsVolume, "coolify_dev_backups_data"}, {"/data/coolify", volumes.DataVolume, "coolify_dev_coolify_data"}} {
 		if rest, ok := strings.CutPrefix(file, mount[0]); ok && (rest == "" || rest[0] == '/') {
-			volume := os.Getenv(mount[1])
+			volume := mount[1]
 			if !volumeName.MatchString(volume) {
 				volume = mount[2]
 			}
@@ -62,8 +64,9 @@ func HelperImage(ctx context.Context, db Querier, root string) (string, error) {
 	} else if filled(fetched.String) && vulnerabilities.CompareVersions(fetched.String, version) > 0 {
 		version = fetched.String
 	}
-	usual := cmp.Or(os.Getenv("REGISTRY_URL"), "docker.io") + "/coollabsio/coolify-helper"
-	if image := os.Getenv("HELPER_IMAGE"); image != "" && image != usual {
+	images := config.Get().Images
+	usual := images.Registry + "/coollabsio/coolify-helper"
+	if image := images.Helper; image != "" && image != usual {
 		return image + ":" + version, nil
 	}
 	return cmp.Or(registry.String, "docker.io") + "/coollabsio/coolify-helper:" + version, nil

@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/inertia"
 	"app/internal/webauth"
 
@@ -64,8 +65,8 @@ func newChallenge() string {
 }
 
 // userHandle is User::getPasskeyUserHandle(). It does not tell the user id to the authenticator.
-func userHandle(a *webauth.App, user int64) string {
-	mac := hmac.New(sha256.New, []byte(webauth.Setting("PASSKEYS_USER_HANDLE_SECRET", a.Key)))
+func userHandle(user int64) string {
+	mac := hmac.New(sha256.New, []byte(config.Get().PasskeySecret))
 	mac.Write([]byte("users|" + strconv.FormatInt(user, 10)))
 	return hex.EncodeToString(mac.Sum(nil))
 }
@@ -141,7 +142,7 @@ func PasskeyRegistrationOptions(c *webauth.Context) (*webauth.Response, error) {
 	return sendOptions(c, registrationOptions, apiwrite.M(
 		"challenge", newChallenge(), "timeout", passkeyTimeout,
 		"rp", apiwrite.M("id", party.Id, "name", party.Id),
-		"user", apiwrite.M("id", base64URL.EncodeToString([]byte(userHandle(c.App, c.User.ID))), "name", c.User.Email, "displayName", c.User.Name),
+		"user", apiwrite.M("id", base64URL.EncodeToString([]byte(userHandle(c.User.ID))), "name", c.User.Email, "displayName", c.User.Name),
 		"pubKeyCredParams", algorithms,
 		"authenticatorSelection", apiwrite.M("requireResidentKey", true, "authenticatorAttachment", nil, "userVerification", "required", "residentKey", "required"),
 		"attestation", "none", "excludeCredentials", known,
@@ -344,7 +345,7 @@ func StorePasskey(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	handle := base64URL.EncodeToString([]byte(userHandle(c.App, c.User.ID)))
+	handle := base64URL.EncodeToString([]byte(userHandle(c.User.ID)))
 	if options.User.ID != handle || options.RP.ID != party.Id {
 		return nil, webauth.Fail("credential", expired)
 	}

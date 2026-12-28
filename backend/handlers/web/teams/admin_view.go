@@ -11,6 +11,7 @@ import (
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // AdminView lists the users of the instance.
@@ -70,33 +71,33 @@ func DeleteInstanceUser(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	err := c.Write(func(u *apiwrite.Unit) error {
-		user, err := u.Load("user", "id=$1", apiwrite.Int(form.Get("id")))
+		user, err := models.Load[models.User](u.Ctx, "id=$1", apiwrite.Int(form.Get("id")))
 		if err != nil {
 			return err
 		}
 		switch {
 		case user == nil:
 			return webaction.Refusal("User not found")
-		case user.ID() == 0:
+		case user.ID == 0:
 			return webaction.Refusal("The root user cannot be deleted.")
-		case user.ID() == c.User.ID:
+		case user.ID == c.User.ID:
 			return webaction.Refusal("Delete your own account from your profile.")
 		}
 		own, err := rootRank(u, c.User.ID)
 		if err != nil {
 			return err
 		}
-		other, err := rootRank(u, user.ID())
+		other, err := rootRank(u, user.ID)
 		if err != nil {
 			return err
 		}
 		if own == 0 || other > own {
 			return webaction.Refusal("You cannot delete a user with a higher role in the root team.")
 		}
-		if err := u.Delete(user); err != nil {
+		if err := models.Delete(u.Ctx, user); err != nil {
 			return err
 		}
-		return u.Audit("ui.user.deleted", apiwrite.M("team_id", c.Team.ID, "resource", "user", "deleted_user_id", user.ID()))
+		return u.Audit("ui.user.deleted", apiwrite.M("team_id", c.Team.ID, "resource", "user", "deleted_user_id", user.ID))
 	})
 	if err != nil {
 		return webaction.AnswerError(c, err)

@@ -9,6 +9,7 @@ import (
 	"app/internal/serverstate"
 	"app/internal/stopping"
 	"app/internal/terminalapi"
+	"app/models"
 )
 
 var containerName = regexp.MustCompile(`\A[a-zA-Z0-9][a-zA-Z0-9._-]*\z`)
@@ -175,13 +176,14 @@ func terminalServers(c *apiwrite.Call, app *apiwrite.Resource) ([]*stopping.Serv
 	if primary != nil {
 		first = primary.ID
 	}
-	found, err := c.List("server", "id<>"+apiwrite.String(first)+",id", "team_id=$1 AND (id=$2 OR id IN (SELECT server_id FROM additional_destinations WHERE application_id=$3))", c.P.TeamID, first, app.ID())
+	found, err := models.Pluck[models.Server, int64](c.Ctx, "id", "id<>$2,id",
+		"team_id=$1 AND (id=$2 OR id IN (SELECT server_id FROM additional_destinations WHERE application_id=$3))", c.P.TeamID, first, app.ID())
 	if err != nil {
 		return nil, err
 	}
 	servers := make([]*stopping.Server, 0, len(found))
-	for _, record := range found {
-		server, err := stopping.LoadServer(c.Ctx, c.DB, record.ID(), false)
+	for _, id := range found {
+		server, err := stopping.LoadServer(c.Ctx, c.DB, id, false)
 		if err != nil {
 			return nil, err
 		}
@@ -193,13 +195,13 @@ func terminalServers(c *apiwrite.Call, app *apiwrite.Resource) ([]*stopping.Serv
 }
 
 func terminalDisabled(c *apiwrite.Call, id int64) (bool, error) {
-	servers, err := c.List("server", "id", "id=$1", id)
-	if err != nil || len(servers) == 0 {
+	server, err := models.Find[models.Server](c.Ctx, id)
+	if err != nil || server == nil {
 		return true, err
 	}
-	settings, err := c.List("server_setting", "id", "server_id=$1", id)
-	if err != nil || len(settings) == 0 {
+	settings, err := models.First[models.ServerSetting](c.Ctx, "id", "server_id=$1", id)
+	if err != nil || settings == nil {
 		return true, err
 	}
-	return terminalapi.Disabled(servers[0], settings[0]), nil
+	return terminalapi.Disabled(settings, server.IsTransferredAway()), nil
 }

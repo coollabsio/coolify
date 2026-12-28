@@ -11,6 +11,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 // maxHeldDigests is how many digests a new problem without an exploit signal waits while its resource needs a check.
@@ -134,8 +135,7 @@ func (l *loader) digestPlan(r *resource, o *owner) (*digestPlan, error) {
 	}
 	deploying := false
 	if o.model == "Application" {
-		err = l.tx.QueryRowContext(l.ctx, `SELECT EXISTS(SELECT 1 FROM application_deployment_queues WHERE application_id=$1 AND pull_request_id=0
- AND status IN ('queued','in_progress'))`, fmt.Sprint(o.id)).Scan(&deploying)
+		deploying, err = models.Exists[models.ApplicationDeploymentQueue](l.ctx, "application_id=$1 AND pull_request_id=0 AND status IN ('queued','in_progress')", fmt.Sprint(o.id))
 	}
 	m.prune = !deploying && unchecked == 0
 	m.pruneCandidates = m.prune && now.checked
@@ -218,7 +218,7 @@ func SortDigest(entries []*DigestEntry) []any {
 
 // Apply stores what the digest covered and ends a baseline. It removes what the digest read and no current scan has anymore.
 func (m DigestMark) Apply(u *apiwrite.Unit) error {
-	state, err := u.Load("image_scan_notification_state", "resource_type=$1 AND resource_id=$2", morph+m.model, m.owner)
+	state, err := models.Load[models.ImageScanNotificationState](u.Ctx, "resource_type=$1 AND resource_id=$2", morph+m.model, m.owner)
 	if err != nil {
 		return err
 	}
@@ -235,28 +235,25 @@ func (m DigestMark) Apply(u *apiwrite.Unit) error {
 		return err
 	}
 	// A baseline that ended meanwhile did not cover these findings.
-	if m.baseline && !apiwrite.Bool(state.Get("is_baseline")) {
+	if m.baseline && !state.IsBaseline {
 		m.addIDs, m.addDigestIDs, m.addCandidates = nil, nil, nil
 	}
-	kept := func(field string, add, read []string) []any {
+	kept := func(stored *models.JSON, add, read []string) []any {
 		known := lowerSet(read)
-		return anys(slices.DeleteFunc(merge(texts(state.Get(field)), add), func(id string) bool {
+		return anys(slices.DeleteFunc(merge(texts(stored.Decode()), add), func(id string) bool {
 			id = strings.ToLower(id)
 			return m.prune && known[id] && !m.present[id]
 		}))
 	}
-	candidates := slices.DeleteFunc(append(texts(state.Get("notified_candidates")), m.addCandidates...), func(key string) bool {
+	candidates := slices.DeleteFunc(append(texts(state.NotifiedCandidates.Decode()), m.addCandidates...), func(key string) bool {
 		return m.pruneCandidates && slices.Contains(m.readCandidates, key) && !slices.Contains(m.offered, key)
 	})
-	if err := errors.Join(
-		state.Set("is_baseline", false),
-		state.Set("notified_ids", kept("notified_ids", m.addIDs, m.readIDs)),
-		state.Set("digest_ids", kept("digest_ids", m.addDigestIDs, m.readDigestIDs)),
-		state.Set("notified_candidates", anys(capCandidates(candidates))),
-		state.Set("check_reported", m.needsCheck),
-		state.Set("held_digests", m.held),
-	); err != nil {
-		return err
-	}
-	return u.Save(state)
+	return models.Update(u.Ctx, state, apiwrite.M(
+		"is_baseline", false,
+		"notified_ids", kept(state.NotifiedIDs, m.addIDs, m.readIDs),
+		"digest_ids", kept(state.DigestIDs, m.addDigestIDs, m.readDigestIDs),
+		"notified_candidates", anys(capCandidates(candidates)),
+		"check_reported", m.needsCheck,
+		"held_digests", m.held,
+	))
 }

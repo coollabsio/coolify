@@ -16,6 +16,7 @@ import (
 	"app/internal/live"
 	"app/internal/phpvalue"
 	"app/internal/previews"
+	"app/models"
 )
 
 func init() {
@@ -65,7 +66,7 @@ func (pr pullRequest) application(u *apiwrite.Unit) (*apiwrite.Record, error) {
 }
 
 func (pr pullRequest) close(ctx context.Context, d *live.Deps) error {
-	var preview *apiwrite.Record
+	var preview *models.ApplicationPreview
 	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		app, err := pr.application(u)
 		if err != nil || app == nil {
@@ -78,7 +79,7 @@ func (pr pullRequest) close(ctx context.Context, d *live.Deps) error {
 		return err
 	}
 	// The job reports no error of GitHub, so the cleanup always runs.
-	updateComment(ctx, d, comment{application: pr.Application, preview: preview.ID(), status: "closed"})
+	updateComment(ctx, d, comment{application: pr.Application, preview: preview.ID, status: "closed"})
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		app, err := pr.application(u)
 		if err != nil || app == nil {
@@ -94,15 +95,16 @@ func (pr pullRequest) close(ctx context.Context, d *live.Deps) error {
 }
 
 func (pr pullRequest) open(ctx context.Context, d *live.Deps) error {
-	var app, settings *apiwrite.Record
+	var app *apiwrite.Record
+	var settings *models.ApplicationSetting
 	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
 		if app, err = pr.application(u); err != nil || app == nil {
 			return err
 		}
-		settings, err = first(u.List("application_setting", "id", "application_id=$1", app.ID()))
+		settings, err = settingsOf(u, app.ID())
 		return err
 	})
-	if err != nil || app == nil || settings == nil || !apiwrite.Bool(settings.Get("is_preview_deployments_enabled")) {
+	if err != nil || app == nil || settings == nil || !settings.IsPreviewDeploymentsEnabled {
 		return err
 	}
 
@@ -128,7 +130,7 @@ func (pr pullRequest) open(ctx context.Context, d *live.Deps) error {
 		return pr.skip(ctx, d, reasonMarker)
 	}
 	// Fork PRs carry untrusted code, so they deploy only when public previews are on.
-	if pr.Fork && !apiwrite.Bool(settings.Get("is_pr_deployments_public_enabled")) {
+	if pr.Fork && !settings.IsPrDeploymentsPublicEnabled {
 		return pr.skip(ctx, d, reasonFork)
 	}
 
@@ -168,7 +170,7 @@ func (pr pullRequest) open(ctx context.Context, d *live.Deps) error {
 		if err != nil {
 			return err
 		}
-		_, err = deployqueue.Queue(u, deployqueue.Request{Application: app, UUID: uuid, PullRequest: pr.ID, Commit: pr.Commit, Webhook: true, GitType: "github"})
+		_, err = deployqueue.Queue(u, deployqueue.Request{Application: app, UUID: uuid, PullRequest: pr.ID, Commit: pr.Commit, Webhook: true, GitType: new("github")})
 		return err
 	})
 }
@@ -223,7 +225,7 @@ func (pr pullRequest) record(u *apiwrite.Unit, app *apiwrite.Record, reason stri
 	if project.String != "" {
 		path = "/project/" + project.String + "/environment/" + environment.String + "/application/" + app.UUID() + path
 	}
-	deployment, err := u.Create("application_deployment_queue", apiwrite.M(
+	deployment, err := models.Create[models.ApplicationDeploymentQueue](u.Ctx, apiwrite.M(
 		"application_id", app.ID(), "application_name", app.Get("name"), "deployment_uuid", uuid, "deployment_url", path,
 		"server_id", number(server), "server_name", nullText(serverName), "destination_id", number(destination), "pull_request_id", pr.ID, "commit", pr.Commit,
 		"commit_message", reason, "status", "skipped", "is_webhook", true, "git_type", "github", "finished_at", u.Now(),

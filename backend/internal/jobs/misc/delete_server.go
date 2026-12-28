@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"app/internal/apiwrite"
@@ -13,6 +14,7 @@ import (
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/stopping"
+	"app/models"
 )
 
 func init() {
@@ -55,7 +57,7 @@ func (args serverDeletion) run(ctx context.Context, d *live.Deps) error {
 		if err != nil || !incomplete {
 			return err
 		}
-		_, err = u.Create("server_setting", apiwrite.M("server_id", args.ServerID))
+		_, err = models.Create[models.ServerSetting](u.Ctx, apiwrite.M("server_id", args.ServerID))
 		return err
 	}); err != nil {
 		return err
@@ -184,11 +186,11 @@ func (a serverDeletion) deleteCloudServers(ctx context.Context, d *live.Deps) er
 				return ctx.Err()
 			}
 			warn("cannot delete Hetzner server %d of team %d", *hetzner, *team)
-			teams, failed := column[int64](ctx, d.DB, `SELECT id FROM teams WHERE id=$1`, *team)
+			known, failed := models.Exists[models.Team](d.Write.Context(ctx), "id=$1", *team)
 			if failed != nil {
 				return failed
 			}
-			if len(teams) > 0 {
+			if known {
 				if err := environment(d).Notify(ctx, *team, `Server\HetznerDeletionFailed`, handoff.Args{
 					"hetznerServerId": *hetzner, "teamId": *team, "errorMessage": remote.Redact(err.Error(), nil, nil)}); err != nil {
 					return err
@@ -243,22 +245,19 @@ func or[T any](first, second *T) *T {
 func set(id *int64) bool { return id != nil && *id != 0 }
 
 // cloudToken reads the given token of a team, or the first one of the team for the provider.
-func cloudToken(ctx context.Context, d *live.Deps, provider, label string, id *int64, team int64) (secret string, err error) {
-	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		wanted := int64(0)
-		if id != nil {
-			wanted = *id
-		}
-		tokens, err := u.List("cloud_provider_token", "id<>$3, id", "team_id=$1 AND provider=$2", team, provider, wanted)
-		if err == nil && len(tokens) == 0 {
-			err = errors.New("No " + label + " token found for the server team.")
-		}
-		if err == nil {
-			secret = tokens[0].Text("token")
-		}
-		return err
-	})
-	return secret, err
+func cloudToken(ctx context.Context, d *live.Deps, provider, label string, id *int64, team int64) (string, error) {
+	tokens, err := models.List[models.CloudProviderToken](d.Write.Context(ctx), "id", "team_id=$1 AND provider=$2", team, provider)
+	if err != nil {
+		return "", err
+	}
+	if len(tokens) == 0 {
+		return "", errors.New("No " + label + " token found for the server team.")
+	}
+	wanted := 0
+	if id != nil {
+		wanted = max(0, slices.IndexFunc(tokens, func(token *models.CloudProviderToken) bool { return token.ID == *id }))
+	}
+	return tokens[wanted].Token.Text(d.Key), nil
 }
 
 // eraseServer is the forceDelete() of a server.
@@ -284,12 +283,9 @@ func eraseServer(ctx context.Context, d *live.Deps, s *stopping.Server) error {
 			e.ClearSearchCache(s.TeamID)
 		}
 		for _, id := range e.ids(`SELECT id FROM application_deployment_queues WHERE server_id=$1 AND status='queued' ORDER BY id`, s.ID) {
-			deployment, err := model(u, "application_deployment_queue", id)
+			deployment, err := deploymentOf(u, id)
 			if err == nil {
-				err = deployment.Fill(apiwrite.M("status", deployqueue.Failed, "finished_at", u.Now()))
-			}
-			if err == nil {
-				err = u.Save(deployment)
+				err = models.Update(u.Ctx, deployment, apiwrite.M("status", deployqueue.Failed, "finished_at", u.Now()))
 			}
 			if err == nil {
 				err = deployqueue.LogOf(deployment).Add(u, deployqueue.Entry{Text: "The server was deleted.", Error: true})

@@ -378,6 +378,9 @@ class ResourceLayoutController extends Controller
     {
         $this->authorize('deploy', $service);
 
+        if (ResourceLive::runningActivity($service->uuid) !== null) {
+            return ['toasts' => [['error', 'Error', 'There is a deployment in progress.']]];
+        }
         $activity = StartService::run($service, pullLatestImages: true);
         $this->auditService($service, 'ui.service.started');
 

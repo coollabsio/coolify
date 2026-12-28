@@ -117,7 +117,7 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
     if ($case['check']) {
         $case['check']($results['php']);
     }
-})->with('live jobs')->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-live-jobs.');
+})->with('live jobs')->skip(! getenv('LARAVEL_GO_COOLIFY'), 'Run scripts/test-laravel-go-live-jobs.');
 
 /**
  * The value of each cache key, and its remaining time in steps of 30 seconds, because it counts down in the real time.

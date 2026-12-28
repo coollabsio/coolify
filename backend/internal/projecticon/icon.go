@@ -13,7 +13,9 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
 
 var pathSegment = regexp.MustCompile(`\A[a-zA-Z0-9_-]+\z`)
@@ -28,7 +30,7 @@ func open(u *apiwrite.Unit, kind string, storage any) (disk, error) {
 	if kind != "s3" {
 		return disk{u: u}, nil
 	}
-	usable, err := u.Exists("s3_storages WHERE id=$1 AND type='s3' AND is_usable", apiwrite.Int(storage))
+	usable, err := models.Exists[models.S3Storage](u.Ctx, "id=$1 AND type='s3' AND is_usable", apiwrite.Int(storage))
 	if err != nil {
 		return disk{}, err
 	}
@@ -130,13 +132,20 @@ func own(path string) {
 	}
 }
 
+func storageID(project *models.Project) any {
+	if project.IconS3StorageID == nil {
+		return nil
+	}
+	return *project.IconS3StorageID
+}
+
 // Contents is projectContents(). It is nil when the project has no icon, or when the file does not exist.
-func Contents(u *apiwrite.Unit, project *apiwrite.Record) ([]byte, error) {
-	path := project.Text("icon_path")
+func Contents(u *apiwrite.Unit, project *models.Project) ([]byte, error) {
+	path := phpvalue.OrEmpty(project.IconPath)
 	if path == "" {
 		return nil, nil
 	}
-	d, err := open(u, project.Text("icon_storage_type"), project.Raw("icon_s3_storage_id"))
+	d, err := open(u, phpvalue.OrEmpty(project.IconStorageType), storageID(project))
 	if err != nil {
 		return nil, err
 	}
@@ -144,36 +153,33 @@ func Contents(u *apiwrite.Unit, project *apiwrite.Record) ([]byte, error) {
 }
 
 // Store is storeProjectContents(): it saves an icon that is already a compressed JPEG.
-func Store(u *apiwrite.Unit, project *apiwrite.Record, contents []byte) error {
-	list, err := u.List("instance_settings", "id", "id=0")
+func Store(u *apiwrite.Unit, project *models.Project, contents []byte) error {
+	settings, err := models.Find[models.InstanceSettings](u.Ctx, 0)
 	if err != nil {
 		return err
 	}
 	kind, storage := "local", any(nil)
-	if len(list) > 0 && list[0].Raw("avatar_storage_type") == "s3" && apiwrite.Bool(list[0].Raw("avatar_s3_storage_id")) {
-		kind, storage = "s3", list[0].Raw("avatar_s3_storage_id")
+	if settings != nil && settings.AvatarStorageType == "s3" && settings.AvatarS3StorageID != nil && *settings.AvatarS3StorageID != 0 {
+		kind, storage = "s3", *settings.AvatarS3StorageID
 	}
 	target, err := open(u, kind, storage)
 	if err != nil {
 		return err
 	}
 	// The uuid is a path segment, so it must not leave the project-icons directory.
-	if !pathSegment.MatchString(project.UUID()) {
+	if !pathSegment.MatchString(project.UUID) {
 		return errors.New("Unable to store the project icon: the project UUID is not valid.")
 	}
-	path := "project-icons/" + project.UUID() + "/icon.jpg"
+	path := "project-icons/" + project.UUID + "/icon.jpg"
 	if err := target.put(path, contents); err != nil {
 		return errors.New("Unable to store the project icon.")
 	}
-	oldKind, oldStorage, oldPath := project.Raw("icon_storage_type"), project.Raw("icon_s3_storage_id"), project.Text("icon_path")
-	project.SetRaw("icon_path", path)
-	project.SetRaw("icon_storage_type", kind)
-	project.SetRaw("icon_s3_storage_id", storage)
-	if err := u.Save(project); err != nil {
+	oldKind, oldStorage, oldPath := phpvalue.OrEmpty(project.IconStorageType), storageID(project), phpvalue.OrEmpty(project.IconPath)
+	if err := models.Update(u.Ctx, project, apiwrite.M("icon_path", path, "icon_storage_type", kind, "icon_s3_storage_id", storage)); err != nil {
 		return err
 	}
-	if oldPath != "" && (oldKind != any(kind) || oldStorage != storage) {
-		old, err := open(u, apiwrite.String(oldKind), oldStorage)
+	if oldPath != "" && (oldKind != kind || oldStorage != storage) {
+		old, err := open(u, oldKind, oldStorage)
 		if err != nil {
 			return err
 		}

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,7 +13,9 @@ import (
 	"app/internal/dns"
 	"app/internal/envvars"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/stopping"
+	"app/models"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -22,14 +25,14 @@ func Apply(u *apiwrite.Unit, stops stopping.Deps, id int64) error {
 	if err != nil {
 		return err
 	}
-	if suspended, err := u.Exists(linkTable+" WHERE id=$1 AND suspended_at IS NOT NULL", revision.Raw("link_id")); err != nil || suspended {
+	if suspended, err := models.Exists[models.EnvironmentConfigLink](u.Ctx, "id=$1 AND suspended_at IS NOT NULL", revision.LinkID); err != nil || suspended {
 		return err
 	}
 	cache, err := u.Cache()
 	if err != nil {
 		return err
 	}
-	release, ok, err := cache.Lock(u.Ctx, "project-config:link:"+apiwrite.String(revision.Raw("link_id")), 15*time.Minute)
+	release, ok, err := cache.Lock(u.Ctx, "project-config:link:"+strconv.FormatInt(revision.LinkID, 10), 15*time.Minute)
 	if err != nil {
 		return err
 	}
@@ -50,21 +53,15 @@ func Apply(u *apiwrite.Unit, stops stopping.Deps, id int64) error {
 	return err
 }
 
-const (
-	linkTable     = "environment_config_links"
-	revisionTable = "environment_config_revisions"
-)
+const revisionTable = "environment_config_revisions"
 
 // revisionNow reads the revision without a lock, because the API can release it during the apply.
-func revisionNow(u *apiwrite.Unit, id int64) (*apiwrite.Record, error) {
-	found, err := u.List(revisionKind, "id", "id=$1", id)
-	if err != nil {
-		return nil, err
+func revisionNow(u *apiwrite.Unit, id int64) (*models.EnvironmentConfigRevision, error) {
+	revision, err := models.Find[models.EnvironmentConfigRevision](u.Ctx, id)
+	if err == nil && revision == nil {
+		err = sql.ErrNoRows
 	}
-	if len(found) == 0 {
-		return nil, sql.ErrNoRows
-	}
-	return found[0], nil
+	return revision, err
 }
 
 // move changes the status of a revision that has one of the statuses in from. set is the rest of the SET clause.
@@ -81,14 +78,14 @@ func move(u *apiwrite.Unit, id int64, from []string, status, set string, args ..
 type applier struct {
 	*apiwrite.Unit
 	stops    stopping.Deps
-	revision *apiwrite.Record
+	revision *models.EnvironmentConfigRevision
 	link     *Link
 }
 
 // apply returns a new revision to apply after the lock is released. The caller commits.
-func (a *applier) apply() (*apiwrite.Record, error) {
-	id, waiting := a.revision.ID(), []string{Planned, WaitingApproval}
-	newer, err := a.Exists(revisionTable+" WHERE link_id=$1 AND id>$2 AND status IN ($3,$4)", a.revision.Raw("link_id"), id, Applied, Applying)
+func (a *applier) apply() (*models.EnvironmentConfigRevision, error) {
+	id, waiting := a.revision.ID, []string{Planned, WaitingApproval}
+	newer, err := models.Exists[models.EnvironmentConfigRevision](a.Ctx, "link_id=$1 AND id>$2 AND status IN ($3,$4)", a.revision.LinkID, id, Applied, Applying)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +117,7 @@ func (a *applier) fail(cause error) error {
 	if err := a.Restart(); err != nil {
 		return err
 	}
-	revision, err := revisionNow(a.Unit, a.revision.ID())
+	revision, err := revisionNow(a.Unit, a.revision.ID)
 	if err != nil {
 		return err
 	}
@@ -157,9 +154,9 @@ type moved struct{ resource, from *apiwrite.Record }
 
 // write plans again and writes the resources in one transaction. Both results are nil when another plan or an approval must
 // come first.
-func (a *applier) write() (*written, *apiwrite.Record, error) {
+func (a *applier) write() (*written, *models.EnvironmentConfigRevision, error) {
 	var err error
-	if a.revision, err = revisionNow(a.Unit, a.revision.ID()); err != nil {
+	if a.revision, err = revisionNow(a.Unit, a.revision.ID); err != nil {
 		return nil, nil, err
 	}
 	if err := SupersedeOlder(a.Unit, a.revision); err != nil {
@@ -168,7 +165,7 @@ func (a *applier) write() (*written, *apiwrite.Record, error) {
 	if a.link, err = RevisionLink(a.Unit, a.revision); err != nil {
 		return nil, nil, err
 	}
-	environment, err := a.link.Resolve(a.Unit, a.revision.Text("file_contents"))
+	environment, err := a.link.Resolve(a.Unit, a.revision.FileContents.Text(a.Crypt))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -184,14 +181,11 @@ func (a *applier) write() (*written, *apiwrite.Record, error) {
 	switch {
 	case len(plan.Errors) > 0:
 		return nil, nil, a.link.Fail(a.Unit, a.revision, plan.Errors.Error(), Applying)
-	case plan.StateHash != a.revision.Text("state_hash"):
+	case plan.StateHash != phpvalue.OrEmpty(a.revision.StateHash):
 		next, err := a.replan()
 		return nil, next, err
-	case plan.Destructive() && a.revision.Raw("approved_at") == nil:
-		if err := a.revision.Fill(apiwrite.M("status", WaitingApproval, "started_at", nil)); err != nil {
-			return nil, nil, err
-		}
-		return nil, nil, a.Save(a.revision)
+	case plan.Destructive() && a.revision.ApprovedAt == nil:
+		return nil, nil, models.Update(a.Ctx, a.revision, apiwrite.M("status", WaitingApproval, "started_at", nil))
 	}
 	done := &written{plan: plan}
 	err = envvars.WhileApplying(a.Unit, func() error {
@@ -213,24 +207,21 @@ func (a *applier) write() (*written, *apiwrite.Record, error) {
 }
 
 // replan stores a new plan, because the environment changed after the plan of the revision.
-func (a *applier) replan() (*apiwrite.Record, error) {
-	if err := a.revision.Fill(apiwrite.M("status", Failed, "error", "The environment changed after this plan. Coolify planned again.")); err != nil {
-		return nil, err
-	}
-	if err := a.Save(a.revision); err != nil {
+func (a *applier) replan() (*models.EnvironmentConfigRevision, error) {
+	if err := models.Update(a.Ctx, a.revision, apiwrite.M("status", Failed, "error", "The environment changed after this plan. Coolify planned again.")); err != nil {
 		return nil, err
 	}
 	context, err := a.creator()
 	if err != nil {
 		return nil, err
 	}
-	next, err := context.Record(File{Raw: a.revision.Text("file_contents"), Trigger: "retry", Commit: a.revision.Raw("commit_sha"), Held: HeldOf(a.revision)})
+	next, err := context.Record(File{Raw: a.revision.FileContents.Text(a.Crypt), Trigger: "retry", Commit: phpvalue.Nullable(a.revision.CommitSha), Held: HeldOf(a.revision)})
 	if err != nil {
 		return nil, err
 	}
-	switch next.Raw("status") {
+	switch next.Status {
 	case Failed:
-		return nil, a.link.Fail(a.Unit, next, next.Text("error"))
+		return nil, a.link.Fail(a.Unit, next, phpvalue.OrEmpty(next.Error))
 	case Planned:
 		return next, nil
 	}
@@ -239,7 +230,7 @@ func (a *applier) replan() (*apiwrite.Record, error) {
 
 // creator plans with the rights that the creator of the revision has now.
 func (a *applier) creator() (*Context, error) {
-	user := a.revision.Raw("created_by")
+	user := a.revision.CreatedBy
 	if user == nil {
 		return WithoutActor(a.Unit, a.link), nil
 	}
@@ -252,25 +243,22 @@ func (a *applier) creator() (*Context, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ForActor(&apiwrite.Call{Unit: a.Unit, P: access.Member(apiwrite.Int(user), a.link.Team, role.String, grants)}, a.link), nil
+	return ForActor(&apiwrite.Call{Unit: a.Unit, P: access.Member(*user, a.link.Team, role.String, grants)}, a.link), nil
 }
 
 // finish marks the revision applied and starts what the change needs.
 func (a *applier) finish(done *written) error {
-	applied, err := move(a.Unit, a.revision.ID(), []string{Applying}, Applied, ", applied_at=$4::timestamp, error=NULL")
+	applied, err := move(a.Unit, a.revision.ID, []string{Applying}, Applied, ", applied_at=$4::timestamp, error=NULL")
 	if err != nil {
 		return err
 	}
 	skip := done.missing
 	if applied {
-		if err := a.link.Set("last_applied_revision_id", a.revision.ID()); err != nil {
+		if err := models.Update(a.Ctx, a.link.EnvironmentConfigLink, apiwrite.M("last_applied_revision_id", a.revision.ID)); err != nil {
 			return err
 		}
-		if err := a.Save(a.link.Record); err != nil {
-			return err
-		}
-		if err := a.Audit("system.project_config.applied", apiwrite.M("team_id", a.link.Team, "environment_uuid", a.link.Environment.UUID(),
-			"revision_uuid", a.revision.UUID(), "commit_sha", a.revision.Raw("commit_sha"), "approved_by", a.revision.Raw("approved_by"), "changes", len(done.plan.Changes))); err != nil {
+		if err := a.Audit("system.project_config.applied", apiwrite.M("team_id", a.link.Team, "environment_uuid", a.link.Environment.UUID,
+			"revision_uuid", a.revision.UUID, "commit_sha", a.revision.CommitSha, "approved_by", a.revision.ApprovedBy, "changes", len(done.plan.Changes))); err != nil {
 			return err
 		}
 	} else {
@@ -288,7 +276,7 @@ func (a *applier) finish(done *written) error {
 			return err
 		}
 	}
-	revision, err := revisionNow(a.Unit, a.revision.ID())
+	revision, err := revisionNow(a.Unit, a.revision.ID)
 	if err != nil {
 		return err
 	}
@@ -336,7 +324,7 @@ func (a *applier) start(r restart) {
 }
 
 // environment is ConfigApplier::write().
-func (w *writer) environment(e *Environment, revision *apiwrite.Record, done *written) error {
+func (w *writer) environment(e *Environment, revision *models.EnvironmentConfigRevision, done *written) error {
 	changed, updated := map[string]bool{}, map[string]bool{}
 	for _, change := range done.plan.Changes {
 		var err error
@@ -453,7 +441,7 @@ func (w *writer) isStale(rec *apiwrite.Record, d Desired) (bool, error) {
 			if !ok {
 				continue
 			}
-			rows, err := w.List(variableKind, "id", "resourceable_type=$1 AND resourceable_id=$2 AND key=$3 AND is_preview=$4", rec.Model.Class, rec.ID(), e.key, preview)
+			rows, err := models.List[models.EnvironmentVariable](w.Ctx, "id", "resourceable_type=$1 AND resourceable_id=$2 AND key=$3 AND is_preview=$4", rec.Model.Class, rec.ID(), e.key, preview)
 			if err != nil {
 				return false, err
 			}
@@ -485,7 +473,7 @@ func (c *Context) keyed(kind, key string) (*apiwrite.Record, error) {
 }
 
 func (c *Context) inEnvironment(kind, column, value string) (*apiwrite.Record, error) {
-	found, err := c.List(modelType(kind), "id", "environment_id=$1 AND "+column+"=$2", c.Link.Environment.ID(), value)
+	found, err := c.List(modelType(kind), "id", "environment_id=$1 AND "+column+"=$2", c.Link.Environment.ID, value)
 	if err != nil || len(found) == 0 {
 		return nil, err
 	}
@@ -536,7 +524,7 @@ func (w *writer) adopt(kind, uuid, key string) error {
 }
 
 // remove deletes a resource like the Danger page. Its volumes stay, except when the approval names it.
-func (w *writer) remove(change Change, revision *apiwrite.Record) error {
+func (w *writer) remove(change Change, revision *models.EnvironmentConfigRevision) error {
 	rec, err := w.keyed(text(change.From), change.Key)
 	if err != nil || rec == nil {
 		return err
@@ -548,7 +536,7 @@ func (w *writer) remove(change Change, revision *apiwrite.Record) error {
 		return err
 	}
 	w.Dispatch(handoff.Job{Class: `App\Jobs\DeleteResourceJob`, Args: handoff.Args{
-		"resource": modelOf(rec), "deleteVolumes": slices.Contains(texts(entries(revision.Get("delete_data"))), change.Key),
+		"resource": modelOf(rec), "deleteVolumes": slices.Contains(texts(entries(revision.DeleteData.Decode())), change.Key),
 		"deleteConnectedNetworks": true, "deleteConfigurations": true, "dockerCleanup": true,
 	}})
 	return nil

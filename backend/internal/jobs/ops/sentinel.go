@@ -20,6 +20,7 @@ import (
 	"app/internal/remote"
 	"app/internal/sentinelreport"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 func init() {
@@ -147,25 +148,22 @@ func removeSentinel(ctx context.Context, d *live.Deps, u *apiwrite.Unit, server 
 	if _, err := d.Remote.Run(ctx, server.Server, []string{"docker rm -f coolify-sentinel"}, remote.Opts{IgnoreErrors: true}); err != nil {
 		return err
 	}
-	return changeServer(u, server.ID, func(rec *apiwrite.Record) error { return rec.Set("sentinel_updated_at", neverReported(u)) })
+	return changeServer(u, server.ID, func(*models.Server) *apiwrite.Map { return apiwrite.M("sentinel_updated_at", neverReported(u)) })
 }
 
 // neverReported is the time of sentinelHeartbeat(isReset: true).
 func neverReported(u *apiwrite.Unit) time.Time { return u.Now().Add(-6000 * time.Minute) }
 
 // changeServer commits, so that the row is not locked during the next SSH command.
-func changeServer(u *apiwrite.Unit, id int64, change func(rec *apiwrite.Record) error) error {
-	records, err := u.ListTrashed("server", "id", "id=$1", id)
+func changeServer(u *apiwrite.Unit, id int64, change func(*models.Server) *apiwrite.Map) error {
+	server, err := models.Find[models.Server](models.WithTrashed(u.Ctx), id)
 	if err != nil {
 		return err
 	}
-	if len(records) == 0 {
+	if server == nil {
 		return live.ErrMissingModel
 	}
-	if err := change(records[0]); err != nil {
-		return err
-	}
-	if err := u.Save(records[0]); err != nil {
+	if err := models.Update(u.Ctx, server, change(server)); err != nil {
 		return err
 	}
 	return u.Commit()
@@ -203,8 +201,8 @@ func startSentinel(ctx context.Context, d *live.Deps, env *serverstate.Env, id i
 		if err != nil {
 			return err
 		}
-		err = changeServer(u, id, func(rec *apiwrite.Record) error {
-			return errors.Join(rec.Set("sentinel_updated_at", neverReported(u)), rec.Set("sentinel_waiting_since", u.Now()))
+		err = changeServer(u, id, func(*models.Server) *apiwrite.Map {
+			return apiwrite.M("sentinel_updated_at", neverReported(u), "sentinel_waiting_since", u.Now())
 		})
 		if err != nil {
 			return err
@@ -226,11 +224,11 @@ func startSentinel(ctx context.Context, d *live.Deps, env *serverstate.Env, id i
 			return err
 		}
 		// A report that arrived in the meantime ends the waiting.
-		err = changeServer(u, id, func(rec *apiwrite.Record) error {
-			if rec.Raw("sentinel_waiting_since") == nil {
-				return nil
+		err = changeServer(u, id, func(server *models.Server) *apiwrite.Map {
+			if server.SentinelWaitingSince == nil {
+				return apiwrite.M()
 			}
-			return rec.Set("sentinel_waiting_since", u.Now())
+			return apiwrite.M("sentinel_waiting_since", u.Now())
 		})
 		if err != nil {
 			return err
@@ -315,13 +313,13 @@ func sentinelCommands(ctx context.Context, u *apiwrite.Unit, env *serverstate.En
 	if err != nil {
 		return nil, err
 	}
-	registry, err := u.List("instance_settings", "id", "id=0")
+	instance, err := models.Find[models.InstanceSettings](u.Ctx, 0)
 	if err != nil {
 		return nil, err
 	}
 	image := "docker.io"
-	if len(registry) > 0 && registry[0].Text("docker_registry_url") != "" && registry[0].Text("docker_registry_url") != "0" {
-		image = registry[0].Text("docker_registry_url")
+	if instance != nil && instance.DockerRegistryURL != "" && instance.DockerRegistryURL != "0" {
+		image = instance.DockerRegistryURL
 	}
 	image += "/coollabsio/sentinel:" + version
 	if dockerconf.Dev() && customImage != nil && *customImage != "" && *customImage != "0" {

@@ -1,10 +1,13 @@
 package teams
 
-import "app/internal/apiwrite"
+import (
+	"app/internal/apiwrite"
+	"app/models"
+)
 
 // UpdateTeam is TeamController::update_current_team().
 func UpdateTeam(c *apiwrite.Call) (*apiwrite.Response, error) {
-	team, err := c.Load("team", "id=$1", c.P.TeamID)
+	team, err := models.Load[models.Team](c.Ctx, "id=$1", c.P.TeamID)
 	if err != nil {
 		return nil, err
 	}
@@ -25,14 +28,13 @@ func UpdateTeam(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
+	changes := apiwrite.M()
 	for _, field := range []string{"is_build_server_fallback_enabled", "scan_images_on_new_servers"} {
 		if in.Has(field) {
-			if err := team.Set(field, in.Get(field)); err != nil {
-				return nil, err
-			}
+			changes.Set(field, in.Get(field))
 		}
 	}
-	if err := c.Save(team); err != nil {
+	if err := models.Update(c.Ctx, team, changes); err != nil {
 		return nil, err
 	}
 	body, err := TokenTeam(c.Ctx, c.Tx, c.P)

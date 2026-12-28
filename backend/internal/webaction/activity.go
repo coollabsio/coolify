@@ -11,6 +11,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/models"
 )
 
 // Activity reads the output of a remote command for a user who can change its resource or server. Any other user gets 404.
@@ -76,8 +77,7 @@ func canReadActivity(c *webauth.Context, kind *string, subject *int64, propertie
 		}
 	}
 	if uuid := apiwrite.String(properties.Get("server_uuid")); uuid != "" {
-		var owner int64
-		err := c.App.DB.QueryRowContext(c, `SELECT team_id FROM servers WHERE uuid=$1 AND deleted_at IS NULL ORDER BY id LIMIT 1`, uuid).Scan(&owner)
+		owner, err := models.Value[models.Server, int64](c, "team_id", "uuid=$1", uuid)
 		if IsMissing(err) {
 			return false, nil
 		}
@@ -90,8 +90,7 @@ func canReadActivity(c *webauth.Context, kind *string, subject *int64, propertie
 // canUpdateSubject checks the update policy of the record that an activity belongs to.
 func canUpdateSubject(c *webauth.Context, class string, id int64) (found, allowed bool, err error) {
 	if class == ServerClass {
-		var team int64
-		err := c.App.DB.QueryRowContext(c, `SELECT team_id FROM servers WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&team)
+		team, err := models.Value[models.Server, int64](c, "team_id", "id=$1", id)
 		if IsMissing(err) {
 			return false, false, nil
 		}

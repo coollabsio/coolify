@@ -1,8 +1,6 @@
 package servers
 
 import (
-	"database/sql"
-	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,9 +12,11 @@ import (
 	"app/internal/inertia"
 	jobs "app/internal/jobs/servers"
 	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/serversetup"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // The groups and texts of TransferFinishChecklist.
@@ -148,17 +148,12 @@ func openStep(c *webauth.Context, item *apiwrite.Map) (inertia.Props, error) {
 // stepLink is TransferFinishChecklist::linkOf(). An empty href is no link.
 func stepLink(c *webauth.Context, kind string, item *apiwrite.Map) (href string, label any, err error) {
 	if kind == "github_app_webhook" || kind == "github_app_urls" {
-		var name, page, organization string
-		err := c.App.DB.QueryRowContext(c, `SELECT name,COALESCE(html_url,''),COALESCE(organization,'') FROM github_apps WHERE uuid=$1 ORDER BY id LIMIT 1`,
-			apiwrite.String(item.Get("subject"))).Scan(&name, &page, &organization)
-		if errors.Is(err, sql.ErrNoRows) {
-			return "", nil, nil
-		}
-		if err != nil {
+		app, err := models.First[models.GithubApp](c, "id", "uuid=$1", apiwrite.String(item.Get("subject")))
+		if err != nil || app == nil {
 			return "", nil, err
 		}
 		// The html_url of a GitHub App comes from the bundle of another instance, so only web links are shown.
-		address := gitsource.SettingsURL(page, organization, name)
+		address := gitsource.SettingsURL(app.HTMLURL, phpvalue.OrEmpty(app.Organization), app.Name)
 		if scheme, _, _ := strings.Cut(strings.ToLower(address), ":"); scheme != "http" && scheme != "https" {
 			return "", nil, nil
 		}

@@ -18,7 +18,6 @@ import (
 	"net/http/httptrace"
 	"net/netip"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -27,6 +26,8 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"app/internal/config"
 )
 
 const defaultMaxBytes = 64 << 20
@@ -48,8 +49,8 @@ type Client struct {
 // server instead, with the original URL in X-Fixture-Url, and no DNS query is sent.
 func New(db *sql.DB, cloud bool) *Client {
 	c := &Client{DB: db, Cloud: cloud, Sleep: sleep}
-	if raw := os.Getenv("COOLIFY_OUTBOUND_FIXTURE"); raw != "" && os.Getenv("APP_ENV") == "testing" {
-		if fixture, err := url.Parse(raw); err == nil && fixture.Scheme == "http" && fixture.Hostname() == "127.0.0.1" {
+	if settings := config.Get(); settings.Testing.OutboundFixture != "" && settings.App.Env == "testing" {
+		if fixture, err := url.Parse(settings.Testing.OutboundFixture); err == nil && fixture.Scheme == "http" && fixture.Hostname() == "127.0.0.1" {
 			c.fixture, c.LookupHost = fixture, fixtureLookup
 		}
 	}

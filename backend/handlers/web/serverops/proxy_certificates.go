@@ -11,6 +11,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/proxy"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // CertificatesPage is ServerProxyCertificatesController::show().
@@ -156,8 +157,8 @@ func requiredText(c *webauth.Context, name string) (string, error) {
 const onlyTraefikCertificates = refusal("TLS certificates can only be managed for Traefik proxies.")
 
 // restartRequired tells that Traefik still has the old certificates in memory.
-func restartRequired(c *webauth.Context, s *servers.Server, more func(u *apiwrite.Unit, server *apiwrite.Record) error) error {
-	return s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+func restartRequired(c *webauth.Context, s *servers.Server, more func(u *apiwrite.Unit, server *models.Server) error) error {
+	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		if err := setProxy(u, server, "certificates_restart_required", true); err != nil {
 			return err
 		}
@@ -193,7 +194,7 @@ func deleteCertificates(c *webauth.Context, s *servers.Server, f proxy.Files, id
 	if err := f.SaveAcme(c, remaining, contents); err != nil {
 		return 0, err
 	}
-	return len(list), restartRequired(c, s, func(u *apiwrite.Unit, server *apiwrite.Record) error {
+	return len(list), restartRequired(c, s, func(u *apiwrite.Unit, server *models.Server) error {
 		for _, item := range list {
 			if err := u.Audit("ui.proxy.certificate_deleted", servers.AuditContext(server, "domain", item.Domain, "resolver", item.Resolver)); err != nil {
 				return err
@@ -279,8 +280,8 @@ func CertificateRenew(c *webauth.Context) (*webauth.Response, error) {
 		return toasts(c, []toast{{"error", "This certificate cannot be renewed as P-384."}}, nil)
 	}
 	domain := list[index].Domain
-	err = s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
-		u.Dispatch(handoff.Job{Class: `App\Jobs\RenewTraefikCertificateJob`, Args: handoff.Args{"server": handoff.Model("Server", server.ID()), "certificateId": id}})
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
+		u.Dispatch(handoff.Job{Class: `App\Jobs\RenewTraefikCertificateJob`, Args: handoff.Args{"server": handoff.Model("Server", s.ID), "certificateId": id}})
 		return u.Audit("ui.proxy.certificate_renewed", servers.AuditContext(server, "domain", domain))
 	})
 	if err != nil {
@@ -307,13 +308,13 @@ func CertificateBackupRestore(c *webauth.Context, s *servers.Server) (*webauth.R
 	actions, _ := in.Get("selectedActions").([]any)
 	restart := slices.Contains(actions, any("restartProxyAfterAcmeRestore"))
 	message := "acme.json restored. Restart the proxy to load the restored certificates."
-	err = restartRequired(c, s, func(u *apiwrite.Unit, server *apiwrite.Record) error {
+	err = restartRequired(c, s, func(u *apiwrite.Unit, server *models.Server) error {
 		if err := u.Audit("ui.proxy.acme_backup_restored", servers.AuditContext(server, "backup", name)); err != nil || !restart {
 			return err
 		}
 		// A running Traefik can write its old certificates back to acme.json.
 		message = "acme.json restored. The proxy is restarting to load the restored certificates."
-		u.Dispatch(handoff.Job{Class: `App\Jobs\RestartProxyJob`, Args: handoff.Args{"server": handoff.Model("Server", server.ID())}})
+		u.Dispatch(handoff.Job{Class: `App\Jobs\RestartProxyJob`, Args: handoff.Args{"server": handoff.Model("Server", s.ID)}})
 		return u.Audit("ui.proxy.restarted", servers.AuditContext(server))
 	})
 	if err != nil {
@@ -339,7 +340,7 @@ func CertificateBackupDelete(c *webauth.Context, s *servers.Server) (*webauth.Re
 	if err := f.DeleteAcmeBackup(c, name); err != nil {
 		return nil, err
 	}
-	err = s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		return u.Audit("ui.proxy.acme_backup_deleted", servers.AuditContext(server, "backup", name))
 	})
 	if err != nil {

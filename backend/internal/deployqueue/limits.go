@@ -8,20 +8,20 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/models"
 )
 
 // queuable is next_queuable(). Each deployment holds one build slot of the
 // server that builds it: its own server, or the least busy build server of the
-// team, which it reserves in build_server_id. The caller holds the row locks and
-// saves the deployment.
-func queuable(u *apiwrite.Unit, deployment *apiwrite.Record) (bool, error) {
-	running, err := u.Exists("application_deployment_queues WHERE application_id=$1 AND pull_request_id=$2 AND status='in_progress'",
-		apiwrite.String(deployment.Raw("application_id")), deployment.Raw("pull_request_id"))
+// team, which it gets as build_server_id in changes. The caller holds the row
+// locks and saves the changes.
+func queuable(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue, changes *apiwrite.Map) (bool, error) {
+	running, err := models.Exists[models.ApplicationDeploymentQueue](u.Ctx, "application_id=$1 AND pull_request_id=$2 AND status='in_progress'", deployment.ApplicationID, deployment.PullRequestID)
 	if err != nil || running {
 		return false, err
 	}
-	server := apiwrite.Int(deployment.Raw("server_id"))
-	apps, err := u.List("application", "id", "id=$1 AND EXISTS(SELECT 1 FROM servers WHERE id=$2 AND deleted_at IS NULL)", apiwrite.Int(deployment.Raw("application_id")), server)
+	server := serverOf(deployment)
+	apps, err := u.List("application", "id", "id=$1 AND EXISTS(SELECT 1 FROM servers WHERE id=$2 AND deleted_at IS NULL)", apiwrite.Int(deployment.ApplicationID), server)
 	if err != nil || len(apps) == 0 {
 		return false, err
 	}
@@ -41,9 +41,17 @@ func queuable(u *apiwrite.Unit, deployment *apiwrite.Record) (bool, error) {
 		return false, err
 	}
 	if !own {
-		err = deployment.Set("build_server_id", *free)
+		changes.Set("build_server_id", *free)
 	}
-	return true, err
+	return true, nil
+}
+
+// serverOf is 0 without a server.
+func serverOf(deployment *models.ApplicationDeploymentQueue) int64 {
+	if deployment.ServerID == nil {
+		return 0
+	}
+	return *deployment.ServerID
 }
 
 // leastBusy finds the server with the fewest running builds, at random among
@@ -105,7 +113,7 @@ func buildServers(u *apiwrite.Unit, app *apiwrite.Record, server int64, reachabl
 }
 
 func buildServerEnabled(u *apiwrite.Unit, app *apiwrite.Record) (bool, error) {
-	return u.Exists("application_settings WHERE application_id=$1 AND is_build_server_enabled", app.ID())
+	return models.Exists[models.ApplicationSetting](u.Ctx, "application_id=$1 AND is_build_server_enabled", app.ID())
 }
 
 // teamBuildServers finds the build servers for a deployment on server that builds. enabled is the setting of the application.
@@ -130,30 +138,32 @@ func teamBuildServers(u *apiwrite.Unit, environment any, server int64, enabled, 
 	return out, rows.Err()
 }
 
-type superseded struct{ queued, building []*apiwrite.Record }
+type superseded struct {
+	queued, building []*models.ApplicationDeploymentQueue
+}
 
 // cancelSuperseded cancels the older deployments that a new one replaces: of the
 // same application, pull request and server. A webhook deployment replaces
 // webhook deployments as the application settings allow. An API or MCP deployment
 // also replaces API and MCP deployments, but only as its caller asks. A running
 // deployment stops only before it starts to replace containers.
-func cancelSuperseded(u *apiwrite.Unit, deployment *apiwrite.Record, asked Cancel) (old superseded, err error) {
-	if apiwrite.Bool(deployment.Get("rollback")) || apiwrite.Bool(deployment.Get("restart_only")) {
+func cancelSuperseded(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue, asked Cancel) (old superseded, err error) {
+	if deployment.Rollback || deployment.RestartOnly {
 		return old, nil
 	}
 	mode, sources := CancelNone, "is_webhook"
 	switch {
-	case apiwrite.Bool(deployment.Get("is_webhook")):
-		settings, err := u.List("application_setting", "id", "application_id=$1", apiwrite.Int(deployment.Raw("application_id")))
+	case deployment.IsWebhook:
+		settings, err := models.List[models.ApplicationSetting](u.Ctx, "id", "application_id=$1", apiwrite.Int(deployment.ApplicationID))
 		if err != nil {
 			return old, err
 		}
-		if len(settings) > 0 && apiwrite.Bool(settings[0].Get("is_auto_cancel_building_deployments_enabled")) {
+		if len(settings) > 0 && settings[0].IsAutoCancelBuildingDeploymentsEnabled {
 			mode = CancelBuilding
-		} else if len(settings) > 0 && apiwrite.Bool(settings[0].Get("is_auto_cancel_queued_deployments_enabled")) {
+		} else if len(settings) > 0 && settings[0].IsAutoCancelQueuedDeploymentsEnabled {
 			mode = CancelQueued
 		}
-	case apiwrite.Bool(deployment.Get("is_api")) || apiwrite.Bool(deployment.Get("is_mcp")):
+	case deployment.IsAPI || deployment.IsMCP:
 		mode, sources = asked, "(is_webhook OR is_api OR is_mcp)"
 	}
 	statuses := "status='queued'"
@@ -163,15 +173,15 @@ func cancelSuperseded(u *apiwrite.Unit, deployment *apiwrite.Record, asked Cance
 	case CancelBuilding:
 		statuses = "(status='queued' OR status='in_progress' AND deploy_started_at IS NULL)"
 	}
-	found, err := u.List(kind, "id", "application_id=$1 AND pull_request_id=$2 AND server_id=$3 AND id<>$4 AND "+sources+" AND NOT rollback AND NOT restart_only AND "+statuses,
-		apiwrite.String(deployment.Raw("application_id")), deployment.Raw("pull_request_id"), deployment.Raw("server_id"), deployment.ID())
+	found, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "id", "application_id=$1 AND pull_request_id=$2 AND server_id=$3 AND id<>$4 AND "+sources+" AND NOT rollback AND NOT restart_only AND "+statuses,
+		deployment.ApplicationID, deployment.PullRequestID, deployment.ServerID, deployment.ID)
 	if err != nil {
 		return old, err
 	}
 	for _, d := range found {
 		// A build that starts to deploy at the same moment is never cancelled.
 		result, err := u.Tx.ExecContext(u.Ctx, "UPDATE application_deployment_queues SET status=$3,finished_at=$4,updated_at=$4 WHERE id=$1 AND status=$2 AND deploy_started_at IS NULL",
-			d.ID(), d.Text("status"), Cancelled, stamp(u.Now()))
+			d.ID, d.Status, Cancelled, stamp(u.Now()))
 		if err != nil {
 			return old, err
 		}
@@ -181,7 +191,7 @@ func cancelSuperseded(u *apiwrite.Unit, deployment *apiwrite.Record, asked Cance
 			}
 			continue
 		}
-		if d.Text("status") == InProgress {
+		if d.Status == InProgress {
 			old.building = append(old.building, d)
 		} else {
 			old.queued = append(old.queued, d)
@@ -204,17 +214,17 @@ func (s superseded) report(u *apiwrite.Unit, app *apiwrite.Record, by, commit st
 	if len(s.building) == 0 {
 		return nil
 	}
-	team, err := teamOf(u, app)
+	team, err := teamOf(u, app.Raw("environment_id"))
 	if err != nil {
 		return err
 	}
 	for _, d := range s.building {
 		u.AfterCommit(func(ctx context.Context) error {
-			if u.Queue != nil && u.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\CancelSupersededDeploymentJob`, Args: handoff.Args{"deployment": handoff.Model("ApplicationDeploymentQueue", d.ID()), "teamId": team}}) == nil {
+			if u.Queue != nil && u.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\CancelSupersededDeploymentJob`, Args: handoff.Args{"deployment": handoff.Model("ApplicationDeploymentQueue", d.ID), "teamId": team}}) == nil {
 				return nil
 			}
 			log.Print("cannot queue the cleanup of a superseded deployment")
-			return u.InTx(ctx, func(u *apiwrite.Unit) error { return Advance(u, app, d.Raw("server_id")) })
+			return u.InTx(ctx, func(u *apiwrite.Unit) error { return Advance(u, app, d.ServerID) })
 		})
 	}
 	return nil

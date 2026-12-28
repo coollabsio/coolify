@@ -11,7 +11,9 @@ import (
 	"app/internal/gitclone"
 	"app/internal/gitsource"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
 
 // gitState holds the fields that only this part of the job uses.
@@ -69,7 +71,7 @@ func (d *deployment) importPlan() []gitclone.Command {
 		ID: d.uuid, Application: d.application, Access: access, PullRequest: d.pullRequest, Provider: d.gitType, Commit: d.commit,
 		// Only the webhooks and the pull request list know that a branch is in the repository. Every other preview is untrusted.
 		Untrusted: d.previewMayComeFromFork(),
-		Shallow:   yes(d.setting, "is_git_shallow_clone_enabled"), Submodules: yes(d.setting, "is_git_submodules_enabled"), LFS: yes(d.setting, "is_git_lfs_enabled"),
+		Shallow:   d.setting.IsGitShallowCloneEnabled, Submodules: d.setting.IsGitSubmodulesEnabled, LFS: d.setting.IsGitLfsEnabled,
 	}.Plan()
 	d.branch, d.fullRepoURL = plan.Branch, plan.Repository
 	return plan.Commands
@@ -123,7 +125,7 @@ func (d *deployment) checkGit() {
 	}
 	d.reuseCommitMessage()
 	d.setCoolifyVariables()
-	if yes(d.setting, "use_build_secrets") && d.commit != "HEAD" {
+	if d.setting.UseBuildSecrets && d.commit != "HEAD" {
 		d.line("Restarting helper container with actual SOURCE_COMMIT value.")
 		d.envArgs = nil
 		d.prepareBuilder(false)
@@ -183,7 +185,7 @@ func (d *deployment) findBitbucketCommit() {
 
 // reuseCommitMessage is reuse_commit_message(): only a clone reads the message, and not every deployment clones.
 func (d *deployment) reuseCommitMessage() {
-	if !php.Blank(d.row.Text("commit_message")) || d.needsHeadCommit() {
+	if !php.Blank(phpvalue.OrEmpty(d.row.CommitMessage)) || d.needsHeadCommit() {
 		return
 	}
 	message := d.pastDeployment("commit_message", "commit=$2 AND status<>'skipped' AND commit_message IS NOT NULL AND commit_message<>''", d.commit)
@@ -195,11 +197,8 @@ func (d *deployment) reuseCommitMessage() {
 // pastDeployment reads a column of the newest deployment of the application that matches, or "".
 func (d *deployment) pastDeployment(column, where string, args ...any) string {
 	var values []string
-	d.tx(func(u *apiwrite.Unit) error {
-		rows, err := u.List(queueKind, "id DESC LIMIT 1", "application_id=$1 AND "+where, append([]any{strconv.FormatInt(d.application.ID(), 10)}, args...)...)
-		for _, row := range rows {
-			values = append(values, row.Text(column))
-		}
+	d.tx(func(u *apiwrite.Unit) (err error) {
+		values, err = models.Pluck[models.ApplicationDeploymentQueue, string](u.Ctx, column, "id DESC LIMIT 1", "application_id=$1 AND "+where, append([]any{strconv.FormatInt(d.application.ID(), 10)}, args...)...)
 		return err
 	})
 	return strings.Join(values, "")

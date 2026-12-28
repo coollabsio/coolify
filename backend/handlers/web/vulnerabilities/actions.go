@@ -14,6 +14,7 @@ import (
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/models"
 )
 
 const movedServer = "Another Coolify instance manages this server now."
@@ -149,12 +150,8 @@ func Ignore(p *page) (toast, error) {
 		at := p.c.App.Now().UTC().AddDate(0, 0, int(apiwrite.Int(expires)))
 		until, untilISO = at.Format(time.DateTime), at.Format("2006-01-02T15:04:05+00:00")
 	}
-	record := p.u.New("image_scan_ignore")
-	if err := record.Fill(apiwrite.M("team_id", p.Team, "resource_type", class, "resource_id", resource, "vulnerability_id", id, "package", name, "reason", reason,
+	if _, err := models.Create[models.ImageScanIgnore](p.u.Ctx, apiwrite.M("team_id", p.Team, "resource_type", class, "resource_id", resource, "vulnerability_id", id, "package", name, "reason", reason,
 		"expires_at", until, "created_by", p.c.User.ID)); err != nil {
-		return toast{}, err
-	}
-	if err := p.u.Save(record); err != nil {
 		return toast{}, err
 	}
 	if err := vulnerabilities.RefreshResource(p.u, p.Team, p.Type, p.Resource.UUID()); err != nil {
@@ -187,7 +184,11 @@ func Rebuild(p *page) (toast, error) {
 	case !known:
 		return failure("Coolify does not know which commit runs now. Redeploy the app first."), nil
 	}
-	server, err := p.deploymentServer(apiwrite.Int(deployment.Raw("server_id")))
+	var id int64
+	if deployment.ServerID != nil {
+		id = *deployment.ServerID
+	}
+	server, err := p.deploymentServer(id)
 	switch {
 	case err != nil:
 		return toast{}, err
@@ -200,10 +201,10 @@ func Rebuild(p *page) (toast, error) {
 	if err != nil {
 		return toast{}, err
 	}
-	request := deployqueue.Request{Application: p.Resource, UUID: uuid, Commit: deployment.Text("commit"), Force: true, GitType: deployment.Get("git_type"), Server: server,
-		OnlyThisServer: apiwrite.Bool(deployment.Get("only_this_server")), ImageTag: deployment.Get("docker_registry_image_tag")}
-	if network := deployment.Raw("destination_id"); network != nil {
-		if request.Destination, err = webplace.First(p.u, "standalone_docker", "id", "id=$1 AND server_id=$2", apiwrite.Int(network), server.ID()); err != nil {
+	request := deployqueue.Request{Application: p.Resource, UUID: uuid, Commit: deployment.Commit, Force: true, GitType: deployment.GitType, Server: server,
+		OnlyThisServer: deployment.OnlyThisServer, ImageTag: deployment.DockerRegistryImageTag}
+	if network := deployment.DestinationID; network != nil {
+		if request.Destination, err = webplace.First(p.u, "standalone_docker", "id", "id=$1 AND server_id=$2", apiwrite.Int(*network), server.ID()); err != nil {
 			return toast{}, err
 		}
 	}
@@ -215,7 +216,7 @@ func Rebuild(p *page) (toast, error) {
 		return toast{"error", "The rebuild did not start.", result.Message}, nil
 	}
 	return success("Rebuild started."), p.u.Audit("ui.image_scan.rebuild", apiwrite.M("team_id", p.Team, "resource_type", p.class(), "resource_uuid", p.Resource.UUID(),
-		"commit", deployment.Get("commit")))
+		"commit", deployment.Commit))
 }
 
 // deploymentServer is Application::deploymentServer(). It is nil when the application does not run on the server anymore.

@@ -7,6 +7,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/live"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 // BeforeUpdate is UpdateCoolify::backupDatabase(): it backs up the database of the instance without the lock of the
@@ -41,17 +43,18 @@ func BeforeUpdate(ctx context.Context, d *live.Deps) error {
 	if err != nil {
 		return err
 	}
-	var status, message sql.NullString
-	err = d.DB.QueryRowContext(ctx, "SELECT status, message FROM scheduled_database_backup_executions WHERE id = $1", r.execution).Scan(&status, &message)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	execution, err := models.Find[models.ScheduledDatabaseBackupExecution](d.Write.Context(ctx), r.execution)
+	if err != nil {
 		return err
 	}
-	if status.String == "success" {
-		return nil
-	}
 	reason := ""
-	if message.String != "" && message.String != "0" {
-		reason = " Error: " + message.String
+	if execution != nil {
+		if execution.Status == "success" {
+			return nil
+		}
+		if message := phpvalue.OrEmpty(execution.Message); message != "" && message != "0" {
+			reason = " Error: " + message
+		}
 	}
 	return errors.New("The database backup failed, so the update was not started." + reason + ` You can turn off "Backup before update" in Settings > Backup to update without a backup.`)
 }

@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 // Claim is ServerTransferClaimer::claim(): this instance manages the server from now on, and the owner marker on the
@@ -24,7 +25,7 @@ func Claim(u *apiwrite.Unit, id int64) (result *apiwrite.Map, err error) {
 	server := must(lock(u, id))
 	metadata := Metadata(server)
 	transfer := section(metadata, "transfer")
-	claim := apiwrite.M("claim_id", must(apiwrite.NewPublicID()), "instance_url", instance, "server_uuid", server.UUID(), "team_id", server.Raw("team_id"),
+	claim := apiwrite.M("claim_id", must(apiwrite.NewPublicID()), "instance_url", instance, "server_uuid", server.UUID, "team_id", server.TeamID,
 		"claimed_at", u.Now().Format(isoTime), "export_id", transfer.Get("export_id"), "schema_version", int64(SchemaVersion))
 
 	// An archive does not use a server slot, so taking it back needs a free one.
@@ -38,7 +39,7 @@ func Claim(u *apiwrite.Unit, id int64) (result *apiwrite.Map, err error) {
 		if settings := must(u.ServerSettings(id)); settings != nil {
 			check1(settings.Set("sentinel_custom_url", instance))
 			// The instance that managed the server before keeps a copy of the old token.
-			check1(u.GenerateSentinelToken(settings, server))
+			check1(u.GenerateSentinelToken(settings, must(models.Record(u.Ctx, server))))
 			check1(settings.Set("is_sentinel_enabled", true))
 			check1(settings.Set("force_disabled", false))
 			check1(u.Save(settings))
@@ -52,12 +53,12 @@ func Claim(u *apiwrite.Unit, id int64) (result *apiwrite.Map, err error) {
 		check1(saveMetadata(u, server, metadata))
 		check1(writeOwnerMarker(u, id, claim))
 	})
-	return apiwrite.M("server_uuid", server.UUID(), "claim", claim, "message", "This Coolify instance now manages the server."), nil
+	return apiwrite.M("server_uuid", server.UUID, "claim", claim, "message", "This Coolify instance now manages the server."), nil
 }
 
-func overLimit(u *apiwrite.Unit, server *apiwrite.Record) (bool, error) {
-	team := apiwrite.Int(server.Raw("team_id"))
-	if apiwrite.TransferredAway(server) {
+func overLimit(u *apiwrite.Unit, server *models.Server) (bool, error) {
+	team := server.TeamID
+	if server.IsTransferredAway() {
 		return u.ServerLimitReached(team)
 	}
 	if !u.Cloud || team == 0 {

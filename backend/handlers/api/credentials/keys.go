@@ -10,6 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/sshkeys"
+	"app/models"
 )
 
 func keyRules(private string) []apiwrite.FieldRules {
@@ -74,7 +75,7 @@ func CreateKey(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if taken {
 		return nil, apiwrite.FailMessage(422, "Private key already exists.")
 	}
-	key, err := c.Create("private_key", apiwrite.M("team_id", c.P.TeamID, "name", name, "description", description, "private_key", private))
+	key, err := models.Create[models.PrivateKey](c.Ctx, apiwrite.M("team_id", c.P.TeamID, "name", name, "description", description, "private_key", private))
 	if err != nil {
 		return nil, err
 	}
@@ -83,17 +84,17 @@ func CreateKey(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Audit("api.private_key.created", context); err != nil {
 		return nil, err
 	}
-	return apiwrite.JSON(201, apiwrite.M("uuid", key.UUID()))
+	return apiwrite.JSON(201, apiwrite.M("uuid", key.UUID))
 }
 
-func keyContext(c *apiwrite.Call, key *apiwrite.Record) *apiwrite.Map {
-	return apiwrite.M("team_id", c.P.TeamID, "private_key_uuid", key.UUID(), "private_key_name", key.Get("name"))
+func keyContext(c *apiwrite.Call, key *models.PrivateKey) *apiwrite.Map {
+	return apiwrite.M("team_id", c.P.TeamID, "private_key_uuid", key.UUID, "private_key_name", key.Name)
 }
 
 // findKey loads a key of the token team. Only an admin of the root team can
 // change its keys, and the token team is then the root team.
-func findKey(c *apiwrite.Call, uuid string) (*apiwrite.Record, error) {
-	key, err := c.Load("private_key", "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
+func findKey(c *apiwrite.Call, uuid string) (*models.PrivateKey, error) {
+	key, err := models.Load[models.PrivateKey](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
 	if err != nil {
 		return nil, err
 	}
@@ -118,10 +119,7 @@ func UpdateKey(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	changes := apiwrite.OnlyInOrder(in, fields)
-	if err := key.Fill(changes.Map); err != nil {
-		return nil, err
-	}
-	if err := c.Save(key); err != nil {
+	if err := models.Update(c.Ctx, key, changes.Map); err != nil {
 		var invalid *apiwrite.ValidationError
 		if errors.As(err, &invalid) {
 			return nil, invalid.Unwrap()
@@ -133,7 +131,7 @@ func UpdateKey(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Audit("api.private_key.updated", context); err != nil {
 		return nil, err
 	}
-	return apiwrite.JSON(201, apiwrite.M("uuid", key.UUID()))
+	return apiwrite.JSON(201, apiwrite.M("uuid", key.UUID))
 }
 
 // DeleteKey is SecurityController::delete_key().
@@ -142,7 +140,7 @@ func DeleteKey(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	used, err := c.KeyInUse(key.ID(), -1)
+	used, err := c.KeyInUse(key.ID, -1)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +148,7 @@ func DeleteKey(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return apiwrite.JSON(422, apiwrite.M("message", "Private Key is in use and cannot be deleted.",
 			"details", "This private key is currently being used by servers, applications, or Git integrations."))
 	}
-	if err := c.ForceDelete(key); err != nil {
+	if err := models.ForceDelete(c.Ctx, key); err != nil {
 		return nil, err
 	}
 	if err := c.Audit("api.private_key.deleted", keyContext(c, key)); err != nil {

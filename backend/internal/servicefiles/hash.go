@@ -6,14 +6,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/composestore"
+	"app/internal/config"
 	"app/internal/envvars"
+	"app/models"
 )
 
 // SaveHash is isConfigurationChanged(save: true): it stores the hash of the configuration that runs now.
@@ -22,7 +23,7 @@ func (f *Files) SaveHash(u *apiwrite.Unit) error {
 	if err != nil {
 		return err
 	}
-	keyed := hmac.New(sha256.New, []byte(os.Getenv("APP_KEY")))
+	keyed := hmac.New(sha256.New, []byte(config.Get().App.Key))
 	keyed.Write([]byte(configuration))
 	hash := hex.EncodeToString(keyed.Sum(nil))
 	old := f.Service.Raw("config_hash")
@@ -40,9 +41,9 @@ func (f *Files) SaveHash(u *apiwrite.Unit) error {
 func (f *Files) configuration(u *apiwrite.Unit) (string, error) {
 	domains, noindex, images, databaseImages := php.NewArray(), php.NewArray(), php.NewArray(), php.NewArray()
 	ports := map[int64]*php.Array{}
-	var volumes, databaseVolumes []*apiwrite.Record
+	var volumes, databaseVolumes []*models.LocalPersistentVolume
 	for _, part := range f.Parts {
-		rows, err := u.List("local_persistent_volume", "id", "resource_type=$1 AND resource_id=$2", part.Model.Class, part.ID())
+		rows, err := models.List[models.LocalPersistentVolume](u.Ctx, "id", "resource_type=$1 AND resource_id=$2", part.Model.Class, part.ID())
 		if err != nil {
 			return "", err
 		}
@@ -72,11 +73,13 @@ func (f *Files) configuration(u *apiwrite.Unit) (string, error) {
 	var b strings.Builder
 	b.WriteString(joined(images.SortValues().Values(), databaseImages.SortValues().Values()))
 	b.WriteString(joined(domains.SortValues().Values()))
-	byID := func(a, b *apiwrite.Record) int { return int(a.ID() - b.ID()) }
+	byID := func(a, b *models.LocalPersistentVolume) int { return int(a.ID - b.ID) }
 	slices.SortFunc(volumes, byID)
 	slices.SortFunc(databaseVolumes, byID)
 	for _, volume := range slices.Concat(volumes, databaseVolumes) {
-		b.WriteString(apiwrite.String(volume.Raw("updated_at")))
+		if volume.UpdatedAt != nil {
+			b.WriteString(volume.UpdatedAt.Format("2006-01-02 15:04:05.999999"))
+		}
 	}
 	b.WriteString(joined(noindex.SortValues().Values()))
 	b.WriteString(php.EncodeJSON(overrides))
@@ -102,12 +105,18 @@ func (f *Files) configuration(u *apiwrite.Unit) (string, error) {
 }
 
 // variablesJSON is json_encode($variables->sort()). PHP sorts the models by the encrypted value and keeps their keys.
-func variablesJSON(u *apiwrite.Unit, rows []*apiwrite.Record) (string, error) {
+func variablesJSON(u *apiwrite.Unit, rows []*models.EnvironmentVariable) (string, error) {
 	order := make([]int, len(rows))
 	for i := range order {
 		order[i] = i
 	}
-	slices.SortStableFunc(order, func(a, b int) int { return php.Compare(rows[a].Raw("value"), rows[b].Raw("value")) })
+	encrypted := func(i int) any {
+		if value := rows[i].Value; value != nil {
+			return string(*value)
+		}
+		return nil
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return php.Compare(encrypted(a), encrypted(b)) })
 	list := php.NewArray()
 	for _, i := range order {
 		value, err := envvars.Value(u, rows[i])

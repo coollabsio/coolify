@@ -29,3 +29,19 @@ func TestParallelWebRequestsReuseTheirConnections(t *testing.T) {
 		t.Errorf("%d connections are open and %d were closed", stats.OpenConnections, stats.MaxIdleClosed)
 	}
 }
+
+func TestAWebQueryHasATimeLimit(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	db, err := openPool(url, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var limit string
+	if err := db.QueryRowContext(t.Context(), `SHOW statement_timeout`).Scan(&limit); err != nil || limit != "30s" {
+		t.Fatalf("the limit is %q: %v", limit, err)
+	}
+}

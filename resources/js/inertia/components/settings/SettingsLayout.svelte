@@ -1,5 +1,6 @@
 <script lang="ts" module>
     import type { Snippet } from 'svelte';
+    import { shellProps } from '../../lib/shell.svelte';
 
     export type SettingsLayoutProps = {
         children: Snippet;
@@ -27,9 +28,10 @@
 
     // settingsSearchItems() of bootstrap/helpers/shared.php: the pages for the "This page" scope of the
     // command palette (currentPageSearchItems() of resources/js/page-globals.js reads [data-settings-search-items]).
-    const searchItems = JSON.stringify(
+    // Only Go has the Workers page, and only its sidebar has the entry.
+    const searchItems = (withWorkers: boolean): string => JSON.stringify(
         Object.entries(settingsMenuSections).flatMap(([group, items]) =>
-            items.map((item) => ({
+            items.filter((item) => withWorkers || item.href !== '/settings/workers').map((item) => ({
                 label: item.label,
                 breadcrumb: group,
                 search_text: `${item.label} ${group}`,
@@ -70,6 +72,9 @@
     // components/settings/layout.blade.php: the frame of the instance settings pages. The pages are in the
     // Settings submenu of the main sidebar (App\Support\Navigation), so the layout has no own navigation.
     let { children, submenu }: SettingsLayoutProps = $props();
+    const withWorkers = $derived(
+        shellProps().nav?.sections.some((section) => section.items.some((item) => item.children?.some((child) => child.href?.endsWith('/settings/workers')))) ?? false,
+    );
 </script>
 
 <section class="application-settings-workspace w-full max-w-none">
@@ -77,7 +82,7 @@
         <h1 class="settings-mobile-title">Instance Settings</h1>
         <p class="settings-mobile-description">Configure global settings for this Coolify instance.</p>
     </header>
-    <div hidden data-settings-search-items={searchItems}></div>
+    <div hidden data-settings-search-items={searchItems(withWorkers)}></div>
     {#if submenu}
         <div use:teleportToActiveChildren>{@render submenu()}</div>
     {/if}

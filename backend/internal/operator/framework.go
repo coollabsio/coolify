@@ -1,10 +1,10 @@
 package operator
 
 import (
-	"os"
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/downtime"
 	"app/internal/instancesettings"
 	"app/internal/live"
@@ -113,7 +113,7 @@ func down(c *Console) error {
 	}
 	c.Line("Application is now in maintenance mode.")
 	if mode.Secret != "" {
-		c.Line("You may bypass maintenance mode via [%s/%s].", strings.TrimRight(os.Getenv("APP_URL"), "/"), mode.Secret)
+		c.Line("You may bypass maintenance mode via [%s/%s].", strings.TrimRight(config.Get().App.URL, "/"), mode.Secret)
 	}
 	return nil
 }

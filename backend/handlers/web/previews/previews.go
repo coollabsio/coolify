@@ -20,9 +20,11 @@ import (
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
 	"app/internal/previews"
 	"app/internal/webauth"
-	"app/internal/webplace"
+
+	"app/models"
 )
 
 // PreviewDeployments is the section with the previews of an application.
@@ -46,12 +48,6 @@ func previewsProps(p *resources.Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	or := func(field string, fallback bool) bool {
-		if settings.Raw(field) == nil {
-			return fallback
-		}
-		return apiwrite.Bool(settings.Raw(field))
-	}
 	template := p.Record.Text("preview_url_template")
 	if fqdn := p.Record.Text("fqdn"); apiwrite.Bool(fqdn) {
 		first, _, _ := strings.Cut(fqdn, ",")
@@ -61,7 +57,7 @@ func previewsProps(p *resources.Page) (inertia.Props, error) {
 		}
 		template = strings.ReplaceAll(template, "{{domain}}", url.Host)
 	}
-	list, err := p.Unit.List("application_preview", "pull_request_id DESC", "application_id=$1", p.Record.ID())
+	list, err := models.List[models.ApplicationPreview](p.Unit.Ctx, "pull_request_id DESC", "application_id=$1", p.Record.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -90,10 +86,10 @@ func previewsProps(p *resources.Page) (inertia.Props, error) {
 		urls = append(urls, inertia.P(pair[0], p.Link("preview-deployments."+pair[1]))...)
 	}
 	return inertia.P("canUpdate", allowed["update"], "canDeploy", allowed["deploy"], "canDelete", allowed["delete"], "gitBased", gitsource.GitBased(p.Record),
-		"isGithubAppSource", isGithubSource(p.Record), "buildPack", p.Record.Get("build_pack"), "isPreviewDeploymentsEnabled", or("is_preview_deployments_enabled", false),
-		"isPrDeploymentsPublicEnabled", or("is_pr_deployments_public_enabled", false), "isPrDeploymentsPublicApprovalRequired", or("is_pr_deployments_public_approval_required", true),
-		"useProductionValuesInPreviews", or("use_production_values_in_previews", true), "previewUrlTemplate", template, "previewServerName", server,
-		"forceHttps", settings.Get("is_force_https_enabled"), "previews", rows, "urls", urls), nil
+		"isGithubAppSource", isGithubSource(p.Record), "buildPack", p.Record.Get("build_pack"), "isPreviewDeploymentsEnabled", settings.IsPreviewDeploymentsEnabled,
+		"isPrDeploymentsPublicEnabled", settings.IsPrDeploymentsPublicEnabled, "isPrDeploymentsPublicApprovalRequired", settings.IsPrDeploymentsPublicApprovalRequired,
+		"useProductionValuesInPreviews", settings.UseProductionValuesInPreviews, "previewUrlTemplate", template, "previewServerName", server,
+		"forceHttps", settings.IsForceHTTPSEnabled, "previews", rows, "urls", urls), nil
 }
 
 func isGithubSource(app *apiwrite.Record) bool {
@@ -104,23 +100,23 @@ func httpURL(text string) bool {
 	return strings.HasPrefix(text, "https://") || strings.HasPrefix(text, "http://")
 }
 
-func previewProps(p *resources.Page, settings, preview *apiwrite.Record) (inertia.Props, error) {
+func previewProps(p *resources.Page, settings *models.ApplicationSetting, preview *models.ApplicationPreview) (inertia.Props, error) {
 	editor, err := newPreviewEditor(p, preview)
 	if err != nil {
 		return nil, err
 	}
-	number, status := apiwrite.String(preview.Raw("pull_request_id")), preview.Text("status")
+	number, status := apiwrite.String(preview.PullRequestID), preview.Status
 	var page, limit any
-	if url := preview.Text("pull_request_html_url"); httpURL(url) {
+	if url := preview.PullRequestHTMLURL; httpURL(url) {
 		page = url
 	}
 	stopped := strings.HasPrefix(status, "exited")
-	if stopped && preview.Raw("restart_limit_reached") == true {
-		most := preview.Raw("max_restart_count")
+	if stopped && preview.RestartLimitReached {
+		most := preview.MaxRestartCount
 		if own := p.Record.Raw("max_restart_count"); own != nil {
-			most = own
+			most = apiwrite.Int(own)
 		}
-		limit = max(apiwrite.Int(preview.Raw("restart_count")), apiwrite.Int(most))
+		limit = max(preview.RestartCount, most)
 	}
 	services := []string{}
 	if editor.isCompose() {
@@ -136,28 +132,24 @@ func previewProps(p *resources.Page, settings, preview *apiwrite.Record) (inerti
 	for _, row := range rows {
 		domains = append(domains, row.props())
 	}
-	approval, err := approvalProps(p, settings, preview)
-	if err != nil {
-		return nil, err
-	}
-	return inertia.P("id", preview.ID(), "pullRequestId", preview.Get("pull_request_id"), "status", status, "isStopped", stopped, "fqdn", preview.Get("fqdn"),
-		"pullRequestHtmlUrl", page, "restartLimitCount", limit, "dockerTag", preview.Get("docker_registry_image_tag"),
+	return inertia.P("id", preview.ID, "pullRequestId", preview.PullRequestID, "status", status, "isStopped", stopped, "fqdn", preview.FQDN,
+		"pullRequestHtmlUrl", page, "restartLimitCount", limit, "dockerTag", preview.DockerRegistryImageTag,
 		"deploymentLogsUrl", p.Link("deployment.index")+"?pull_request_id="+number, "runtimeLogsUrl", p.Link("logs")+"?pull_request_id="+number,
-		"isCompose", editor.isCompose(), "composeServices", services, "domains", domains, "approval", approval), nil
+		"isCompose", editor.isCompose(), "composeServices", services, "domains", domains, "approval", approvalProps(p, settings, preview)), nil
 }
 
-func approvalProps(p *resources.Page, settings, preview *apiwrite.Record) (any, error) {
-	required := !apiwrite.Bool(settings.Raw("is_pr_deployments_public_enabled")) || apiwrite.Bool(settings.Raw("is_pr_deployments_public_approval_required"))
-	switch pending := preview.Text("pending_approval_commit"); {
+func approvalProps(p *resources.Page, settings *models.ApplicationSetting, preview *models.ApplicationPreview) any {
+	required := !settings.IsPrDeploymentsPublicEnabled || settings.IsPrDeploymentsPublicApprovalRequired
+	switch pending, approved := phpvalue.OrEmpty(preview.PendingApprovalCommit), phpvalue.OrEmpty(preview.ApprovedCommit); {
 	case !apiwrite.Blank(pending) && required:
-		return inertia.P("state", "waiting", "commit", pending, "commitUrl", pendingURL(preview.Text("pull_request_html_url"), pending),
-			"isForkPullRequest", preview.Get("is_fork_pull_request"), "canApprove", p.CanIgnoringFile()), nil
+		return inertia.P("state", "waiting", "commit", pending, "commitUrl", pendingURL(preview.PullRequestHTMLURL, pending),
+			"isForkPullRequest", preview.IsForkPullRequest, "canApprove", p.CanIgnoringFile())
 	case !apiwrite.Blank(pending):
-		return inertia.P("state", "waited", "commit", pending), nil
-	case resourcepage.Filled(preview, "approved_commit"):
-		return inertia.P("state", "approved", "commit", preview.Text("approved_commit")), nil
+		return inertia.P("state", "waited", "commit", pending)
+	case !apiwrite.Blank(approved):
+		return inertia.P("state", "approved", "commit", approved)
 	}
-	return nil, nil
+	return nil
 }
 
 var (
@@ -186,12 +178,7 @@ func changeSettings(p *resources.Page, pairs ...any) (*webauth.Response, error) 
 	if err != nil {
 		return nil, err
 	}
-	for i := 0; i < len(pairs); i += 2 {
-		if err := settings.Set(pairs[i].(string), pairs[i+1]); err != nil {
-			return nil, err
-		}
-	}
-	if err := resourcepage.SaveSettings(p.Unit, resourcepage.Of(p), settings); err != nil {
+	if err := resourcepage.SaveSettings(p.Unit, resourcepage.Of(p), settings, apiwrite.M(pairs...)); err != nil {
 		return nil, err
 	}
 	return resources.Success(p.Context, "Settings saved.")
@@ -220,8 +207,8 @@ func confirmation(p *resources.Page, kind, title, description string) (*webauth.
 }
 
 // findPreview gives the preview of this application, or nil.
-func findPreview(p *resources.Page, id int64) (*apiwrite.Record, error) {
-	return webplace.First(p.Unit, "application_preview", "id", "id=$1 AND application_id=$2", id, p.Record.ID())
+func findPreview(p *resources.Page, id int64) (*models.ApplicationPreview, error) {
+	return models.First[models.ApplicationPreview](p.Unit.Ctx, "", "id=$1 AND application_id=$2", id, p.Record.ID())
 }
 
 func ApproveCommit(p *resources.Page) (*webauth.Response, error) {
@@ -240,7 +227,7 @@ func ApproveCommit(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	commit := in.Text("commit")
-	current, err := p.Unit.Load("application_preview", "id=$1", preview.ID()) // Locks the row.
+	current, err := models.Load[models.ApplicationPreview](p.Unit.Ctx, "id=$1", preview.ID) // Locks the row.
 	if err != nil {
 		return nil, err
 	}
@@ -250,24 +237,19 @@ func ApproveCommit(p *resources.Page) (*webauth.Response, error) {
 	if current == nil {
 		return changed()
 	}
-	switch pending := current.Text("pending_approval_commit"); {
+	switch pending := phpvalue.OrEmpty(current.PendingApprovalCommit); {
 	case !apiwrite.Blank(pending) && pending == commit:
-		for _, pair := range [][2]any{{"approved_commit", commit}, {"approved_at", p.Unit.Now()}, {"pending_approval_commit", nil}} {
-			if err := current.Set(pair[0].(string), pair[1]); err != nil {
-				return nil, err
-			}
-		}
-		if err := p.Unit.Save(current); err != nil {
+		if err := models.Update(p.Unit.Ctx, current, apiwrite.M("approved_commit", commit, "approved_at", p.Unit.Now(), "pending_approval_commit", nil)); err != nil {
 			return nil, err
 		}
 		if err := p.Unit.Audit("ui.application.preview_commit_approved", apiwrite.M("team_id", p.TeamID, "application_uuid", p.Record.UUID(),
-			"pull_request_id", current.Get("pull_request_id"), "commit", commit)); err != nil {
+			"pull_request_id", current.PullRequestID, "commit", commit)); err != nil {
 			return nil, err
 		}
-	case !apiwrite.Blank(pending) || apiwrite.Blank(current.Text("approved_commit")) || current.Text("approved_commit") != commit:
+	case !apiwrite.Blank(pending) || apiwrite.Blank(phpvalue.OrEmpty(current.ApprovedCommit)) || *current.ApprovedCommit != commit:
 		return changed()
 	}
-	result, uuid, err := queuePreview(p, deployqueue.Request{PullRequest: apiwrite.Int(current.Raw("pull_request_id")), Commit: commit, GitType: current.Get("git_type")})
+	result, uuid, err := queuePreview(p, deployqueue.Request{PullRequest: current.PullRequestID, Commit: commit, GitType: current.GitType})
 	if err != nil {
 		text, ok := resourcepage.Refusal(err)
 		if !ok {
@@ -394,7 +376,7 @@ func githubSource(p *resources.Page) (bool, error) {
 	if !isGithubSource(p.Record) {
 		return false, nil
 	}
-	return p.Unit.Exists("github_apps WHERE id=$1", p.Record.Raw("source_id"))
+	return models.Exists[models.GithubApp](p.Unit.Ctx, "id=$1", p.Record.Raw("source_id"))
 }
 
 // fromRepository tells whether the branch of the pull request is in the repository of the application. It is false when
@@ -508,10 +490,7 @@ func createPreview(p *resources.Page, in previewInput) error {
 			if err != nil {
 				return err
 			}
-			if err := preview.Set("is_same_repository", same); err != nil {
-				return err
-			}
-			if err := p.Unit.Save(preview); err != nil {
+			if err := models.Update(p.Unit.Ctx, preview, apiwrite.M("is_same_repository", same)); err != nil {
 				return err
 			}
 		}
@@ -529,27 +508,31 @@ func createPreview(p *resources.Page, in previewInput) error {
 	return previews.GenerateDomain(p.Unit, p.Record, preview, options)
 }
 
-func openPreview(p *resources.Page, in previewInput, withTag bool) (*apiwrite.Record, error) {
+func openPreview(p *resources.Page, in previewInput, withTag bool) (*models.ApplicationPreview, error) {
 	values := apiwrite.M("application_id", p.Record.ID(), "pull_request_id", in.number, "pull_request_html_url", apiwrite.String(in.url))
 	if withTag {
 		values.Set("docker_registry_image_tag", in.tag)
 	}
-	preview, err := p.Unit.Create("application_preview", values)
+	preview, err := models.Create[models.ApplicationPreview](p.Unit.Ctx, values)
 	if err != nil {
 		return nil, err
 	}
 	return preview, auditPreview(p.Unit, p.Record, p.TeamID, "ui.application.preview_created", in.number)
 }
 
-func saveTag(p *resources.Page, preview *apiwrite.Record, tag any) error {
-	if err := preview.Set("docker_registry_image_tag", tag); err != nil {
+func saveTag(p *resources.Page, preview *models.ApplicationPreview, tag any) error {
+	rec, err := models.Record(p.Unit.Ctx, preview)
+	if err != nil {
 		return err
 	}
-	changed := slices.Contains(preview.Dirty(), "docker_registry_image_tag")
-	if err := p.Unit.Save(preview); err != nil || !changed {
+	if err := rec.Set("docker_registry_image_tag", tag); err != nil {
 		return err
 	}
-	return auditPreview(p.Unit, p.Record, p.TeamID, "ui.application.preview_updated", preview.Get("pull_request_id"), "changed_fields", []any{"docker_registry_image_tag"})
+	changed := slices.Contains(rec.Dirty(), "docker_registry_image_tag")
+	if err := p.Unit.Save(rec); err != nil || !changed {
+		return err
+	}
+	return auditPreview(p.Unit, p.Record, p.TeamID, "ui.application.preview_updated", preview.PullRequestID, "changed_fields", []any{"docker_registry_image_tag"})
 }
 
 func Deploy(p *resources.Page) (*webauth.Response, error) {
@@ -584,15 +567,15 @@ func deployPullRequest(p *resources.Page, in previewInput, force bool, toasts []
 			return refused(err)
 		}
 	}
-	if preview != nil && isImage && in.hasTag() && in.tag != preview.Get("docker_registry_image_tag") {
+	if preview != nil && isImage && in.hasTag() && in.tag != phpvalue.Nullable(preview.DockerRegistryImageTag) {
 		if err := saveTag(p, preview, in.tag); err != nil {
 			return nil, err
 		}
 	}
 	request := deployqueue.Request{PullRequest: in.number, Force: force}
 	if preview != nil {
-		if request.GitType = preview.Get("git_type"); isImage {
-			request.ImageTag = preview.Get("docker_registry_image_tag")
+		if request.GitType = preview.GitType; isImage {
+			request.ImageTag = preview.DockerRegistryImageTag
 		}
 	}
 	result, uuid, err := queuePreview(p, request)
@@ -688,13 +671,13 @@ func Delete(p *resources.Page) (*webauth.Response, error) {
 	if preview == nil {
 		return confirmation(p, "error", "Error", "Preview not found.")
 	}
-	if err := p.Unit.Delete(preview); err != nil {
+	if err := models.Delete(p.Unit.Ctx, preview); err != nil {
 		return nil, err
 	}
 	if err := auditPreview(p.Unit, p.Record, p.TeamID, "ui.application.preview_deleted", number); err != nil {
 		return nil, err
 	}
-	p.Unit.Dispatch(handoff.Job{Class: `App\Jobs\DeleteResourceJob`, Args: handoff.Args{"resource": handoff.Model("ApplicationPreview", preview.ID())}})
+	p.Unit.Dispatch(handoff.Job{Class: `App\Jobs\DeleteResourceJob`, Args: handoff.Args{"resource": handoff.Model("ApplicationPreview", preview.ID)}})
 	return confirmation(p, "success", "Success", "Preview deletion started. It may take a few moments to complete.")
 }
 

@@ -17,6 +17,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/models"
 )
 
 // ApplicationGeneral is the section "General" of an application.
@@ -52,7 +53,7 @@ func applicationGeneralProps(p *Page) (inertia.Props, error) {
 		if labels, err = p.storedLabels(); err != nil {
 			return nil, err
 		}
-		if update && !apiwrite.Bool(labels) && host.Proxy != "NONE" && settings.Raw("is_container_label_readonly_enabled") == true {
+		if update && !apiwrite.Bool(labels) && host.Proxy != "NONE" && settings.IsContainerLabelReadonlyEnabled {
 			if err := p.generateLabels(); err != nil {
 				return nil, err
 			}
@@ -68,7 +69,7 @@ func applicationGeneralProps(p *Page) (inertia.Props, error) {
 	}
 	domains, build, start := app.Raw("fqdn"), "", ""
 	if composePack(app) {
-		domains = strings.Join(composeDomains(app), ",")
+		domains = strings.Join(composeDomains(app.Text("docker_compose_domains")), ",")
 	}
 	if update {
 		if build, start, err = p.commandPreviews(settings); err != nil {
@@ -161,7 +162,7 @@ func (p *Page) storedLabels() (any, error) {
 }
 
 // applicationForm is ReadApplicationGeneralSettings with the fields that the client gets.
-func (p *Page) applicationForm(settings *apiwrite.Record, labels any, argon2id bool) (inertia.Props, error) {
+func (p *Page) applicationForm(settings *models.ApplicationSetting, labels any, argon2id bool) (inertia.Props, error) {
 	app, secrets := p.Record, p.CanIgnoringFile()
 	secret := func(column string) any {
 		if !secrets {
@@ -196,8 +197,8 @@ func (p *Page) applicationForm(settings *apiwrite.Record, labels any, argon2id b
 		algorithm = "argon2id"
 	}
 	kind := "dynamic"
-	if apiwrite.Bool(settings.Raw("is_static")) {
-		if kind = "static"; apiwrite.Bool(settings.Raw("is_spa")) {
+	if settings.IsStatic {
+		if kind = "static"; settings.IsSpa {
 			kind = "spa"
 		}
 	}
@@ -239,20 +240,19 @@ func (p *Page) applicationForm(settings *apiwrite.Record, labels any, argon2id b
 		"httpBasicAuthArgon2idTimeCost", app.Get("http_basic_auth_argon2id_time_cost"),
 		"ipAllowlist", app.Get("ip_allowlist"),
 		"watchPaths", app.Get("watch_paths"),
-		"isStatic", settings.Get("is_static"),
-		"isSpa", settings.Get("is_spa"),
-		"isBuildServerEnabled", settings.Get("is_build_server_enabled"),
-		"isPreserveRepositoryEnabled", settings.Get("is_preserve_repository_enabled"),
-		"isContainerLabelEscapeEnabled", settings.Get("is_container_label_escape_enabled"),
-		"isContainerLabelReadonlyEnabled", settings.Get("is_container_label_readonly_enabled"),
+		"isStatic", settings.IsStatic,
+		"isSpa", settings.IsSpa,
+		"isBuildServerEnabled", settings.IsBuildServerEnabled,
+		"isPreserveRepositoryEnabled", settings.IsPreserveRepositoryEnabled,
+		"isContainerLabelEscapeEnabled", settings.IsContainerLabelEscapeEnabled,
+		"isContainerLabelReadonlyEnabled", settings.IsContainerLabelReadonlyEnabled,
 		"siteType", kind,
 		"dockerComposeRaw", secret("docker_compose_raw"),
 		"dockerCompose", generated), nil
 }
 
-func (p *Page) applicationFacts(settings, destination *apiwrite.Record) (inertia.Props, error) {
+func (p *Page) applicationFacts(settings *models.ApplicationSetting, destination *apiwrite.Record) (inertia.Props, error) {
 	app := p.Record
-	flag := func(column string) bool { return apiwrite.Bool(settings.Raw(column)) }
 	public, err := p.publicSource()
 	if err != nil {
 		return nil, err
@@ -272,11 +272,11 @@ func (p *Page) applicationFacts(settings, destination *apiwrite.Record) (inertia
 		"buildPack", app.Get("build_pack"),
 		"hasDockerfile", phpvalue.Filled(app.Text("dockerfile")),
 		"couldSetBuildCommands", pack == "nixpacks" || pack == "railpack",
-		"isStatic", flag("is_static"),
-		"isSpa", flag("is_spa"),
-		"isContainerLabelReadonlyEnabled", flag("is_container_label_readonly_enabled"),
-		"isBuildServerEnabled", flag("is_build_server_enabled"),
-		"isRawComposeDeploymentEnabled", flag("is_raw_compose_deployment_enabled"),
+		"isStatic", settings.IsStatic,
+		"isSpa", settings.IsSpa,
+		"isContainerLabelReadonlyEnabled", settings.IsContainerLabelReadonlyEnabled,
+		"isBuildServerEnabled", settings.IsBuildServerEnabled,
+		"isRawComposeDeploymentEnabled", settings.IsRawComposeDeploymentEnabled,
 		"composeParsingVersion3", apiwrite.Int(app.Raw("compose_parsing_version")) >= 3,
 		"supportsWatchPaths", p.gitBased() && !public,
 		"hasAdditionalServers", more,
@@ -297,19 +297,19 @@ func (p *Page) publicSource() (bool, error) {
 	return false, nil
 }
 
-func (p *Page) configFile(settings *apiwrite.Record) (inertia.Props, error) {
+func (p *Page) configFile(settings *models.ApplicationSetting) (inertia.Props, error) {
 	link, err := p.configLink()
 	if err != nil {
 		return nil, err
 	}
 	branch, url, hint := any(nil), any(nil), false
 	if link != nil {
-		if link.Text("mode") == "git" {
-			branch = link.Get("branch")
+		if link.Mode == "git" {
+			branch = link.Branch
 		}
 		url = p.Path("project.environment.configuration", "project_uuid", p.Project.UUID, "environment_uuid", p.Environment.UUID)
-	} else if apiwrite.Bool(settings.Raw("has_unlinked_config_file")) && p.Record.Raw("config_key") == nil {
-		linked, err := p.Unit.Exists("environment_config_links WHERE environment_id=$1", p.Environment.ID)
+	} else if settings.HasUnlinkedConfigFile && p.Record.Raw("config_key") == nil {
+		linked, err := models.Exists[models.EnvironmentConfigLink](p.Unit.Ctx, "environment_id=$1", p.Environment.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -359,11 +359,11 @@ func publicAccess(fqdn any) inertia.Props {
 }
 
 // detectedPort is the hint about the PORT variable: ReadApplicationGeneralSettings::detectedPortInfo().
-func (p *Page) detectedPort(settings *apiwrite.Record) (any, error) {
-	if !apiwrite.Bool(settings.Raw("is_container_label_readonly_enabled")) {
+func (p *Page) detectedPort(settings *models.ApplicationSetting) (any, error) {
+	if !settings.IsContainerLabelReadonlyEnabled {
 		return nil, nil
 	}
-	variable, err := webplace.First(p.Unit, "environment_variable", "ctid", "resourceable_type=$1 AND resourceable_id=$2 AND NOT is_preview AND key='PORT'", p.Record.Model.Class, p.Record.ID())
+	variable, err := models.First[models.EnvironmentVariable](p.Unit.Ctx, "ctid", "resourceable_type=$1 AND resourceable_id=$2 AND NOT is_preview AND key='PORT'", p.Record.Model.Class, p.Record.ID())
 	if err != nil || variable == nil {
 		return nil, err
 	}
@@ -451,7 +451,7 @@ func DismissRecommendation(dismiss bool) func(*Page) (*webauth.Response, error) 
 			return nil, err
 		}
 		kept := []any{}
-		list, _ := settings.Get("dismissed_recommendations").([]any)
+		list, _ := settings.DismissedRecommendations.Decode().([]any)
 		for _, value := range list {
 			if value != any(name) {
 				kept = append(kept, value)

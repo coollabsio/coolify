@@ -17,6 +17,7 @@ import (
 	"app/internal/webauth"
 	"app/internal/webform"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // generalFields are the fields of the form in the order of SaveInstanceSettings::RULES. The port range is not in the form.
@@ -110,7 +111,11 @@ func SaveGeneral(c *webauth.Context) (*webauth.Response, error) {
 				return webform.Refusal(err.Error())
 			}
 			if server != nil && apiwrite.Bool(settings.Get("is_dns_validation_enabled")) {
-				guidance, err := dns.New(u).Mismatch(address, server)
+				record, err := models.Record(u.Ctx, server)
+				if err != nil {
+					return err
+				}
+				guidance, err := dns.New(u).Mismatch(address, record)
 				if err != nil {
 					return err
 				}

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"app/models"
 )
 
 // PHP stores the numbers without serialization. Both runtimes count in the same window, so an attacker gets no second
@@ -171,7 +173,6 @@ func (c *Context) RequiresPassword() (bool, error) {
 	if c.User.password == "" {
 		return false, nil
 	}
-	var sso bool
-	err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM oauth_identities WHERE user_id=$1)`, c.User.ID).Scan(&sso)
+	sso, err := models.Exists[models.OauthIdentity](c, "user_id=$1", c.User.ID)
 	return !sso, err
 }

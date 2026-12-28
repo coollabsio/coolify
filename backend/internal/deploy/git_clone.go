@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
 
 // cloneRepository is clone_repository().
@@ -67,9 +69,9 @@ func (d *deployment) ensureForkCommitIsApproved() {
 	if d.pullRequest == 0 || d.preview == nil {
 		return
 	}
-	d.tx(func(u *apiwrite.Unit) error { return u.Refresh(d.preview) })
-	fork := d.preview.Raw("is_fork_pull_request")
-	if fork != nil && !apiwrite.Bool(fork) {
+	d.tx(func(u *apiwrite.Unit) error { return models.Refresh(u.Ctx, d.preview) })
+	fork := d.preview.IsForkPullRequest
+	if fork != nil && !*fork {
 		return
 	}
 	d.run(command{text: d.inHelper("git -C " + remote.Quote(d.basedir) + " rev-parse HEAD"), hidden: true, save: "checked_out_commit"})
@@ -77,10 +79,10 @@ func (d *deployment) ensureForkCommitIsApproved() {
 	if !fullCommit.MatchString(commit) {
 		throw(failure("Coolify cannot read the commit of this fork pull request, so it cannot check the approval."))
 	}
-	var isOpen bool // Fork pull requests need no approval.
-	d.check(d.DB.QueryRowContext(d.ctx, `SELECT EXISTS(SELECT 1 FROM application_settings WHERE application_id=$1 AND is_pr_deployments_public_enabled AND is_pr_deployments_public_approval_required IS NOT TRUE)`,
-		d.application.ID()).Scan(&isOpen))
-	approved := d.preview.Text("approved_commit") == commit
+	// Fork pull requests need no approval.
+	isOpen, err := models.Exists[models.ApplicationSetting](d.Write.Context(d.ctx), "application_id=$1 AND is_pr_deployments_public_enabled AND is_pr_deployments_public_approval_required IS NOT TRUE", d.application.ID())
+	d.check(err)
+	approved := phpvalue.OrEmpty(d.preview.ApprovedCommit) == commit
 	if approved {
 		d.line("%s", "An admin approved commit "+commit+" of this fork pull request.")
 	}
@@ -90,23 +92,17 @@ func (d *deployment) ensureForkCommitIsApproved() {
 	// One transaction: an approval that sees the pending commit also sees that this deployment stops, so it queues a
 	// new deployment.
 	d.tx(func(u *apiwrite.Unit) error {
-		if err := u.Refresh(d.row); err != nil {
+		if err := models.Refresh(u.Ctx, d.row); err != nil {
 			return err
 		}
-		if err := d.preview.Set("pending_approval_commit", commit); err != nil {
+		if err := models.Update(u.Ctx, d.preview, apiwrite.M("pending_approval_commit", commit)); err != nil {
 			return err
 		}
-		if err := u.Save(d.preview); err != nil {
-			return err
-		}
-		if err := d.row.Fill(apiwrite.M("commit", commit, "finished_at", u.Now())); err != nil {
-			return err
-		}
-		return u.Save(d.row)
+		return models.Update(u.Ctx, d.row, apiwrite.M("commit", commit, "finished_at", u.Now()))
 	})
 	d.commit = commit
 	origin := "has an unknown origin (Coolify got no webhook event of it yet), so Coolify handles it as a fork"
-	if apiwrite.Bool(fork) {
+	if fork != nil {
 		origin = "comes from a fork"
 	}
 	d.warn("%s", "Commit "+commit+" of this pull request "+origin+". An admin must approve it on the Preview Deployments page before Coolify deploys it.")
@@ -145,8 +141,8 @@ func (d *deployment) findUnlinkedConfigFile() {
 	if d.pullRequest != 0 || d.application.Raw("config_key") != nil {
 		return
 	}
-	var linked bool
-	d.check(d.DB.QueryRowContext(d.ctx, "SELECT EXISTS(SELECT 1 FROM environment_config_links WHERE environment_id=$1)", d.application.Raw("environment_id")).Scan(&linked))
+	linked, err := models.Exists[models.EnvironmentConfigLink](d.Write.Context(d.ctx), "environment_id=$1", d.application.Raw("environment_id"))
+	d.check(err)
 	if linked {
 		return
 	}
@@ -155,13 +151,10 @@ func (d *deployment) findUnlinkedConfigFile() {
 	if found {
 		d.line("coolify.json found, not linked. Export this environment and link it to start using the file.")
 	}
-	if yes(d.setting, "has_unlinked_config_file") == found {
+	if d.setting.HasUnlinkedConfigFile == found {
 		return
 	}
 	d.tx(func(u *apiwrite.Unit) error {
-		if err := d.setting.Set("has_unlinked_config_file", found); err != nil {
-			return err
-		}
-		return u.SaveQuietly(d.setting)
+		return models.UpdateQuietly(u.Ctx, d.setting, apiwrite.M("has_unlinked_config_file", found))
 	})
 }

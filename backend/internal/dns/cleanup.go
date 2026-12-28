@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/models"
 )
 
 // Result is ManagedDnsDeletionResult. The empty value is null: the reference was
@@ -113,8 +114,8 @@ func (m *Manager) ReleaseHostname(rec *apiwrite.Record, hostname string, team in
 
 // referencing lists the managed records that one of the keys references. The
 // condition starts at $2.
-func (m *Manager) referencing(keys []Key, where string, args ...any) ([]*apiwrite.Record, error) {
-	return m.u.List("managed_dns_record", "id", where+` AND EXISTS(SELECT 1 FROM managed_dns_record_references f
+func (m *Manager) referencing(keys []Key, where string, args ...any) ([]*models.ManagedDnsRecord, error) {
+	return models.List[models.ManagedDnsRecord](m.u.Ctx, "id", where+` AND EXISTS(SELECT 1 FROM managed_dns_record_references f
  WHERE f.managed_dns_record_id=managed_dns_records.id AND f.resource_type||'|'||f.resource_id=ANY($1))`, append([]any{keyTexts(keys)}, args...)...)
 }
 
@@ -131,20 +132,12 @@ func keyTexts(keys []Key) []string {
 func (m *Manager) ReleaseResource(class string, id int64) (bool, error) {
 	keys := []Key{key(class, id)}
 	if class == apiwrite.ModelOf("application").Class {
-		rows, err := m.u.Tx.QueryContext(m.u.Ctx, "SELECT id FROM application_previews WHERE application_id=$1 ORDER BY id", id)
+		previews, err := models.Pluck[models.ApplicationPreview, int64](models.WithTrashed(m.u.Ctx), "id", "id", "application_id=$1", id)
 		if err != nil {
 			return false, err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var preview int64
-			if err := rows.Scan(&preview); err != nil {
-				return false, err
-			}
+		for _, preview := range previews {
 			keys = append(keys, key(apiwrite.ModelOf("application_preview").Class, preview))
-		}
-		if err := rows.Err(); err != nil {
-			return false, err
 		}
 	}
 	records, err := m.referencing(keys, "true")
@@ -166,9 +159,9 @@ func (m *Manager) ReleaseResource(class string, id int64) (bool, error) {
 // finishes before the check of its users, or starts after the record is gone.
 // context is the resource of a hostname release. It keeps the record when it
 // uses the hostname again.
-func (m *Manager) release(record *apiwrite.Record, releasing []Key, deleteRecord bool, context *apiwrite.Record) (result Result, err error) {
-	err = m.locked(apiwrite.Int(record.Raw("team_id")), record.Text("name"), func() error {
-		result, err = m.releaseLocked(record.ID(), releasing, deleteRecord, context)
+func (m *Manager) release(record *models.ManagedDnsRecord, releasing []Key, deleteRecord bool, context *apiwrite.Record) (result Result, err error) {
+	err = m.locked(record.TeamID, record.Name, func() error {
+		result, err = m.releaseLocked(record.ID, releasing, deleteRecord, context)
 		return err
 	})
 	if errors.Is(err, ErrBusy) {
@@ -178,25 +171,24 @@ func (m *Manager) release(record *apiwrite.Record, releasing []Key, deleteRecord
 }
 
 func (m *Manager) releaseLocked(id int64, releasing []Key, deleteRecord bool, context *apiwrite.Record) (Result, error) {
-	list, err := m.u.List("managed_dns_record", "id", "id=$1", id)
-	if err != nil || len(list) == 0 {
+	record, err := models.Find[models.ManagedDnsRecord](m.u.Ctx, id)
+	if err != nil || record == nil {
 		return "", err
 	}
-	record := list[0]
 	if context != nil {
 		current, err := m.fresh(context)
-		if err != nil || slices.Contains(HostnamesOf(current), record.Text("name")) {
+		if err != nil || slices.Contains(HostnamesOf(current), record.Name) {
 			return "", err
 		}
 	}
-	live, err := m.liveReferences(record, releasing)
+	live, err := m.liveReferences(record.ID, releasing)
 	if err != nil {
 		return "", err
 	}
 	if live {
-		return "", m.deleteReferences(record, releasing)
+		return "", m.deleteReferences(record.ID, releasing)
 	}
-	users, err := m.usersOf(record.Text("name"), releasing)
+	users, err := m.usersOf(record.Name, releasing)
 	if err != nil {
 		return "", err
 	}
@@ -207,19 +199,19 @@ func (m *Manager) releaseLocked(id int64, releasing []Key, deleteRecord bool, co
 			if err != nil {
 				return "", err
 			}
-			if found && team == apiwrite.Int(record.Raw("team_id")) {
+			if found && team == record.TeamID {
 				sameTeam = append(sameTeam, user)
 			}
 		}
 		if len(sameTeam) == 0 {
 			return "", m.forget(record, "hostname_used_by_another_team", "warning")
 		}
-		if err := m.reference(record, sameTeam); err != nil {
+		if err := m.reference(record.ID, sameTeam); err != nil {
 			return "", err
 		}
-		return "", m.deleteReferences(record, releasing)
+		return "", m.deleteReferences(record.ID, releasing)
 	}
-	if !apiwrite.Bool(record.Raw("owned")) {
+	if !record.Owned {
 		return NotOwned, m.forget(record, "not_owned", "info")
 	}
 	if !deleteRecord {
@@ -246,14 +238,14 @@ var referencedTables = map[string]string{
 
 // liveReferences tells if a resource outside the keys references the record. It
 // deletes the references of deleted resources.
-func (m *Manager) liveReferences(record *apiwrite.Record, releasing []Key) (bool, error) {
-	references, err := m.u.List("managed_dns_record_reference", "id", "managed_dns_record_id=$1", record.ID())
+func (m *Manager) liveReferences(record int64, releasing []Key) (bool, error) {
+	references, err := models.List[models.ManagedDnsRecordReference](m.u.Ctx, "id", "managed_dns_record_id=$1", record)
 	if err != nil {
 		return false, err
 	}
 	live := false
 	for _, reference := range references {
-		class, id := reference.Text("resource_type"), apiwrite.Int(reference.Raw("resource_id"))
+		class, id := reference.ResourceType, reference.ResourceID
 		if slices.Contains(releasing, key(class, id)) {
 			continue
 		}
@@ -263,7 +255,7 @@ func (m *Manager) liveReferences(record *apiwrite.Record, releasing []Key) (bool
 		}
 		live = live || found
 		if !found {
-			if err := m.u.Delete(reference); err != nil {
+			if err := models.Delete(m.u.Ctx, reference); err != nil {
 				return false, err
 			}
 		}
@@ -281,8 +273,8 @@ func (m *Manager) exists(class string, id int64) (bool, error) {
 
 // deleteRecord deletes the provider record only when it still has the ownership
 // comment and the value of Coolify. It removes the row when the record is gone.
-func (m *Manager) deleteRecord(record, resource *apiwrite.Record) (Result, error) {
-	zones, err := m.loadZones("z.id=$1", record.Raw("dns_provider_zone_id"))
+func (m *Manager) deleteRecord(record *models.ManagedDnsRecord, resource *apiwrite.Record) (Result, error) {
+	zones, err := m.loadZones("z.id=$1", record.DNSProviderZoneID)
 	if err != nil {
 		return "", err
 	}
@@ -299,14 +291,14 @@ func (m *Manager) deleteRecord(record, resource *apiwrite.Record) (Result, error
 		if err != nil {
 			return err
 		}
-		remote, err := api.find(z, record.Text("provider_record_id"))
+		remote, err := api.find(z, record.ProviderRecordID)
 		switch {
 		case err != nil:
 			return err
 		case remote == nil:
 			result = AlreadyGone
 			return nil
-		case remote.Type != record.Text("type") || remote.Name != record.Text("name") || !SameAddress(remote.Content, record.Text("content")) || !owns(record, remote.Comment):
+		case remote.Type != record.Type || remote.Name != record.Name || !SameAddress(remote.Content, record.Content) || !owns(record.UUID, remote.Comment):
 			result = ChangedExternally
 			return nil
 		}
@@ -322,14 +314,14 @@ func (m *Manager) deleteRecord(record, resource *apiwrite.Record) (Result, error
 	if result == ChangedExternally {
 		return result, nil
 	}
-	if err := m.u.Delete(record); err != nil {
+	if err := models.Delete(m.u.Ctx, record); err != nil {
 		return "", err
 	}
 	action := "already_deleted"
 	if result == Deleted {
 		action = "deleted"
 	}
-	return result, m.audit(action, z.Token, z.Name, record.Text("name"), resource)
+	return result, m.audit(action, z.Token, z.Name, record.Name, resource)
 }
 
 // IsUnusedCoolifyRecord is true when the comment proves that Coolify created
@@ -338,17 +330,17 @@ func (m *Manager) IsUnusedCoolifyRecord(z *Zone, recordID string, comment *strin
 	if len(resources) == 0 {
 		return false, nil
 	}
-	record, err := m.u.Load("managed_dns_record", "dns_provider_zone_id=$1 AND provider_record_id=$2", z.ID, recordID)
-	if err != nil || record == nil || !apiwrite.Bool(record.Raw("owned")) || !owns(record, comment) {
+	record, err := models.Load[models.ManagedDnsRecord](m.u.Ctx, "dns_provider_zone_id=$1 AND provider_record_id=$2", z.ID, recordID)
+	if err != nil || record == nil || !record.Owned || !owns(record.UUID, comment) {
 		return false, err
 	}
 	keys := keysOf(resources)
-	references, err := m.u.List("managed_dns_record_reference", "id", "managed_dns_record_id=$1", record.ID())
+	references, err := models.List[models.ManagedDnsRecordReference](m.u.Ctx, "id", "managed_dns_record_id=$1", record.ID)
 	if err != nil {
 		return false, err
 	}
 	for _, reference := range references {
-		class, id := reference.Text("resource_type"), apiwrite.Int(reference.Raw("resource_id"))
+		class, id := reference.ResourceType, reference.ResourceID
 		if slices.Contains(keys, key(class, id)) {
 			continue
 		}
@@ -400,7 +392,7 @@ func (m *Manager) routes(application *apiwrite.Record, hostname string) (bool, e
 	if application.Text("build_pack") == "dockercompose" || !slices.Contains(labelHostnames(application.Text("custom_labels")), hostname) {
 		return false, nil
 	}
-	return m.u.Exists("application_settings WHERE application_id=$1 AND NOT is_container_label_readonly_enabled", application.ID())
+	return models.Exists[models.ApplicationSetting](m.u.Ctx, "application_id=$1 AND NOT is_container_label_readonly_enabled", application.ID())
 }
 
 func (m *Manager) teamOf(rec *apiwrite.Record) (int64, bool, error) {
@@ -425,28 +417,28 @@ func (m *Manager) teamOf(rec *apiwrite.Record) (int64, bool, error) {
 	return team, found, errors.Join(err, rows.Err())
 }
 
-func (m *Manager) deleteReferences(record *apiwrite.Record, keys []Key) error {
-	_, err := m.u.Tx.ExecContext(m.u.Ctx, "DELETE FROM managed_dns_record_references WHERE managed_dns_record_id=$1 AND resource_type||'|'||resource_id=ANY($2)", record.ID(), keyTexts(keys))
+func (m *Manager) deleteReferences(record int64, keys []Key) error {
+	_, err := m.u.Tx.ExecContext(m.u.Ctx, "DELETE FROM managed_dns_record_references WHERE managed_dns_record_id=$1 AND resource_type||'|'||resource_id=ANY($2)", record, keyTexts(keys))
 	return err
 }
 
 // forget stops tracking the record without a change at the provider.
-func (m *Manager) forget(record *apiwrite.Record, reason, level string) error {
-	if err := m.u.Delete(record); err != nil {
+func (m *Manager) forget(record *models.ManagedDnsRecord, reason, level string) error {
+	if err := models.Delete(m.u.Ctx, record); err != nil {
 		return err
 	}
 	return m.auditSkipped(record, reason, level)
 }
 
-func (m *Manager) auditSkipped(record *apiwrite.Record, reason, level string) error {
-	token, err := m.u.List("integration_token", "id", "id=$1", record.Raw("integration_token_id"))
+func (m *Manager) auditSkipped(record *models.ManagedDnsRecord, reason, level string) error {
+	token, err := models.Find[models.IntegrationToken](m.u.Ctx, record.IntegrationTokenID)
 	if err != nil {
 		return err
 	}
 	var provider any
-	if len(token) > 0 {
-		provider = token[0].Raw("provider")
+	if token != nil {
+		provider = token.Provider
 	}
-	return m.u.Audit(m.source()+".dns_record.delete_skipped", apiwrite.M("team_id", record.Raw("team_id"), "hostname", record.Text("name"),
+	return m.u.Audit(m.source()+".dns_record.delete_skipped", apiwrite.M("team_id", record.TeamID, "hostname", record.Name,
 		"provider", provider, "reason", reason), level)
 }

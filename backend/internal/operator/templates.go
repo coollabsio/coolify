@@ -15,6 +15,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
+	"app/internal/config"
 )
 
 func init() {
@@ -25,7 +26,7 @@ func init() {
 var templateSetting = regexp.MustCompile(`(?m)^#(.*?):(.*)$`)
 
 func generateServices(c *Console) error {
-	root := setting("COOLIFY_ROOT")
+	root := config.Get().Paths.Root
 	var files []string
 	for _, pattern := range []string{"*.yaml", "*.yml"} {
 		found, err := filepath.Glob(filepath.Join(root, "templates/compose", pattern))

@@ -9,6 +9,7 @@ use Tests\Support\LaravelGoWrites\Support\Mcp;
  * The MCP tool list_workers: only an instance admin with a token of the root team sees it.
  */
 return [
+    'runtimes' => ['go'],
     'fixtures' => function (object $f): void {
         Mcp::fixtures($f);
         $member = User::factory()->create();
@@ -43,6 +44,8 @@ return [
         expect(LaravelGoWorkers::paused())->toBe(['node-b']);
         $mcp->ok('manage_workers', ['action' => 'continue', 'host' => 'node-b'], 'instanceWriter');
         expect(LaravelGoWorkers::paused())->toBe([]);
+        $mcp->ok('manage_workers', ['action' => 'set_slots', 'host' => 'node-a', 'data' => ['pool' => 'default', 'slots' => 9]], 'instanceWriter');
+        expect(LaravelGoWorkers::slots())->toBe(['default' => '9']);
         foreach (['instanceReader', 'rootMember', 'root'] as $role) {
             $mcp->rpc('tools/call', ['name' => 'manage_workers', 'arguments' => ['action' => 'pause', 'host' => 'node-b']], 400, $role);
         }

@@ -1,87 +1,104 @@
 // Package schema brings the PostgreSQL database of any Coolify v4 release to the schema of this release. It replaces
-// `php artisan migrate`: the same migrations with the same names, rows and batches in the table "migrations", so PHP and
-// Go can take over from each other. README.md tells how to add a migration.
+// `php artisan migrate`: the migrations of database/migrations have the names, rows and batches of the PHP ones in the
+// table "migrations", so PHP and Go can take over from each other. README.md tells how to add a migration.
 package schema
 
 import (
 	"context"
 	"database/sql"
-	"embed"
-	"errors"
-	"fmt"
-	"strings"
+	"net/url"
+	"slices"
 	"time"
 
-	"app/internal/apiwrite"
-	"github.com/jackc/pgx/v5/pgconn"
-)
+	"app/database/migrations"
 
-//go:embed migrations/*.sql
-var files embed.FS
+	"go.laravel.com/db"
+	"go.laravel.com/db/postgres"
+)
 
 // lockKey is the advisory lock of one migration run in a database.
 const lockKey = 0x636f6f6c696679 // "coolify"
 
 const deadlockAttempts = 3
 
+// Open connects to the database that Migrator changes. PHP stores times in UTC and without parts of a second.
+//
+// db.Migrator takes its lock with a query in a transaction that stays idle for the whole run. With the extended protocol
+// that query keeps its snapshot, and CREATE INDEX CONCURRENTLY waits for all older snapshots, so the run waits for
+// itself. The simple protocol keeps no snapshot. It writes []byte as bytea, so a migration passes JSON as a string.
+// Remove it when go.laravel.com takes the lock without a snapshot.
+func Open(address string) (*db.DB, error) {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return nil, err
+	}
+	query := parsed.Query()
+	query.Set("default_query_exec_mode", "simple_protocol")
+	parsed.RawQuery = query.Encode()
+	return db.Open(db.Config{URL: parsed.String(), TimePrecision: time.Second, Init: []string{"SET TIME ZONE 'UTC'"}}, postgres.Driver)
+}
+
 // Migrator runs the migrations.
 type Migrator struct {
-	DB *sql.DB
-	// Write has the key, the queue and the Redis cache for the migrations that change rows.
-	Write *apiwrite.Service
-	// Log gets one line for each migration and each problem that does not stop the run. The lines have no secrets.
-	Log func(format string, args ...any)
+	DB *db.DB
+	migrations.Services
 	// until leaves out the migrations after this name. Empty runs all of them.
 	until string
 }
 
 // Run applies the pending migrations. It waits for another run in the same database.
 func (m *Migrator) Run(ctx context.Context) error {
-	conn, err := m.DB.Conn(ctx)
+	unlock, err := m.lock(ctx)
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
-	// The columns have no time zone, and PHP writes UTC.
-	if _, err := conn.ExecContext(ctx, "SET TIME ZONE 'UTC'"); err != nil {
-		return err
+	defer unlock()
+	list := migrations.All
+	if m.until != "" {
+		list = slices.DeleteFunc(slices.Clone(list), func(item db.Migration) bool { return item.Name > m.until })
 	}
-	if err := m.lock(ctx, conn); err != nil {
+	migrator := db.Migrator{DB: m.DB, Migrations: list, Starting: func(name string) { m.Log("%s", name) }}
+	total := 0
+	err = m.retry(ctx, func() error {
+		// The migrations before the one that failed keep their rows, so the next attempt goes on there.
+		count, err := migrator.Migrate(migrations.With(ctx, m.Services))
+		total += count
 		return err
-	}
-	defer conn.ExecContext(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", int64(lockKey))
-
-	pending, batch, err := m.pending(ctx, conn)
-	if err != nil {
-		return err
-	}
-	if len(pending) == 0 {
+	})
+	if err == nil && total == 0 {
 		m.Log("Nothing to migrate.")
-		return nil
 	}
-	for _, name := range pending {
-		start := time.Now()
-		if err := m.retry(ctx, func() error { return m.migrate(ctx, conn, name, batch) }); err != nil {
-			return fmt.Errorf("migration %s: %w", name, err)
-		}
-		m.Log("%s (%s)", name, time.Since(start).Round(time.Millisecond))
-	}
-	return nil
+	return err
 }
 
-// lock polls, because CREATE INDEX CONCURRENTLY waits for every open statement: a session that waits inside
-// pg_advisory_lock() and the run that builds the index would wait for each other forever.
-func (m *Migrator) lock(ctx context.Context, conn *sql.Conn) error {
+// lock comes before the lock of db.Migrator, which waits inside a statement. CREATE INDEX CONCURRENTLY waits for every
+// open statement, so the run that builds an index and the run that waits for that lock would wait for each other.
+func (m *Migrator) lock(ctx context.Context) (unlock func(), err error) {
+	conn, err := m.DB.Pool().Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			conn.Close()
+		}
+	}()
 	for waiting := false; ; waiting = true {
 		var locked bool
-		if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", int64(lockKey)).Scan(&locked); err != nil || locked {
-			return err
+		if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", int64(lockKey)).Scan(&locked); err != nil {
+			return nil, err
+		}
+		if locked {
+			return func() {
+				conn.ExecContext(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", int64(lockKey))
+				conn.Close()
+			}, nil
 		}
 		if !waiting {
 			m.Log("Another container migrates this database. Waiting for it.")
 		}
 		if err := sleep(ctx, time.Second); err != nil {
-			return err
+			return nil, err
 		}
 	}
 }
@@ -95,12 +112,11 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// retry starts a migration again that PostgreSQL ended because of a deadlock with another session, as start:migration does.
+// retry starts the run again that PostgreSQL ended because of a deadlock with another session, as start:migration does.
 func (m *Migrator) retry(ctx context.Context, fn func() error) error {
 	for attempt := 1; ; attempt++ {
 		err := fn()
-		var failure *pgconn.PgError
-		if attempt == deadlockAttempts || !errors.As(err, &failure) || failure.Code != "40P01" {
+		if attempt == deadlockAttempts || db.FailureOf(err) != db.Deadlock {
 			return err
 		}
 		m.Log("Migration deadlocked with another database session, retrying (%d/%d).", attempt, deadlockAttempts)
@@ -112,15 +128,16 @@ func (m *Migrator) retry(ctx context.Context, fn func() error) error {
 
 // Names returns all migrations in the order of Laravel.
 func Names() []string {
-	entries, err := files.ReadDir("migrations")
-	if err != nil {
-		panic(err)
-	}
-	names := make([]string, len(entries))
-	for i, entry := range entries {
-		names[i] = strings.TrimSuffix(entry.Name(), ".sql")
+	names := make([]string, len(migrations.All))
+	for i, item := range migrations.All {
+		names[i] = item.Name
 	}
 	return names
+}
+
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 // Batches gives the batch of each migration that ran, or nil when the database has no table for them.
@@ -144,71 +161,4 @@ func Batches(ctx context.Context, db querier) (map[string]int, error) {
 		ran[name] = batch
 	}
 	return ran, rows.Err()
-}
-
-func (m *Migrator) pending(ctx context.Context, conn *sql.Conn) (names []string, batch int, err error) {
-	// The table of DatabaseMigrationRepository::createRepository().
-	if _, err := conn.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS "migrations" ("id" serial not null primary key, "migration" varchar(255) not null, "batch" integer not null)`); err != nil {
-		return nil, 0, err
-	}
-	if err := conn.QueryRowContext(ctx, "SELECT coalesce(max(batch), 0) + 1 FROM migrations").Scan(&batch); err != nil {
-		return nil, 0, err
-	}
-	ran, err := Batches(ctx, conn)
-	if err != nil {
-		return nil, 0, err
-	}
-	for _, name := range Names() {
-		if m.until != "" && name > m.until {
-			break
-		}
-		if ran[name] == 0 {
-			names = append(names, name)
-		}
-	}
-	return names, batch, nil
-}
-
-func (m *Migrator) migrate(ctx context.Context, conn *sql.Conn, name string, batch int) error {
-	f, err := load(name)
-	if err != nil {
-		return err
-	}
-	record := func(db querier) error {
-		_, err := db.ExecContext(ctx, "INSERT INTO migrations (migration, batch) VALUES ($1, $2)", name, batch)
-		return err
-	}
-	r := &run{Migrator: m, ctx: ctx, name: name, db: conn, tolerant: f.tolerant}
-	if !f.transaction {
-		if err := r.steps(f.steps); err != nil {
-			return err
-		}
-		return record(conn)
-	}
-	r.tx, err = conn.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer r.tx.Rollback()
-	r.db = r.tx
-	if err := r.steps(f.steps); err != nil {
-		if !r.tolerate(err) {
-			return err
-		}
-		r.tx.Rollback()
-		return record(conn)
-	}
-	// Laravel records it after the commit. In one transaction, a crash between the two cannot run it twice.
-	if err := record(r.tx); err != nil {
-		return err
-	}
-	if err := r.tx.Commit(); err != nil {
-		return err
-	}
-	for _, after := range r.after {
-		if err := after(ctx); err != nil {
-			m.Log("%s: a task after the migration failed: %v", name, err)
-		}
-	}
-	return nil
 }

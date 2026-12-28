@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"app/internal/config"
 	"app/internal/downtime"
 	"app/internal/handoff"
 	"app/internal/nophp"
@@ -39,6 +40,7 @@ type Worker struct {
 	paused, stopping atomic.Bool
 	mu               sync.Mutex
 	jobs             map[string]NodeJob // The jobs that run now, by ID and attempt.
+	slots            map[string]*slots  // By the name of the pool. Run sets it once.
 }
 
 var errShutdown = errors.New("the worker stopped before the job finished")
@@ -79,6 +81,11 @@ func (w *Worker) Run(ctx context.Context) {
 	if Continue(ctx, w.Queue, w.host) != nil {
 		log.Print("live: cannot end the pause of this node")
 	}
+	w.slots = map[string]*slots{}
+	for _, pool := range w.Pools {
+		w.slots[pool.Name] = newSlots(pool.Slots)
+	}
+	w.report(ctx) // Reads the saved slots before the first job starts.
 	// The jobs still store their results after running ended, so the reports do not depend on it.
 	reporting, end := context.WithCancel(context.WithoutCancel(ctx))
 	var report sync.WaitGroup
@@ -87,13 +94,13 @@ func (w *Worker) Run(ctx context.Context) {
 	defer end()
 	driver := redisqueue.New(w.Queue.Redis, time.Second)
 	var group sync.WaitGroup
-	group.Go(func() { w.serve(ctx, running, driver, []string{w.Queue.InboxName()}, 1, w.admit) })
+	group.Go(func() { w.serve(ctx, running, driver, []string{w.Queue.InboxName()}, newSlots(1), w.admit) })
 	for _, pool := range w.Pools {
 		names := make([]string, len(pool.Queues))
 		for i, name := range pool.Queues {
 			names[i] = w.Queue.ReadyName(name)
 		}
-		group.Go(func() { w.serve(ctx, running, driver, names, pool.Slots, w.process) })
+		group.Go(func() { w.serve(ctx, running, driver, names, w.slots[pool.Name], w.process) })
 	}
 	group.Wait()
 }
@@ -125,36 +132,33 @@ type step func(context.Context, *redisqueue.Driver, queue.Reserved)
 
 // serve takes a job only when a slot is free, so a job never waits in this process. One connection to Redis waits for
 // all slots.
-func (w *Worker) serve(ctx, running context.Context, driver *redisqueue.Driver, names []string, slots int, next step) {
-	free := make(chan struct{}, slots)
+func (w *Worker) serve(ctx, running context.Context, driver *redisqueue.Driver, names []string, free *slots, next step) {
 	var jobs sync.WaitGroup
 	defer jobs.Wait()
 	for {
-		select {
-		case free <- struct{}{}:
-		case <-ctx.Done():
+		if !free.take(ctx) {
 			return
 		}
-		job := w.reserve(ctx, running, driver, names)
+		job := w.reserve(ctx, running, driver, names, free)
 		if job == nil {
 			return
 		}
 		jobs.Go(func() {
-			defer func() { <-free }()
+			defer free.release()
 			next(running, driver, job)
 		})
 	}
 }
 
 // reserve waits for a job. It returns nil when ctx ended.
-func (w *Worker) reserve(ctx, running context.Context, driver *redisqueue.Driver, names []string) queue.Reserved {
+func (w *Worker) reserve(ctx, running context.Context, driver *redisqueue.Driver, names []string, free *slots) queue.Reserved {
 	broken := false
 	for ctx.Err() == nil {
 		down, err := w.down(running)
 		if err != nil {
 			broken = true
 		}
-		if down || err != nil || w.paused.Load() {
+		if down || err != nil || w.paused.Load() || free.over() {
 			pause(ctx, time.Second)
 			continue
 		}
@@ -402,8 +406,12 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 		w.fail(ctx, d, err)
 	default:
 		var backoff time.Duration
-		if n := len(d.Backoff); n > 0 {
-			backoff = d.Backoff[min(d.Attempts(), n)-1]
+		steps := d.Backoff
+		if len(d.LocalBackoff) > 0 && config.Get().Local() {
+			steps = d.LocalBackoff
+		}
+		if n := len(steps); n > 0 {
+			backoff = steps[min(d.Attempts(), n)-1]
 		}
 		log.Printf("live: %s failed attempt %d and runs again in %.0f seconds%s", d.name, d.Attempts(), backoff.Seconds(), w.detail(err))
 		w.check(r.Release(ctx, backoff))

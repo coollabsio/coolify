@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose"
+	"app/models"
 )
 
 type sharedReference struct{ kind, key string }
@@ -104,7 +105,7 @@ func (o *Owner) AuthorizeMove(project int64, environmentUUID, projectUUID string
 	if len(denied) == 0 {
 		return nil
 	}
-	rows, err := o.unit.List(variables, "id", "resourceable_type=$1 AND resourceable_id=$2", o.Model.Class, o.ID())
+	rows, err := models.List[models.EnvironmentVariable](o.unit.Ctx, "id", "resourceable_type=$1 AND resourceable_id=$2", o.Model.Class, o.ID())
 	if err != nil {
 		return err
 	}

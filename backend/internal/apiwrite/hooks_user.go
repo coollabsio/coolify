@@ -26,7 +26,6 @@ func init() {
 		if !slices.Contains(user.ChangedFields(), "password") {
 			return nil
 		}
-		_, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM sessions WHERE user_id=$1`, user.ID())
-		return err
+		return u.EndSessions(`SELECT $1::bigint`, user.ID())
 	})
 }

@@ -8,6 +8,7 @@ import (
 	"app/internal/dns"
 	"app/internal/idtoken"
 	"app/internal/integrationtokens"
+	"app/models"
 )
 
 func flagRules(provider string) []apiwrite.FieldRules {
@@ -46,14 +47,14 @@ func CreateIntegration(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := c.Audit("api.integration_token.created", apiwrite.M("team_id", c.P.TeamID, "integration_token_uuid", token.UUID(), "provider", provider)); err != nil {
+	if err := c.Audit("api.integration_token.created", apiwrite.M("team_id", c.P.TeamID, "integration_token_uuid", token.UUID, "provider", provider)); err != nil {
 		return nil, err
 	}
-	return apiwrite.JSON(201, apiwrite.M("uuid", token.UUID()))
+	return apiwrite.JSON(201, apiwrite.M("uuid", token.UUID))
 }
 
-func findToken(c *apiwrite.Call) (*apiwrite.Record, error) {
-	token, err := c.Load("integration_token", "team_id=$1 AND uuid=$2", c.P.TeamID, c.Param("uuid"))
+func findToken(c *apiwrite.Call) (*models.IntegrationToken, error) {
+	token, err := models.Load[models.IntegrationToken](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, c.Param("uuid"))
 	if err != nil {
 		return nil, err
 	}
@@ -73,8 +74,8 @@ func UpdateIntegration(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	provider := token.Text("provider")
-	metadata := idtoken.Array(token.Get("metadata"))
+	provider := token.Provider
+	metadata := idtoken.Array(token.Metadata.Decode())
 	sent := idtoken.Array(in.Get("metadata"))
 	for _, key := range sent.Keys() {
 		metadata.Set(key, sent.Get(key))
@@ -85,8 +86,8 @@ func UpdateIntegration(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 		return fallback
 	}
-	merged := apiwrite.Input{Map: apiwrite.M("name", or("name", token.Get("name")), "token", in.Get("token"),
-		"capabilities", or("capabilities", token.Get("capabilities")), "metadata", metadata)}
+	merged := apiwrite.Input{Map: apiwrite.M("name", or("name", token.Name), "token", in.Get("token"),
+		"capabilities", or("capabilities", token.Capabilities.Decode()), "metadata", metadata)}
 	errs := merged.Validate(apiwrite.APIMessages(nil), integrationtokens.TokenRules(provider, "nullable")...)
 	flags := in.Validate(apiwrite.APIMessages(nil), flagRules(provider)...).Extra(in, "name", "token", "capabilities", "automatic_dns", "proxied_dns", "metadata")
 	if errs.Any() || flags.Any() {
@@ -105,27 +106,27 @@ func UpdateIntegration(c *apiwrite.Call) (*apiwrite.Response, error) {
 }
 
 // tokenData is the reply without the secret and the provider settings.
-func tokenData(c *apiwrite.Call, token *apiwrite.Record) (*apiwrite.Response, error) {
-	provider, capabilities := token.Text("provider"), token.Get("capabilities")
+func tokenData(c *apiwrite.Call, token *models.IntegrationToken) (*apiwrite.Response, error) {
+	provider, capabilities := token.Provider, token.Capabilities.Decode()
 	if capabilities == nil {
 		capabilities = []any{}
 	}
-	data := apiwrite.M("uuid", token.UUID(), "name", token.Get("name"), "provider", provider, "capabilities", capabilities)
+	data := apiwrite.M("uuid", token.UUID, "name", token.Name, "provider", provider, "capabilities", capabilities)
 	if integrationtokens.IsDNSProvider(provider) {
 		automatic, proxied := integrationtokens.Flags(token)
 		data.Set("automatic_dns", automatic)
 		if provider == "cloudflare" {
 			data.Set("proxied_dns", proxied)
 		}
-		var zones int64
-		if err := c.Tx.QueryRowContext(c.Ctx, "SELECT count(*) FROM dns_provider_zones WHERE integration_token_id=$1", token.ID()).Scan(&zones); err != nil {
+		zones, err := models.Count[models.DnsProviderZone](c.Ctx, "integration_token_id=$1", token.ID)
+		if err != nil {
 			return nil, err
 		}
 		data.Set("dns_zones_count", zones)
-		data.Set("zones_synced_at", idtoken.Array(token.Get("metadata")).Get("zones_synced_at"))
+		data.Set("zones_synced_at", idtoken.Array(token.Metadata.Decode()).Get("zones_synced_at"))
 	}
-	data.Set("created_at", token.Get("created_at"))
-	data.Set("updated_at", token.Get("updated_at"))
+	data.Set("created_at", models.JSONTime(token.CreatedAt))
+	data.Set("updated_at", models.JSONTime(token.UpdatedAt))
 	return apiwrite.JSON(200, data)
 }
 
@@ -151,7 +152,7 @@ func SyncZones(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	provider := token.Text("provider")
+	provider := token.Provider
 	if !integrationtokens.IsDNSProvider(provider) {
 		return apiwrite.Message(422, "Only DNS provider tokens have DNS zones.")
 	}
@@ -178,8 +179,8 @@ func ListIntegrations(c *api.Context) {
 func ShowIntegration(c *api.Context) {
 	uuid := c.R.PathValue("uuid")
 	if !c.P.Admin {
-		var found bool
-		if err := c.DB.QueryRowContext(c.R.Context(), `SELECT EXISTS(SELECT 1 FROM integration_tokens WHERE team_id=$1 AND uuid=$2)`, c.P.TeamID, uuid).Scan(&found); err != nil {
+		found, err := models.Exists[models.IntegrationToken](c.ModelContext(), "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
+		if err != nil {
 			failure(c.W)
 			return
 		}

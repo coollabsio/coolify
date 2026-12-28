@@ -15,6 +15,9 @@ final class Mcp
 {
     public const HEADERS = ['Accept' => 'application/json, text/event-stream'];
 
+    /** The tools of the workers, which only an instance admin sees. PHP does not have them. */
+    private const ONLY_GO = ['list_workers', 'manage_workers', 'manage_failed_jobs'];
+
     /** Tools whose Go port reads the record from its API route. */
     private const ROUTE_PAYLOADS = ['list_backup_executions', 'get_application', 'get_database', 'get_service', 'get_server', 'deploy', 'get_traffic_analytics'];
 
@@ -31,6 +34,20 @@ final class Mcp
 
         return $names ??= collect(CoolifyServer::TOOLS)->reject(fn (string $class): bool => is_subclass_of($class, RestActionTool::class))
             ->map(fn (string $class): string => app($class)->name())->values()->all();
+    }
+
+    /**
+     * Leaves the tools that only Go has out of tools/list and coolify_help.
+     */
+    public static function withoutGoTools(mixed $body): void
+    {
+        if (is_array($body->result->tools ?? null)) {
+            $body->result->tools = array_values(array_filter($body->result->tools, fn (object $tool): bool => ! in_array($tool->name, self::ONLY_GO, true)));
+        }
+        if (is_string($body->result->content[0]->text ?? null)) {
+            $tool = '"(?:'.implode('|', self::ONLY_GO).')":"(?:[^"\\\\]|\\\\.)*"';
+            $body->result->content[0]->text = preg_replace("~,$tool|$tool,?~", '', $body->result->content[0]->text);
+        }
     }
 
     /**

@@ -15,6 +15,7 @@ import (
 	"app/internal/live"
 	"app/internal/stopping"
 	"app/internal/throttle"
+	"app/models"
 )
 
 const (
@@ -53,9 +54,7 @@ func (s Deliveries) Claim(ctx context.Context, uuid, token string) (bool, error)
 	if n == 1 || err != nil {
 		return n == 1, err
 	}
-	var claimed bool
-	err = s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM scheduled_job_deliveries WHERE uuid = $1 AND status = 'claimed' AND claim_token = $2)`, uuid, token).Scan(&claimed)
-	return claimed, err
+	return models.Exists[models.ScheduledJobDelivery](s.Write.Context(ctx), "uuid = $1 AND status = 'claimed' AND claim_token = $2", uuid, token)
 }
 
 // Complete removes a finished occurrence. The schedule state keeps its time.

@@ -1094,6 +1094,7 @@ func webSettingRoutes(app *webauth.App) {
 	app.Handle("settings.workers", settings.Workers)
 	app.Handle("settings.workers.pause", settings.PauseWorker)
 	app.Handle("settings.workers.continue", settings.ContinueWorker)
+	app.Handle("settings.workers.slots", settings.SetWorkerSlots)
 	app.Handle("settings.workers.failed-jobs.show", settings.FailedJob)
 	app.Handle("settings.workers.failed-jobs.retry", settings.RetryFailedJob)
 	app.Handle("settings.workers.failed-jobs.delete", settings.DeleteFailedJob)

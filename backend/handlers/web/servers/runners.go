@@ -3,17 +3,19 @@ package servers
 import (
 	"database/sql"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/application"
+	settings "app/internal/config"
 	"app/internal/gitsource"
 	"app/internal/inertia"
 	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // canBuild is Server::canBuildApplications().
@@ -29,36 +31,35 @@ type runnerApp struct {
 
 // runnerApps is SaveGithubRunnerConfig::githubApps().
 func (s *Server) runnerApps(c *webauth.Context) ([]runnerApp, error) {
+	found, err := models.List[models.GithubApp](c, "name", "team_id=$1 AND app_id IS NOT NULL AND installation_id IS NOT NULL AND organization IS NOT NULL AND organization<>''", s.TeamID)
+	if err != nil {
+		return nil, err
+	}
 	apps := []runnerApp{}
-	return apps, each(c, `SELECT id,uuid,name,organization,html_url,COALESCE(organization_self_hosted_runners,''),COALESCE(actions,''),webhook_events,is_system_wide
- FROM github_apps WHERE team_id=$1 AND app_id IS NOT NULL AND installation_id IS NOT NULL AND organization IS NOT NULL AND organization<>'' ORDER BY name`,
-		func(rows *sql.Rows) error {
-			var a runnerApp
-			var runners, actions string
-			var events []byte
-			if err := rows.Scan(&a.id, &a.uuid, &a.name, &a.organization, &a.page, &runners, &actions, &events, &a.systemWide); err != nil {
-				return err
-			}
-			a.missing = missingForRunners(a.organization, runners, actions, events)
-			apps = append(apps, a)
-			return nil
-		}, s.TeamID)
+	for _, app := range found {
+		apps = append(apps, runnerAppOf(app))
+	}
+	return apps, nil
+}
+
+func runnerAppOf(app *models.GithubApp) runnerApp {
+	return runnerApp{id: app.ID, uuid: app.UUID, name: app.Name, organization: phpvalue.OrEmpty(app.Organization), page: app.HTMLURL,
+		missing: missingForRunners(app), systemWide: app.IsSystemWide}
 }
 
 // missingForRunners is GithubApp::missingRunnerRequirements().
-func missingForRunners(organization, runners, actions string, events []byte) []string {
+func missingForRunners(app *models.GithubApp) []string {
 	missing := []string{}
-	if strings.TrimSpace(organization) == "" {
+	if strings.TrimSpace(phpvalue.OrEmpty(app.Organization)) == "" {
 		missing = append(missing, "An organization (runners are registered at organization level)")
 	}
-	if runners != "write" {
+	if phpvalue.OrEmpty(app.OrganizationSelfHostedRunners) != "write" {
 		missing = append(missing, `Organization permission "Self-hosted runners": write`)
 	}
-	if actions != "read" && actions != "write" {
+	if actions := phpvalue.OrEmpty(app.Actions); actions != "read" && actions != "write" {
 		missing = append(missing, `Repository permission "Actions": read`)
 	}
-	value, _ := apiwrite.Decode(events)
-	list, _ := value.([]any)
+	list, _ := app.WebhookEvents.Decode().([]any)
 	if !slices.Contains(list, any("workflow_job")) {
 		missing = append(missing, `Webhook event "Workflow job"`)
 	}
@@ -77,25 +78,12 @@ func runnerDefaults() *apiwrite.Map {
 		"capacityWaitTimeout", 60, "idleTimeout", 10, "jobTimeout", 360, "isDedicated", false, "allowPullRequests", false)
 }
 
-// runnerColumns are the columns of the form fields.
-var runnerColumns = map[string]string{"githubAppId": "github_app_id", "maxRunners": "max_runners", "dockerMode": "docker_mode", "runnerImage": "runner_image",
-	"cpuLimit": "cpu_limit", "memoryLimit": "memory_limit", "capacityWaitTimeout": "capacity_wait_timeout", "idleTimeout": "idle_timeout",
-	"jobTimeout": "job_timeout", "isDedicated": "is_dedicated", "allowPullRequests": "allow_pull_requests"}
-
-func (s *Server) runnerConfig(c *webauth.Context) (config *apiwrite.Record, err error) {
-	err = c.Write(func(u *apiwrite.Unit) error {
-		config, err = loadRunnerConfig(u, s.ID)
-		return err
-	})
-	return config, err
-}
-
-func loadRunnerConfig(u *apiwrite.Unit, server int64) (*apiwrite.Record, error) {
-	return u.Load("github_runner_config", "server_id=$1", server)
+func (s *Server) runnerConfig(c *webauth.Context) (*models.GithubRunnerConfig, error) {
+	return models.First[models.GithubRunnerConfig](c, "", "server_id=$1", s.ID)
 }
 
 // runnerValues is SaveGithubRunnerConfig::values().
-func runnerValues(config *apiwrite.Record, apps []runnerApp) *apiwrite.Map {
+func runnerValues(config *models.GithubRunnerConfig, apps []runnerApp) *apiwrite.Map {
 	values := runnerDefaults()
 	if config == nil {
 		if len(apps) > 0 {
@@ -103,11 +91,19 @@ func runnerValues(config *apiwrite.Record, apps []runnerApp) *apiwrite.Map {
 		}
 		return values
 	}
-	for field, column := range runnerColumns {
-		values.Set(field, config.Get(column))
-	}
+	values.Set("githubAppId", config.GitHubAppID)
+	values.Set("maxRunners", config.MaxRunners)
+	values.Set("dockerMode", config.DockerMode)
+	values.Set("runnerImage", config.RunnerImage)
+	values.Set("cpuLimit", config.CPULimit)
+	values.Set("memoryLimit", config.MemoryLimit)
+	values.Set("capacityWaitTimeout", config.CapacityWaitTimeout)
+	values.Set("idleTimeout", config.IdleTimeout)
+	values.Set("jobTimeout", config.JobTimeout)
+	values.Set("isDedicated", config.IsDedicated)
+	values.Set("allowPullRequests", config.AllowPullRequests)
 	var labels []string
-	list, _ := config.Get("labels").([]any)
+	list, _ := config.Labels.Decode().([]any)
 	for _, label := range list {
 		labels = append(labels, apiwrite.String(label))
 	}
@@ -143,7 +139,7 @@ func runnersPage(c *webauth.Context, form, errors inertia.Props) (*webauth.Respo
 	if form == nil {
 		form = props(apiwrite.Input{Map: runnerValues(config, apps)})
 	}
-	enabled := config != nil && apiwrite.Bool(config.Get("is_enabled"))
+	enabled := config != nil && config.IsEnabled
 	var history any
 	if enabled && s.canBuild() {
 		size := any(runnersPerPage)
@@ -155,7 +151,7 @@ func runnersPage(c *webauth.Context, form, errors inertia.Props) (*webauth.Respo
 		}
 	}
 	image := runnerImage
-	if own := os.Getenv("GITHUB_RUNNER_IMAGE"); own != "" {
+	if own := settings.Get().Images.Runner; own != "" {
 		image = own
 	}
 	route := func(name string) string { return link("server.github-runners." + name) }

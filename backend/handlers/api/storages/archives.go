@@ -7,8 +7,10 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/storages"
+	"app/models"
 )
 
 // deleteBackup is DeleteScheduledVolumeBackup: it deletes the archives on the server and on S3, and then the schedule.
@@ -20,7 +22,7 @@ func (t *target) deleteBackup(backup *apiwrite.Record) error {
 		return err
 	}
 	defer release()
-	executions, err := c.List("scheduled_volume_backup_execution", "created_at DESC, id", "scheduled_volume_backup_id=$1", backup.ID())
+	executions, err := models.List[models.ScheduledVolumeBackupExecution](c.Ctx, "created_at DESC, id", "scheduled_volume_backup_id=$1", backup.ID())
 	if err != nil {
 		return err
 	}
@@ -29,8 +31,8 @@ func (t *target) deleteBackup(backup *apiwrite.Record) error {
 	}
 	var files []string
 	for _, execution := range executions {
-		if !apiwrite.Bool(execution.Raw("local_storage_deleted")) && apiwrite.Bool(execution.Raw("filename")) {
-			files = append(files, execution.Text("filename"))
+		if name := phpvalue.OrEmpty(execution.Filename); !execution.LocalStorageDeleted && apiwrite.Bool(name) {
+			files = append(files, name)
 		}
 	}
 	if len(files) > 0 {
@@ -71,13 +73,13 @@ func (t *target) deleteFiles(files []string) error {
 }
 
 // deleteCopies deletes the copies of an execution. The storage gives a reason that the API can show.
-func (t *target) deleteCopies(execution *apiwrite.Record) error {
+func (t *target) deleteCopies(execution *models.ScheduledVolumeBackupExecution) error {
 	c := t.call
 	if err := c.Commit(); err != nil {
 		return err
 	}
 	d := &live.Deps{DB: c.Effects.Writer, HTTP: c.HTTP, Write: c.Service, Now: c.Now, Key: c.Crypt}
-	err := backupstorage.Volume.DeleteCopies(c.Ctx, d, execution.ID())
+	err := backupstorage.Volume.DeleteCopies(c.Ctx, d, execution.ID)
 	if text, shown := backupstorage.Reason(err); shown {
 		return storages.BackupConflict(text)
 	}

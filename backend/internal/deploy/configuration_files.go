@@ -9,6 +9,7 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/remote"
 	"app/internal/storages"
+	"app/models"
 )
 
 // previewCopy is PREVIEW_REPOSITORY_FILE_COPY_SCRIPT. The containers of the preview can write to the mount folder while
@@ -21,7 +22,7 @@ const withoutForeignLinks = `root=$1; shift; for link; do case "$(readlink -f "$
 func (d *deployment) placeOf(composeFile string) storages.Deployment {
 	workdir := storages.Workdir(d.application)
 	place := storages.Deployment{ComposeFile: composeFile, ProjectDirectory: workdir, EnvFile: workdir + "/.env"}
-	if !d.preserveRepository && !yes(d.setting, "is_raw_compose_deployment_enabled") {
+	if !d.preserveRepository && !d.setting.IsRawComposeDeploymentEnabled {
 		place.ProjectDirectory = d.workdir
 	}
 	return place
@@ -80,8 +81,11 @@ func (d *deployment) writeComposeFile(initializeStorage bool) string {
 	if d.pullRequest != 0 {
 		d.composeLocation = "/" + name
 	}
-	d.tx(func(u *apiwrite.Unit) error { return u.Refresh(d.row) })
-	readme := "Resource name: " + apiwrite.Sanitize(d.application.Text("name")) + "\nLatest Deployment Date: " + apiwrite.String(d.row.Raw("updated_at"))
+	d.tx(func(u *apiwrite.Unit) error { return models.Refresh(u.Ctx, d.row) })
+	readme := "Resource name: " + apiwrite.Sanitize(d.application.Text("name")) + "\nLatest Deployment Date: "
+	if d.row.UpdatedAt != nil {
+		readme += d.row.UpdatedAt.Format("2006-01-02 15:04:05.999999")
+	}
 	directory := d.configurationDir
 	file := directory + "/" + name
 	d.run(
@@ -108,7 +112,7 @@ func (d *deployment) initializeStorages(place storages.Deployment) {
 		}
 		d.storageWarning(volume, d.initializeStorage(files, volume))
 	}
-	if d.pullRequest != 0 || yes(d.setting, "is_raw_compose_deployment_enabled") {
+	if d.pullRequest != 0 || d.setting.IsRawComposeDeploymentEnabled {
 		return
 	}
 	for _, volume := range d.fileStorages() {

@@ -24,6 +24,7 @@ import (
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // fleetListing is FleetListing: the vulnerabilities tab for one search and one set of filters.
@@ -89,13 +90,12 @@ func newFleetListing(c *webauth.Context) (*fleetListing, error) {
 	}
 	if len(others) > 0 {
 		// A resource of the team can be on a server of another team.
-		if err := webshell.Rows(c, `SELECT uuid,name FROM servers WHERE uuid=ANY($1) AND deleted_at IS NULL`, func(rows *sql.Rows) error {
-			var uuid, name string
-			err := rows.Scan(&uuid, &name)
-			l.servers[uuid] = name
-			return err
-		}, others); err != nil {
+		servers, err := models.List[models.Server](c, "", "uuid=ANY($1)", others)
+		if err != nil {
 			return nil, err
+		}
+		for _, server := range servers {
+			l.servers[server.UUID] = server.Name
 		}
 	}
 	return l, l.build()

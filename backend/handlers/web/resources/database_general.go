@@ -1,11 +1,9 @@
 package resources
 
 import (
-	"database/sql"
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 
 	"app/internal/access"
 	"app/internal/apiview"
@@ -17,6 +15,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/redaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // DatabaseGeneral is the section "General" of a database.
@@ -181,7 +180,7 @@ func (p *Page) credentials(kind string) (*credentials, error) {
 		if err != nil {
 			return nil, err
 		}
-		into.shared = apiwrite.Bool(variable.Raw("is_shared"))
+		into.shared = variable.IsShared
 		if value != nil {
 			into.value = *value
 		}
@@ -357,13 +356,12 @@ func (p *Page) connection(kind string, form databaseForm, host *Host, reveal boo
 	}
 	if form.ssl {
 		until, state := any(nil), any(nil)
-		var end time.Time
-		err := p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT valid_until FROM ssl_certificates WHERE resource_type=$1 AND resource_id=$2 ORDER BY id LIMIT 1", p.Record.Model.Class, p.Record.ID()).Scan(&end)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		certificate, err := models.First[models.SslCertificate](p.Unit.Ctx, "id", "resource_type=$1 AND resource_id=$2", p.Record.Model.Class, p.Record.ID())
+		if err != nil {
 			return nil, err
 		}
-		if err == nil {
-			now := p.Unit.Now()
+		if certificate != nil {
+			now, end := p.Unit.Now(), certificate.ValidUntil
 			until = end.Format("02.01.2006 15:04:05")
 			switch {
 			case now.After(end):
@@ -403,9 +401,8 @@ func (p *Page) initScripts() ([]inertia.Props, error) {
 	return out, err
 }
 
-func (p *Page) serverUUID(id int64) (uuid string, err error) {
-	err = p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT uuid FROM servers WHERE id=$1", id).Scan(&uuid)
-	return uuid, err
+func (p *Page) serverUUID(id int64) (string, error) {
+	return models.Value[models.Server, string](models.WithTrashed(p.Unit.Ctx), "uuid", "id=$1", id)
 }
 
 func (p *Page) details(host *Host) (inertia.Props, error) {
@@ -427,8 +424,8 @@ func (p *Page) proxyLogs(host *Host) (any, error) {
 	if host == nil || !apiwrite.Bool(p.Record.Raw("is_public")) {
 		return nil, nil
 	}
-	timezone := ""
-	if err := p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT COALESCE(server_timezone,'') FROM server_settings WHERE server_id=$1", host.ID).Scan(&timezone); err != nil {
+	timezone, err := models.Value[models.ServerSetting, string](p.Unit.Ctx, "server_timezone", "server_id=$1", host.ID)
+	if err != nil {
 		return nil, err
 	}
 	if timezone == "" {

@@ -9,6 +9,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/models"
 )
 
 func init() {
@@ -24,16 +25,16 @@ func cancelSuperseded(ctx context.Context, d *live.Deps, raw json.RawMessage) er
 		return err
 	}
 	var app *apiwrite.Record
-	var server any
+	var server *int64
 	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		deployment, err := u.Load("application_deployment_queue", "id=$1", args.Deployment.ID)
+		deployment, err := models.Load[models.ApplicationDeploymentQueue](u.Ctx, "id=$1", args.Deployment.ID)
 		if err != nil {
 			return err
 		}
 		if deployment == nil {
 			return live.ErrMissingModel
 		}
-		server = deployment.Raw("server_id")
+		server = deployment.ServerID
 		if app, err = deployqueue.Application(u, deployment, false); err != nil {
 			return err
 		}

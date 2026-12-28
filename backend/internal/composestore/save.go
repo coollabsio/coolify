@@ -111,7 +111,7 @@ func (s *store) replay(changes []compose.Change, directory string, owner func(an
 			}
 			err = s.unit.SaveWithoutHooks(s.owner.Record)
 		case *compose.Variable:
-			save := func() error { return s.saveVariable(change.Kind, row, change.Variable) }
+			save := func() error { return s.saveVariable(change, row) }
 			if change.Kind == compose.Created {
 				err = s.unit.AsSavepoint(save)
 			} else {
@@ -218,7 +218,8 @@ func (s *store) saveStorages(owner *apiwrite.Record, storages *compose.Storages)
 	return nil
 }
 
-func (s *store) saveVariable(kind compose.ChangeKind, row *compose.Variable, v compose.Variable) error {
+func (s *store) saveVariable(change compose.Change, row *compose.Variable) error {
+	kind, v := change.Kind, change.Variable
 	rec := s.rows[row]
 	if kind == compose.Deleted {
 		delete(s.rows, row)
@@ -235,7 +236,7 @@ func (s *store) saveVariable(kind compose.ChangeKind, row *compose.Variable, v c
 		set(rec, "key", v.Key, "resourceable_type", s.owner.Model.Class, "resourceable_id", s.owner.ID(), "is_preview", v.IsPreview)
 	} else {
 		var err error
-		if stored, err = envvars.Value(s.unit, rec); err != nil {
+		if stored, err = envvars.RecordValue(s.unit, rec); err != nil {
 			return err
 		}
 	}
@@ -248,7 +249,7 @@ func (s *store) saveVariable(kind compose.ChangeKind, row *compose.Variable, v c
 			return err
 		}
 	}
-	if created && v.Value != nil || (stored == nil) != (v.Value == nil) || v.Value != nil && *stored != *v.Value {
+	if (created || change.WritesValue) && v.Value != nil || (stored == nil) != (v.Value == nil) || v.Value != nil && *stored != *v.Value {
 		set(rec, "value", s.serialized(v.Value))
 	}
 	set(rec, "comment", v.Comment, "is_required", v.IsRequired, "is_shared", v.IsShared, "is_shown_once", v.IsShownOnce, "is_literal", v.IsLiteral,

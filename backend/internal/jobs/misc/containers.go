@@ -15,6 +15,7 @@ import (
 	"app/internal/notify"
 	"app/internal/remote"
 	"app/internal/stopping"
+	"app/models"
 )
 
 func init() {
@@ -89,7 +90,7 @@ func cleanupHelperContainers(ctx context.Context, d *live.Deps, s *stopping.Serv
 		for _, c := range helpers {
 			names = append(names, c.Names)
 		}
-		finished, err := column[string](ctx, d.DB, `SELECT deployment_uuid FROM application_deployment_queues WHERE deployment_uuid=ANY($1) AND status NOT IN ('in_progress','queued')`, names)
+		finished, err := models.Pluck[models.ApplicationDeploymentQueue, string](d.Write.Context(ctx), "deployment_uuid", "", "deployment_uuid=ANY($1) AND status NOT IN ('in_progress','queued')", names)
 		if err != nil {
 			return err
 		}

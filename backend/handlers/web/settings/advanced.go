@@ -9,6 +9,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
+	"app/internal/config"
 	"app/internal/domainconnect"
 	"app/internal/inertia"
 	"app/internal/live"
@@ -16,6 +17,7 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/models"
 )
 
 var (
@@ -127,13 +129,13 @@ func showAdvanced(c *webauth.Context, form *apiwrite.Map, fieldErrors inertia.Pr
 		if form == nil {
 			form = savedAdvanced(settings)
 		}
-		theme, base = settings.Text("custom_theme"), notify.BaseURL(settings)
+		theme, base = settings.Text("custom_theme"), notify.BaseURLOf(settings)
 		if u.Cloud {
-			connect = inertia.P("keyConfigured", filled(settings.Text("domain_connect_private_key")), "envKeyConfigured", filled(webauth.Setting("DOMAIN_CONNECT_PRIVATE_KEY", "")))
+			connect = inertia.P("keyConfigured", filled(settings.Text("domain_connect_private_key")), "envKeyConfigured", filled(config.Get().Domains.PrivateKey))
 		}
-		storages, err := u.List("s3_storage", "name", "type='s3' AND team_id=0 AND is_usable")
+		storages, err := models.List[models.S3Storage](u.Ctx, "name", "type='s3' AND team_id=0 AND is_usable")
 		for _, storage := range storages {
-			options = append(options, inertia.P("value", "s3:"+strconv.FormatInt(storage.ID(), 10), "label", storage.Text("name")+" (S3)"))
+			options = append(options, inertia.P("value", "s3:"+strconv.FormatInt(storage.ID, 10), "label", storage.Name+" (S3)"))
 		}
 		return err
 	})
@@ -389,7 +391,7 @@ func chooseStorages(u *apiwrite.Unit, settings *apiwrite.Record, form *apiwrite.
 			form.Set("upload_storage", storageValue(settings, uploads, "local"))
 			return nil, err
 		}
-		problems = backupstorage.PrepareUploads(u.Ctx, u.HTTP, storage, strings.TrimRight(notify.BaseURL(settings), "/"))
+		problems = backupstorage.PrepareUploads(u.Ctx, u.HTTP, storage, strings.TrimRight(notify.BaseURLOf(settings), "/"))
 		return problems, settings.Set(uploads, storage.ID)
 	}
 	return nil, nil

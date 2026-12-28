@@ -27,8 +27,8 @@ import (
 	"app/handlers/api/vulnerabilities"
 	"app/handlers/api/workers"
 	"app/internal/api"
+	settings "app/internal/config"
 	engines "app/internal/databases"
-	"os"
 )
 
 // API registers the REST API below /api/v1. The method of the router says which checks and which setting a route has.
@@ -437,7 +437,7 @@ func systemRoutes(r *api.Router) {
 	r.Write("POST /disable", system.DisableAPI)
 	r.Write("POST /mcp/enable", system.EnableMCP)
 	r.Write("POST /mcp/disable", system.DisableMCP)
-	r.Feedback("POST /api/feedback", system.Feedback(os.Getenv("FEEDBACK_DISCORD_WEBHOOK")))
+	r.Feedback("POST /api/feedback", system.Feedback(settings.Get().FeedbackWebhook))
 }
 
 func tagRoutes(r *api.Router) {
@@ -559,4 +559,5 @@ func workerRoutes(r *api.Router) {
 	r.Write("DELETE /workers/failed-jobs/{uuid}", workers.DeleteFailedJob)
 	r.Write("POST /workers/{host}/pause", workers.Pause)
 	r.Write("POST /workers/{host}/continue", workers.Continue)
+	r.Write("POST /workers/{host}/slots", workers.SetSlots)
 }

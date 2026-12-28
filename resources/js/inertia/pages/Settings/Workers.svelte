@@ -1,5 +1,5 @@
 <script lang="ts" module>
-    /** App\Services\GoWorkers::status(). All times are Unix seconds. */
+    /** live.Workers in backend/internal/live/status.go. All times are Unix seconds. */
     type WorkerNode = {
         id: string;
         host: string;
@@ -8,7 +8,7 @@
         scheduler: boolean;
         started_at: number;
         seen_at: number;
-        pools: { name: string; queues: string[] | null; slots: number; busy: number }[];
+        pools: { name: string; queues: string[] | null; slots: number; default_slots?: number; busy: number }[];
         jobs: { id: string; class: string; queue: string; attempt: number; started_at: number }[];
     };
 
@@ -20,13 +20,13 @@
         schedule: { name: string; cron: string; timezone: string; next_run_at: number | null }[];
     };
 
-    /** App\Services\FailedJobs::latest(). */
+    /** horizon.FailedJobs() in backend/internal/horizon/failed.go. */
     type FailedJob = { uuid: string; class: string; error: string; failed_at: number };
 
-    /** App\Services\FailedJobs::find(). */
+    /** horizon.FindFailed(). */
     type FailedJobDetails = FailedJob & { queue: string | null; tags: string[]; exception: string };
 
-    /** The two largest units of a time, for example "1h 5m". Livewire\Settings\Workers::formatDuration(). */
+    /** The two largest units of a time, for example "1h 5m". */
     function formatDuration(seconds: number): string {
         let rest = Math.max(0, Math.floor(seconds));
         const parts: string[] = [];
@@ -47,7 +47,7 @@
 </script>
 
 <script lang="ts">
-    // livewire/settings/workers.blade.php: the Go worker nodes, and one tab for each list of jobs, the schedule and the Go queues.
+    // Only Go has this page: the worker nodes, and one tab for each list of jobs, the schedule and the Go queues.
     import { router } from '@inertiajs/svelte';
     import { requestJson } from '@/components/server/api';
     import SettingsLayout from '@/components/settings/SettingsLayout.svelte';
@@ -57,6 +57,7 @@
     import Empty from '@/components/ui/Empty.svelte';
     import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
     import Modal from '@/components/ui/Modal.svelte';
+    import Input from '@/components/ui/Input.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
@@ -64,7 +65,7 @@
     import { submitConfirmation } from '@/lib/confirmation';
 
     // An installation without PHP has no Horizon.
-    let { workers, failedJobs, withoutHorizon = false }: { workers: Workers; failedJobs: FailedJob[]; withoutHorizon?: boolean } = $props();
+    let { workers, failedJobs }: { workers: Workers; failedJobs: FailedJob[] } = $props();
 
     const nodeGrid = 'grid-cols-[minmax(9rem,1fr)_5rem_6rem_5rem_10rem_6rem_5rem_5.5rem]';
     const jobGrid = 'grid-cols-[minmax(12rem,1fr)_8rem_5rem_7rem_minmax(12rem,1fr)]';
@@ -127,7 +128,7 @@
         },
         queues: {
             label: 'Queues', title: 'Queues', flush: true,
-            helper: withoutHorizon ? 'The jobs that wait for a worker.' : 'The jobs that wait for a Go worker. The queues of Horizon are not in this list.',
+            helper: 'The jobs that wait for a worker.',
         },
     });
 
@@ -158,7 +159,7 @@
 
     /** A host can have two processes for a short time during a restart. */
     const safeToRestart = (host: string): boolean => workers.nodes.every((node) => node.host !== host || (node.state === 'paused' && node.jobs.length === 0));
-    const workerUrl = (host: string, action: 'pause' | 'continue'): string => `/settings/workers/${encodeURIComponent(host)}/${action}`;
+    const workerUrl = (host: string, action: 'pause' | 'continue' | 'slots'): string => `/settings/workers/${encodeURIComponent(host)}/${action}`;
     let continuing = $state<string | null>(null);
 
     async function continueWorker(host: string): Promise<void> {
@@ -169,6 +170,37 @@
             // submitConfirmation() shows the reason.
         } finally {
             continuing = null;
+        }
+    }
+
+    // GoWorkers::MAX_SLOTS
+    const MAX_SLOTS = 500;
+    let resized = $state<{ host: string; pool: string; default: number } | null>(null);
+    let slotsOpen = $state(false);
+    let slots = $state<string | number | null>('');
+    let savingSlots = $state(false);
+
+    function editSlots(host: string, pool: WorkerNode['pools'][number]): void {
+        resized = { host, pool: pool.name, default: pool.default_slots || pool.slots };
+        slots = pool.slots;
+        slotsOpen = true;
+    }
+
+    /** An empty field gives the number of the environment again. */
+    async function saveSlots(event: SubmitEvent): Promise<void> {
+        event.preventDefault();
+        if (!resized) {
+            return;
+        }
+        savingSlots = true;
+        try {
+            const data = { pool: resized.pool, slots: slots === '' || slots === null ? null : Number(slots) };
+            await submitConfirmation(workerUrl(resized.host, 'slots'), { password: '', selectedActions: [] }, { data, only: ['workers'] });
+            slotsOpen = false;
+        } catch {
+            // submitConfirmation() shows the reason.
+        } finally {
+            savingSlots = false;
         }
     }
 
@@ -225,15 +257,28 @@
     {/if}
 </Modal>
 
+<Modal title="Change slots" bind:open={slotsOpen}>
+    {#if resized}
+        <form onsubmit={saveSlots} class="application-settings-form flex flex-col gap-4">
+            <p class="text-sm">The pool <strong>{resized.pool}</strong> runs at most this many jobs at the same time. The worker uses the new number in a few seconds and keeps it after a restart. A lower number stops no running job. More slots use more memory and CPU.</p>
+            <Input id="slots" type="number" min="1" max={MAX_SLOTS} bind:value={slots} label="Slots" placeholder={String(resized.default)}
+                helper="Leave it empty for the default of {resized.default}, which comes from the environment." />
+            <div class="flex justify-end border-t border-neutral-200 pt-4 dark:border-white/[0.08]">
+                <Button type="submit" isHighlighted loading={savingSlots}>Save</Button>
+            </div>
+        </form>
+    {/if}
+</Modal>
+
 <SettingsLayout>
     <div class="application-settings-form flex min-w-0 flex-col gap-6">
         <SettingsSection title="Workers" flush={workers.nodes.length > 0}
-            helper={withoutHorizon ? 'Each worker process of this Coolify instance.' : 'Each Go worker process of this Coolify instance. Horizon runs the jobs that no Go worker runs.'}>
+            helper="Each worker process of this Coolify instance.">
             {#snippet actions()}
                 <ExperimentalBadge />
             {/snippet}
             {#if workers.nodes.length === 0}
-                <Empty size="sm" title="No Go worker is active" description={withoutHorizon ? 'No job runs until a worker starts.' : 'Horizon runs all jobs.'} iconName="servers" />
+                <Empty size="sm" title="No Go worker is active" description="No job runs until a worker starts." iconName="servers" />
             {:else}
                 <div class="overflow-x-auto">
                     <div class="data-table min-w-[58rem]">
@@ -276,7 +321,12 @@
                                 <div class="grid grid-cols-[repeat(auto-fit,minmax(6.75rem,1fr))] gap-x-4 gap-y-3 px-4 pt-1 pb-4">
                                     {#each node.pools as pool (pool.name)}
                                         <div class="min-w-0 text-xs" title="Queues: {(pool.queues ?? []).join(', ')}">
-                                            <div class="truncate text-neutral-500 dark:text-fg-dim">{pool.name}</div>
+                                            <div class="flex items-center justify-between gap-1">
+                                                <span class="truncate text-neutral-500 dark:text-fg-dim">{pool.name}</span>
+                                                <button type="button" class="icon-button size-5" title="Change slots" aria-label="Change slots of {pool.name} on {node.host}" onclick={() => editSlots(node.host, pool)}>
+                                                    <Reicon name="edit" class="size-3" />
+                                                </button>
+                                            </div>
                                             <div class="tabular-nums {pool.busy > 0 ? 'font-medium text-neutral-950 dark:text-fg' : 'text-neutral-500 dark:text-fg-dim'}">{pool.busy} / {pool.slots}</div>
                                             <div role="meter" aria-label="Busy slots of {pool.name}" aria-valuemin="0" aria-valuemax={pool.slots} aria-valuenow={pool.busy} class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-white/10">
                                                 {#if pool.busy > 0}
@@ -430,7 +480,7 @@
                 {/if}
             {:else if tab === 'schedule'}
                 {#if schedule.total === 0}
-                    <Empty size="sm" title="No schedule" description={withoutHorizon ? 'No worker runs the schedule now.' : 'No Go worker runs the schedule now, so PHP runs it.'} />
+                    <Empty size="sm" title="No schedule" description="No worker runs the schedule now." />
                 {:else}
                     <div class="overflow-x-auto">
                         <div class="data-table min-w-[52rem]">

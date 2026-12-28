@@ -3,6 +3,7 @@ package servers
 import (
 	"database/sql"
 	"errors"
+	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
@@ -12,6 +13,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/sshkeys"
 	"app/internal/webauth"
+	"app/models"
 )
 
 func title(s *Server, page string) string {
@@ -162,22 +164,20 @@ func cloudTokenPage(c *webauth.Context, errors inertia.Props) (*webauth.Response
 	provider, name, hosted := s.provider()
 	tokens := []inertia.Props{}
 	if hosted {
-		err = each(c, `SELECT id,name,COALESCE(description,''),created_at FROM cloud_provider_tokens WHERE team_id=$1 AND provider=$2`, func(rows *sql.Rows) error {
-			var id int64
-			var name *string
-			var description string
-			var created sql.NullTime
-			if err := rows.Scan(&id, &name, &description, &created); err != nil {
-				return err
-			}
-			if description == "" || description == "0" {
-				description = "Created " + phptime.Ago(created.Time, c.App.Now())
-			}
-			tokens = append(tokens, inertia.P("id", id, "name", name, "description", description, "active", s.Row.Get("cloud_provider_token_id") == id))
-			return nil
-		}, s.TeamID, provider)
+		list, err := models.List[models.CloudProviderToken](c, "", "team_id=$1 AND provider=$2", s.TeamID, provider)
 		if err != nil {
 			return nil, err
+		}
+		for _, token := range list {
+			description := phpvalue.OrEmpty(token.Description)
+			if description == "" || description == "0" {
+				var created time.Time
+				if token.CreatedAt != nil {
+					created = *token.CreatedAt
+				}
+				description = "Created " + phptime.Ago(created, c.App.Now())
+			}
+			tokens = append(tokens, inertia.P("id", token.ID, "name", token.Name, "description", description, "active", s.Row.Get("cloud_provider_token_id") == token.ID))
 		}
 	}
 	var create any

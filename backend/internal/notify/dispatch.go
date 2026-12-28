@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/live"
 	"github.com/redis/go-redis/v9"
@@ -205,7 +206,7 @@ return 1`)
 // isRateLimited is isEmailRateLimited(). The first call in a window starts the window.
 func isRateLimited(ctx context.Context, d *live.Deps, key string) (bool, error) {
 	window := int64(3600)
-	if env("APP_ENV", "production") == "local" {
+	if config.Get().Local() {
 		window = 120
 	}
 	first, err := firstInWindow.Run(ctx, d.Redis, []string{d.CachePrefix + key, d.CachePrefix + key + ":timer"}, d.Now().Unix()+window, window).Int()

@@ -1,11 +1,10 @@
 package webaction
 
 import (
-	"cmp"
 	"errors"
-	"os"
 	"time"
 
+	"app/internal/config"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/webauth"
@@ -23,7 +22,7 @@ func Environment(c *webauth.Context) (*serverstate.Env, error) {
 		return nil, errors.New("webaction: no Redis cache")
 	}
 	return &serverstate.Env{DB: c.App.DB, Cache: redis, Remote: service.Remote, Queue: service.Queue, Write: service, Now: UTCNow(c), Cloud: service.Cloud,
-		Version: c.App.Version, Root: cmp.Or(os.Getenv("COOLIFY_ROOT"), ".."), Storage: remote.ConfigFromEnv().StorageDir}, nil
+		Version: c.App.Version, Root: config.Get().Paths.Root, Storage: remote.ConfigFromEnv().StorageDir}, nil
 }
 
 // UTCNow is the clock with the time zone of the texts that Laravel writes.

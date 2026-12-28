@@ -29,7 +29,7 @@ for directory in /tmp/jean "$TMPDIR"; do
 done
 work=$(mktemp -d "$TMPDIR/dev-seed.XXXXXXXX")
 trap 'rm -f "$work/reader"; rmdir "$work"' EXIT
-(cd backend && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -o "$work/reader" .)
+(cd backend && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -o "$work/reader" ./cmd/coolify)
 # Keep all connection details, tokens and response bodies inside the dev container.
 scripts/dev exec sh -eu -c '
     umask 077

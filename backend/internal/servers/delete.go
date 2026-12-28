@@ -1,13 +1,12 @@
 package servers
 
 import (
-	"cmp"
 	"fmt"
 	"log"
-	"os"
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/dns"
 	"app/internal/remote"
 	"app/internal/serverstate"
@@ -29,14 +28,14 @@ func Env(u *apiwrite.Unit) (*serverstate.Env, error) {
 		return nil, fmt.Errorf("no Redis cache")
 	}
 	return &serverstate.Env{DB: u.Effects.Writer, Cache: redis, Remote: u.Remote, Queue: u.Queue, Write: u.Service, Now: u.Now, Cloud: u.Cloud,
-		Version: os.Getenv("COOLIFY_VERSION"), Root: cmp.Or(os.Getenv("COOLIFY_ROOT"), ".."), Storage: remote.ConfigFromEnv().StorageDir}, nil
+		Version: config.Get().Version, Root: config.Get().Paths.Root, Storage: remote.ConfigFromEnv().StorageDir}, nil
 }
 
 // DetachAdditionalApplications is $server->detachAdditionalApplications(). It
 // removes the server from the applications whose main destination is another
 // server. The rows written before are saved when it stops containers.
-func DetachAdditionalApplications(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Principal, stopContainers bool) error {
-	list, err := Resources(u, server.ID(), actor)
+func DetachAdditionalApplications(u *apiwrite.Unit, server int64, actor *access.Principal, stopContainers bool) error {
+	list, err := Resources(u, server, actor)
 	if err != nil {
 		return err
 	}
@@ -61,22 +60,22 @@ func DetachAdditionalApplications(u *apiwrite.Unit, server *apiwrite.Record, act
 			return err
 		}
 		for _, id := range ids {
-			if err := (stopping.Deps{Env: env}).ApplicationOnServer(u.Ctx, id, server.ID()); err != nil {
+			if err := (stopping.Deps{Env: env}).ApplicationOnServer(u.Ctx, id, server); err != nil {
 				if u.Ctx.Err() != nil {
 					return err
 				}
-				log.Printf("could not stop the containers of application %d on the deleted server %d", id, server.ID())
+				log.Printf("could not stop the containers of application %d on the deleted server %d", id, server)
 			}
 		}
 	}
-	_, err = u.Tx.ExecContext(u.Ctx, "DELETE FROM additional_destinations WHERE server_id=$1 AND application_id=ANY($2)", server.ID(), ids)
+	_, err = u.Tx.ExecContext(u.Ctx, "DELETE FROM additional_destinations WHERE server_id=$1 AND application_id=ANY($2)", server, ids)
 	return err
 }
 
 // Primary loads $server->primaryResources(): the resources whose main
 // destination is on the server.
-func Primary(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Principal) ([]*apiwrite.Record, error) {
-	list, err := Resources(u, server.ID(), actor)
+func Primary(u *apiwrite.Unit, server int64, actor *access.Principal) ([]*apiwrite.Record, error) {
+	list, err := Resources(u, server, actor)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +115,7 @@ func DNSHosts(u *apiwrite.Unit, server *apiwrite.Record, primary []*apiwrite.Rec
 // DeleteArchive is ServerTransferClaimer::deleteArchive(). It deletes only
 // records: another instance manages the server, its containers and its DNS records.
 func DeleteArchive(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Principal) error {
-	resources, err := Primary(u, server, actor)
+	resources, err := Primary(u, server.ID(), actor)
 	if err != nil {
 		return err
 	}
@@ -127,7 +126,7 @@ func DeleteArchive(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Prin
 	if err := dns.New(u).ForgetResources(hosts); err != nil {
 		return err
 	}
-	if err := DetachAdditionalApplications(u, server, actor, false); err != nil {
+	if err := DetachAdditionalApplications(u, server.ID(), actor, false); err != nil {
 		return err
 	}
 	for _, rec := range resources {

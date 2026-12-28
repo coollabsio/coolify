@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 )
 
 // PlanLink is ConfigLinkPreview::plan(): it plans the file of a link that is not saved. commit is the head of the branch.
@@ -13,7 +14,7 @@ func PlanLink(c *apiwrite.Call, link *Link) (plan *Plan, commit string, err erro
 		return nil, "", err
 	}
 	if file.Missing {
-		return nil, "", Refused{link.Text("file_path") + " was not found on branch " + link.Text("branch") + "."}
+		return nil, "", Refused{link.FilePath + " was not found on branch " + phpvalue.OrEmpty(link.Branch) + "."}
 	}
 	environment, err := link.Resolve(c.Unit, file.Contents)
 	if err != nil {

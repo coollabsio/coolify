@@ -21,6 +21,7 @@ import (
 	"app/internal/teamresources"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 const dashboardItems = 8
@@ -214,7 +215,7 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 		if servers, err = checks.servers(); err != nil {
 			return nil, err
 		}
-		if err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM private_keys WHERE team_id=$1)`, c.Team.ID).Scan(&hasKeys); err != nil {
+		if hasKeys, err = models.Exists[models.PrivateKey](c, "team_id=$1", c.Team.ID); err != nil {
 			return nil, err
 		}
 	}

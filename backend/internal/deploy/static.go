@@ -40,7 +40,7 @@ func (d *deployment) nginxConfiguration() string {
 	if custom := application.CustomNginxConfiguration(d.application); filled(custom) {
 		return custom
 	}
-	return application.NginxConfiguration(yes(d.setting, "is_spa"))
+	return application.NginxConfiguration(d.setting.IsSpa)
 }
 
 // buildStaticImage is build_static_image().

@@ -14,6 +14,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 const useTeamCredentials = "You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages."
@@ -34,7 +35,7 @@ func validateBackup(c *apiwrite.Call, in apiwrite.Input, frequency string) *apiw
 		if !ok {
 			return nil // Laravel skips "exists" after another rule failed.
 		}
-		if found, err := c.Exists("s3_storages WHERE uuid=$1", uuid); err != nil || !found {
+		if found, err := models.Exists[models.S3Storage](c.Ctx, "uuid=$1", uuid); err != nil || !found {
 			return []string{"The selected :attribute is invalid."}
 		}
 		return nil
@@ -121,7 +122,7 @@ func requestedStorages(c *apiwrite.Call, in apiwrite.Input) (ids []int64, select
 	if strings.TrimSpace(first) != "" && !slices.Contains(uuids, first) {
 		return nil, true, apiwrite.InvalidField("s3_storage_uuid", "The s3_storage_uuid must be one of the s3_storage_uuids.")
 	}
-	storages, err := c.List("s3_storage", "name", "team_id=$1 AND uuid=ANY($2)", c.P.TeamID, uuids)
+	storages, err := models.List[models.S3Storage](c.Ctx, "name", "team_id=$1 AND uuid=ANY($2)", c.P.TeamID, uuids)
 	if err != nil {
 		return nil, true, err
 	}
@@ -133,10 +134,10 @@ func requestedStorages(c *apiwrite.Call, in apiwrite.Input) (ids []int64, select
 		return nil, true, apiwrite.InvalidField(field, "The selected S3 storage is invalid for this team.")
 	}
 	for _, storage := range storages {
-		if storage.UUID() == first {
-			ids = append([]int64{storage.ID()}, ids...)
+		if storage.UUID == first {
+			ids = append([]int64{storage.ID}, ids...)
 		} else {
-			ids = append(ids, storage.ID())
+			ids = append(ids, storage.ID)
 		}
 	}
 	return ids, true, nil
@@ -176,23 +177,23 @@ func checkDatabases(value any) error {
 }
 
 // syncStorages is the pivot part of syncS3Storages(). The schedule already has its primary storage.
-func syncStorages(c *apiwrite.Call, backup *apiwrite.Record, storages []int64) error {
+func syncStorages(c *apiwrite.Call, backup *models.ScheduledDatabaseBackup, storages []int64) error {
 	if _, err := c.Tx.ExecContext(c.Ctx, `DELETE FROM scheduled_database_backup_s3_storage WHERE scheduled_database_backup_id=$1 AND NOT s3_storage_id=ANY($2)`,
-		backup.ID(), append([]int64{}, storages...)); err != nil {
+		backup.ID, append([]int64{}, storages...)); err != nil {
 		return err
 	}
 	for _, id := range storages {
 		if _, err := c.Tx.ExecContext(c.Ctx, `INSERT INTO scheduled_database_backup_s3_storage (scheduled_database_backup_id, s3_storage_id, created_at, updated_at)
  SELECT $1, $2, $3, $3 WHERE NOT EXISTS (SELECT 1 FROM scheduled_database_backup_s3_storage WHERE scheduled_database_backup_id=$1 AND s3_storage_id=$2)`,
-			backup.ID(), id, c.Now().Format(time.DateTime)); err != nil {
+			backup.ID, id, c.Now().Format(time.DateTime)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func runBackup(c *apiwrite.Call, backup *apiwrite.Record) {
-	c.Dispatch(handoff.Job{Class: `App\Jobs\DatabaseBackupJob`, Args: handoff.Args{"backup": handoff.Model("ScheduledDatabaseBackup", backup.ID())}})
+func runBackup(c *apiwrite.Call, backup *models.ScheduledDatabaseBackup) {
+	c.Dispatch(handoff.Job{Class: `App\Jobs\DatabaseBackupJob`, Args: handoff.Args{"backup": handoff.Model("ScheduledDatabaseBackup", backup.ID)}})
 }
 
 func CreateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -241,7 +242,7 @@ func CreateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
-	backup, err := c.Create("scheduled_database_backup", columns)
+	backup, err := models.Create[models.ScheduledDatabaseBackup](c.Ctx, columns)
 	if err != nil {
 		return nil, err
 	}
@@ -252,17 +253,17 @@ func CreateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 		runBackup(c, backup)
 	}
 	if err := c.Audit("api.database.backup_created", apiwrite.M(
-		"team_id", c.P.TeamID, "database_uuid", database.UUID(), "backup_uuid", backup.UUID(), "frequency", backup.Get("frequency"),
-		"save_s3", apiwrite.Bool(backup.Get("save_s3")), "backup_now", now,
+		"team_id", c.P.TeamID, "database_uuid", database.UUID(), "backup_uuid", backup.UUID, "frequency", backup.Frequency,
+		"save_s3", backup.SaveS3, "backup_now", now,
 	)); err != nil {
 		return nil, err
 	}
-	return apiwrite.JSON(201, apiwrite.M("uuid", backup.UUID(), "message", "Backup configuration created successfully."))
+	return apiwrite.JSON(201, apiwrite.M("uuid", backup.UUID, "message", "Backup configuration created successfully."))
 }
 
 // findBackup finds the schedule in the team of the token, and only below the database.
-func findBackup(c *apiwrite.Call, in apiwrite.Input, database *apiwrite.Resource, missing string) (*apiwrite.Record, error) {
-	backup, err := c.Load("scheduled_database_backup", "team_id=$1 AND database_id=$2 AND database_type=$3 AND uuid=$4",
+func findBackup(c *apiwrite.Call, in apiwrite.Input, database *apiwrite.Resource, missing string) (*models.ScheduledDatabaseBackup, error) {
+	backup, err := models.Load[models.ScheduledDatabaseBackup](c.Ctx, "team_id=$1 AND database_id=$2 AND database_type=$3 AND uuid=$4",
 		c.P.TeamID, database.ID(), database.Model.Class, parameter(c, in, "scheduled_backup_uuid"))
 	if err == nil && backup == nil {
 		err = apiwrite.FailMessage(404, missing)
@@ -297,7 +298,7 @@ func UpdateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	had := apiwrite.Bool(backup.Get("save_s3"))
+	had := backup.SaveS3
 	saveToS3 := in.Boolean("save_s3", had)
 	if in.Boolean("save_s3", false) && !selected || saveToS3 && selected && len(storages) == 0 {
 		return nil, errStorageRequired
@@ -334,10 +335,7 @@ func UpdateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 			}
 		}
 	}
-	if err := backup.Fill(columns); err != nil {
-		return nil, err
-	}
-	if err := c.Save(backup); err != nil {
+	if err := models.Update(c.Ctx, backup, columns); err != nil {
 		return nil, err
 	}
 	if selected {
@@ -355,7 +353,7 @@ func UpdateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	if err := c.Audit("api.database.backup_updated", apiwrite.M(
-		"team_id", c.P.TeamID, "backup_uuid", backup.UUID(), "database_id", backup.Get("database_id"), "changed_fields", changed, "backup_now", now,
+		"team_id", c.P.TeamID, "backup_uuid", backup.UUID, "database_id", backup.DatabaseID, "changed_fields", changed, "backup_now", now,
 	)); err != nil {
 		return nil, err
 	}
@@ -364,18 +362,14 @@ func UpdateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // storagesOf reads the destinations of a schedule: current is
 // selectedS3Storages(), and stored also has the primary storage of its column.
-func storagesOf(c *apiwrite.Call, backup *apiwrite.Record) (current, stored []int64, err error) {
-	primary := apiwrite.Int(backup.Raw("s3_storage_id"))
-	storages, err := c.List("s3_storage", "name", "id IN (SELECT s3_storage_id FROM scheduled_database_backup_s3_storage WHERE scheduled_database_backup_id=$1)", backup.ID())
+func storagesOf(c *apiwrite.Call, backup *models.ScheduledDatabaseBackup) (current, stored []int64, err error) {
+	current, err = models.Pluck[models.S3Storage, int64](c.Ctx, "id", "name", "id IN (SELECT s3_storage_id FROM scheduled_database_backup_s3_storage WHERE scheduled_database_backup_id=$1)", backup.ID)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, storage := range storages {
-		current = append(current, storage.ID())
-	}
 	stored = slices.Clone(current)
-	if primary != 0 && !slices.Contains(stored, primary) {
-		stored = append(stored, primary)
+	if primary := backup.S3StorageID; primary != nil && *primary != 0 && !slices.Contains(stored, *primary) {
+		stored = append(stored, *primary)
 	}
 	if len(current) == 0 {
 		current = stored
@@ -384,7 +378,7 @@ func storagesOf(c *apiwrite.Call, backup *apiwrite.Record) (current, stored []in
 }
 
 // owned finds the schedule of a DELETE request.
-func owned(c *apiwrite.Call) (in apiwrite.Input, database *apiwrite.Resource, backup *apiwrite.Record, err error) {
+func owned(c *apiwrite.Call) (in apiwrite.Input, database *apiwrite.Resource, backup *models.ScheduledDatabaseBackup, err error) {
 	if database, in, err = findFor(c, "delete"); err != nil {
 		return in, nil, nil, err
 	}
@@ -397,7 +391,7 @@ func DeleteBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	executions, err := c.List("scheduled_database_backup_execution", "created_at DESC, id", "scheduled_database_backup_id=$1", backup.ID())
+	executions, err := models.List[models.ScheduledDatabaseBackupExecution](c.Ctx, "created_at DESC, id", "scheduled_database_backup_id=$1", backup.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -412,13 +406,16 @@ func DeleteBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return failedDelete(c, "Failed to delete backup.", err)
 		}
 	}
-	for _, rec := range append(executions, backup) {
-		if err := c.Delete(rec); err != nil {
+	for _, execution := range executions {
+		if err := models.Delete(c.Ctx, execution); err != nil {
 			return nil, err
 		}
 	}
+	if err := models.Delete(c.Ctx, backup); err != nil {
+		return nil, err
+	}
 	if err := c.Audit("api.database.backup_deleted", apiwrite.M(
-		"team_id", c.P.TeamID, "database_uuid", database.UUID(), "backup_uuid", backup.UUID(), "delete_s3", deleteS3, "executions_deleted", len(executions),
+		"team_id", c.P.TeamID, "database_uuid", database.UUID(), "backup_uuid", backup.UUID, "delete_s3", deleteS3, "executions_deleted", len(executions),
 	)); err != nil {
 		return nil, err
 	}
@@ -430,7 +427,7 @@ func DeleteExecution(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	execution, err := c.Load("scheduled_database_backup_execution", "scheduled_database_backup_id=$1 AND uuid=$2", backup.ID(), parameter(c, in, "execution_uuid"))
+	execution, err := models.Load[models.ScheduledDatabaseBackupExecution](c.Ctx, "scheduled_database_backup_id=$1 AND uuid=$2", backup.ID, parameter(c, in, "execution_uuid"))
 	if err != nil {
 		return nil, err
 	}
@@ -438,16 +435,13 @@ func DeleteExecution(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, apiwrite.NotFound("Backup execution")
 	}
 	deleteS3 := in.Boolean("delete_s3", false)
-	files, err := filesOf(c, database, deleteS3, []*apiwrite.Record{execution})
+	files, err := filesOf(c, database, deleteS3, []*models.ScheduledDatabaseBackupExecution{execution})
 	if err != nil {
 		return nil, err
 	}
 	// Here, PHP keeps the copies that it deleted before a failure.
-	mark := func(copy *apiwrite.Record) error {
-		if err := copy.Set("s3_storage_deleted", true); err != nil {
-			return err
-		}
-		return errors.Join(c.Save(copy), c.Commit())
+	mark := func(copy *models.DatabaseBackupS3Replica) error {
+		return errors.Join(models.Update(c.Ctx, copy, apiwrite.M("s3_storage_deleted", true)), c.Commit())
 	}
 	failed := files.delete(execution, mark)
 	if deleteS3 {
@@ -458,11 +452,11 @@ func DeleteExecution(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if failed != nil {
 		return failedDelete(c, "Failed to delete backup execution.", failed)
 	}
-	if err := c.Delete(execution); err != nil {
+	if err := models.Delete(c.Ctx, execution); err != nil {
 		return nil, err
 	}
 	if err := c.Audit("api.database.backup_execution_deleted", apiwrite.M(
-		"team_id", c.P.TeamID, "database_uuid", database.UUID(), "backup_uuid", backup.UUID(), "execution_uuid", execution.UUID(), "delete_s3", deleteS3,
+		"team_id", c.P.TeamID, "database_uuid", database.UUID(), "backup_uuid", backup.UUID, "execution_uuid", execution.UUID, "delete_s3", deleteS3,
 	)); err != nil {
 		return nil, err
 	}
@@ -480,13 +474,13 @@ func failedDelete(c *apiwrite.Call, message string, err error) (*apiwrite.Respon
 type backupFiles struct {
 	c      *apiwrite.Call
 	server *serverstate.Server // Without a value, the local files stay.
-	copies map[int64][]*apiwrite.Record
+	copies map[int64][]*models.DatabaseBackupS3Replica
 }
 
 const liveCopies = "s3_uploaded AND NOT s3_storage_deleted"
 
 // filesOf reads what the deletion needs and commits, because the deletion runs SSH.
-func filesOf(c *apiwrite.Call, database *apiwrite.Resource, deleteS3 bool, executions []*apiwrite.Record) (*backupFiles, error) {
+func filesOf(c *apiwrite.Call, database *apiwrite.Resource, deleteS3 bool, executions []*models.ScheduledDatabaseBackupExecution) (*backupFiles, error) {
 	id, err := databaseops.ServerID(c.Unit, database.Record)
 	if err != nil {
 		return nil, err
@@ -495,7 +489,7 @@ func filesOf(c *apiwrite.Call, database *apiwrite.Resource, deleteS3 bool, execu
 	if err != nil {
 		return nil, err
 	}
-	files := &backupFiles{c: c, copies: map[int64][]*apiwrite.Record{}}
+	files := &backupFiles{c: c, copies: map[int64][]*models.DatabaseBackupS3Replica{}}
 	if (&serverstate.Env{}).Functional(server) {
 		files.server = server
 	}
@@ -503,7 +497,7 @@ func filesOf(c *apiwrite.Call, database *apiwrite.Resource, deleteS3 bool, execu
 		if !deleteS3 {
 			break
 		}
-		if files.copies[execution.ID()], err = c.List("database_backup_s3_replica", "id", "execution_id=$1 AND "+liveCopies, execution.ID()); err != nil {
+		if files.copies[execution.ID], err = models.List[models.DatabaseBackupS3Replica](c.Ctx, "id", "execution_id=$1 AND "+liveCopies, execution.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -512,19 +506,22 @@ func filesOf(c *apiwrite.Call, database *apiwrite.Resource, deleteS3 bool, execu
 }
 
 // delete removes the files of one execution. mark runs after each deleted copy.
-func (f *backupFiles) delete(execution *apiwrite.Record, mark func(*apiwrite.Record) error) error {
-	name := execution.Text("filename")
-	if f.server != nil && apiwrite.Bool(name) && !apiwrite.Bool(execution.Raw("local_storage_deleted")) {
+func (f *backupFiles) delete(execution *models.ScheduledDatabaseBackupExecution, mark func(*models.DatabaseBackupS3Replica) error) error {
+	name := ""
+	if execution.Filename != nil {
+		name = *execution.Filename
+	}
+	if f.server != nil && apiwrite.Bool(name) && !execution.LocalStorageDeleted {
 		if err := backupstorage.DeleteLocal(f.c.Ctx, &live.Deps{Remote: f.c.Remote}, f.server.Server, true, name); err != nil {
 			return err
 		}
 	}
-	for _, copy := range f.copies[execution.ID()] {
-		if copy.Raw("s3_storage_id") == nil {
+	for _, copy := range f.copies[execution.ID] {
+		if copy.S3StorageID == nil {
 			return errors.New("the storage of a copy does not exist")
 		}
 		if strings.TrimSpace(name) != "" {
-			if err := f.deleteObject(f.c.Ctx, apiwrite.Int(copy.Raw("s3_storage_id")), name); err != nil {
+			if err := f.deleteObject(f.c.Ctx, *copy.S3StorageID, name); err != nil {
 				return err
 			}
 		}
@@ -550,22 +547,20 @@ func (f *backupFiles) deleteObject(ctx context.Context, storage int64, name stri
 }
 
 // summarize is refreshS3Summary().
-func summarize(c *apiwrite.Call, execution *apiwrite.Record) error {
-	copies, err := c.List("database_backup_s3_replica", "id", "execution_id=$1", execution.ID())
+func summarize(c *apiwrite.Call, execution *models.ScheduledDatabaseBackupExecution) error {
+	copies, err := models.List[models.DatabaseBackupS3Replica](c.Ctx, "id", "execution_id=$1", execution.ID)
 	if err != nil || len(copies) == 0 {
 		return err
 	}
 	uploaded, deleted := 0, 0
 	for _, copy := range copies {
-		if apiwrite.Bool(copy.Raw("s3_uploaded")) {
+		if copy.S3Uploaded != nil && *copy.S3Uploaded {
 			uploaded++
-			if apiwrite.Bool(copy.Raw("s3_storage_deleted")) {
+			if copy.S3StorageDeleted {
 				deleted++
 			}
 		}
 	}
-	if err := execution.Fill(apiwrite.M("s3_uploaded", uploaded == len(copies), "s3_storage_deleted", uploaded > 0 && deleted == uploaded)); err != nil {
-		return err
-	}
-	return errors.Join(c.Save(execution), c.Commit())
+	summary := apiwrite.M("s3_uploaded", uploaded == len(copies), "s3_storage_deleted", uploaded > 0 && deleted == uploaded)
+	return errors.Join(models.Update(c.Ctx, execution, summary), c.Commit())
 }

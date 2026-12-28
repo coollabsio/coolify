@@ -40,7 +40,7 @@ func (d *deployment) deploySimpleDockerfile() {
 		return
 	}
 	// The image has no commit tag, so only a restart reuses it. A deployment builds the Dockerfile again.
-	if yes(d.row, "restart_only") && !d.forceRebuild {
+	if d.isRestart && !d.forceRebuild {
 		d.findImage()
 		if d.reuseImage() {
 			return

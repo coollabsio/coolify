@@ -277,11 +277,7 @@ func (t *scanTarget) unsavedLink(u *apiwrite.Unit, data apiwrite.Input) (*projec
 	if err := t.placed(u, data); err != nil {
 		return nil, err
 	}
-	environment, err := u.Load("environment", "id=$1", t.Environment.ID)
-	if err != nil {
-		return nil, err
-	}
-	return projectconfig.UnsavedGitLink(newresource.Call(t.c, u), environment, data)
+	return projectconfig.UnsavedGitLink(newresource.Call(t.c, u), t.Environment.ID, data)
 }
 
 func PlanConfigFile(c *webauth.Context) (*webauth.Response, error) {

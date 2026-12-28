@@ -26,6 +26,7 @@ import (
 	"app/internal/serverstate"
 	"app/internal/stopping"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // PartAction is the handler of an action on the part of the service in the route.
@@ -156,15 +157,15 @@ func partsProps(p *resources.Page) ([]inertia.Props, error) {
 			return nil, err
 		}
 		traefik = state != nil && state.ProxyType() == "TRAEFIK"
-		settings, err := p.Unit.ServerSettings(server.ID())
+		settings, err := models.SettingsOf(p.Unit.Ctx, server.ID())
 		if err != nil {
 			return nil, err
 		}
 		if settings != nil {
-			if own := settings.Text("traefik_certificate_resolver"); phpvalue.Filled(own) {
+			if own := phpvalue.OrEmpty(settings.TraefikCertificateResolver); phpvalue.Filled(own) {
 				resolver = own
 			}
-			if own := settings.Text("server_timezone"); own != "" {
+			if own := settings.ServerTimezone; own != "" {
 				zone = own
 			}
 		}

@@ -10,6 +10,7 @@ import (
 	"app/internal/application"
 	"app/internal/compose/php"
 	"app/internal/dockerconf"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/stopping"
 )
@@ -91,7 +92,7 @@ func (d *deployment) rollingUpdate() {
 			d.writeConfigurations(false)
 			d.server = d.mainServer
 		}
-		consistent := yes(d.setting, "is_consistent_container_name_enabled")
+		consistent := d.setting.IsConsistentContainerNameEnabled
 		ports := d.application.Raw("ports_mappings") != nil
 		address := strings.Contains(d.application.Text("custom_docker_run_options"), "--ip")
 		if ports || consistent || d.pullRequest != 0 || address {
@@ -102,11 +103,11 @@ func (d *deployment) rollingUpdate() {
 			if consistent {
 				d.line("Consistent container name feature enabled, rolling update is not supported.")
 			}
-			if consistent && filled(d.setting.Text("custom_internal_name")) {
+			if consistent && filled(phpvalue.OrEmpty(d.setting.CustomInternalName)) {
 				d.line("Custom internal name is set, rolling update is not supported.")
 			}
 			if d.pullRequest != 0 {
-				d.setting.SetRaw("is_consistent_container_name_enabled", true)
+				d.setting.IsConsistentContainerNameEnabled = true
 				d.line("Pull request deployment, rolling update is not supported.")
 			}
 			if address {
@@ -162,10 +163,7 @@ func (d *deployment) waitForProxy() bool {
 		d.line("The proxy labels changed, so the old containers stop without waiting.")
 		return false
 	}
-	seconds := int64(defaultDrainTime)
-	if value := d.setting.Get("rolling_update_drain_seconds"); value != nil {
-		seconds = min(max(apiwrite.Int(value), 0), maxDrainTime)
-	}
+	seconds := min(max(d.setting.RollingUpdateDrainSeconds, 0), maxDrainTime)
 	if seconds == 0 {
 		return false
 	}

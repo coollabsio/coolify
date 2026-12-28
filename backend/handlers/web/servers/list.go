@@ -9,6 +9,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // renderIndex is ServerController::index(). view is the remembered view of the list.
@@ -43,13 +44,8 @@ func renderIndex(c *webauth.Context, view string) (*webauth.Response, error) {
 
 // teamServers returns the servers of the current team in the order of their name.
 func teamServers(c *webauth.Context) ([]*Server, error) {
-	ids := []int64{}
-	if err := each(c, `SELECT id FROM servers WHERE team_id=$1 AND deleted_at IS NULL ORDER BY name`, func(rows *sql.Rows) error {
-		var id int64
-		err := rows.Scan(&id)
-		ids = append(ids, id)
-		return err
-	}, c.Team.ID); err != nil {
+	ids, err := models.Pluck[models.Server, int64](c, "id", "name", "team_id=$1", c.Team.ID)
+	if err != nil {
 		return nil, err
 	}
 	servers := []*Server{}

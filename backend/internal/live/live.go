@@ -55,6 +55,7 @@ type Options struct {
 	Timeout       time.Duration   // $timeout. 0 means the Horizon default of 11 hours.
 	Wait          time.Duration   // A delay() that the class sets itself.
 	Backoff       []time.Duration // backoff(), one entry per attempt; the last one repeats.
+	LocalBackoff  []time.Duration // Replaces Backoff on a development instance.
 	RetryUntil    time.Duration   // retryUntil(), counted from the dispatch. It replaces Tries.
 	MaxExceptions int             // $maxExceptions
 	Unique        *Unique         // ShouldBeUnique

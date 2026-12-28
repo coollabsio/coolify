@@ -15,6 +15,7 @@ import (
 	"app/internal/serverstate"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // Layout is ServerLayout::props(): the serverLayout and navContext props of a server page. page is the route name of the
@@ -32,9 +33,8 @@ func Layout(c *webauth.Context, s *Server, page string) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	var starred bool
-	if err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM stars WHERE user_id=$1 AND starrable_type=$2 AND starrable_id=$3)`,
-		c.User.ID, webaction.ServerClass, s.ID).Scan(&starred); err != nil {
+	starred, err := models.Exists[models.Star](c, "user_id=$1 AND starrable_type=$2 AND starrable_id=$3", c.User.ID, webaction.ServerClass, s.ID)
+	if err != nil {
 		return nil, err
 	}
 	show := func(route string) string { return c.Path(route, "server_uuid", s.UUID) }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -13,7 +12,12 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
+	"app/internal/config"
+	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
+
+	"go.laravel.com/crypt"
 )
 
 var errNoServer = errors.New("the resource has no server")
@@ -29,14 +33,13 @@ func LoadServer(u *apiwrite.Unit, id int64) (*compose.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := u.List("server_setting", "id", "id=$1", server.Settings.ID)
+	settings, err := models.Find[models.ServerSetting](u.Ctx, server.Settings.ID)
 	if err != nil {
 		return nil, err
 	}
-	if len(rows) == 0 {
+	if settings == nil {
 		return nil, errNoServer
 	}
-	settings := rows[0]
 	var raw []byte
 	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT proxy FROM servers WHERE id=$1", id).Scan(&raw); err != nil {
 		return nil, err
@@ -51,20 +54,20 @@ func LoadServer(u *apiwrite.Unit, id int64) (*compose.Server, error) {
 	}
 	kind, _ := proxy.Get("type").(string)
 	s := &compose.Server{
-		IP: server.IP, WildcardDomain: settings.Text("wildcard_domain"), FallbackDomain: fallback, ProxyType: kind,
-		ExactLabels: flag(settings, "generate_exact_labels"), TrafficAnalytics: flag(settings, "is_traffic_analytics_enabled"),
+		IP: server.IP, WildcardDomain: phpvalue.OrEmpty(settings.WildcardDomain), FallbackDomain: fallback, ProxyType: kind,
+		ExactLabels: settings.GenerateExactLabels, TrafficAnalytics: settings.IsTrafficAnalyticsEnabled,
 		CaddyLogAppend: caddySupportsLogAppend(proxy, kind),
 	}
-	if resolver := settings.Text("traefik_certificate_resolver"); !php.Blank(resolver) && resolver != "none" {
+	if resolver := phpvalue.OrEmpty(settings.TraefikCertificateResolver); !php.Blank(resolver) && resolver != "none" {
 		s.CertificateResolver = resolver
 	}
-	if drain := settings.Raw("logdrain_type"); drain != nil {
-		s.LogDrain = logDrain(settings, String(drain))
+	if drain := settings.LogdrainType; drain != nil {
+		s.LogDrain = logDrain(settings, u.Crypt, *drain)
 	}
-	if isDevelopment() && server.IP == "coolify-testing-host" {
+	if config.Get().Local() && server.IP == "coolify-testing-host" {
 		s.HostPaths = []compose.HostPath{
-			{Container: "/data/coolify/backups", Host: developmentVolume("DEV_COOLIFY_BACKUPS_VOLUME", "coolify_dev_backups_data")},
-			{Container: "/data/coolify", Host: developmentVolume("DEV_COOLIFY_DATA_VOLUME", "coolify_dev_coolify_data")},
+			{Container: "/data/coolify/backups", Host: developmentVolume(config.Get().Development.BackupsVolume, "coolify_dev_backups_data")},
+			{Container: "/data/coolify", Host: developmentVolume(config.Get().Development.DataVolume, "coolify_dev_coolify_data")},
 		}
 	}
 	return s, nil
@@ -73,8 +76,7 @@ func LoadServer(u *apiwrite.Unit, id int64) (*compose.Server, error) {
 var volumeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 
 // developmentVolume is devDockerVolumeDataPath(): the testing host uses the Docker daemon of the development machine.
-func developmentVolume(variable, fallback string) string {
-	name := os.Getenv(variable)
+func developmentVolume(name, fallback string) string {
 	if !volumeName.MatchString(name) {
 		name = fallback
 	}
@@ -123,7 +125,7 @@ func CaddyVersion(proxy *php.Array, kind string) (major, minor int) {
 }
 
 // logDrain is generate_log_drain_configuration().
-func logDrain(settings *apiwrite.Record, kind string) *php.Array {
+func logDrain(settings *models.ServerSetting, key *crypt.Encrypter, kind string) *php.Array {
 	if kind != "cloudwatch" {
 		return php.Map("driver", "fluentd", "options", php.Map(
 			"fluentd-address", "tcp://127.0.0.1:24224",
@@ -133,7 +135,8 @@ func logDrain(settings *apiwrite.Record, kind string) *php.Array {
 			"labels", "coolify.projectName,coolify.environmentName,coolify.resourceName,coolify.serviceName",
 		))
 	}
-	config, _ := settings.Get("logdrain_config").(*apiwrite.Map)
+	decoded, _ := apiwrite.Decode([]byte(settings.LogdrainConfig.Text(key)))
+	config, _ := decoded.(*apiwrite.Map)
 	value := func(key string) any {
 		if config == nil {
 			return nil
@@ -156,20 +159,22 @@ func logDrain(settings *apiwrite.Record, kind string) *php.Array {
 
 // fallbackDomain is sslip().
 func fallbackDomain(u *apiwrite.Unit, server *remote.Server) (string, error) {
-	if isDevelopment() && server.ID == 0 {
+	if config.Get().Local() && server.ID == 0 {
 		return "http://127.0.0.1.sslip.io", nil
 	}
 	ip := server.IP
 	if ip == "host.docker.internal" {
 		ip = "localhost"
-		if !isDevelopment() {
-			settings, err := u.List("instance_settings", "id", "id=0")
+		if !config.Get().Local() {
+			settings, err := models.Find[models.InstanceSettings](u.Ctx, 0)
 			if err != nil {
 				return "", err
 			}
-			for _, field := range []string{"public_ipv6", "public_ipv4"} {
-				if len(settings) > 0 && apiwrite.Bool(settings[0].Raw(field)) {
-					ip = settings[0].Text(field)
+			if settings != nil {
+				for _, address := range []*string{settings.PublicIPv6, settings.PublicIPv4} {
+					if text := phpvalue.OrEmpty(address); apiwrite.Bool(text) {
+						ip = text
+					}
 				}
 			}
 		}

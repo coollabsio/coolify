@@ -19,6 +19,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/storageprobe"
+	"app/models"
 )
 
 // Options are the choices of the import form.
@@ -212,7 +213,7 @@ var errKeepRow = errors.New("the test does not change the storage")
 func (i *run) testStorage(id int64) error {
 	message := ""
 	err := i.Service.InTx(i.Ctx, func(u *apiwrite.Unit) error {
-		row, err := u.Load("s3_storage", "id=$1", id)
+		row, err := models.Load[models.S3Storage](u.Ctx, "id=$1", id)
 		if err != nil {
 			return err
 		}

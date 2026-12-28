@@ -17,6 +17,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/application"
+	"app/internal/config"
 	"app/internal/gitsource"
 	"app/internal/inertia"
 	"app/internal/phpserialize"
@@ -25,6 +26,7 @@ import (
 	"app/internal/webauth"
 	"app/internal/webform"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // provider is a kind of git source.
@@ -355,12 +357,12 @@ type endpoints struct {
 
 // readEndpoints reads the addresses of the instance. The IP addresses of Coolify Cloud stay private.
 func readEndpoints(c *webauth.Context, brackets bool) (endpoints, error) {
-	e := endpoints{app: webauth.Setting("APP_URL", "http://localhost")}
+	e := endpoints{app: config.Get().App.URL}
 	err := c.App.DB.QueryRowContext(c, `SELECT COALESCE(fqdn,''),COALESCE(public_ipv4,''),COALESCE(public_ipv6,'') FROM instance_settings WHERE id=0`).Scan(&e.domain, &e.ipv4, &e.ipv6)
 	if c.Cloud() {
 		e.ipv4, e.ipv6 = "", ""
 	}
-	port := ":" + webauth.Setting("APP_PORT", "8000")
+	port := ":" + config.Get().Port
 	if e.ipv4 != "" {
 		e.ipv4 = "http://" + e.ipv4 + port
 	}
@@ -556,7 +558,7 @@ func boolValue(form apiwrite.Input, field string) any {
 // teamKeyRule is Rule::exists('private_keys', 'id') for the keys of a team.
 func teamKeyRule(u *apiwrite.Unit, team any) apiwrite.RuleFunc {
 	return func(_ *apiwrite.Validation, _ string, value any) []string {
-		if found, err := u.Exists("private_keys WHERE id=$1 AND team_id=$2", apiwrite.Int(value), team); err == nil && found {
+		if found, err := models.Exists[models.PrivateKey](u.Ctx, "id=$1 AND team_id=$2", apiwrite.Int(value), team); err == nil && found {
 			return nil
 		}
 		return []string{"The selected :attribute is invalid."}

@@ -13,12 +13,16 @@ import (
 	"testing"
 )
 
-// layers lists for each directory the parts of the module that it must not import. The more general layer never knows its users.
+// layers lists for each directory the packages that it must not import. The more general layer never knows its users. app/models reads
+// with SQL, so no code uses the query builder of Laravel Go.
 var layers = map[string][]string{
-	"internal": {"app/handlers", "app/routes", "app/bootstrap"},
-	"handlers": {"app/routes", "app/bootstrap"},
-	"routes":   {"app/bootstrap"},
+	"internal": {"app/handlers", "app/routes", "app/bootstrap", queryBuilder},
+	"handlers": {"app/routes", "app/bootstrap", queryBuilder},
+	"routes":   {"app/bootstrap", queryBuilder},
+	"models":   {queryBuilder},
 }
+
+const queryBuilder = "go.laravel.com/model"
 
 // TestLayers checks the direction of the imports, and that no handler package registers something on its own: routes/ lists every route.
 func TestLayers(t *testing.T) {
@@ -68,15 +72,15 @@ func TestLayers(t *testing.T) {
 	}
 }
 
-// TestAPIProgramHasNoPages checks that the API program does not contain the handlers of the web pages.
-func TestAPIProgramHasNoPages(t *testing.T) {
-	packages, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "app").Output()
+// TestAPIHasNoPages checks that the API does not depend on the handlers of the web pages.
+func TestAPIHasNoPages(t *testing.T) {
+	packages, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "app/bootstrap").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name := range strings.Lines(string(packages)) {
 		if strings.HasPrefix(name, "app/handlers/web/") {
-			t.Errorf("the API program contains %s", strings.TrimSpace(name))
+			t.Errorf("the API imports %s", strings.TrimSpace(name))
 		}
 	}
 }

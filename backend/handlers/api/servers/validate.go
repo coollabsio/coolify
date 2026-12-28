@@ -3,7 +3,9 @@ package servers
 import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/servers"
+	"app/models"
 )
 
 func Validate(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -70,18 +72,18 @@ func ResetHostKey(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	settings, err := c.ServerSettings(server.ID())
+	settings, err := models.SettingsOf(c.Ctx, server.ID())
 	if err != nil {
 		return nil, err
 	}
-	previous := apiwrite.HostKeyFingerprints(apiwrite.String(settings.Raw("ssh_host_key")))
+	previous := apiwrite.HostKeyFingerprints(phpvalue.OrEmpty(settings.SSHHostKey))
 	changes := apiwrite.M("ssh_host_key", nil, "ssh_host_key_source", nil, "ssh_host_key_trusted_at", nil, "ssh_host_key_pending", nil)
 	if key != "" {
 		changes.Set("ssh_host_key", key)
 		changes.Set("ssh_host_key_source", "manual")
 		changes.Set("ssh_host_key_trusted_at", c.Now())
 	}
-	if err := save(c, settings, changes); err != nil {
+	if err := models.Update(c.Ctx, settings, changes); err != nil {
 		return nil, err
 	}
 	c.StopMaster(server.ID())

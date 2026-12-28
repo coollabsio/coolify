@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -15,10 +14,13 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/notify"
+	"app/internal/phpvalue"
 	"app/internal/stripe"
+	"app/models"
 )
 
 func init() { live.Register("StripeProcessJob", processStripe, live.Options{Tries: 3}) }
@@ -89,36 +91,36 @@ func (e stripeEvent) handle(ctx context.Context) error {
 }
 
 // ofCustomer is the first subscription of the Stripe customer of the event. An event without a customer matches none.
-func (e stripeEvent) ofCustomer(ctx context.Context) (*apiwrite.Record, error) {
+func (e stripeEvent) ofCustomer(ctx context.Context) (*models.Subscription, error) {
 	return e.find(ctx, "stripe_customer_id=$1", e.get("customer"))
 }
 
 // excluded reports a plan that Coolify does not manage.
 func excluded(plan any) bool {
 	id := apiwrite.String(plan)
-	return id != "" && strings.Contains(os.Getenv("STRIPE_EXCLUDED_PLANS"), id)
+	return id != "" && strings.Contains(config.Get().Billing.ExcludedPlans, id)
 }
 
 // admin finds a member of a team. The error tells that the member is not an admin.
-func (e stripeEvent) admin(ctx context.Context, teamID, userID any, more string) (team *apiwrite.Record, err error) {
+func (e stripeEvent) admin(ctx context.Context, teamID, userID any, more string) (team *models.Team, err error) {
 	id, err := strconv.ParseInt(apiwrite.String(teamID), 10, 64)
 	if err != nil {
 		return nil, errors.New("invalid team ID in a Stripe event")
 	}
-	if team, err = e.one(ctx, "team", "id=$1", id); err != nil {
+	if team, err = one[models.Team](ctx, e.billing, id); err != nil {
 		return nil, err
 	}
 	if team == nil {
 		return nil, errors.New(`Attempt to read property "members" on null`)
 	}
-	role, err := e.role(ctx, team.ID(), apiwrite.String(userID))
+	role, err := e.role(ctx, team.ID, apiwrite.String(userID))
 	switch {
 	case err != nil:
 		return nil, err
 	case role == "":
 		return nil, errPHP("Call to a member function isAdmin() on null")
 	case role != "admin" && role != "owner":
-		return nil, fmt.Errorf("User %s is not an admin or owner of team %d, customerid: %s%s.", apiwrite.String(userID), team.ID(), e.text("customer"), more)
+		return nil, fmt.Errorf("User %s is not an admin or owner of team %d, customerid: %s%s.", apiwrite.String(userID), team.ID, e.text("customer"), more)
 	}
 	return team, nil
 }
@@ -134,24 +136,21 @@ func (e stripeEvent) role(ctx context.Context, team int64, user string) (role st
 }
 
 // store creates the subscription of a team, or changes it when update is set.
-func (e stripeEvent) store(ctx context.Context, team int64, update bool, pairs ...any) (subscription *apiwrite.Record, err error) {
+func (e stripeEvent) store(ctx context.Context, team int64, update bool, pairs ...any) (subscription *models.Subscription, err error) {
 	err = e.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		if subscription, err = first(u.List("subscription", "id", "team_id=$1", team)); err != nil {
+		if subscription, err = models.First[models.Subscription](u.Ctx, "id", "team_id=$1", team); err != nil {
 			return err
 		}
 		values := apiwrite.M(pairs...)
 		switch {
 		case subscription == nil:
 			values.Set("team_id", team)
-			subscription, err = u.Create("subscription", values)
+			subscription, err = models.Create[models.Subscription](u.Ctx, values)
 			return err
 		case !update:
 			return nil
 		}
-		if err := subscription.Fill(values); err != nil {
-			return err
-		}
-		return u.Save(subscription)
+		return models.Update(u.Ctx, subscription, values)
 	})
 	return subscription, err
 }
@@ -171,10 +170,10 @@ func (e stripeEvent) checkoutCompleted(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := e.store(ctx, team.ID(), true, "stripe_subscription_id", subscription, "stripe_customer_id", e.get("customer"), "stripe_invoice_paid", true, "stripe_past_due", false); err != nil {
+	if _, err := e.store(ctx, team.ID, true, "stripe_subscription_id", subscription, "stripe_customer_id", e.get("customer"), "stripe_invoice_paid", true, "stripe_past_due", false); err != nil {
 		return err
 	}
-	log.Printf("Stripe subscription checkout completed: team %d", team.ID())
+	log.Printf("Stripe subscription checkout completed: team %d", team.ID)
 	return nil
 }
 
@@ -191,17 +190,17 @@ func (e stripeEvent) checkoutExpired(ctx context.Context) error {
 	if err != nil {
 		return errors.New("invalid team ID in a Stripe event")
 	}
-	team, err := e.one(ctx, "team", "id=$1", id)
+	team, err := one[models.Team](ctx, e.billing, id)
 	if err != nil || team == nil {
 		return err
 	}
-	if role, err := e.role(ctx, team.ID(), user); err != nil || role != "admin" && role != "owner" {
+	if role, err := e.role(ctx, team.ID, user); err != nil || role != "admin" && role != "owner" {
 		return err
 	}
 	// One reminder per team in 7 days, also when Stripe delivers several expired sessions at once.
 	now := e.Now().UTC()
 	claimed, err := e.DB.ExecContext(ctx, `UPDATE subscriptions SET stripe_checkout_reminder_sent_at=$2,updated_at=$2 WHERE team_id=$1 AND NOT stripe_invoice_paid
- AND (stripe_checkout_reminder_sent_at IS NULL OR stripe_checkout_reminder_sent_at<$3)`, team.ID(), now.Format(time.DateTime), now.AddDate(0, 0, -7).Format(time.DateTime))
+ AND (stripe_checkout_reminder_sent_at IS NULL OR stripe_checkout_reminder_sent_at<$3)`, team.ID, now.Format(time.DateTime), now.AddDate(0, 0, -7).Format(time.DateTime))
 	if err != nil {
 		return err
 	}
@@ -224,7 +223,7 @@ func (e stripeEvent) invoicePaid(ctx context.Context) error {
 	if err != nil || subscription == nil {
 		return err
 	}
-	if !filled(subscription, "stripe_subscription_id") {
+	if !truthy(subscription.StripeSubscriptionID) {
 		return e.verify(ctx, subscription, checkAgain)
 	}
 	if err := e.confirmPaid(ctx, subscription); err != nil {
@@ -236,8 +235,8 @@ func (e stripeEvent) invoicePaid(ctx context.Context) error {
 	return nil
 }
 
-func (e stripeEvent) confirmPaid(ctx context.Context, subscription *apiwrite.Record) error {
-	remote, err := e.stripe.Get(ctx, subscriptions, subscription.Text("stripe_subscription_id"))
+func (e stripeEvent) confirmPaid(ctx context.Context, subscription *models.Subscription) error {
+	remote, err := e.stripe.Get(ctx, subscriptions, phpvalue.OrEmpty(subscription.StripeSubscriptionID))
 	if err != nil {
 		return err
 	}
@@ -267,9 +266,9 @@ func (e stripeEvent) invoiceFailed(ctx context.Context) error {
 	if team == nil {
 		return errors.New("No team found in Coolify for customer: " + e.text("customer"))
 	}
-	paid := filled(subscription, "stripe_invoice_paid")
+	paid := subscription.StripeInvoicePaid
 	warn := func(delay time.Duration) error {
-		return e.push(ctx, "SubscriptionInvoiceFailedJob", delay, handoff.Args{"team": handoff.Model("Team", team.ID())})
+		return e.push(ctx, "SubscriptionInvoiceFailedJob", delay, handoff.Args{"team": handoff.Model("Team", team.ID)})
 	}
 	if intent := e.get("payment_intent"); apiwrite.Bool(intent) {
 		// Without an answer of Stripe the warning goes out.
@@ -278,8 +277,7 @@ func (e stripeEvent) invoiceFailed(ctx context.Context) error {
 			if slices.Contains([]string{"processing", "succeeded", "requires_action", "requires_confirmation"}, status) {
 				return nil
 			}
-			created, err := time.Parse(time.DateTime, apiwrite.String(subscription.Raw("created_at")))
-			if err == nil && !paid && e.Now().Sub(created) < 5*time.Minute {
+			if created := subscription.CreatedAt; created != nil && !paid && e.Now().Sub(*created) < 5*time.Minute {
 				return warn(time.Minute)
 			}
 		}
@@ -307,14 +305,14 @@ func (e stripeEvent) subscriptionCreated(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	subscription, err := e.store(ctx, team.ID(), false, "stripe_subscription_id", id, "stripe_customer_id", customer, "stripe_invoice_paid", false)
+	subscription, err := e.store(ctx, team.ID, false, "stripe_subscription_id", id, "stripe_customer_id", customer, "stripe_invoice_paid", false)
 	if err != nil {
 		return err
 	}
-	if subscription.Raw("stripe_customer_id") != customer {
-		return fmt.Errorf("Stripe customer ID mismatch for team %s: stored %s, event %s.", apiwrite.String(teamID), subscription.Text("stripe_customer_id"), apiwrite.String(customer))
+	if anyText(subscription.StripeCustomerID) != customer {
+		return fmt.Errorf("Stripe customer ID mismatch for team %s: stored %s, event %s.", apiwrite.String(teamID), phpvalue.OrEmpty(subscription.StripeCustomerID), apiwrite.String(customer))
 	}
-	if filled(subscription, "stripe_subscription_id") {
+	if truthy(subscription.StripeSubscriptionID) {
 		return nil
 	}
 	return e.update(ctx, subscription, "stripe_subscription_id", id)
@@ -359,7 +357,7 @@ func (e stripeEvent) subscriptionUpdated(ctx context.Context) error {
 		}
 	}
 	// A paying row follows only the subscription it has recorded, not another subscription of the same customer or team.
-	if apiwrite.Paying(subscription) && filled(subscription, "stripe_subscription_id") && subscription.Raw("stripe_subscription_id") != id {
+	if isPaying(subscription) && truthy(subscription.StripeSubscriptionID) && *subscription.StripeSubscriptionID != id {
 		return nil
 	}
 	team, err := e.team(ctx, subscription)
@@ -375,16 +373,16 @@ func (e stripeEvent) subscriptionUpdated(ctx context.Context) error {
 		"stripe_plan_id", plan, "stripe_cancel_at_period_end", e.get("cancel_at_period_end")); err != nil {
 		return err
 	}
-	if !filled(subscription, "stripe_subscription_id") && filled(subscription, "stripe_invoice_paid") {
+	if !truthy(subscription.StripeSubscriptionID) && subscription.StripeInvoicePaid {
 		if err := e.verify(ctx, subscription, 0); err != nil {
 			return err
 		}
 	}
-	return e.follow(ctx, subscription, team, status, subscription.Raw("stripe_subscription_id") == id)
+	return e.follow(ctx, subscription, team, status, anyText(subscription.StripeSubscriptionID) == id)
 }
 
 // follow saves the status of the subscription. own tells that the row has recorded this subscription.
-func (e stripeEvent) follow(ctx context.Context, subscription, team *apiwrite.Record, status string, own bool) error {
+func (e stripeEvent) follow(ctx context.Context, subscription *models.Subscription, team *models.Team, status string, own bool) error {
 	var values []any
 	switch status {
 	case "paused", "incomplete_expired", "unpaid":
@@ -405,7 +403,7 @@ func (e stripeEvent) follow(ctx context.Context, subscription, team *apiwrite.Re
 	if team == nil {
 		return errors.New("No team found in Coolify for customer: " + e.text("customer"))
 	}
-	return e.ended(ctx, team.ID(), subscription)
+	return e.ended(ctx, team.ID, subscription)
 }
 
 func (e stripeEvent) subscriptionDeleted(ctx context.Context) error {
@@ -432,7 +430,7 @@ func (e stripeEvent) subscriptionDeleted(ctx context.Context) error {
 	if team == nil {
 		return errors.New("No team found in Coolify for customer: " + apiwrite.String(customer))
 	}
-	return e.ended(ctx, team.ID(), subscription)
+	return e.ended(ctx, team.ID, subscription)
 }
 
 // fraudWarning refunds the charge and cancels every subscription of the email,
@@ -477,16 +475,12 @@ func (e stripeEvent) fraudWarning(ctx context.Context) error {
 	if len(kept) > 0 {
 		notify.Internal(ctx, e.Deps, "Early fraud warning: subscriptions of the same email not canceled, their teams have other owners: "+strings.Join(kept, ", ")+". Email: "+email+", "+about)
 	}
-	var stored []*apiwrite.Record
-	err = e.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		stored, err = u.List("subscription", "id", "stripe_customer_id=$1 AND stripe_subscription_id IS NOT NULL", customer)
-		return err
-	})
+	stored, err := models.List[models.Subscription](e.Write.Context(ctx), "id", "stripe_customer_id=$1 AND stripe_subscription_id IS NOT NULL", customer)
 	if err != nil {
 		return err
 	}
 	for _, subscription := range stored {
-		if id := subscription.Text("stripe_subscription_id"); !slices.Contains(cancel, id) {
+		if id := phpvalue.OrEmpty(subscription.StripeSubscriptionID); !slices.Contains(cancel, id) {
 			cancel = append(cancel, id)
 		}
 	}
@@ -523,7 +517,7 @@ func (e stripeEvent) unrelatedTeam(ctx context.Context, subscription *apiwrite.M
 	}
 	var team int64
 	if recorded != nil {
-		team = apiwrite.Int(recorded.Raw("team_id"))
+		team = recorded.TeamID
 	} else if team, err = strconv.ParseInt(apiwrite.String(member(subscription, "metadata", "team_id")), 10, 64); err != nil {
 		return false, nil
 	}

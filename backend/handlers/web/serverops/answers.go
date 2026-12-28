@@ -5,9 +5,7 @@ import (
 	"html"
 	"net/http"
 	"strings"
-	"time"
 
-	"app/handlers/web/servers"
 	"app/internal/apiwrite"
 	"app/internal/compose/yaml"
 	"app/internal/dns"
@@ -125,9 +123,4 @@ func flashToast(c *webauth.Context, kind, html string) {
 		title = "Success"
 	}
 	c.Flash("toast", map[string]any{"type": kind, "title": title, "description": html})
-}
-
-// moment is a time column of a record of apiwrite, which has a space between the date and the time.
-func moment(value any) time.Time {
-	return servers.Time(strings.Replace(apiwrite.String(value), " ", "T", 1))
 }

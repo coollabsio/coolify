@@ -8,17 +8,22 @@ import (
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/outbound"
+	"app/models"
 )
 
 // Test is S3Storage::testConnection(shouldSave: true). It returns the message for the user, or "". It commits the unit
 // before slow work. settingsURL is route('settings.advanced'). Only a test that an admin started accepts and saves the
 // host key of a new SFTP server.
-func Test(u *apiwrite.Unit, d *live.Deps, settingsURL string, storage *apiwrite.Record, acceptNewHostKey bool) (string, error) {
-	message, err := test(u, d, settingsURL, storage, acceptNewHostKey, true)
+func Test(u *apiwrite.Unit, d *live.Deps, settingsURL string, storage *models.S3Storage, acceptNewHostKey bool) (string, error) {
+	record, err := models.Record(u.Ctx, storage)
 	if err != nil {
 		return "", err
 	}
-	return message, u.Save(storage)
+	message, err := test(u, d, settingsURL, record, acceptNewHostKey, true)
+	if err != nil {
+		return "", err
+	}
+	return message, u.Save(record)
 }
 
 // Check is S3Storage::testConnection(acceptNewHostKey: true) of a storage with values of a form. It changes only the
@@ -84,11 +89,11 @@ func probeStorage(u *apiwrite.Unit, settingsURL string, storage *apiwrite.Record
 		return errors.New(HostKeyMissing), nil
 	}
 	if s.Type == "sftp" && storage.Raw("private_key_id") != nil {
-		key, err := u.Load("private_key", "id=$1", storage.Raw("private_key_id"))
+		key, err := models.Lock[models.PrivateKey](u.Ctx, apiwrite.Int(storage.Raw("private_key_id")))
 		if err != nil {
 			return nil, err
 		}
-		s.PrivateKey = key.Text("private_key")
+		s.PrivateKey = key.PrivateKey.Text(u.Crypt)
 	}
 	// The test can take a minute, so it must not keep the transaction open.
 	if err := u.Commit(); err != nil {
@@ -139,7 +144,7 @@ func mailStorageError(u *apiwrite.Unit, d *live.Deps, storage *apiwrite.Record, 
 	if rows.Err() != nil {
 		return failed()
 	}
-	mail := notify.StorageError(storage.Text("name"), notify.BaseURL(settings)+"/storages/"+storage.UUID(), reason)
+	mail := notify.StorageError(storage.Text("name"), notify.BaseURLOf(settings)+"/storages/"+storage.UUID(), reason)
 	for _, email := range emails {
 		if notify.SendInstance(u.Ctx, d, settings, mail, true, email, "") != nil {
 			return failed()

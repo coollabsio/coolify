@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"app/internal/apiwrite"
@@ -15,6 +16,7 @@ import (
 	"app/internal/cryptreader"
 	"app/internal/envvars"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 const (
@@ -152,8 +154,8 @@ func (a *Application) snapshot() (*apiwrite.Map, error) {
 const previewBuildKey = "preview_build_hash"
 
 // previewBuildVariables are the preview variables that can have an effect on the server that builds.
-func previewBuildVariables(u *apiwrite.Unit, app *apiwrite.Record) ([]*apiwrite.Record, error) {
-	return u.List("environment_variable", `key COLLATE "C",id`, `resourceable_type=$1 AND resourceable_id=$2 AND is_preview AND key<>ALL($3)
+func previewBuildVariables(u *apiwrite.Unit, app *apiwrite.Record) ([]*models.EnvironmentVariable, error) {
+	return models.List[models.EnvironmentVariable](u.Ctx, `key COLLATE "C",id`, `resourceable_type=$1 AND resourceable_id=$2 AND is_preview AND key<>ALL($3)
  AND (is_buildtime OR key LIKE 'NIXPACKS%' OR key LIKE 'RAILPACK%')`, app.Model.Class, app.ID(), startVariables)
 }
 
@@ -308,11 +310,11 @@ func (a *Application) environmentItems() (environment, shared []any, err error) 
 	if err != nil {
 		return nil, nil, err
 	}
-	variables, err := a.unit.List("environment_variable", "id", "resourceable_type=$1 AND resourceable_id=$2 AND is_preview=false", a.Model.Class, a.ID())
+	variables, err := models.List[models.EnvironmentVariable](a.unit.Ctx, "id", "resourceable_type=$1 AND resourceable_id=$2 AND is_preview=false", a.Model.Class, a.ID())
 	if err != nil {
 		return nil, nil, err
 	}
-	slices.SortStableFunc(variables, func(x, y *apiwrite.Record) int { return compareNatural(x.Text("key"), y.Text("key")) })
+	slices.SortStableFunc(variables, func(x, y *models.EnvironmentVariable) int { return compareNatural(x.Key, y.Key) })
 	for _, variable := range variables {
 		value, err := envvars.Value(a.unit, variable)
 		if err != nil {
@@ -323,7 +325,7 @@ func (a *Application) environmentItems() (environment, shared []any, err error) 
 			return nil, nil, err
 		}
 		entry := one.entry()
-		entry.Set("variable_uuid", variable.Raw("uuid"))
+		entry.Set("variable_uuid", variable.UUID)
 		environment = append(environment, entry)
 
 		// A shared variable can change without a change of the variable that references it.
@@ -347,32 +349,32 @@ func (a *Application) environmentItems() (environment, shared []any, err error) 
 	return environment, shared, nil
 }
 
-func variableItem(variable *apiwrite.Record, value *string) (item, error) {
-	key := variable.Text("key")
+func variableItem(variable *models.EnvironmentVariable, value *string) (item, error) {
+	key := variable.Key
+	on := map[string]bool{"is_multiline": variable.IsMultiline, "is_literal": variable.IsLiteral, "is_buildtime": variable.IsBuildtime, "is_runtime": variable.IsRuntime}
 	hash, err := sensitiveHash(anyText(value))
 	if err != nil {
 		return item{}, err
 	}
 	compared := apiwrite.M("value_hash", hash)
 	for _, name := range []string{"is_multiline", "is_literal", "is_buildtime", "is_runtime"} {
-		compared.Set(name, variable.Get(name))
+		compared.Set(name, on[name])
 	}
-	services := variable.Get("compose_services")
+	services := variable.ComposeServices.Decode()
 	if services != nil {
 		compared.Set("compose_services", services)
 	}
 	if hash, err = sensitiveHash(sortedDeep(compared)); err != nil {
 		return item{}, err
 	}
-	on := func(name string) bool { return apiwrite.Bool(variable.Get(name)) }
 	i := item{key: key, label: key, impact: forRedeploy, compare: hash}
-	if on("is_buildtime") {
+	if variable.IsBuildtime {
 		i.impact = forBuild
 	}
-	if on("is_shown_once") {
+	if variable.IsShownOnce {
 		var flags []string
 		for _, flag := range [][2]string{{"is_buildtime", "build-time"}, {"is_runtime", "runtime"}, {"is_multiline", "multiline"}, {"is_literal", "literal"}} {
-			if on(flag[0]) {
+			if on[flag[0]] {
 				flags = append(flags, flag[1])
 			}
 		}
@@ -392,7 +394,7 @@ func variableItem(variable *apiwrite.Record, value *string) (item, error) {
 	}
 	for _, flag := range [][2]string{{"is_buildtime", "Available at build: "}, {"is_runtime", "Available at runtime: "}, {"is_multiline", "Multiline: "}, {"is_literal", "Literal: "}} {
 		state := "disabled"
-		if on(flag[0]) {
+		if on[flag[0]] {
 			state = "enabled"
 		}
 		lines = append(lines, flag[1]+state)
@@ -423,35 +425,35 @@ func (a *Application) storageItems() ([]any, error) {
 		out = append(out, i.entry())
 		return err
 	}
-	volumes, err := a.unit.List("local_persistent_volume", "id", "resource_type=$1 AND resource_id=$2", a.Model.Class, a.ID())
+	volumes, err := models.List[models.LocalPersistentVolume](a.unit.Ctx, "id", "resource_type=$1 AND resource_id=$2", a.Model.Class, a.ID())
 	if err != nil {
 		return nil, err
 	}
 	preview := previewVolume(a.UUID())
 	for _, volume := range volumes {
-		label, source := "Directory mount", volume.Get("host_path")
+		label, source := "Directory mount", anyText(volume.HostPath)
 		if apiwrite.Blank(source) {
-			if label = "Volume mount"; preview.MatchString(volume.Text("name")) {
+			if label = "Volume mount"; preview.MatchString(volume.Name) {
 				continue
 			}
 		}
 		if !apiwrite.Bool(source) {
-			source = volume.Get("name")
+			source = volume.Name
 		}
-		if err := add("volume_"+volume.Text("id"), label, source, volume.Get("mount_path")); err != nil {
+		if err := add("volume_"+strconv.FormatInt(volume.ID, 10), label, source, volume.MountPath); err != nil {
 			return nil, err
 		}
 	}
-	files, err := a.unit.List("local_file_volume", "id", "resource_type=$1 AND resource_id=$2", a.Model.Class, a.ID())
+	files, err := models.List[models.LocalFileVolume](a.unit.Ctx, "id", "resource_type=$1 AND resource_id=$2", a.Model.Class, a.ID())
 	if err != nil {
 		return nil, err
 	}
 	for _, file := range files {
 		label := "File mount"
-		if apiwrite.Bool(file.Get("is_directory")) {
+		if file.IsDirectory {
 			label = "Directory mount"
 		}
-		if err := add("file_"+file.Text("id"), label, file.Get("fs_path"), file.Get("mount_path")); err != nil {
+		if err := add("file_"+strconv.FormatInt(file.ID, 10), label, file.FsPath, anyText(file.MountPath)); err != nil {
 			return nil, err
 		}
 	}
@@ -550,11 +552,11 @@ func BuildItems(u *apiwrite.Unit, app *apiwrite.Record) (*php.Array, error) {
 }
 
 // StoredSnapshot is configuration_snapshot of a deployment, nil without one. An older one is not encrypted.
-func StoredSnapshot(u *apiwrite.Unit, deployment *apiwrite.Record) *apiwrite.Map {
-	raw := apiwrite.String(deployment.Raw("configuration_snapshot"))
-	if raw == "" {
+func StoredSnapshot(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue) *apiwrite.Map {
+	if deployment.ConfigurationSnapshot == nil || *deployment.ConfigurationSnapshot == "" {
 		return nil
 	}
+	raw := string(*deployment.ConfigurationSnapshot)
 	if text, err := cryptreader.String(u.Crypt, raw); err == nil {
 		raw = text
 	}
@@ -565,8 +567,8 @@ func StoredSnapshot(u *apiwrite.Unit, deployment *apiwrite.Record) *apiwrite.Map
 	return nil
 }
 
-func lastFinished(u *apiwrite.Unit, app *apiwrite.Record, pullRequest int64, where string, args ...any) (*apiwrite.Record, error) {
-	rows, err := u.List("application_deployment_queue", "created_at DESC,id DESC LIMIT 1", "application_id=$1 AND status='finished' AND pull_request_id=$2"+where,
+func lastFinished(u *apiwrite.Unit, app *apiwrite.Record, pullRequest int64, where string, args ...any) (*models.ApplicationDeploymentQueue, error) {
+	rows, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "created_at DESC,id DESC LIMIT 1", "application_id=$1 AND status='finished' AND pull_request_id=$2"+where,
 		append([]any{apiwrite.String(app.ID()), pullRequest}, args...)...)
 	if err != nil || len(rows) == 0 {
 		return nil, err
@@ -627,15 +629,18 @@ func HasBuildSettings(app *apiwrite.Record, current, snapshot *apiwrite.Map) (bo
 
 // previewBuildChanged compares by time. It finds a change while an earlier deployment waited in the queue. A push checks
 // the preview variables too: its deployment would become the last one, and hide the change from the next preview.
-func previewBuildChanged(u *apiwrite.Unit, app, last *apiwrite.Record) (bool, error) {
-	since := last.Raw("created_at")
+func previewBuildChanged(u *apiwrite.Unit, app *apiwrite.Record, last *models.ApplicationDeploymentQueue) (bool, error) {
+	var since any
+	if last.CreatedAt != nil {
+		since = last.CreatedAt.Format(time.DateTime)
+	}
 	variables, err := previewBuildVariables(u, app)
 	if err != nil || len(variables) == 0 {
 		return false, err
 	}
 	shared := false
 	for _, variable := range variables {
-		if changed, err := u.Exists("environment_variables WHERE id=$1 AND updated_at>=$2", variable.ID(), since); err != nil || changed {
+		if changed, err := models.Exists[models.EnvironmentVariable](u.Ctx, "id=$1 AND updated_at>=$2", variable.ID, since); err != nil || changed {
 			return changed, err
 		}
 		value, err := envvars.Value(u, variable)
@@ -660,9 +665,9 @@ func Snapshot(u *apiwrite.Unit, app *apiwrite.Record) (*apiwrite.Map, error) {
 	return opened.snapshot()
 }
 
-// MarkDeploymentApplied is markDeploymentConfigurationApplied($deployment). The caller refreshed both records. started is
+// MarkDeploymentApplied is markDeploymentConfigurationApplied($deployment). The caller refreshed both. started is
 // nil, or the configuration at the start: it is stored when a user changed the build settings during the deployment.
-func MarkDeploymentApplied(u *apiwrite.Unit, app, deployment *apiwrite.Record, started *apiwrite.Map) error {
+func MarkDeploymentApplied(u *apiwrite.Unit, app *apiwrite.Record, deployment *models.ApplicationDeploymentQueue, started *apiwrite.Map) error {
 	opened, err := Open(u, app)
 	if err != nil {
 		return err
@@ -683,7 +688,7 @@ func MarkDeploymentApplied(u *apiwrite.Unit, app, deployment *apiwrite.Record, s
 	if err != nil {
 		return err
 	}
-	last, err := lastFinished(u, app, apiwrite.Int(deployment.Raw("pull_request_id")), " AND id<>$3 AND configuration_snapshot IS NOT NULL", deployment.ID())
+	last, err := lastFinished(u, app, deployment.PullRequestID, " AND id<>$3 AND configuration_snapshot IS NOT NULL", deployment.ID)
 	if err != nil {
 		return err
 	}
@@ -697,10 +702,7 @@ func MarkDeploymentApplied(u *apiwrite.Unit, app, deployment *apiwrite.Record, s
 			diff = change.toArray()
 		}
 	}
-	if err := deployment.Fill(apiwrite.M("configuration_hash", hash, "configuration_snapshot", snapshot, "configuration_diff", diff)); err != nil {
-		return err
-	}
-	if err := u.Save(deployment); err != nil {
+	if err := models.Update(u.Ctx, deployment, apiwrite.M("configuration_hash", hash, "configuration_snapshot", snapshot, "configuration_diff", diff)); err != nil {
 		return err
 	}
 	if err := app.Set("config_hash", hash); err != nil {

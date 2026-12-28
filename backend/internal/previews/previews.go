@@ -14,9 +14,11 @@ import (
 	"app/internal/composestore"
 	"app/internal/deployqueue"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/stopping"
+	"app/models"
 )
 
 const kind = "application_preview"
@@ -31,8 +33,11 @@ func init() {
 		if preview.Raw("fqdn") == preview.Original("fqdn") {
 			return nil
 		}
-		fqdn, ports := compose.NormalizeDomainPorts(textOrNil(preview, "fqdn"), array(preview, "domain_port_overrides"))
-		return setDomain(preview, fqdn, ports)
+		domain, err := domainAttributes(compose.NormalizeDomainPorts(textOrNil(preview, "fqdn"), array(preview, "domain_port_overrides")))
+		if err != nil {
+			return err
+		}
+		return preview.Fill(domain)
 	})
 }
 
@@ -49,31 +54,30 @@ func array(rec *apiwrite.Record, field string) *php.Array {
 	return value
 }
 
-func setDomain(preview *apiwrite.Record, fqdn *string, ports *php.Array) error {
-	var domain, overrides any
-	if fqdn != nil {
-		domain = *fqdn
-	}
+func domainAttributes(fqdn *string, ports *php.Array) (*apiwrite.Map, error) {
+	var overrides any
 	if ports != nil {
 		value, err := apiwrite.Decode([]byte(php.EncodeJSON(ports)))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		overrides = value
 	}
-	if err := preview.Set("fqdn", domain); err != nil {
-		return err
-	}
-	return preview.Set("domain_port_overrides", overrides)
+	return apiwrite.M("fqdn", phpvalue.Nullable(fqdn), "domain_port_overrides", overrides), nil
 }
 
 // Find reads the preview of a pull request. It is nil when none exists.
-func Find(u *apiwrite.Unit, app *apiwrite.Record, pullRequest int64) (*apiwrite.Record, error) {
-	found, err := u.List(kind, "id", "application_id=$1 AND pull_request_id=$2", app.ID(), pullRequest)
-	if err != nil || len(found) == 0 {
-		return nil, err
+func Find(u *apiwrite.Unit, app *apiwrite.Record, pullRequest int64) (*models.ApplicationPreview, error) {
+	return models.First[models.ApplicationPreview](u.Ctx, "id", "application_id=$1 AND pull_request_id=$2", app.ID(), pullRequest)
+}
+
+// PortOverrides are the ports of the domains, nil without the column.
+func PortOverrides(preview *models.ApplicationPreview) *php.Array {
+	if preview.DomainPortOverrides == nil {
+		return nil
 	}
-	return found[0], nil
+	ports, _ := php.DecodeJSON(string(*preview.DomainPortOverrides)).(*php.Array)
+	return ports
 }
 
 // PullRequest is a pull or merge request as a Git provider reports it.
@@ -87,13 +91,13 @@ type PullRequest struct {
 
 // Open creates the preview when it does not exist and gives it a domain. It then
 // records where the pull request comes from: a fork needs an approval.
-func Open(u *apiwrite.Unit, app *apiwrite.Record, pr PullRequest) (*apiwrite.Record, error) {
+func Open(u *apiwrite.Unit, app *apiwrite.Record, pr PullRequest) (*models.ApplicationPreview, error) {
 	preview, err := Find(u, app, pr.ID)
 	if err != nil {
 		return nil, err
 	}
 	if preview == nil {
-		preview, err = u.Create(kind, apiwrite.M("git_type", pr.Provider, "application_id", app.ID(), "pull_request_id", pr.ID, "pull_request_html_url", pr.URL))
+		preview, err = models.Create[models.ApplicationPreview](u.Ctx, apiwrite.M("git_type", pr.Provider, "application_id", app.ID(), "pull_request_id", pr.ID, "pull_request_html_url", pr.URL))
 		if err == nil {
 			err = GenerateDomain(u, app, preview, compose.PreviewDomains{})
 		}
@@ -106,34 +110,23 @@ func Open(u *apiwrite.Unit, app *apiwrite.Record, pr PullRequest) (*apiwrite.Rec
 
 // RecordOrigin is recordSameRepository() and markForkPullRequest(). A pending
 // approval of an older commit becomes invalid at once.
-func RecordOrigin(u *apiwrite.Unit, preview *apiwrite.Record, fork bool, commit string) error {
-	for _, column := range []struct {
-		name  string
-		value bool
-	}{{"is_same_repository", !fork}, {"is_fork_pull_request", fork}} {
-		if preview.Get(column.name) == column.value {
-			continue
-		}
-		if err := preview.Set(column.name, column.value); err != nil {
-			return err
-		}
-		if err := u.Save(preview); err != nil {
-			return err
-		}
+func RecordOrigin(u *apiwrite.Unit, preview *models.ApplicationPreview, fork bool, commit string) error {
+	if err := models.Update(u.Ctx, preview, apiwrite.M("is_same_repository", !fork, "is_fork_pull_request", fork)); err != nil {
+		return err
 	}
 	// Laravel's query builder adds updated_at to the update.
 	_, err := u.Tx.ExecContext(u.Ctx, `UPDATE application_previews SET pending_approval_commit=NULL,updated_at=$3
  WHERE id=$1 AND pending_approval_commit IS NOT NULL AND pending_approval_commit<>$2 AND deleted_at IS NULL`,
-		preview.ID(), strings.ToLower(commit), u.Now().Format("2006-01-02 15:04:05"))
+		preview.ID, strings.ToLower(commit), u.Now().Format("2006-01-02 15:04:05"))
 	return err
 }
 
 // GenerateDomain is generate_preview_fqdn(), or generate_preview_fqdn_compose()
 // for a Compose application.
-func GenerateDomain(u *apiwrite.Unit, app, preview *apiwrite.Record, options compose.PreviewDomains) error {
+func GenerateDomain(u *apiwrite.Unit, app *apiwrite.Record, preview *models.ApplicationPreview, options compose.PreviewDomains) error {
 	state := &compose.Preview{
-		ID: int(preview.ID()), PullRequestID: int(apiwrite.Int(preview.Raw("pull_request_id"))),
-		FQDN: textOrNil(preview, "fqdn"), DomainPortOverrides: array(preview, "domain_port_overrides"), ComposeDomains: textOrNil(preview, "docker_compose_domains"),
+		ID: int(preview.ID), PullRequestID: int(preview.PullRequestID),
+		FQDN: preview.FQDN, DomainPortOverrides: PortOverrides(preview), ComposeDomains: preview.DockerComposeDomains,
 	}
 	if app.Raw("build_pack") == "dockercompose" {
 		loaded, err := composestore.LoadApplication(u, app)
@@ -144,9 +137,6 @@ func GenerateDomain(u *apiwrite.Unit, app, preview *apiwrite.Record, options com
 			return err
 		}
 		if err := loaded.Save(); err != nil {
-			return err
-		}
-		if err := preview.Set("docker_compose_domains", *state.ComposeDomains); err != nil {
 			return err
 		}
 	} else {
@@ -168,10 +158,12 @@ func GenerateDomain(u *apiwrite.Unit, app, preview *apiwrite.Record, options com
 			return err
 		}
 	}
-	if err := setDomain(preview, state.FQDN, state.DomainPortOverrides); err != nil {
+	changes, err := domainAttributes(state.FQDN, state.DomainPortOverrides)
+	if err != nil {
 		return err
 	}
-	return u.Save(preview)
+	changes.Set("docker_compose_domains", phpvalue.Nullable(state.ComposeDomains))
+	return models.Update(u.Ctx, preview, changes)
 }
 
 func serverOf(u *apiwrite.Unit, app *apiwrite.Record) (id int64, err error) {
@@ -192,7 +184,7 @@ type Closed struct {
 // Close is CleanupPreviewDeployment::run(): it cancels the deployments of the
 // pull request, removes its containers and starts the job that deletes the
 // preview. preview can be nil. It commits the rows before each SSH command.
-func Close(u *apiwrite.Unit, app, preview *apiwrite.Record, pullRequest int64) (Closed, error) {
+func Close(u *apiwrite.Unit, app *apiwrite.Record, preview *models.ApplicationPreview, pullRequest int64) (Closed, error) {
 	var result Closed
 	// GitHub must not show a closed pull request as deployed, also when the server is down.
 	if err := deactivate(u, app, pullRequest); err != nil {
@@ -214,13 +206,13 @@ func Close(u *apiwrite.Unit, app, preview *apiwrite.Record, pullRequest int64) (
 		return result, nil
 	}
 
-	active, err := u.List("application_deployment_queue", "id", "application_id=$1 AND pull_request_id=$2 AND status IN ('queued','in_progress')", strconv.FormatInt(app.ID(), 10), pullRequest)
+	active, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "id", "application_id=$1 AND pull_request_id=$2 AND status IN ('queued','in_progress')", strconv.FormatInt(app.ID(), 10), pullRequest)
 	if err != nil {
 		return result, err
 	}
 	for _, deployment := range active {
 		if err := cancel(u, deployment); err != nil {
-			log.Printf("cannot cancel deployment %d of a closed pull request", deployment.ID())
+			log.Printf("cannot cancel deployment %d of a closed pull request", deployment.ID)
 			if err := u.Restart(); err != nil {
 				return result, err
 			}
@@ -230,13 +222,13 @@ func Close(u *apiwrite.Unit, app, preview *apiwrite.Record, pullRequest int64) (
 		if err := u.Commit(); err != nil {
 			return result, err
 		}
-		removeHelper(u, server, deployment.Text("deployment_uuid"))
+		removeHelper(u, server, deployment.DeploymentUUID)
 	}
 	if err := u.Commit(); err != nil {
 		return result, err
 	}
 	if result.CancelledDeployments > 0 {
-		if err := deployqueue.Advance(u, app, id); err != nil {
+		if err := deployqueue.Advance(u, app, new(id)); err != nil {
 			log.Print("cannot advance the deployment queue after closing a preview")
 			if err := u.Restart(); err != nil {
 				return result, err
@@ -255,25 +247,22 @@ func Close(u *apiwrite.Unit, app, preview *apiwrite.Record, pullRequest int64) (
 		}
 	}
 	if preview != nil {
-		u.Dispatch(handoff.Job{Class: `App\Jobs\DeleteResourceJob`, Args: handoff.Args{"resource": handoff.Model("ApplicationPreview", preview.ID())}})
+		u.Dispatch(handoff.Job{Class: `App\Jobs\DeleteResourceJob`, Args: handoff.Args{"resource": handoff.Model("ApplicationPreview", preview.ID)}})
 	}
 	return result, nil
 }
 
 // deactivate is SyncGithubDeploymentJob::deactivatePullRequest().
 func deactivate(u *apiwrite.Unit, app *apiwrite.Record, pullRequest int64) error {
-	deployments, err := u.List("application_deployment_queue", "id", "application_id=$1 AND pull_request_id=$2 AND (github_deployment_state IS NULL OR github_deployment_state<>'inactive')", strconv.FormatInt(app.ID(), 10), pullRequest)
-	for _, deployment := range deployments {
-		u.Dispatch(handoff.Job{Class: `App\Jobs\SyncGithubDeploymentJob`, Args: handoff.Args{"deploymentQueueId": deployment.ID(), "deactivate": true}})
+	deployments, err := models.Pluck[models.ApplicationDeploymentQueue, int64](u.Ctx, "id", "id", "application_id=$1 AND pull_request_id=$2 AND (github_deployment_state IS NULL OR github_deployment_state<>'inactive')", strconv.FormatInt(app.ID(), 10), pullRequest)
+	for _, id := range deployments {
+		u.Dispatch(handoff.Job{Class: `App\Jobs\SyncGithubDeploymentJob`, Args: handoff.Args{"deploymentQueueId": id, "deactivate": true}})
 	}
 	return err
 }
 
-func cancel(u *apiwrite.Unit, deployment *apiwrite.Record) error {
-	if err := deployment.Set("status", deployqueue.Cancelled); err != nil {
-		return err
-	}
-	if err := u.Save(deployment); err != nil {
+func cancel(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue) error {
+	if err := models.Update(u.Ctx, deployment, apiwrite.M("status", deployqueue.Cancelled)); err != nil {
 		return err
 	}
 	return deployqueue.LogOf(deployment).Add(u, deployqueue.Entry{Text: "Deployment cancelled: Pull request closed.", Error: true})

@@ -3,7 +3,6 @@
 use App\Models\Application;
 use App\Models\InstanceSettings;
 use App\Queue\GoHandoff;
-use App\Services\GoWorkers;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Contracts\Bus\Dispatcher;
@@ -19,7 +18,7 @@ uses(RefreshDatabase::class);
 
 /*
  * The Go worker embeds the queue of each class that it can run. A Go handler always has its class in GoHandoff::ALLOWED:
- * TestLiveJobCoverage in backend/cmd/worker and LaravelGoLiveNotificationsTest check that.
+ * TestLiveJobCoverage in backend/cmd/coolify and LaravelGoLiveNotificationsTest check that.
  */
 
 /** An argument that a constructor accepts. The queue of no class depends on it. */
@@ -145,7 +144,6 @@ it('gives the Go worker the queue of each class and the pools of Horizon', funct
     }
     ksort($classes);
     $pools = goQueueCloudPools();
-    expect(GoWorkers::QUEUES)->toEqualCanonicalizing(array_keys($pools));
     $file = base_path('backend/internal/live/queues.json');
     if (getenv('LARAVEL_GO_UPDATE_METADATA')) {
         $lines = array_map(fn (string $class): string => '        '.json_encode($class).': '.json_encode($classes[$class]), array_keys($classes));

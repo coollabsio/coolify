@@ -21,6 +21,7 @@ import (
 	"app/internal/serverupdates"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const (
@@ -227,22 +228,12 @@ func savePatchSettings(c *webauth.Context, s *servers.Server, frequency, at stri
 			return err
 		}
 	}
-	return s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
+	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		var schedule any
 		if frequency != "" {
 			schedule = frequency
 		}
-		if err := settings.Set("patch_check_frequency", schedule); err != nil {
-			return err
-		}
-		if err := settings.Set("auto_security_updates_time", at); err != nil {
-			return err
-		}
-		changed := settings.ChangedFields()
-		if err := u.Save(settings); err != nil || len(changed) == 0 {
-			return err
-		}
-		return u.Audit("ui.server.patch_settings_updated", servers.AuditContext(server, "changed_fields", changed))
+		return servers.SaveSettings(u, server, settings, "ui.server.patch_settings_updated", apiwrite.M("patch_check_frequency", schedule, "auto_security_updates_time", at))
 	})
 }
 
@@ -252,7 +243,7 @@ func auditPatching(c *webauth.Context, s *servers.Server, action string, failed 
 	if failed {
 		level = "error"
 	}
-	return s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		return u.Audit("ui.server."+action, servers.AuditContext(server, more...), level)
 	})
 }
@@ -297,16 +288,9 @@ func PatchesAutomatic(c *webauth.Context) (*webauth.Response, error) {
 	if err := applySecurityUpdates(c, s, enabled, at); err != nil {
 		return dialogError(c, err)
 	}
-	err = s.Change(c, func(u *apiwrite.Unit, _, settings *apiwrite.Record) error {
-		for _, column := range []struct {
-			name  string
-			value any
-		}{{"is_auto_security_updates_enabled", enabled}, {"auto_security_updates_time", at}, {"auto_security_updates_last_run", nil}} {
-			if err := settings.Set(column.name, column.value); err != nil {
-				return err
-			}
-		}
-		if err := u.Save(settings); err != nil || !enabled {
+	err = s.Change(c, func(u *apiwrite.Unit, _ *models.Server, settings *models.ServerSetting) error {
+		if err := models.Update(u.Ctx, settings, apiwrite.M("is_auto_security_updates_enabled", enabled, "auto_security_updates_time", at,
+			"auto_security_updates_last_run", nil)); err != nil || !enabled {
 			return err
 		}
 		u.Dispatch(handoff.Job{Class: `App\Jobs\ServerAutoSecurityUpdatesCheckJob`, Args: handoff.Args{"server": handoff.Model("Server", s.ID)}})
@@ -473,7 +457,7 @@ func startPackages(c *webauth.Context, s *servers.Server, commands []string, man
 	if action != "" {
 		data["action"] = action
 	}
-	err = s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) (err error) {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) (err error) {
 		started, err = activity.Start(u, s.Server.Server, commands, activity.Options{TypeUUID: id, Event: "ServerPackagesUpdateFinished", EventData: data})
 		if err != nil {
 			return err

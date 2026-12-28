@@ -3,9 +3,10 @@ package cryptreader
 
 import (
 	"errors"
-	"os"
 	"strconv"
 	"strings"
+
+	"app/internal/config"
 
 	"go.laravel.com/crypt"
 )
@@ -13,19 +14,11 @@ import (
 var errUnreadable = errors.New("cannot read encrypted value")
 
 // PreviousKeys returns the comma-separated APP_PREVIOUS_KEYS in rotation order.
-func PreviousKeys() (previous []string) {
-	// Match Laravel's empty-entry filtering without modifying raw keys.
-	for key := range strings.SplitSeq(os.Getenv("APP_PREVIOUS_KEYS"), ",") {
-		if key != "" {
-			previous = append(previous, key)
-		}
-	}
-	return previous
-}
+func PreviousKeys() []string { return config.Get().App.PreviousKeys }
 
 // New uses the current key and the previous keys.
 func New() (*crypt.Encrypter, error) {
-	e, err := crypt.New(os.Getenv("APP_KEY"), crypt.AES256CBC, PreviousKeys()...)
+	e, err := crypt.New(config.Get().App.Key, crypt.AES256CBC, PreviousKeys()...)
 	if err != nil {
 		return nil, errors.New("invalid application encryption configuration")
 	}

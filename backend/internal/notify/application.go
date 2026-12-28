@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/gitsource"
+	"app/models"
 )
 
 func init() {
@@ -28,7 +29,7 @@ func (b *builder) commit(app, deployment, preview *apiwrite.Record) string {
 	if deployment == nil {
 		return ""
 	}
-	if settings := b.one("email_notification_settings", "team_id=$1", b.notified.ID()); settings == nil || !apiwrite.Bool(settings.Get("deployment_commit_details_email_notifications")) {
+	if settings := first[models.EmailNotificationSettings](b, "team_id=$1", b.notified.ID()); settings == nil || !settings.DeploymentCommitDetailsEmailNotifications {
 		return ""
 	}
 	var parts []string
@@ -88,7 +89,7 @@ func (b *builder) source(app *apiwrite.Record) *apiwrite.Record {
 // publicURL is the first of Application::publicUrls().
 func (b *builder) publicURL(app *apiwrite.Record) string {
 	if app.Text("build_pack") != "dockercompose" && !apiwrite.Blank(app.Raw("custom_labels")) {
-		if settings := b.one("application_setting", "application_id=$1", app.ID()); settings != nil && settings.Raw("is_container_label_readonly_enabled") == false {
+		if settings := first[models.ApplicationSetting](b, "application_id=$1", app.ID()); settings != nil && !settings.IsContainerLabelReadonlyEnabled {
 			if urls := dns.LabelURLs(app.Text("custom_labels")); len(urls) > 0 {
 				return urls[0]
 			}
@@ -149,12 +150,11 @@ func (d deployment) webhook(success bool, message, event, fqdn string) *apiwrite
 
 // blocked returns the title of a deployment that the image scan stopped, for email and for chat.
 func (b *builder) blocked(d deployment) (mail, chat string) {
-	list, err := b.List("application_deployment_queue", "id", "deployment_uuid=$1", d.uuid)
-	check(err)
-	if len(list) == 0 {
+	deployment := first[models.ApplicationDeploymentQueue](b, "deployment_uuid=$1", d.uuid)
+	if deployment == nil {
 		return "", ""
 	}
-	gate, _ := list[0].Get("scan_gate_result").(*apiwrite.Map)
+	gate, _ := deployment.ScanGateResult.Decode().(*apiwrite.Map)
 	if gate == nil || !apiwrite.Bool(gate.Get("blocked")) {
 		return "", ""
 	}

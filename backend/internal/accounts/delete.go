@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/models"
 )
 
 // Refusal has the reasons why an account cannot be deleted.
@@ -96,11 +97,11 @@ func blockers(list []membership, cloud bool, cancelled int64) []string {
 }
 
 func deleteTeam(u *apiwrite.Unit, id int64) error {
-	team, err := u.Load("team", "id=$1", id)
+	team, err := models.Load[models.Team](u.Ctx, "id=$1", id)
 	if err != nil || team == nil {
 		return err
 	}
-	return u.Delete(team)
+	return models.Delete(u.Ctx, team)
 }
 
 // The steps of DeleteUserAccount and DeleteUserTeams for each team, in their order.
@@ -134,7 +135,7 @@ func transfer(u *apiwrite.Unit, m membership, user int64) (bool, error) {
 
 // paysAlone tells that the team has a running subscription, which can be the one of the user.
 func paysAlone(u *apiwrite.Unit, team int64) (bool, error) {
-	return u.Exists(`subscriptions WHERE team_id=$1 AND stripe_customer_id<>'' AND stripe_subscription_id<>'' AND stripe_invoice_paid`, team)
+	return models.Exists[models.Subscription](u.Ctx, `team_id=$1 AND stripe_customer_id<>'' AND stripe_subscription_id<>'' AND stripe_invoice_paid`, team)
 }
 
 func leave(u *apiwrite.Unit, m membership, _ int64) (bool, error) {
@@ -206,7 +207,7 @@ func DeleteOwn(u *apiwrite.Unit, id, sessionTeam, cancelled int64) (teamPurged b
 }
 
 func deleteOwn(u *apiwrite.Unit, id, cancelled int64) error {
-	user, err := u.Load("user", "id=$1", id)
+	user, err := models.Load[models.User](u.Ctx, "id=$1", id)
 	if err != nil {
 		return err
 	}
@@ -231,7 +232,7 @@ func deleteOwn(u *apiwrite.Unit, id, cancelled int64) error {
 	if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_user WHERE user_id=$1`, id); err != nil {
 		return err
 	}
-	if err := u.Refresh(user); err != nil {
+	if err := models.Refresh(u.Ctx, user); err != nil {
 		return err
 	}
 	return DeleteTeamless(u, user)

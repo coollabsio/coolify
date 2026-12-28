@@ -1,19 +1,18 @@
 package servers
 
 import (
-	"database/sql"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/cloudprovider"
-	"app/internal/cryptreader"
+
 	"app/internal/inertia"
 	"app/internal/servertransfer"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // providerToken is a token of the team of the server for a provider.
@@ -24,17 +23,12 @@ type providerToken struct {
 
 // providerToken gives nil when the team has no such token for the provider.
 func (s *Server) providerToken(c *webauth.Context, provider string, id int64) (*providerToken, error) {
-	token := &providerToken{id: id}
-	var sealed string
-	err := c.App.DB.QueryRowContext(c, `SELECT token FROM cloud_provider_tokens WHERE id=$1 AND team_id=$2 AND provider=$3`, id, s.TeamID, provider).Scan(&sealed)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
+	token, err := models.First[models.CloudProviderToken](c, "", "id=$1 AND team_id=$2 AND provider=$3", id, s.TeamID, provider)
+	if err != nil || token == nil {
 		return nil, err
 	}
-	token.value, err = cryptreader.String(c.App.Crypt, sealed)
-	return token, err
+	value, err := token.Token.Open(c.App.Crypt)
+	return &providerToken{id: id, value: value}, err
 }
 
 // machine reads a server at the provider: the one with id, or the one with the IP of s for an empty id.
@@ -78,14 +72,13 @@ var ShowPowerOn = ownAction(func(c *webauth.Context, s *Server) (*webauth.Respon
 	p := s.linkedProvider()
 	var token string
 	if p != nil {
-		var sealed string
-		err := c.App.DB.QueryRowContext(c, `SELECT token FROM cloud_provider_tokens WHERE id=$1`, s.Row.Get("cloud_provider_token_id")).Scan(&sealed)
-		if err != nil && !webaction.IsMissing(err) {
+		linked, err := models.First[models.CloudProviderToken](c, "", "id=$1", s.Row.Get("cloud_provider_token_id"))
+		if err != nil {
 			return nil, err
 		}
-		if err != nil {
+		if linked == nil {
 			p = nil
-		} else if token, err = cryptreader.String(c.App.Crypt, sealed); err != nil {
+		} else if token, err = linked.Token.Open(c.App.Crypt); err != nil {
 			return nil, err
 		}
 	}
@@ -118,11 +111,8 @@ var ShowPowerOn = ownAction(func(c *webauth.Context, s *Server) (*webauth.Respon
 
 // setColumns is $server->update().
 func (s *Server) setColumns(c *webauth.Context, columns *apiwrite.Map) error {
-	return s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
-		if err := server.Fill(columns); err != nil {
-			return err
-		}
-		return u.Save(server)
+	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
+		return models.Update(u.Ctx, server, columns)
 	})
 }
 
@@ -312,7 +302,7 @@ var ShowEnableManagement = ownAction(func(c *webauth.Context, s *Server) (*webau
 	if err := c.Write(func(u *apiwrite.Unit) error { return servertransfer.RestoreAfterTakeBack(u, s.ID) }); err != nil {
 		return nil, err
 	}
-	err = s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		// Sentinel must report here. While it reports to the other instance, that instance does not read the owner marker.
 		u.RestartSentinel(s.ID)
 		return u.Audit("ui.server.management_enabled", AuditContext(server))

@@ -14,6 +14,7 @@ import (
 	"app/internal/sentinelreport"
 	"app/internal/servers"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 // PushSentinel receives the report of the Sentinel agent of a server. The token
@@ -46,7 +47,7 @@ func PushSentinel(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if !apiwrite.Bool(uuid) {
 		return refuse(401, "Invalid token", "invalid_token_payload", apiwrite.M(), 0)
 	}
-	server, err := c.Load("server", "uuid=$1", apiwrite.String(uuid))
+	server, err := models.Load[models.Server](c.Ctx, "uuid=$1", apiwrite.String(uuid))
 	if err != nil {
 		return nil, err
 	}
@@ -54,18 +55,18 @@ func PushSentinel(c *apiwrite.Call) (*apiwrite.Response, error) {
 		// 410 and Retry-After make Sentinel wait one day before it pushes again.
 		return refuse(410, "Server not found", "server_not_found", apiwrite.M("server_uuid", uuid), 86400)
 	}
-	about := apiwrite.M("server_uuid", server.UUID(), "team_id", server.Get("team_id"))
+	about := apiwrite.M("server_uuid", server.UUID, "team_id", server.TeamID)
 	env, err := servers.Env(c.Unit)
 	if err != nil {
 		return nil, err
 	}
 	problem := func(text string) error {
-		return sentinelreport.RememberProblem(c.Ctx, env, server.ID(), "Coolify rejected the push: "+text)
+		return sentinelreport.RememberProblem(c.Ctx, env, server.ID, "Coolify rejected the push: "+text)
 	}
 
-	if c.Cloud && apiwrite.Int(server.Raw("team_id")) != 0 {
+	if c.Cloud && server.TeamID != 0 {
 		unpaid := true
-		if err := c.Tx.QueryRowContext(c.Ctx, "SELECT coalesce((SELECT stripe_invoice_paid IS false FROM subscriptions WHERE team_id=$1 ORDER BY id LIMIT 1),true)", server.Raw("team_id")).Scan(&unpaid); err != nil {
+		if err := c.Tx.QueryRowContext(c.Ctx, "SELECT coalesce((SELECT stripe_invoice_paid IS false FROM subscriptions WHERE team_id=$1 ORDER BY id LIMIT 1),true)", server.TeamID).Scan(&unpaid); err != nil {
 			return nil, err
 		}
 		if unpaid {
@@ -73,18 +74,18 @@ func PushSentinel(c *apiwrite.Call) (*apiwrite.Response, error) {
 				return nil, err
 			}
 			// Remove the Sentinel container of the unpaid server once a day. Server validation starts it again after payment.
-			first, err := env.Cache.Add(c.Ctx, fmt.Sprintf("sentinel:stop-unpaid:%d", server.ID()), "1", 24*time.Hour)
+			first, err := env.Cache.Add(c.Ctx, fmt.Sprintf("sentinel:stop-unpaid:%d", server.ID), "1", 24*time.Hour)
 			if err != nil {
 				return nil, err
 			}
 			if first {
-				c.Dispatch(handoff.Job{Class: `App\Actions\Server\StopSentinel`, Args: handoff.Args{"server": handoff.Model("Server", server.ID())}})
+				c.Dispatch(handoff.Job{Class: `App\Actions\Server\StopSentinel`, Args: handoff.Args{"server": handoff.Model("Server", server.ID)}})
 			}
 			return refuse(402, "Subscription is not active", "subscription_unpaid", about, 3600)
 		}
 	}
 
-	state, err := serverstate.Load(c.Ctx, c.Tx, server.ID())
+	state, err := serverstate.Load(c.Ctx, c.Tx, server.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -95,11 +96,11 @@ func PushSentinel(c *apiwrite.Call) (*apiwrite.Response, error) {
 		// SSH checks mark the server reachable again, so pushes can wait 5 minutes.
 		return refuse(401, "Server is not functional", "server_not_functional", about, 300)
 	}
-	settings, err := c.ServerSettings(server.ID())
+	settings, err := models.SettingsOf(c.Ctx, server.ID)
 	if err != nil {
 		return nil, err
 	}
-	if subtle.ConstantTimeCompare([]byte(settings.Text("sentinel_token")), []byte(token)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(settings.SentinelToken.Text(c.Crypt)), []byte(token)) != 1 {
 		if err := problem("the Sentinel token does not match. Sync Sentinel to apply the current token."); err != nil {
 			return nil, err
 		}
@@ -164,10 +165,7 @@ func UpdateSentinel(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if in.Has("sentinel_token") && in.Text("sentinel_token") == "" {
 		return nil, apiwrite.InvalidField("sentinel_token", "Invalid sentinel token characters.")
 	}
-	if err := fill(settings, in, fields); err != nil {
-		return nil, err
-	}
-	if err := c.Save(settings); err != nil {
+	if err := models.Update(c.Ctx, settings, given(in, fields)); err != nil {
 		return nil, err
 	}
 	if err := c.Audit("api.server.sentinel.updated", auditContext(c, server, "changed_fields", changed(in, fields))); err != nil {

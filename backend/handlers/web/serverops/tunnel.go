@@ -11,7 +11,9 @@ import (
 	"app/internal/inertia"
 	"app/internal/integrationtokens"
 	"app/internal/phpserialize"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // conflictKey is the session key of a DNS record that blocks the hostname of the tunnel. The browser cannot choose the
@@ -19,13 +21,13 @@ import (
 func conflictKey(s *servers.Server) string { return "cloudflare-tunnel-dns-conflict." + s.UUID }
 
 // tunnelTokens lists the Cloudflare tokens of the team of the server that can manage tunnels.
-func tunnelTokens(u *apiwrite.Unit, s *servers.Server) ([]*apiwrite.Record, error) {
-	tokens, err := u.List("integration_token", "name", "team_id=$1 AND provider='cloudflare'", s.TeamID)
+func tunnelTokens(u *apiwrite.Unit, s *servers.Server) ([]*models.IntegrationToken, error) {
+	tokens, err := models.List[models.IntegrationToken](u.Ctx, "name", "team_id=$1 AND provider='cloudflare'", s.TeamID)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(tokens, func(token *apiwrite.Record) bool {
-		capabilities, _ := token.Get("capabilities").([]any)
+	return slices.DeleteFunc(tokens, func(token *models.IntegrationToken) bool {
+		capabilities, _ := token.Capabilities.Decode().([]any)
 		return !slices.Contains(capabilities, any("tunnel"))
 	}), nil
 }
@@ -60,9 +62,9 @@ func renderTunnel(c *webauth.Context, errs inertia.Props, keepConflict bool) (*w
 			return err
 		}
 		for _, token := range tokens {
-			options = append(options, inertia.P("value", token.ID(), "label", token.Get("name")))
+			options = append(options, inertia.P("value", token.ID, "label", token.Name))
 		}
-		connected, err = u.Exists("integration_tokens WHERE team_id=$1 AND provider='cloudflare'", s.TeamID)
+		connected, err = models.Exists[models.IntegrationToken](u.Ctx, "team_id=$1 AND provider='cloudflare'", s.TeamID)
 		return err
 	}); err != nil {
 		return nil, err
@@ -98,9 +100,8 @@ func TunnelManual(c *webauth.Context, s *servers.Server) (*webauth.Response, err
 	if err := s.Server.AssertNotTransferredAway(); err != nil {
 		return nil, err
 	}
-	if err := s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-		settings.Set("is_cloudflare_tunnel", true)
-		if err := u.Save(settings); err != nil {
+	if err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
+		if err := models.Update(u.Ctx, settings, apiwrite.M("is_cloudflare_tunnel", true)); err != nil {
 			return err
 		}
 		return u.Audit("ui.server.cloudflare_tunnel.enabled", servers.AuditContext(server))
@@ -116,8 +117,8 @@ func TunnelDisable(c *webauth.Context, s *servers.Server) (*webauth.Response, er
 		return nil, err
 	}
 	list := []toast{}
-	if err := s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-		if !apiwrite.Blank(settings.Raw("cloudflare_tunnel_id")) {
+	if err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
+		if !apiwrite.Blank(phpvalue.OrEmpty(settings.CloudflareTunnelID)) {
 			warnings, err := tearDown(u, s, server, settings)
 			if err != nil {
 				return err
@@ -129,25 +130,23 @@ func TunnelDisable(c *webauth.Context, s *servers.Server) (*webauth.Response, er
 			return err
 		}
 		// The SSH session can save the host key of the server, which the change below forgets.
-		settings, err := u.Load("server_setting", "server_id=$1", s.ID)
+		current, err := models.Load[models.ServerSetting](u.Ctx, "server_id=$1", s.ID)
 		if err != nil {
 			return err
 		}
-		settings.Set("is_cloudflare_tunnel", false)
-		if err := u.Save(settings); err != nil {
+		if err := models.Update(u.Ctx, current, apiwrite.M("is_cloudflare_tunnel", false)); err != nil {
 			return err
 		}
 		if err := u.Audit("ui.server.cloudflare_tunnel.disabled", servers.AuditContext(server)); err != nil {
 			return err
 		}
-		previous := server.Text("ip_previous")
+		previous := phpvalue.OrEmpty(server.IPPrevious)
 		if !apiwrite.Bool(previous) {
 			list = append(list, toast{"warning", "Cloudflare Tunnel disabled. Action required: Update the server IP address to its real IP address in the Advanced settings."})
 			return nil
 		}
-		server.Set("ip", previous)
 		list = append(list, toast{"success", "Cloudflare Tunnel disabled.<br><br>Manually updated the server IP address to its previous IP address."})
-		return u.Save(server)
+		return models.Update(u.Ctx, server, apiwrite.M("ip", previous))
 	}); err != nil {
 		return nil, err
 	}
@@ -165,7 +164,7 @@ func TunnelAutomated(c *webauth.Context, s *servers.Server) (*webauth.Response, 
 	}
 	hostname := normalizeDomain(in.Text("ssh_domain"))
 	var id int64
-	if err := s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) (err error) {
+	if err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) (err error) {
 		if id, err = configureCloudflared(u, s.Server.Server, in.Text("cloudflare_token"), hostname); err != nil {
 			return err
 		}
@@ -235,12 +234,12 @@ func TunnelReplaceDNS(c *webauth.Context) (*webauth.Response, error) {
 func setUpTunnel(c *webauth.Context, s *servers.Server, tokenID int64, hostname string, data inertia.Props, confirmed *confirmedConflict, missing func() (*webauth.Response, error)) (*webauth.Response, error) {
 	var id int64
 	found := false
-	err := s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
+	err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		tokens, err := tunnelTokens(u, s)
 		if err != nil {
 			return err
 		}
-		i := slices.IndexFunc(tokens, func(token *apiwrite.Record) bool { return token.ID() == tokenID })
+		i := slices.IndexFunc(tokens, func(token *models.IntegrationToken) bool { return token.ID == tokenID })
 		if i < 0 {
 			return nil
 		}
@@ -249,7 +248,7 @@ func setUpTunnel(c *webauth.Context, s *servers.Server, tokenID int64, hostname 
 		if id, err = (tunnels{u, tokens[i]}).setUp(s, server, settings, hostname, confirmed); err != nil {
 			return err
 		}
-		return u.Audit("ui.server.cloudflare_tunnel.api_configuration_started", servers.AuditContext(server, "ssh_domain", hostname, "integration_token_uuid", tokens[i].UUID()))
+		return u.Audit("ui.server.cloudflare_tunnel.api_configuration_started", servers.AuditContext(server, "ssh_domain", hostname, "integration_token_uuid", tokens[i].UUID))
 	})
 	if err == nil && !found {
 		return missing()

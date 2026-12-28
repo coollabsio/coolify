@@ -15,6 +15,7 @@ import (
 	"app/internal/composestore"
 	"app/internal/envvars"
 	"app/internal/redaction"
+	"app/models"
 )
 
 var (
@@ -255,7 +256,7 @@ func (t *envTable) managed(preview bool) (where, order string, args []any, err e
 	add("resourceable_type=$%d", t.Record.Model.Class)
 	add("resourceable_id=$%d", t.Record.ID())
 	add("is_preview=$%d", preview)
-	required, err := t.Unit.List("environment_variable", "id", where+" AND is_required", args...)
+	required, err := models.List[models.EnvironmentVariable](t.Unit.Ctx, "id", where+" AND is_required", args...)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -264,7 +265,7 @@ func (t *envTable) managed(preview bool) (where, order string, args []any, err e
 		if empty, err := t.reallyRequired(variable); err != nil {
 			return "", "", nil, err
 		} else if empty {
-			missing = append(missing, strconv.FormatInt(variable.ID(), 10))
+			missing = append(missing, strconv.FormatInt(variable.ID, 10))
 		}
 	}
 	if keys := append(t.hardcodedKeys(), t.endpoints...); len(keys) > 0 {
@@ -303,8 +304,8 @@ func (t *envTable) managed(preview bool) (where, order string, args []any, err e
 }
 
 // reallyRequired is $variable->is_really_required.
-func (t *envTable) reallyRequired(variable *apiwrite.Record) (bool, error) {
-	if !apiwrite.Bool(variable.Raw("is_required")) {
+func (t *envTable) reallyRequired(variable *models.EnvironmentVariable) (bool, error) {
+	if !variable.IsRequired {
 		return false, nil
 	}
 	value, err := t.owner.RealValue(variable, envvars.Everything)
@@ -328,9 +329,11 @@ func (t *envTable) segments() ([]envSegment, error) {
 			return nil, err
 		}
 		segment := envSegment{preview: preview}
-		if err := t.Unit.Tx.QueryRowContext(t.Unit.Ctx, "SELECT count(*) FROM environment_variables WHERE "+where, args...).Scan(&segment.count); err != nil {
+		count, err := models.Count[models.EnvironmentVariable](t.Unit.Ctx, where, args...)
+		if err != nil {
 			return nil, err
 		}
+		segment.count = count
 		segments = append(segments, segment)
 		if t.showsHardcoded() && !slices.ContainsFunc(t.filters, func(filter string) bool { return filter != "managed" }) {
 			segments = append(segments, envSegment{hardcoded: true, preview: preview, count: len(t.hardcoded(preview))})
@@ -341,7 +344,7 @@ func (t *envTable) segments() ([]envSegment, error) {
 
 // envRow has a variable of the database or of the Compose file.
 type envRow struct {
-	variable  *apiwrite.Record
+	variable  *models.EnvironmentVariable
 	hardcoded compose.Assignment
 	preview   bool
 	index     int
@@ -366,7 +369,7 @@ func (t *envTable) rows(segments []envSegment, page int) ([]envRow, error) {
 			if err != nil {
 				return nil, err
 			}
-			list, err := t.Unit.List("environment_variable", fmt.Sprintf("%s LIMIT %d OFFSET %d", order, take, offset), where, args...)
+			list, err := models.List[models.EnvironmentVariable](t.Unit.Ctx, fmt.Sprintf("%s LIMIT %d OFFSET %d", order, take, offset), where, args...)
 			if err != nil {
 				return nil, err
 			}
@@ -392,24 +395,24 @@ func (t *envTable) composeInfo(key string) (*compose.VariableInfo, error) {
 }
 
 // sameAsProduction tells whether a preview variable has the production value.
-func (t *envTable) sameAsProduction(variable *apiwrite.Record) (bool, error) {
-	if !t.showPreview() || !apiwrite.Bool(variable.Raw("is_preview")) {
+func (t *envTable) sameAsProduction(variable *models.EnvironmentVariable) (bool, error) {
+	if !t.showPreview() || !variable.IsPreview {
 		return false, nil
 	}
 	value, err := envvars.Value(t.Unit, variable)
 	if err != nil || value == nil || php.Blank(*value) {
 		return false, err
 	}
-	if apiwrite.Bool(variable.Raw("is_production_value_copy")) {
+	if variable.IsProductionValueCopy {
 		return true, nil
 	}
 	list, err := t.owner.List(false)
 	if err != nil {
 		return false, err
 	}
-	var production *apiwrite.Record
+	var production *models.EnvironmentVariable
 	for _, other := range list {
-		if other.Text("key") != variable.Text("key") {
+		if other.Key != variable.Key {
 			continue
 		}
 		if value, err := envvars.Value(t.Unit, other); err != nil {
@@ -430,8 +433,8 @@ func (t *envTable) devText(preview bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	missing := func(variable *apiwrite.Record) int {
-		if apiwrite.Bool(variable.Raw("is_required")) && apiwrite.String(variable.Raw("value")) == "" {
+	missing := func(variable *models.EnvironmentVariable) int {
+		if variable.IsRequired && (variable.Value == nil || *variable.Value == "") {
 			return 0
 		}
 		return 1
@@ -439,28 +442,27 @@ func (t *envTable) devText(preview bool) (string, error) {
 	order := map[int64]int{}
 	if t.sorted() {
 		// The collation of the database decides.
-		rows, err := t.Unit.List("environment_variable", "key", "resourceable_type=$1 AND resourceable_id=$2", t.Record.Model.Class, t.Record.ID())
+		rows, err := models.List[models.EnvironmentVariable](t.Unit.Ctx, "key", "resourceable_type=$1 AND resourceable_id=$2", t.Record.Model.Class, t.Record.ID())
 		if err != nil {
 			return "", err
 		}
 		for i, row := range rows {
-			order[row.ID()] = i
+			order[row.ID] = i
 		}
 	}
-	slices.SortStableFunc(list, func(a, b *apiwrite.Record) int {
+	slices.SortStableFunc(list, func(a, b *models.EnvironmentVariable) int {
 		if by := missing(a) - missing(b); by != 0 {
 			return by
 		}
 		if t.sorted() {
-			return order[a.ID()] - order[b.ID()]
+			return order[a.ID] - order[b.ID]
 		}
 		return orderOf(a) - orderOf(b)
 	})
 	withContainers := len(containerNames(t.Page)) > 0
 	var lines []string
 	for _, variable := range list {
-		key := variable.Text("key")
-		if hasPrefix(key, endpointKeys) || slices.Contains(t.endpoints, key) {
+		if hasPrefix(variable.Key, endpointKeys) || slices.Contains(t.endpoints, variable.Key) {
 			continue
 		}
 		line, err := envvars.DevViewLine(t.Unit, variable, t.canView, withContainers)
@@ -477,16 +479,16 @@ func (t *envTable) devText(preview bool) (string, error) {
 }
 
 // orderOf sorts a variable without an order last, as PostgreSQL does.
-func orderOf(variable *apiwrite.Record) int {
-	if variable.Raw("order") == nil {
+func orderOf(variable *models.EnvironmentVariable) int {
+	if variable.Order == nil {
 		return 1 << 40
 	}
-	return php.Int(apiwrite.String(variable.Raw("order")))
+	return int(*variable.Order)
 }
 
 // defaultHint is composeDefaultHint(). A hidden or locked value counts as empty.
-func (t *envTable) defaultHint(variable *apiwrite.Record) (string, error) {
-	if t.canView && !apiwrite.Bool(variable.Raw("is_shown_once")) {
+func (t *envTable) defaultHint(variable *models.EnvironmentVariable) (string, error) {
+	if t.canView && !variable.IsShownOnce {
 		value, err := envvars.Value(t.Unit, variable)
 		if err != nil || value != nil && !php.Blank(*value) {
 			return "", err
@@ -495,7 +497,7 @@ func (t *envTable) defaultHint(variable *apiwrite.Record) (string, error) {
 	if !t.showsHardcoded() {
 		return "", nil
 	}
-	info, err := t.composeInfo(variable.Text("key"))
+	info, err := t.composeInfo(variable.Key)
 	if err != nil || info == nil || info.Default == nil || php.Blank(*info.Default) || strings.Contains(*info.Default, "\n") {
 		return "", err
 	}

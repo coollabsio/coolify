@@ -13,6 +13,7 @@ import (
 	"app/internal/notify"
 	"app/internal/remote"
 	"app/internal/storageprobe"
+	"app/models"
 )
 
 const (
@@ -64,25 +65,12 @@ func revalidateStorages(ctx context.Context, d *live.Deps, _ json.RawMessage) er
 }
 
 func unusableStorages(ctx context.Context, d *live.Deps, after int64) ([]int64, error) {
-	rows, err := d.DB.QueryContext(ctx, "SELECT id FROM s3_storages WHERE NOT is_usable AND id > $1 ORDER BY id LIMIT $2", after, storageBatch)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return models.Pluck[models.S3Storage, int64](d.Write.Context(ctx), "id", "id LIMIT $2", "NOT is_usable AND id > $1", after, storageBatch)
 }
 
 func testStorage(ctx context.Context, d *live.Deps, id int64) error {
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		storage, err := u.Load("s3_storage", "id=$1", id)
+		storage, err := models.Load[models.S3Storage](u.Ctx, "id=$1", id)
 		if err != nil || storage == nil {
 			return err
 		}

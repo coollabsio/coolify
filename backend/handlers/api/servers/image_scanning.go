@@ -10,6 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/remote"
+	"app/models"
 )
 
 // The Laravel Redis store serializes strings but leaves numbers unwrapped.
@@ -115,10 +116,7 @@ func UpdateImageScanning(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if transferred {
 			return nil, managedElsewhere
 		}
-		if err := fill(settings, in, limits); err != nil {
-			return nil, err
-		}
-		if err := c.Save(settings); err != nil {
+		if err := models.Update(c.Ctx, settings, given(in, limits)); err != nil {
 			return nil, err
 		}
 		for _, limit := range scanLimits {
@@ -134,10 +132,7 @@ func UpdateImageScanning(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if enabled && transferred {
 			return nil, managedElsewhere
 		}
-		if err := settings.Set("is_image_scan_enabled", enabled); err != nil {
-			return nil, err
-		}
-		if err := c.Save(settings); err != nil {
+		if err := models.Update(c.Ctx, settings, apiwrite.M("is_image_scan_enabled", enabled)); err != nil {
 			return nil, err
 		}
 		event := "api.server.image_scanning_disabled"

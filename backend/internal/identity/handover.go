@@ -6,6 +6,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 // RemovedAccess is what HandOverAccountToEmailOwner does after its transaction.
@@ -28,8 +29,7 @@ func HandOver(u *apiwrite.Unit, user int64, reason string) error {
 	for _, key := range out.Forget {
 		u.ForgetCache(key)
 	}
-	_, err = u.Tx.ExecContext(u.Ctx, `DELETE FROM sessions WHERE user_id=$1`, user)
-	return err
+	return u.EndSessions(`SELECT $1::bigint`, user)
 }
 
 // RemoveAccess removes every way into an account that an earlier holder could have set up: passkeys, two-factor
@@ -39,8 +39,8 @@ func RemoveAccess(u *apiwrite.Unit, user int64, reason, now string) (*RemovedAcc
 	if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM passkeys WHERE user_id=$1`, user); err != nil {
 		return nil, err
 	}
-	if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET remember_token=$2,two_factor_secret=NULL,two_factor_recovery_codes=NULL,two_factor_confirmed_at=NULL,updated_at=$3 WHERE id=$1`,
-		user, NewRememberToken(), now); err != nil {
+	if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET remember_token=$2,two_factor_secret=NULL,two_factor_recovery_codes=NULL,
+ two_factor_confirmed_at=NULL,updated_at=$3 WHERE id=$1`, user, NewRememberToken(), now); err != nil {
 		return nil, err
 	}
 	if err := out.revoke(u, reason, `tokenable_id=$1`, user); err != nil {
@@ -53,7 +53,7 @@ func RemoveAccess(u *apiwrite.Unit, user int64, reason, now string) (*RemovedAcc
 		return nil, err
 	}
 	for _, team := range teams {
-		if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_invitations WHERE team_id=$1`, team); err != nil {
+		if _, err := models.DeleteWhere[models.TeamInvitation](u.Ctx, "team_id=$1", team); err != nil {
 			return nil, err
 		}
 		members, err := IDs(u, `SELECT user_id FROM team_user WHERE team_id=$1 AND user_id<>$2 ORDER BY user_id`, team, user)

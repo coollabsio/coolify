@@ -1,20 +1,25 @@
 package application
 
-import "app/internal/apiwrite"
+import (
+	"app/internal/apiwrite"
+	"app/internal/phpvalue"
+	"app/models"
+)
 
 // SharedImage gives the message of sharedImageNameMessage() when another application of the team builds the same Docker
 // image, "" when none does. A deployment has no user, so the message does not name the other application.
 func SharedImage(u *apiwrite.Unit, app *apiwrite.Record, team int64) (string, error) {
-	if !pushesImage(app) {
+	image := app.Text("docker_registry_image_name")
+	if !pushesImage(image, app.Text("build_pack")) {
 		return "", nil
 	}
-	image := app.Text("docker_registry_image_name")
-	applications, err := u.List("application", "ctid", inTeam+" AND id<>$2", team, app.ID())
+	applications, err := models.List[models.Application](u.Ctx, "ctid", inTeam+" AND id<>$2", team, app.ID())
 	if err != nil {
 		return "", err
 	}
 	for _, other := range applications {
-		if pushesImage(other) && registryRepository(other.Text("docker_registry_image_name")) == registryRepository(image) {
+		name := phpvalue.OrEmpty(other.DockerRegistryImageName)
+		if pushesImage(name, other.BuildPack) && registryRepository(name) == registryRepository(image) {
 			return sharedImageMessage("Another application of this team", image), nil
 		}
 	}

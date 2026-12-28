@@ -14,9 +14,11 @@ import (
 	"app/internal/backupstorage"
 	"app/internal/inertia"
 	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/webdownload"
 	"app/internal/webplace"
+	"app/models"
 )
 
 const (
@@ -298,7 +300,7 @@ func renderServiceBackups(p *resources.Page, selected string, problems inertia.P
 			return nil, err
 		}
 		schedule, err := v.props("general")
-		return append(schedule, inertia.P("kind", "storage", "subtitle", v.TargetName()+" · "+v.Volume.Text("frequency")+" schedule")...), err
+		return append(schedule, inertia.P("kind", "storage", "subtitle", v.TargetName()+" · "+v.Frequency+" schedule")...), err
 	}
 	return p.Render("Resource/ServiceBackups", append(frame, inertia.P(
 		"search", searchText(p), "backups", inertia.Lazy(func() (any, error) { return backupRows(p) }),
@@ -322,7 +324,7 @@ func ShowApplicationBackup(v *volumeCall) (*webauth.Response, error) {
 	if section == "show" {
 		section = "general"
 	}
-	link := func(name string) string { return p.Link("backup."+name, "backup_uuid", v.Volume.UUID()) }
+	link := func(name string) string { return p.Link("backup."+name, "backup_uuid", v.UUID) }
 	items := []inertia.Props{}
 	for _, item := range [][2]string{{"General", "show"}, {"Executions", "executions"}, {"Danger Zone", "danger"}} {
 		items = append(items, inertia.P("label", item[0], "breadcrumb", "Backup", "search_text", item[0]+" Backup", "href", p.URL(link(item[1])), "navigate", true))
@@ -347,7 +349,7 @@ func (v *volumeCall) route(name string) string {
 }
 
 func (v *volumeCall) link(name string) string {
-	return v.Path(v.route(name), v.Place.Parameters("backup_uuid", v.Volume.UUID())...)
+	return v.Path(v.route(name), v.Place.Parameters("backup_uuid", v.UUID)...)
 }
 
 // props is scheduleProps(): the settings and the links of the schedule.
@@ -381,7 +383,7 @@ func (v *volumeCall) props(section string) (inertia.Props, error) {
 	return append(props, inertia.P("canUpdate", can.Get("manageBackups"), "canDelete", can.Get("delete"), "s3Downloads", storage != 0, "executions", executions, "urls", inertia.P(
 		"save", v.link("settings"), "toggle", v.link("toggle"), "toggleS3", v.link("toggle-s3"), "run", v.link("run"), "destroy", v.link("destroy"),
 		"cleanupFailed", v.link("cleanup-failed"), "cleanupDeleted", v.link("cleanup-deleted"), "retry", v.link("retry"), "deleteExecution", v.link("delete-execution"),
-		"download", v.link("download"), "executions", v.Path("resource.volume-backups.executions", append(read, "backup_uuid", v.Volume.UUID())...),
+		"download", v.link("download"), "executions", v.Path("resource.volume-backups.executions", append(read, "backup_uuid", v.UUID)...),
 		"downloadStatus", v.Path("resource.volume-backups.download-status", read...), "storages", v.Path("storage.index")))...), nil
 }
 
@@ -398,16 +400,16 @@ func VolumeForm(p *resources.Page) (inertia.Props, error) {
 		if err != nil {
 			return nil, err
 		}
-		if v == nil || v.Record == nil {
+		if v == nil || v.ScheduledVolumeBackup == nil {
 			continue
 		}
 		var url string
 		if p.Type == "service" {
-			url = p.Path(serviceBackupsPage, p.Place.Parameters()...) + "?backup_uuid=" + v.UUID()
+			url = p.Path(serviceBackupsPage, p.Place.Parameters()...) + "?backup_uuid=" + v.UUID
 		} else {
-			url = p.Path("project.application.backup.show", p.Place.Parameters("backup_uuid", v.UUID())...)
+			url = p.Path("project.application.backup.show", p.Place.Parameters("backup_uuid", v.UUID)...)
 		}
-		existing = existing.With(target.Key, inertia.P("frequency", v.Text("frequency"), "url", url))
+		existing = existing.With(target.Key, inertia.P("frequency", v.Frequency, "url", url))
 	}
 	route := "project.application.backup.create"
 	if p.Type == "service" {
@@ -438,24 +440,24 @@ func (r *backupRow) props(p *resources.Page) (inertia.Props, error) {
  FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT status,finished_at FROM `+executions+` WHERE `+key+`=$1 ORDER BY `+order+` LIMIT 1) e ON true`, r.schedule.ID()).Scan(&count, &status, &finished); err != nil {
 		return nil, err
 	}
-	storages, err := p.Unit.List("s3_storage", "id", "id IN (SELECT s3_storage_id FROM "+r.schedule.Model.Type+"_s3_storage WHERE "+key+"=$1)", r.schedule.ID())
+	storages, err := models.List[models.S3Storage](p.Unit.Ctx, "id", "id IN (SELECT s3_storage_id FROM "+r.schedule.Model.Type+"_s3_storage WHERE "+key+"=$1)", r.schedule.ID())
 	if err != nil {
 		return nil, err
 	}
 	if len(storages) == 0 {
-		if storages, err = p.Unit.List("s3_storage", "id", "id=$1", r.schedule.Raw("s3_storage_id")); err != nil {
+		if storages, err = models.List[models.S3Storage](p.Unit.Ctx, "id", "id=$1", r.schedule.Raw("s3_storage_id")); err != nil {
 			return nil, err
 		}
 	}
 	names, labels := []string{}, []string{}
 	for _, storage := range storages {
-		if r.team != nil && storage.Raw("team_id") != r.team {
+		if r.team != nil && storage.TeamID != r.team {
 			continue
 		}
-		label := storage.Text("name")
+		label := storage.Name
 		names = append(names, label)
 		if r.bucket {
-			label = storageLabel(label, storage.Text("type"), storage.Text("bucket"))
+			label = storageLabel(label, storage.Type, phpvalue.OrEmpty(storage.Bucket))
 		}
 		labels = append(labels, label)
 	}
@@ -520,7 +522,11 @@ func backupRows(p *resources.Page) ([]inertia.Props, error) {
 		return nil, err
 	}
 	for _, v := range volumes {
-		row := backupRow{key: "storage", name: v.TargetName(), kind: v.TargetType(), schedule: v.Record}
+		schedule, err := models.Record(p.Unit.Ctx, v.ScheduledVolumeBackup)
+		if err != nil {
+			return nil, err
+		}
+		row := backupRow{key: "storage", name: v.TargetName(), kind: v.TargetType(), schedule: schedule}
 		if p.Type == "service" {
 			row.team, row.bucket = p.TeamID, true
 		}
@@ -530,7 +536,7 @@ func backupRows(p *resources.Page) ([]inertia.Props, error) {
 		}
 		props = append(props, inertia.P("canBackup", true, "backupTitle", nil)...)
 		if p.Type == "application" {
-			props = props.With("href", p.Link("backup.show", "backup_uuid", v.UUID()))
+			props = props.With("href", p.Link("backup.show", "backup_uuid", v.UUID))
 		}
 		rows = append(rows, props)
 	}

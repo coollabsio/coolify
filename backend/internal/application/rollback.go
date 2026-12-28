@@ -10,6 +10,7 @@ import (
 	"app/internal/compose"
 	"app/internal/remote"
 	"app/internal/stopping"
+	"app/models"
 )
 
 const registryDeploymentsLimit = 10
@@ -18,7 +19,7 @@ const registryDeploymentsLimit = 10
 // unmerged pull request, is refused, because a rollback builds a missing image
 // from source.
 func AllowsRollbackTo(u *apiwrite.Unit, app *apiwrite.Record, tag string) (bool, error) {
-	deployed, err := u.Exists("application_deployment_queues WHERE application_id=$1 AND status='finished' AND pull_request_id=0 AND NOT rollback AND commit=$2", strconv.FormatInt(app.ID(), 10), tag)
+	deployed, err := models.Exists[models.ApplicationDeploymentQueue](u.Ctx, "application_id=$1 AND status='finished' AND pull_request_id=0 AND NOT rollback AND commit=$2", strconv.FormatInt(app.ID(), 10), tag)
 	if err != nil || deployed {
 		return deployed, err
 	}

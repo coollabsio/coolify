@@ -3,7 +3,6 @@
 package domains
 
 import (
-	"database/sql"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,6 +11,8 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/dns"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 var (
@@ -38,7 +39,7 @@ func Conflicts(c *apiwrite.Call, wanted []string, except string) ([]any, error) 
 		keys[conflictKey(withoutSlash(domain))] = true
 	}
 	conflicts := []any{}
-	applications, err := c.List("application", "name,id", "environment_id IN (SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1) AND uuid<>$2", c.P.TeamID, except)
+	applications, err := models.List[models.Application](c.Ctx, "name,id", "environment_id IN (SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1) AND uuid<>$2", c.P.TeamID, except)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +52,7 @@ func Conflicts(c *apiwrite.Call, wanted []string, except string) ([]any, error) 
 			if !keys[conflictKey(entry.domain)] {
 				continue
 			}
-			shown, err := visible(c, app)
+			shown, err := visible(c, app.EnvironmentID, app.UUID)
 			if err != nil {
 				return nil, err
 			}
@@ -59,32 +60,32 @@ func Conflicts(c *apiwrite.Call, wanted []string, except string) ([]any, error) 
 				conflicts = append(conflicts, hidden(entry.domain, "application"))
 				continue
 			}
-			message := "Domain " + entry.domain + " is already in use by application '" + app.Text("name") + "'"
+			message := "Domain " + entry.domain + " is already in use by application '" + app.Name + "'"
 			if php.Truthy(entry.service) {
 				message += " (service: " + entry.service + ")"
 			}
-			conflict := apiwrite.M("domain", entry.domain, "resource_name", app.Get("name"), "resource_uuid", app.UUID(), "resource_type", "application", "message", message)
+			conflict := apiwrite.M("domain", entry.domain, "resource_name", app.Name, "resource_uuid", app.UUID, "resource_type", "application", "message", message)
 			if php.Truthy(entry.service) {
 				conflict.Set("service_name", entry.service)
 			}
 			conflicts = append(conflicts, conflict)
 		}
 	}
-	parts, err := c.List("service_application", "name,id", `service_id IN (SELECT s.id FROM services s JOIN environments e ON e.id=s.environment_id
+	parts, err := models.List[models.ServiceApplication](c.Ctx, "name,id", `service_id IN (SELECT s.id FROM services s JOIN environments e ON e.id=s.environment_id
  JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1 AND s.deleted_at IS NULL) AND uuid<>$2 AND fqdn<>''`, c.P.TeamID, except)
 	if err != nil {
 		return nil, err
 	}
 	for _, part := range parts {
-		for domain := range strings.SplitSeq(part.Text("fqdn"), ",") {
+		for domain := range strings.SplitSeq(phpvalue.OrEmpty(part.FQDN), ",") {
 			if domain = withoutSlash(domain); domain == "" || !keys[conflictKey(domain)] {
 				continue
 			}
-			services, err := c.List("service", "id", "id=$1", part.Raw("service_id"))
-			if err != nil || len(services) == 0 {
+			service, err := models.Find[models.Service](c.Ctx, part.ServiceID)
+			if err != nil || service == nil {
 				return nil, err
 			}
-			shown, err := visible(c, services[0])
+			shown, err := visible(c, service.EnvironmentID, service.UUID)
 			if err != nil {
 				return nil, err
 			}
@@ -92,15 +93,15 @@ func Conflicts(c *apiwrite.Call, wanted []string, except string) ([]any, error) 
 				conflicts = append(conflicts, hidden(domain, "service"))
 				continue
 			}
-			conflicts = append(conflicts, apiwrite.M("domain", domain, "resource_name", services[0].Get("name"), "resource_uuid", part.UUID(), "resource_type", "service",
-				"message", "Domain "+domain+" is already in use by service '"+services[0].Text("name")+"'"))
+			conflicts = append(conflicts, apiwrite.M("domain", domain, "resource_name", service.Name, "resource_uuid", part.UUID, "resource_type", "service",
+				"message", "Domain "+domain+" is already in use by service '"+service.Name+"'"))
 		}
 	}
-	var instance sql.NullString
-	if err := c.Tx.QueryRowContext(c.Ctx, "SELECT fqdn FROM instance_settings WHERE id=0").Scan(&instance); err != nil {
+	instance, err := models.Value[models.InstanceSettings, *string](c.Ctx, "fqdn", "id=0")
+	if err != nil {
 		return nil, err
 	}
-	if domain := withoutSlash(instance.String); php.Truthy(instance.String) && keys[conflictKey(domain)] {
+	if domain := withoutSlash(phpvalue.OrEmpty(instance)); php.Truthy(phpvalue.OrEmpty(instance)) && keys[conflictKey(domain)] {
 		conflicts = append(conflicts, apiwrite.M("domain", domain, "resource_name", "Coolify Instance", "resource_uuid", nil, "resource_type", "instance",
 			"message", "Domain "+domain+" is already in use by this Coolify instance"))
 	}
@@ -113,31 +114,31 @@ func hidden(domain, kind string) *apiwrite.Map {
 }
 
 // visible is the gate "view" for a resource of the team.
-func visible(c *apiwrite.Call, rec *apiwrite.Record) (bool, error) {
+func visible(c *apiwrite.Call, environmentID int64, uuid string) (bool, error) {
 	if c.R == nil {
 		return true, nil // A job has no user, so nothing is hidden.
 	}
 	var project, environment string
-	err := c.Tx.QueryRowContext(c.Ctx, "SELECT p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", rec.Raw("environment_id")).Scan(&project, &environment)
-	return c.P.Allows("read", project, environment, rec.UUID()), err
+	err := c.Tx.QueryRowContext(c.Ctx, "SELECT p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", environmentID).Scan(&project, &environment)
+	return c.P.Allows("read", project, environment, uuid), err
 }
 
 type entry struct{ domain, service string }
 
 // applicationEntries is applicationDomainEntries().
-func applicationEntries(c *apiwrite.Call, app *apiwrite.Record) ([]entry, error) {
+func applicationEntries(c *apiwrite.Call, app *models.Application) ([]entry, error) {
 	var urls []string
-	if app.Text("build_pack") != "dockercompose" && !apiwrite.Blank(app.Raw("custom_labels")) {
-		settings, err := c.List("application_setting", "id", "application_id=$1", app.ID())
+	if labels := phpvalue.OrEmpty(app.CustomLabels); app.BuildPack != "dockercompose" && !apiwrite.Blank(labels) {
+		settings, err := models.List[models.ApplicationSetting](c.Ctx, "id", "application_id=$1", app.ID)
 		if err != nil {
 			return nil, err
 		}
-		if len(settings) > 0 && settings[0].Raw("is_container_label_readonly_enabled") == false {
-			urls = dns.LabelURLs(app.Text("custom_labels"))
+		if len(settings) > 0 && !settings[0].IsContainerLabelReadonlyEnabled {
+			urls = dns.LabelURLs(labels)
 		}
 	}
 	if len(urls) == 0 {
-		for url := range strings.SplitSeq(app.Text("fqdn"), ",") {
+		for url := range strings.SplitSeq(phpvalue.OrEmpty(app.FQDN), ",") {
 			if url = php.StrTrim(url); php.Truthy(url) {
 				urls = append(urls, url)
 			}
@@ -147,10 +148,10 @@ func applicationEntries(c *apiwrite.Call, app *apiwrite.Record) ([]entry, error)
 	for _, url := range urls {
 		entries = append(entries, entry{domain: trimSlashes(url)})
 	}
-	if app.Text("build_pack") != "dockercompose" {
+	if app.BuildPack != "dockercompose" {
 		return entries, nil
 	}
-	services, _ := php.DecodeJSON(app.Text("docker_compose_domains")).(*php.Array)
+	services, _ := php.DecodeJSON(phpvalue.OrEmpty(app.DockerComposeDomains)).(*php.Array)
 	if services == nil {
 		return entries, nil
 	}

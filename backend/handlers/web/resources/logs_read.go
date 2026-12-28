@@ -20,6 +20,7 @@ import (
 	"app/internal/serverstate"
 	"app/internal/stopping"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // The endpoints of the log viewer.
@@ -44,13 +45,11 @@ func (p *Page) logServer(id int64) (*logServer, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &logServer{Server: state}
-	var timezone *string
-	err = p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT server_timezone,COALESCE(is_container_log_archive_enabled,false) FROM server_settings WHERE server_id=$1 ORDER BY id LIMIT 1", id).Scan(&timezone, &s.archives)
-	if timezone != nil {
-		s.timezone = *timezone
+	settings, err := models.FirstOrFail[models.ServerSetting](p.Unit.Ctx, "id", "server_id=$1", id)
+	if err != nil {
+		return &logServer{Server: state}, err
 	}
-	return s, err
+	return &logServer{Server: state, timezone: settings.ServerTimezone, archives: settings.IsContainerLogArchiveEnabled}, nil
 }
 
 // errNoLogServer is a 500 like in PHP, which asks a missing server for its containers.

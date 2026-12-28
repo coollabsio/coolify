@@ -2,31 +2,17 @@ package tags
 
 import (
 	"context"
-	"database/sql"
+
+	"app/internal/apiwrite"
+	"app/models"
 )
 
-type tag struct {
-	UUID      string  `json:"uuid"`
-	Name      string  `json:"name"`
-	CreatedAt *string `json:"created_at"`
-	UpdatedAt *string `json:"updated_at"`
-}
-
-func List(ctx context.Context, db *sql.DB, teamID int64) ([]tag, error) {
-	rows, err := db.QueryContext(ctx, `SELECT uuid, name,
-        to_char(created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), to_char(updated_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
-        FROM tags WHERE team_id=$1 ORDER BY name,id`, teamID)
-	if err != nil {
-		return nil, err
+// List is the list of the tags of a team, for the routes of the tags and of the team.
+func List(ctx context.Context, team int64) ([]*apiwrite.Map, error) {
+	tags, err := models.List[models.Tag](ctx, "name,id", "team_id=$1", team)
+	result := []*apiwrite.Map{}
+	for _, tag := range tags {
+		result = append(result, serialize(tag))
 	}
-	defer rows.Close()
-	result := []tag{}
-	for rows.Next() {
-		var t tag
-		if err := rows.Scan(&t.UUID, &t.Name, &t.CreatedAt, &t.UpdatedAt); err != nil {
-			return nil, err
-		}
-		result = append(result, t)
-	}
-	return result, rows.Err()
+	return result, err
 }

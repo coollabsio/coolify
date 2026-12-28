@@ -15,6 +15,7 @@ import (
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 const (
@@ -49,12 +50,8 @@ func finished(listener func(context.Context, *live.Deps, *apiwrite.Map) error) l
 }
 
 // find reads a row that is not in the trash. It is nil when it is gone, or when the value is not an ID.
-func find(ctx context.Context, d *live.Deps, kind, where string, args ...any) (record *apiwrite.Record, err error) {
-	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		record, err = u.Load(kind, where, args...)
-		return err
-	})
-	return record, err
+func find[T models.Model](ctx context.Context, d *live.Deps, where string, args ...any) (*T, error) {
+	return models.First[T](d.Write.Context(ctx), "", where, args...)
 }
 
 // loadServer is nil for a server that is gone.
@@ -72,15 +69,17 @@ func serviceStarted(ctx context.Context, d *live.Deps, data *apiwrite.Map) error
 	if team == nil {
 		return nil
 	}
-	service, err := find(ctx, d, "service", `id=$1 AND environment_id IN (SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$2)`, id, apiwrite.Int(team))
+	service, err := find[models.Service](ctx, d, `id=$1 AND environment_id IN (SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$2)`, id, apiwrite.Int(team))
 	if err != nil || service == nil {
 		return err
 	}
 	env := envOf(d)
 	var channel any
-	server, err := loadServer(ctx, d, apiwrite.Int(service.Raw("server_id")))
-	if err != nil {
-		return err
+	var server *serverstate.Server
+	if service.ServerID != nil {
+		if server, err = loadServer(ctx, d, *service.ServerID); err != nil {
+			return err
+		}
 	}
 	if server != nil {
 		channel = server.TeamID
@@ -88,7 +87,7 @@ func serviceStarted(ctx context.Context, d *live.Deps, data *apiwrite.Map) error
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			log.Printf("ops: cannot refresh the status of the started service %s: %v", service.UUID(), err)
+			log.Printf("ops: cannot refresh the status of the started service %s: %v", service.UUID, err)
 		}
 	}
 	return env.Push(ctx, `App\Events\ServiceStatusChanged`, handoff.Args{"teamId": channel})
@@ -99,11 +98,11 @@ func tunnelChanged(ctx context.Context, d *live.Deps, data *apiwrite.Map) error 
 	if data.Get("server_id") == nil || data.Get("team_id") == nil {
 		return nil
 	}
-	row, err := find(ctx, d, "server", "id=$1 AND team_id=$2", apiwrite.Int(data.Get("server_id")), apiwrite.Int(data.Get("team_id")))
+	row, err := find[models.Server](ctx, d, "id=$1 AND team_id=$2", apiwrite.Int(data.Get("server_id")), apiwrite.Int(data.Get("team_id")))
 	if err != nil || row == nil {
 		return err
 	}
-	server, err := loadServer(ctx, d, row.ID())
+	server, err := loadServer(ctx, d, row.ID)
 	if err != nil || server == nil || server.IsTransferredAway() {
 		return err
 	}
@@ -127,16 +126,13 @@ func tunnelChanged(ctx context.Context, d *live.Deps, data *apiwrite.Map) error 
 	if err := env.UpdateSettings(ctx, server, apiwrite.M("is_cloudflare_tunnel", true)); err != nil {
 		return err
 	}
-	if domain := data.Get("ssh_domain"); !apiwrite.Blank(domain) && row.Raw("ip") != domain {
+	if domain := data.Get("ssh_domain"); !apiwrite.Blank(domain) && domain != any(row.IP) {
 		if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-			row, err := u.Load("server", "id=$1", server.ID)
+			row, err := models.Load[models.Server](u.Ctx, "id=$1", server.ID)
 			if err != nil || row == nil {
 				return err
 			}
-			if err := row.Set("ip", domain); err != nil {
-				return err
-			}
-			return u.Save(row)
+			return models.Update(u.Ctx, row, apiwrite.M("ip", domain))
 		}); err != nil {
 			return err
 		}
@@ -146,7 +142,7 @@ func tunnelChanged(ctx context.Context, d *live.Deps, data *apiwrite.Map) error 
 
 // packagesUpdated is FinishServerPackagesUpdate: it audits the result, and checks the packages again.
 func packagesUpdated(ctx context.Context, d *live.Deps, data *apiwrite.Map) error {
-	row, err := find(ctx, d, "server", "uuid=$1", apiwrite.String(data.Get("server_uuid")))
+	row, err := find[models.Server](ctx, d, "uuid=$1", apiwrite.String(data.Get("server_uuid")))
 	if err != nil || row == nil {
 		return err
 	}
@@ -187,13 +183,13 @@ func packagesUpdated(ctx context.Context, d *live.Deps, data *apiwrite.Map) erro
 		if status == "finished" {
 			result, level = "success", "info"
 		}
-		return u.Audit("ui.server.packages_update_finished", apiwrite.M("team_id", row.Raw("team_id"), "server_uuid", row.UUID(), "server_name", row.Get("name"),
+		return u.Audit("ui.server.packages_update_finished", apiwrite.M("team_id", row.TeamID, "server_uuid", row.UUID, "server_name", row.Name,
 			"packages", packages, "package_manager", data.Get("package_manager"), "activity_id", id, "result", result, "exit_code", code,
 			"actor_id", data.Get("actor_id"), "actor_name", data.Get("actor_name"), "actor_email", data.Get("actor_email")), level)
 	}); err != nil {
 		return err
 	}
-	server, err := loadServer(ctx, d, row.ID())
+	server, err := loadServer(ctx, d, row.ID)
 	if err != nil || server == nil {
 		return err
 	}

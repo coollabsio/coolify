@@ -11,6 +11,7 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/remote"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // Escape is e().
@@ -56,8 +57,8 @@ type Link struct{ Label, Route string }
 
 // SearchItems is settingsSearchItems() for one group of pages. params are the names and values of the route parameters.
 func SearchItems(c *webauth.Context, group string, links []Link, params ...string) ([]inertia.Props, error) {
-	var navigate bool
-	if err := c.App.DB.QueryRowContext(c, `SELECT is_wire_navigate_enabled FROM instance_settings WHERE id=0`).Scan(&navigate); err != nil {
+	navigate, err := models.Value[models.InstanceSettings, bool](c, "is_wire_navigate_enabled", "id=0")
+	if err != nil {
 		return nil, err
 	}
 	items := []inertia.Props{}

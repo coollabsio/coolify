@@ -19,6 +19,7 @@ import (
 	"app/internal/proxy"
 	"app/internal/servers"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 // The reply waits for the commands that write the proxy files.
@@ -67,7 +68,7 @@ func UpdateProxy(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	settings, err := c.ServerSettings(server.ID())
+	settings, err := models.SettingsOf(c.Ctx, server.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +84,11 @@ func UpdateProxy(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	resolver := orNull(in.Get("traefik_certificate_resolver"))
-	changesResolver := in.Has("traefik_certificate_resolver") && resolver != settings.Get("traefik_certificate_resolver")
+	var savedResolver any
+	if settings.TraefikCertificateResolver != nil {
+		savedResolver = *settings.TraefikCertificateResolver
+	}
+	changesResolver := in.Has("traefik_certificate_resolver") && resolver != savedResolver
 	if changesResolver || in.Has("redirect_enabled") || in.Has("redirect_url") || in.Has("proxy_error_page") {
 		if err := needsDeploy(c, "Coolify applies the redirect, the error page, and the certificate resolver on the server at once, so they need a token with the deploy permission."); err != nil {
 			return nil, err
@@ -113,17 +118,14 @@ func UpdateProxy(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
+	labels := apiwrite.M()
 	if in.Has("generate_exact_labels") {
-		if err := settings.Set("generate_exact_labels", in.Boolean("generate_exact_labels", false)); err != nil {
-			return nil, err
-		}
+		labels.Set("generate_exact_labels", in.Boolean("generate_exact_labels", false))
 	}
 	if in.Has("traefik_certificate_resolver") {
-		if err := settings.Set("traefik_certificate_resolver", resolver); err != nil {
-			return nil, err
-		}
+		labels.Set("traefik_certificate_resolver", resolver)
 	}
-	if err := c.Save(settings); err != nil {
+	if err := models.Update(c.Ctx, settings, labels); err != nil {
 		return nil, err
 	}
 	if changesType {
@@ -190,7 +192,14 @@ func SaveProxyConfiguration(c *apiwrite.Call) (*apiwrite.Response, error) {
 	} else if !ok {
 		return nil, apiwrite.FailMessage(400, "Server is not functional.")
 	}
-	current, err := proxy.Open(c.Unit, server.Record)
+	model, err := models.Find[models.Server](c.Ctx, server.ID())
+	if err == nil && model == nil {
+		err = apiwrite.NotFound("Server")
+	}
+	if err != nil {
+		return nil, err
+	}
+	current, err := proxy.Open(c.Unit, model)
 	if err != nil {
 		return nil, err
 	}

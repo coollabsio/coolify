@@ -16,17 +16,14 @@ func Start(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	status, starting, err := statusOf(c, service.Record)
+	status, _, err := statusOf(c, service.Record)
 	if err != nil {
 		return nil, err
 	}
 	if strings.Contains(status, "running") {
 		return nil, apiwrite.FailMessage(400, "Service is already running.")
 	}
-	if starting {
-		return nil, inProgress
-	}
-	activity, err := services.Run(c, service.Record, true, false)
+	activity, err := services.Start(c, service.Record, services.Options{Pull: true})
 	if err != nil {
 		return nil, err
 	}
@@ -42,13 +39,8 @@ func Restart(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if starting, err := databaseops.LatestRunning(c.Unit, service.UUID()); err != nil {
-		return nil, err
-	} else if starting {
-		return nil, inProgress
-	}
 	pull := in.Boolean("latest", false)
-	activity, err := services.Run(c, service.Record, pull, true)
+	activity, err := services.Start(c, service.Record, services.Options{Pull: pull, StopFirst: true})
 	if err != nil {
 		return nil, err
 	}
@@ -57,8 +49,6 @@ func Restart(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	return apiwrite.JSON(200, apiwrite.M("message", "Service restarting request queued.", "activity_id", activity))
 }
-
-var inProgress = apiwrite.FailMessage(400, "There is a deployment in progress.")
 
 func statusOf(c *apiwrite.Call, service *apiwrite.Record) (status string, starting bool, err error) {
 	if starting, err = databaseops.LatestRunning(c.Unit, service.UUID()); err != nil {

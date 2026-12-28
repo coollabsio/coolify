@@ -26,7 +26,7 @@ const (
 // The databases in the order of STANDALONE_DATABASE_MODELS.
 type model struct{ kind, model, table string }
 
-var models = []model{
+var resourceModels = []model{
 	{"application", "Application", "applications"},
 	{"service", "Service", "services"},
 	{"database", "StandalonePostgresql", "standalone_postgresqls"},
@@ -43,7 +43,7 @@ var models = []model{
 
 type loader struct {
 	ctx   context.Context
-	tx    *sql.Tx
+	tx    apiwrite.Tx
 	crypt *crypt.Encrypter
 	team  int64
 	now   time.Time
@@ -122,7 +122,7 @@ type scan struct {
 // resources gives the resources of the team, or the one with the UUID.
 func (l *loader) resources(kind, uuid string) ([]*resource, error) {
 	var found []*resource
-	for _, m := range models {
+	for _, m := range resourceModels {
 		if kind != "" && kind != m.kind {
 			continue
 		}

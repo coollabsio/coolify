@@ -11,6 +11,7 @@ import (
 	"app/internal/application"
 	"app/internal/databaseimport"
 	"app/internal/sitearchive"
+	"app/models"
 )
 
 const uploadBytesPerHour = 5 << 30
@@ -134,11 +135,11 @@ func ArchiveSite(c *apiwrite.Call, in apiwrite.Input, environment *apiwrite.Reso
 		}
 	}
 	if isSPA {
-		settings, err := c.Load("application_setting", "application_id=$1", app.ID())
+		settings, err := models.Load[models.ApplicationSetting](c.Ctx, "application_id=$1", app.ID())
 		if err != nil {
 			return nil, err
 		}
-		if err := SaveSetting(c, settings, "is_spa", true); err != nil {
+		if err := models.Update(c.Ctx, settings, apiwrite.M("is_spa", true)); err != nil {
 			return nil, err
 		}
 	}

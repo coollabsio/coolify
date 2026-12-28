@@ -9,7 +9,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 source scripts/laravel-go-containers.sh
-export LARAVEL_GO_BINARY="$work/coolify-go" LARAVEL_GO_WEB_BINARY="$work/web"
-go -C backend build -p 2 -o "$LARAVEL_GO_BINARY" .
-go -C backend build -p 2 -o "$LARAVEL_GO_WEB_BINARY" ./cmd/web
+export LARAVEL_GO_COOLIFY="$work/coolify"
+go -C backend build -p 2 -o "$LARAVEL_GO_COOLIFY" ./cmd/coolify
 vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoAccessTest.php "$@"

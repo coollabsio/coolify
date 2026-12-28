@@ -4,11 +4,13 @@ package servertransfer
 
 import (
 	"errors"
+	"time"
 
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/servers"
+	"app/models"
 )
 
 const isoTime = "2006-01-02T15:04:05-07:00"
@@ -19,8 +21,8 @@ type Problem string
 func (p Problem) Error() string { return string(p) }
 
 // Metadata is $server->server_metadata as a map.
-func Metadata(server *apiwrite.Record) *apiwrite.Map {
-	if m, ok := server.Get("server_metadata").(*apiwrite.Map); ok && m != nil {
+func Metadata(server *models.Server) *apiwrite.Map {
+	if m, ok := server.ServerMetadata.Decode().(*apiwrite.Map); ok && m != nil {
 		return m
 	}
 	return apiwrite.M()
@@ -34,53 +36,47 @@ func section(metadata *apiwrite.Map, name string) *apiwrite.Map {
 }
 
 // lock loads the server again and locks its row until the commit.
-func lock(u *apiwrite.Unit, id int64) (*apiwrite.Record, error) {
-	server, err := u.Load("server", "id=$1", id)
+func lock(u *apiwrite.Unit, id int64) (*models.Server, error) {
+	server, err := models.Load[models.Server](u.Ctx, "id=$1", id)
 	if err == nil && server == nil {
 		err = errors.New("the server was deleted")
 	}
 	return server, err
 }
 
-func saveMetadata(u *apiwrite.Unit, server *apiwrite.Record, metadata *apiwrite.Map) error {
-	if err := server.Set("server_metadata", metadata); err != nil {
-		return err
-	}
-	return u.Save(server)
+func saveMetadata(u *apiwrite.Unit, server *models.Server, metadata *apiwrite.Map) error {
+	return models.Update(u.Ctx, server, apiwrite.M("server_metadata", metadata))
 }
 
 // MarkTransferred is ServerTransferClaimer::markTransferred(): another instance
 // manages the server now, so this one stops all automations for it.
-func MarkTransferred(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Principal, exportID, targetURL any) (*apiwrite.Map, error) {
+func MarkTransferred(u *apiwrite.Unit, server *models.Server, actor *access.Principal, exportID, targetURL any) (*apiwrite.Map, error) {
 	return markTransferred(u, server, actor, exportID, targetURL, false)
 }
 
 // Release marks a server as transferred to the instance that its owner marker names. Anyone who can write files on the
 // host can write the marker, so the address is not trusted.
-func Release(u *apiwrite.Unit, server *apiwrite.Record, targetURL string) error {
+func Release(u *apiwrite.Unit, server *models.Server, targetURL string) error {
 	_, err := markTransferred(u, server, nil, nil, targetURL, true)
 	return err
 }
 
-func markTransferred(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Principal, exportID, targetURL any, byMarker bool) (*apiwrite.Map, error) {
-	if server.ID() == 0 {
+func markTransferred(u *apiwrite.Unit, server *models.Server, actor *access.Principal, exportID, targetURL any, byMarker bool) (*apiwrite.Map, error) {
+	id := server.ID
+	if id == 0 {
 		return nil, Problem("Cannot transfer the Coolify host itself.")
 	}
-	id := server.ID()
 	err := u.InTransaction(func() error {
 		server, err := lock(u, id)
 		if err != nil {
 			return err
 		}
-		settings, err := u.ServerSettings(id)
+		settings, err := models.Load[models.ServerSetting](u.Ctx, "server_id=$1", id)
 		if err != nil {
 			return err
 		}
 		if settings != nil {
-			if err := settings.Fill(apiwrite.M("force_disabled", true, "is_sentinel_enabled", false)); err != nil {
-				return err
-			}
-			if err := u.Save(settings); err != nil {
+			if err := models.Update(u.Ctx, settings, apiwrite.M("force_disabled", true, "is_sentinel_enabled", false)); err != nil {
 				return err
 			}
 		}
@@ -104,11 +100,15 @@ func markTransferred(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Pr
 		if err := releaseRunners(u, id); err != nil {
 			return err
 		}
-		primary, err := servers.Primary(u, server, actor)
+		primary, err := servers.Primary(u, id, actor)
 		if err != nil {
 			return err
 		}
-		hosts, err := servers.DNSHosts(u, server, primary)
+		record, err := models.Record(u.Ctx, server)
+		if err != nil {
+			return err
+		}
+		hosts, err := servers.DNSHosts(u, record, primary)
 		if err != nil {
 			return err
 		}
@@ -127,31 +127,28 @@ func markTransferred(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Pr
 		return nil, err
 	}
 	// The files of the key do not roll back, so they go last.
-	if err := u.Remote.DeleteServerKey(server.UUID()); err != nil {
+	if err := u.Remote.DeleteServerKey(server.UUID); err != nil {
 		return nil, err
 	}
-	return apiwrite.M("server_uuid", server.UUID(), "message", "Server marked as transferred. Automations disabled on this instance."), nil
+	return apiwrite.M("server_uuid", server.UUID, "message", "Server marked as transferred. Automations disabled on this instance."), nil
 }
 
 // releaseRunners cancels the GitHub runners of the server without removing them
 // at GitHub, because their jobs keep running. No webhook starts a new one.
 func releaseRunners(u *apiwrite.Unit, server int64) error {
-	if _, err := u.Tx.ExecContext(u.Ctx, "UPDATE github_runner_configs SET is_enabled=false,updated_at=$2 WHERE server_id=$1", server, u.Now().Format("2006-01-02 15:04:05")); err != nil {
+	if _, err := u.Tx.ExecContext(u.Ctx, "UPDATE github_runner_configs SET is_enabled=false,updated_at=$2 WHERE server_id=$1", server, u.Now().Format(time.DateTime)); err != nil {
 		return err
 	}
-	runners, err := u.List("github_runner_execution", "id", "server_id=$1 AND status IN ('queued','provisioning','idle','running')", server)
+	runners, err := models.List[models.GithubRunnerExecution](u.Ctx, "id", "server_id=$1 AND status IN ('queued','provisioning','idle','running')", server)
 	if err != nil {
 		return err
 	}
 	for _, runner := range runners {
-		completed := runner.Get("completed_at")
-		if completed == nil {
-			completed = u.Now()
+		attributes := apiwrite.M("status", "cancelled", "error_message", "The server was transferred to another Coolify instance. This instance stopped managing its runners.")
+		if runner.CompletedAt == nil {
+			attributes.Set("completed_at", u.Now())
 		}
-		if err := runner.Fill(apiwrite.M("status", "cancelled", "error_message", "The server was transferred to another Coolify instance. This instance stopped managing its runners.", "completed_at", completed)); err != nil {
-			return err
-		}
-		if err := u.Save(runner); err != nil {
+		if err := models.Update(u.Ctx, runner, attributes); err != nil {
 			return err
 		}
 	}

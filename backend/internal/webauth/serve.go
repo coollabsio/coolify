@@ -5,9 +5,11 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"slices"
 	"strings"
 
@@ -53,7 +55,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context) {
-	c := &Context{Context: r.Context(), App: a, R: r, writer: w}
+	c := &Context{Context: a.Write.Context(r.Context()), App: a, R: r, writer: w}
 	var ok bool
 	if c.scheme, c.host, ok = origin(r); !ok {
 		return Respond(http.StatusBadRequest, "text/plain; charset=utf-8", []byte("Bad Request\n")), nil
@@ -134,7 +136,7 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 	}
 	teamAtStart, hadTeam := c.Session.TeamID()
 
-	response, err := c.stateful(handler)
+	response, err := caught(func() (*Response, error) { return c.stateful(handler) })
 	if err != nil {
 		if response, err = c.fail(err); err != nil {
 			LogError("answer "+c.Route.URI, err)
@@ -188,6 +190,16 @@ func Nullable(text string) any {
 		return nil
 	}
 	return text
+}
+
+// caught turns a panic into an error. The server would close the connection, and Nginx would show the page of a start that reloads.
+func caught(run func() (*Response, error)) (response *Response, err error) {
+	defer func() {
+		if value := recover(); value != nil {
+			response, err = nil, fmt.Errorf("panic: %v\n%s", value, debug.Stack())
+		}
+	}()
+	return run()
 }
 
 // stateful runs the middleware after StartSession.

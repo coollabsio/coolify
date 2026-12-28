@@ -14,6 +14,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/outbound"
 	"app/internal/remote"
+	"app/models"
 )
 
 // Text is a RuntimeException with a message for the user.
@@ -33,7 +34,7 @@ func open(u *apiwrite.Unit, kind string, storage any) (disk, error) {
 	if kind != "s3" {
 		return disk{u: u}, nil
 	}
-	usable, err := u.Exists("s3_storages WHERE id=$1 AND type='s3' AND is_usable", apiwrite.Int(storage))
+	usable, err := models.Exists[models.S3Storage](u.Ctx, "id=$1 AND type='s3' AND is_usable", apiwrite.Int(storage))
 	if err == nil && !usable {
 		err = unavailable
 	}
@@ -189,13 +190,13 @@ func Check(field string, upload *apiwrite.File) (contents []byte, errs *apiwrite
 // Store saves a picture that Check returned, in the storage that the instance uses for pictures. label is the name of the
 // picture in the error.
 func Store(u *apiwrite.Unit, owner *apiwrite.Record, field, path, label string, contents []byte) error {
-	settings, err := u.List("instance_settings", "id", "id=0")
+	settings, err := models.Find[models.InstanceSettings](u.Ctx, 0)
 	if err != nil {
 		return err
 	}
 	kind, storage := "local", any(nil)
-	if len(settings) > 0 && settings[0].Text("avatar_storage_type") == "s3" && apiwrite.Bool(settings[0].Raw("avatar_s3_storage_id")) {
-		kind, storage = "s3", settings[0].Raw("avatar_s3_storage_id")
+	if settings != nil && settings.AvatarStorageType == "s3" && settings.AvatarS3StorageID != nil && *settings.AvatarS3StorageID != 0 {
+		kind, storage = "s3", *settings.AvatarS3StorageID
 	}
 	target, err := open(u, kind, storage)
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"app/internal/apiwrite"
+	"app/models"
 )
 
 // place is where a new service goes.
@@ -25,13 +26,13 @@ func findPlace(c *apiwrite.Call, in apiwrite.Input) (p place, err error) {
 		if value == nil || p.environment != nil {
 			continue
 		}
-		rec, err := c.Load("environment", "project_id=$1 AND "+by+"=$2", project.ID(), apiwrite.String(value))
+		rec, err := models.Load[models.Environment](c.Ctx, "project_id=$1 AND "+by+"=$2", project.ID(), apiwrite.String(value))
 		if err != nil {
 			return p, err
 		}
 		if rec != nil {
 			// An environment outside the grants gives the same reply as a missing one.
-			p.environment, _ = c.Find("environment", rec.UUID())
+			p.environment, _ = c.Find("environment", rec.UUID)
 		}
 	}
 	if p.environment == nil {
@@ -46,11 +47,11 @@ func findPlace(c *apiwrite.Call, in apiwrite.Input) (p place, err error) {
 	if err := c.Authorize("placeResource", p.server); err != nil {
 		return p, err
 	}
-	settings, err := c.ServerSettings(p.server.ID())
+	settings, err := models.SettingsOf(c.Ctx, p.server.ID())
 	if err != nil {
 		return p, err
 	}
-	if settings != nil && apiwrite.ServerRole(settings) == "build" {
+	if settings != nil && settings.EffectiveRole() == "build" {
 		return p, apiwrite.InvalidField("server_uuid", "The specified server is configured as a build server and cannot host resources.")
 	}
 	var destinations []*apiwrite.Record

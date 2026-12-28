@@ -24,7 +24,7 @@ if [[ -n "${LARAVEL_GO_WEB_CLOUD:-}" ]]; then
     arguments+=(--group=page-cloud)
 fi
 source scripts/laravel-go-containers.sh
-export LARAVEL_GO_WEB_BINARY="$work/web" LARAVEL_GO_WEB_DIR="$work"
+export LARAVEL_GO_COOLIFY="$work/coolify" LARAVEL_GO_WEB_DIR="$work"
 if [[ -n "${LARAVEL_GO_WEB_FILES:-}" ]]; then
     mkdir "$work/source"
     git archive HEAD backend | tar x -C "$work/source"
@@ -33,15 +33,15 @@ if [[ -n "${LARAVEL_GO_WEB_FILES:-}" ]]; then
         mkdir -p "$work/source/$(dirname "${file%%=*}")"
         cp -rT -- "${file#*=}" "$work/source/${file%%=*}"
     done
-    go -C "$work/source/backend" build -p 2 -trimpath -o "$LARAVEL_GO_WEB_BINARY" ./cmd/web
+    go -C "$work/source/backend" build -p 2 -trimpath -o "$LARAVEL_GO_COOLIFY" ./cmd/coolify
 else
     cd backend
     if [[ -z "${LARAVEL_GO_SHARD:-}" ]]; then
-        go vet ./internal/websession ./internal/webauth ./internal/webshell ./internal/inertia ./routes/... ./handlers/web/... ./bootstrap/web ./cmd/web
+        go vet ./internal/websession ./internal/webauth ./internal/webshell ./internal/inertia ./routes/... ./handlers/web/... ./bootstrap/web ./cmd/coolify
         go test -p 2 -race -count=1 -run '^(TestParallelWebRequestsReuseTheirConnections|TestWebRouteInventory|TestRoutesOfOtherClientsBelongToPHP)$' ./bootstrap/web
-        go test -p 2 -race -count=1 ./internal/websession ./internal/webauth ./internal/webshell ./internal/inertia ./routes/... ./handlers/web/... ./cmd/web
+        go test -p 2 -race -count=1 ./internal/websession ./internal/webauth ./internal/webshell ./internal/inertia ./routes/... ./handlers/web/...
     fi
-    go build -o "$LARAVEL_GO_WEB_BINARY" ./cmd/web
+    go build -o "$LARAVEL_GO_COOLIFY" ./cmd/coolify
     cd ..
 fi
 vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoWebAuthTest.php ${arguments[@]+"${arguments[@]}"}

@@ -16,9 +16,11 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/schedule"
 	"app/internal/throttle"
+	"app/models"
 )
 
 const (
@@ -128,7 +130,7 @@ func volumeBackup(ctx context.Context, d *live.Deps, raw json.RawMessage) error 
 }
 
 func (r *volumeRun) update(ctx context.Context, values *apiwrite.Map) error {
-	return updateRow(ctx, r.Deps, backupstorage.Volume.Execution, r.execution, values)
+	return updateRow[models.ScheduledVolumeBackupExecution](ctx, r.Deps, r.execution, values)
 }
 
 func (r *volumeRun) run(ctx context.Context, commands ...string) (remote.Output, error) {
@@ -168,19 +170,19 @@ func (r *volumeRun) start(ctx context.Context, uuid *string) error {
 			return err
 		}
 	}
-	var name string
-	if err := r.DB.QueryRowContext(ctx, `SELECT name FROM teams WHERE id = $1`, r.team).Scan(&name); err != nil {
+	name, err := teamName(ctx, r.Deps, r.team)
+	if err != nil {
 		return err
 	}
 	r.location = fmt.Sprintf("%s/volumes/%s-%d/%s/%s-%d.tar.gz", backupstorage.Root, php.Slug(name), r.team, r.target.UUID(), r.target.label(), r.Now().Unix())
 	if err := r.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		e, err := u.Create(backupstorage.Volume.Execution, apiwrite.M("uuid", r.uuid, "scheduled_volume_backup_id", r.id, "s3_storage_id", primary, "filename", r.location))
+		e, err := models.Create[models.ScheduledVolumeBackupExecution](u.Ctx, apiwrite.M("uuid", r.uuid, "scheduled_volume_backup_id", r.id, "s3_storage_id", primary, "filename", r.location))
 		if err != nil {
 			return err
 		}
-		r.execution = e.ID()
+		r.execution = e.ID
 		for _, storage := range r.storages {
-			if _, err := u.Create(backupstorage.Volume.Replica, apiwrite.M("execution_id", r.execution, "s3_storage_id", storage.ID)); err != nil {
+			if _, err := models.Create[models.VolumeBackupS3Replica](u.Ctx, apiwrite.M("execution_id", r.execution, "s3_storage_id", storage.ID)); err != nil {
 				return err
 			}
 		}
@@ -394,18 +396,15 @@ func (b *volumeSchedule) dispatchRecovery(ctx context.Context, execution int64) 
 
 // upload is uploadToDestinations(). It returns one message for each storage that failed.
 func (r *volumeRun) upload(ctx context.Context, size int64) ([]string, error) {
-	var copies []*apiwrite.Record
-	if err := r.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		copies, err = u.List(backupstorage.Volume.Replica, "id", "execution_id = $1", r.execution)
-		return err
-	}); err != nil {
+	copies, err := models.List[models.VolumeBackupS3Replica](r.Write.Context(ctx), "id", "execution_id = $1", r.execution)
+	if err != nil {
 		return nil, err
 	}
 	var failures []string
 	for _, c := range copies {
 		name := "Deleted storage"
 		err := func() error {
-			list, err := backupstorage.Load(ctx, r.Deps, "id", "id = $1", c.Raw("s3_storage_id"))
+			list, err := backupstorage.Load(ctx, r.Deps, "id", "id = $1", c.S3StorageID)
 			if err != nil {
 				return err
 			}
@@ -424,7 +423,7 @@ func (r *volumeRun) upload(ctx context.Context, size int64) ([]string, error) {
 			message = text
 			failures = append(failures, name+": "+text)
 		}
-		if err := updateRow(ctx, r.Deps, backupstorage.Volume.Replica, c.ID(), apiwrite.M("s3_uploaded", err == nil, "message", message)); err != nil {
+		if err := updateRow[models.VolumeBackupS3Replica](ctx, r.Deps, c.ID, apiwrite.M("s3_uploaded", err == nil, "message", message)); err != nil {
 			return nil, err
 		}
 	}
@@ -492,7 +491,7 @@ func (r *volumeRun) fail(ctx context.Context, cause error) error {
 		return err
 	}
 	var filename any
-	if e != nil && is(e, "s3_cleanup_pending") || !deleted {
+	if e != nil && e.S3CleanupPending || !deleted {
 		filename = r.location // The recovery needs the name.
 	}
 	if err := r.update(ctx, apiwrite.M("status", "failed", "message", r.redact(ctx, message+recoveryError), "filename", filename, "local_storage_deleted", deleted)); err != nil {
@@ -536,11 +535,8 @@ func volumeBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMessag
 		return err
 	}
 	message := reason(cause)
-	var running []*apiwrite.Record
-	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		running, err = u.List(backupstorage.Volume.Execution, "created_at DESC, id DESC", "scheduled_volume_backup_id = $1 AND status = 'running'", b.id)
-		return err
-	}); err != nil {
+	running, err := models.List[models.ScheduledVolumeBackupExecution](d.Write.Context(ctx), "created_at DESC, id DESC", "scheduled_volume_backup_id = $1 AND status = 'running'", b.id)
+	if err != nil {
 		return err
 	}
 	if len(running) > 0 {
@@ -555,8 +551,8 @@ func volumeBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMessag
 	return notify(ctx, d, team, `VolumeBackup\BackupFailed`, handoff.Args{"backup": handoff.Model("ScheduledVolumeBackup", b.id), "output": b.redact(ctx, message)})
 }
 
-func (b *volumeSchedule) endRunning(ctx context.Context, e *apiwrite.Record, message string) error {
-	recoveryError, err := b.recoverIncomplete(ctx, e.ID())
+func (b *volumeSchedule) endRunning(ctx context.Context, e *models.ScheduledVolumeBackupExecution, message string) error {
+	recoveryError, err := b.recoverIncomplete(ctx, e.ID)
 	if err != nil {
 		return err
 	}
@@ -564,20 +560,24 @@ func (b *volumeSchedule) endRunning(ctx context.Context, e *apiwrite.Record, mes
 	if err != nil {
 		return err
 	}
-	filename, deleted := e.Raw("filename"), is(e, "local_storage_deleted")
-	if server != nil && schedule.Filled(e.Text("filename")) {
-		if err := backupstorage.DeleteLocal(ctx, b.Deps, server, true, e.Text("filename")); err != nil {
+	filename, deleted := e.Filename, e.LocalStorageDeleted
+	if archive := phpvalue.OrEmpty(filename); server != nil && schedule.Filled(archive) {
+		if err := backupstorage.DeleteLocal(ctx, b.Deps, server, true, archive); err != nil {
 			recoveryError += " Archive cleanup failed: " + err.Error()
 		} else {
 			deleted = true
-			current, err := volumeExecution(ctx, b.Deps, e.ID())
+			current, err := volumeExecution(ctx, b.Deps, e.ID)
 			if err != nil {
 				return err
 			}
-			if current != nil && !is(current, "s3_cleanup_pending") {
+			if current != nil && !current.S3CleanupPending {
 				filename = nil
 			}
 		}
 	}
-	return updateRow(ctx, b.Deps, backupstorage.Volume.Execution, e.ID(), apiwrite.M("status", "failed", "message", b.redact(ctx, message+recoveryError), "finished_at", stamp(b.Now()), "filename", filename, "local_storage_deleted", deleted))
+	var kept any
+	if filename != nil {
+		kept = *filename
+	}
+	return updateRow[models.ScheduledVolumeBackupExecution](ctx, b.Deps, e.ID, apiwrite.M("status", "failed", "message", b.redact(ctx, message+recoveryError), "finished_at", stamp(b.Now()), "filename", kept, "local_storage_deleted", deleted))
 }

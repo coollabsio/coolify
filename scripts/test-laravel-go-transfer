@@ -13,10 +13,9 @@ if [[ ${1:-} == --update-decisions ]]; then
 fi
 if (( $# > 0 )); then filter=(--filter "$1"); fi
 source scripts/laravel-go-containers.sh
-export LARAVEL_GO_WORKER="$work/worker" LARAVEL_GO_BINARY="$work/api"
+export LARAVEL_GO_COOLIFY="$work/coolify"
 (
     cd "${LARAVEL_GO_BACKEND:-backend}" # Another checkout of the Go code.
-    go build -p 2 -o "$LARAVEL_GO_WORKER" ./cmd/worker
-    go build -p 2 -o "$LARAVEL_GO_BINARY" .
+    go build -p 2 -o "$LARAVEL_GO_COOLIFY" ./cmd/coolify
 )
 vendor/bin/pest -c phpunit.pgsql.xml --compact "${filter[@]}" tests/Feature/LaravelGoServerTransferTest.php

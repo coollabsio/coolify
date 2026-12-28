@@ -1,7 +1,6 @@
 package servers
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 
@@ -9,6 +8,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 	"app/internal/servertransfer"
+	"app/models"
 )
 
 // failure answers with the text of a Problem. Other errors stay errors, so the
@@ -50,7 +50,11 @@ func CompleteTransfer(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 		target = address
 	}
-	reply, err := servertransfer.MarkTransferred(c.Unit, server.Record, &c.P, in.Get("export_id"), target)
+	model, err := models.Of[models.Server](server.Record)
+	if err != nil {
+		return nil, err
+	}
+	reply, err := servertransfer.MarkTransferred(c.Unit, model, &c.P, in.Get("export_id"), target)
 	if err != nil {
 		return nil, failure(err)
 	}
@@ -85,10 +89,14 @@ func Migrate(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Extra(in, "target_url", "target_token"); errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	if reply, err := servertransfer.Start(c, server.Record, in.Text("target_url"), in.Text("target_token")); reply != nil || err != nil {
+	model, err := models.Of[models.Server](server.Record)
+	if err != nil {
+		return nil, err
+	}
+	if reply, err := servertransfer.Start(c, model, in.Text("target_url"), in.Text("target_token")); reply != nil || err != nil {
 		return reply, failure(err)
 	}
-	fresh, err := c.Load("server", "id=$1", server.ID())
+	fresh, err := models.Load[models.Server](c.Ctx, "id=$1", server.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -111,17 +119,14 @@ func Transfer(c *api.Context) {
 		w.WriteHeader(status)
 		json.NewEncoder(w).Encode(body)
 	}
-	var uuid string
-	var raw []byte
-	err := c.DB.QueryRowContext(c.R.Context(), `SELECT uuid,server_metadata FROM servers
-        WHERE team_id=$1 AND uuid=$2 AND deleted_at IS NULL`, c.P.TeamID, c.R.PathValue("uuid")).Scan(&uuid, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
+	server, err := models.First[models.Server](c.ModelContext(), "", "team_id=$1 AND uuid=$2", c.P.TeamID, c.R.PathValue("uuid"))
+	if err == nil && server == nil {
 		reply(404, map[string]string{"message": "Server not found."})
 		return
 	}
 	var decoded any
-	if err == nil && raw != nil {
-		decoded, err = phpvalue.Decode(raw)
+	if err == nil && server.ServerMetadata != nil {
+		decoded, err = phpvalue.Decode([]byte(*server.ServerMetadata))
 	}
 	if err != nil {
 		reply(500, map[string]string{"message": "Server Error"})
@@ -138,5 +143,5 @@ func Transfer(c *api.Context) {
 	if migration := metadata.Child("migration"); migration != nil && !c.P.Admin {
 		migration.Delete("log", "error")
 	}
-	reply(200, map[string]any{"server_uuid": uuid, "transfer": transfer, "migration": metadata.Get("migration")})
+	reply(200, map[string]any{"server_uuid": server.UUID, "transfer": transfer, "migration": metadata.Get("migration")})
 }

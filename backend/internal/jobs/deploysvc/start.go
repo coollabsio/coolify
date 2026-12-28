@@ -20,6 +20,7 @@ import (
 	"app/internal/remote"
 	"app/internal/servicefiles"
 	"app/internal/stopping"
+	"app/models"
 )
 
 func init() {
@@ -273,7 +274,7 @@ func prepare(ctx context.Context, d *live.Deps, id int64) (*start, error) {
 		}
 		s.files.Reuse(parsed.Written)
 		for _, part := range s.files.Parts {
-			mounts, err := u.Exists("local_file_volumes WHERE resource_type=$1 AND resource_id=$2", part.Model.Class, part.ID())
+			mounts, err := models.Exists[models.LocalFileVolume](u.Ctx, "resource_type=$1 AND resource_id=$2", part.Model.Class, part.ID())
 			if err != nil {
 				return err
 			}
@@ -369,15 +370,8 @@ func (s *start) removeOldVolumes(ctx context.Context, only string) error {
 	if only != "" {
 		services = services.Filter(func(name, _ any) bool { return php.String(name) == only })
 	}
-	var storages []string
-	err = s.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		rows, err := u.List("local_persistent_volume", "id", `resource_type='App\Models\ServiceApplication' AND resource_id IN (SELECT id FROM service_applications WHERE service_id=$1 AND deleted_at IS NULL)
+	storages, err := models.Pluck[models.LocalPersistentVolume, string](s.Write.Context(ctx), "name", "id", `resource_type='App\Models\ServiceApplication' AND resource_id IN (SELECT id FROM service_applications WHERE service_id=$1 AND deleted_at IS NULL)
  OR resource_type='App\Models\ServiceDatabase' AND resource_id IN (SELECT id FROM service_databases WHERE service_id=$1 AND deleted_at IS NULL)`, s.service.ID())
-		for _, row := range rows {
-			storages = append(storages, row.Text("name"))
-		}
-		return err
-	})
 	if err != nil {
 		return err
 	}

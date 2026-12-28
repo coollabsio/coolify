@@ -12,6 +12,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/remote"
+	"app/models"
 )
 
 const (
@@ -24,9 +25,9 @@ const (
 	outputLimit     = 65536
 )
 
-// Disabled is isTerminalDisabledOn().
-func Disabled(server, settings *apiwrite.Record) bool {
-	return !apiwrite.Bool(settings.Get("is_terminal_enabled")) || apiwrite.Bool(settings.Get("force_disabled")) || apiwrite.TransferredAway(server)
+// Disabled is isTerminalDisabledOn(). transferred tells whether another instance manages the server.
+func Disabled(settings *models.ServerSetting, transferred bool) bool {
+	return !settings.IsTerminalEnabled || settings.ForceDisabled || transferred
 }
 
 func tooMany(message string, wait int64) *apiwrite.Response {

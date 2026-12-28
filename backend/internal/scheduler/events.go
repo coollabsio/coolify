@@ -1,5 +1,5 @@
 // Package scheduler starts the work of the schedule in app/Console/Kernel.php that Go can do.
-// App\Queue\GoScheduler has the same list, and PHP keeps all other events.
+// tests/Support/LaravelGoScheduler.php has the same list for the comparisons.
 package scheduler
 
 import (
@@ -7,13 +7,13 @@ import (
 	"context"
 	"hash/crc32"
 	"math"
-	"os"
 	"slices"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/cleanup"
+	"app/internal/config"
 	"app/internal/dns"
 	"app/internal/handoff"
 	"app/internal/instanceupdate"
@@ -108,7 +108,7 @@ func events(d *live.Deps, s settings) []event {
 		job("RevalidateUnusableS3StoragesJob", hourly),
 		job("ReconcileGithubRunnersJob", everyMinute),
 	)
-	if os.Getenv("APP_ENV") == "local" {
+	if config.Get().Local() {
 		list = append(list, job("CleanupInstanceStuffsJob", everyMinute), job("CheckHelperImageJob", "*/10 * * * *"), job("ServerManagerJob", everyMinute))
 	} else {
 		fromCDN := func(name, cron string) event { return delayed(name, cron, s.zone, cdnDelay(cron, d.Now())) }
@@ -125,7 +125,7 @@ func events(d *live.Deps, s settings) []event {
 // dispatchers start the due backups, tasks and Docker cleanups. They run here and not on a queue, because a long queue
 // could delay them past the catch-up window. In the concurrent mode a slow type cannot make another type skip a run.
 func dispatchers(cloud bool) (list []event) {
-	mode := strings.ToLower(strings.TrimSpace(os.Getenv("SCHEDULED_JOBS_DISPATCH_MODE")))
+	mode := config.Get().Scheduler.DispatchMode
 	concurrent := mode == "concurrent" || cloud && mode != "sequential"
 	kinds := []string{""}
 	if concurrent {
@@ -152,7 +152,8 @@ func cdnDelay(cron string, now time.Time) time.Duration {
 			}
 		}
 	}
-	id := cmp.Or(os.Getenv("APP_ID"), os.Getenv("APP_KEY"))
+	settings := config.Get()
+	id := cmp.Or(settings.ID, settings.App.Key)
 	return time.Duration(int64(crc32.ChecksumIEEE([]byte("cdn-delay:"+id)))%window) * time.Second
 }
 

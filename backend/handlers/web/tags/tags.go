@@ -24,6 +24,7 @@ import (
 	"app/internal/webauth"
 	"app/internal/webplace"
 	"app/internal/webshell"
+	"app/models"
 )
 
 type tag struct {
@@ -209,7 +210,7 @@ func tagPage(c *webauth.Context, t *tag, tags []*tag) (*webauth.Response, error)
 // tagWebhook is generateTagDeployWebhook().
 func tagWebhook(c *webauth.Context, name string) (webhook string, err error) {
 	err = c.Write(func(u *apiwrite.Unit) error {
-		settings, err := webplace.First(u, "instance_settings", "id", "id=0")
+		settings, err := models.Find[models.InstanceSettings](u.Ctx, 0)
 		if err != nil {
 			return err
 		}
@@ -277,14 +278,14 @@ func newTag(c *webauth.Context) (name string, err error) {
 		if utf8.RuneCountInString(name) < 2 {
 			return webauth.Fail("newTagName", "The tag name must be at least 2 characters after sanitization.")
 		}
-		taken, err := u.Exists("tags WHERE team_id=$1 AND name=$2", c.Team.ID, name)
+		taken, err := models.Exists[models.Tag](u.Ctx, "team_id=$1 AND name=$2", c.Team.ID, name)
 		if err != nil {
 			return err
 		}
 		if taken {
 			return webauth.Fail("newTagName", "A tag with this name already exists.")
 		}
-		_, err = u.Create("tag", apiwrite.M("name", name, "team_id", c.Team.ID))
+		_, err = models.Create[models.Tag](u.Ctx, apiwrite.M("name", name, "team_id", c.Team.ID))
 		return err
 	})
 	return name, err
@@ -396,12 +397,17 @@ func Destroy(c *webauth.Context, t *tag) (*webauth.Response, error) {
 		err = webauth.Forbidden
 	} else {
 		err = c.Write(func(u *apiwrite.Unit) error {
-			record, err := u.Load("tag", "id=$1", t.id)
-			if err != nil || record == nil {
+			tag, err := models.Load[models.Tag](u.Ctx, "team_id=$1 AND id=$2", c.Team.ID, t.id)
+			if err != nil || tag == nil {
 				return err
 			}
-			record.WithCount("applications", t.applications)
-			record.WithCount("services", t.services)
+			record, err := models.Record(u.Ctx, tag)
+			if err != nil {
+				return err
+			}
+			// The audit event shows the counts.
+			record.WithCount("applications", int64(t.applications))
+			record.WithCount("services", int64(t.services))
 			return u.Delete(record)
 		})
 	}

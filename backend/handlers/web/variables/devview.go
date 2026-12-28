@@ -11,6 +11,7 @@ import (
 	"app/internal/envvars"
 	"app/internal/inertia"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // SaveDevView is SyncDevViewEnvironmentVariables. An invalid line changes nothing.
@@ -90,8 +91,8 @@ func (t *envTable) parse(text string, preview bool) ([]envvars.Line, error) {
 	for _, line := range lines {
 		known := slices.Clone(containers)
 		for _, variable := range stored {
-			if variable.Text("key") == line.Key && variable.Raw("compose_services") != nil {
-				known = append(slices.Clone(containers), names(variable.Get("compose_services"))...)
+			if variable.Key == line.Key && variable.ComposeServices != nil {
+				known = append(slices.Clone(containers), names(variable.ComposeServices.Decode())...)
 			}
 		}
 		unknown := slices.DeleteFunc(names(line.Settings.Get("compose_services")), func(name string) bool { return slices.Contains(known, name) })
@@ -109,19 +110,19 @@ func (t *envTable) deleteRemoved(lines []envvars.Line, preview bool) (used strin
 	if err != nil {
 		return "", 0, err
 	}
-	list = slices.DeleteFunc(list, func(variable *apiwrite.Record) bool {
-		key := variable.Text("key")
+	list = slices.DeleteFunc(list, func(variable *models.EnvironmentVariable) bool {
+		key := variable.Key
 		return slices.ContainsFunc(lines, func(line envvars.Line) bool { return line.Key == key }) || hasPrefix(key, endpointKeys) || slices.Contains(t.endpoints, key)
 	})
 	if t.showsHardcoded() {
 		for _, variable := range list {
-			if key := variable.Text("key"); compose.UsesVariable(t.Record.Text("docker_compose"), key) {
-				return key, 0, nil
+			if compose.UsesVariable(t.Record.Text("docker_compose"), variable.Key) {
+				return variable.Key, 0, nil
 			}
 		}
 	}
 	for _, variable := range list {
-		if err := t.Unit.Delete(variable); err != nil {
+		if err := t.owner.Delete(variable); err != nil {
 			return "", 0, err
 		}
 	}
@@ -138,7 +139,7 @@ func (t *envTable) saveLines(lines []envvars.Line, preview bool) (saved int, err
 		if err != nil {
 			return 0, err
 		}
-		list = slices.DeleteFunc(list, func(variable *apiwrite.Record) bool { return variable.Text("key") != line.Key })
+		list = slices.DeleteFunc(list, func(variable *models.EnvironmentVariable) bool { return variable.Key != line.Key })
 		for _, variable := range list {
 			value, err := envvars.Value(t.Unit, variable)
 			if err != nil {
@@ -148,7 +149,7 @@ func (t *envTable) saveLines(lines []envvars.Line, preview bool) (saved int, err
 			if value != nil {
 				current = *value
 			}
-			if _, shown := envvars.DevViewValue(current); !shown || apiwrite.Bool(variable.Raw("is_shown_once")) || apiwrite.Bool(variable.Raw("is_multiline")) {
+			if _, shown := envvars.DevViewValue(current); !shown || variable.IsShownOnce || variable.IsMultiline {
 				continue
 			}
 			attributes := apiwrite.M()
@@ -161,13 +162,17 @@ func (t *envTable) saveLines(lines []envvars.Line, preview bool) (saved int, err
 			for _, field := range line.Settings.Keys() {
 				attributes.Set(field, line.Settings.Get(field))
 			}
-			if err := variable.Fill(attributes); err != nil {
+			rec, err := t.owner.Edit(variable)
+			if err != nil {
 				return 0, err
 			}
-			if len(variable.Dirty()) == 0 {
+			if err := rec.Fill(attributes); err != nil {
+				return 0, err
+			}
+			if len(rec.Dirty()) == 0 {
 				continue
 			}
-			if err := t.Unit.Save(variable); err != nil {
+			if err := t.owner.Save(rec); err != nil {
 				return 0, err
 			}
 			saved++
@@ -205,10 +210,7 @@ func (t *envTable) saveOrder(lines []envvars.Line, preview bool) error {
 		if variable == nil {
 			continue
 		}
-		if err := variable.Set("order", i+1); err != nil {
-			return err
-		}
-		if err := t.Unit.Save(variable); err != nil {
+		if err := t.owner.Update(variable, apiwrite.M("order", i+1)); err != nil {
 			return err
 		}
 	}

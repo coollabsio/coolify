@@ -3,6 +3,7 @@ package places
 import (
 	"app/internal/apiwrite"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // WritesTeam is createAnyResource without an environment.
@@ -30,13 +31,13 @@ func CreateProject(c *webauth.Context) (path string, err error) {
 		if description == nil {
 			description = ""
 		}
-		created, err := u.Create("project", apiwrite.M("name", in.Get("name"), "description", description, "team_id", c.Team.ID))
+		created, err := models.Create[models.Project](u.Ctx, apiwrite.M("name", in.Get("name"), "description", description, "team_id", c.Team.ID))
 		if err != nil {
 			return err
 		}
-		production, err := u.Load("environment", "project_id=$1 AND name='production'", created.ID())
+		production, err := models.Load[models.Environment](u.Ctx, "project_id=$1 AND name='production'", created.ID)
 		if err == nil {
-			path = c.Path("project.resource.index", "project_uuid", created.UUID(), "environment_uuid", production.UUID())
+			path = c.Path("project.resource.index", "project_uuid", created.UUID, "environment_uuid", production.UUID)
 		}
 		return err
 	})
@@ -48,7 +49,7 @@ func ValidateEnvironment(u *apiwrite.Unit, in apiwrite.Input, project, ignore in
 	messages := apiwrite.MessagesOf("combinedMessages()")
 	errs := in.Validate(messages, apiwrite.F("name", apiwrite.RulesOf("nameRules()")...))
 	if !errs.Any() {
-		taken, err := u.Exists("environments WHERE name=$1 AND project_id=$2 AND id<>$3", in.Text("name"), project, ignore)
+		taken, err := models.Exists[models.Environment](u.Ctx, "name=$1 AND project_id=$2 AND id<>$3", in.Text("name"), project, ignore)
 		if err != nil {
 			return err
 		}
@@ -72,9 +73,9 @@ func CreateEnvironment(c *webauth.Context, p *Place) (uuid string, err error) {
 		if err := ValidateEnvironment(u, in, p.Project.ID, 0); err != nil {
 			return err
 		}
-		created, err := u.Create("environment", apiwrite.M("name", in.Get("name"), "project_id", p.Project.ID))
+		created, err := models.Create[models.Environment](u.Ctx, apiwrite.M("name", in.Get("name"), "project_id", p.Project.ID))
 		if err == nil {
-			uuid = created.UUID()
+			uuid = created.UUID
 		}
 		return err
 	})

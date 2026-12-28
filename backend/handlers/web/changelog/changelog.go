@@ -3,7 +3,6 @@ package changelog
 
 import (
 	"crypto/md5"
-	"database/sql"
 	"encoding/hex"
 	"net/http"
 	"regexp"
@@ -19,6 +18,7 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // The options of config/markdown.php, which are a part of the cache key.
@@ -106,12 +106,11 @@ func linked(html string) string {
 
 func readTags(c *webauth.Context) (map[string]bool, error) {
 	tags := map[string]bool{}
-	return tags, webshell.Rows(c, `SELECT release_tag FROM user_changelog_reads WHERE user_id=$1`, func(row *sql.Rows) error {
-		var tag string
-		err := row.Scan(&tag)
+	list, err := models.Pluck[models.UserChangelogRead, string](c, "release_tag", "", "user_id=$1", c.User.ID)
+	for _, tag := range list {
 		tags[tag] = true
-		return err
-	}, c.User.ID)
+	}
+	return tags, err
 }
 
 func publishedAt(item webshell.Entry) time.Time {
@@ -169,9 +168,9 @@ func Index(c *webauth.Context) (*webauth.Response, error) {
 func markRead(c *webauth.Context, tags ...string) error {
 	return c.Write(func(u *apiwrite.Unit) error {
 		for _, tag := range tags {
-			read, err := u.Load("user_changelog_read", "user_id=$1 AND release_tag=$2", c.User.ID, tag)
+			read, err := models.Load[models.UserChangelogRead](u.Ctx, "user_id=$1 AND release_tag=$2", c.User.ID, tag)
 			if err == nil && read == nil {
-				_, err = u.Create("user_changelog_read", apiwrite.M("user_id", c.User.ID, "release_tag", tag, "read_at", u.Now()))
+				_, err = models.Create[models.UserChangelogRead](u.Ctx, apiwrite.M("user_id", c.User.ID, "release_tag", tag, "read_at", u.Now()))
 			}
 			if err != nil {
 				return err

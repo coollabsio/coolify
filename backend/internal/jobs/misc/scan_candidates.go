@@ -12,6 +12,7 @@ import (
 	"app/internal/live"
 	"app/internal/stopping"
 	"app/internal/vulnerabilities"
+	"app/models"
 )
 
 func init() {
@@ -44,8 +45,8 @@ func loadVersionScan(ctx context.Context, d *live.Deps, id int64) (scan *vulnera
 
 func refreshCandidatesJob(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 	id := checkedScan(raw)
-	var exists bool
-	if err := d.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM image_scans WHERE id=$1)", id).Scan(&exists); err != nil {
+	exists, err := models.Exists[models.ImageScan](d.Write.Context(ctx), "id=$1", id)
+	if err != nil {
 		return err
 	}
 	if !exists {

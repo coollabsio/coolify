@@ -1,28 +1,29 @@
 package resources
 
 import (
-	"cmp"
-	"os"
+	"strconv"
 	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/composestore"
+	"app/internal/config"
 	"app/internal/dns"
 	"app/internal/gitsource"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webplace"
+	"app/models"
 )
 
 // publicURLs is Application::publicUrls().
 func (p *Page) publicURLs() ([]string, error) {
-	readonly, err := p.setting("is_container_label_readonly_enabled")
+	settings, err := p.Settings()
 	if err != nil {
 		return nil, err
 	}
-	if labels := p.Record.Text("custom_labels"); p.Record.Text("build_pack") != "dockercompose" && readonly == false && phpvalue.Filled(labels) {
+	if labels := p.Record.Text("custom_labels"); p.Record.Text("build_pack") != "dockercompose" && settings != nil && !settings.IsContainerLabelReadonlyEnabled && phpvalue.Filled(labels) {
 		if urls := dns.LabelURLs(labels); len(urls) > 0 {
 			return urls, nil
 		}
@@ -36,9 +37,9 @@ func (p *Page) publicURLs() ([]string, error) {
 	return urls, nil
 }
 
-// composeDomains are the domains in docker_compose_domains, one entry for each Compose service.
-func composeDomains(rec *apiwrite.Record) (domains []string) {
-	services, _ := php.DecodeJSON(apiwrite.String(rec.Raw("docker_compose_domains"))).(*php.Array)
+// composeDomains are the domains in the column docker_compose_domains, one entry for each Compose service.
+func composeDomains(stored string) (domains []string) {
+	services, _ := php.DecodeJSON(stored).(*php.Array)
 	if services == nil {
 		return nil
 	}
@@ -62,17 +63,17 @@ func (p *Page) applicationLinks() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	previews, err := p.Unit.List("application_preview", "pull_request_id DESC", "application_id=$1", p.Record.ID())
+	previews, err := models.List[models.ApplicationPreview](p.Unit.Ctx, "pull_request_id DESC", "application_id=$1", p.Record.ID())
 	if err != nil {
 		return nil, err
 	}
-	raw, err := p.setting("is_raw_compose_deployment_enabled")
+	settings, err := p.Settings()
 	if err != nil {
 		return nil, err
 	}
-	domains, isCompose := composeDomains(p.Record), p.Record.Text("build_pack") == "dockercompose"
+	domains, isCompose := composeDomains(p.Record.Text("docker_compose_domains")), p.Record.Text("build_pack") == "dockercompose"
 	mappings := p.portMappings()
-	if raw == true || len(production)+len(domains)+len(previews)+len(mappings) == 0 {
+	if settings != nil && settings.IsRawComposeDeploymentEnabled || len(production)+len(domains)+len(previews)+len(mappings) == 0 {
 		return nil, nil
 	}
 	links := []inertia.Props{}
@@ -106,12 +107,12 @@ func (p *Page) applicationLinks() (any, error) {
 		add(url, badge("production", "Production"))
 	}
 	for _, preview := range previews {
-		mark := badge("preview", "PR #"+preview.Text("pull_request_id"))
+		mark := badge("preview", "PR #"+strconv.FormatInt(preview.PullRequestID, 10))
 		if isCompose {
-			for _, domain := range composeDomains(preview) {
+			for _, domain := range composeDomains(phpvalue.OrEmpty(preview.DockerComposeDomains)) {
 				add(domain, mark)
 			}
-		} else if fqdn := preview.Text("fqdn"); filled(fqdn) {
+		} else if fqdn := phpvalue.OrEmpty(preview.FQDN); filled(fqdn) {
 			add(fqdn, mark)
 		}
 	}
@@ -158,7 +159,7 @@ func (p *Page) portLinks(links []inertia.Props, mappings []string) (any, error) 
 // serviceLinks is View\Components\Services\Links.
 func (p *Page) serviceLinks() ([]string, error) {
 	links := []string{}
-	parts, err := p.Unit.List("service_application", "ctid", "service_id=$1", p.Record.ID())
+	parts, err := models.List[models.ServiceApplication](p.Unit.Ctx, "ctid", "service_id=$1", p.Record.ID())
 	if err != nil || len(parts) == 0 {
 		return links, err
 	}
@@ -168,7 +169,7 @@ func (p *Page) serviceLinks() ([]string, error) {
 	}
 	for _, part := range parts {
 		for _, state := range service.State.Parts {
-			if state.IsDatabase || int64(state.ID) != part.ID() {
+			if state.IsDatabase || int64(state.ID) != part.ID {
 				continue
 			}
 			urls, special, err := service.State.EndpointLinks(state, apiwrite.Int(p.Record.Raw("compose_parsing_version")))
@@ -186,12 +187,12 @@ func (p *Page) serviceLinks() ([]string, error) {
 				}
 				continue
 			}
-			if domains := part.Text("fqdn"); filled(domains) {
+			if domains := phpvalue.OrEmpty(part.FQDN); filled(domains) {
 				for _, domain := range strings.Split(domains, ",") {
 					links = append(links, compose.URLWithoutPort(domain))
 				}
 			}
-			if ports := part.Text("ports"); filled(ports) {
+			if ports := phpvalue.OrEmpty(part.Ports); filled(ports) {
 				base, err := p.baseURL()
 				if err != nil {
 					return nil, err
@@ -208,11 +209,14 @@ func (p *Page) serviceLinks() ([]string, error) {
 
 // baseURL is base_url(withPort: false).
 func (p *Page) baseURL() (string, error) {
-	var fqdn, ipv4, ipv6 string
-	err := p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT COALESCE(fqdn,''),COALESCE(public_ipv4,''),COALESCE(public_ipv6,'') FROM instance_settings WHERE id=0").Scan(&fqdn, &ipv4, &ipv6)
+	settings, err := models.FirstOrFail[models.InstanceSettings](p.Unit.Ctx, "", "id=0")
+	if err != nil {
+		return "", err
+	}
+	fqdn, ipv4, ipv6 := phpvalue.OrEmpty(settings.FQDN), phpvalue.OrEmpty(settings.PublicIPv4), phpvalue.OrEmpty(settings.PublicIPv6)
 	switch {
-	case err != nil || filled(fqdn):
-		return fqdn, err
+	case filled(fqdn):
+		return fqdn, nil
 	case filled(ipv4) && p.App.Env == "local":
 		return "http://localhost", nil
 	case filled(ipv4):
@@ -220,5 +224,5 @@ func (p *Page) baseURL() (string, error) {
 	case filled(ipv6):
 		return "http://[" + ipv6 + "]", nil
 	}
-	return cmp.Or(os.Getenv("APP_URL"), "http://localhost"), nil
+	return config.Get().App.URL, nil
 }

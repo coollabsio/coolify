@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
 	"app/internal/serverstate"
@@ -22,10 +22,7 @@ import (
 var releaseStart = regexp.MustCompile(`^\d+\.\d+\.\d+`)
 
 func forceInterval() time.Duration {
-	if seconds, err := strconv.Atoi(os.Getenv("SENTINEL_PUSH_FORCE_INTERVAL_SECONDS")); err == nil {
-		return time.Duration(seconds) * time.Second
-	}
-	return defaultForceInterval * time.Second
+	return cmp.Or(config.Get().SentinelForceInterval, defaultForceInterval*time.Second)
 }
 
 // LatestVersion is get_versions_data()['sentinel']['version']. It reads the cache of PHP but does not fill it,

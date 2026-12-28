@@ -10,11 +10,13 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/models"
 )
 
-const models = `App\Models\`
+const namespace = `App\Models\`
 
 // databases are the models that can have a certificate.
 var databases = []string{"StandalonePostgresql", "StandaloneMysql", "StandaloneMariadb", "StandaloneMongodb", "StandaloneRedis",
@@ -23,9 +25,9 @@ var databases = []string{"StandalonePostgresql", "StandaloneMysql", "StandaloneM
 // Renew makes new certificates for the databases of one server, or of each server for nil. Without force it takes only the certificates that end in 14 days. It gives the databases with a new
 // certificate. One failure does not stop the other certificates.
 func Renew(ctx context.Context, env *serverstate.Env, server *int64, force bool) ([]handoff.ModelRef, error) {
-	var stored []*apiwrite.Record
+	var stored []*models.SslCertificate
 	err := env.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		stored, err = u.List("ssl_certificate", "id", "($1::bigint IS NULL OR server_id=$1) AND ($2 OR valid_until<=$3) AND NOT is_ca_certificate",
+		stored, err = models.List[models.SslCertificate](u.Ctx, "id", "($1::bigint IS NULL OR server_id=$1) AND ($2 OR valid_until<=$3) AND NOT is_ca_certificate",
 			server, force, u.Now().AddDate(0, 0, 14).Format("2006-01-02 15:04:05"))
 		return err
 	})
@@ -39,7 +41,7 @@ func Renew(ctx context.Context, env *serverstate.Env, server *int64, force bool)
 			return nil, ctx.Err()
 		}
 		if err != nil {
-			log.Printf("failed to regenerate SSL certificate %d: %v", certificate.ID(), err)
+			log.Printf("failed to regenerate SSL certificate %d: %v", certificate.ID, err)
 		} else if found != nil {
 			renewed = append(renewed, *found)
 		}
@@ -50,10 +52,10 @@ func Renew(ctx context.Context, env *serverstate.Env, server *int64, force bool)
 var errNoCA = errors.New("the server has no CA certificate")
 
 // renew keeps a new certificate also when its database is gone or its files cannot change, as in PHP.
-func renew(ctx context.Context, env *serverstate.Env, certificate *apiwrite.Record) (renewed *handoff.ModelRef, err error) {
+func renew(ctx context.Context, env *serverstate.Env, certificate *models.SslCertificate) (renewed *handoff.ModelRef, err error) {
 	var problem error
 	err = env.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		id := apiwrite.Int(certificate.Raw("server_id"))
+		id := certificate.ServerID
 		server, err := remote.LoadServer(ctx, u.Tx, id)
 		if errors.Is(err, remote.ErrServerNotFound) {
 			return errNoCA
@@ -68,14 +70,17 @@ func renew(ctx context.Context, env *serverstate.Env, certificate *apiwrite.Reco
 		if ca == nil {
 			return errNoCA
 		}
-		class := certificate.Text("resource_type")
-		owner := Database{Class: class, ID: apiwrite.Int(certificate.Raw("resource_id")), Name: certificate.Text("common_name"),
-			Directory: certificate.Text("configuration_dir"), Mount: certificate.Text("mount_path"), PEM: class == models+"StandaloneMongodb"}
-		names, _ := certificate.Get("subject_alternative_names").([]any)
+		class := phpvalue.OrEmpty(certificate.ResourceType)
+		owner := Database{Class: class, Name: certificate.CommonName,
+			Directory: phpvalue.OrEmpty(certificate.ConfigurationDir), Mount: phpvalue.OrEmpty(certificate.MountPath), PEM: class == namespace+"StandaloneMongodb"}
+		if certificate.ResourceID != nil {
+			owner.ID = *certificate.ResourceID
+		}
+		names, _ := certificate.SubjectAlternativeNames.Decode().([]any)
 		for _, name := range names {
 			owner.Names = append(owner.Names, apiwrite.String(name))
 		}
-		name := strings.TrimPrefix(class, models)
+		name := strings.TrimPrefix(class, namespace)
 		if slices.Contains(databases, name) {
 			kind := "standalone_" + strings.ToLower(strings.TrimPrefix(name, "Standalone"))
 			rows, err := u.List(kind, "id", "id=$1", owner.ID)

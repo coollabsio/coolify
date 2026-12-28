@@ -16,15 +16,12 @@ var composeFlags = yaml.ParseOptions{Tags: true, EmptyMaps: true}
 // ConfigureTrafficAnalytics. The caller saves the setting after it. A failure puts the saved file back, and the
 // caller must commit that.
 func (p *Proxy) SaveAnalytics(enabled bool) error {
-	before := apiwrite.ServerProxy(p.Server)
+	before := p.attributes()
 	err := p.saveAnalytics(enabled)
 	if err == nil {
 		return nil
 	}
-	if failed := p.Server.Set("proxy", before); failed != nil {
-		return errors.Join(err, failed)
-	}
-	return errors.Join(err, p.U.Save(p.Server))
+	return errors.Join(err, p.replace(before))
 }
 
 func (p *Proxy) saveAnalytics(enabled bool) error {
@@ -190,12 +187,9 @@ func (p *Proxy) accessLog(commands []any, enabled bool) ([]any, error) {
 			commands = append(commands, command)
 		}
 	}
-	attributes := apiwrite.ServerProxy(p.Server)
+	attributes := p.attributes()
 	attributes.Delete(userLogs)
-	if err := p.Server.Set("proxy", attributes); err != nil {
-		return nil, err
-	}
-	return commands, p.U.Save(p.Server)
+	return commands, p.replace(attributes)
 }
 
 // logRotation is the container that rotates the access log of Traefik.

@@ -13,6 +13,7 @@ import (
 	"app/internal/servertransfer"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // section gives a nested object of the metadata, or an empty one.
@@ -201,7 +202,7 @@ func TransferBack(c *webauth.Context) (*webauth.Response, error) {
 	}
 	form, warnings := transferInput(c)
 	manager := transferField(c, "managerUrl")
-	err = s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		if err := s.Authorize(c); err != nil {
 			return err
 		}
@@ -227,7 +228,7 @@ func (s *Server) migrate(c *webauth.Context, target, token string) error {
 	if s.ID == 0 {
 		return webaction.Refusal("The Coolify host (localhost) cannot be transferred.")
 	}
-	return s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		reply, err := servertransfer.Start(&apiwrite.Call{Unit: u, R: c.R, P: *u.Principal()}, server, target, token)
 		if err != nil {
 			return err

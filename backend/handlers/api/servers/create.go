@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/servers"
+	"app/models"
 )
 
 var createFields = strings.Fields("name description ip port user private_key_uuid server_role is_build_server instant_validate proxy_type ssh_host_key")
@@ -65,7 +66,7 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	server, err := c.CreateServerWithinLimit(team, apiwrite.M("name", name, "description", in.Get("description"), "ip", in.Get("ip"),
-		"port", port, "user", user, "private_key_id", key.ID(), "team_id", team))
+		"port", port, "user", user, "private_key_id", key.ID, "team_id", team))
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +86,7 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	if hostKey != "" {
-		settings, err := c.ServerSettings(server.ID())
+		settings, err := models.SettingsOf(c.Ctx, server.ID())
 		if err != nil {
 			return nil, err
 		}

@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/instancesettings"
@@ -55,7 +56,7 @@ func showUpdates(c *webauth.Context, errs, values inertia.Props) (*webauth.Respo
 		values = inertia.Props{}
 	}
 	props := inertia.P(
-		"title", "Update Settings | Coolify", "settings", form, "autoUpdateLocked", webauth.Setting("AUTOUPDATE", "null") != "null",
+		"title", "Update Settings | Coolify", "settings", form, "autoUpdateLocked", config.Get().AutoUpdate != nil,
 		"fullUpgrade", inertia.Lazy(func() (any, error) { return fullUpgrade(c) }),
 		"postgres", inertia.Lazy(func() (any, error) {
 			postgres, err := webshell.InstancePostgres(c)

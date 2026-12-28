@@ -3,9 +3,9 @@ package webauth
 import (
 	"context"
 	"strconv"
-	"strings"
 	"time"
 
+	"app/internal/config"
 	"app/internal/phpserialize"
 	"app/internal/remote"
 )
@@ -22,11 +22,9 @@ func OpenSetupWindow(ctx context.Context, cache remote.RedisCache, now time.Time
 }
 
 func predefinedRoot() bool {
-	given := func(name string) bool {
-		value := Setting(name, "")
-		return value != "" && value != "0" && !strings.EqualFold(value, "false")
-	}
-	return given("ROOT_USER_EMAIL") && given("ROOT_USER_PASSWORD")
+	given := func(value string) bool { return value != "" && value != "0" }
+	root := config.Get().RootUser
+	return given(root.Email) && given(root.Password)
 }
 
 // SetupWindow is App\Support\RootSetupWindow.

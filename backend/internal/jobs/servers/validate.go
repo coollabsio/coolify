@@ -13,6 +13,7 @@ import (
 	"app/internal/proxy"
 	"app/internal/serversetup"
 	"app/internal/serverstate"
+	"app/models"
 )
 
 const maxInstalls = 3 // ValidateAndInstallServerJob::$maxTries
@@ -139,14 +140,14 @@ func validate(ctx context.Context, d *live.Deps, env *serverstate.Env, server *s
 
 func withProxy(ctx context.Context, d *live.Deps, server int64, run func(*proxy.Proxy) error) error {
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		records, err := u.ListTrashed("server", "id", "id=$1", server)
+		model, err := models.Find[models.Server](models.WithTrashed(u.Ctx), server)
 		if err != nil {
 			return err
 		}
-		if len(records) == 0 {
+		if model == nil {
 			return live.ErrMissingModel
 		}
-		p, err := proxy.Open(u, records[0])
+		p, err := proxy.Open(u, model)
 		if err != nil {
 			return err
 		}

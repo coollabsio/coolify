@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/envvars"
+	"app/models"
 )
 
 // Error is RemoteSecretException. It has no secret values, so the user can see it.
@@ -30,12 +31,8 @@ func For(u *apiwrite.Unit, owner *envvars.Owner, settingsURL string) *Resolver {
 	return &Resolver{unit: u, owner: owner, settingsURL: settingsURL, fetched: map[string]error{}}
 }
 
-// Uses tells if a variable with this resolved value reads a secret. Without a
+// uses tells if a variable with this resolved value reads a secret. Without a
 // source, a literal variable keeps the reference as text.
-func (r *Resolver) Uses(variable *apiwrite.Record, value string) (bool, error) {
-	return r.uses(apiwrite.Bool(variable.Raw("is_literal")), value)
-}
-
 func (r *Resolver) uses(literal bool, value string) (bool, error) {
 	if !HasReference(value) {
 		return false, nil
@@ -44,7 +41,7 @@ func (r *Resolver) uses(literal bool, value string) (bool, error) {
 		return true, nil
 	}
 	if r.linked == nil {
-		linked, err := r.unit.Exists("secret_manager_links WHERE resourceable_type=$1 AND resourceable_id=$2", r.owner.Model.Class, r.owner.ID())
+		linked, err := models.Exists[models.SecretManagerLink](r.unit.Ctx, "resourceable_type=$1 AND resourceable_id=$2", r.owner.Model.Class, r.owner.ID())
 		if err != nil {
 			return false, err
 		}
@@ -56,8 +53,8 @@ func (r *Resolver) uses(literal bool, value string) (bool, error) {
 // Resolve puts the secrets into a value that has its shared variables already.
 // secret tells that the value came from a source, so it needs Dotenv or
 // ComposeFile. It commits before it asks a source. A missing secret is an *Error.
-func (r *Resolver) Resolve(variable *apiwrite.Record, value string) (resolved string, secret bool, err error) {
-	return r.ResolveText(variable.Text("key"), apiwrite.Bool(variable.Raw("is_literal")), value)
+func (r *Resolver) Resolve(variable *models.EnvironmentVariable, value string) (resolved string, secret bool, err error) {
+	return r.ResolveText(variable.Key, variable.IsLiteral, value)
 }
 
 // ResolveText is Resolve for a variable without a record.

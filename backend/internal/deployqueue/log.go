@@ -10,6 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/redaction"
 	"app/internal/remote"
+	"app/models"
 )
 
 const hiddenValuesHint = `Some environment variable values are hidden in this log. To show values that are not locked, go to Environment Variables > Environment values in logs and select "Hide locked values only".`
@@ -20,14 +21,14 @@ type Log struct {
 	// Remote are the values of the secret manager that a deployment uses. They are never saved.
 	Remote []string
 
-	deployment *apiwrite.Record
+	deployment *models.ApplicationDeploymentQueue
 	secrets    *redaction.Secrets
 	hidden     bool // The secrets are unknown, so every text is hidden.
 	hinted     bool
 }
 
 // LogOf opens the log of a deployment.
-func LogOf(deployment *apiwrite.Record) *Log { return &Log{deployment: deployment} }
+func LogOf(deployment *models.ApplicationDeploymentQueue) *Log { return &Log{deployment: deployment} }
 
 // Entry is one line of addLogEntry().
 type Entry struct {
@@ -46,7 +47,7 @@ type Entry struct {
 func (l *Log) Add(u *apiwrite.Unit, added ...Entry) error {
 	l.load(u)
 	var stored *string
-	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT logs FROM application_deployment_queues WHERE id=$1 FOR UPDATE", l.deployment.ID()).Scan(&stored); errors.Is(err, sql.ErrNoRows) {
+	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT logs FROM application_deployment_queues WHERE id=$1 FOR UPDATE", l.deployment.ID).Scan(&stored); errors.Is(err, sql.ErrNoRows) {
 		return nil // The deployment was deleted. The job still has to clean up on the server.
 	} else if err != nil {
 		return err
@@ -77,10 +78,10 @@ func (l *Log) Add(u *apiwrite.Unit, added ...Entry) error {
 	if err != nil {
 		return err
 	}
-	if _, err := u.Tx.ExecContext(u.Ctx, "UPDATE application_deployment_queues SET logs=$2,updated_at=$3 WHERE id=$1", l.deployment.ID(), string(raw), stamp(u.Now())); err != nil {
+	if _, err := u.Tx.ExecContext(u.Ctx, "UPDATE application_deployment_queues SET logs=$2,updated_at=$3 WHERE id=$1", l.deployment.ID, string(raw), stamp(u.Now())); err != nil {
 		return err
 	}
-	logHint(u, l.deployment.Text("deployment_uuid"))
+	logHint(u, l.deployment.DeploymentUUID)
 	return nil
 }
 
@@ -141,8 +142,8 @@ func (l *Log) load(u *apiwrite.Unit) {
 	if l.secrets != nil || l.hidden {
 		return
 	}
-	id := apiwrite.Int(l.deployment.Raw("application_id"))
-	found, err := u.Exists("applications WHERE id=$1 AND deleted_at IS NULL", id)
+	id := apiwrite.Int(l.deployment.ApplicationID)
+	found, err := models.Exists[models.Application](u.Ctx, "id=$1", id)
 	l.secrets = &redaction.Secrets{}
 	if err != nil || !found {
 		l.hidden = err != nil
@@ -150,7 +151,7 @@ func (l *Log) load(u *apiwrite.Unit) {
 	}
 	app, err := redaction.Load(u.Ctx, u.Tx, "Application", id)
 	if err == nil {
-		*l.secrets, err = app.LogSecretsWith(redaction.LogOptions{Preview: apiwrite.Int(l.deployment.Raw("pull_request_id")) != 0, SkipRemote: true})
+		*l.secrets, err = app.LogSecretsWith(redaction.LogOptions{Preview: l.deployment.PullRequestID != 0, SkipRemote: true})
 	}
 	l.hidden = err != nil
 }

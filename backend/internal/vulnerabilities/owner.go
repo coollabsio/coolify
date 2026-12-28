@@ -65,7 +65,7 @@ func (l *loader) page(model string, id int64) (*resource, error) {
 		}
 		parent = "Service"
 	}
-	for _, m := range models {
+	for _, m := range resourceModels {
 		if m.model != parent {
 			continue
 		}
@@ -119,7 +119,7 @@ func LoadOwner(u *apiwrite.Unit, model string, id int64) (*Owner, error) {
 func LoadOwners(u *apiwrite.Unit, model string, id int64) ([]*Owner, error) {
 	l := newLoader(u)
 	var owners []*Owner
-	for _, m := range models {
+	for _, m := range resourceModels {
 		if m.model != model {
 			continue
 		}

@@ -13,7 +13,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/webauth"
-	"app/internal/webplace"
+	"app/models"
 )
 
 // Rollback is the section with the images that an application can go back to.
@@ -29,23 +29,19 @@ func rollbackProps(p *resources.Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	keep := int64(2)
-	if settings.Raw("docker_images_to_keep") != nil {
-		keep = apiwrite.Int(settings.Raw("docker_images_to_keep"))
-	}
 	disabled := false
 	server, err := app.Server(p.Unit)
 	if err != nil {
 		return nil, err
 	}
 	if server != nil {
-		own, err := webplace.First(p.Unit, "server_setting", "id", "server_id=$1", server.ID())
+		own, err := models.First[models.ServerSetting](p.Unit.Ctx, "id", "server_id=$1", server.ID())
 		if err != nil {
 			return nil, err
 		}
-		disabled = own != nil && apiwrite.Bool(own.Raw("disable_application_image_retention"))
+		disabled = own != nil && own.DisableApplicationImageRetention
 	}
-	return inertia.P("canView", app.Allows("read"), "canUpdate", update, "canDeploy", app.Allows("deploy"), "dockerImagesToKeep", keep, "serverRetentionDisabled", disabled,
+	return inertia.P("canView", app.Allows("read"), "canUpdate", update, "canDeploy", app.Allows("deploy"), "dockerImagesToKeep", settings.DockerImagesToKeep, "serverRetentionDisabled", disabled,
 		"urls", inertia.P("images", p.Link("rollback.images"), "settings", p.Link("rollback.settings"), "rollback", p.Link("rollback.deploy"))), nil
 }
 
@@ -109,10 +105,7 @@ func SaveRetention(p *resources.Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := settings.Set("docker_images_to_keep", apiwrite.Int(in.Get("dockerImagesToKeep"))); err != nil {
-		return nil, err
-	}
-	if err := resourcepage.SaveSettings(p.Unit, app, settings); err != nil {
+	if err := resourcepage.SaveSettings(p.Unit, app, settings, apiwrite.M("docker_images_to_keep", apiwrite.Int(in.Get("dockerImagesToKeep")))); err != nil {
 		return nil, err
 	}
 	return resourcepage.Answer(p.Context, inertia.P("saved", true), resourcepage.Success("Settings saved."))

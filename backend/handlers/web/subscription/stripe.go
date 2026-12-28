@@ -15,29 +15,27 @@ import (
 	"app/internal/inertia"
 	"app/internal/jobs/hooks"
 	"app/internal/notify"
+	"app/internal/phpvalue"
 	"app/internal/stripe"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 func auditPlan(c *webauth.Context, action string, more ...any) {
 	var id any
 	if subscription, err := account.BillingOf(c).Of(c, c.Team.ID); err == nil && subscription != nil {
-		id = subscription.ID()
+		id = subscription.ID
 	}
 	c.Audit("ui.subscription."+action, "info", apiwrite.M(append([]any{"team_id", c.Team.ID, "resource", "subscription", "subscription_id", id, "team_name", c.Team.Name}, more...)...))
 }
 
 func unixDay(seconds int64) string { return time.Unix(seconds, 0).UTC().Format("Jan 2, 2006") }
 
-func paid(subscription *apiwrite.Record) bool {
-	return apiwrite.Bool(subscription.Raw("stripe_invoice_paid"))
-}
-
 // running is the subscription of the team when it is linked to Stripe, or nil.
-func running(c *webauth.Context, billing hooks.Billing) (*apiwrite.Record, error) {
+func running(c *webauth.Context, billing hooks.Billing) (*models.Subscription, error) {
 	subscription, err := billing.Of(c, c.Team.ID)
-	if err != nil || subscription == nil || !apiwrite.Bool(subscription.Raw("stripe_subscription_id")) {
+	if err != nil || subscription == nil || !apiwrite.Bool(phpvalue.OrEmpty(subscription.StripeSubscriptionID)) {
 		return nil, err
 	}
 	return subscription, nil
@@ -53,10 +51,10 @@ func syncStatus(c *webauth.Context) (status stripeStatus) {
 	status.err = func() error {
 		billing := account.BillingOf(c)
 		subscription, err := billing.Of(c, c.Team.ID)
-		if err != nil || subscription == nil || !apiwrite.Bool(subscription.Raw("stripe_customer_id")) {
+		if err != nil || subscription == nil || !apiwrite.Bool(phpvalue.OrEmpty(subscription.StripeCustomerID)) {
 			return err
 		}
-		customer, err := billing.Stripe().Get(c, "customers", subscription.Text("stripe_customer_id"))
+		customer, err := billing.Stripe().Get(c, "customers", phpvalue.OrEmpty(subscription.StripeCustomerID))
 		if err != nil {
 			return err
 		}
@@ -116,11 +114,11 @@ func refundOf(c *webauth.Context) (state refundState, err error) {
 	if err != nil || subscription == nil || !c.Cloud() {
 		return state, err
 	}
-	state.used = subscription.Raw("stripe_refunded_at") != nil
-	if state.used || !paid(subscription) {
+	state.used = subscription.StripeRefundedAt != nil
+	if state.used || !subscription.StripeInvoicePaid {
 		return state, nil
 	}
-	remote, err := billing.Stripe().Get(c, "subscriptions", subscription.Text("stripe_subscription_id"))
+	remote, err := billing.Stripe().Get(c, "subscriptions", phpvalue.OrEmpty(subscription.StripeSubscriptionID))
 	if stripe.Invalid(err) {
 		return state, nil
 	}
@@ -162,7 +160,7 @@ func refundLastInvoice(c *webauth.Context) error {
 	if subscription == nil {
 		return errors.New("the subscription ended")
 	}
-	id := subscription.Text("stripe_subscription_id")
+	id := phpvalue.OrEmpty(subscription.StripeSubscriptionID)
 	client := billing.Stripe()
 	page, err := client.Do(c, "GET", "invoices", form("subscription", id, "status", "paid", "limit", "1"))
 	if err != nil {
@@ -202,7 +200,7 @@ func cancelNow(c *webauth.Context) bool {
 		if subscription == nil {
 			return errors.New("no subscription")
 		}
-		if _, err := billing.Stripe().Delete(c, "subscriptions", subscription.Text("stripe_subscription_id")); err != nil {
+		if _, err := billing.Stripe().Delete(c, "subscriptions", phpvalue.OrEmpty(subscription.StripeSubscriptionID)); err != nil {
 			return err
 		}
 		if err := billing.Change(c, subscription, "stripe_cancel_at_period_end", false, "stripe_invoice_paid", false, "stripe_trial_already_ended", false, "stripe_past_due", false,
@@ -223,11 +221,11 @@ func cancelNow(c *webauth.Context) bool {
 func setPeriodEnd(c *webauth.Context, ends bool) bool {
 	billing := account.BillingOf(c)
 	subscription, err := running(c, billing)
-	if err == nil && (subscription == nil || ends && !paid(subscription) || apiwrite.Bool(subscription.Raw("stripe_cancel_at_period_end")) == ends) {
+	if err == nil && (subscription == nil || ends && !subscription.StripeInvoicePaid || subscription.StripeCancelAtPeriodEnd == ends) {
 		return false
 	}
 	if err == nil {
-		_, err = billing.Stripe().Update(c, "subscriptions", subscription.Text("stripe_subscription_id"), form("cancel_at_period_end", strconv.FormatBool(ends)))
+		_, err = billing.Stripe().Update(c, "subscriptions", phpvalue.OrEmpty(subscription.StripeSubscriptionID), form("cancel_at_period_end", strconv.FormatBool(ends)))
 	}
 	if err == nil {
 		err = billing.Change(c, subscription, "stripe_cancel_at_period_end", ends)
@@ -252,10 +250,10 @@ func previewPrice(c *webauth.Context, quantity int64) (preview inertia.Props, pr
 	if err != nil {
 		return nil, failed, err
 	}
-	if subscription == nil || !paid(subscription) {
+	if subscription == nil || !subscription.StripeInvoicePaid {
 		return nil, "No active subscription found.", nil
 	}
-	client, id := billing.Stripe(), subscription.Text("stripe_subscription_id")
+	client, id := billing.Stripe(), phpvalue.OrEmpty(subscription.StripeSubscriptionID)
 	remote, err := client.Get(c, "subscriptions", id)
 	if err != nil {
 		return nil, failed, err
@@ -264,7 +262,7 @@ func previewPrice(c *webauth.Context, quantity int64) (preview inertia.Props, pr
 	if item == nil {
 		return nil, "Could not retrieve subscription details.", nil
 	}
-	invoice, err := client.Do(c, "GET", "invoices/upcoming", form("customer", subscription.Text("stripe_customer_id"), "subscription", id,
+	invoice, err := client.Do(c, "GET", "invoices/upcoming", form("customer", phpvalue.OrEmpty(subscription.StripeCustomerID), "subscription", id,
 		"subscription_items[0][id]", apiwrite.String(item.Get("id")), "subscription_items[0][quantity]", strconv.FormatInt(quantity, 10), "subscription_proration_behavior", "create_prorations",
 		// Stripe can create a tax rate only for this preview. It cannot be read later.
 		"expand[0]", "total_tax_amounts.tax_rate"))
@@ -320,7 +318,7 @@ func setQuantity(c *webauth.Context, quantity int64) error {
 	if subscription == nil {
 		return webaction.Refusal("No active subscription found.")
 	}
-	if !paid(subscription) {
+	if !subscription.StripeInvoicePaid {
 		return webaction.Refusal("Subscription is not active.")
 	}
 	refusedByStripe := func(err error) error {
@@ -329,7 +327,7 @@ func setQuantity(c *webauth.Context, quantity int64) error {
 		}
 		return err
 	}
-	client, id := billing.Stripe(), subscription.Text("stripe_subscription_id")
+	client, id := billing.Stripe(), phpvalue.OrEmpty(subscription.StripeSubscriptionID)
 	remote, err := client.Get(c, "subscriptions", id)
 	if err != nil {
 		return refusedByStripe(err)

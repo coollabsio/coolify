@@ -21,6 +21,7 @@ import (
 	"app/internal/teamresources"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 func Metrics(c *webauth.Context) (*webauth.Response, error) {
@@ -98,14 +99,11 @@ func EnableMetrics(c *webauth.Context) (*webauth.Response, error) {
 	enabled, failed, toasts := 0, []string{}, []inertia.Props{}
 	for _, s := range withoutMetrics(c, servers) {
 		err := c.Write(func(u *apiwrite.Unit) error {
-			settings, err := u.ServerSettings(s.ID)
+			settings, err := models.SettingsOf(u.Ctx, s.ID)
 			if err != nil {
 				return err
 			}
-			if err := settings.Set("is_metrics_enabled", true); err != nil {
-				return err
-			}
-			if err := u.SaveQuietly(settings); err != nil {
+			if err := models.UpdateQuietly(u.Ctx, settings, apiwrite.M("is_metrics_enabled", true)); err != nil {
 				return err
 			}
 			u.RestartSentinel(s.ID)

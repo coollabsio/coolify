@@ -2,11 +2,13 @@ package projectconfig
 
 import (
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 // LinkView is ProjectConfigController::serializeLink().
-func LinkView(u *apiwrite.Unit, link *apiwrite.Record) (*apiwrite.Map, error) {
-	link, err := u.Load(linkKind, "id=$1", link.ID()) // The columns with a default of the database.
+func LinkView(u *apiwrite.Unit, link *models.EnvironmentConfigLink) (*apiwrite.Map, error) {
+	link, err := models.Load[models.EnvironmentConfigLink](u.Ctx, "id=$1", link.ID) // The columns with a default of the database.
 	if err != nil {
 		return nil, err
 	}
@@ -14,7 +16,7 @@ func LinkView(u *apiwrite.Unit, link *apiwrite.Record) (*apiwrite.Map, error) {
 	if err != nil {
 		return nil, err
 	}
-	uuid := func(kind string, id any) (any, error) {
+	uuid := func(kind string, id *int64) (any, error) {
 		if id == nil {
 			return nil, nil
 		}
@@ -24,41 +26,41 @@ func LinkView(u *apiwrite.Unit, link *apiwrite.Record) (*apiwrite.Map, error) {
 		}
 		return rec.UUID(), nil
 	}
-	project, err := u.Load("project", "id=$1", l.Environment.Raw("project_id"))
+	project, err := models.Load[models.Project](u.Ctx, "id=$1", l.Environment.ProjectID)
 	if err != nil {
 		return nil, err
 	}
-	server, err := uuid("server", link.Raw("read_server_id"))
+	server, err := uuid("server", link.ReadServerID)
 	if err != nil {
 		return nil, err
 	}
 	kind := "standalone_docker"
-	if link.Raw("destination_type") == `App\Models\SwarmDocker` {
+	if phpvalue.OrEmpty(link.DestinationType) == `App\Models\SwarmDocker` {
 		kind = "swarm_docker"
 	}
-	destination, err := uuid(kind, link.Raw("destination_id"))
+	destination, err := uuid(kind, link.DestinationID)
 	if err != nil {
 		return nil, err
 	}
-	last, err := uuid(revisionKind, link.Raw("last_applied_revision_id"))
+	last, err := uuid("environment_config_revision", link.LastAppliedRevisionID)
 	if err != nil {
 		return nil, err
 	}
-	return apiwrite.M("uuid", link.UUID(), "mode", link.Get("mode"), "project", project.Get("name"), "environment", l.Environment.Get("name"),
-		"environment_uuid", l.Environment.UUID(), "repository", link.Get("repository"), "branch", link.Get("branch"), "file_path", link.Get("file_path"),
-		"server_uuid", server, "destination_uuid", destination, "auto_apply", link.Get("auto_apply"), "suspended_at", link.Get("suspended_at"),
-		"last_applied_revision_uuid", last, "created_at", link.Get("created_at")), nil
+	return apiwrite.M("uuid", link.UUID, "mode", link.Mode, "project", project.Name, "environment", l.Environment.Name,
+		"environment_uuid", l.Environment.UUID, "repository", link.Repository, "branch", link.Branch, "file_path", link.FilePath,
+		"server_uuid", server, "destination_uuid", destination, "auto_apply", link.AutoApply, "suspended_at", models.JSONTime(link.SuspendedAt),
+		"last_applied_revision_uuid", last, "created_at", models.JSONTime(link.CreatedAt)), nil
 }
 
 // RevisionView is ProjectConfigController::serializeRevision().
-func RevisionView(revision *apiwrite.Record, sensitive bool) *apiwrite.Map {
-	plan := revision.Get("plan")
+func RevisionView(revision *models.EnvironmentConfigRevision, sensitive bool) *apiwrite.Map {
+	plan := revision.Plan.Decode()
 	if m := object(plan); m != nil && !sensitive {
 		plan = WithoutValues(m)
 	}
-	return apiwrite.M("uuid", revision.UUID(), "trigger", revision.Get("trigger"), "commit_sha", revision.Get("commit_sha"), "file_hash", revision.Get("file_hash"),
-		"status", revision.Get("status"), "error", revision.Get("error"), "plan", plan,
-		"approved_at", revision.Get("approved_at"), "applied_at", revision.Get("applied_at"), "created_at", revision.Get("created_at"))
+	return apiwrite.M("uuid", revision.UUID, "trigger", revision.Trigger, "commit_sha", revision.CommitSha, "file_hash", revision.FileHash,
+		"status", revision.Status, "error", revision.Error, "plan", plan,
+		"approved_at", models.JSONTime(revision.ApprovedAt), "applied_at", models.JSONTime(revision.AppliedAt), "created_at", models.JSONTime(revision.CreatedAt))
 }
 
 // WithoutValues is ConfigPlanView::withoutValues(): the plan for a reader without access to sensitive data.

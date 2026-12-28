@@ -12,6 +12,7 @@ import (
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 func DangerZone(c *webauth.Context) (*webauth.Response, error) {
@@ -119,7 +120,7 @@ func Destroy(c *webauth.Context) (*webauth.Response, error) {
 
 // DeleteEmptyTeam is App\Actions\Team\DeleteTeam.
 func DeleteEmptyTeam(u *apiwrite.Unit, id, user int64) error {
-	team, err := u.Load("team", "id=$1", id)
+	team, err := models.Load[models.Team](u.Ctx, "id=$1", id)
 	if err != nil {
 		return err
 	}
@@ -131,12 +132,12 @@ func DeleteEmptyTeam(u *apiwrite.Unit, id, user int64) error {
 	} else if !owner {
 		return webaction.Refusal("Only team owners can delete a team.")
 	}
-	applications, err := u.List("application", "id", `environment_id IN (SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1) AND deleted_at IS NULL`, id)
+	applications, err := models.List[models.Application](u.Ctx, "id", `environment_id IN (SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1) AND deleted_at IS NULL`, id)
 	if err != nil {
 		return err
 	}
 	for _, app := range applications {
-		status, err := u.Attribute(app, "status")
+		status, err := models.Get(u.Ctx, app, "status")
 		if err != nil {
 			return err
 		}
@@ -144,7 +145,7 @@ func DeleteEmptyTeam(u *apiwrite.Unit, id, user int64) error {
 			return webaction.Refusal("Stop all running applications before deleting this team.")
 		}
 	}
-	if servers, err := u.Exists(`servers WHERE team_id=$1 AND deleted_at IS NULL`, id); err != nil {
+	if servers, err := models.Exists[models.Server](u.Ctx, "team_id=$1", id); err != nil {
 		return err
 	} else if servers {
 		return webaction.Refusal("Delete all team servers before deleting this team.")
@@ -158,7 +159,7 @@ func DeleteEmptyTeam(u *apiwrite.Unit, id, user int64) error {
 			return webaction.Refusal("Delete all team resources before deleting this team.")
 		}
 	}
-	if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM sessions WHERE user_id IN (SELECT user_id FROM team_user WHERE team_id=$1 AND user_id<>$2)`, id, user); err != nil {
+	if err := u.EndSessions(`SELECT user_id FROM team_user WHERE team_id=$1 AND user_id<>$2`, id, user); err != nil {
 		return err
 	}
 	if err := accounts.ForgetTeamOfMembers(u, id); err != nil {
@@ -167,5 +168,5 @@ func DeleteEmptyTeam(u *apiwrite.Unit, id, user int64) error {
 	if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_user WHERE team_id=$1 AND user_id<>$2`, id, user); err != nil {
 		return err
 	}
-	return u.Delete(team)
+	return models.Delete(u.Ctx, team)
 }

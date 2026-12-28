@@ -39,7 +39,7 @@ func (d *deployment) healthcheckCommand() string {
 		first, _, _ := strings.Cut(app.Text("ports_exposes"), ",")
 		port = php.Int(first)
 	}
-	if yes(d.setting, "is_static") || d.buildPack == "static" {
+	if d.setting.IsStatic || d.buildPack == "static" {
 		port = 80
 	}
 

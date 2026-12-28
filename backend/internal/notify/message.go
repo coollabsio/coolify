@@ -3,11 +3,11 @@ package notify
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"unicode/utf8"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/live"
 )
 
@@ -192,17 +192,10 @@ func (m Card) Gotify() *apiwrite.Map {
 }
 
 // AppName is config('app.name').
-func AppName() string { return env("APP_NAME", "Coolify") }
+func AppName() string { return config.Get().App.Name }
 
 // AppURL is config('app.url').
-func AppURL() string { return env("APP_URL", "http://localhost") }
-
-func env(name, fallback string) string {
-	if value, found := os.LookupEnv(name); found {
-		return value
-	}
-	return fallback
-}
+func AppURL() string { return config.Get().App.URL }
 
 // TelegramButtons returns the inline keyboard row, and the same links as text.
 func TelegramButtons(buttons []Button) (row []any, links string) {

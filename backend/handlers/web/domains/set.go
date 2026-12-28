@@ -23,6 +23,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webplace"
+	"app/models"
 )
 
 // domainSet is ApplicationDomains or ServiceDomains: the domains of an application, or of the applications of a service.
@@ -34,9 +35,9 @@ type domainSet struct {
 	checks    bool    // DNS validation is on.
 	many      bool    // The application runs on more servers.
 	rows      []siteRow
-	settings  *apiwrite.Record // Of an application.
-	services  []string         // The web services of a Compose application.
-	parts     []*servicePart   // The applications of a service, by name.
+	settings  *models.ApplicationSetting // nil for a service.
+	services  []string                   // The web services of a Compose application.
+	parts     []*servicePart             // The applications of a service, by name.
 
 	force, forcePort bool // The user confirmed the conflicts or the port.
 }
@@ -101,10 +102,10 @@ func (s *domainSet) load() error {
 	if err := s.Unit.Refresh(s.Record); err != nil {
 		return err
 	}
-	if err := s.Unit.Tx.QueryRowContext(s.Unit.Ctx, "SELECT COALESCE(is_dns_validation_enabled,false) FROM instance_settings WHERE id=0").Scan(&s.checks); err != nil {
+	var err error
+	if s.checks, err = models.Value[models.InstanceSettings, bool](s.Unit.Ctx, "is_dns_validation_enabled", "id=0"); err != nil {
 		return err
 	}
-	var err error
 	if s.isService() {
 		s.server, err = webplace.First(s.Unit, "server", "id", "id=$1", s.Record.Raw("server_id"))
 	} else {
@@ -190,7 +191,7 @@ func (s *domainSet) build() error {
 		}
 	default:
 		urls := resourcepage.SplitDomains(resourcepage.TextPointer(s.Record, "fqdn"))
-		if labels := s.Record.Text("custom_labels"); s.settings.Raw("is_container_label_readonly_enabled") == false && phpvalue.Filled(labels) {
+		if labels := s.Record.Text("custom_labels"); !s.settings.IsContainerLabelReadonlyEnabled && phpvalue.Filled(labels) {
 			if routed := dns.LabelURLs(labels); len(routed) > 0 {
 				urls = routed
 			}
@@ -265,7 +266,7 @@ func (s *domainSet) inheritedPort(service *string) *int {
 	if s.isCompose() && service != nil {
 		return nil
 	}
-	if apiwrite.Bool(s.settings.Raw("is_static")) {
+	if s.settings.IsStatic {
 		return new(80)
 	}
 	if port, _, _ := strings.Cut(s.Record.Text("ports_exposes"), ","); php.IsNumeric(port) && php.Int(port) > 0 {
@@ -672,18 +673,18 @@ func (s *domainSet) props(r siteRow) inertia.Props {
 		parts.Port = strconv.Itoa(*r.port)
 	}
 	row = append(row, inertia.P("publicUrl", public, "faviconUrl", icon, "dnsStatus", r.status, "dnsMessage", r.message, "internalPort", r.port, "hasPortOverride", r.overridden)...)
-	https := s.settings
+	var forceHTTPS bool
 	if r.part != nil {
 		var key, label any
 		if r.endpoint != nil {
 			key, label = r.endpoint.Key, r.endpoint.Label
 		}
-		row, https = append(row, inertia.P("endpointKey", key, "endpointLabel", label)...), owner
+		row, forceHTTPS = append(row, inertia.P("endpointKey", key, "endpointLabel", label)...), apiwrite.Bool(owner.Raw("is_force_https_enabled"))
 	} else {
-		row = append(row, inertia.P("inheritedPort", r.inherited)...)
+		row, forceHTTPS = append(row, inertia.P("inheritedPort", r.inherited)...), s.settings.IsForceHTTPSEnabled
 	}
 	return append(row, inertia.P("isNoindexed", noindexed(owner, r.url), "domainKey", r.key(), "editingParts", resourcepage.PartsProp(parts), "direction", s.direction(r),
-		"forceHttps", apiwrite.Bool(https.Raw("is_force_https_enabled")))...)
+		"forceHttps", forceHTTPS)...)
 }
 
 func (s *domainSet) rowProps() []inertia.Props {

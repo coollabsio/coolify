@@ -11,16 +11,18 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"app/internal/config"
 	"app/internal/remote"
 )
 
 func init() {
 	add(Command{Name: "about", Help: "Display basic information about this installation", Run: about})
 	add(Command{Name: "env", Offline: true, Help: "Display the current environment", Run: func(c *Console) error {
-		c.Line("The application environment is [%s].", os.Getenv("APP_ENV"))
+		c.Line("The application environment is [%s].", config.Get().App.Env)
 		return nil
 	}})
 	add(Command{Name: "config:show", Input: "{config : The name of the setting, for example api.rate_limit}", Offline: true, Help: "Display one of the settings that are no secret", Run: showSetting})
@@ -58,20 +60,27 @@ func about(c *Console) error {
 	if c.Redis.Ping(c).Err() != nil {
 		redis = "not reachable"
 	}
-	c.Table([]string{"Setting", "Value"}, [][]string{{"Coolify version", c.Instance.Version}, {"Instance", kind}, {"Environment", os.Getenv("APP_ENV")}, {"URL", os.Getenv("APP_URL")},
+	app := config.Get().App
+	c.Table([]string{"Setting", "Value"}, [][]string{{"Coolify version", c.Instance.Version}, {"Instance", kind}, {"Environment", string(app.Env)}, {"URL", app.URL},
 		{"PostgreSQL", database}, {"Redis", redis}})
 	return nil
 }
 
 // Secrets are not in this list, because the output of a command ends in logs and issues.
-var shown = map[string]string{
-	"app.name": "APP_NAME", "app.env": "APP_ENV", "app.url": "APP_URL", "api.rate_limit": "API_RATE_LIMIT", "api.failed_request_rate_limit": "API_FAILED_REQUEST_RATE_LIMIT",
-	"session.driver": "SESSION_DRIVER", "session.lifetime": "SESSION_LIFETIME", "constants.coolify.version": "COOLIFY_VERSION",
+var shown = map[string]func(s *config.Settings) string{
+	"app.name":                      func(s *config.Settings) string { return s.App.Name },
+	"app.env":                       func(s *config.Settings) string { return string(s.App.Env) },
+	"app.url":                       func(s *config.Settings) string { return s.App.URL },
+	"api.rate_limit":                func(s *config.Settings) string { return strconv.Itoa(s.API.Rate) },
+	"api.failed_request_rate_limit": func(s *config.Settings) string { return strconv.Itoa(s.API.FailedRate) },
+	"session.driver":                func(s *config.Settings) string { return s.Session.Driver },
+	"session.lifetime":              func(s *config.Settings) string { return strconv.Itoa(int(s.Session.Lifetime / time.Minute)) },
+	"constants.coolify.version":     func(s *config.Settings) string { return s.Version },
 }
 
 func showSetting(c *Console) error {
 	name := c.Text("config")
-	variable, ok := shown[name]
+	value, ok := shown[name]
 	if !ok {
 		names := []string{}
 		for name := range shown {
@@ -80,7 +89,7 @@ func showSetting(c *Console) error {
 		slices.Sort(names)
 		return c.Fail("%s is not available. This command shows only: %s", name, strings.Join(names, ", "))
 	}
-	c.Line("  %s %s %s", name, strings.Repeat(".", max(1, 60-len(name))), os.Getenv(variable))
+	c.Line("  %s %s %s", name, strings.Repeat(".", max(1, 60-len(name))), value(config.Get()))
 	return nil
 }
 

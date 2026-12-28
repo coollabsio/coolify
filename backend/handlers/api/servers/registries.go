@@ -15,7 +15,7 @@ func ListRegistries(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	users, err := registrylogins.Users(c.Unit, &registrylogins.By{Principal: &c.P, URL: c.URL}, server.Record, state.IsBuild())
+	users, err := registrylogins.Users(c.Unit, &registrylogins.By{Principal: &c.P, URL: c.URL}, state)
 	if err != nil {
 		return nil, err
 	}
@@ -35,20 +35,20 @@ func ListRegistries(c *apiwrite.Call) (*apiwrite.Response, error) {
 }
 
 // reachable finds the server. The docker command after it runs without an open transaction.
-func reachable(c *apiwrite.Call) (*apiwrite.Resource, *serverstate.Server, error) {
+func reachable(c *apiwrite.Call) (*serverstate.Server, error) {
 	server, err := find(c)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	state, ok, err := functional(c, server)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if !ok {
-		return nil, nil, apiwrite.FailMessage(400, "The server is not reachable. Validate the server first.")
+		return nil, apiwrite.FailMessage(400, "The server is not reachable. Validate the server first.")
 	}
 	c.SlowReply(registrylogins.Reply)
-	return server, state, c.Detach()
+	return state, c.Detach()
 }
 
 func LoginRegistry(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -69,13 +69,13 @@ func LoginRegistry(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	server, state, err := reachable(c)
+	server, err := reachable(c)
 	if err != nil {
 		return nil, err
 	}
 	registry, password := input.Text("registry"), input.Text("password")
-	failed := registrylogins.LogIn(c.Ctx, c.Remote, state, registry, input.Text("username"), password)
-	if err := registrylogins.Audit(c.Unit, "api", server.Record, "login", registry, failed); err != nil {
+	failed := registrylogins.LogIn(c.Ctx, c.Remote, server, registry, input.Text("username"), password)
+	if err := registrylogins.Audit(c.Unit, "api", server, "login", registry, failed); err != nil {
 		return nil, err
 	}
 	if failed != nil {
@@ -84,33 +84,33 @@ func LoginRegistry(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.Message(200, "Logged in to "+registry+".")
 }
 
-func onRegistry(c *apiwrite.Call) (string, *apiwrite.Resource, *serverstate.Server, error) {
+func onRegistry(c *apiwrite.Call) (string, *serverstate.Server, error) {
 	registry := registrylogins.Normalize(c.Param("registry"))
 	if len(registry) > 255 || !registrylogins.Valid(registry) {
-		return "", nil, nil, apiwrite.InvalidField("registry", registrylogins.Hint)
+		return "", nil, apiwrite.InvalidField("registry", registrylogins.Hint)
 	}
-	server, state, err := reachable(c)
-	return registry, server, state, err
+	server, err := reachable(c)
+	return registry, server, err
 }
 
 func CheckRegistry(c *apiwrite.Call) (*apiwrite.Response, error) {
-	registry, _, state, err := onRegistry(c)
+	registry, server, err := onRegistry(c)
 	if err != nil {
 		return nil, err
 	}
-	if err := registrylogins.Check(c.Ctx, c.Remote, state, registry); err != nil {
+	if err := registrylogins.Check(c.Ctx, c.Remote, server, registry); err != nil {
 		return apiwrite.Message(400, "Login check failed: "+err.Error())
 	}
 	return apiwrite.Message(200, "The login for "+registry+" works.")
 }
 
 func LogoutRegistry(c *apiwrite.Call) (*apiwrite.Response, error) {
-	registry, server, state, err := onRegistry(c)
+	registry, server, err := onRegistry(c)
 	if err != nil {
 		return nil, err
 	}
-	failed := registrylogins.LogOut(c.Ctx, c.Remote, state, registry)
-	if err := registrylogins.Audit(c.Unit, "api", server.Record, "logout", registry, failed); err != nil {
+	failed := registrylogins.LogOut(c.Ctx, c.Remote, server, registry)
+	if err := registrylogins.Audit(c.Unit, "api", server, "logout", registry, failed); err != nil {
 		return nil, err
 	}
 	if failed != nil {

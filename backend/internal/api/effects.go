@@ -17,7 +17,7 @@ import (
 	"app/internal/handoff"
 )
 
-// notifyFailure warns the team of a newly blocked token once a day, as NotifyFailingApiToken in PHP.
+// notifyFailure warns the team of a newly blocked token once a day, as ThrottleFailedApiRequests in PHP.
 func (a *App) notifyFailure(r *http.Request, status int) {
 	digest, id, ok := access.Bearer(r.Header.Get("Authorization"))
 	if !ok {

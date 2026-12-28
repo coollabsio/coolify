@@ -13,6 +13,7 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/envvars"
 	"app/internal/secretmanager"
+	"app/models"
 )
 
 // environmentState holds the fields that only this part of the job uses.
@@ -41,7 +42,7 @@ func (d *deployment) infoLine(text string) { d.entry(deployqueue.Entry{Text: tex
 func (d *deployment) productionDomains() *string {
 	app := d.application
 	var urls []string
-	if readonly := d.setting.Get("is_container_label_readonly_enabled"); d.buildPack != "dockercompose" && readonly != nil && !apiwrite.Bool(readonly) && !apiwrite.Blank(app.Raw("custom_labels")) {
+	if d.buildPack != "dockercompose" && !d.setting.IsContainerLabelReadonlyEnabled && !apiwrite.Blank(app.Raw("custom_labels")) {
 		urls = dns.LabelURLs(app.Text("custom_labels"))
 	}
 	if len(urls) == 0 {
@@ -65,10 +66,7 @@ func (d *deployment) domains() *string {
 	if d.preview == nil {
 		throw(&exception{class: "ErrorException", message: `Attempt to read property "fqdn" on null`})
 	}
-	if d.preview.Raw("fqdn") == nil {
-		return nil
-	}
-	return new(d.preview.Text("fqdn"))
+	return d.preview.FQDN
 }
 
 // domainURLs gives the valid domains of a list: their URLs without a port, and their hosts.
@@ -104,7 +102,7 @@ func (d *deployment) deployedBranch() *string {
 func (d *deployment) setCoolifyVariables() {
 	d.coolifyVariables = ""
 	add := func(key, value string) { d.coolifyVariables += key + "=" + bashQuoted(value) + " " }
-	if yes(d.setting, "include_source_commit_in_build") {
+	if d.setting.IncludeSourceCommitInBuild {
 		add("SOURCE_COMMIT", d.commit)
 	}
 	if urls, hosts := domainURLs(d.domains()); len(urls) > 0 {
@@ -131,7 +129,7 @@ func (d *deployment) coolifyVariablesFor(buildTime bool) *php.Array {
 			out.Set(key, value)
 		}
 	}
-	if !buildTime || yes(d.setting, "include_source_commit_in_build") {
+	if !buildTime || d.setting.IncludeSourceCommitInBuild {
 		add("SOURCE_COMMIT", d.commit)
 	}
 	domains := d.domains()
@@ -165,7 +163,7 @@ func (d *deployment) coolifyVariablesFor(buildTime bool) *php.Array {
 		// The parser sets it in each Compose service. Docker Compose reads it from .env for ${COOLIFY_RESOURCE_UUID}.
 		add("COOLIFY_RESOURCE_UUID", d.application.UUID())
 	}
-	if include := d.setting.Get("include_coolify_default_variables"); buildTime || include != nil && !apiwrite.Bool(include) {
+	if buildTime || !d.setting.IncludeCoolifyDefaultVariables {
 		return out
 	}
 	var project, environment string
@@ -198,14 +196,14 @@ func (d *deployment) runtimeVariables() *php.Array {
 		}
 	}
 	// Variables that use a SERVICE_ variable come after the others.
-	var last []*apiwrite.Record
-	assign := func(variable *apiwrite.Record) {
+	var last []*models.EnvironmentVariable
+	assign := func(variable *models.EnvironmentVariable) {
 		if !d.omitted(variable) {
-			push(variable.Text("key"), d.runtimeValue(variable))
+			push(variable.Key, d.runtimeValue(variable))
 		}
 	}
 	for _, variable := range own {
-		if !yes(variable, "is_runtime") {
+		if !variable.IsRuntime {
 			continue
 		}
 		if value := d.storedValue(variable); value != nil && (strings.HasPrefix(*value, "$SERVICE_") || strings.Contains(*value, "${SERVICE_")) {
@@ -220,7 +218,7 @@ func (d *deployment) runtimeVariables() *php.Array {
 	if d.previewGetsProductionFallback() {
 		previews := d.variables(true, storedOrder, "")
 		for _, variable := range d.variables(false, order, notBuildOnlyControl) {
-			if yes(variable, "is_runtime") && !d.generatedByCompose(variable) && !hasKey(previews, variable.Text("key")) {
+			if variable.IsRuntime && !d.generatedByCompose(variable) && !hasKey(previews, variable.Key) {
 				assign(variable)
 			}
 		}
@@ -247,7 +245,7 @@ func (d *deployment) runtimeVariables() *php.Array {
 
 // mainPorts is main_port().
 func (d *deployment) mainPorts() []string {
-	if yes(d.setting, "is_static") {
+	if d.setting.IsStatic {
 		return []string{"80"}
 	}
 	if d.application.Raw("ports_exposes") == nil {
@@ -259,7 +257,7 @@ func (d *deployment) mainPorts() []string {
 // warnAboutPortMismatch compares PORT with the exposed ports. Labels that the user edits route the proxy, so then the
 // ports do not matter.
 func (d *deployment) warnAboutPortMismatch(ports []string) {
-	if !yes(d.setting, "is_container_label_readonly_enabled") {
+	if !d.setting.IsContainerLabelReadonlyEnabled {
 		return
 	}
 	var value *string
@@ -269,7 +267,7 @@ func (d *deployment) warnAboutPortMismatch(ports []string) {
 			return err
 		}
 		for _, variable := range variables {
-			if variable.Text("key") == "PORT" {
+			if variable.Key == "PORT" {
 				value, err = owner.RealValue(variable, envvars.Everything)
 				return err
 			}
@@ -288,7 +286,7 @@ func (d *deployment) warnAboutPortMismatch(ports []string) {
 
 // runtimeValue is the value of runtimeEnvironmentAssignment(). Variables saved before exact escaping keep the old line,
 // so their containers get the same value as before.
-func (d *deployment) runtimeValue(variable *apiwrite.Record) string {
+func (d *deployment) runtimeValue(variable *models.EnvironmentVariable) string {
 	exact := false
 	d.withOwner(func(owner *envvars.Owner) (err error) {
 		exact, err = owner.UsesExactEscaping(variable)
@@ -306,7 +304,7 @@ func (d *deployment) runtimeValue(variable *apiwrite.Record) string {
 	}
 	start := php.TrimLeft(resolved)
 	document := (strings.HasPrefix(start, "{") || strings.HasPrefix(start, "[")) && php.ValidJSON(resolved)
-	return composeQuoted(resolved, !document && !yes(variable, "is_literal") && !yes(variable, "is_multiline"))
+	return composeQuoted(resolved, !document && !variable.IsLiteral && !variable.IsMultiline)
 }
 
 // buildtimeVariables is generate_buildtime_environment_variables(): KEY=VALUE lines that Bash sources before the build.
@@ -330,7 +328,7 @@ func (d *deployment) buildtimeVariables() *php.Array {
 		quote(d.composeServiceURLs())
 	}
 	for _, variable := range d.userBuildVariables(d.variableOrder()) {
-		key := variable.Text("key")
+		key := variable.Key
 		if d.buildPack == "railpack" && dockerClientVariable(key) {
 			continue
 		}
@@ -339,7 +337,7 @@ func (d *deployment) buildtimeVariables() *php.Array {
 			continue
 		}
 		kind, value := "normal (allows expansion)", d.legacyValue(variable)
-		if yes(variable, "is_literal") || yes(variable, "is_multiline") {
+		if variable.IsLiteral || variable.IsMultiline {
 			kind, value = "literal/multiline", bashQuoted(strings.Trim(value, "'"))
 		} else {
 			value = bashDoubleQuoted(value)
@@ -384,8 +382,8 @@ func (d *deployment) addNixpacksPlan(values *php.Array) {
 }
 
 // userBuildVariables are the build-time variables of the user, without those that a build cannot use.
-func (d *deployment) userBuildVariables(order string) []*apiwrite.Record {
-	return slices.DeleteFunc(d.withoutLegacyKeys(d.deployedVariables(order, notBuildpackControl+onlyBuildtime)), func(variable *apiwrite.Record) bool {
+func (d *deployment) userBuildVariables(order string) []*models.EnvironmentVariable {
+	return slices.DeleteFunc(d.withoutLegacyKeys(d.deployedVariables(order, notBuildpackControl+onlyBuildtime)), func(variable *models.EnvironmentVariable) bool {
 		return d.generatedByCompose(variable) || d.omitted(variable)
 	})
 }
@@ -393,7 +391,7 @@ func (d *deployment) userBuildVariables(order string) []*apiwrite.Record {
 // generateEnvironment is generate_env_variables(): the values for build arguments and build secrets.
 func (d *deployment) generateEnvironment() {
 	d.envArgs = php.NewArray()
-	if yes(d.setting, "include_source_commit_in_build") {
+	if d.setting.IncludeSourceCommitInBuild {
 		d.envArgs.Set("SOURCE_COMMIT", d.commit)
 	}
 	own := d.coolifyVariablesFor(true)
@@ -409,6 +407,6 @@ func (d *deployment) generateEnvironment() {
 		} else {
 			value = d.legacyValue(variable)
 		}
-		d.envArgs.Set(variable.Text("key"), value)
+		d.envArgs.Set(variable.Key, value)
 	}
 }

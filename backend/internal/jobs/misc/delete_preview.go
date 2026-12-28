@@ -16,6 +16,7 @@ import (
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/stopping"
+	"app/models"
 )
 
 var (
@@ -142,8 +143,8 @@ func removePreviewVolumes(ctx context.Context, d *live.Deps, t *target, pullRequ
 	if t.app.BuildPack == "dockercompose" {
 		return removeComposePreview(ctx, d, t, pullRequest)
 	}
-	names, err := column[string](ctx, d.DB, `SELECT name FROM local_persistent_volumes WHERE resource_type=$1 AND resource_id=$2
- AND trim(coalesce(host_path, ''))='' AND is_preview_suffix_enabled ORDER BY id`, t.Class, t.ID)
+	names, err := models.Pluck[models.LocalPersistentVolume, string](d.Write.Context(ctx), "name", "id", `resource_type=$1 AND resource_id=$2
+ AND trim(coalesce(host_path, ''))='' AND is_preview_suffix_enabled`, t.Class, t.ID)
 	if err != nil {
 		return err
 	}

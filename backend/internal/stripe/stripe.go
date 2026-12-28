@@ -11,12 +11,12 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/outbound"
 )
 
@@ -137,7 +137,7 @@ func Data(page *apiwrite.Map) (list []*apiwrite.Map) {
 
 // Do sends one request. fields are the query of a GET request, else the form.
 func (c Client) Do(ctx context.Context, method, path string, fields url.Values) (*apiwrite.Map, error) {
-	key := os.Getenv("STRIPE_API_KEY")
+	key := config.Get().Billing.APIKey
 	if key == "" {
 		return nil, errors.New("No API key provided. Set your API key when constructing the StripeClient instance.")
 	}

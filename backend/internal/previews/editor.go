@@ -4,6 +4,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/composestore"
+	"app/models"
 )
 
 func domainsOf(app *apiwrite.Record) *compose.Application {
@@ -16,8 +17,8 @@ func domainsOf(app *apiwrite.Record) *compose.Application {
 
 // DomainOf is $preview->generatedPreviewDomain(): a domain of the application in its preview URL template. port is nil
 // without a port.
-func DomainOf(app, preview *apiwrite.Record, domain string) (url string, port *int, err error) {
-	return compose.PreviewDomainOf(domainsOf(app), &compose.Preview{ID: int(preview.ID()), PullRequestID: int(apiwrite.Int(preview.Raw("pull_request_id")))}, domain)
+func DomainOf(app *apiwrite.Record, preview *models.ApplicationPreview, domain string) (url string, port *int, err error) {
+	return compose.PreviewDomainOf(domainsOf(app), &compose.Preview{ID: int(preview.ID), PullRequestID: int(preview.PullRequestID)}, domain)
 }
 
 // GenerateURL is generateUrl() on the server of the application.

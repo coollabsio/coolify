@@ -8,7 +8,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/webauth"
-	"app/internal/webplace"
+	"app/models"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -22,7 +22,7 @@ func swarmProps(p *Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	workers, err := p.setting("is_swarm_only_worker_nodes")
+	settings, err := p.Settings()
 	if err != nil {
 		return nil, err
 	}
@@ -31,7 +31,7 @@ func swarmProps(p *Page) (inertia.Props, error) {
 		constraints = decodeBase64(stored)
 	}
 	return inertia.P("canUpdate", update, "deprecation", swarmDeprecated,
-		"form", inertia.P("swarmReplicas", apiwrite.Int(p.Record.Raw("swarm_replicas")), "swarmPlacementConstraints", constraints, "isSwarmOnlyWorkerNodes", apiwrite.Bool(workers)),
+		"form", inertia.P("swarmReplicas", apiwrite.Int(p.Record.Raw("swarm_replicas")), "swarmPlacementConstraints", constraints, "isSwarmOnlyWorkerNodes", settings != nil && settings.IsSwarmOnlyWorkerNodes),
 		"url", p.Link("swarm.save")), nil
 }
 
@@ -78,7 +78,11 @@ func (p *Page) set(rec *apiwrite.Record, pairs ...any) error {
 
 // save is $model->save(). PHP shows the SQL error of a value that the database refuses. Go shows its reason only.
 func (p *Page) save(rec *apiwrite.Record) error {
-	err := p.Unit.Savepoint(func() error { return p.Unit.Save(rec) })
+	return p.saved(func() error { return p.Unit.Save(rec) })
+}
+
+func (p *Page) saved(write func() error) error {
+	err := p.Unit.Savepoint(write)
 	if apiwrite.IsUniqueViolation(err) {
 		return refusal("Duplicate entry found. Please use a different name.")
 	}
@@ -109,12 +113,15 @@ func (p *Page) saveAdvancedSettings(pairs ...any) error {
 }
 
 func (p *Page) changeSettings(pairs ...any) (*apiwrite.Record, error) {
-	settings, err := webplace.First(p.Unit, "application_setting", "id", "application_id=$1", p.Record.ID())
+	settings, err := p.freshSettings()
 	if err != nil {
 		return nil, err
 	}
-	p.settings = settings
-	return settings, p.set(settings, pairs...)
+	rec, err := models.Record(p.Unit.Ctx, settings)
+	if err != nil {
+		return nil, err
+	}
+	return rec, p.set(rec, pairs...)
 }
 
 func (p *Page) saveSettings(settings *apiwrite.Record, changed []string) error {

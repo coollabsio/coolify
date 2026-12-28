@@ -2,6 +2,7 @@ package projectconfig
 
 import (
 	"app/internal/apiwrite"
+	"app/models"
 
 	"go.laravel.com/str"
 )
@@ -34,14 +35,14 @@ func GitAttributes(c *apiwrite.Call, data apiwrite.Input) (*apiwrite.Map, error)
 	case "public":
 		return attributes, nil
 	case "deploy_key":
-		key, err := c.Load("private_key", "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
+		key, err := models.Load[models.PrivateKey](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
 		if err != nil {
 			return nil, err
 		}
 		if key == nil {
 			return nil, apiwrite.InvalidField("source_uuid", "No private key with this UUID is in this team.")
 		}
-		attributes.Set("private_key_id", key.ID())
+		attributes.Set("private_key_id", key.ID)
 		return attributes, nil
 	}
 	where := "uuid=$1 AND (team_id=$2 OR is_system_wide)"

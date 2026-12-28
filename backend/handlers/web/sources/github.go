@@ -9,6 +9,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/application"
+	"app/internal/config"
 	"app/internal/cryptreader"
 	"app/internal/gitsource"
 	"app/internal/inertia"
@@ -17,6 +18,7 @@ import (
 	"app/internal/webauth"
 	"app/internal/webform"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // resume sends the user back to the page of the new resource that started the setup of the app.
@@ -183,7 +185,7 @@ func githubRegistration(c *webauth.Context, app *apiwrite.Record, updates bool, 
 		if err != nil {
 			return nil, err
 		}
-		if address := webauth.Setting("SERVEO_URL", ""); address != "" {
+		if address := config.Get().ServeoURL; address != "" {
 			hook = address
 		}
 		manifest = inertia.P("name", shown, "organization", organization, "htmlUrl", app.Get("html_url"), "state", state, "isDev", c.App.Env == "local", "devWebhook", hook)
@@ -349,24 +351,18 @@ func syncGithubName(c *webauth.Context, app *apiwrite.Record, appID, keyID any) 
 		return "", err
 	}
 	return slug, c.Write(func(u *apiwrite.Unit) error {
-		app, err := u.Load("github_app", "id=$1", app.ID())
+		app, err := models.Load[models.GithubApp](u.Ctx, "id=$1", app.ID())
 		if err != nil || app == nil {
 			return errors.Join(err, webauth.NotFound)
 		}
-		if err := app.Fill(apiwrite.M("app_id", appID, "private_key_id", keyID, "name", slug)); err != nil {
+		if err := models.Update(u.Ctx, app, apiwrite.M("app_id", appID, "private_key_id", keyID, "name", slug)); err != nil {
 			return err
 		}
-		if err := u.Save(app); err != nil {
-			return err
-		}
-		key, err := u.Load("private_key", "id=$1 AND team_id=$2", keyID, app.Raw("team_id"))
+		key, err := models.Load[models.PrivateKey](u.Ctx, "id=$1 AND team_id=$2", keyID, app.TeamID)
 		if err != nil || key == nil {
 			return err
 		}
-		if err := key.Set("name", "github-app-"+slug); err != nil {
-			return err
-		}
-		return u.Save(key)
+		return models.Update(u.Ctx, key, apiwrite.M("name", "github-app-"+slug))
 	})
 }
 
@@ -393,8 +389,8 @@ func SyncGithubName(c *webauth.Context) (*webauth.Response, error) {
 	if appID == 0 {
 		return answer("error", "App ID is required before synchronizing the GitHub App name.", nil)
 	}
-	var known bool
-	if err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM private_keys WHERE id=$1 AND team_id=$2)`, keyID, app.Raw("team_id")).Scan(&known); err != nil {
+	known, err := models.Exists[models.PrivateKey](c, "id=$1 AND team_id=$2", keyID, app.Raw("team_id"))
+	if err != nil {
 		return nil, err
 	}
 	if !known {

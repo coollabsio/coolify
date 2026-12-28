@@ -5,12 +5,13 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
+	"app/models"
 )
 
 // Cancel is cancel_deployment(). Applications in the trash are included, so that
 // a deployment that runs during a delete can still be cancelled.
 func Cancel(c *apiwrite.Call) (*apiwrite.Response, error) {
-	deployment, err := c.Load("application_deployment_queue", "deployment_uuid=$1", c.Param("uuid"))
+	deployment, err := models.Load[models.ApplicationDeploymentQueue](c.Ctx, "deployment_uuid=$1", c.Param("uuid"))
 	if err != nil {
 		return nil, err
 	}
@@ -38,19 +39,16 @@ func Cancel(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if cancelled, err := deployqueue.MarkCancelled(c.Unit, deployment); err != nil {
 		return nil, err
 	} else if !cancelled {
-		return nil, apiwrite.FailMessage(400, "Deployment cannot be cancelled. Current status: "+deployment.Text("status"))
+		return nil, apiwrite.FailMessage(400, "Deployment cannot be cancelled. Current status: "+deployment.Status)
 	}
-	var server any
-	if owned, err := c.Exists("servers WHERE id=$1 AND team_id=$2 AND deleted_at IS NULL", deployment.Raw("server_id"), team); err != nil {
+	var server *int64
+	if owned, err := models.Exists[models.Server](c.Ctx, "id=$1 AND team_id=$2", deployment.ServerID, team); err != nil {
 		return nil, err
 	} else if owned {
-		server = deployment.Raw("server_id")
+		server = deployment.ServerID
 	}
 	// The deployment is cancelled now. Its container must go also when the client disconnects.
 	if err := c.Detach(); err != nil {
-		return nil, err
-	}
-	if err := deployment.Set("status", deployqueue.Cancelled); err != nil {
 		return nil, err
 	}
 	err = deployqueue.LogOf(deployment).Add(c.Unit, deployqueue.Entry{Text: "Deployment cancelled by user via API.", Error: true})
@@ -58,17 +56,17 @@ func Cancel(c *apiwrite.Call) (*apiwrite.Response, error) {
 		err = deployqueue.CleanUpCancelled(c.Unit, deployment, team)
 	}
 	if err != nil {
-		log.Printf("cannot clean up cancelled deployment %d", deployment.ID())
+		log.Printf("cannot clean up cancelled deployment %d", deployment.ID)
 		if err := c.Restart(); err != nil {
 			return nil, err
 		}
 	}
-	if err := c.Audit("api.deployment.cancelled", apiwrite.M("team_id", team, "deployment_uuid", deployment.Get("deployment_uuid"),
-		"application_id", deployment.Get("application_id"), "application_uuid", app.UUID(), "server_id", deployment.Get("server_id"))); err != nil {
+	if err := c.Audit("api.deployment.cancelled", apiwrite.M("team_id", team, "deployment_uuid", deployment.DeploymentUUID,
+		"application_id", deployment.ApplicationID, "application_uuid", app.UUID(), "server_id", deployment.ServerID)); err != nil {
 		return nil, err
 	}
 	if err := deployqueue.AdvanceAfterCancel(c.Unit, app, server); err != nil {
 		return nil, err
 	}
-	return apiwrite.JSON(200, apiwrite.M("message", "Deployment cancelled successfully.", "deployment_uuid", deployment.Get("deployment_uuid"), "status", deployqueue.Cancelled))
+	return apiwrite.JSON(200, apiwrite.M("message", "Deployment cancelled successfully.", "deployment_uuid", deployment.DeploymentUUID, "status", deployqueue.Cancelled))
 }

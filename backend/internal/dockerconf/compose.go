@@ -1,8 +1,9 @@
 package dockerconf
 
 import (
-	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 // DatabaseLabels is defaultDatabaseLabels(). kind is type(), for example standalone-redis.
@@ -14,17 +15,17 @@ func DatabaseLabels(uuid, name, project, environment, kind string) *php.Array {
 }
 
 // VolumeMounts gives the mounts of local_persistent_volumes rows and the volumes key of the Compose file.
-func VolumeMounts(volumes []*apiwrite.Record) (mounts []any, names *php.Array) {
+func VolumeMounts(volumes []*models.LocalPersistentVolume) (mounts []any, names *php.Array) {
 	names = php.NewArray()
 	for _, volume := range volumes {
-		name, host := volume.Text("name"), volume.Text("host_path")
+		name, host := volume.Name, phpvalue.OrEmpty(volume.HostPath)
 		if host != "" {
-			mounts = append(mounts, host+":"+volume.Text("mount_path"))
+			mounts = append(mounts, host+":"+volume.MountPath)
 		} else {
-			mounts = append(mounts, name+":"+volume.Text("mount_path"))
+			mounts = append(mounts, name+":"+volume.MountPath)
 		}
 		if !php.Truthy(host) {
-			names.Set(name, php.Map("name", name, "external", apiwrite.Bool(volume.Raw("is_external"))))
+			names.Set(name, php.Map("name", name, "external", volume.IsExternal))
 		}
 	}
 	return mounts, names

@@ -19,6 +19,7 @@ import (
 	"app/internal/remote"
 	"app/internal/servers"
 	"app/internal/storages"
+	"app/models"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -98,26 +99,26 @@ func (p *Page) generatedCompose() (any, error) {
 }
 
 // commandPreviews are the custom Compose commands with the flags that a deployment adds.
-func (p *Page) commandPreviews(settings *apiwrite.Record) (build, start string, err error) {
+func (p *Page) commandPreviews(settings *models.ApplicationSetting) (build, start string, err error) {
 	build, start = p.Record.Text("docker_compose_custom_build_command"), p.Record.Text("docker_compose_custom_start_command")
 	file := "." + strings.TrimRight(p.Record.Text("base_directory"), "/") + p.Record.Text("docker_compose_location")
 	if start = commandWithFlags(start, file, "{workdir}/.env"); !apiwrite.Bool(build) {
 		return "", start, nil
 	}
 	build = commandWithFlags(build, file, application.BuildTimeEnvPath)
-	if apiwrite.Bool(settings.Raw("use_build_secrets")) {
+	if settings.UseBuildSecrets {
 		return build, start, nil
 	}
-	variables, err := p.Unit.List("environment_variable", "ctid", "resourceable_type=$1 AND resourceable_id=$2 AND NOT is_preview AND is_buildtime", p.Record.Model.Class, p.Record.ID())
+	keys, err := models.Pluck[models.EnvironmentVariable, string](p.Unit.Ctx, "key", "id", "resourceable_type=$1 AND resourceable_id=$2 AND NOT is_preview AND is_buildtime", p.Record.Model.Class, p.Record.ID())
 	if err != nil {
 		return "", "", err
 	}
 	var args []string
-	for _, variable := range variables {
-		if !envvars.ValidKey(variable.Text("key")) {
+	for _, key := range keys {
+		if !envvars.ValidKey(key) {
 			return "", "", errors.New("Invalid environment variable key.")
 		}
-		args = append(args, "--build-arg "+remote.Quote(variable.Text("key")))
+		args = append(args, "--build-arg "+remote.Quote(key))
 	}
 	return application.InjectBuildArgs(build, strings.Join(args, " ")), start, nil
 }

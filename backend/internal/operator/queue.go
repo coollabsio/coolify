@@ -11,6 +11,7 @@ import (
 
 	"app/internal/horizon"
 	"app/internal/live"
+	"app/models"
 )
 
 func init() {
@@ -88,13 +89,16 @@ func workerStatus(c *Console) error {
 	return c.Fail("The worker is paused.")
 }
 
+// runningOn is the condition for the deployments that a host runs.
+const runningOn = "horizon_job_worker=$1 AND status='in_progress'"
+
 func manageWorkers(c *Console) error {
 	if c.Flag("can-i-restart-this-worker") {
-		var n int
-		if err := c.DB.QueryRowContext(c, `SELECT COUNT(*) FROM application_deployment_queues WHERE horizon_job_worker=$1 AND status='in_progress'`, hostname()).Scan(&n); err != nil {
+		busy, err := models.Exists[models.ApplicationDeploymentQueue](c, runningOn, hostname())
+		if err != nil {
 			return err
 		}
-		if n > 0 {
+		if busy {
 			return Failed
 		}
 		return nil

@@ -12,12 +12,14 @@ import (
 	"app/internal/backupstorage"
 	"app/internal/handoff"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 // Volume is a scheduled_volume_backups row with its target, which is a volume or a directory of Resource. Resource is an
 // application or a service.
 type Volume struct {
-	*apiwrite.Record
+	*models.ScheduledVolumeBackup
 	Target   *apiwrite.Record
 	Resource *apiwrite.Record
 	Team     int64
@@ -49,24 +51,24 @@ func FindVolume(u *apiwrite.Unit, resource *apiwrite.Record, team int64, uuid st
 }
 
 func volumes(u *apiwrite.Unit, resource *apiwrite.Record, team int64, where string, args ...any) ([]*Volume, error) {
-	backups, err := u.List("scheduled_volume_backup", "created_at DESC,id", where, append([]any{resource.Model.Class, resource.ID()}, args...)...)
+	backups, err := models.List[models.ScheduledVolumeBackup](u.Ctx, "created_at DESC,id", where, append([]any{resource.Model.Class, resource.ID()}, args...)...)
 	if err != nil {
 		return nil, err
 	}
 	var list []*Volume
 	for _, backup := range backups {
 		kind := "local_persistent_volume"
-		if backup.Raw("backupable_type") == apiwrite.ModelOf("local_file_volume").Class {
+		if backup.BackupableType == apiwrite.ModelOf("local_file_volume").Class {
 			kind = "local_file_volume"
 		}
-		target, err := first(u, kind, "id=$1", backup.Raw("backupable_id"))
+		target, err := first(u, kind, "id=$1", backup.BackupableID)
 		if err != nil {
 			return nil, err
 		}
 		if target == nil {
 			continue
 		}
-		list = append(list, &Volume{Record: backup, Target: target, Resource: resource, Team: team})
+		list = append(list, &Volume{ScheduledVolumeBackup: backup, Target: target, Resource: resource, Team: team})
 	}
 	return list, nil
 }
@@ -97,14 +99,18 @@ func (v *Volume) TargetName() string {
 	return v.Target.Text("name")
 }
 
+func (v *Volume) destinations() destinations {
+	return destinations{v.RecordKind(), v.ID, v.S3StorageID}
+}
+
 // selectable is selectableS3Storages(): the usable storages of the team and the current destinations, by name.
-func (v *Volume) selectable(u *apiwrite.Unit) (available []*apiwrite.Record, selected []int64, err error) {
-	list, err := Selected(u, v.Record)
+func (v *Volume) selectable(u *apiwrite.Unit) (available []*models.S3Storage, selected []int64, err error) {
+	list, err := v.destinations().selected(u)
 	if err != nil {
 		return nil, nil, err
 	}
 	selected = ids(list)
-	available, err = u.List("s3_storage", "name", "team_id=$1 AND (is_usable OR id=ANY($2))", v.Team, selected)
+	available, err = models.List[models.S3Storage](u.Ctx, "name", "team_id=$1 AND (is_usable OR id=ANY($2))", v.Team, selected)
 	return available, selected, err
 }
 
@@ -119,24 +125,17 @@ func (v *Volume) Settings(u *apiwrite.Unit, timezone string) (inertia.Props, err
 	}
 	options := []inertia.Props{}
 	for _, storage := range available {
-		label := storage.Text("name")
-		if !apiwrite.Bool(storage.Raw("is_usable")) {
+		label := storage.Name
+		if !storage.IsUsable {
 			label += " (unavailable)"
 		}
-		options = append(options, inertia.P("value", storage.ID(), "label", label))
+		options = append(options, inertia.P("value", storage.ID, "label", label))
 	}
-	fields := inertia.P("frequency", v.Text("frequency"), "enabled", apiwrite.Bool(v.Raw("enabled")), "saveToS3", apiwrite.Bool(v.Raw("save_s3")),
-		"disableLocalBackup", apiwrite.Bool(v.Raw("disable_local_backup")), "stopDuringBackup", apiwrite.Bool(v.Raw("stop_during_backup")), "s3StorageIds", selected)
-	for _, place := range []string{"locally", "s3"} {
-		suffix := "Locally"
-		if place == "s3" {
-			suffix = "S3"
-		}
-		fields = append(fields, inertia.P("retentionAmount"+suffix, apiwrite.Int(v.Raw("retention_amount_"+place)), "retentionDays"+suffix, apiwrite.Int(v.Raw("retention_days_"+place)),
-			"retentionMaxStorage"+suffix, decimal(v.Raw("retention_max_storage_"+place)))...)
-	}
-	return inertia.P("uuid", v.UUID(), "targetType", v.TargetType(), "targetName", v.TargetName(), "timezone", timezone, "s3Storages", options,
-		"fields", append(fields, inertia.P("timeout", apiwrite.Int(v.Raw("timeout")), "missingBackupNotificationDays", apiwrite.Int(v.Raw("missing_backup_notification_days")))...)), nil
+	fields := inertia.P("frequency", v.Frequency, "enabled", v.Enabled, "saveToS3", v.SaveS3, "disableLocalBackup", v.DisableLocalBackup, "stopDuringBackup", v.StopDuringBackup, "s3StorageIds", selected,
+		"retentionAmountLocally", v.RetentionAmountLocally, "retentionDaysLocally", v.RetentionDaysLocally, "retentionMaxStorageLocally", decimal(v.RetentionMaxStorageLocally),
+		"retentionAmountS3", v.RetentionAmountS3, "retentionDaysS3", v.RetentionDaysS3, "retentionMaxStorageS3", decimal(v.RetentionMaxStorageS3),
+		"timeout", v.Timeout, "missingBackupNotificationDays", v.MissingBackupNotificationDays)
+	return inertia.P("uuid", v.UUID, "targetType", v.TargetType(), "targetName", v.TargetName(), "timezone", timezone, "s3Storages", options, "fields", fields), nil
 }
 
 // VolumeRules is SaveVolumeBackupSchedule::RULES.
@@ -210,12 +209,13 @@ var ErrTeamCredentials = errors.New("You need write access on the whole team to 
 // Save is SaveVolumeBackupSchedule for settings after Check. teamWide tells whether the user can use the credentials of the team,
 // which a new storage needs.
 func (v *Volume) Save(u *apiwrite.Unit, s *VolumeSettings, teamWide bool) error {
-	stored, err := pivot(u, v.Record)
+	destinations := v.destinations()
+	stored, err := destinations.stored(u)
 	if err != nil {
 		return err
 	}
-	known := append(slices.Clone(stored), apiwrite.Int(v.Raw("s3_storage_id")))
-	if s.ToS3 && !apiwrite.Bool(v.Raw("save_s3")) {
+	known := append(slices.Clone(stored), destinations.primaryID())
+	if s.ToS3 && !v.SaveS3 {
 		known = nil
 	}
 	if !teamWide && slices.ContainsFunc(s.storages, func(id int64) bool { return !slices.Contains(known, id) }) {
@@ -233,14 +233,15 @@ func (v *Volume) Save(u *apiwrite.Unit, s *VolumeSettings, teamWide bool) error 
 		values.Set("retention_days_"+place, apiwrite.Int(s.Form.Get("retentionDays"+suffix)))
 		values.Set("retention_max_storage_"+place, decimal(s.Form.Get("retentionMaxStorage"+suffix)))
 	}
-	if err := v.Fill(values); err != nil {
+	changed, err := update(u, v.ScheduledVolumeBackup, values)
+	if err != nil {
 		return err
 	}
-	changed := v.ChangedFields()
-	if err := u.Save(v.Record); err != nil {
+	primary, err := destinations.sync(u, stored, s.storages)
+	if err != nil {
 		return err
 	}
-	if err := sync(u, v.Record, stored, s.storages); err != nil {
+	if err := models.Update(u.Ctx, v.ScheduledVolumeBackup, primary); err != nil {
 		return err
 	}
 	sorted := slices.Clone(s.storages)
@@ -253,12 +254,9 @@ func (v *Volume) Save(u *apiwrite.Unit, s *VolumeSettings, teamWide bool) error 
 
 // Toggle turns the schedule on or off, and gives the new state.
 func (v *Volume) Toggle(u *apiwrite.Unit) (bool, error) {
-	enabled := !apiwrite.Bool(v.Raw("enabled"))
-	if err := v.Set("enabled", enabled); err != nil {
-		return false, err
-	}
-	changed := v.ChangedFields()
-	if err := u.Save(v.Record); err != nil {
+	enabled := !v.Enabled
+	changed, err := update(u, v.ScheduledVolumeBackup, apiwrite.M("enabled", enabled))
+	if err != nil {
 		return false, err
 	}
 	return enabled, v.auditSet(u, false, changed)
@@ -278,7 +276,7 @@ func (v *Volume) auditSet(u *apiwrite.Unit, created bool, changed []string) erro
 // AuditContext has the fields of the audit events of a schedule.
 func (v *Volume) AuditContext(more ...any) *apiwrite.Map {
 	return apiwrite.M(append([]any{"team_id", v.Team, "resource_type", v.Resource.Model.Type, "resource_uuid", v.Resource.UUID(), "resource_name", v.Resource.Get("name"),
-		"storage_uuid", v.Target.Get("uuid"), "backup_uuid", v.UUID()}, more...)...)
+		"storage_uuid", v.Target.Get("uuid"), "backup_uuid", v.UUID}, more...)...)
 }
 
 // Target is a volume or a directory that can get a schedule.
@@ -337,7 +335,7 @@ func targets(u *apiwrite.Unit, list []Target, owner *apiwrite.Record, describe f
 	return list, nil
 }
 
-// OfTarget gives the target of a key of Targets, with its schedule. Record is nil for a target without a schedule. It gives nil for a
+// OfTarget gives the target of a key of Targets, with its schedule. ScheduledVolumeBackup is nil for a target without a schedule. It gives nil for a
 // target of another resource.
 func OfTarget(u *apiwrite.Unit, resource *apiwrite.Record, team int64, key string) (*Volume, error) {
 	name, number, _ := strings.Cut(key, ":")
@@ -353,28 +351,25 @@ func OfTarget(u *apiwrite.Unit, resource *apiwrite.Record, team int64, key strin
 	if err != nil || target == nil {
 		return nil, err
 	}
-	backup, err := first(u, "scheduled_volume_backup", "backupable_type=$1 AND backupable_id=$2", target.Model.Class, target.ID())
-	return &Volume{Record: backup, Target: target, Resource: resource, Team: team}, err
+	backup, err := models.First[models.ScheduledVolumeBackup](u.Ctx, "id", "backupable_type=$1 AND backupable_id=$2", target.Model.Class, target.ID())
+	return &Volume{ScheduledVolumeBackup: backup, Target: target, Resource: resource, Team: team}, err
 }
 
 // Create is CreateVolumeBackupSchedule: a target that has a schedule gets the new frequency.
 func (v *Volume) Create(u *apiwrite.Unit, frequency string) (created bool, err error) {
-	created = v.Record == nil
+	created = v.ScheduledVolumeBackup == nil
 	values := apiwrite.M("team_id", v.Team, "frequency", frequency, "enabled", true)
 	if created {
 		values.Set("backupable_type", v.Target.Model.Class)
 		values.Set("backupable_id", v.Target.ID())
-		v.Record, err = u.Create("scheduled_volume_backup", values)
+		v.ScheduledVolumeBackup, err = models.Create[models.ScheduledVolumeBackup](u.Ctx, values)
 		if err != nil {
 			return true, err
 		}
 		return true, v.auditSet(u, true, nil)
 	}
-	if err := v.Fill(values); err != nil {
-		return false, err
-	}
-	changed := v.ChangedFields()
-	if err := u.Save(v.Record); err != nil {
+	changed, err := update(u, v.ScheduledVolumeBackup, values)
+	if err != nil {
 		return false, err
 	}
 	return false, v.auditSet(u, false, changed)
@@ -382,37 +377,34 @@ func (v *Volume) Create(u *apiwrite.Unit, frequency string) (created bool, err e
 
 // Queue is QueueVolumeBackup.
 func (v *Volume) Queue(u *apiwrite.Unit, audit bool) error {
-	u.Dispatch(handoff.Job{Class: `App\Jobs\VolumeBackupJob`, Args: handoff.Args{"backup": handoff.Model("ScheduledVolumeBackup", v.ID())}})
+	u.Dispatch(handoff.Job{Class: `App\Jobs\VolumeBackupJob`, Args: handoff.Args{"backup": handoff.Model("ScheduledVolumeBackup", v.ID)}})
 	if !audit {
 		return nil
 	}
-	return u.Audit("ui.volume_backup.started", apiwrite.M("team_id", v.Team, "resource_uuid", v.Resource.UUID(), "resource_name", v.Resource.Get("name"), "backup_uuid", v.UUID()))
+	return u.Audit("ui.volume_backup.started", apiwrite.M("team_id", v.Team, "resource_uuid", v.Resource.UUID(), "resource_name", v.Resource.Get("name"), "backup_uuid", v.UUID))
 }
 
 // Execution finds an execution of the schedule, or nil.
-func (v *Volume) Execution(u *apiwrite.Unit, id int64) (*apiwrite.Record, error) {
-	return first(u, "scheduled_volume_backup_execution", "scheduled_volume_backup_id=$1 AND id=$2", v.ID(), id)
+func (v *Volume) Execution(u *apiwrite.Unit, id int64) (*models.ScheduledVolumeBackupExecution, error) {
+	return models.First[models.ScheduledVolumeBackupExecution](u.Ctx, "", "scheduled_volume_backup_id=$1 AND id=$2", v.ID, id)
 }
 
 // Recovering tells whether the recovery of an execution is pending.
-func Recovering(execution *apiwrite.Record) bool {
-	return apiwrite.Bool(execution.Raw("stop_recovery_pending")) || apiwrite.Bool(execution.Raw("s3_cleanup_pending"))
+func Recovering(execution *models.ScheduledVolumeBackupExecution) bool {
+	return execution.StopRecoveryPending || execution.S3CleanupPending
 }
 
 // Retry is RetryVolumeBackupRecovery. It gives false for an execution without a pending recovery.
-func (v *Volume) Retry(u *apiwrite.Unit, execution *apiwrite.Record) (bool, error) {
+func (v *Volume) Retry(u *apiwrite.Unit, execution *models.ScheduledVolumeBackupExecution) (bool, error) {
 	if execution == nil || !Recovering(execution) {
 		return false, nil
 	}
-	if err := execution.Set("recovery_needs_attention", false); err != nil {
+	if err := models.Update(u.Ctx, execution, apiwrite.M("recovery_needs_attention", false)); err != nil {
 		return false, err
 	}
-	if err := u.Save(execution); err != nil {
-		return false, err
-	}
-	u.ForgetCache("volume-backup-recovery-dispatched:" + strconv.FormatInt(execution.ID(), 10))
-	u.Dispatch(handoff.Job{Class: `App\Jobs\VolumeBackupRecoveryJob`, Args: handoff.Args{"execution": handoff.Model("ScheduledVolumeBackupExecution", execution.ID())}})
-	return true, u.Audit("ui.volume_backup.recovery_retried", apiwrite.M("team_id", v.Team, "resource_uuid", v.Resource.UUID(), "backup_uuid", v.UUID(), "execution_uuid", execution.UUID()))
+	u.ForgetCache("volume-backup-recovery-dispatched:" + strconv.FormatInt(execution.ID, 10))
+	u.Dispatch(handoff.Job{Class: `App\Jobs\VolumeBackupRecoveryJob`, Args: handoff.Args{"execution": handoff.Model("ScheduledVolumeBackupExecution", execution.ID)}})
+	return true, u.Audit("ui.volume_backup.recovery_retried", apiwrite.M("team_id", v.Team, "resource_uuid", v.Resource.UUID(), "backup_uuid", v.UUID, "execution_uuid", execution.UUID))
 }
 
 const (
@@ -431,22 +423,18 @@ func (v *Volume) CleanDeleted(u *apiwrite.Unit) (int64, error) {
 }
 
 func (v *Volume) clean(u *apiwrite.Unit, where string) (int64, error) {
-	result, err := u.Tx.ExecContext(u.Ctx, "DELETE FROM scheduled_volume_backup_executions WHERE scheduled_volume_backup_id=$1 AND "+where, v.ID())
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	return models.DeleteWhere[models.ScheduledVolumeBackupExecution](u.Ctx, "scheduled_volume_backup_id=$1 AND "+where, v.ID)
 }
 
 // ErrBusy is DeleteVolumeBackupExecution::BUSY_MESSAGE.
 var ErrBusy = errors.New("Wait for the backup and recovery operations to finish before deleting it.")
 
 // DeleteVolumeExecution is DeleteVolumeBackupExecution.
-func (f *Files) DeleteVolumeExecution(ctx context.Context, execution *apiwrite.Record, copies bool) error {
-	if execution.Text("status") == "running" || Recovering(execution) {
+func (f *Files) DeleteVolumeExecution(ctx context.Context, execution *models.ScheduledVolumeBackupExecution, copies bool) error {
+	if execution.Status == "running" || Recovering(execution) {
 		return ErrBusy
 	}
-	if name := execution.Text("filename"); !apiwrite.Bool(execution.Raw("local_storage_deleted")) && strings.TrimSpace(name) != "" {
+	if name := phpvalue.OrEmpty(execution.Filename); !execution.LocalStorageDeleted && strings.TrimSpace(name) != "" {
 		if f.Server == nil {
 			return Refusal("The server is unavailable.")
 		}
@@ -455,16 +443,16 @@ func (f *Files) DeleteVolumeExecution(ctx context.Context, execution *apiwrite.R
 		}
 	}
 	if copies {
-		if err := backupstorage.Volume.DeleteCopies(ctx, f.Deps, execution.ID()); err != nil {
+		if err := backupstorage.Volume.DeleteCopies(ctx, f.Deps, execution.ID); err != nil {
 			return err
 		}
 	}
-	return f.remove(ctx, "scheduled_volume_backup_execution", execution.ID())
+	return remove[models.ScheduledVolumeBackupExecution](ctx, f.Deps, execution.ID)
 }
 
 // DeleteVolumeSchedule is DeleteScheduledVolumeBackup. The lock is that of the backup job.
 func (f *Files) DeleteVolumeSchedule(ctx context.Context, v *Volume, local, copies bool) error {
-	release, ok, err := f.Cache.Lock(ctx, "laravel-queue-overlap:volume-backup-"+strconv.FormatInt(v.ID(), 10), time.Duration(apiwrite.Int(v.Raw("timeout"))+300)*time.Second)
+	release, ok, err := f.Cache.Lock(ctx, "laravel-queue-overlap:volume-backup-"+strconv.FormatInt(v.ID, 10), time.Duration(v.Timeout+300)*time.Second)
 	if err != nil {
 		return err
 	}
@@ -472,16 +460,16 @@ func (f *Files) DeleteVolumeSchedule(ctx context.Context, v *Volume, local, copi
 		return Refusal("Wait for the queued or running storage backup to finish before deleting this schedule.")
 	}
 	defer release()
-	var busy bool
-	if err := f.Deps.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM scheduled_volume_backup_executions WHERE scheduled_volume_backup_id=$1 AND (status='running' OR stop_recovery_pending OR s3_cleanup_pending))",
-		v.ID()).Scan(&busy); err != nil {
+	reads := f.Deps.Write.Context(ctx)
+	busy, err := models.Exists[models.ScheduledVolumeBackupExecution](reads, "scheduled_volume_backup_id=$1 AND (status='running' OR stop_recovery_pending OR s3_cleanup_pending)", v.ID)
+	if err != nil {
 		return err
 	}
 	if busy {
 		return Refusal("Wait for the running storage backup and recovery operations to finish before deleting this schedule.")
 	}
 	if local {
-		names, err := texts(ctx, f.Deps.DB, "SELECT filename FROM scheduled_volume_backup_executions WHERE scheduled_volume_backup_id=$1 AND NOT local_storage_deleted AND coalesce(filename,'') NOT IN ('','0') ORDER BY created_at DESC,id", v.ID())
+		names, err := models.Pluck[models.ScheduledVolumeBackupExecution, string](reads, "filename", "created_at DESC,id", "scheduled_volume_backup_id=$1 AND NOT local_storage_deleted AND coalesce(filename,'') NOT IN ('','0')", v.ID)
 		if err != nil {
 			return err
 		}
@@ -495,15 +483,15 @@ func (f *Files) DeleteVolumeSchedule(ctx context.Context, v *Volume, local, copi
 		}
 	}
 	if copies {
-		list, err := texts(ctx, f.Deps.DB, "SELECT id::text FROM scheduled_volume_backup_executions WHERE scheduled_volume_backup_id=$1 AND "+liveFile+" ORDER BY created_at DESC,id", v.ID())
+		list, err := models.Pluck[models.ScheduledVolumeBackupExecution, int64](reads, "id", "created_at DESC,id", "scheduled_volume_backup_id=$1 AND "+liveFile, v.ID)
 		if err != nil {
 			return err
 		}
 		for _, id := range list {
-			if err := backupstorage.Volume.DeleteCopies(ctx, f.Deps, apiwrite.Int(id)); err != nil {
+			if err := backupstorage.Volume.DeleteCopies(ctx, f.Deps, id); err != nil {
 				return err
 			}
 		}
 	}
-	return f.remove(ctx, "scheduled_volume_backup", v.ID())
+	return remove[models.ScheduledVolumeBackup](ctx, f.Deps, v.ID)
 }

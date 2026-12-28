@@ -107,7 +107,7 @@ it('creates projects and changes environments through both APIs with the same au
                 'COOLIFY_ROOT' => base_path(),
                 'COOLIFY_CLOUD' => 'false',
             ])->input(json_encode(['method' => $method, 'path' => $path, 'headers' => $headers, 'body' => $body], JSON_THROW_ON_ERROR))
-                ->run([getenv('LARAVEL_GO_BINARY'), '--request']);
+                ->run([getenv('LARAVEL_GO_COOLIFY'), 'api', '--request']);
             $this->assertTrue($result->successful());
             $response = json_decode($result->output(), true, flags: JSON_THROW_ON_ERROR);
             $this->assertSame($status, $response['status'], "$method $path");
@@ -174,4 +174,4 @@ it('creates projects and changes environments through both APIs with the same au
             $this->assertEquals($reference, json_decode($normalized, true, flags: JSON_THROW_ON_ERROR));
         }
     }
-})->skip(! getenv('LARAVEL_GO_BINARY') || ! getenv('TEST_REDIS_URL'), 'Requires scripts/test-laravel-go.');
+})->skip(! getenv('LARAVEL_GO_COOLIFY') || ! getenv('TEST_REDIS_URL'), 'Requires scripts/test-laravel-go.');

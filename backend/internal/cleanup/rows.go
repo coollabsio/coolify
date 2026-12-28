@@ -1,12 +1,10 @@
 package cleanup
 
 import (
-	"cmp"
 	"context"
-	"os"
-	"strconv"
 	"time"
 
+	"app/internal/config"
 	"app/internal/live"
 )
 
@@ -43,8 +41,8 @@ type DatabaseOptions struct {
 func DatabaseWith(ctx context.Context, d *live.Deps, o DatabaseOptions) error {
 	now := d.Now().UTC()
 	days := func(n int) string { return now.AddDate(0, 0, -n).Format(datetime) }
-	lifetime, err := strconv.Atoi(cmp.Or(os.Getenv("SESSION_LIFETIME"), "10080"))
-	if err != nil {
+	settings := config.Get()
+	if err := settings.Err("session"); err != nil {
 		return err
 	}
 	for _, t := range []struct {
@@ -53,7 +51,7 @@ func DatabaseWith(ctx context.Context, d *live.Deps, o DatabaseOptions) error {
 		constraint    string
 	}{
 		{"failed_jobs", "failed_at", days(1), ""},
-		{"sessions", "last_activity", now.Add(-time.Duration(lifetime) * time.Minute).Unix(), ""},
+		{"sessions", "last_activity", now.Add(-settings.Session.Lifetime).Unix(), ""},
 		{"activity_log", "created_at", days(o.KeepDays), ""},
 		{"audit_events", "created_at", days(90), ""},
 		{"application_deployment_queues", "created_at", days(o.KeepDays), ""},

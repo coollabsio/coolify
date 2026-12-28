@@ -21,6 +21,7 @@ import (
 	"app/internal/remote"
 	"app/internal/secretmanager"
 	"app/internal/storages"
+	"app/models"
 )
 
 // Files are the files of a parsed service.
@@ -109,7 +110,7 @@ func (f *Files) environment(u *apiwrite.Unit) error {
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(rows, func(row *apiwrite.Record) bool { return row.Text("key") == "COOLIFY_RESOURCE_UUID" }) {
+	if !slices.ContainsFunc(rows, func(row *models.EnvironmentVariable) bool { return row.Key == "COOLIFY_RESOURCE_UUID" }) {
 		f.lines = append(f.lines, "COOLIFY_RESOURCE_UUID="+f.Service.UUID())
 	}
 	secrets := secretmanager.For(u, owner, notify.AppURL()+"/settings/advanced")
@@ -121,7 +122,7 @@ func (f *Files) environment(u *apiwrite.Unit) error {
 	// Magic variables come first and references to them second, so Docker Compose can resolve the others.
 	groups := [3][]string{}
 	for _, row := range rows {
-		key := row.Text("key")
+		key := row.Key
 		value, err := envvars.Value(u, row)
 		if err != nil {
 			return err
@@ -136,7 +137,7 @@ func (f *Files) environment(u *apiwrite.Unit) error {
 				return err
 			}
 		}
-		if value == nil && !apiwrite.Bool(row.Raw("preserve_compose_null")) && compose.UnsetVariable(source, key) {
+		if value == nil && !row.PreserveComposeNull && compose.UnsetVariable(source, key) {
 			continue
 		}
 		line := key + "="
@@ -167,20 +168,20 @@ func (f *Files) environment(u *apiwrite.Unit) error {
 	return nil
 }
 
-func variables(u *apiwrite.Unit, service *apiwrite.Record) ([]*apiwrite.Record, error) {
-	return u.List("environment_variable", "ctid", "resourceable_type=$1 AND resourceable_id=$2", service.Model.Class, service.ID())
+func variables(u *apiwrite.Unit, service *apiwrite.Record) ([]*models.EnvironmentVariable, error) {
+	return models.List[models.EnvironmentVariable](u.Ctx, "ctid", "resourceable_type=$1 AND resourceable_id=$2", service.Model.Class, service.ID())
 }
 
 // scopes is composeEnvironmentVariableScopes(): the keys that only some Compose services get.
-func scopes(rows []*apiwrite.Record) map[string][]string {
+func scopes(rows []*models.EnvironmentVariable) map[string][]string {
 	out := map[string][]string{}
 	for _, row := range rows {
-		if services, limited := row.Get("compose_services").([]any); limited {
+		if services, limited := row.ComposeServices.Decode().([]any); limited {
 			names := []string{}
 			for _, name := range services {
 				names = append(names, apiwrite.String(name))
 			}
-			out[row.Text("key")] = names
+			out[row.Key] = names
 		}
 	}
 	return out
@@ -189,11 +190,11 @@ func scopes(rows []*apiwrite.Record) map[string][]string {
 var dotenvEscapes = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
 
 // dotenv is escapeComposeEnvFileValue(). Only plain values allow $VAR of Docker Compose.
-func dotenv(row *apiwrite.Record, value string) string {
+func dotenv(row *models.EnvironmentVariable, value string) string {
 	start := php.TrimLeft(value)
 	document := (strings.HasPrefix(start, "{") || strings.HasPrefix(start, "[")) && php.ValidJSON(value)
 	escaped := dotenvEscapes.Replace(value)
-	if document || apiwrite.Bool(row.Raw("is_literal")) || apiwrite.Bool(row.Raw("is_multiline")) {
+	if document || row.IsLiteral || row.IsMultiline {
 		escaped = strings.ReplaceAll(escaped, "$", `\$`)
 	}
 	return `"` + escaped + `"`

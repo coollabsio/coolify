@@ -1,7 +1,6 @@
 package canvas
 
 import (
-	"database/sql"
 	"net/http"
 	"slices"
 
@@ -11,7 +10,7 @@ import (
 	"app/internal/places"
 	"app/internal/teamresources"
 	"app/internal/webauth"
-	"app/internal/webshell"
+	"app/models"
 )
 
 // maxCoordinate and maxPositions limit what a canvas can save.
@@ -30,14 +29,12 @@ func ProjectsGraph(c *canvasAPI) (*webauth.Response, error) {
 	for _, p := range projects {
 		ids = append(ids, p.ID)
 	}
-	if err := webshell.Rows(c.Context, `SELECT id,canvas_position FROM projects WHERE id=ANY($1)`, func(rows *sql.Rows) error {
-		var id int64
-		var raw []byte
-		err := rows.Scan(&id, &raw)
-		positions[id] = storedPosition(raw)
-		return err
-	}, ids); err != nil {
+	stored, err := models.List[models.Project](c, "", "id=ANY($1)", ids)
+	if err != nil {
 		return nil, err
+	}
+	for _, p := range stored {
+		positions[p.ID] = position(p.CanvasPosition.Decode())
 	}
 	environments, err := c.environments(ids, "e.id")
 	if err != nil {
@@ -232,13 +229,13 @@ func canvasEnvironment(c *apiwrite.Call) (*apiwrite.Resource, error) {
 	}
 	name := c.Param("environment_name_or_uuid")
 	for _, column := range []string{"uuid", "name"} {
-		found, err := c.List("environment", "id", "project_id=$1 AND "+column+"=$2", project.ID(), name)
+		found, err := models.List[models.Environment](c.Ctx, "id", "project_id=$1 AND "+column+"=$2", project.ID(), name)
 		if err != nil {
 			return nil, err
 		}
-		for _, record := range found {
-			if c.P.CanOpen(project.UUID(), record.UUID()) {
-				environment, err := c.Find("environment", record.UUID())
+		for _, match := range found {
+			if c.P.CanOpen(project.UUID(), match.UUID) {
+				environment, err := c.Find("environment", match.UUID)
 				if err != nil {
 					return nil, err
 				}
@@ -349,8 +346,12 @@ func label(value any) any {
 	return nil
 }
 
-func linkBody(link *apiwrite.Record, source, target string) *apiwrite.Map {
-	return apiwrite.M("id", link.UUID(), "source", source, "target", target, "label", link.Get("label"))
+func linkBody(link *models.ResourceLink, source, target string) *apiwrite.Map {
+	body := apiwrite.M("id", link.UUID, "source", source, "target", target, "label", nil)
+	if link.Label != nil {
+		body.Set("label", *link.Label)
+	}
+	return body
 }
 
 var errLinked = apiwrite.InvalidField("target", "These resources are already linked.")
@@ -385,14 +386,14 @@ func CreateLink(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	taken, err := c.Exists("resource_links WHERE environment_id=$1 AND source_type=$2 AND source_id=$3 AND target_type=$4 AND target_id=$5", environment.ID(), source.model, source.id, target.model, target.id)
+	taken, err := models.Exists[models.ResourceLink](c.Ctx, "environment_id=$1 AND source_type=$2 AND source_id=$3 AND target_type=$4 AND target_id=$5", environment.ID(), source.model, source.id, target.model, target.id)
 	if err != nil {
 		return nil, err
 	}
 	if taken {
 		return nil, errLinked
 	}
-	link, err := c.Create("resource_link", apiwrite.M("environment_id", environment.ID(), "source_type", source.model, "source_id", source.id,
+	link, err := models.Create[models.ResourceLink](c.Ctx, apiwrite.M("environment_id", environment.ID(), "source_type", source.model, "source_id", source.id,
 		"target_type", target.model, "target_id", target.id, "label", label(in.Get("label")), "created_by", c.P.UserID))
 	if apiwrite.IsUniqueViolation(err) {
 		return nil, errLinked
@@ -403,8 +404,8 @@ func CreateLink(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.JSON(http.StatusCreated, linkBody(link, in.Text("source"), in.Text("target")))
 }
 
-func canvasLink(c *apiwrite.Call, environment *apiwrite.Resource) (*apiwrite.Record, error) {
-	link, err := c.Load("resource_link", "environment_id=$1 AND uuid=$2", environment.ID(), c.Param("link_uuid"))
+func canvasLink(c *apiwrite.Call, environment *apiwrite.Resource) (*models.ResourceLink, error) {
+	link, err := models.Load[models.ResourceLink](c.Ctx, "environment_id=$1 AND uuid=$2", environment.ID(), c.Param("link_uuid"))
 	if err == nil && link == nil {
 		err = apiwrite.NotFound("Link")
 	}
@@ -432,24 +433,22 @@ func RenameLink(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	ends := map[string]string{}
+	source, target := "", ""
 	for uuid, m := range index {
-		for _, end := range []string{"source", "target"} {
-			if link.Text(end+"_type") == m.model && apiwrite.Int(link.Raw(end+"_id")) == m.id {
-				ends[end] = uuid
-			}
+		if m == (linkEnd{link.SourceType, link.SourceID}) {
+			source = uuid
+		}
+		if m == (linkEnd{link.TargetType, link.TargetID}) {
+			target = uuid
 		}
 	}
-	if ends["source"] == "" || ends["target"] == "" {
+	if source == "" || target == "" {
 		return nil, apiwrite.NotFound("Link")
 	}
-	if err := link.Set("label", label(in.Get("label"))); err != nil {
+	if err := models.Update(c.Ctx, link, apiwrite.M("label", label(in.Get("label")))); err != nil {
 		return nil, err
 	}
-	if err := c.Save(link); err != nil {
-		return nil, err
-	}
-	return apiwrite.JSON(http.StatusOK, linkBody(link, ends["source"], ends["target"]))
+	return apiwrite.JSON(http.StatusOK, linkBody(link, source, target))
 }
 
 // DeleteLink is EnvironmentCanvasController::destroyLink().
@@ -462,7 +461,7 @@ func DeleteLink(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := c.Delete(link); err != nil {
+	if err := models.Delete(c.Ctx, link); err != nil {
 		return nil, err
 	}
 	return apiwrite.Message(http.StatusOK, "Link deleted.")

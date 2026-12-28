@@ -214,7 +214,7 @@ describe('account upgrade status', function () {
 
 describe('account upgrade start', function () {
     it('starts after the answer', function (string $user, bool $starts, array $settings = [], array $ssh = [], array $http = [], bool $server = true) {
-        $started = inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $settings, $ssh, $http, $server) {
+        $started = inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $starts, $settings, $ssh, $http, $server) {
             if ($server) {
                 accountLocalhost();
             }
@@ -222,11 +222,14 @@ describe('account upgrade start', function () {
             $browser->login($user);
             $browser->outside($ssh, [...$http, ['match' => 'versions.json', 'body' => ['stable' => ['coolify' => ['version' => '99.1.0'], 'helper' => ['version' => '1.0.20']]]]]);
             $browser->post('/shell/upgrade/start', [], ACCOUNT_JSON);
-            // The update runs after the answer. It is over when it does nothing more for a second.
+            // The update runs after the answer. It is over when it made the calls of the case and does nothing more for two seconds.
             $seen = null;
-            for ($quiet = 0, $i = 0; $quiet < 10 && $i < 100; $i++) {
-                $now = json_encode([$browser->lab->world->transcript(), DB::table('activity_log')->count(), DB::table('instance_settings')->value('new_version_available')]);
-                $quiet = $now === $seen ? $quiet + 1 : 0;
+            for ($quiet = 0, $i = 0; $quiet < 20 && $i < 200; $i++) {
+                $calls = json_encode($browser->lab->world->transcript());
+                $activities = DB::table('activity_log')->count();
+                $waits = ($starts && $activities === 0) || ($ssh !== [] && ! str_contains($calls, '.upgrade-status'));
+                $now = json_encode([$calls, $activities, DB::table('instance_settings')->value('new_version_available')]);
+                $quiet = $now === $seen && ! $waits ? $quiet + 1 : 0;
                 $seen = $now;
                 usleep(100_000);
             }

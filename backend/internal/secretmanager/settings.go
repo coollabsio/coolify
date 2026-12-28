@@ -8,7 +8,7 @@ import (
 )
 
 // SettingRules is ResourceSecretManager::settingsRules(): the settings that a source with this token needs.
-func SettingRules(token *apiwrite.Record) []apiwrite.FieldRules {
+func SettingRules(provider, token string) []apiwrite.FieldRules {
 	required := func(names ...string) []apiwrite.FieldRules {
 		var out []apiwrite.FieldRules
 		for _, name := range names {
@@ -16,10 +16,10 @@ func SettingRules(token *apiwrite.Record) []apiwrite.FieldRules {
 		}
 		return out
 	}
-	switch token.Text("provider") {
+	switch provider {
 	case "doppler":
 		// Other Doppler tokens belong to one config.
-		if strings.HasPrefix(token.Text("token"), "dp.sa.") {
+		if strings.HasPrefix(token, "dp.sa.") {
 			return required("project", "config")
 		}
 	case "infisical":

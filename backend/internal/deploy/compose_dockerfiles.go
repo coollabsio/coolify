@@ -18,7 +18,7 @@ func (d *deployment) modifyComposeDockerfiles(file *php.Array) {
 	if d.application.Text("build_pack") != "dockercompose" {
 		return
 	}
-	if d.setting.Get("inject_build_args_to_dockerfile") == false {
+	if !d.setting.InjectBuildArgsToDockerfile {
 		d.hiddenLine("Skipping Docker Compose Dockerfile ARG injection (disabled in settings).")
 		return
 	}

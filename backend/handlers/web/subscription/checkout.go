@@ -10,10 +10,13 @@ import (
 
 	"app/handlers/web/account"
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/jobs/hooks"
+	"app/internal/phpvalue"
 	"app/internal/serversetup"
 	"app/internal/stripe"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // form is the body of a Stripe request.
@@ -47,12 +50,12 @@ func checkoutURL(c *webauth.Context, kind string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if subscription != nil && apiwrite.Bool(subscription.Raw("stripe_invoice_paid")) {
+	if subscription != nil && subscription.StripeInvoicePaid {
 		return "", refusedCheckout("Team already has an active subscription.")
 	}
-	price := webauth.Setting("STRIPE_PRICE_ID_DYNAMIC_MONTHLY", "")
+	price := config.Get().Billing.MonthlyPrice
 	if kind == "dynamic-yearly" {
-		price = webauth.Setting("STRIPE_PRICE_ID_DYNAMIC_YEARLY", "")
+		price = config.Get().Billing.YearlyPrice
 	}
 	if price == "" {
 		return "", refusedCheckout("Price ID not found! Please contact the administrator.")
@@ -86,7 +89,7 @@ func unconfirmed(err error) error {
 	return refusedCheckout("Unable to confirm checkout with Stripe. Please try again shortly.")
 }
 
-func (c checkout) start(subscription *apiwrite.Record, price string) (string, error) {
+func (c checkout) start(subscription *models.Subscription, price string) (string, error) {
 	customer, err := c.customer(subscription)
 	if err != nil {
 		return "", err
@@ -134,9 +137,9 @@ func (c checkout) start(subscription *apiwrite.Record, price string) (string, er
 }
 
 // customer is the Stripe customer of the team. The key gives a repeated request the same customer.
-func (c checkout) customer(subscription *apiwrite.Record) (string, error) {
-	if subscription != nil && subscription.Text("stripe_customer_id") != "" {
-		return subscription.Text("stripe_customer_id"), nil
+func (c checkout) customer(subscription *models.Subscription) (string, error) {
+	if subscription != nil && phpvalue.OrEmpty(subscription.StripeCustomerID) != "" {
+		return phpvalue.OrEmpty(subscription.StripeCustomerID), nil
 	}
 	team := strconv.FormatInt(c.Team.ID, 10)
 	client := c.client
@@ -150,7 +153,7 @@ func (c checkout) customer(subscription *apiwrite.Record) (string, error) {
 		return id, c.billing.Change(c, subscription, "stripe_customer_id", id)
 	}
 	return id, c.Write(func(u *apiwrite.Unit) error {
-		_, err := u.Create("subscription", apiwrite.M("team_id", c.Team.ID, "stripe_customer_id", id))
+		_, err := models.Create[models.Subscription](u.Ctx, apiwrite.M("team_id", c.Team.ID, "stripe_customer_id", id))
 		return err
 	})
 }

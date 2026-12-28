@@ -15,6 +15,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/composestore"
+	"app/internal/config"
 	"app/internal/instanceupdate"
 	"app/internal/live"
 	"app/internal/outbound"
@@ -83,11 +84,7 @@ const isoMicroseconds = "2006-01-02T15:04:05.000000Z"
 
 // pullChangelog stores the last ten releases by month.
 func pullChangelog(ctx context.Context, d *live.Deps) error {
-	url, found := os.LookupEnv("RELEASES_URL")
-	if !found {
-		url = "https://cdn.coollabs.io/coolify/releases.json"
-	}
-	response, err := d.HTTP.Do(ctx, outbound.Request{Method: http.MethodGet, URL: url, Timeout: 30 * time.Second,
+	response, err := d.HTTP.Do(ctx, outbound.Request{Method: http.MethodGet, URL: config.Get().Downloads.Releases, Timeout: 30 * time.Second,
 		Retry: outbound.Retry{Times: 3, Delay: func(int, error) time.Duration { return time.Second }}})
 	if err != nil {
 		return err

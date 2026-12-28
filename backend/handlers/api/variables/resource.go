@@ -8,6 +8,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/envvars"
+	"app/models"
 )
 
 var (
@@ -236,12 +237,16 @@ func Update(kind string) apiwrite.Handler {
 			return nil, apiwrite.Invalid(errs)
 		}
 		preview := t.preview(in)
-		variable, err := t.owner.Find(in.Text("key"), preview)
+		stored, err := t.owner.Find(in.Text("key"), preview)
 		if err != nil {
 			return nil, err
 		}
-		if variable == nil {
+		if stored == nil {
 			return nil, errMissing
+		}
+		variable, err := t.owner.Edit(stored)
+		if err != nil {
+			return nil, err
 		}
 		if err := t.change(in, variable); err != nil {
 			return nil, err
@@ -354,19 +359,23 @@ func (t *target) upsert(item apiwrite.Input) (*apiwrite.Record, error) {
 		return t.owner.UpdateOrCreate(item.Text("key"), false, item.Map)
 	}
 	key, preview := item.Text("key"), t.preview(item)
-	variable, err := t.owner.Find(key, preview)
+	stored, err := t.owner.Find(key, preview)
 	if err != nil {
 		return nil, err
 	}
-	if variable == nil {
-		variable, err = t.add(item)
+	if stored == nil {
+		variable, err := t.add(item)
 		if !errors.Is(err, envvars.ErrExists) {
 			return variable, err
 		}
 		// Another request added the key after the check above.
-		if variable, err = t.owner.Find(key, preview); err != nil {
+		if stored, err = t.owner.Find(key, preview); err != nil {
 			return nil, err
 		}
+	}
+	variable, err := t.owner.Edit(stored)
+	if err != nil {
+		return nil, err
 	}
 	if err := t.change(item, variable); err != nil {
 		return nil, err
@@ -388,10 +397,10 @@ func Delete(kind string) apiwrite.Handler {
 		if variable == nil {
 			return nil, errMissing
 		}
-		if err := c.Delete(variable); err != nil {
+		if err := t.owner.Delete(variable); err != nil {
 			return nil, err
 		}
-		if err := t.audit(c, "deleted", "env_uuid", variable.UUID(), "env_key", variable.Get("key")); err != nil {
+		if err := t.audit(c, "deleted", "env_uuid", variable.UUID, "env_key", variable.Key); err != nil {
 			return nil, err
 		}
 		return apiwrite.Message(200, "Environment variable deleted.")
@@ -399,8 +408,11 @@ func Delete(kind string) apiwrite.Handler {
 }
 
 // serialize is removeSensitiveData() with serializeApiResponse().
-func (t *target) serialize(c *apiwrite.Call, variable *apiwrite.Record) (*apiwrite.Map, error) {
-	key := variable.Text("key")
+func (t *target) serialize(c *apiwrite.Call, rec *apiwrite.Record) (*apiwrite.Map, error) {
+	variable, err := models.Of[models.EnvironmentVariable](rec)
+	if err != nil {
+		return nil, err
+	}
 	real, err := t.owner.RealValue(variable, envvars.Everything)
 	if err != nil {
 		return nil, err
@@ -411,12 +423,12 @@ func (t *target) serialize(c *apiwrite.Call, variable *apiwrite.Record) (*apiwri
 	}
 	fields := map[string]any{
 		"is_shared":            shared,
-		"is_really_required":   apiwrite.Bool(variable.Raw("is_required")) && (real == nil || *real == ""),
-		"is_buildpack_control": envvars.IsBuildpackControl(key),
-		"is_coolify":           strings.HasPrefix(key, "SERVICE_"),
+		"is_really_required":   variable.IsRequired && (real == nil || *real == ""),
+		"is_buildpack_control": envvars.IsBuildpackControl(variable.Key),
+		"is_coolify":           strings.HasPrefix(variable.Key, "SERVICE_"),
 	}
 	reveal := c.P.Sensitive || c.P.HasAbility("read:sensitive") && c.P.Allows("read:sensitive", t.Project, t.Environment, t.UUID())
-	if reveal && !apiwrite.Bool(variable.Raw("is_shown_once")) {
+	if reveal && !variable.IsShownOnce {
 		value, err := envvars.Value(c.Unit, variable)
 		if err != nil {
 			return nil, err
@@ -426,11 +438,11 @@ func (t *target) serialize(c *apiwrite.Call, variable *apiwrite.Record) (*apiwri
 			return nil, err
 		}
 		fields["real_value"] = optional(shown)
-		if variable.Has("value") {
+		if rec.Has("value") {
 			fields["value"] = optional(value)
 		}
 	}
-	return serialize(variable, fields, "id", "resourceable_id", "resourceable_type", "uses_legacy_escaping"), nil
+	return serialize(rec, fields, "id", "resourceable_id", "resourceable_type", "uses_legacy_escaping"), nil
 }
 
 func optional(text *string) any {

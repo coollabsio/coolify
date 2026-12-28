@@ -14,6 +14,7 @@ import (
 	"app/internal/newresource"
 	"app/internal/places"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // ForWriters is Gate::authorize('createAnyResource').
@@ -68,7 +69,7 @@ func Destinations(c *webauth.Context) (*webauth.Response, error) {
 			none = "Server not found"
 			return nil
 		}
-		networks, err := newresource.Networks(u, server)
+		networks, err := newresource.Networks(u, server.ID())
 		for _, network := range networks {
 			name := network.Get("network")
 			if name == nil {
@@ -156,7 +157,7 @@ func Choose(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil || server == nil {
 			return err
 		}
-		networks, err := newresource.Networks(u, server)
+		networks, err := newresource.Networks(u, server.ID())
 		if err != nil {
 			return err
 		}
@@ -176,11 +177,11 @@ func Choose(c *webauth.Context) (*webauth.Response, error) {
 				"&server_id=" + strconv.FormatInt(server.ID(), 10)
 			return nil
 		}
-		settings, err := u.ServerSettings(server.ID())
+		settings, err := models.SettingsOf(u.Ctx, server.ID())
 		if err != nil {
 			return err
 		}
-		if settings == nil || apiwrite.ServerRole(settings) == "build" {
+		if settings == nil || settings.EffectiveRole() == "build" {
 			return &webauth.Abort{Status: http.StatusForbidden}
 		}
 		location, err = wanted.Create(c, u, p, &cloneresource.Destination{Record: networks[network], Server: server}, "")

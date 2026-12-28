@@ -5,9 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log"
-	"os"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -33,11 +31,7 @@ const timeoutMargin = 300
 // LongTimeout is CoolifyTask::longRunningTimeoutSeconds(), for a command that can run until the SSH command timeout, such as
 // an image pull or a restore. The remote command ends before the job, and the job before the limit of the worker.
 func LongTimeout() time.Duration {
-	worker, err := strconv.Atoi(os.Getenv(config.WorkerKey("TIMEOUT")))
-	if err != nil {
-		worker = 39600
-	}
-	worker = min(max(worker, 36600), 85800)
+	worker := min(max(config.Get().Worker.Timeout, 36600), 85800)
 	return time.Duration(min(remote.ConfigFromEnv().CommandTimeout+timeoutMargin, worker-timeoutMargin)) * time.Second
 }
 

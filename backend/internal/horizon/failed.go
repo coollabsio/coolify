@@ -105,14 +105,14 @@ var ErrNotFailed = errors.New("no failed job matches the given ID")
 type CannotRetry struct{ error }
 
 // Forget deletes a failed job and returns its class.
-func Forget(ctx context.Context, tx *sql.Tx, uuid string) (string, error) {
+func Forget(ctx context.Context, tx apiwrite.Querier, uuid string) (string, error) {
 	payload, err := take(ctx, tx, uuid)
 	return failedClass(payload), err
 }
 
 // Retry queues a failed job again, also one that failed in PHP, and returns its class. Of two retries at the same time,
 // one finds no job.
-func Retry(ctx context.Context, tx *sql.Tx, db *sql.DB, jobs apiwrite.Dispatcher, uuid string) (string, error) {
+func Retry(ctx context.Context, tx apiwrite.Querier, db *sql.DB, jobs apiwrite.Dispatcher, uuid string) (string, error) {
 	q, ok := jobs.(*handoff.Queue)
 	if !ok {
 		return "", errors.New("a retry needs the job queue")
@@ -128,7 +128,7 @@ func Retry(ctx context.Context, tx *sql.Tx, db *sql.DB, jobs apiwrite.Dispatcher
 	return failedClass(payload), q.PushSealed(ctx, job)
 }
 
-func take(ctx context.Context, tx *sql.Tx, uuid string) (payload string, err error) {
+func take(ctx context.Context, tx apiwrite.Querier, uuid string) (payload string, err error) {
 	err = tx.QueryRowContext(ctx, `DELETE FROM failed_jobs WHERE uuid=$1 RETURNING payload`, uuid).Scan(&payload)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFailed

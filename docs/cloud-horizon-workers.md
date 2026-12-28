@@ -188,6 +188,9 @@ it moves the deployments, scheduled tasks, and backups.
 
 - A Go worker of another node must run. The command refuses to start without
   one, because Horizon cannot read the Go queues.
+- Run it as the user of the worker, `www-data`, which is the default of the
+  image. Another user, also `root`, cannot stop the commands of the worker, so
+  the command stops before it changes something.
 - The other jobs of the node finish. Look at the running jobs first if you
   want to wait for them.
 - To pause a node without moving its work, click `Pause` in `Settings` >

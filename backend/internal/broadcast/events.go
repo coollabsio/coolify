@@ -11,6 +11,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/phpserialize"
+	"app/models"
 )
 
 // arguments has every constructor parameter of the events.
@@ -168,8 +169,15 @@ func server(ctx context.Context, d *live.Deps, a arguments) (team *int64, uuid s
 	if a.Server == nil {
 		return nil, "", live.Fail(errArgument)
 	}
-	err = d.DB.QueryRowContext(ctx, "SELECT team_id, uuid FROM servers WHERE id = $1", a.Server.ID).Scan(&team, &uuid)
-	return team, uuid, missing(err)
+	row, err := models.Find[models.Server](models.WithTrashed(d.Write.Context(ctx)), a.Server.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	if row == nil {
+		return nil, "", live.ErrMissingModel
+	}
+	id := row.TeamID
+	return &id, row.UUID, nil
 }
 
 func missing(err error) error {

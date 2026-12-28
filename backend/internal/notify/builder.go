@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/models"
 )
 
 // Notification holds the messages of one notification for every channel.
@@ -108,7 +109,7 @@ func render(ctx context.Context, d *live.Deps, make func(*builder) *Notification
 		if settings == nil {
 			return live.ErrMissingModel
 		}
-		b.base = BaseURL(settings)
+		b.base = BaseURLOf(settings)
 		b.notified = b.model("notifiable")
 		notified = b.notified
 		n = make(b)
@@ -140,6 +141,13 @@ func (b *builder) text(name string) string {
 func (b *builder) flag(name string, fallback bool) bool {
 	b.read(name, &fallback)
 	return fallback
+}
+
+// first is one with the model of the record.
+func first[T models.Model](b *builder, where string, args ...any) *T {
+	m, err := models.First[T](b.Ctx, "id", where, args...)
+	check(err)
+	return m
 }
 
 func (b *builder) one(kind, where string, args ...any) *apiwrite.Record {

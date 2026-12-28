@@ -10,6 +10,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 const gateLogLimit = 5
@@ -72,9 +73,8 @@ func LoadBaseline(u *apiwrite.Unit, application, deployment int64, ref, image st
 	}
 	b := Baseline{ids: map[string]bool{}}
 	if running == 0 {
-		var deployed bool
-		if err := u.Tx.QueryRowContext(u.Ctx, "SELECT EXISTS(SELECT 1 FROM application_deployment_queues WHERE application_id=$1 AND pull_request_id=0 AND status='finished' AND id<>$2)",
-			strconv.FormatInt(application, 10), deployment).Scan(&deployed); err != nil || !deployed {
+		deployed, err := models.Exists[models.ApplicationDeploymentQueue](u.Ctx, "application_id=$1 AND pull_request_id=0 AND status='finished' AND id<>$2", strconv.FormatInt(application, 10), deployment)
+		if err != nil || !deployed {
 			return b, err
 		}
 		blocked, err := blockedImages(u, application, deployment)
@@ -408,12 +408,12 @@ func (l *loader) addAction(stored *apiwrite.Map, s *scan, rules relevance) error
 // GateAction is the sentence of SecurityCard::gateAction() for a blocked deployment that stored no action: the most
 // urgent action of its scans, or the one of the application without a scan. It is "" without an action.
 func GateAction(u *apiwrite.Unit, application, deployment int64) (string, error) {
-	rows, err := u.List("image_scan", "id", "resource_type=$1 AND resource_id=$2 AND deployment_queue_id=$3 AND status='completed'", morph+"Application", application, deployment)
+	scans, err := models.Pluck[models.ImageScan, int64](u.Ctx, "id", "id", "resource_type=$1 AND resource_id=$2 AND deployment_queue_id=$3 AND status='completed'", morph+"Application", application, deployment)
 	if err != nil {
 		return "", err
 	}
 	l := newLoader(u)
-	if len(rows) == 0 {
+	if len(scans) == 0 {
 		r, o, err := l.owner("Application", application)
 		if o == nil || err != nil {
 			return "", err
@@ -429,8 +429,8 @@ func GateAction(u *apiwrite.Unit, application, deployment int64) (string, error)
 	}
 	var best *entry
 	rank := func(e *entry) []int64 { return []int64{e.signal, e.critical + e.high, e.medium} }
-	for _, row := range rows {
-		r, s, err := l.scan(row.ID())
+	for _, id := range scans {
+		r, s, err := l.scan(id)
 		if err != nil {
 			return "", err
 		}

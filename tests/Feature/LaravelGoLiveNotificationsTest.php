@@ -66,7 +66,7 @@ it('has a case for every notification and broadcast event', function () {
 
     expect(collect([...$ported, ...array_keys($php)])->sort()->values()->all())->toBe(classesOfGoMessages())
         ->and(array_diff($ported, GoHandoff::ALLOWED))->toBe([]);
-})->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-live-jobs.');
+})->skip(! getenv('LARAVEL_GO_COOLIFY'), 'Run scripts/test-laravel-go-live-jobs.');
 
 it('sends the notification from Go as PHP does', function (string $group, string $class, string $name) {
     $this->travelTo('2026-03-04 05:06:07');
@@ -155,7 +155,7 @@ it('sends the notification from Go as PHP does', function (string $group, string
     if ($case['check']) {
         $case['check']($results['php']);
     }
-})->with('notifications')->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-live-jobs.');
+})->with('notifications')->skip(! getenv('LARAVEL_GO_COOLIFY'), 'Run scripts/test-laravel-go-live-jobs.');
 
 /**
  * Check the time and the signature of a request to Reverb, and remove them, because the time is the real one.

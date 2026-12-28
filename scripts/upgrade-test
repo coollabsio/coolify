@@ -242,10 +242,10 @@ journeys() {
 check_go() {
     local processes programs
     # The worker is the last service of the start.
-    guest 'for i in {1..90}; do if docker top coolify -eo pid,args | grep -q "/coolify-go-worker$"; then exit 0; fi; sleep 1; done; exit 1' || fail 'The Go worker does not run'
+    guest 'for i in {1..90}; do if docker top coolify -eo pid,args | grep -q "/coolify worker$"; then exit 0; fi; sleep 1; done; exit 1' || fail 'The Go worker does not run'
     processes=$(guest 'docker top coolify -eo pid,args')
     if grep -iE '(^|[ /])(php|node)|fpm|horizon|artisan' <<<"$processes"; then fail 'A process of PHP or Node runs'; fi
-    for service in 'nginx: master' /coolify-go /coolify-go-web /coolify-go-worker 'coolify realtime' 'coolify terminal'; do
+    for service in 'nginx: master' '/coolify server' '/coolify worker'; do
         grep -qE -- "$service( |$)" <<<"$processes" || fail "$service does not run"
     done
     programs=$(guest 'docker exec -u root coolify find / -xdev -type f \( -name "php*" -o -name node -o -name "composer*" \) -perm -100')
@@ -336,7 +336,7 @@ rollback() {
     unlink "$work/go"
     touch "$work/was-go"
     replace "php-$revision"
-    guest 'docker exec coolify sh -c "! ls /usr/local/bin | grep coolify-go"'
+    guest 'docker exec coolify sh -c "! test -e /usr/local/bin/coolify"'
     verify
     restart
 }

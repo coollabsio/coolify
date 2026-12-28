@@ -11,10 +11,12 @@ import (
 	"app/internal/backupschedules"
 	"app/internal/handoff"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/webauth"
 	"app/internal/webdownload"
 	"app/internal/webshell"
+	"app/models"
 )
 
 func CreateVolumeSchedule(p *resources.Page) (*webauth.Response, error) {
@@ -43,7 +45,7 @@ func CreateVolumeSchedule(p *resources.Page) (*webauth.Response, error) {
 	if p.Type == "service" {
 		route = "project.service.volume-backups.show"
 	}
-	return resources.Toasts(p.Context, inertia.P("redirect", p.Path(route, p.Place.Parameters("backup_uuid", v.UUID())...)), resources.Toast{Type: "success", Title: "Success", Text: message})
+	return resources.Toasts(p.Context, inertia.P("redirect", p.Path(route, p.Place.Parameters("backup_uuid", v.UUID)...)), resources.Toast{Type: "success", Title: "Success", Text: message})
 }
 
 // submit checks and saves the form of a schedule. done gives the message.
@@ -164,7 +166,7 @@ func RunServiceSchedule(p *resources.Page) (*webauth.Response, error) {
 		if len(database.Text("status")) < 7 || database.Text("status")[:7] != "running" {
 			return resources.Error(p.Context, "The database must be running to start a backup.")
 		}
-		p.Unit.Dispatch(handoff.Job{Class: `App\Jobs\DatabaseBackupJob`, Args: handoff.Args{"backup": handoff.Model("ScheduledDatabaseBackup", s.ID())}})
+		p.Unit.Dispatch(handoff.Job{Class: `App\Jobs\DatabaseBackupJob`, Args: handoff.Args{"backup": handoff.Model("ScheduledDatabaseBackup", s.ID)}})
 		return resources.Success(p.Context, "Backup queued.")
 	}
 	return nil, webauth.NotFound
@@ -255,7 +257,7 @@ func DeleteVolumeSchedule(c *webauth.Context) (*webauth.Response, error) {
 const noExecution = "Backup execution not found."
 
 func DeleteVolumeExecution(c *webauth.Context) (*webauth.Response, error) {
-	var execution *apiwrite.Record
+	var execution *models.ScheduledVolumeBackupExecution
 	var server *remote.Server
 	response, err := inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
 		v, err := openVolume(c, u, "delete")
@@ -305,7 +307,7 @@ func answerDownload(c *webauth.Context, server *remote.Server, file, link string
 }
 
 func DownloadVolumeExecution(c *webauth.Context) (*webauth.Response, error) {
-	var execution *apiwrite.Record
+	var execution *models.ScheduledVolumeBackupExecution
 	var server *remote.Server
 	response, err := inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
 		v, err := openVolume(c, u, "manageBackups")
@@ -318,7 +320,7 @@ func DownloadVolumeExecution(c *webauth.Context) (*webauth.Response, error) {
 		if execution == nil {
 			return c.JSON(http.StatusNotFound, inertia.P("message", noExecution))
 		}
-		if !apiwrite.Bool(execution.Raw("local_storage_deleted")) {
+		if !execution.LocalStorageDeleted {
 			server, err = resourcepage.ServerOfPage(v.Page)
 		}
 		return nil, err
@@ -326,5 +328,5 @@ func DownloadVolumeExecution(c *webauth.Context) (*webauth.Response, error) {
 	if response != nil || err != nil {
 		return response, err
 	}
-	return answerDownload(c, server, execution.Text("filename"), c.RouteURL("download.volume-backup", "executionId", strconv.FormatInt(execution.ID(), 10)))
+	return answerDownload(c, server, phpvalue.OrEmpty(execution.Filename), c.RouteURL("download.volume-backup", "executionId", strconv.FormatInt(execution.ID, 10)))
 }

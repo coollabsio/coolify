@@ -4,18 +4,19 @@ import (
 	"cmp"
 	"errors"
 	"net/http"
-	"os"
 	"time"
 
 	"app/handlers/web/servers"
 	"app/internal/access"
 	"app/internal/apiwrite"
+	settings "app/internal/config"
 	"app/internal/inertia"
 	"app/internal/phpserialize"
 	"app/internal/proxy"
 	"app/internal/remote"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 
 	"go.laravel.com/str"
 )
@@ -99,8 +100,8 @@ func Redeem(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	var ownKey bool
-	if err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM private_keys WHERE id=$1 AND team_id=$2)`, s.PrivateKeyID, c.Team.ID).Scan(&ownKey); err != nil {
+	ownKey, err := models.Exists[models.PrivateKey](c, "id=$1 AND team_id=$2", s.PrivateKeyID, c.Team.ID)
+	if err != nil {
 		return nil, err
 	}
 	if !allowed || !ownKey {
@@ -154,11 +155,14 @@ func subscribed(c *webauth.Context, team int64) (paid bool, err error) {
 	if !c.App.Write.Cloud || team == 0 {
 		return true, nil
 	}
-	if os.Getenv("SUBSCRIPTION_PROVIDER") != "stripe" {
+	if settings.Get().Billing.Provider != "stripe" {
 		return false, nil
 	}
-	err = c.App.DB.QueryRowContext(c, `SELECT COALESCE((SELECT stripe_invoice_paid OR stripe_cancel_at_period_end FROM subscriptions WHERE team_id=$1 ORDER BY id LIMIT 1),false)`, team).Scan(&paid)
-	return paid, err
+	subscription, err := models.First[models.Subscription](c, "id", "team_id=$1", team)
+	if err != nil || subscription == nil {
+		return false, err
+	}
+	return subscription.StripeInvoicePaid || subscription.StripeCancelAtPeriodEnd, nil
 }
 
 // Check is TerminalSessionService::check(). It uses the team of the server, not the session team, because the user can

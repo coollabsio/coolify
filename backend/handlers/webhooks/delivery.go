@@ -306,7 +306,7 @@ func (d *delivery) deployPreview(app *apiwrite.Record, pr previews.PullRequest) 
 	if pr.Provider != "bitbucket" {
 		commit = orHead(commit) // PHP passes null for Bitbucket, which deploys git_commit_sha.
 	}
-	return d.queue(deployqueue.Request{Application: app, PullRequest: pr.ID, Commit: commit, GitType: pr.Provider})
+	return d.queue(deployqueue.Request{Application: app, PullRequest: pr.ID, Commit: commit, GitType: &pr.Provider})
 }
 
 // closePreview removes the preview of a closed pull request. It reports false without a preview.

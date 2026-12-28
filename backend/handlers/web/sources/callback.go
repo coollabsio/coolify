@@ -18,6 +18,7 @@ import (
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/models"
 )
 
 // pullState takes the entry of setupState out of the cache, so that a state works once.
@@ -32,8 +33,8 @@ func pullState(c *webauth.Context, prefix, state string) (*phpserialize.Value, e
 	return phpserialize.FromCache(raw)
 }
 
-func (p provider) show(c *webauth.Context, source *apiwrite.Record) *webauth.Response {
-	return c.Redirect(p.path(c, "show", source.UUID()))
+func (p provider) show(c *webauth.Context, uuid string) *webauth.Response {
+	return c.Redirect(p.path(c, "show", uuid))
 }
 
 // githubSetup reads the app whose setup the state belongs to. Without a valid state it answers with a redirect.
@@ -109,19 +110,16 @@ func GithubRedirect(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	err = c.Write(func(u *apiwrite.Unit) error {
-		key, err := u.Create("private_key", apiwrite.M("name", "github-app-"+apiwrite.String(made.Get("slug")), "private_key", made.Get("pem"), "team_id", app.Raw("team_id"), "is_git_related", true))
+		key, err := models.Create[models.PrivateKey](u.Ctx, apiwrite.M("name", "github-app-"+apiwrite.String(made.Get("slug")), "private_key", made.Get("pem"), "team_id", app.Raw("team_id"), "is_git_related", true))
 		if err != nil {
 			return err
 		}
-		fresh, err := u.Load("github_app", "id=$1", app.ID())
+		fresh, err := models.Load[models.GithubApp](u.Ctx, "id=$1", app.ID())
 		if err != nil || fresh == nil {
 			return errors.Join(err, webauth.NotFound)
 		}
-		if err := fresh.Fill(apiwrite.M("name", made.Get("slug"), "app_id", made.Get("id"), "client_id", made.Get("client_id"), "client_secret", made.Get("client_secret"),
-			"webhook_secret", made.Get("webhook_secret"), "private_key_id", key.ID(), "organization", organization)); err != nil {
-			return err
-		}
-		return u.Save(fresh)
+		return models.Update(u.Ctx, fresh, apiwrite.M("name", made.Get("slug"), "app_id", made.Get("id"), "client_id", made.Get("client_id"), "client_secret", made.Get("client_secret"),
+			"webhook_secret", made.Get("webhook_secret"), "private_key_id", key.ID, "organization", organization))
 	})
 	if err != nil {
 		return nil, err
@@ -129,7 +127,7 @@ func GithubRedirect(c *webauth.Context) (*webauth.Response, error) {
 	if mismatch != "" {
 		c.Session.Flash("error", mismatch)
 	}
-	return Github.show(c, app), nil
+	return Github.show(c, app.UUID()), nil
 }
 
 func unprocessable(message string) error {
@@ -197,7 +195,7 @@ func GithubInstall(c *webauth.Context) (*webauth.Response, error) {
 			return nil, &webauth.Abort{Status: http.StatusForbidden, Message: message}
 		}
 		c.Session.Flash("error", message)
-		return Github.show(c, app), nil
+		return Github.show(c, app.UUID()), nil
 	}
 	replaces := replacesInstallation(c, git, source, installation, found)
 	var saved *apiwrite.Record
@@ -221,14 +219,14 @@ func GithubInstall(c *webauth.Context) (*webauth.Response, error) {
 	if saved.ID() != app.ID() {
 		c.Session.Flash("success", "Added a new source for this installation. Each account that installs the GitHub App has its own source.")
 	}
-	return Github.show(c, saved), nil
+	return Github.show(c, saved.UUID()), nil
 }
 
 // openInstallation opens the source of an installation whose settings the user changed on GitHub.
 func openInstallation(c *webauth.Context, installation int64) (*webauth.Response, error) {
-	var list []*apiwrite.Record
+	var list []*models.GithubApp
 	err := c.Write(func(u *apiwrite.Unit) (err error) {
-		list, err = u.List("github_app", "id", "(team_id=$1 OR is_system_wide) AND installation_id=$2", c.Team.ID, installation)
+		list, err = models.List[models.GithubApp](u.Ctx, "id", "(team_id=$1 OR is_system_wide) AND installation_id=$2", c.Team.ID, installation)
 		return err
 	})
 	if err != nil {
@@ -237,7 +235,7 @@ func openInstallation(c *webauth.Context, installation int64) (*webauth.Response
 	if len(list) == 0 {
 		return c.Redirect(c.Path("source.all")), nil
 	}
-	return Github.show(c, list[0]), nil
+	return Github.show(c, list[0].UUID), nil
 }
 
 var tag = regexp.MustCompile(`<[^>]*>`)
@@ -354,7 +352,7 @@ func (p provider) Redirect(c *webauth.Context) (*webauth.Response, error) {
 		return refuse(err.Error())
 	case reason != "":
 		c.Session.Flash("error", name+" OAuth failed: "+reason)
-		return p.show(c, record), nil
+		return p.show(c, record.UUID()), nil
 	}
 	err = c.Write(func(u *apiwrite.Unit) error {
 		fresh, err := u.Load(p.kind+"_app", "id=$1", id)
@@ -369,5 +367,5 @@ func (p provider) Redirect(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return p.show(c, record), nil
+	return p.show(c, record.UUID()), nil
 }

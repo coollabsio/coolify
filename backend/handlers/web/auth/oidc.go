@@ -165,7 +165,7 @@ func startOIDC(c *webauth.Context, p *oauthProvider, state string) (string, erro
 	c.Session.Forget("oidc.nonce", "oidc.code_verifier")
 	putFlowValue(c, "oidc.nonce."+state, nonce)
 	query := append(p.authorization(scopeList(p.scopes), state), [2]string{"nonce", nonce})
-	if p.usesPKCE() {
+	if p.pkce {
 		random := make([]byte, 64)
 		_, _ = rand.Read(random)
 		verifier := base64.RawURLEncoding.EncodeToString(random)
@@ -173,25 +173,23 @@ func startOIDC(c *webauth.Context, p *oauthProvider, state string) (string, erro
 		challenge := sha256.Sum256([]byte(verifier))
 		query = append(query, [2]string{"code_challenge", base64.RawURLEncoding.EncodeToString(challenge[:])}, [2]string{"code_challenge_method", "S256"})
 	}
-	d, err := discover(c, strings.TrimRight(p.base.String, "/"))
+	d, err := discover(c, strings.TrimRight(p.base, "/"))
 	if err != nil {
 		return "", err
 	}
 	return d.Authorize + "?" + query.encode(), nil
 }
 
-func (p *oauthProvider) usesPKCE() bool { return !p.pkce.Valid || p.pkce.Bool }
-
 func oidcProfile(c *webauth.Context, p *oauthProvider, state string) (*oauthProfile, error) {
 	var extra [][2]string
-	if p.usesPKCE() {
+	if p.pkce {
 		verifier := pullFlowValue(c, "oidc.code_verifier."+state)
 		if verifier == "" {
 			return nil, brokenOAuth(oidcException, loginExpired)
 		}
 		extra = append(extra, [2]string{"code_verifier", verifier})
 	}
-	d, err := discover(c, strings.TrimRight(p.base.String, "/"))
+	d, err := discover(c, strings.TrimRight(p.base, "/"))
 	if err != nil {
 		return nil, err
 	}
@@ -233,10 +231,7 @@ func oidcProfile(c *webauth.Context, p *oauthProvider, state string) (*oauthProf
 }
 
 func verifyIDToken(c *webauth.Context, p *oauthProvider, d *discovery, token, nonce string) (*apiwrite.Map, error) {
-	want := idtoken.Expected{Issuer: d.Issuer, Audience: p.client, Nonce: nonce, Skew: 60}
-	if p.skew.Valid {
-		want.Skew = p.skew.Int64
-	}
+	want := idtoken.Expected{Issuer: d.Issuer, Audience: p.client, Nonce: nonce, Skew: p.skew}
 	var err error
 	// The issuer can have a new key since the keys were cached.
 	for _, refresh := range []bool{false, true} {

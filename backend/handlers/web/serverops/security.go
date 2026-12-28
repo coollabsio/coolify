@@ -21,6 +21,7 @@ import (
 	"app/internal/sshkeys"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const hostKeySaved = "The host key settings were saved. Coolify now checks the connection again."
@@ -140,25 +141,25 @@ func postQuantum(c *webauth.Context, s *webservers.Server) (inertia.Props, error
 	}
 	var shown, rotate any
 	if s.PrivateKeyID.Valid {
-		var key *apiwrite.Record
+		var key *models.PrivateKey
 		if err := c.App.Write.InTx(c, func(u *apiwrite.Unit) (err error) {
-			key, err = u.Load("private_key", "id=$1", s.PrivateKeyID.Int64)
+			key, err = models.Load[models.PrivateKey](u.Ctx, "id=$1", s.PrivateKeyID.Int64)
 			return err
 		}); err != nil {
 			return nil, err
 		}
 		if key != nil {
-			public := sshkeys.PublicKey(key.Text("private_key"))
+			public := sshkeys.PublicKey(key.PrivateKey.Text(c.App.Crypt))
 			ready := strings.HasPrefix(public, "ssh-mldsa44-ed25519 ")
-			shown = append(algorithm(firstWord(public), "key"), inertia.P("label", key.Get("name"), "url", serverPath(c, s, "server.private-key"), "isPostQuantum", ready)...)
+			shown = append(algorithm(firstWord(public), "key"), inertia.P("label", key.Name, "url", serverPath(c, s, "server.private-key"), "isPostQuantum", ready)...)
 			version := openSSH.FindStringSubmatch(apiwrite.String(software))
 			if !ready && version != nil && phpvalue.CompareVersions(version[1], "10.6") >= 0 && canChangeKey(c, key) {
 				rotation, err := privatekeys.Rotation(c, key)
 				if err != nil {
 					return nil, err
 				}
-				rotate = inertia.P("rotation", rotation, "urls", inertia.P("rotate", c.Path("security.private-key.rotate", "key_uuid", key.UUID()),
-					"editor", c.Path("security.private-key.editor", "key_uuid", key.UUID())))
+				rotate = inertia.P("rotation", rotation, "urls", inertia.P("rotate", c.Path("security.private-key.rotate", "key_uuid", key.UUID),
+					"editor", c.Path("security.private-key.editor", "key_uuid", key.UUID)))
 			}
 		}
 	}
@@ -167,8 +168,8 @@ func postQuantum(c *webauth.Context, s *webservers.Server) (inertia.Props, error
 }
 
 // canChangeKey is PrivateKeyPolicy::update().
-func canChangeKey(c *webauth.Context, key *apiwrite.Record) bool {
-	return key.Raw("team_id") != nil && adminOf(c, apiwrite.Int(key.Raw("team_id")))
+func canChangeKey(c *webauth.Context, key *models.PrivateKey) bool {
+	return adminOf(c, key.TeamID)
 }
 
 // confirmPassword checks the password of a dialog. PHP hides a rate limit behind the text for a wrong password.
@@ -221,7 +222,7 @@ func ChangeHostKey(c *webauth.Context) (*webauth.Response, error) {
 			return nil, err
 		}
 	}
-	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		return setHostKeyTrust(u, s, server, settings, change, in)
 	})
 	if err != nil {
@@ -231,16 +232,16 @@ func ChangeHostKey(c *webauth.Context) (*webauth.Response, error) {
 }
 
 // setHostKeyTrust is ChangeServerHostKey::handle().
-func setHostKeyTrust(u *apiwrite.Unit, s *webservers.Server, server, settings *apiwrite.Record, change string, in apiwrite.Input) error {
+func setHostKeyTrust(u *apiwrite.Unit, s *webservers.Server, server *models.Server, settings *models.ServerSetting, change string, in apiwrite.Input) error {
 	if err := throttleValidation(u, s); err != nil {
 		return err
 	}
-	previous := apiwrite.HostKeyFingerprints(settings.Text("ssh_host_key"))
+	previous := apiwrite.HostKeyFingerprints(phpvalue.OrEmpty(settings.SSHHostKey))
 	var action string
 	var columns *apiwrite.Map
 	switch change {
 	case "trust":
-		pending := settings.Text("ssh_host_key_pending")
+		pending := phpvalue.OrEmpty(settings.SSHHostKeyPending)
 		if apiwrite.Blank(pending) {
 			return refusal("There is no new host key to trust.")
 		}
@@ -257,7 +258,7 @@ func setHostKeyTrust(u *apiwrite.Unit, s *webservers.Server, server, settings *a
 			action, columns = "check_enabled", apiwrite.M("is_ssh_host_key_check_disabled", false)
 		}
 	case "mode":
-		if apiwrite.Bool(settings.Get("is_ssh_host_key_check_disabled")) {
+		if settings.IsSSHHostKeyCheckDisabled {
 			return refusal("The host key check is disabled for this server. Reload the page and enable the check first.")
 		}
 		enforce := in.Text("mode") == "enforce"
@@ -266,20 +267,15 @@ func setHostKeyTrust(u *apiwrite.Unit, s *webservers.Server, server, settings *a
 		}
 		columns = apiwrite.M("is_ssh_host_key_check_enforced", enforce)
 	}
-	for _, name := range columns.Keys() {
-		if err := settings.Set(name, columns.Get(name)); err != nil {
-			return err
-		}
-	}
-	if err := u.Save(settings); err != nil {
+	if err := models.Update(u.Ctx, settings, columns); err != nil {
 		return err
 	}
 	if err := u.Audit("ui.server.ssh_host_key."+action, webservers.AuditContext(server, "previous_fingerprints", previous,
-		"fingerprints", apiwrite.HostKeyFingerprints(settings.Text("ssh_host_key")))); err != nil {
+		"fingerprints", apiwrite.HostKeyFingerprints(phpvalue.OrEmpty(settings.SSHHostKey)))); err != nil {
 		return err
 	}
-	u.StopMaster(server.ID())
-	u.Dispatch(handoff.Job{Class: `App\Jobs\ServerConnectionCheckJob`, Args: handoff.Args{"server": handoff.Model("Server", server.ID())}})
+	u.StopMaster(s.ID)
+	u.Dispatch(handoff.Job{Class: `App\Jobs\ServerConnectionCheckJob`, Args: handoff.Args{"server": handoff.Model("Server", s.ID)}})
 	return nil
 }
 
@@ -293,15 +289,12 @@ func ToggleTerminal(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	status := "disabled"
-	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-		enabled := !apiwrite.Bool(settings.Get("is_terminal_enabled"))
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
+		enabled := !settings.IsTerminalEnabled
 		if enabled {
 			status = "enabled"
 		}
-		if err := settings.Set("is_terminal_enabled", enabled); err != nil {
-			return err
-		}
-		if err := u.Save(settings); err != nil {
+		if err := models.Update(u.Ctx, settings, apiwrite.M("is_terminal_enabled", enabled)); err != nil {
 			return err
 		}
 		return u.Audit("ui.server.terminal_access."+status, webservers.AuditContext(server))
@@ -375,7 +368,7 @@ func gatherDetails(c *webauth.Context, s *webservers.Server) (found bool, err er
 	if err != nil || collected.Before(start) {
 		return false, nil
 	}
-	return true, s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	return true, s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		return u.Audit("ui.server.updated", webservers.AuditContext(server, "changed_fields", []string{"server_metadata"}))
 	})
 }

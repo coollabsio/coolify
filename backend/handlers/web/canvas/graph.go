@@ -16,6 +16,7 @@ import (
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // emptyZone is the zone of the placeholder cards of environments without resources.
@@ -105,14 +106,12 @@ func (c *canvasAPI) graph(resources []*teamresources.Resource) (*graph, error) {
 		}
 	}
 	saved := map[int64]*apiwrite.Map{}
-	if err := webshell.Rows(c.Context, `SELECT id,canvas_positions FROM environments WHERE id=ANY($1)`, func(rows *sql.Rows) error {
-		var id int64
-		var raw []byte
-		err := rows.Scan(&id, &raw)
-		saved[id] = positionsOf(raw)
-		return err
-	}, environments); err != nil {
+	stored, err := models.List[models.Environment](c, "", "id=ANY($1)", environments)
+	if err != nil {
 		return nil, err
+	}
+	for _, e := range stored {
+		saved[e.ID] = mapOf(e.CanvasPositions.Decode())
 	}
 	servers, byID, err := []int64{}, map[string]*teamresources.Resource{}, error(nil)
 	for _, r := range resources {
@@ -165,19 +164,14 @@ func (c *canvasAPI) graph(resources []*teamresources.Resource) (*graph, error) {
 			"link", c.RouteURL(r.Page("configuration"), r.Params()...), "logo", pictures[r.Key()], "security", security, "saved", positionIn(saved[r.EnvironmentID], r.UUID))
 		out.cards = append(out.cards, node)
 	}
-	return out, webshell.Rows(c.Context, `SELECT uuid,source_type,source_id,target_type,target_id,label FROM resource_links WHERE environment_id=ANY($1) ORDER BY id`, func(rows *sql.Rows) error {
-		var uuid, sourceType, targetType string
-		var source, target int64
-		var label *string
-		if err := rows.Scan(&uuid, &sourceType, &source, &targetType, &target, &label); err != nil {
-			return err
-		}
-		from, to := byID[teamresources.Key(sourceType, source)], byID[teamresources.Key(targetType, target)]
+	links, err := models.List[models.ResourceLink](c, "id", "environment_id=ANY($1)", environments)
+	for _, link := range links {
+		from, to := byID[teamresources.Key(link.SourceType, link.SourceID)], byID[teamresources.Key(link.TargetType, link.TargetID)]
 		if from != nil && to != nil {
-			out.links = append(out.links, inertia.P("id", uuid, "source", from.UUID, "target", to.UUID, "label", label))
+			out.links = append(out.links, inertia.P("id", link.UUID, "source", from.UUID, "target", to.UUID, "label", link.Label))
 		}
-		return nil
-	}, environments)
+	}
+	return out, err
 }
 
 // nodes are the cards of the reply.
@@ -351,6 +345,7 @@ func subtitle(parts ...string) string {
 }
 
 // positionsOf reads a JSON column with positions by UUID.
+
 func positionsOf(raw []byte) *apiwrite.Map {
 	if len(raw) == 0 {
 		return apiwrite.M()

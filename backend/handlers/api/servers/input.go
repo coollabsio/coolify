@@ -5,6 +5,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/remote"
 	"app/internal/servers"
+	"app/models"
 )
 
 const invalidHostKey = `The SSH host key must contain public key lines ("type base64") or known_hosts lines.`
@@ -56,12 +57,12 @@ func hostKeyOf(in apiwrite.Input, errs *apiwrite.Errors) string {
 	return key
 }
 
-func setHostKey(c *apiwrite.Call, settings *apiwrite.Record, key string) error {
-	return save(c, settings, apiwrite.M("ssh_host_key", key, "ssh_host_key_source", "manual", "ssh_host_key_trusted_at", c.Now()))
+func setHostKey(c *apiwrite.Call, settings *models.ServerSetting, key string) error {
+	return models.Update(c.Ctx, settings, apiwrite.M("ssh_host_key", key, "ssh_host_key_source", "manual", "ssh_host_key_trusted_at", c.Now()))
 }
 
-func privateKey(c *apiwrite.Call, uuid string) (*apiwrite.Record, error) {
-	key, err := c.Load("private_key", "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
+func privateKey(c *apiwrite.Call, uuid string) (*models.PrivateKey, error) {
+	key, err := models.Load[models.PrivateKey](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
 	if err == nil && key == nil {
 		err = apiwrite.NotFound("Private key")
 	}
@@ -70,11 +71,11 @@ func privateKey(c *apiwrite.Call, uuid string) (*apiwrite.Record, error) {
 
 // keyUUID is $server->privateKey?->uuid.
 func keyUUID(c *apiwrite.Call, server *apiwrite.Record) (string, error) {
-	keys, err := c.List("private_key", "id", "id=$1", server.Raw("private_key_id"))
+	keys, err := models.List[models.PrivateKey](c.Ctx, "id", "id=$1", server.Raw("private_key_id"))
 	if err != nil || len(keys) == 0 {
 		return "", err
 	}
-	return keys[0].UUID(), nil
+	return keys[0].UUID, nil
 }
 
 func endpointFree(c *apiwrite.Call, ip string, port int64, except *int64) error {
@@ -91,13 +92,6 @@ func needsDeploy(c *apiwrite.Call, reason string) error {
 		return nil
 	}
 	return apiwrite.FailMessage(403, "Missing required permissions: deploy. "+reason)
-}
-
-func save(c *apiwrite.Call, rec *apiwrite.Record, changes *apiwrite.Map) error {
-	if err := rec.Fill(changes); err != nil {
-		return err
-	}
-	return c.Save(rec)
 }
 
 // updateSettings is $server->settings()->update([...]): one query without casts and model events.

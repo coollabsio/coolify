@@ -4,13 +4,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/phpvalue"
 )
 
@@ -194,7 +194,7 @@ func (p *parser) version(data any) {
 		p.add("minimum_coolify_version", `Use a version like "4.7.0".`)
 		return
 	}
-	current := os.Getenv("COOLIFY_VERSION")
+	current := config.Get().Version
 	if phpvalue.CompareVersions(strings.TrimLeft(current, "v"), wanted) < 0 {
 		p.add("minimum_coolify_version", "This file needs Coolify %s or newer. This instance runs %s.", wanted, current)
 	}

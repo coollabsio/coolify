@@ -24,6 +24,7 @@ import (
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/storages"
+	"app/models"
 )
 
 const (
@@ -32,22 +33,21 @@ const (
 	buildTimeEnvLauncher  = "/artifacts/run-with-build-time-env"
 	buildScriptPath       = "/artifacts/build.sh"
 	helperDockerConfig    = "/root/.docker"
-
-	queueKind = "application_deployment_queue"
 )
 
 // host is a server with its rows. The records are read once, at the start of the deployment.
 type host struct {
 	*remote.Server
-	row, settings *apiwrite.Record
+	row      *apiwrite.Record
+	settings *models.ServerSetting
 }
 
 func (h *host) swarm() bool {
-	return yes(h.settings, "is_swarm_manager") || yes(h.settings, "is_swarm_worker")
+	return h.settings.IsSwarmManager || h.settings.IsSwarmWorker
 }
 
 // canBuild is canBuildApplications().
-func (h *host) canBuild() bool { return h.settings.Text("server_role") != "deployment" }
+func (h *host) canBuild() bool { return phpvalue.OrEmpty(h.settings.ServerRole) != "deployment" }
 
 func (h *host) functional() bool {
 	return h.Settings.Reachable && h.Settings.Usable && !h.Settings.ForceDisabled && !h.HasPlaceholderIP()
@@ -72,23 +72,24 @@ type core struct {
 	mainServer *host // Where the application runs.
 	timeout    time.Duration
 
-	destination          *apiwrite.Record // standalone_docker or swarm_docker
-	isAdditionalServer   bool
-	preserveRepository   bool
-	basedir, workdir     string
-	configurationDir     string
-	debug                bool
-	containerName        string
-	dockerfileLocation   string
-	composeLocation      string // docker_compose_location
-	buildPack            string
-	application, setting *apiwrite.Record
-	preview              *apiwrite.Record // nil without a preview
-	source               *apiwrite.Record // github_app, gitlab_app or gitea_app. nil is "other".
-	team, project        int64
-	projectUUID          string
-	environmentUUID      string
-	teamName             string
+	destination        *apiwrite.Record // standalone_docker or swarm_docker
+	isAdditionalServer bool
+	preserveRepository bool
+	basedir, workdir   string
+	configurationDir   string
+	debug              bool
+	containerName      string
+	dockerfileLocation string
+	composeLocation    string // docker_compose_location
+	buildPack          string
+	application        *apiwrite.Record
+	setting            *models.ApplicationSetting
+	preview            *models.ApplicationPreview // nil without a preview
+	source             *apiwrite.Record           // github_app, gitlab_app or gitea_app. nil is "other".
+	team, project      int64
+	projectUUID        string
+	environmentUUID    string
+	teamName           string
 }
 
 // deployment is the state of one run. Fields have the name of the PHP property in camelCase, or a comment.
@@ -97,7 +98,7 @@ type deployment struct {
 	core
 	ctx context.Context
 	id  int64
-	row *apiwrite.Record // The row of application_deployment_queues.
+	row *models.ApplicationDeploymentQueue
 	log *deployqueue.Log
 	env *serverstate.Env
 
@@ -222,7 +223,7 @@ func (d *deployment) loadHost(id int64) *host {
 			return err
 		}
 		h.row = rows[0]
-		if h.settings, err = u.ServerSettings(id); err != nil {
+		if h.settings, err = models.Load[models.ServerSetting](u.Ctx, "server_id=$1", id); err != nil {
 			return err
 		}
 		h.Server, err = remote.LoadServer(u.Ctx, u.Tx, id)
@@ -239,21 +240,19 @@ func (d *deployment) loadHost(id int64) *host {
 func (d *deployment) construct() {
 	var swarm bool
 	d.tx(func(u *apiwrite.Unit) (err error) {
-		rows, err := u.List(queueKind, "id", "id=$1", d.id)
-		if err != nil {
+		if d.row, err = models.Find[models.ApplicationDeploymentQueue](u.Ctx, d.id); err != nil {
 			return err
 		}
-		if len(rows) == 0 {
+		if d.row == nil {
 			return live.ErrMissingModel
 		}
-		d.row = rows[0]
 		if d.application, err = deployqueue.Application(u, d.row, false); err != nil {
 			return err
 		}
 		if d.application == nil {
 			return live.ErrMissingModel
 		}
-		if d.setting, err = u.Load("application_setting", "application_id=$1", d.application.ID()); err != nil {
+		if d.setting, err = models.Load[models.ApplicationSetting](u.Ctx, "application_id=$1", d.application.ID()); err != nil {
 			return err
 		}
 		return u.Tx.QueryRowContext(u.Ctx, `SELECT p.team_id,p.id,p.uuid,e.uuid,t.name FROM environments e JOIN projects p ON p.id=e.project_id JOIN teams t ON t.id=p.team_id WHERE e.id=$1`,
@@ -262,40 +261,40 @@ func (d *deployment) construct() {
 	app := d.application
 	d.log = deployqueue.LogOf(d.row)
 	d.buildPack = app.Text("build_pack")
-	d.uuid = d.row.Text("deployment_uuid")
-	d.pullRequest = apiwrite.Int(d.row.Raw("pull_request_id"))
-	commit, err := deployqueue.GitRef(d.row.Text("commit"), "deployment commit")
+	d.uuid = d.row.DeploymentUUID
+	d.pullRequest = d.row.PullRequestID
+	commit, err := deployqueue.GitRef(d.row.Commit, "deployment commit")
 	if err != nil {
 		throw(&exception{class: "Exception", message: err.Error()})
 	}
 	d.commit = commit
-	d.rollback = yes(d.row, "rollback")
-	d.disableCache = yes(d.setting, "disable_build_cache")
-	d.forceRebuild = yes(d.row, "force_rebuild")
-	d.isRestart = yes(d.row, "restart_only")
+	d.rollback = d.row.Rollback
+	d.disableCache = d.setting.DisableBuildCache
+	d.forceRebuild = d.row.ForceRebuild
+	d.isRestart = d.row.RestartOnly
 	// A restart reuses the existing image. When a restart must build, the build turns the cache off again.
 	if d.disableCache && !d.isRestart {
 		d.forceRebuild = true
 	}
 	// These build packs need the cloned repository to start, so a restart runs a regular deployment.
 	d.restartOnly = d.isRestart && d.buildPack != "dockerimage" && d.buildPack != "dockerfile" && d.buildPack != "dockercompose" && !yes(app, "is_archive_source")
-	d.onlyThisServer = yes(d.row, "only_this_server")
-	d.previewImageTag = d.row.Text("docker_registry_image_tag")
+	d.onlyThisServer = d.row.OnlyThisServer
+	d.previewImageTag = phpvalue.OrEmpty(d.row.DockerRegistryImageTag)
 	d.validateRegistryImageConfiguration()
-	d.gitType = d.row.Text("git_type")
+	d.gitType = phpvalue.OrEmpty(d.row.GitType)
 	d.loadSource()
 
 	kind := "standalone_docker"
-	server := d.loadHost(apiwrite.Int(d.row.Raw("server_id")))
+	server := d.loadHost(idOr(d.row.ServerID, 0))
 	if server == nil {
 		throw(errNoServer)
 	}
 	if swarm = server.swarm(); swarm {
 		kind = "swarm_docker"
 	}
-	d.timeout = time.Duration(apiwrite.Int(server.settings.Raw("dynamic_timeout"))) * time.Second
+	d.timeout = time.Duration(server.settings.DynamicTimeout) * time.Second
 	d.tx(func(u *apiwrite.Unit) error {
-		rows, err := u.List(kind, "id", "id=$1 AND server_id=$2", d.row.Raw("destination_id"), server.ID)
+		rows, err := u.List(kind, "id", "id=$1 AND server_id=$2", d.row.DestinationID, server.ID)
 		if err != nil {
 			return err
 		}
@@ -307,7 +306,7 @@ func (d *deployment) construct() {
 		return err
 	})
 	d.server, d.mainServer = server, server
-	d.preserveRepository = yes(d.setting, "is_preserve_repository_enabled")
+	d.preserveRepository = d.setting.IsPreserveRepositoryEnabled
 
 	d.basedir = "/artifacts/" + d.uuid
 	base := app.Text("base_directory")
@@ -316,7 +315,7 @@ func (d *deployment) construct() {
 	}
 	d.workdir = d.basedir + strings.TrimRight(base, "/")
 	d.configurationDir = withPreviewSuffix(storages.Workdir(app), d.pullRequest)
-	d.debug = yes(d.setting, "is_debug_enabled")
+	d.debug = d.setting.IsDebugEnabled
 	d.containerName = d.newContainerName()
 	d.dockerfileLocation, d.composeLocation = "/Dockerfile", "/docker-compose.yaml"
 
@@ -328,7 +327,7 @@ func (d *deployment) construct() {
 			return err
 		}
 		if d.buildPack == "dockerimage" && d.previewImageTag == "" {
-			d.previewImageTag = d.preview.Text("docker_registry_image_tag")
+			d.previewImageTag = phpvalue.OrEmpty(d.preview.DockerRegistryImageTag)
 		}
 		err = previews.GenerateDomain(u, app, d.preview, compose.PreviewDomains{KeepExisting: true})
 		return err
@@ -368,10 +367,10 @@ func (d *deployment) newContainerName() string {
 		}
 		return uuid
 	}
-	consistent := yes(d.setting, "is_consistent_container_name_enabled")
+	consistent := d.setting.IsConsistentContainerNameEnabled
 	name := uuid
 	if consistent {
-		name = or(d.setting.Text("custom_internal_name"))
+		name = or(phpvalue.OrEmpty(d.setting.CustomInternalName))
 	}
 	switch {
 	case d.pullRequest != 0:
@@ -379,14 +378,14 @@ func (d *deployment) newContainerName() string {
 	case consistent:
 		return name
 	}
-	return or(d.setting.Text("custom_container_name_prefix")) + "-" + d.Now().UTC().Format("20060102T150405")
+	return or(phpvalue.OrEmpty(d.setting.CustomContainerNamePrefix)) + "-" + d.Now().UTC().Format("20060102T150405")
 }
 
 // updatePullRequest queues the job that updates the comment of Coolify on the pull request.
 func (d *deployment) updatePullRequest(status string) {
 	args := handoff.Args{"application": handoff.Model("Application", d.application.ID()), "status": status, "deployment_uuid": d.uuid}
 	if d.preview != nil {
-		args["preview"] = handoff.Model("ApplicationPreview", d.preview.ID())
+		args["preview"] = handoff.Model("ApplicationPreview", d.preview.ID)
 	}
 	d.dispatch(handoff.Job{Class: `App\Jobs\ApplicationPullRequestUpdateJob`, Args: args})
 }

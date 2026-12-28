@@ -19,6 +19,7 @@ import (
 	"app/internal/serverupdates"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const diskUsedTime = 7 * 24 * time.Hour
@@ -268,11 +269,8 @@ func ImageScanningEnable(c *webauth.Context, s *servers.Server) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	return "Image scanning turned on. Coolify is getting the scanner.", s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-		if err := settings.Set("is_image_scan_enabled", true); err != nil {
-			return err
-		}
-		if err := u.Save(settings); err != nil {
+	return "Image scanning turned on. Coolify is getting the scanner.", s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
+		if err := models.Update(u.Ctx, settings, apiwrite.M("is_image_scan_enabled", true)); err != nil {
 			return err
 		}
 		if err := prepareScanner(c, u, env.Cache, s.ID); err != nil {
@@ -287,11 +285,8 @@ func ImageScanningDisable(c *webauth.Context, s *servers.Server) (string, error)
 	if err != nil {
 		return "", err
 	}
-	return "Image scanning turned off.", s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-		if err := settings.Set("is_image_scan_enabled", false); err != nil {
-			return err
-		}
-		if err := u.Save(settings); err != nil {
+	return "Image scanning turned off.", s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
+		if err := models.Update(u.Ctx, settings, apiwrite.M("is_image_scan_enabled", false)); err != nil {
 			return err
 		}
 		if err := imagescan.ForgetState(c, env.Cache, s.ID); err != nil {
@@ -391,11 +386,8 @@ func ImageScanningLimit(c *webauth.Context) (*webauth.Response, error) {
 		if limit.column == "image_scan_cpus" {
 			value = apiwrite.Float(form.Text(limit.field))
 		}
-		return limit.saved, s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-			if err := settings.Set(limit.column, value); err != nil {
-				return err
-			}
-			if err := u.Save(settings); err != nil {
+		return limit.saved, s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
+			if err := models.Update(u.Ctx, settings, apiwrite.M(limit.column, value)); err != nil {
 				return err
 			}
 			return u.Audit("ui.server."+limit.event, servers.AuditContext(server))

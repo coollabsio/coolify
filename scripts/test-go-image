@@ -137,15 +137,15 @@ request 401 -H 'X-Coolify-Peer: 198.51.100.7' -H 'Authorization: Bearer 1|wrong'
 [[ -z $(sql "SELECT 1 FROM audit_events WHERE ip_address='198.51.100.7'") ]] || fail 'A client chose its address'
 
 echo 'Supervision'
-for service in '/usr/local/bin/coolify-go --port 8081' /usr/local/bin/coolify-go-web /usr/local/bin/coolify-go-worker '/usr/local/bin/coolify realtime' '/usr/local/bin/coolify terminal' 'nginx: master process .*'; do
+for service in '/usr/local/bin/coolify server' '/usr/local/bin/coolify worker' 'nginx: master process .*'; do
     old=$(pid "$service")
     inside "kill -9 $old"
     until_true "$service starts again" inside "new=\$(pgrep -fx '$service') && test \"\$new\" != '$old'"
 done
 wait_ready
-old=$(pid /usr/local/bin/coolify-go-worker)
+old=$(pid '/usr/local/bin/coolify worker')
 inside 'php artisan worker:terminate' >/dev/null
-until_true 'the worker starts again' inside "new=\$(pgrep -fx /usr/local/bin/coolify-go-worker) && test \"\$new\" != '$old'"
+until_true 'the worker starts again' inside "new=\$(pgrep -fx '/usr/local/bin/coolify worker') && test \"\$new\" != '$old'"
 if docker logs "$app" 2>&1 | grep -F -e "${APP_KEY#base64:}" -e "$ROOT_USER_PASSWORD"; then fail 'The log has a secret'; fi
 if docker logs "$app" 2>&1 | grep 'no php:'; then fail 'Go needed PHP'; fi
 
@@ -158,6 +158,17 @@ stop_clean() {
 }
 stop_clean
 
+echo 'Without web pages'
+start COOLIFY_HEADLESS=true
+until_true 'the API without web pages' inside 'curl --fail http://127.0.0.1:8080/api/health && curl --fail http://127.0.0.1:6001/up'
+until_true 'all services run' started
+for path in / /login /register /projects /webhooks/source/github/redirect; do request 404 "$path"; done
+sql 'UPDATE instance_settings SET is_api_enabled=false' >/dev/null
+inside 'php artisan cache:clear' >/dev/null
+token=$(inside 'coolify api:token image' | tail -1)
+request 200 -H "Authorization: Bearer $token" /api/v1/servers
+stop_clean
+
 echo 'Nodes of Coolify Cloud'
 export -n ROOT_USER_PASSWORD
 node() {
@@ -165,11 +176,11 @@ node() {
     shift
     start SELF_HOSTED=false "$@"
     wait_ready
-    [[ $(inside 'pgrep -fa "^/usr/local/bin/coolify-go-worker" | cut -d" " -f2-' || true) == "$worker" ]] || fail "Wrong worker with $*"
+    [[ $(inside 'pgrep -fa "^/usr/local/bin/coolify worker" | cut -d" " -f2-' || true) == "$worker" ]] || fail "Wrong worker with $*"
     stop_clean
 }
-node /usr/local/bin/coolify-go-worker SCHEDULER_ENABLED=false
+node '/usr/local/bin/coolify worker' SCHEDULER_ENABLED=false
 if docker logs "$app" 2>&1 | grep 'Go scheduler started'; then fail 'The scheduler runs'; fi
-node '/usr/local/bin/coolify-go-worker -schedule' HORIZON_ENABLED=false
+node '/usr/local/bin/coolify worker -schedule' HORIZON_ENABLED=false
 node '' WORKER_ENABLED=false SCHEDULER_ENABLED=false
 echo 'The Go image passed the files, start, requests, supervision, nodes and shutdown checks.'

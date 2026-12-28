@@ -10,6 +10,8 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/notify"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 const (
@@ -20,8 +22,7 @@ const (
 
 // notifyRoot is AutoUpdateNotifier::notify(). It is false when the notification could not be queued.
 func notifyRoot(ctx context.Context, d *live.Deps, message string, success bool) bool {
-	var found bool
-	err := d.DB.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM teams WHERE id = 0)").Scan(&found)
+	found, err := models.Exists[models.Team](d.Write.Context(ctx), "id=0")
 	if err == nil && found {
 		err = d.Queue.Push(ctx, handoff.Job{Class: `App\Notifications\Internal\GeneralNotification`, Args: handoff.Args{
 			"notifiable": handoff.Model("Team", 0), "message": message, "success": success}})
@@ -33,7 +34,7 @@ func notifyRoot(ctx context.Context, d *live.Deps, message string, success bool)
 }
 
 func notifyFailure(ctx context.Context, d *live.Deps, reason string) bool {
-	settings, err := notify.InstanceSettings(ctx, d)
+	settings, err := notify.Settings(ctx, d)
 	if err != nil {
 		return false
 	}
@@ -42,7 +43,7 @@ func notifyFailure(ctx context.Context, d *live.Deps, reason string) bool {
 
 // failed is AutoUpdateNotifier::failed().
 func failed(ctx context.Context, d *live.Deps, reason string) error {
-	err := change(ctx, d, func(*apiwrite.Record) *apiwrite.Map {
+	err := change(ctx, d, func(*models.InstanceSettings) *apiwrite.Map {
 		return apiwrite.M("auto_update_target_version", nil, "auto_update_started_at", nil)
 	})
 	if err != nil {
@@ -54,20 +55,24 @@ func failed(ctx context.Context, d *live.Deps, reason string) error {
 
 // CheckResult is AutoUpdateNotifier::CheckResult(): it reports the result of the saved attempt one time.
 func CheckResult(ctx context.Context, d *live.Deps) error {
-	settings, err := notify.InstanceSettings(ctx, d)
+	settings, err := notify.Settings(ctx, d)
 	if err != nil {
 		return err
 	}
-	target := settings.Text("auto_update_target_version")
+	target := phpvalue.OrEmpty(settings.AutoUpdateTargetVersion)
 	if strings.TrimSpace(target) == "" {
 		return nil
 	}
-	started, hasStarted := parseTime(apiwrite.String(settings.Raw("auto_update_started_at")))
+	var started time.Time
+	hasStarted := settings.AutoUpdateStartedAt != nil
+	if hasStarted {
+		started = *settings.AutoUpdateStartedAt
+	}
 	report := func(send func() bool) error {
 		if claimed, err := claim(ctx, d, target); err != nil || !claimed || send() {
 			return err
 		}
-		return restore(ctx, d, target, settings.Raw("auto_update_started_at"))
+		return restore(ctx, d, target, settings.AutoUpdateStartedAt)
 	}
 	running := d.Instance.Version
 	if hasReached(running, target) {
@@ -125,7 +130,7 @@ func claim(ctx context.Context, d *live.Deps, target string) (bool, error) {
 }
 
 // restore saves a claimed attempt again, so that the next check reports it.
-func restore(ctx context.Context, d *live.Deps, target string, started any) error {
+func restore(ctx context.Context, d *live.Deps, target string, started *time.Time) error {
 	_, err := d.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE instance_settings SET auto_update_target_version = $1, auto_update_started_at = $2, updated_at = $3
 		WHERE id = 0 AND auto_update_target_version IS NULL`, target, started, d.Now().UTC().Format(time.DateTime))
 	return err

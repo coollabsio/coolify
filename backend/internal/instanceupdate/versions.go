@@ -22,12 +22,14 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/outbound"
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
 )
 
 const cacheKey = "coolify:versions"
@@ -39,20 +41,9 @@ type Versions struct {
 	Script  string // The URL of the upgrade script. Empty before the first download of versions.json.
 }
 
-func env(name, fallback string) string {
-	if value, found := os.LookupEnv(name); found {
-		return value
-	}
-	return fallback
-}
+func versionsURL() string { return config.Get().Downloads.Versions }
 
-func versionsURL() string {
-	return env("VERSIONS_URL", env("CDN_URL", "https://cdn.coollabs.io")+"/coolify/versions.json")
-}
-
-func defaultScriptURL() string {
-	return env("UPGRADE_SCRIPT_URL", env("CDN_URL", "https://cdn.coollabs.io")+"/coolify/upgrade.sh")
-}
+func defaultScriptURL() string { return config.Get().Downloads.UpgradeScript }
 
 func scriptURL(channel string) string {
 	if channel == "stable" {
@@ -83,7 +74,7 @@ func Load(ctx context.Context, d *live.Deps) (Versions, error) {
 		return v, err
 	}
 	if channels != nil {
-		settings, err := notify.InstanceSettings(ctx, d)
+		settings, err := notify.Settings(ctx, d)
 		if err != nil {
 			return v, err
 		}
@@ -153,10 +144,10 @@ func version(channels *apiwrite.Map, channel, product string) string {
 var releaseStart = regexp.MustCompile(`^\d+\.\d+\.\d+`)
 
 // newestChannel is newest_update_channel().
-func newestChannel(versions *apiwrite.Map, settings *apiwrite.Record, running string) string {
+func newestChannel(versions *apiwrite.Map, settings *models.InstanceSettings, running string) string {
 	channels := []string{"stable", "preview", "nightly"}
-	follows, until := max(0, slices.Index(channels, settings.Text("update_channel"))), -1
-	if previous := settings.Text("previous_update_channel"); previous != "" {
+	follows, until := max(0, slices.Index(channels, settings.UpdateChannel)), -1
+	if previous := phpvalue.OrEmpty(settings.PreviousUpdateChannel); previous != "" {
 		until = max(0, slices.Index(channels, previous))
 	}
 	release := cmp.Or(releaseStart.FindString(running), running)
@@ -188,7 +179,7 @@ func fetch(ctx context.Context, d *live.Deps, tries int) (channels *apiwrite.Map
 	if channels, err = decode(response.Body); err != nil || response.Status >= 400 {
 		return nil, latest, nil
 	}
-	settings, err := notify.InstanceSettings(ctx, d)
+	settings, err := notify.Settings(ctx, d)
 	if err != nil {
 		return nil, latest, err
 	}
@@ -220,7 +211,7 @@ func refresh(ctx context.Context, d *live.Deps, tries int) (v Versions, ok bool,
 		log.Print("instanceupdate: the CDN has no versions.json, so the local file stays")
 		return v, false, nil
 	}
-	settings, err := notify.InstanceSettings(ctx, d)
+	settings, err := notify.Settings(ctx, d)
 	if err != nil {
 		return v, false, err
 	}
@@ -277,8 +268,8 @@ func UpdateHelper(ctx context.Context, d *live.Deps, v Versions) error {
 	if v.Helper == "" || v.Helper == "0" {
 		return nil
 	}
-	return change(ctx, d, func(settings *apiwrite.Record) *apiwrite.Map {
-		if phpvalue.CompareVersions(v.Helper, settings.Text("helper_version")) <= 0 {
+	return change(ctx, d, func(settings *models.InstanceSettings) *apiwrite.Map {
+		if phpvalue.CompareVersions(v.Helper, settings.HelperVersion) <= 0 {
 			return nil
 		}
 		return apiwrite.M("helper_version", v.Helper)
@@ -286,9 +277,9 @@ func UpdateHelper(ctx context.Context, d *live.Deps, v Versions) error {
 }
 
 // change updates the instance settings with the values that pick returns.
-func change(ctx context.Context, d *live.Deps, pick func(settings *apiwrite.Record) *apiwrite.Map) error {
+func change(ctx context.Context, d *live.Deps, pick func(settings *models.InstanceSettings) *apiwrite.Map) error {
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		settings, err := u.Load("instance_settings", "id=$1", 0)
+		settings, err := models.Load[models.InstanceSettings](u.Ctx, "id=0")
 		if err != nil {
 			return err
 		}
@@ -299,22 +290,19 @@ func change(ctx context.Context, d *live.Deps, pick func(settings *apiwrite.Reco
 		if values == nil {
 			return nil
 		}
-		if err := settings.Fill(values); err != nil {
-			return err
-		}
-		return u.Save(settings)
+		return models.Update(u.Ctx, settings, values)
 	})
 }
 
 // helperVersion is getHelperVersion().
-func helperVersion(d *live.Deps, settings *apiwrite.Record) (string, error) {
+func helperVersion(d *live.Deps, settings *models.InstanceSettings) (string, error) {
 	pins, err := pinnedHelpers(d)
 	if err != nil || pins.Len() == 0 {
 		return "", errors.Join(err, errors.New("instanceupdate: upstream.json has no helper version"))
 	}
 	pin, _ := pins.Get(pins.Keys()[0]).(*apiwrite.Map)
 	pinned := apiwrite.String(pin.Get("version"))
-	fetched := settings.Text("helper_version")
+	fetched := settings.HelperVersion
 	if fetched != "" && fetched != "0" && phpvalue.CompareVersions(fetched, pinned) > 0 {
 		return fetched, nil
 	}

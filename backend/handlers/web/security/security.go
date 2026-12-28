@@ -14,6 +14,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/models"
 )
 
 // layout is SecurityLayout::props().
@@ -99,43 +100,34 @@ func flashError(c *webauth.Context, err error) error {
 	return nil
 }
 
-// find loads a record of the session team. Only an admin of the team can open it.
-func find(c *webauth.Context, u *apiwrite.Unit, kind, uuid, denied string) (*apiwrite.Record, error) {
-	rec, err := u.Load(kind, "team_id=$1 AND uuid=$2", c.Team.ID, uuid)
+// find loads a model of the session team. Only an admin of the team can open it.
+func find[T models.Model](c *webauth.Context, u *apiwrite.Unit, uuid, denied string) (*T, error) {
+	m, err := models.Load[T](u.Ctx, "team_id=$1 AND uuid=$2", c.Team.ID, uuid)
 	if err != nil {
 		return nil, err
 	}
-	if rec == nil {
+	if m == nil {
 		return nil, webauth.NotFound
 	}
 	if !c.Team.Admin() {
-		if denied == "" {
-			return nil, webauth.Forbidden
-		}
 		return nil, &webauth.Abort{Status: 403, Message: denied}
 	}
-	return rec, nil
+	return m, nil
 }
 
-func at(rec *apiwrite.Record, column string) (time.Time, bool) {
-	return phptime.Parse(rec.Text(column))
-}
-
-// ago is $record->column?->diffForHumans() ?? $never.
-func ago(c *webauth.Context, rec *apiwrite.Record, column string, never any) any {
-	t, ok := at(rec, column)
-	if rec.Raw(column) == nil || !ok {
+// ago is $time?->diffForHumans() ?? $never.
+func ago(c *webauth.Context, at *time.Time, never any) any {
+	if at == nil {
 		return never
 	}
-	return phptime.Ago(t, c.App.Now())
+	return phptime.Ago(*at, c.App.Now())
 }
 
-func format(rec *apiwrite.Record, column, layout string) any {
-	t, ok := at(rec, column)
-	if rec.Raw(column) == nil || !ok {
+func format(at *time.Time, layout string) any {
+	if at == nil {
 		return nil
 	}
-	return t.Format(layout)
+	return at.UTC().Format(layout)
 }
 
 // object is (object) $array.

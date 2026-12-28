@@ -16,6 +16,7 @@ import (
 	"app/internal/projecticon"
 	"app/internal/remote"
 	"app/internal/servers"
+	"app/models"
 )
 
 // Options are the choices of an import. Preserve keeps the uuids of the bundle, and Adopt keeps the running containers.
@@ -76,7 +77,7 @@ type adoption struct {
 }
 
 type projectIcon struct {
-	project *apiwrite.Record
+	project *models.Project
 	icon    *apiwrite.Map
 }
 
@@ -225,7 +226,7 @@ func (i *importer) write(bundle *apiwrite.Map, archive *apiwrite.Record) *apiwri
 	if archive != nil {
 		check1(servers.DeleteArchive(i.Unit, archive, i.Principal()))
 	}
-	must(i.Tx.ExecContext(i.Ctx, "SELECT 1 FROM teams WHERE id=$1 FOR UPDATE", i.Team))
+	must(models.Lock[models.Team](i.Ctx, i.Team))
 	if must(i.ServerLimitReached(i.Team)) {
 		panic(stop{invalid("server", "Server limit reached for your subscription.")})
 	}
@@ -246,10 +247,11 @@ func (i *importer) write(bundle *apiwrite.Map, archive *apiwrite.Record) *apiwri
 	i.scanIgnores(Values(bundle.Get("image_scan_ignores")))
 	i.volumeBackups(Values(bundle.Get("volume_backups")))
 
-	metadata := Metadata(i.server)
+	metadata := asMap(i.server.Get("server_metadata"))
 	metadata.Set("transfer", apiwrite.M("status", "imported", "export_id", bundle.Get("export_id"), "source_instance_url", at(bundle, "source_instance", "url"),
 		"imported_at", i.Now().Format(isoTime), "adopt_mode", i.Adopt, "git_source_applications", distinct(i.gitSources)))
-	check1(saveMetadata(i.Unit, i.server, metadata))
+	check1(i.server.Set("server_metadata", metadata))
+	check1(i.Save(i.server))
 	return key
 }
 
@@ -257,7 +259,7 @@ func (i *importer) write(bundle *apiwrite.Map, archive *apiwrite.Record) *apiwri
 // that it could not adopt.
 func (i *importer) adoptRecords() {
 	for _, pending := range i.adoptions {
-		adopted, err := dns.New(i.Unit).Adopt(pending.record, pending.comment)
+		adopted, err := dns.New(i.Unit).Adopt(must(models.Of[models.ManagedDnsRecord](pending.record)), pending.comment)
 		check1(i.Ctx.Err())
 		if err == nil && adopted {
 			continue
@@ -287,7 +289,7 @@ func (i *importer) storeIcons() {
 			check1(i.Ctx.Err())
 			problem = "the icon storage of this instance is not available"
 		}
-		i.warn("The icon of project %s was not imported, because %s. Upload it again in the project settings.", pending.project.Text("name"), problem)
+		i.warn("The icon of project %s was not imported, because %s. Upload it again in the project settings.", pending.project.Name, problem)
 	}
 }
 

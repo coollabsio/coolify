@@ -7,6 +7,7 @@ import (
 	"app/internal/webauth"
 	"app/internal/webform"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // dashboard is the answer for a user who is not an instance admin.
@@ -35,11 +36,11 @@ func read(c *webauth.Context, fn func(u *apiwrite.Unit, settings *apiwrite.Recor
 }
 
 // localhost is Server::findOrFail(0). It is nil on Coolify Cloud, which does not run on a server of its own.
-func localhost(u *apiwrite.Unit) (*apiwrite.Record, error) {
+func localhost(u *apiwrite.Unit) (*models.Server, error) {
 	if u.Cloud {
 		return nil, nil
 	}
-	server, err := u.Load("server", "id=0")
+	server, err := models.Load[models.Server](u.Ctx, "id=0")
 	if err == nil && server == nil {
 		err = &webauth.Abort{Status: 404, Message: `No query results for model [App\Models\Server] 0`}
 	}

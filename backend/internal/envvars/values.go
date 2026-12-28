@@ -11,6 +11,7 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/cryptreader"
+	"app/models"
 )
 
 var (
@@ -30,7 +31,15 @@ func WithoutEdgeLineBreaks(value string) string {
 }
 
 // Value is $variable->value. It is nil for no value.
-func Value(u *apiwrite.Unit, variable *apiwrite.Record) (*string, error) {
+func Value(u *apiwrite.Unit, variable *models.EnvironmentVariable) (*string, error) {
+	if variable.Value == nil {
+		return nil, nil
+	}
+	return decrypt(u, string(*variable.Value))
+}
+
+// RecordValue is Value for a record.
+func RecordValue(u *apiwrite.Unit, variable *apiwrite.Record) (*string, error) {
 	return decrypt(u, variable.Raw("value"))
 }
 
@@ -66,16 +75,16 @@ func isShared(value *string) bool {
 }
 
 // Reveal decides which shared variables a value may contain. A reference that it refuses stays text.
-type Reveal func(shared *apiwrite.Record) (bool, error)
+type Reveal func(shared *models.SharedEnvironmentVariable) (bool, error)
 
 // Everything is for a value that goes into a container.
-func Everything(*apiwrite.Record) (bool, error) { return true, nil }
+func Everything(*models.SharedEnvironmentVariable) (bool, error) { return true, nil }
 
 // ReadableBy is for a value that the user sees. It refuses locked variables, and variables that the
 // user cannot read.
 func (o *Owner) ReadableBy(p *access.Principal) Reveal {
-	return func(shared *apiwrite.Record) (bool, error) {
-		return !apiwrite.Bool(shared.Raw("is_shown_once")) && p != nil && o.canRead(p, shared.Text("type")), nil
+	return func(shared *models.SharedEnvironmentVariable) (bool, error) {
+		return !shared.IsShownOnce && p != nil && o.canRead(p, shared.Type), nil
 	}
 }
 
@@ -117,7 +126,7 @@ func (o *Owner) Resolve(value *string, server *int64, reveal Reveal) (*string, e
 		default:
 			continue
 		}
-		found, err := o.unit.List("shared_environment_variable", "id", "type=$1 AND key=$2 AND team_id=$3 AND "+match[1]+"_id=$4", match[1], match[2], o.Team, scope)
+		found, err := models.List[models.SharedEnvironmentVariable](o.unit.Ctx, "id", "type=$1 AND key=$2 AND team_id=$3 AND "+match[1]+"_id=$4", match[1], match[2], o.Team, scope)
 		if err != nil {
 			return nil, err
 		}
@@ -129,11 +138,11 @@ func (o *Owner) Resolve(value *string, server *int64, reveal Reveal) (*string, e
 		} else if !ok {
 			continue
 		}
-		secret, err := sharedValue(o.unit, found[0])
+		secret, err := found[0].Value.Open(o.unit.Crypt)
 		if err != nil {
 			return nil, err
 		}
-		text = strings.ReplaceAll(text, match[0], deref(secret))
+		text = strings.ReplaceAll(text, match[0], secret)
 	}
 	return &text, nil
 }
@@ -149,13 +158,13 @@ func sharedValue(u *apiwrite.Unit, shared *apiwrite.Record) (*string, error) {
 
 // RealValue is $variable->real_value: the value that the container gets. With ReadableBy it is
 // displayRealValue().
-func (o *Owner) RealValue(variable *apiwrite.Record, reveal Reveal) (*string, error) {
+func (o *Owner) RealValue(variable *models.EnvironmentVariable, reveal Reveal) (*string, error) {
 	value, err := Value(o.unit, variable)
 	if err != nil {
 		return nil, err
 	}
 	resolved, err := o.Resolve(value, nil, reveal)
-	if err != nil || resolved == nil || !apiwrite.Bool(variable.Raw("uses_legacy_escaping")) {
+	if err != nil || resolved == nil || !variable.UsesLegacyEscaping {
 		return resolved, err
 	}
 	exact, err := o.UsesExactEscaping(variable)
@@ -167,7 +176,7 @@ func (o *Owner) RealValue(variable *apiwrite.Record, reveal Reveal) (*string, er
 }
 
 // ResolvedWithServer is getResolvedValueWithServer(). It always uses the old escaping.
-func (o *Owner) ResolvedWithServer(variable *apiwrite.Record, server *int64) (string, error) {
+func (o *Owner) ResolvedWithServer(variable *models.EnvironmentVariable, server *int64) (string, error) {
 	value, err := Value(o.unit, variable)
 	if err != nil {
 		return "", err
@@ -180,14 +189,14 @@ func isJSONDocument(value string) bool {
 	return (strings.HasPrefix(value, "{") || strings.HasPrefix(value, "[")) && php.ValidJSON(value)
 }
 
-func isQuoted(variable *apiwrite.Record) bool {
-	return apiwrite.Bool(variable.Raw("is_literal")) || apiwrite.Bool(variable.Raw("is_multiline"))
+func isQuoted(variable *models.EnvironmentVariable) bool {
+	return variable.IsLiteral || variable.IsMultiline
 }
 
 var legacyEscapes = strings.NewReplacer(`\`, `\\`, "\r", `\r`, "\t", `\t`, "\x00", `\0`, `"`, `\"`, "'", `\'`)
 
 // LegacyEscaped is the escaping before exact escaping: legacyFormatEnvironmentVariableValue().
-func LegacyEscaped(variable *apiwrite.Record, value string) string {
+func LegacyEscaped(variable *models.EnvironmentVariable, value string) string {
 	switch {
 	case isJSONDocument(value):
 		return value
@@ -198,8 +207,8 @@ func LegacyEscaped(variable *apiwrite.Record, value string) string {
 }
 
 // UsesExactEscaping is HasSecretManager::useExactEscaping().
-func (o *Owner) UsesExactEscaping(variable *apiwrite.Record) (bool, error) {
-	if !apiwrite.Bool(variable.Raw("uses_legacy_escaping")) {
+func (o *Owner) UsesExactEscaping(variable *models.EnvironmentVariable) (bool, error) {
+	if !variable.UsesLegacyEscaping {
 		return true, nil
 	}
 	value, err := Value(o.unit, variable)
@@ -223,16 +232,16 @@ func (o *Owner) UsesExactEscaping(variable *apiwrite.Record) (bool, error) {
 		if o.Text("build_pack") != "dockercompose" {
 			return false, nil
 		}
-		raw, err := o.setting("is_raw_compose_deployment_enabled")
-		if err != nil || apiwrite.Bool(raw) {
+		settings, err := o.applicationSettings()
+		if err != nil || settings != nil && settings.IsRawComposeDeploymentEnabled {
 			return false, err
 		}
 	}
-	return slices.Contains(compose.StoredValueKeys(o.Text("docker_compose_raw")), variable.Text("key")), nil
+	return slices.Contains(compose.StoredValueKeys(o.Text("docker_compose_raw")), variable.Key), nil
 }
 
 // legacyLineIsUnreadable is legacyEnvFileLineIsUnreadable(): Docker Compose cannot read the old line.
-func legacyLineIsUnreadable(variable *apiwrite.Record, value string) bool {
+func legacyLineIsUnreadable(variable *models.EnvironmentVariable, value string) bool {
 	switch {
 	case isJSONDocument(value):
 		return strings.Contains(value, "\n")
@@ -243,7 +252,7 @@ func legacyLineIsUnreadable(variable *apiwrite.Record, value string) bool {
 }
 
 // HasSameValue is hasSameValueAs().
-func (o *Owner) HasSameValue(a, b *apiwrite.Record) (bool, error) {
+func (o *Owner) HasSameValue(a, b *models.EnvironmentVariable) (bool, error) {
 	left, err := Value(o.unit, a)
 	if err != nil {
 		return false, err
@@ -262,13 +271,13 @@ func (o *Owner) HasSameValue(a, b *apiwrite.Record) (bool, error) {
 func same(a, b *string) bool { return (a == nil) == (b == nil) && deref(a) == deref(b) }
 
 // ReferencedValue is resolveReferencedValue(): the value of the variable that "$NAME" or "${NAME}" names.
-func (o *Owner) ReferencedValue(variable *apiwrite.Record) (*string, error) {
+func (o *Owner) ReferencedValue(variable *models.EnvironmentVariable) (*string, error) {
 	value, err := Value(o.unit, variable)
-	if err != nil || value == nil || apiwrite.Bool(variable.Raw("is_literal")) || php.Blank(*value) || !strings.HasPrefix(*value, "$") {
+	if err != nil || value == nil || variable.IsLiteral || php.Blank(*value) || !strings.HasPrefix(*value, "$") {
 		return value, err
 	}
 	found, err := o.load("resourceable_type=$1 AND resourceable_id=$2 AND is_preview=$3 AND NOT is_shown_once AND key=$4",
-		o.Model.Class, o.ID(), apiwrite.Bool(variable.Raw("is_preview")), strings.Trim((*value)[1:], "{}"))
+		o.Model.Class, o.ID(), variable.IsPreview, strings.Trim((*value)[1:], "{}"))
 	if err != nil || found == nil {
 		return value, err
 	}
@@ -280,7 +289,7 @@ func (o *Owner) ReferencedValue(variable *apiwrite.Record) (*string, error) {
 }
 
 // IsShared is $variable->is_shared: the value is only references to shared variables.
-func IsShared(u *apiwrite.Unit, variable *apiwrite.Record) (bool, error) {
+func IsShared(u *apiwrite.Unit, variable *models.EnvironmentVariable) (bool, error) {
 	value, err := Value(u, variable)
 	return isShared(value), err
 }

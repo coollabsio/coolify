@@ -10,47 +10,32 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
-	"app/internal/webplace"
+	"app/models"
 )
 
 // Tags is the section "Tags".
 var Tags = Section{Component: "Tags", Props: tagsProps}
 
 // tags uses the join of the relation. It has no order, so both runtimes show the order that PostgreSQL gives.
-func (p *Page) tags() ([]*apiwrite.Record, error) {
-	rows, err := p.Unit.Tx.QueryContext(p.Unit.Ctx, "SELECT tags.id FROM tags INNER JOIN taggables ON tags.id=taggables.tag_id WHERE taggables.taggable_id=$1 AND taggables.taggable_type=$2", p.Record.ID(), p.Record.Model.Class)
-	if err != nil {
-		return nil, err
-	}
-	var order []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		order = append(order, id)
-	}
-	if err := rows.Err(); err != nil || len(order) == 0 {
-		return nil, err
-	}
-	tags, err := p.Unit.List("tag", "id", "id=ANY($1)", order)
-	slices.SortFunc(tags, func(a, b *apiwrite.Record) int { return slices.Index(order, a.ID()) - slices.Index(order, b.ID()) })
-	return tags, err
+func (p *Page) tags() ([]*models.Tag, error) {
+	return models.Select[models.Tag](p.Unit.Ctx, "SELECT tags.* FROM tags JOIN taggables ON tags.id=taggables.tag_id WHERE taggables.taggable_id=$1 AND taggables.taggable_type=$2",
+		p.Record.ID(), p.Record.Model.Class)
 }
 
-// teamTags lists the tags of the team that match where, which can use parameters from $6. A user whose access is limited by
-// grants gets only the tags of the resources that the grants cover.
-func (p *Page) teamTags(where string, args ...any) ([]*apiwrite.Record, error) {
-	var tagged []string
-	for _, kind := range append([]string{"application", "service"}, apiwrite.Databases...) {
-		model := apiwrite.ModelOf(kind)
-		tagged = append(tagged, fmt.Sprintf(`SELECT t.tag_id FROM taggables t JOIN %s r ON r.id=t.taggable_id JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
- WHERE t.taggable_type='%s' AND p.team_id=$1 AND r.deleted_at IS NULL AND (p.uuid=ANY($3) OR e.uuid=ANY($4) OR r.uuid=ANY($5))`, model.Table, model.Class))
+// teamTags are the tags of the team. A user whose access is limited by grants gets only the tags of the resources that the grants
+// cover.
+func (p *Page) teamTags() ([]*models.Tag, error) {
+	if p.Access.WholeTeam() {
+		return models.List[models.Tag](p.Unit.Ctx, "name", "team_id=$1", p.TeamID)
 	}
 	projects, environments, resources := p.Access.Scope()
-	return p.Unit.List("tag", "name", "team_id=$1 AND ("+where+") AND ($2 OR id IN ("+strings.Join(tagged, " UNION ALL ")+"))",
-		append([]any{p.TeamID, p.Access.WholeTeam(), projects, environments, resources}, args...)...)
+	var tagged []string
+	for _, name := range append([]string{"application", "service"}, apiwrite.Databases...) {
+		kind := apiwrite.ModelOf(name)
+		tagged = append(tagged, fmt.Sprintf(`SELECT t.tag_id FROM taggables t JOIN %s r ON r.id=t.taggable_id JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
+ WHERE t.taggable_type='%s' AND p.team_id=$1 AND r.deleted_at IS NULL AND (p.uuid=ANY($2) OR e.uuid=ANY($3) OR r.uuid=ANY($4))`, kind.Table, kind.Class))
+	}
+	return models.List[models.Tag](p.Unit.Ctx, "name", "team_id=$1 AND id IN ("+strings.Join(tagged, " UNION ALL ")+")", p.TeamID, projects, environments, resources)
 }
 
 func tagsProps(p *Page) (inertia.Props, error) {
@@ -62,18 +47,18 @@ func tagsProps(p *Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	row := func(tag *apiwrite.Record) inertia.Props { return inertia.P("id", tag.ID(), "name", tag.Get("name")) }
+	row := func(tag *models.Tag) inertia.Props { return inertia.P("id", tag.ID, "name", tag.Name) }
 	shown, available := []inertia.Props{}, []inertia.Props{}
 	for _, tag := range assigned {
 		shown = append(shown, row(tag))
 	}
 	if update {
-		all, err := p.teamTags("TRUE")
+		all, err := p.teamTags()
 		if err != nil {
 			return nil, err
 		}
 		for _, tag := range all {
-			if !slices.ContainsFunc(assigned, func(other *apiwrite.Record) bool { return other.ID() == tag.ID() }) {
+			if !slices.ContainsFunc(assigned, func(other *models.Tag) bool { return other.ID == tag.ID }) {
 				available = append(available, row(tag))
 			}
 		}
@@ -104,12 +89,12 @@ func AddTags(p *Page) (*webauth.Response, error) {
 			refuse("Invalid tag.", label+"is invalid. Min length is 2.")
 			continue
 		}
-		found, err := webplace.First(p.Unit, "tag", "id", "team_id=$1 AND name=$2", p.TeamID, name)
+		found, err := models.First[models.Tag](p.Unit.Ctx, "id", "team_id=$1 AND name=$2", p.TeamID, name)
 		if err != nil {
 			return nil, err
 		}
 		if found != nil {
-			attached, err := p.hasTag(found.ID())
+			attached, err := p.hasTag(found.ID)
 			if err != nil {
 				return nil, err
 			}
@@ -122,11 +107,11 @@ func AddTags(p *Page) (*webauth.Response, error) {
 				refuse("Insufficient permissions.", "Tag <span class='dark:text-warning'>"+E(name)+"</span> does not exist, and you do not have permission to create team tags.")
 				continue
 			}
-			if found, err = p.Unit.Create("tag", apiwrite.M("name", name, "team_id", p.TeamID)); err != nil {
+			if found, err = models.Create[models.Tag](p.Unit.Ctx, apiwrite.M("name", name, "team_id", p.TeamID)); err != nil {
 				return nil, err
 			}
 		}
-		if err := p.attach(found.ID()); err != nil {
+		if err := p.attach(found.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -166,17 +151,18 @@ func AttachTag(p *Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	tags, err := p.teamTags("id=$6", id)
+	tags, err := p.teamTags()
 	if err != nil {
 		return nil, err
 	}
-	if len(tags) == 0 {
+	i := slices.IndexFunc(tags, func(tag *models.Tag) bool { return tag.ID == id })
+	if i < 0 {
 		return nil, &webauth.Abort{Status: http.StatusNotFound, Message: fmt.Sprintf(`No query results for model [App\Models\Tag] %d`, id)}
 	}
 	if attached, err := p.hasTag(id); err != nil {
 		return nil, err
 	} else if attached {
-		return Toasts(p.Context, nil, Toast{"error", "Duplicate tags.", "Tag <span class='dark:text-warning'>" + E(tags[0].Text("name")) + "</span> already added."})
+		return Toasts(p.Context, nil, Toast{"error", "Duplicate tags.", "Tag <span class='dark:text-warning'>" + E(tags[i].Name) + "</span> already added."})
 	}
 	if err := p.attach(id); err != nil {
 		return nil, err

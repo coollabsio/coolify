@@ -10,6 +10,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // CaCertificatePage is ServerCaCertificateController::show(). The private key of the certificate never leaves the server side.
@@ -24,17 +25,15 @@ func CaCertificatePage(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil || authority == nil {
 			return err
 		}
-		content = authority.Text("ssl_certificate")
-		if until := authority.Raw("valid_until"); until != nil {
-			end, now := moment(until), c.App.Now().UTC()
-			switch {
-			case now.After(end):
-				validity = inertia.P("status", "Expired", "type", "error")
-			case now.AddDate(0, 0, 30).After(end):
-				validity = inertia.P("status", "Expiring soon", "type", "error")
-			default:
-				validity = inertia.P("status", "Valid", "type", "success")
-			}
+		content = authority.SSLCertificate.Text(u.Crypt)
+		end, now := authority.ValidUntil, c.App.Now().UTC()
+		switch {
+		case now.After(end):
+			validity = inertia.P("status", "Expired", "type", "error")
+		case now.AddDate(0, 0, 30).After(end):
+			validity = inertia.P("status", "Expiring soon", "type", "error")
+		default:
+			validity = inertia.P("status", "Valid", "type", "success")
 		}
 		return nil
 	})
@@ -46,12 +45,8 @@ func CaCertificatePage(c *webauth.Context) (*webauth.Response, error) {
 		"urls", inertia.P("save", serverPath(c, s, "server.ca-certificate.save"), "regenerate", serverPath(c, s, "server.ca-certificate.regenerate"))))
 }
 
-func authorityOf(u *apiwrite.Unit, server int64) (*apiwrite.Record, error) {
-	rows, err := u.List("ssl_certificate", "id", "server_id=$1 AND is_ca_certificate", server)
-	if err != nil || len(rows) == 0 {
-		return nil, err
-	}
-	return rows[0], nil
+func authorityOf(u *apiwrite.Unit, server int64) (*models.SslCertificate, error) {
+	return models.First[models.SslCertificate](u.Ctx, "id", "server_id=$1 AND is_ca_certificate", server)
 }
 
 // useAuthority writes the certificate to the server and renews the certificates of the databases.
@@ -89,18 +84,15 @@ func CaCertificateSave(c *webauth.Context) (*webauth.Response, error) {
 		// PHP turns the warning of OpenSSL into an exception, and shows its text.
 		return dialog(c, "error", "openssl_x509_read(): X.509 Certificate cannot be retrieved")
 	}
-	err = s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		authority, err := authorityOf(u, s.ID)
 		if err != nil || authority == nil {
 			return err
 		}
-		if !certs.Signs(authority.Text("ssl_private_key"), certificate) {
+		if !certs.Signs(authority.SSLPrivateKey.Text(u.Crypt), certificate) {
 			return refusal("This certificate does not match the CA private key of this server. Coolify signs database certificates with that key, so clients would fail with a certificate signature error.")
 		}
-		if err := authority.Set("ssl_certificate", clean); err != nil {
-			return err
-		}
-		if err := u.Save(authority); err != nil {
+		if err := models.Update(u.Ctx, authority, apiwrite.M("ssl_certificate", clean)); err != nil {
 			return err
 		}
 		if err := u.Audit("ui.server.ca_certificate.updated", servers.AuditContext(server)); err != nil {
@@ -124,7 +116,7 @@ func CaCertificateRegenerate(c *webauth.Context) (*webauth.Response, error) {
 	if err := c.EnsurePassword(password); err != nil {
 		return nil, err
 	}
-	err = s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		pair, err := certs.ReplaceAuthority(u, s.ID)
 		if err != nil {
 			return err

@@ -20,6 +20,7 @@ import (
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/vulnerabilities"
+	"app/models"
 )
 
 const (
@@ -84,7 +85,7 @@ func (d *deployment) runHidden(texts []string) {
 // gateRules are the rules of the application, nil when no rule can stop the deployment. A server without scans still has
 // them: the scan cannot run there, and the rule for that decides.
 func (d *deployment) gateRules() *vulnerabilities.GateRules {
-	if !yes(d.setting, "is_image_scan_enabled") {
+	if !d.setting.IsImageScanEnabled {
 		return nil
 	}
 	var rules vulnerabilities.GateRules
@@ -324,7 +325,7 @@ func (d *deployment) errorBeforeScan() (code string, details *apiwrite.Map) {
 			server, err := d.destinationServer(u)
 			if err == nil && server != nil {
 				on = *server
-				err = u.Tx.QueryRowContext(u.Ctx, "SELECT name FROM servers WHERE id=$1", on).Scan(&name)
+				name, err = models.Value[models.Server, string](models.WithTrashed(u.Ctx), "name", "id=$1", on)
 			}
 			return err
 		})
@@ -351,9 +352,8 @@ func (d *deployment) settleGate() bool {
 	if !d.rollback || php.Blank(d.commit) || d.commit == "HEAD" {
 		return false
 	}
-	var ran bool
-	d.check(d.DB.QueryRowContext(d.ctx, "SELECT EXISTS(SELECT 1 FROM application_deployment_queues WHERE application_id=$1 AND status='finished' AND commit=$2 AND pull_request_id=$3)",
-		fmt.Sprint(d.application.ID()), d.commit, d.pullRequest).Scan(&ran))
+	ran, err := models.Exists[models.ApplicationDeploymentQueue](d.Write.Context(d.ctx), "application_id=$1 AND status='finished' AND commit=$2 AND pull_request_id=$3", fmt.Sprint(d.application.ID()), d.commit, d.pullRequest)
+	d.check(err)
 	if ran {
 		d.gateSettled = true
 		d.line(oldImage)
@@ -374,15 +374,15 @@ func (d *deployment) gateBypassedBy() int64 {
 
 func (d *deployment) logGateBypass(user int64) {
 	var id, name, email any
-	var list []*apiwrite.Record
+	var found *models.User
 	d.tx(func(u *apiwrite.Unit) (err error) {
-		list, err = u.List("user", "id", "id=$1", user)
+		found, err = models.Find[models.User](u.Ctx, user)
 		return err
 	})
 	shown := "a deleted user"
-	if len(list) > 0 {
-		id, name, email = user, list[0].Raw("name"), list[0].Raw("email")
-		shown = list[0].Text("name")
+	if found != nil {
+		id, name, email = user, found.Name, found.Email
+		shown = found.Name
 	}
 	d.warn("%s", "Deploy anyway by "+shown+".")
 	d.tx(func(u *apiwrite.Unit) error {

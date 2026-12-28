@@ -16,6 +16,8 @@ import (
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/models"
+
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -69,7 +71,7 @@ func (t *Transfer) Run(ctx context.Context) error {
 // change edits the transfer state in the current row. The server can be gone.
 func (t *Transfer) change(ctx context.Context, edit func(u *apiwrite.Unit, migration *apiwrite.Map)) error {
 	return t.InTx(ctx, func(u *apiwrite.Unit) error {
-		server, err := u.Load("server", "id=$1", t.Server)
+		server, err := models.Load[models.Server](u.Ctx, "id=$1", t.Server)
 		if err != nil || server == nil {
 			return err
 		}
@@ -360,11 +362,11 @@ func (t *Transfer) Stopped(ctx context.Context, cause error) error {
 	}
 	var export any
 	if err := t.InTx(ctx, func(u *apiwrite.Unit) error {
-		list, err := u.List("server", "id", "id=$1", t.Server)
-		if err != nil || len(list) == 0 {
+		server, err := models.Find[models.Server](u.Ctx, t.Server)
+		if err != nil || server == nil {
 			return err
 		}
-		t.serverUUID, export = list[0].UUID(), at(Metadata(list[0]), "migration", "export_id")
+		t.serverUUID, export = server.UUID, at(Metadata(server), "migration", "export_id")
 		if _, sent := export.(string); !sent {
 			return nil
 		}

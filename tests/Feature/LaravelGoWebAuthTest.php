@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Compares signed-in web requests of PHP with backend/cmd/web. Run it with scripts/test-laravel-go-web.
+ * Compares signed-in web requests of PHP with "coolify web". Run it with scripts/test-laravel-go-web.
  */
 use App\Enums\Role;
 use App\Models\Team;
@@ -19,7 +19,7 @@ require_once __DIR__.'/../Support/LaravelGoWeb/lab.php';
 const LARAVEL_GO_WEB_CHANGED_PASSWORD = '$2y$04$r9jmBeta5WEoMX6fdLkkDewgobuUv/.j1LTtKQL4Kx5sryp.XG9hm';
 
 beforeEach(function () {
-    if (! getenv('LARAVEL_GO_WEB_BINARY')) {
+    if (! getenv('LARAVEL_GO_COOLIFY')) {
         $this->markTestSkipped('Run scripts/test-laravel-go-web.');
     }
 });
@@ -622,8 +622,7 @@ it('offers no classic interface without PHP', function () {
         $browser->cookies['coolify_ui_stack'] = 'livewire';
         $page = $browser->get('/profile/appearance?ui=livewire')->page();
         expect($page->component)->toBe('Profile/Appearance')->and($page->props)->not->toHaveKeys(['interface', 'interfaceUrl'])->and($page->props->uiAlphaBadge)->toBeFalse()
-            ->and($browser->post('/profile/appearance/interface', ['interface' => 'livewire'], ['Accept' => 'application/json'])->status)->toBe(404)
-            ->and($browser->visit('/settings/workers')->page()->props->withoutHorizon)->toBeTrue();
+            ->and($browser->post('/profile/appearance/interface', ['interface' => 'livewire'], ['Accept' => 'application/json'])->status)->toBe(404);
     });
 })->skip(getenv('COOLIFY_GO_ONLY') !== 'true', 'Set COOLIFY_GO_ONLY=true');
 
@@ -639,7 +638,7 @@ it('refuses an invalid host', function () {
 // only these files, and works when they use nothing of the other files.
 // Without the script, the test suite does not load the thousands of cases, which would all be skipped.
 $pages = getenv('LARAVEL_GO_WEB_PAGES') ? '{'.getenv('LARAVEL_GO_WEB_PAGES').'}' : '*';
-$pages = getenv('LARAVEL_GO_WEB_BINARY') ? glob(__DIR__."/../Support/LaravelGoWeb/pages/{$pages}.php", GLOB_BRACE) : [];
+$pages = getenv('LARAVEL_GO_COOLIFY') ? glob(__DIR__."/../Support/LaravelGoWeb/pages/{$pages}.php", GLOB_BRACE) : [];
 $shard = LaravelGoShard::of($pages);
 foreach ($pages as $file) {
     $area = basename($file, '.php');

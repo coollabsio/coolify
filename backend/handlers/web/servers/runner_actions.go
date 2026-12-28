@@ -1,7 +1,6 @@
 package servers
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
@@ -17,6 +16,7 @@ import (
 	"app/internal/serversetup"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const needsBuildRole = webaction.Refusal("GitHub Actions runners need a server with the Builds only or Deployments and builds role.")
@@ -90,12 +90,12 @@ var RunnersToggle = ownRunners(func(c *webauth.Context, s *Server) (*webauth.Res
 			return nil, failure
 		}
 		warnings, err = s.saveRunners(c, apiwrite.Input{Map: runnerValues(nil, apps)})
-	case apiwrite.Bool(config.Get("is_enabled")):
+	case config.IsEnabled:
 		message = "GitHub runners disabled. Running jobs continue until they finish."
 		err = s.disableRunners(c)
 	default:
 		message = "GitHub runners enabled."
-		warnings, err = s.enableRunners(c, apiwrite.Int(config.Get("github_app_id")))
+		warnings, err = s.enableRunners(c, config.GitHubAppID)
 	}
 	list := runnerToasts(warnings, message)
 	if err != nil {
@@ -109,49 +109,31 @@ var RunnersToggle = ownRunners(func(c *webauth.Context, s *Server) (*webauth.Res
 })
 
 func finishRunner(u *apiwrite.Unit, id int64, message string) error {
-	runner, err := u.Load("github_runner_execution", "id=$1", id)
+	runner, err := models.Load[models.GithubRunnerExecution](u.Ctx, "id=$1", id)
 	if err != nil || runner == nil {
 		return err
 	}
-	if err := runner.Fill(apiwrite.M("status", "cancelled", "error_message", message, "completed_at", cmp.Or(runner.Raw("completed_at"), any(u.Now())))); err != nil {
-		return err
+	changes := apiwrite.M("status", "cancelled", "error_message", message)
+	if runner.CompletedAt == nil {
+		changes.Set("completed_at", u.Now())
 	}
-	return u.Save(runner)
+	return models.Update(u.Ctx, runner, changes)
 }
 
 func cleanRunner(u *apiwrite.Unit, id int64) {
 	u.Dispatch(handoff.Job{Class: `App\Jobs\CleanupGithubRunnerJob`, Args: handoff.Args{"executionId": id}})
 }
 
-func runnerIDs(u *apiwrite.Unit, where string, id int64) (ids []int64, err error) {
-	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT id FROM github_runner_executions WHERE `+where, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}
-
 // changeRunners sets is_enabled and audits it. It gives the changed record.
-func (s *Server) changeRunners(u *apiwrite.Unit, server *apiwrite.Record, enabled bool) (*apiwrite.Record, error) {
-	config, err := loadRunnerConfig(u, s.ID)
+func (s *Server) changeRunners(u *apiwrite.Unit, server *models.Server, enabled bool) (*models.GithubRunnerConfig, error) {
+	config, err := models.Load[models.GithubRunnerConfig](u.Ctx, "server_id=$1", s.ID)
 	if err != nil {
 		return nil, err
 	}
 	if config == nil {
 		return nil, webauth.Missing("GithubRunnerConfig")
 	}
-	if err := config.Fill(apiwrite.M("is_enabled", enabled)); err != nil {
-		return nil, err
-	}
-	if err := u.Save(config); err != nil {
+	if err := models.Update(u.Ctx, config, apiwrite.M("is_enabled", enabled)); err != nil {
 		return nil, err
 	}
 	return config, u.Audit("ui.server.github_runners."+map[bool]string{true: "enabled", false: "disabled"}[enabled], AuditContext(server))
@@ -159,12 +141,12 @@ func (s *Server) changeRunners(u *apiwrite.Unit, server *apiwrite.Record, enable
 
 // disableRunners removes the idle runners too, so that GitHub cannot give them new jobs.
 func (s *Server) disableRunners(c *webauth.Context) error {
-	return s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		config, err := s.changeRunners(u, server, false)
 		if err != nil {
 			return err
 		}
-		idle, err := runnerIDs(u, "github_runner_config_id=$1 AND status='idle' ORDER BY id", config.ID())
+		idle, err := models.Pluck[models.GithubRunnerExecution, int64](u.Ctx, "id", "id", "github_runner_config_id=$1 AND status='idle'", config.ID)
 		if err != nil {
 			return err
 		}
@@ -182,25 +164,25 @@ func (s *Server) enableRunners(c *webauth.Context, app int64) ([]string, error) 
 	if !s.canBuild() {
 		return nil, needsBuildRole
 	}
-	var a runnerApp
-	var runners, actions, events string
-	if err := c.App.DB.QueryRowContext(c, `SELECT id,COALESCE(organization,''),COALESCE(organization_self_hosted_runners,''),COALESCE(actions,''),COALESCE(webhook_events::text,''),is_system_wide
- FROM github_apps WHERE id=$1`, app).Scan(&a.id, &a.organization, &runners, &actions, &events, &a.systemWide); err != nil {
-		return nil, err
+	source, err := models.Find[models.GithubApp](c, app)
+	if err == nil && source == nil {
+		err = webauth.Missing("GithubApp")
 	}
-	if err := updatesApp(c, a.systemWide); err != nil {
-		return nil, err
-	}
-	a.missing = missingForRunners(a.organization, runners, actions, []byte(events))
-	warnings, err := prepareRunnerGroup(c, a)
 	if err != nil {
 		return nil, err
 	}
-	return warnings, s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	if err := updatesApp(c, source.IsSystemWide); err != nil {
+		return nil, err
+	}
+	warnings, err := prepareRunnerGroup(c, runnerAppOf(source))
+	if err != nil {
+		return nil, err
+	}
+	return warnings, s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		if _, err := s.changeRunners(u, server, true); err != nil {
 			return err
 		}
-		waiting, err := runnerIDs(u, "github_app_id=$1 AND status='queued' ORDER BY id LIMIT 10", app)
+		waiting, err := models.Pluck[models.GithubRunnerExecution, int64](u.Ctx, "id", "id LIMIT 10", "github_app_id=$1 AND status='queued'", app)
 		for _, id := range waiting {
 			u.Dispatch(handoff.Job{Class: `App\Jobs\ProvisionGithubRunnerJob`, Args: handoff.Args{"executionId": id}})
 		}
@@ -221,10 +203,8 @@ func prepareRunnerGroup(c *webauth.Context, app runnerApp) ([]string, error) {
 }
 
 var (
-	runnerLabel    = regexp.MustCompile(`\A[a-z0-9][a-z0-9._-]{0,99}\z`)
-	generalLabels  = []string{"self-hosted", "linux", "x64", "arm64", "arm", "windows", "macos"}
-	runnerNumbers  = []string{"maxRunners", "capacityWaitTimeout", "idleTimeout", "jobTimeout"}
-	runnerSwitches = []string{"isDedicated", "allowPullRequests"}
+	runnerLabel   = regexp.MustCompile(`\A[a-z0-9][a-z0-9._-]{0,99}\z`)
+	generalLabels = []string{"self-hosted", "linux", "x64", "arm64", "arm", "windows", "macos"}
 )
 
 func invalidField(field, message string) error {
@@ -310,7 +290,7 @@ func (s *Server) saveRunners(c *webauth.Context, in apiwrite.Input) ([]string, e
 		return nil, err
 	}
 	var warnings []string
-	if config == nil || apiwrite.Bool(config.Get("is_enabled")) {
+	if config == nil || config.IsEnabled {
 		if warnings, err = prepareRunnerGroup(c, app); err != nil {
 			return nil, err
 		}
@@ -326,40 +306,44 @@ func (s *Server) saveRunners(c *webauth.Context, in apiwrite.Input) ([]string, e
 	if limit, ok := text("memoryLimit").(string); ok {
 		values.Set("memory_limit", strings.ToLower(limit))
 	}
-	for _, field := range runnerNumbers {
-		values.Set(runnerColumns[field], apiwrite.Int(in.Get(field)))
-	}
-	for _, field := range runnerSwitches {
-		values.Set(runnerColumns[field], apiwrite.Bool(in.Get(field)))
-	}
-	return warnings, s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	values.Set("max_runners", apiwrite.Int(in.Get("maxRunners")))
+	values.Set("capacity_wait_timeout", apiwrite.Int(in.Get("capacityWaitTimeout")))
+	values.Set("idle_timeout", apiwrite.Int(in.Get("idleTimeout")))
+	values.Set("job_timeout", apiwrite.Int(in.Get("jobTimeout")))
+	values.Set("is_dedicated", apiwrite.Bool(in.Get("isDedicated")))
+	values.Set("allow_pull_requests", apiwrite.Bool(in.Get("allowPullRequests")))
+	return warnings, s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		return saveRunnerConfig(u, server, app, values)
 	})
 }
 
-func saveRunnerConfig(u *apiwrite.Unit, server *apiwrite.Record, app runnerApp, values *apiwrite.Map) error {
-	config, err := loadRunnerConfig(u, server.ID())
+func saveRunnerConfig(u *apiwrite.Unit, server *models.Server, app runnerApp, values *apiwrite.Map) error {
+	config, err := models.Load[models.GithubRunnerConfig](u.Ctx, "server_id=$1", server.ID)
 	if err != nil {
 		return err
 	}
 	event, changed := "updated", []string(nil)
 	if config == nil {
 		event, changed = "created", values.Keys()
-		created := apiwrite.M("server_id", server.ID())
+		created := apiwrite.M("server_id", server.ID)
 		for _, column := range values.Keys() {
 			created.Set(column, values.Get(column))
 		}
-		if _, err := u.Create("github_runner_config", created); err != nil {
+		if _, err := models.Create[models.GithubRunnerConfig](u.Ctx, created); err != nil {
 			return err
 		}
 	} else {
-		if err := config.Fill(values); err != nil {
+		record, err := models.Record(u.Ctx, config)
+		if err != nil {
 			return err
 		}
-		if changed = config.ChangedFields(); len(changed) == 0 {
+		if err := record.Fill(values); err != nil {
+			return err
+		}
+		if changed = record.ChangedFields(); len(changed) == 0 {
 			return nil
 		}
-		if err := u.Save(config); err != nil {
+		if err := u.Save(record); err != nil {
 			return err
 		}
 	}

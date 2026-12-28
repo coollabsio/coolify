@@ -7,17 +7,19 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/netip"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/dns"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/sshkeys"
+	"app/models"
 )
 
 // lockedEdit takes the lock that all edits of authorized_keys share, as in
@@ -55,8 +57,8 @@ const OldKeyNotFound = 3
 // the key of the server from ~/.ssh/authorized_keys of the SSH user. It is false
 // when another server record for the same host and user still uses the key. Call
 // Commit before, because it waits for the server.
-func RemoveAuthorizedKey(u *apiwrite.Unit, server, settings, key *apiwrite.Record) (bool, error) {
-	target, err := serverstate.Load(u.Ctx, u.Tx, server.ID())
+func RemoveAuthorizedKey(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting, key *models.PrivateKey) (bool, error) {
+	target, err := serverstate.Load(u.Ctx, u.Tx, server.ID)
 	if err != nil {
 		return false, err
 	}
@@ -66,8 +68,8 @@ func RemoveAuthorizedKey(u *apiwrite.Unit, server, settings, key *apiwrite.Recor
 	if key == nil {
 		return false, errors.New("The server has no SSH key.")
 	}
-	body, _ := sshkeys.Body(key.Text("private_key"))
-	used, err := UsedOnSameHost(u, server, settings, key.ID(), body)
+	body, _ := sshkeys.Body(key.PrivateKey.Text(u.Crypt))
+	used, err := UsedOnSameHost(u, server, settings, key.ID, body)
 	if err != nil || used {
 		return false, err
 	}
@@ -107,9 +109,9 @@ type Replacement struct {
 
 // KeyLine is PrivateKey::authorizedKeysLine(). The comment names the instance and the key.
 func KeyLine(body, uuid string) string {
-	instance := os.Getenv("APP_ID")
+	instance := config.Get().ID
 	if instance == "" || instance == "0" {
-		instance = cmp.Or(os.Getenv("APP_URL"), "http://localhost")
+		instance = cmp.Or(config.Get().App.URL, "http://localhost")
 	}
 	sum := sha256.Sum256([]byte(instance))
 	return body + " cpk:" + hex.EncodeToString(sum[:])[:12] + ":" + uuid
@@ -174,17 +176,21 @@ func (key Replacement) lines(output, notFound string) []string {
 
 // UsedOnSameHost is AuthorizedKeys::isUsedOnSameHost(). It checks the servers of
 // all teams, because removing the key would lock them out.
-func UsedOnSameHost(u *apiwrite.Unit, server, settings *apiwrite.Record, key int64, body string) (bool, error) {
+func UsedOnSameHost(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting, key int64, body string) (bool, error) {
 	fingerprint := sshkeys.BodyFingerprint(body)
-	others, err := u.List("server", "id", `"user"=$1 AND id<>$2 AND (private_key_id=$3 OR private_key_id IN (SELECT id FROM private_keys WHERE fingerprint=$4 OR fingerprint IS NULL))`,
-		server.Raw("user"), server.ID(), key, fingerprint)
+	others, err := models.List[models.Server](u.Ctx, "id", `"user"=$1 AND id<>$2 AND (private_key_id=$3 OR private_key_id IN (SELECT id FROM private_keys WHERE fingerprint=$4 OR fingerprint IS NULL))`,
+		server.User, server.ID, key, fingerprint)
 	if err != nil {
 		return false, err
 	}
-	host, hostKeys := hostName(server), hostKeyLines(settings)
+	host, err := hostName(u, server)
+	if err != nil {
+		return false, err
+	}
+	hostKeys := hostKeyLines(settings)
 	addresses := map[string][]netip.Addr{}
 	for _, other := range others {
-		if apiwrite.Int(other.Raw("private_key_id")) != key {
+		if other.PrivateKeyID != key {
 			same, err := sameKey(u, other, fingerprint)
 			if err != nil {
 				return false, err
@@ -193,11 +199,15 @@ func UsedOnSameHost(u *apiwrite.Unit, server, settings *apiwrite.Record, key int
 				continue
 			}
 		}
-		otherSettings, err := u.ServerSettings(other.ID())
+		otherSettings, err := models.SettingsOf(u.Ctx, other.ID)
 		if err != nil {
 			return false, err
 		}
-		otherHost, otherKeys := hostName(other), hostKeyLines(otherSettings)
+		otherHost, err := hostName(u, other)
+		if err != nil {
+			return false, err
+		}
+		otherKeys := hostKeyLines(otherSettings)
 		// Two addresses of one machine show the same host key. Without a pinned host
 		// key on both records, it is not known that these are different machines.
 		if host == otherHost || len(hostKeys) == 0 || len(otherKeys) == 0 || overlap(hostKeys, otherKeys) {
@@ -218,14 +228,14 @@ func UsedOnSameHost(u *apiwrite.Unit, server, settings *apiwrite.Record, key int
 	return false, nil
 }
 
-func sameKey(u *apiwrite.Unit, other *apiwrite.Record, fingerprint string) (bool, error) {
-	key, err := u.Load("private_key", "id=$1", other.Raw("private_key_id"))
+func sameKey(u *apiwrite.Unit, other *models.Server, fingerprint string) (bool, error) {
+	key, err := models.Load[models.PrivateKey](u.Ctx, "id=$1", other.PrivateKeyID)
 	if err != nil || key == nil || fingerprint == "" {
 		return false, err
 	}
-	stored := key.Text("fingerprint")
+	stored := phpvalue.OrEmpty(key.Fingerprint)
 	if stored == "" {
-		stored = sshkeys.Fingerprint(key.Text("private_key"))
+		stored = sshkeys.Fingerprint(key.PrivateKey.Text(u.Crypt))
 	}
 	return stored == fingerprint, nil
 }
@@ -234,17 +244,18 @@ func overlap[T comparable](a, b []T) bool {
 	return slices.ContainsFunc(a, func(value T) bool { return slices.Contains(b, value) })
 }
 
-func hostName(server *apiwrite.Record) string {
-	return strings.ToLower(strings.TrimRight(remote.NormalizeIP(apiwrite.ServerIP(server)), "."))
+func hostName(u *apiwrite.Unit, server *models.Server) (string, error) {
+	ip, err := models.Get(u.Ctx, server, "ip")
+	return strings.ToLower(strings.TrimRight(remote.NormalizeIP(apiwrite.String(ip)), ".")), err
 }
 
 // hostKeyLines are the pinned host keys as "type base64".
-func hostKeyLines(settings *apiwrite.Record) []string {
+func hostKeyLines(settings *models.ServerSetting) []string {
 	lines := []string{}
 	if settings == nil {
 		return lines
 	}
-	for line := range strings.FieldsFuncSeq(settings.Text("ssh_host_key"), func(r rune) bool { return r == '\n' || r == '\r' }) {
+	for line := range strings.FieldsFuncSeq(phpvalue.OrEmpty(settings.SSHHostKey), func(r rune) bool { return r == '\n' || r == '\r' }) {
 		if fields := strings.Fields(line); len(fields) > 0 {
 			lines = append(lines, strings.Join(fields[:min(2, len(fields))], " "))
 		}
@@ -256,11 +267,11 @@ func hostAddresses(u *apiwrite.Unit, host string) ([]netip.Addr, error) {
 	if ip, err := netip.ParseAddr(host); err == nil && ip.Zone() == "" {
 		return []netip.Addr{ip}, nil
 	}
-	var servers string
-	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT coalesce(custom_dns_servers,'') FROM instance_settings WHERE id=0").Scan(&servers); err != nil {
+	servers, err := models.Value[models.InstanceSettings, *string](u.Ctx, "custom_dns_servers", "id=0")
+	if err != nil {
 		return nil, err
 	}
-	resolver, _, _ := strings.Cut(servers, ",")
+	resolver, _, _ := strings.Cut(phpvalue.OrEmpty(servers), ",")
 	if resolver = strings.TrimSpace(resolver); resolver == "" {
 		return nil, nil
 	}

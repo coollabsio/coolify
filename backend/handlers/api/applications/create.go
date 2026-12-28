@@ -15,6 +15,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/tags"
+	"app/models"
 )
 
 // Kind is the $type of create_application().
@@ -174,11 +175,11 @@ func (r *creation) checkTags() error {
 	if slices.ContainsFunc(r.tags, func(name string) bool { return utf8.RuneCountInString(name) < 2 }) {
 		return apiwrite.InvalidField("tags", "Each tag name must be at least 2 characters after sanitization.")
 	}
-	existing, err := r.c.List("tag", "id", "team_id=$1 AND name=ANY($2)", r.c.P.TeamID, r.tags)
+	missing, err := tags.Missing(r.c, r.tags)
 	if err != nil {
 		return err
 	}
-	if len(existing) < len(r.tags) {
+	if missing {
 		return r.c.AuthorizeTeam("write", "")
 	}
 	return nil
@@ -230,7 +231,7 @@ func findEnvironment(c *apiwrite.Call, in apiwrite.Input) (*apiwrite.Resource, e
 		if value == nil {
 			continue
 		}
-		found, err := c.Load("environment", "project_id=$1 AND "+by+"=$2", project.ID(), apiwrite.String(value))
+		found, err := models.Load[models.Environment](c.Ctx, "project_id=$1 AND "+by+"=$2", project.ID(), apiwrite.String(value))
 		if err != nil {
 			return nil, err
 		}
@@ -238,7 +239,7 @@ func findEnvironment(c *apiwrite.Call, in apiwrite.Input) (*apiwrite.Resource, e
 			continue
 		}
 		// An environment outside the grants gives the same reply as a missing one.
-		if environment, err := c.Find("environment", found.UUID()); err == nil {
+		if environment, err := c.Find("environment", found.UUID); err == nil {
 			return environment, c.Authorize("update", environment)
 		}
 	}
@@ -460,7 +461,7 @@ func (r *creation) defaultName() (string, error) {
 }
 
 func (r *creation) deployKey() (int64, error) {
-	key, err := r.c.Load("private_key", "team_id=$1 AND uuid=$2", r.c.P.TeamID, r.in.Text("private_key_uuid"))
+	key, err := models.Load[models.PrivateKey](r.c.Ctx, "team_id=$1 AND uuid=$2", r.c.P.TeamID, r.in.Text("private_key_uuid"))
 	if err != nil {
 		return 0, err
 	}
@@ -470,14 +471,14 @@ func (r *creation) deployKey() (int64, error) {
 	if err := application.UseTeamCredentials(r.c); err != nil {
 		return 0, err
 	}
-	ofCoolify, err := r.c.Exists("servers WHERE private_key_id=$1 AND deleted_at IS NULL AND (id=0 OR ip='host.docker.internal')", key.ID())
+	ofCoolify, err := models.Exists[models.Server](r.c.Ctx, "private_key_id=$1 AND (id=0 OR ip='host.docker.internal')", key.ID)
 	if err != nil {
 		return 0, err
 	}
-	if ofCoolify || key.ID() == 0 {
-		return key.ID(), r.c.AuthorizeAdmin("Only an admin can use the private key of the server that runs Coolify as a deploy key.")
+	if ofCoolify || key.ID == 0 {
+		return key.ID, r.c.AuthorizeAdmin("Only an admin can use the private key of the server that runs Coolify as a deploy key.")
 	}
-	return key.ID(), nil
+	return key.ID, nil
 }
 
 func (r *creation) setPublicRepository(app *apiwrite.Record) error {

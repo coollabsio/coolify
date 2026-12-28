@@ -8,7 +8,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/remote"
 	"app/internal/serverstate"
-	"app/internal/webauth"
+	"app/models"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -75,6 +75,10 @@ func (c *Console) ids(query string, args ...any) ([]int64, error) {
 	return out, rows.Err()
 }
 
+func (c *Console) serverIDs() ([]int64, error) {
+	return models.Pluck[models.Server, int64](c, "id", "id", "true")
+}
+
 func (c *Console) env() *serverstate.Env {
 	return &serverstate.Env{DB: c.DB, Cache: c.cache(), Remote: c.Remote, Queue: c.Queue, Write: c.Write, Now: c.Now, Cloud: c.Instance.Cloud,
 		Version: c.Instance.Version, Root: c.Instance.Root, Storage: remote.ConfigFromEnv().StorageDir}
@@ -84,9 +88,6 @@ func (c *Console) env() *serverstate.Env {
 func (c *Console) pushFor(class string, server int64) error {
 	return c.env().Push(c, class, handoff.Args{"server": handoff.Model("Server", server)})
 }
-
-// setting is env(): a missing or null variable is "".
-func setting(name string) string { return webauth.Setting(name, "") }
 
 // on is (bool) env().
 func on(value string) bool {

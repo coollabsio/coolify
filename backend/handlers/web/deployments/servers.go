@@ -16,6 +16,7 @@ import (
 	"app/internal/stopping"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/models"
 )
 
 // Servers is the section with the server of a database.
@@ -108,21 +109,21 @@ func serversProps(p *resources.Page) (inertia.Props, error) {
 	}
 	more, networks := []inertia.Props{}, []inertia.Props{}
 	for _, a := range added {
-		network, err := webplace.First(p.Unit, "standalone_docker", "id", "id=$1", a.network)
+		network, err := models.Find[models.StandaloneDocker](p.Unit.Ctx, a.network)
 		if err != nil {
 			return nil, err
 		}
 		if network == nil {
 			continue
 		}
-		on, err := webplace.First(p.Unit, "server", "id", "id=$1", network.Raw("server_id"))
+		on, err := webplace.First(p.Unit, "server", "id", "id=$1", network.ServerID)
 		if err != nil {
 			return nil, err
 		}
 		if on == nil {
 			return nil, resourcepage.ErrServerGone
 		}
-		more = append(more, append(append(inertia.P("id", a.network, "serverId", on.ID()), serverProps(p, on)...), inertia.P("network", network.Text("network"), "status", a.status)...))
+		more = append(more, append(append(inertia.P("id", a.network, "serverId", on.ID()), serverProps(p, on)...), inertia.P("network", network.Network, "status", a.status)...))
 	}
 	var reason any = unavailable
 	if unavailable == "" {
@@ -158,13 +159,13 @@ func availableNetworks(p *resources.Page, primary, primaryServer *apiwrite.Recor
 		} else if !ok {
 			continue
 		}
-		found, err := p.Unit.List("standalone_docker", "id", "server_id=$1", server.ID())
+		found, err := models.List[models.StandaloneDocker](p.Unit.Ctx, "id", "server_id=$1", server.ID())
 		if err != nil {
 			return nil, err
 		}
 		for _, network := range found {
-			if !networks[network.ID()] {
-				out = append(out, inertia.P("id", network.ID(), "serverId", server.ID(), "serverName", server.Text("name"), "serverAddress", server.Text("ip"), "name", network.Text("name")))
+			if !networks[network.ID] {
+				out = append(out, inertia.P("id", network.ID, "serverId", server.ID(), "serverName", server.Text("name"), "serverAddress", server.Text("ip"), "name", network.Name))
 			}
 		}
 	}
@@ -173,8 +174,8 @@ func availableNetworks(p *resources.Page, primary, primaryServer *apiwrite.Recor
 
 // usableBy tells whether the server hosts resources and the user may place resources on it.
 func usableBy(p *resources.Page, server *apiwrite.Record) (bool, error) {
-	settings, err := p.Unit.ServerSettings(server.ID())
-	if err != nil || settings == nil || apiwrite.ServerRole(settings) == "build" {
+	settings, err := models.SettingsOf(p.Unit.Ctx, server.ID())
+	if err != nil || settings == nil || settings.EffectiveRole() == "build" {
 		return false, err
 	}
 	err = placeOn(p, server)
@@ -197,7 +198,7 @@ func additionalUnavailable(p *resources.Page) (string, error) {
 	case p.Record.Text("build_pack") == "dockercompose":
 		return "Docker Compose applications cannot use multiple servers.", nil
 	}
-	found, err := p.Unit.Exists("local_persistent_volumes WHERE resource_id=$1 AND resource_type=$2", p.Record.ID(), p.Record.Model.Class)
+	found, err := models.Exists[models.LocalPersistentVolume](p.Unit.Ctx, "resource_id=$1 AND resource_type=$2", p.Record.ID(), p.Record.Model.Class)
 	if err != nil {
 		return "", err
 	}
@@ -235,18 +236,17 @@ func usableServer(p *resources.Page, id int64, title string) (*apiwrite.Record, 
 	if err != nil {
 		return nil, nil, err
 	}
-	settings, err := p.Unit.ServerSettings(id)
+	settings, err := models.SettingsOf(p.Unit.Ctx, id)
 	if err != nil {
 		return nil, nil, err
 	}
 	if settings == nil {
 		return nil, nil, errors.New("the server has no settings")
 	}
-	on := func(field string) bool { return apiwrite.Bool(settings.Raw(field)) }
-	if !on("is_reachable") || !on("is_usable") {
+	if !settings.IsReachable || !settings.IsUsable {
 		return nil, &resources.Toast{Type: "error", Title: title, Text: "The server " + server.Text("name") + " is not reachable. Check the connection on the server page and try again."}, nil
 	}
-	if on("force_disabled") || on("is_swarm_worker") || apiwrite.ServerRole(settings) == "build" {
+	if settings.ForceDisabled || settings.IsSwarmWorker || settings.EffectiveRole() == "build" {
 		return nil, &resources.Toast{Type: "error", Title: title, Text: "The server " + server.Text("name") + " cannot host resources."}, nil
 	}
 	return server, nil, nil
@@ -299,11 +299,11 @@ func StopOnServer(p *resources.Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	settings, err := p.Unit.ServerSettings(primary.ID())
+	settings, err := models.SettingsOf(p.Unit.Ctx, primary.ID())
 	if err != nil {
 		return nil, err
 	}
-	swarm := settings != nil && (apiwrite.Bool(settings.Raw("is_swarm_manager")) || apiwrite.Bool(settings.Raw("is_swarm_worker")))
+	swarm := settings != nil && (settings.IsSwarmManager || settings.IsSwarmWorker)
 	if ready, err := functional(p, env, server); err != nil {
 		return nil, err
 	} else if !ready && !swarm {
@@ -389,14 +389,14 @@ func PromoteServer(p *resources.Page) (*webauth.Response, error) {
 	if p.Record.Text("destination_type") != class {
 		return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: "Failed to promote.", Text: "The primary server uses Docker Swarm, so it cannot become an additional server."})
 	}
-	network, err := webplace.First(p.Unit, "standalone_docker", "id", "id=$1 AND server_id=$2", networkID, server.ID())
+	network, err := models.First[models.StandaloneDocker](p.Unit.Ctx, "id", "id=$1 AND server_id=$2", networkID, server.ID())
 	if err != nil {
 		return nil, err
 	}
 	if network == nil {
 		return nil, resourcepage.MissingID("StandaloneDocker", networkID)
 	}
-	if found, err := attachedNetwork(p, network.ID(), server.ID()); err != nil {
+	if found, err := attachedNetwork(p, network.ID, server.ID()); err != nil {
 		return nil, err
 	} else if !found {
 		return nil, &webauth.Abort{Status: http.StatusNotFound}
@@ -410,13 +410,13 @@ func PromoteServer(p *resources.Page) (*webauth.Response, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if err := p.Record.Set("destination_id", network.ID()); err != nil {
+	if err := p.Record.Set("destination_id", network.ID); err != nil {
 		return nil, err
 	}
 	if err := p.Unit.Save(p.Record); err != nil {
 		return nil, err
 	}
-	if _, err := p.Unit.Tx.ExecContext(p.Unit.Ctx, "DELETE FROM additional_destinations WHERE application_id=$1 AND server_id=$2 AND standalone_docker_id=$3", p.Record.ID(), server.ID(), network.ID()); err != nil {
+	if _, err := p.Unit.Tx.ExecContext(p.Unit.Ctx, "DELETE FROM additional_destinations WHERE application_id=$1 AND server_id=$2 AND standalone_docker_id=$3", p.Record.ID(), server.ID(), network.ID); err != nil {
 		return nil, err
 	}
 	if err := attachNetwork(p, main.ID(), mainServer.ID()); err != nil {
@@ -464,7 +464,7 @@ func AddServer(p *resources.Page) (*webauth.Response, error) {
 	if err := placeOn(p, server); err != nil {
 		return nil, err
 	}
-	network, err := webplace.First(p.Unit, "standalone_docker", "id", "id=$1 AND server_id=$2", networkID, server.ID())
+	network, err := models.First[models.StandaloneDocker](p.Unit.Ctx, "id", "id=$1 AND server_id=$2", networkID, server.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -485,7 +485,7 @@ func AddServer(p *resources.Page) (*webauth.Response, error) {
 	if reason != "" {
 		return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: title, Text: reason})
 	}
-	found, err := p.Unit.Exists("additional_destinations WHERE application_id=$1 AND standalone_docker_id=$2", p.Record.ID(), network.ID())
+	found, err := p.Unit.Exists("additional_destinations WHERE application_id=$1 AND standalone_docker_id=$2", p.Record.ID(), network.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -493,7 +493,7 @@ func AddServer(p *resources.Page) (*webauth.Response, error) {
 		if err := authorizeServers(p, func(servers []int64) []int64 { return append(servers, server.ID()) }); err != nil {
 			return nil, err
 		}
-		if err := attachNetwork(p, network.ID(), server.ID()); err != nil {
+		if err := attachNetwork(p, network.ID, server.ID()); err != nil {
 			return nil, err
 		}
 	}

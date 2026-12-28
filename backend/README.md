@@ -6,11 +6,9 @@ The Dockerfile builds two images: the published PHP image, which has no Go, and 
 
 | Program | Work | Guide |
 | --- | --- | --- |
-| `.` | REST API, webhooks and MCP | [apiwrite](internal/apiwrite/README.md), [remote](internal/remote/README.md) |
-| `cmd/web` | Signed-in pages of the Svelte interface | [websession](internal/websession/README.md) |
-| `cmd/worker` | Queued jobs and the schedule | [live](internal/live/README.md) |
-| `cmd/coolify` | Schema, start, realtime server, terminal server and the operator commands (`coolify list`) | |
-| `cmd/web-projects` | Reads the Svelte project list for PHP (`COOLIFY_GO_WEB_PROJECTS`) | |
+| `cmd/coolify server` | All requests: the pages of the Svelte interface, the REST API, webhooks, MCP, the realtime server and the terminal server | [websession](internal/websession/README.md), [apiwrite](internal/apiwrite/README.md), [remote](internal/remote/README.md) |
+| `cmd/coolify worker` | Queued jobs and the schedule | [live](internal/live/README.md) |
+| `cmd/coolify` | Schema, start and the operator commands (`coolify list`). `api`, `web`, `realtime` and `terminal` run one part of the server alone, for tests. | |
 | `cmd/maintenance` | Synthetic checks that never run on an installation | |
 
 ## Find the code
@@ -21,20 +19,31 @@ The layout follows [Laravel for Go](https://laravel.com/go/docs/structure.md).
 | --- | --- |
 | `routes/` | `api.go`, `webhooks.go`, `mcp.go` and `web/web.go` list each route with its handler. The method of the API router tells which checks and which setting a route has. The checks of a web route come from `bootstrap/web/generated.json`. |
 | `handlers/api/<resource>/`, `handlers/web/<resource>/`, `handlers/webhooks/` | The answer to a request |
-| `bootstrap/` | Reads the settings, connects the parts and starts the API program. `bootstrap/web/` does this for the web program, so the API program does not contain the pages. |
+| `bootstrap/` | Reads the settings, connects the parts of the API. `bootstrap/web/` does this for the pages. |
+| `models/` | The [typed models](models/README.md) of the tables. They read with SQL conditions, and `internal/apiwrite` writes them |
 | `internal/` | Domain code and infrastructure |
-| `cmd/`, `main.go` | The programs, with their flags |
+| `cmd/` | The programs, with their flags |
 
 `internal/` does not import `handlers/`, `routes/` or `bootstrap/`, and `handlers/` does not import `routes/` or `bootstrap/`. `TestLayers` checks this. A handler package has no `init()`.
+
+## Settings
+
+`internal/config` reads all settings. `settings.go` has the type `Settings`: the [configuration of Laravel Go](https://laravel.com/go/docs/configuration) with the defaults of Coolify, and the settings of Coolify itself. Other code calls `config.Get()`, for example `config.Get().Images.Registry`, and does not read environment variables. Do not call it in `init()` or for a package variable, because `main` loads the settings later.
+
+- `config.Load()` is for the `coolify` command. It reads `.env` and computes the values that `config/*.php` computes, such as `DATABASE_URL` from `DB_HOST`.
+- `config.Use(sections...)` is for the server and the worker, which `coolify start` gives the prepared environment. It returns the invalid values of the sections that the program needs.
 
 ## Run without PHP
 
 `COOLIFY_GO_ONLY=true` says that the installation has no PHP. Set it for all Go programs. They then never give work back:
 
 - The web server and the API answer each path. A path that Go does not have gets 404, also the paths of the PHP packages (`/horizon`, `/livewire`, `/sanctum/csrf-cookie`, `/resend/webhook`).
-- The worker takes all classes, and `COOLIFY_GO_JOBS` has no effect. At its start it also takes the jobs that wait in Horizon (ready, delayed and reserved), after Horizon of the old container stopped. `coolify-go-worker -import` does this once. A job that Go cannot read goes to the failed jobs.
-- `SESSION_DRIVER`, `SESSION_ENCRYPT`, `SESSION_SERIALIZATION` and `ASSET_URL` have no effect. Go writes a line to the log when one has another value than the default.
+- The worker takes all classes, and `COOLIFY_GO_JOBS` has no effect. At its start it also takes the jobs that wait in Horizon (ready, delayed and reserved), after Horizon of the old container stopped. `coolify worker -import` does this once. A job that Go cannot read goes to the failed jobs.
+- `SESSION_DRIVER` can be `database` (the default) or `redis`, and Go opens the sessions that PHP stored there. With another driver, Go uses the database and the users sign in again.
+- `SESSION_ENCRYPT`, `SESSION_SERIALIZATION` and `ASSET_URL` have no effect. Go writes a line to the log when one of these settings, or the session driver, has a value that it does not support.
 - Work that needs PHP is a defect. The program logs a line that starts with `no php:`, answers 500 or fails the job, and never answers 501.
+
+Only Go has `Settings` > `Workers`, the API routes under `/api/v1/workers` and the MCP tools `list_workers`, `manage_workers` and `manage_failed_jobs`, because the PHP image has no Go worker. The web routes are in `bootstrap/web/routes.json`, the API documentation in `openapi.yaml`, and the MCP tools in `internal/mcp/server.json`.
 
 `Settings` > `Workers`, `/api/v1/workers/failed-jobs` and the MCP tool `manage_failed_jobs` show the failed jobs and the full error of each one, retry them and delete them. The same work from the shell is `coolify queue:failed`, `queue:retry` and `queue:forget`.
 
@@ -46,19 +55,36 @@ The `go` target of `docker/production/Dockerfile` replaces the production image:
 
 1. Start Nginx. It answers `502` with the page "Coolify is starting" until Go listens.
 2. Wait for PostgreSQL and Redis, and run `coolify migrate`. A step that fails writes an `ERROR` line to the log and the start goes on, so that people can sign in and find the reason.
-3. Run `coolify start:seeder`. When the instance settings exist, start the API (8081), the web server (8082), the realtime server (6001) and the terminal server (6002) at the same time.
+3. Run `coolify start:seeder`. When the instance settings exist, start `coolify server`: the pages and the API (8081), the realtime server (6001) and the terminal server (6002).
 4. Run `coolify app:init`, then start the worker, which also has the schedule.
 
-Each line of `docker logs coolify` has the time, the name of the step or service, and the message. The names are `start` (`coolify start` itself), `migrate`, `seeder`, `init`, `nginx`, `api`, `web`, `realtime`, `terminal` and `worker`. `docker logs coolify 2>&1 | grep ' migrate '` shows only the migrations. The steps 1 to 3 in the log are the three commands above. The servers start during step 2, so their lines can come between its lines.
+Each line of `docker logs coolify` has the time, the name of the step or service, and the message. The names are `start` (`coolify start` itself), `migrate`, `seeder`, `init`, `nginx`, `server` and `worker`. `docker logs coolify 2>&1 | grep ' migrate '` shows only the migrations. The steps 1 to 3 in the log are the three commands above. The server starts during step 2, so its lines can come between its lines.
 
 - A service that ends starts again after one second. It reads `.env` again, so `docker exec coolify coolify worker:terminate` applies a change for the worker after its running jobs. The variables of the container win over `.env`.
-- `COOLIFY_GO_MEMORY_LIMIT` is the soft memory limit of each program. The default is `512MiB` for the worker and `256MiB` for the others. The [guide of the worker](internal/live/README.md#run-the-worker) has the settings for its slots, its connections and its stop.
+- `COOLIFY_GO_MEMORY_LIMIT` is the soft memory limit of the server and of the worker, `512MiB` by default. The [guide of the worker](internal/live/README.md#run-the-worker) has the settings for its slots, its connections and its stop.
 - `WORKER_ENABLED=false` and `SCHEDULER_ENABLED=false` set the role of a Cloud node, as in the PHP image. With both, no worker starts. With only the first, the worker runs the schedule and no jobs.
-- `docker stop` ends the servers after 7 seconds at most and gives running jobs `WORKER_GRACE` seconds (5).
+- `docker stop` ends the server after 7 seconds at most and gives running jobs `WORKER_GRACE` seconds (5).
 - Nginx serves the static files, compresses, sets the security headers, limits the body to 2 GiB and keeps uploads in a file until Go reads them. The Go servers have short read timeouts and rely on that.
 - `/usr/local/bin/php` is a shell script, so that `docker exec coolify php artisan <command>` in existing scripts runs the same command of `coolify`.
 - The worker replaces Horizon, so its commands are `worker:status`, `worker:list`, `worker:pause`, `worker:continue`, `worker:drain` and `worker:terminate`, and its variables start with `WORKER_`. The `horizon:*` names still work, and so do the [`HORIZON_*` variables that have a meaning in Go](internal/live/README.md#run-the-worker). `HORIZON_PREFIX` keeps its name, because it locates the queues of the real Horizon.
 - A change back to the PHP image needs no other step, but PHP does not run the jobs that wait in the Go queues. Change the image when `Settings` > `Workers` shows no waiting jobs. If no Go worker runs for more than an hour, the next one moves the jobs that were left to the failed jobs, and does not run them.
+
+- When the realtime or the terminal server cannot start, for example without `PUSHER_APP_SECRET`, the pages and the API still run, and the log has a `WARN` line. A crash of the server ends all four parts for about one second.
+- An invalid `API_RATE_LIMIT`, `API_FAILED_REQUEST_RATE_LIMIT` or `LOG_AUDIT_DAYS` gives an `ERROR` line, and the default applies.
+
+### Without web pages
+
+`COOLIFY_HEADLESS=true` in `.env` runs Coolify without the web interface. The API, MCP, the webhooks of the Git providers, the jobs and the schedule work as before. Each page, also the sign-in and the registration, answers 404.
+
+```bash
+docker exec coolify coolify api:token ci --abilities=root --days=90
+```
+
+This command enables the API and prints a token of the root user. A new installation needs `ROOT_USERNAME`, `ROOT_USER_EMAIL` and `ROOT_USER_PASSWORD` in `.env`, because nobody can register in the browser.
+
+- The realtime server still runs, because the health check of the container and the worker use it. The terminal server also runs, but it refuses every connection, because no page confirms the login.
+- The steps that need a browser do not work: SSO, the redirects while you create or install a GitHub App or connect GitLab and Gitea, and the links in emails.
+- Remove the variable and restart the container to get the pages back.
 
 `scripts/test-go-image [image]` builds and checks this image. The [upgrade test](../docs/upgrade-test.md#test-the-image-without-php) runs an upgrade, a rollback and a new installation in a VM.
 
@@ -68,7 +94,7 @@ You need Go 1.27.5 with a C compiler, PHP with the PostgreSQL and Redis extensio
 
 | Script | Compares |
 | --- | --- |
-| `scripts/test-laravel-go` | Runs all Go tests with the race detector. Compares the first API routes, limits, blocks and audit events. |
+| `scripts/test-laravel-go` | Runs all Go tests with the race detector. `internal/sqlcheck` lets PostgreSQL check the fixed SQL. Compares the first API routes, limits, blocks and audit events. |
 | `scripts/test-laravel-go-extended [group...]` | All other `GET` routes of the API |
 | `scripts/test-laravel-go-writes [area...]` | API routes that change something, webhooks and MCP tools |
 | `scripts/test-laravel-go-live-jobs [area...]` | Jobs and actions. Also `handoff`, `scheduler`, `notifications` and `drain`, one for each run. |
@@ -103,7 +129,7 @@ Use a disposable database that PHP migrated. The programs do not read `.env`, an
 
 ```bash
 cd backend
-go run . --port 8081
+go run ./cmd/coolify api --port 8081
 ```
 
 | Variable | Meaning |
@@ -130,6 +156,7 @@ go run . --port 8081
 - Go looks up DNS records for each request. PHP keeps the answers for 60 seconds.
 - For PuTTY and XML keys, and for curves outside the Go standard library, Go shows `Error loading private key` as the public key.
 - The download of a backup answers `404 Backup not found.` for a backup that does not exist and for one that the user cannot see.
+- Go refuses a second start of a service from the moment that the first request arrives. PHP refuses it only when the first start has its activity.
 - The template page of a service shows the Compose files only to users with write access to the service.
 - A refused Compose file of a service is never stored, also when the service has no configuration hash yet.
 - A team that requires two-factor authentication is closed for a user without it, also while the session of the user has another team open. PHP checks only the team of the session.

@@ -28,7 +28,7 @@ func (p *Proxy) Restart() error {
 		return errors.Join(failure, err)
 	}
 	p.updated(nil)
-	if err := cache.Forget(p.U.Ctx, dashboardKey(p.Server.ID())); err != nil {
+	if err := cache.Forget(p.U.Ctx, dashboardKey(p.State.ID)); err != nil {
 		return errors.Join(failure, err)
 	}
 	return errors.Join(failure, p.U.Commit())

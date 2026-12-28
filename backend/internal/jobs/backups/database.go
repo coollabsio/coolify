@@ -25,6 +25,7 @@ import (
 	"app/internal/schedule"
 	"app/internal/stopping"
 	"app/internal/throttle"
+	"app/models"
 )
 
 const (
@@ -134,7 +135,7 @@ func (r *databaseRun) update(ctx context.Context, values *apiwrite.Map) error {
 	if r.execution == 0 {
 		return nil
 	}
-	return updateRow(ctx, r.Deps, backupstorage.Database.Execution, r.execution, values)
+	return updateRow[models.ScheduledDatabaseBackupExecution](ctx, r.Deps, r.execution, values)
 }
 
 // left is the rest of the backup timeout, which limits the complete run.
@@ -174,13 +175,7 @@ func (r *databaseRun) run(ctx context.Context) error {
 	}
 	if team == nil {
 		r.skipped("team_not_found")
-		return r.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-			rec, err := u.Load("scheduled_database_backup", "id = $1", r.id)
-			if err != nil || rec == nil {
-				return err
-			}
-			return u.Delete(rec)
-		})
+		return deleteRow[models.ScheduledDatabaseBackup](ctx, r.Deps, r.id)
 	}
 	r.team = team
 	if r.source, err = r.databaseSchedule.source(ctx); err != nil {
@@ -234,9 +229,9 @@ func (r *databaseRun) run(ctx context.Context) error {
 // failStale is markStaleExecutionsAsFailed().
 func (r *databaseRun) failStale(ctx context.Context) error {
 	return r.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		stale, err := u.List(backupstorage.Database.Execution, "created_at DESC", "scheduled_database_backup_id = $1 AND status = 'running' AND created_at < $2", r.id, stamp(r.Now().Add(-2*seconds(r.timeout))))
-		for _, rec := range stale {
-			if err := errors.Join(rec.Fill(apiwrite.M("status", "failed", "message", "Marked as failed - backup execution exceeded maximum allowed time", "finished_at", stamp(r.Now()))), u.Save(rec)); err != nil {
+		stale, err := models.List[models.ScheduledDatabaseBackupExecution](u.Ctx, "created_at DESC", "scheduled_database_backup_id = $1 AND status = 'running' AND created_at < $2", r.id, stamp(r.Now().Add(-2*seconds(r.timeout))))
+		for _, execution := range stale {
+			if err := models.Update(u.Ctx, execution, apiwrite.M("status", "failed", "message", "Marked as failed - backup execution exceeded maximum allowed time", "finished_at", stamp(r.Now()))); err != nil {
 				return err
 			}
 		}
@@ -247,9 +242,8 @@ func (r *databaseRun) failStale(ctx context.Context) error {
 // busy finds an operation that could stop the dump or change the database during it.
 func (r *databaseRun) busy(ctx context.Context) (reason, message string, err error) {
 	if r.model == "ServiceDatabase" && r.source.ofApplication() {
-		var deploying bool
-		if err := r.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM application_deployment_queues WHERE application_id = $1 AND pull_request_id = 0 AND status IN ('queued', 'in_progress'))`,
-			itoa(apiwrite.Int(r.source.Raw("application_id")))).Scan(&deploying); err != nil {
+		deploying, err := models.Exists[models.ApplicationDeploymentQueue](r.Write.Context(ctx), "application_id = $1 AND pull_request_id = 0 AND status IN ('queued', 'in_progress')", itoa(apiwrite.Int(r.source.Raw("application_id"))))
+		if err != nil {
 			return "", "", err
 		}
 		if deploying {
@@ -271,9 +265,9 @@ func (r *databaseRun) busy(ctx context.Context) (reason, message string, err err
 
 func (r *databaseRun) create(ctx context.Context, values *apiwrite.Map) error {
 	return r.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		rec, err := u.Create(backupstorage.Database.Execution, values)
+		execution, err := models.Create[models.ScheduledDatabaseBackupExecution](u.Ctx, values)
 		if err == nil {
-			r.execution = rec.ID()
+			r.execution = execution.ID
 		}
 		return err
 	})
@@ -385,8 +379,8 @@ func (r *databaseRun) inDirectory(ctx context.Context, databases []sql.NullStrin
 		r.container, r.directory = "coolify-db", backupstorage.Root+"/coolify/coolify-db-"+php.Slug(r.server.IP)
 		return []sql.NullString{named("coolify")}, nil
 	}
-	var team string
-	if err := r.DB.QueryRowContext(ctx, `SELECT name FROM teams WHERE id = $1`, *r.team).Scan(&team); err != nil {
+	team, err := teamName(ctx, r.Deps, *r.team)
+	if err != nil {
 		return nil, err
 	}
 	r.directory = fmt.Sprintf("%s/databases/%s-%d/%s", backupstorage.Root, php.Slug(team), *r.team, r.directory)
@@ -554,8 +548,8 @@ func (r *databaseRun) newExecutionUUID(ctx context.Context) error {
 			return err
 		}
 		r.executionUUID = executionID(ctx, 16) + id[:8]
-		var exists bool
-		if err := r.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM scheduled_database_backup_executions WHERE uuid = $1)`, r.executionUUID).Scan(&exists); err != nil || !exists {
+		exists, err := models.Exists[models.ScheduledDatabaseBackupExecution](r.Write.Context(ctx), "uuid=$1", r.executionUUID)
+		if err != nil || !exists {
 			return err
 		}
 	}
@@ -773,7 +767,7 @@ func (r *databaseRun) upload(ctx context.Context) (string, error) {
 		if r.storage.Valid {
 			previous = itoa(r.storage.Int64)
 		}
-		if err := updateRow(ctx, r.Deps, "scheduled_database_backup", r.id, apiwrite.M("save_s3", false, "s3_storage_id", nil)); err != nil {
+		if err := updateRow[models.ScheduledDatabaseBackup](ctx, r.Deps, r.id, apiwrite.M("save_s3", false, "s3_storage_id", nil)); err != nil {
 			return "", err
 		}
 		r.saveS3 = false
@@ -792,7 +786,7 @@ func (r *databaseRun) upload(ctx context.Context) (string, error) {
 			failures = append(failures, storage.Name+": "+text)
 		}
 		if err := r.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-			_, err := u.Create(backupstorage.Database.Replica, apiwrite.M("execution_id", r.execution, "s3_storage_id", storage.ID, "s3_uploaded", uploadErr == nil, "message", message))
+			_, err := models.Create[models.DatabaseBackupS3Replica](u.Ctx, apiwrite.M("execution_id", r.execution, "s3_storage_id", storage.ID, "s3_uploaded", uploadErr == nil, "message", message))
 			return err
 		}); err != nil {
 			failures = append(failures, storage.Name+": "+r.hide(ctx, err.Error()))
@@ -916,18 +910,18 @@ func databaseBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMess
 	count := 0
 	text := b.redact(ctx, source, fmt.Sprintf("Job permanently failed after %d attempts: %s", live.Attempt(ctx), message))
 	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		executions, err := u.List(backupstorage.Database.Execution, "id", "scheduled_database_backup_id = $1 AND uuid LIKE $2", b.id, executionID(ctx, 16)+"%")
+		executions, err := models.List[models.ScheduledDatabaseBackupExecution](u.Ctx, "id", "scheduled_database_backup_id = $1 AND uuid LIKE $2", b.id, executionID(ctx, 16)+"%")
 		count = len(executions)
-		for _, rec := range executions {
-			if status := rec.Text("status"); status == "success" || status == "failed" {
+		for _, execution := range executions {
+			if execution.Status == "success" || execution.Status == "failed" {
 				continue
 			}
 			name := "unknown"
-			if rec.Raw("database_name") != nil {
-				name = rec.Text("database_name")
+			if execution.DatabaseName != nil {
+				name = *execution.DatabaseName
 			}
 			names = append(names, name)
-			if err := errors.Join(rec.Fill(apiwrite.M("status", "failed", "message", text, "size", int64(0), "filename", nil, "finished_at", stamp(d.Now()))), u.Save(rec)); err != nil {
+			if err := models.Update(u.Ctx, execution, apiwrite.M("status", "failed", "message", text, "size", int64(0), "filename", nil, "finished_at", stamp(d.Now()))); err != nil {
 				return err
 			}
 		}

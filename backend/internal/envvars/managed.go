@@ -11,6 +11,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/config"
+	"app/models"
 )
 
 // guard is ManagedResources::guardVariable(): a resource that a coolify.json file manages keeps its
@@ -58,13 +60,13 @@ func (o *Owner) managedReason() (string, error) {
 	if o.Raw("config_key") == nil {
 		return "", nil
 	}
-	links, err := o.unit.List("environment_config_link", "id", "environment_id=$1", o.Environment)
-	if err != nil || len(links) == 0 || links[0].Raw("suspended_at") != nil {
+	links, err := models.List[models.EnvironmentConfigLink](o.unit.Ctx, "id", "environment_id=$1", o.Environment)
+	if err != nil || len(links) == 0 || links[0].SuspendedAt != nil {
 		return "", err
 	}
 	where := "the API"
-	if links[0].Text("mode") == "git" {
-		where = links[0].Text("file_path") + " on " + links[0].Text("branch")
+	if links[0].Mode == "git" {
+		where = links[0].FilePath + " on " + deref(links[0].Branch)
 	}
 	return "Managed by coolify.json (" + where + "). Change the file, or ask a team admin to suspend the link.", nil
 }
@@ -100,11 +102,7 @@ func (o *Owner) IsGenerated(key string) (bool, error) {
 
 // templates reads the file each time, because another program of Coolify replaces it.
 func templates() (map[string]struct{ Envs string }, error) {
-	root := os.Getenv("COOLIFY_ROOT")
-	if root == "" {
-		root = ".."
-	}
-	raw, err := os.ReadFile(filepath.Join(root, "templates", "service-templates-latest.json"))
+	raw, err := os.ReadFile(filepath.Join(config.Get().Paths.Root, "templates", "service-templates-latest.json"))
 	if err != nil {
 		return nil, err
 	}

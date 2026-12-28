@@ -5,6 +5,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/phpvalue"
+	"app/models"
 )
 
 // ResourceConflicts is checkDomainUsage(resource: $resource): the resources of the team and the instance itself that use one
@@ -16,7 +18,7 @@ func ResourceConflicts(u *apiwrite.Unit, wanted []string, except *apiwrite.Recor
 	}
 	conflicts := []any{}
 	const inTeam = "(SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1)"
-	applications, err := u.List("application", "id", "environment_id IN "+inTeam+" AND uuid<>$2", team, except.UUID())
+	applications, err := models.List[models.Application](u.Ctx, "id", "environment_id IN "+inTeam+" AND uuid<>$2", team, except.UUID())
 	if err != nil {
 		return nil, err
 	}
@@ -30,38 +32,38 @@ func ResourceConflicts(u *apiwrite.Unit, wanted []string, except *apiwrite.Recor
 			if !keys[conflictKey(entry.domain)] {
 				continue
 			}
-			conflict, err := describe(u, viewer, app, "application", entry.domain, entry.service)
+			conflict, err := describe(u, viewer, app.Name, app.UUID, app.EnvironmentID, "application", entry.domain, entry.service)
 			if err != nil {
 				return nil, err
 			}
 			conflicts = append(conflicts, conflict)
 		}
 	}
-	parts, err := u.List("service_application", "id", "fqdn<>'' AND service_id IN (SELECT id FROM services WHERE deleted_at IS NULL AND environment_id IN "+inTeam+") AND uuid<>$2", team, except.UUID())
+	parts, err := models.List[models.ServiceApplication](u.Ctx, "id", "fqdn<>'' AND service_id IN (SELECT id FROM services WHERE deleted_at IS NULL AND environment_id IN "+inTeam+") AND uuid<>$2", team, except.UUID())
 	if err != nil {
 		return nil, err
 	}
 	for _, part := range parts {
-		for domain := range strings.SplitSeq(part.Text("fqdn"), ",") {
+		for domain := range strings.SplitSeq(phpvalue.OrEmpty(part.FQDN), ",") {
 			if domain = withoutSlash(domain); domain == "" || !keys[conflictKey(domain)] {
 				continue
 			}
-			service, err := u.Load("service", "id=$1", part.Raw("service_id"))
+			service, err := models.Lock[models.Service](u.Ctx, part.ServiceID)
 			if err != nil {
 				return nil, err
 			}
-			conflict, err := describe(u, viewer, service, "service", domain, "")
+			conflict, err := describe(u, viewer, service.Name, service.UUID, service.EnvironmentID, "service", domain, "")
 			if err != nil {
 				return nil, err
 			}
 			conflicts = append(conflicts, conflict)
 		}
 	}
-	var instance string
-	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT COALESCE(fqdn,'') FROM instance_settings WHERE id=0").Scan(&instance); err != nil {
+	instance, err := models.Value[models.InstanceSettings, *string](u.Ctx, "fqdn", "id=0")
+	if err != nil {
 		return nil, err
 	}
-	if domain := withoutSlash(instance); php.Truthy(instance) && keys[conflictKey(domain)] {
+	if domain := withoutSlash(phpvalue.OrEmpty(instance)); php.Truthy(phpvalue.OrEmpty(instance)) && keys[conflictKey(domain)] {
 		conflicts = append(conflicts, apiwrite.M("domain", domain, "resource_name", "Coolify Instance", "resource_link", "#", "resource_type", "instance",
 			"message", "Domain "+domain+" is already in use by this Coolify instance"))
 	}
@@ -70,7 +72,10 @@ func ResourceConflicts(u *apiwrite.Unit, wanted []string, except *apiwrite.Recor
 
 // Of are the domains of an application, also of the services of its Compose file, for ResourceConflicts.
 func Of(u *apiwrite.Unit, app *apiwrite.Record) ([]string, error) {
-	entries, err := applicationEntries(&apiwrite.Call{Unit: u}, app)
+	entries, err := applicationEntries(&apiwrite.Call{Unit: u}, &models.Application{
+		ID: app.ID(), BuildPack: app.Text("build_pack"), CustomLabels: new(app.Text("custom_labels")),
+		FQDN: new(app.Text("fqdn")), DockerComposeDomains: new(app.Text("docker_compose_domains")),
+	})
 	urls := []string{}
 	for _, entry := range entries {
 		urls = append(urls, entry.domain)

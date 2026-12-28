@@ -49,7 +49,7 @@ func (d *deployment) buildImage() {
 		d.line("To check the current progress, click on Show Debug Logs.")
 	}
 
-	static := yes(d.setting, "is_static")
+	static := d.setting.IsStatic
 	if static && php.Truthy(d.application.Text("static_image")) {
 		d.pullLatestImage(d.staticImage())
 		d.line("Continuing with the building process.")
@@ -73,7 +73,7 @@ func (d *deployment) buildImage() {
 
 // mainBuild is the build of the source. A static site copies its files into the production image later.
 func (d *deployment) mainBuild() imageBuild {
-	static := yes(d.setting, "is_static")
+	static := d.setting.IsStatic
 	b := imageBuild{image: d.productionImageName, file: d.workdir + d.dockerfileLocation, flags: d.buildTarget + " "}
 	if static {
 		b.image = d.buildImageName

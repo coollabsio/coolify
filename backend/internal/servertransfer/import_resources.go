@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/dockerconf"
 	"app/internal/secretmanager"
+	"app/models"
 )
 
 // uuidExists checks the tables of all resource types: a resource is found by its uuid alone, whatever its type.
@@ -45,10 +46,10 @@ func columns(kind string, attributes any, without ...string) *apiwrite.Map {
 }
 
 // place sets where a resource belongs, and its status: adopt mode keeps the one of the running containers.
-func (i *importer) place(attributes *apiwrite.Map, payload *apiwrite.Map, uuid string, environment *apiwrite.Record) {
+func (i *importer) place(attributes *apiwrite.Map, payload *apiwrite.Map, uuid string, environment *models.Environment) {
 	destination := i.destination(payload.Get("destination_uuid"))
 	attributes.Set("uuid", uuid)
-	attributes.Set("environment_id", environment.ID())
+	attributes.Set("environment_id", environment.ID)
 	attributes.Set("destination_id", destination.ID())
 	attributes.Set("destination_type", destination.Model.Class)
 }
@@ -81,7 +82,7 @@ func (i *importer) keepParser(record *apiwrite.Record, attributes *apiwrite.Map)
 
 var gitLabels = map[string]string{"github_app": "GitHub App", "gitlab_app": "GitLab App", "gitea_app": "Gitea App"}
 
-func (i *importer) application(payload *apiwrite.Map, environment *apiwrite.Record) {
+func (i *importer) application(payload *apiwrite.Map, environment *models.Environment) {
 	uuid := i.resourceUUID(payload, "application")
 	attributes := columns("application", payload.Get("attributes"), "id", "environment_id", "destination_id", "destination_type", "source_id", "source_type", "private_key_id")
 	// A bundle without the flag is from a version whose health check did not check the text.
@@ -166,7 +167,7 @@ func databaseKind(payload *apiwrite.Map) string {
 	return apiwrite.Databases[at]
 }
 
-func (i *importer) database(payload *apiwrite.Map, environment *apiwrite.Record) {
+func (i *importer) database(payload *apiwrite.Map, environment *models.Environment) {
 	kind := databaseKind(payload)
 	if kind == "" {
 		panic(stop{Problem("Unsupported database type: " + text1(payload.Get("type")))})
@@ -190,7 +191,7 @@ func (i *importer) database(payload *apiwrite.Map, environment *apiwrite.Record)
 	i.count("databases", 1)
 }
 
-func (i *importer) service(payload *apiwrite.Map, environment *apiwrite.Record) {
+func (i *importer) service(payload *apiwrite.Map, environment *models.Environment) {
 	uuid := i.resourceUUID(payload, "service")
 	attributes := columns("service", payload.Get("attributes"), "id", "environment_id", "destination_id", "destination_type", "server_id")
 	i.place(attributes, payload, uuid, environment)
@@ -399,12 +400,12 @@ func (i *importer) tags(list any, resource *apiwrite.Record) {
 		if name == "" {
 			continue
 		}
-		tag := i.find("tag", "team_id=$1 AND name=$2", i.Team, name)
+		tag := must(models.First[models.Tag](i.Ctx, "id", "team_id=$1 AND name=$2", i.Team, name))
 		if tag == nil {
-			tag = i.create("tag", i.kept("tag", sent.Map), apiwrite.M("name", name, "team_id", i.Team))
+			tag = must(models.Create[models.Tag](i.Ctx, apiwrite.M("uuid", i.kept("tag", sent.Map), "name", name, "team_id", i.Team)))
 		}
 		must(i.Tx.ExecContext(i.Ctx, `INSERT INTO taggables (tag_id,taggable_id,taggable_type) SELECT $1,$2,$3::text
- WHERE NOT EXISTS (SELECT 1 FROM taggables WHERE tag_id=$1 AND taggable_id=$2 AND taggable_type=$3)`, tag.ID(), resource.ID(), resource.Model.Class))
+ WHERE NOT EXISTS (SELECT 1 FROM taggables WHERE tag_id=$1 AND taggable_id=$2 AND taggable_type=$3)`, tag.ID, resource.ID(), resource.Model.Class))
 	}
 }
 
@@ -564,7 +565,7 @@ func (i *importer) previews(list []item, application *apiwrite.Record) {
 		}
 		i.remember("preview", text1(get(sent.Map, "uuid", preview.UUID())), preview)
 		// A second import of the same preview keeps its volumes.
-		if created || !must(i.Exists("local_persistent_volumes WHERE resource_type=$1 AND resource_id=$2", preview.Model.Class, preview.ID())) {
+		if created || !must(models.Exists[models.LocalPersistentVolume](i.Ctx, "resource_type=$1 AND resource_id=$2", preview.Model.Class, preview.ID())) {
 			i.volumes(sent.Get("persistent_storages"), preview)
 		}
 	}

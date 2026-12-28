@@ -31,7 +31,7 @@ func templateLink(c *apiwrite.Call, more ...apiwrite.FieldRules) (*projectconfig
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	return projectconfig.UnsavedGitLink(c, environment.Record, in)
+	return projectconfig.UnsavedGitLink(c, environment.ID(), in)
 }
 
 // PlanTemplate shows what the file of a repository would create one time in an environment.
@@ -43,7 +43,7 @@ func PlanTemplate(c *apiwrite.Call) (*apiwrite.Response, error) {
 	refused := func(message string, errors any) (*apiwrite.Response, error) {
 		return nil, apiwrite.Fail(422, apiwrite.M("message", message, "errors", errors))
 	}
-	environment, err := c.Find("environment", link.Environment.UUID())
+	environment, err := c.Find("environment", link.Environment.UUID)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func PlanTemplate(c *apiwrite.Call) (*apiwrite.Response, error) {
 	case errors.As(err, &unreadable), errors.As(err, &reason):
 		return refused(err.Error(), []any{})
 	case err != nil:
-		log.Printf("config template: cannot plan environment %d", link.Environment.ID())
+		log.Printf("config template: cannot plan environment %d", link.Environment.ID)
 		return refused("Coolify could not read coolify.json.", []any{})
 	}
 	view := template.Plan.View()
@@ -77,7 +77,7 @@ func CreateTemplate(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	environment, err := c.Find("environment", link.Environment.UUID())
+	environment, err := c.Find("environment", link.Environment.UUID)
 	if err != nil {
 		return nil, err
 	}

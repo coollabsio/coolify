@@ -7,14 +7,11 @@ import (
 	"database/sql"
 	"errors"
 	"log"
-	"net/http"
-	"os"
-	"regexp"
-	"strconv"
-	"strings"
+	"slices"
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/cryptreader"
 	"app/internal/identity"
 	"app/internal/inertia"
@@ -22,6 +19,7 @@ import (
 	"app/internal/websession"
 
 	"github.com/redis/go-redis/v9"
+	laravel "go.laravel.com/config"
 	"go.laravel.com/crypt"
 )
 
@@ -34,37 +32,11 @@ type Config struct {
 	PasswordTimeout time.Duration
 }
 
-// Setting is env(): an unset or null variable gives the fallback.
-func Setting(name, fallback string) string {
-	value, ok := os.LookupEnv(name)
-	if !ok || value == "null" || value == "(null)" {
-		return fallback
-	}
-	if value == "empty" || value == "(empty)" {
-		return ""
-	}
-	return value
-}
-
-func flag(name string, fallback bool) bool {
-	switch strings.ToLower(Setting(name, strconv.FormatBool(fallback))) {
-	case "true", "(true)", "1", "on", "yes":
-		return true
-	}
-	return false
-}
-
-var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
-
-func slug(name string) string {
-	return strings.Trim(notSlug.ReplaceAllString(strings.ToLower(name), "_"), "_")
-}
-
 // LoadConfig reads the environment. It refuses the settings that Go cannot serve, so that a wrong runtime does not
 // start with other sessions than PHP.
 func LoadConfig() (Config, error) {
-	c := Config{Env: Setting("APP_ENV", "production"), Name: Setting("APP_NAME", "Laravel"), Key: os.Getenv("APP_KEY"), Version: os.Getenv("COOLIFY_VERSION"),
-		UIStack: Setting("UI_STACK", ""), CachePrefix: Setting("REDIS_PREFIX", "") + Setting("CACHE_PREFIX", ""),
+	s := config.Get()
+	c := Config{Env: string(s.App.Env), Name: s.App.Name, Key: s.App.Key, Version: s.Version, UIStack: s.UIStack, CachePrefix: s.CachePrefix,
 		PasswordTimeout: 10800 * time.Second}
 	// Without PHP nobody else reads the sessions, so an old setting must not keep Coolify down. The users sign in again.
 	unsupported := func(bad bool, reason string) error {
@@ -78,41 +50,23 @@ func LoadConfig() (Config, error) {
 		return nil
 	}
 	if err := cmp.Or(
-		unsupported(Setting("SESSION_DRIVER", "database") != "database", "SESSION_DRIVER must be database"),
-		unsupported(Setting("SESSION_SERIALIZATION", "php") != "php" || !flag("SESSION_ENCRYPT", true), "sessions must be encrypted PHP payloads"),
-		unsupported(Setting("ASSET_URL", "") != "", "ASSET_URL is not supported"),
+		unsupported(!slices.Contains([]string{"database", "redis"}, s.Session.Driver), "SESSION_DRIVER must be database or redis"),
+		unsupported(s.Session.Driver == "redis" && (!slices.Contains([]string{"", "redis"}, s.Sessions.Store) ||
+			!slices.Contains([]string{"", "default", "cache"}, s.Session.Connection)), "SESSION_STORE must be redis, and SESSION_CONNECTION default or cache"),
+		unsupported(s.Sessions.Serialization != "php" || !s.Session.Encrypt, "sessions must be encrypted PHP payloads"),
+		unsupported(s.App.AssetURL != "", "ASSET_URL is not supported"),
 	); err != nil {
 		return c, err
-	}
-	if !flag("SELF_HOSTED", true) && !Cloud() {
-		// The start command computes COOLIFY_CLOUD. Without it, Go would open Coolify Cloud to teams without a plan.
-		return c, errors.New("COOLIFY_CLOUD must be true when SELF_HOSTED is false")
 	}
 	if c.Version == "" {
 		return c, errors.New("COOLIFY_VERSION is required")
 	}
-	minutes, err := strconv.Atoi(Setting("SESSION_LIFETIME", "10080"))
-	if err != nil || minutes < 1 {
-		return c, errors.New("SESSION_LIFETIME must be a number of minutes")
+	c.Session = websession.Config{Cookie: s.Session.Cookie, Path: s.Session.Path, Domain: s.Session.Domain, SameSite: s.Session.SameSite,
+		HTTPOnly: s.Session.HTTPOnly, Partitioned: s.Sessions.Partitioned, Lifetime: s.Session.Lifetime}
+	if s.Session.Secure != laravel.SecureAuto {
+		secure := s.Session.Secure == laravel.SecureAlways
+		c.Session.Secure = &secure
 	}
-	s := websession.Config{Cookie: Setting("SESSION_COOKIE", slug(c.Name)+"_session"), Path: Setting("SESSION_PATH", "/"), Domain: Setting("SESSION_DOMAIN", ""),
-		HTTPOnly: flag("SESSION_HTTP_ONLY", true), Partitioned: flag("SESSION_PARTITIONED_COOKIE", false), Lifetime: time.Duration(minutes) * time.Minute}
-	switch strings.ToLower(Setting("SESSION_SAME_SITE", "lax")) {
-	case "lax":
-		s.SameSite = http.SameSiteLaxMode
-	case "strict":
-		s.SameSite = http.SameSiteStrictMode
-	case "none":
-		s.SameSite = http.SameSiteNoneMode
-	case "":
-	default:
-		return c, errors.New("SESSION_SAME_SITE is not supported")
-	}
-	if Setting("SESSION_SECURE_COOKIE", "") != "" {
-		secure := flag("SESSION_SECURE_COOKIE", false)
-		s.Secure = &secure
-	}
-	c.Session = s
 	return c, nil
 }
 
@@ -159,8 +113,12 @@ func New(config Config, db *sql.DB, client *redis.Client, table *Table) (*App, e
 	if err != nil {
 		return nil, err
 	}
+	sessions, err := websession.RedisFromEnv()
+	if err != nil {
+		return nil, err
+	}
 	a := &App{Config: config, DB: db, Redis: client, Crypt: e, Table: table, Now: time.Now, handlers: map[string]Handler{}}
-	a.Sessions = &websession.Store{DB: db, Crypt: e, Lifetime: config.Session.Lifetime, Now: func() time.Time { return a.Now() }}
+	a.Sessions = &websession.Store{DB: db, Redis: sessions, Crypt: e, Lifetime: config.Session.Lifetime, Now: func() time.Time { return a.Now() }}
 	go identity.AbsentPassword()
 	return a, nil
 }

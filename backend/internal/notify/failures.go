@@ -11,6 +11,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/remote"
+	"app/models"
 )
 
 const failureThreshold = 3
@@ -102,7 +103,7 @@ func RecordFailure(ctx context.Context, d *live.Deps, channel string, id int64, 
 	return d.Queue.Push(ctx, handoff.Job{Class: generalNotification, Args: handoff.Args{
 		"notifiable": handoff.Model("Team", team), "success": false,
 		"message": fmt.Sprintf("%s notifications were disabled after %d failed deliveries in a row.\nReason: %s\nPlease fix the settings and enable %s notifications again: %s/notifications/%s",
-			about.label, failureThreshold, reason, about.label, BaseURL(instance), channel),
+			about.label, failureThreshold, reason, about.label, BaseURLOf(instance), channel),
 	}})
 }
 
@@ -113,8 +114,7 @@ const generalNotification = `App\Notifications\Internal\GeneralNotification`
 
 // Internal is send_internal_notification(). It ignores its own errors.
 func Internal(ctx context.Context, d *live.Deps, message string) {
-	var found int
-	if d.DB.QueryRowContext(ctx, "SELECT 1 FROM teams WHERE id = 0").Scan(&found) != nil {
+	if found, err := models.Exists[models.Team](d.Write.Context(ctx), "id=0"); err != nil || !found {
 		return
 	}
 	if d.Queue.Push(context.WithoutCancel(ctx), handoff.Job{Class: generalNotification, Args: handoff.Args{"notifiable": handoff.Model("Team", 0), "message": message}}) != nil {
@@ -132,7 +132,7 @@ func mailAdmins(ctx context.Context, d *live.Deps, team int64, channel, reason s
 		return err
 	}
 	mail := email("Coolify: "+channel+" notifications were disabled", "notification-channel-disabled",
-		"channel", channel, "failures", failureThreshold, "reason", reason, "url", BaseURL(instance)+"/notifications/"+strings.ToLower(channel))
+		"channel", channel, "failures", failureThreshold, "reason", reason, "url", BaseURLOf(instance)+"/notifications/"+strings.ToLower(channel))
 	for _, address := range addresses {
 		if err := SendInstance(ctx, d, instance, mail, true, address, ""); err != nil {
 			return err

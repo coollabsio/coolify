@@ -1,6 +1,9 @@
 package servers
 
-import "app/internal/apiwrite"
+import (
+	"app/internal/apiwrite"
+	"app/models"
+)
 
 // localhost refuses a tunnel for the server that runs Coolify.
 func localhost(server *apiwrite.Resource) error {
@@ -11,11 +14,8 @@ func localhost(server *apiwrite.Resource) error {
 }
 
 // setTunnel returns true when it restored the address that the server had before the tunnel.
-func setTunnel(c *apiwrite.Call, server *apiwrite.Resource, settings *apiwrite.Record, enabled bool) (restored bool, err error) {
-	if err := settings.Set("is_cloudflare_tunnel", enabled); err != nil {
-		return false, err
-	}
-	if err := c.Save(settings); err != nil || enabled {
+func setTunnel(c *apiwrite.Call, server *apiwrite.Resource, settings *models.ServerSetting, enabled bool) (restored bool, err error) {
+	if err := models.Update(c.Ctx, settings, apiwrite.M("is_cloudflare_tunnel", enabled)); err != nil || enabled {
 		return false, err
 	}
 	previous := server.Get("ip_previous")
@@ -60,7 +60,7 @@ func SwitchTunnel(enabled bool) apiwrite.Handler {
 		if err := localhost(server); err != nil {
 			return nil, err
 		}
-		settings, err := c.ServerSettings(server.ID())
+		settings, err := models.SettingsOf(c.Ctx, server.ID())
 		if err != nil {
 			return nil, err
 		}

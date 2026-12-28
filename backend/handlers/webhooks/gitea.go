@@ -9,6 +9,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/gitevents"
 	"app/internal/phpvalue"
+	"app/models"
 )
 
 // Gitea is Webhook\Gitea::normal(): the webhook of a connected Gitea or Forgejo application.
@@ -32,15 +33,15 @@ func gitea(d *delivery) (*apiwrite.Response, error) {
 		signature = d.sha256Signature()
 	}
 	reason, message := "webhook_signature_missing", "Missing webhook signature."
-	var source *apiwrite.Record
+	var source *models.GiteaApp
 	if signature != "" {
 		reason, message = "invalid_signature", "Invalid webhook signature."
-		sources, err := d.List("gitea_app", "id", "webhook_secret IS NOT NULL")
+		sources, err := models.List[models.GiteaApp](d.Ctx, "id", "webhook_secret IS NOT NULL")
 		if err != nil {
 			return nil, err
 		}
 		for _, app := range sources {
-			if secret := app.Text("webhook_secret"); source == nil && !apiwrite.Blank(secret) && equal(sign(d.body, secret), signature) {
+			if secret := app.WebhookSecret.Text(d.Crypt); source == nil && !apiwrite.Blank(secret) && equal(sign(d.body, secret), signature) {
 				source = app
 			}
 		}
@@ -56,7 +57,7 @@ func gitea(d *delivery) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	if event == "push" {
-		return d.appPush("gitea", &gitSource{giteaApp, source.ID()}, repository, "repository.full_name")
+		return d.appPush("gitea", &gitSource{giteaApp, source.ID}, repository, "repository.full_name")
 	}
 	base := gitevents.Text(d.payload.get("pull_request.base.ref"))
 	if !apiwrite.Bool(gitevents.Text(d.payload.get("pull_request.head.ref"))) || !apiwrite.Bool(base) {
@@ -67,7 +68,7 @@ func gitea(d *delivery) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	// Unlike GitLab, a closed pull request also needs the branch of the application.
-	return d.appPullRequest(" AND git_branch=$4", []any{source.ID(), giteaApp, repository, base}, pr,
+	return d.appPullRequest(" AND git_branch=$4", []any{source.ID, giteaApp, repository, base}, pr,
 		slices.Contains(giteaDeploys, pr.action), pr.action == "closed", "PR title contains [skip cd] or [skip ci].")
 }
 

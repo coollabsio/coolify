@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
+	"app/models"
 )
 
 // Line is one variable of a .env text. Value has no quotes, and Comment is the comment after the value.
@@ -213,14 +214,14 @@ func DevViewValue(value string) (string, bool) {
 }
 
 // DevViewLine is formatEnvVariableForDevView().
-func DevViewLine(u *apiwrite.Unit, variable *apiwrite.Record, canViewValue, withContainers bool) (string, error) {
-	key := variable.Text("key")
+func DevViewLine(u *apiwrite.Unit, variable *models.EnvironmentVariable, canViewValue, withContainers bool) (string, error) {
+	key := variable.Key
 	switch {
 	case !canViewValue:
 		return key + "=(Hidden, only admins can view)", nil
-	case apiwrite.Bool(variable.Raw("is_shown_once")):
+	case variable.IsShownOnce:
 		return key + "=(Locked Secret, delete and add again to change)", nil
-	case apiwrite.Bool(variable.Raw("is_multiline")):
+	case variable.IsMultiline:
 		return key + "=(Multiline environment variable, edit in normal view)", nil
 	}
 	stored, err := Value(u, variable)
@@ -232,8 +233,9 @@ func DevViewLine(u *apiwrite.Unit, variable *apiwrite.Record, canViewValue, with
 		return key + "=(Value cannot be shown in this view, edit in normal view)", nil
 	}
 	var set []string
+	current := map[string]bool{"literal": variable.IsLiteral, "buildtime": variable.IsBuildtime, "runtime": variable.IsRuntime}
 	for _, flag := range flags {
-		if apiwrite.Bool(variable.Raw("is_"+flag.name)) == flag.fallback {
+		if current[flag.name] == flag.fallback {
 			continue
 		}
 		if flag.fallback {
@@ -242,7 +244,7 @@ func DevViewLine(u *apiwrite.Unit, variable *apiwrite.Record, canViewValue, with
 			set = append(set, flag.name)
 		}
 	}
-	if services := variable.Get("compose_services"); withContainers && services != nil {
+	if services := variable.ComposeServices.Decode(); withContainers && services != nil {
 		var names []string
 		list, _ := services.([]any)
 		for _, name := range list {
@@ -257,12 +259,12 @@ func DevViewLine(u *apiwrite.Unit, variable *apiwrite.Record, canViewValue, with
 }
 
 // FindID gives the variable with this ID, a production or a preview one, or nil.
-func (o *Owner) FindID(id int64) (*apiwrite.Record, error) {
+func (o *Owner) FindID(id int64) (*models.EnvironmentVariable, error) {
 	return o.load("resourceable_type=$1 AND resourceable_id=$2 AND id=$3", o.Model.Class, o.ID(), id)
 }
 
 // LegacyEscapingChanges is legacyEscapingChangesValue(): the container gets another value than the page shows.
-func (o *Owner) LegacyEscapingChanges(variable *apiwrite.Record) (bool, error) {
+func (o *Owner) LegacyEscapingChanges(variable *models.EnvironmentVariable) (bool, error) {
 	if exact, err := o.UsesExactEscaping(variable); err != nil || exact {
 		return false, err
 	}
@@ -276,7 +278,7 @@ func (o *Owner) LegacyEscapingChanges(variable *apiwrite.Record) (bool, error) {
 	}
 	value, stack := *resolved, o.isService() || o.isApplication()
 	switch {
-	case variable.Text("key") == "REDIS_PASSWORD" && slices.Contains([]string{"standalone_redis", "standalone_keydb", "standalone_dragonfly"}, o.Model.Type) && strings.Contains(value, "$"):
+	case variable.Key == "REDIS_PASSWORD" && slices.Contains([]string{"standalone_redis", "standalone_keydb", "standalone_dragonfly"}, o.Model.Type) && strings.Contains(value, "$"):
 		return true, nil
 	case isJSONDocument(value):
 		return strings.Contains(value, "$") || !o.isApplication() && strings.Contains(value, "\n"), nil

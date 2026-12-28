@@ -17,6 +17,7 @@ import (
 	"app/internal/sshkeys"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 var onboardingSteps = []string{"welcome", "explanation", "select-server-type", "private-key", "create-private-key", "create-server", "validate-server", "create-project", "create-resource"}
@@ -171,15 +172,11 @@ func (o *onboarding) failed(message string, errors, validation inertia.Props, ke
 }
 
 // ownKey is a private key of the team that the user can change.
-func (o *onboarding) ownKey(id *int64) (key *apiwrite.Record, err error) {
+func (o *onboarding) ownKey(id *int64) (*models.PrivateKey, error) {
 	if id == nil {
 		return nil, nil
 	}
-	err = o.c.Write(func(u *apiwrite.Unit) error {
-		key, err = u.Load("private_key", "id=$1 AND team_id=$2", *id, o.c.Team.ID)
-		return err
-	})
-	return key, err
+	return models.First[models.PrivateKey](o.c, "", "id=$1 AND team_id=$2", *id, o.c.Team.ID)
 }
 
 // server is the server of the progress: the server that runs Coolify, or a server of the team. It is nil without one.
@@ -188,10 +185,9 @@ func (o *onboarding) server() (*Server, error) {
 		return nil, nil
 	}
 	id := *o.state.server
-	var known bool
 	switch {
 	case o.state.serverType == "localhost" && id == 0:
-		if err := o.c.App.DB.QueryRowContext(o.c, `SELECT EXISTS(SELECT 1 FROM servers WHERE id=0 AND deleted_at IS NULL)`).Scan(&known); err != nil || !known {
+		if known, err := models.Exists[models.Server](o.c, "id=0"); err != nil || !known {
 			return nil, err
 		}
 		s, err := Load(o.c, o.c.App.DB, 0)
@@ -200,7 +196,7 @@ func (o *onboarding) server() (*Server, error) {
 		}
 		return s, s.Authorize(o.c)
 	case o.state.serverType == "remote" && id != 0:
-		if err := o.c.App.DB.QueryRowContext(o.c, `SELECT EXISTS(SELECT 1 FROM servers WHERE id=$1 AND team_id=$2 AND deleted_at IS NULL)`, id, o.c.Team.ID).Scan(&known); err != nil || !known {
+		if known, err := models.Exists[models.Server](o.c, "id=$1 AND team_id=$2", id, o.c.Team.ID); err != nil || !known {
 			return nil, err
 		}
 		return Load(o.c, o.c.App.DB, id)
@@ -276,15 +272,12 @@ func (o *onboarding) serverProps(s *Server) (any, error) {
 		return nil, nil
 	}
 	var public any
-	err := o.c.Write(func(u *apiwrite.Unit) error {
-		key, err := u.Load("private_key", "id=$1", s.Row.Get("private_key_id"))
-		if err == nil && key != nil {
-			public = privatekeys.PublicKey(key)
-		}
-		return err
-	})
+	key, err := models.First[models.PrivateKey](o.c, "", "id=$1", s.Row.Get("private_key_id"))
 	if err != nil {
 		return nil, err
+	}
+	if key != nil {
+		public = sshkeys.PublicKey(key.PrivateKey.Text(o.c.App.Crypt))
 	}
 	activity := o.c.Path("onboarding.activity", "uuid", s.UUID, "activity", "0")
 	return inertia.P("id", s.ID, "uuid", s.UUID, "name", s.Row.Get("name"), "ip", s.IP, "port", s.Port, "user", s.User, "publicKey", public,
@@ -310,7 +303,7 @@ func (o *onboarding) show(errors, validation inertia.Props, keepKeyFields bool) 
 				return nil, err
 			}
 			if key != nil {
-				keyID = key.ID()
+				keyID = key.ID
 			}
 		}
 		if state.keyType == "create" && !keepKeyFields {
@@ -377,22 +370,13 @@ func connection(reachable bool, attempts int64, activityURL any) inertia.Props {
 func (o *onboarding) providers() (inertia.Props, error) {
 	out := inertia.Props{}
 	for _, p := range [][3]string{{"hetzner", "hetzner", "Hetzner"}, {"vultr", "vultr", "Vultr"}, {"digital-ocean", "digitalocean", "DigitalOcean"}, {"hostinger", "hostinger", "Hostinger"}} {
-		rows, err := o.c.App.DB.QueryContext(o.c, `SELECT uuid,name,description FROM cloud_provider_tokens WHERE team_id=$1 AND provider=$2 ORDER BY id`, o.c.Team.ID, p[1])
+		list, err := models.List[models.CloudProviderToken](o.c, "id", "team_id=$1 AND provider=$2", o.c.Team.ID, p[1])
 		if err != nil {
 			return nil, err
 		}
 		tokens := []inertia.Props{}
-		for rows.Next() {
-			var uuid string
-			var name, description *string
-			if err := rows.Scan(&uuid, &name, &description); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			tokens = append(tokens, inertia.P("uuid", uuid, "name", name, "description", description, "url", o.c.Path("server.create.token", "type", p[0], "token_uuid", uuid)))
-		}
-		if err := cmp.Or(rows.Err(), rows.Close()); err != nil {
-			return nil, err
+		for _, token := range list {
+			tokens = append(tokens, tokenOption(o.c, p[0], token))
 		}
 		out = out.With(p[0], inertia.P("provider", p[1], "label", p[2], "tokens", tokens, "tokenStoreUrl", o.c.Path("server.create.token.store", "type", p[0])))
 	}
@@ -455,7 +439,7 @@ func (o *onboarding) saveKey(form apiwrite.Input) (*webauth.Response, error) {
 		}
 		return o.failed("", inertia.P("privateKey", "Failed to save private key: "+text), nil, true)
 	}
-	id := key.ID()
+	id := key.ID
 	o.state.step, o.state.key = "create-server", &id
 	return o.next()
 }
@@ -498,7 +482,7 @@ func (o *onboarding) saveServer(form apiwrite.Input) (*webauth.Response, error) 
 	var server *apiwrite.Record
 	err = o.c.Write(func(u *apiwrite.Unit) (err error) {
 		server, err = u.CreateServerWithinLimit(o.c.Team.ID, apiwrite.M("name", form.Get("remoteServerName"), "ip", ip, "port", port, "user", form.Get("remoteServerUser"),
-			"description", orNull(description), "private_key_id", key.ID(), "team_id", o.c.Team.ID))
+			"description", orNull(description), "private_key_id", key.ID, "team_id", o.c.Team.ID))
 		return err
 	})
 	if err != nil {
@@ -649,14 +633,11 @@ func (o *onboarding) checkAgain(form apiwrite.Input) (*webauth.Response, error) 
 		return o.failed("", webaction.FirstMessages(errs), connection(false, attemptsOf(form), nil), false)
 	}
 	err = o.c.Write(func(u *apiwrite.Unit) error {
-		server, err := u.Load("server", "id=$1", s.ID)
+		server, err := models.Load[models.Server](u.Ctx, "id=$1", s.ID)
 		if err != nil || server == nil {
 			return err
 		}
-		if err := server.Fill(apiwrite.M("port", apiwrite.Int(form.Get("remoteServerPort")), "user", form.Get("remoteServerUser"))); err != nil {
-			return err
-		}
-		return u.Save(server)
+		return models.Update(u.Ctx, server, apiwrite.M("port", apiwrite.Int(form.Get("remoteServerPort")), "user", form.Get("remoteServerUser")))
 	})
 	if err != nil {
 		return nil, err
@@ -666,14 +647,14 @@ func (o *onboarding) checkAgain(form apiwrite.Input) (*webauth.Response, error) 
 
 func (o *onboarding) chooseProject(form apiwrite.Input) (*webauth.Response, error) {
 	id := wholeNumber(form.Get("projectId"))
-	var rows []namedRow
+	found := false
 	if id != nil {
 		var err error
-		if rows, err = o.list(`SELECT id,name FROM projects WHERE id=$1 AND team_id=$2`, *id, o.c.Team.ID); err != nil {
+		if found, err = models.Exists[models.Project](o.c, "id=$1 AND team_id=$2", *id, o.c.Team.ID); err != nil {
 			return nil, err
 		}
 	}
-	if len(rows) == 0 {
+	if !found {
 		return o.failed("Project not found.", nil, nil, false)
 	}
 	o.state.step, o.state.project = "create-resource", id
@@ -683,9 +664,9 @@ func (o *onboarding) chooseProject(form apiwrite.Input) (*webauth.Response, erro
 func (o *onboarding) createProject() (*webauth.Response, error) {
 	var id int64
 	err := o.c.Write(func(u *apiwrite.Unit) error {
-		project, err := u.Create("project", apiwrite.M("name", "My first project", "team_id", o.c.Team.ID))
+		project, err := models.Create[models.Project](u.Ctx, apiwrite.M("name", "My first project", "team_id", o.c.Team.ID))
 		if err == nil {
-			id = project.ID()
+			id = project.ID
 		}
 		return err
 	})
@@ -722,14 +703,11 @@ func (o *onboarding) openNewResource() (*webauth.Response, error) {
 // finish is FinishBoarding: the team no longer opens the onboarding.
 func (o *onboarding) finish(location string) (*webauth.Response, error) {
 	err := o.c.Write(func(u *apiwrite.Unit) error {
-		team, err := u.Load("team", "id=$1", o.c.Team.ID)
+		team, err := models.Load[models.Team](u.Ctx, "id=$1", o.c.Team.ID)
 		if err != nil {
 			return err
 		}
-		if err := team.Set("show_boarding", false); err != nil {
-			return err
-		}
-		return u.Save(team)
+		return models.Update(u.Ctx, team, apiwrite.M("show_boarding", false))
 	})
 	if err != nil {
 		return nil, err

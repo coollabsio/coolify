@@ -2,8 +2,6 @@
 package sharedvariables
 
 import (
-	"database/sql"
-	"errors"
 	"regexp"
 	"slices"
 
@@ -12,6 +10,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/webauth"
+	"app/models"
 )
 
 var Scopes = []string{"team", "project", "environment", "server"}
@@ -38,11 +37,15 @@ func FindOwner(c *webauth.Context) (*Owner, error) {
 	}
 	if uuid := c.Params["server_uuid"]; uuid != "" {
 		o.Scope, o.UUID = "server", uuid
-		err := c.App.DB.QueryRowContext(c, `SELECT id,name FROM servers WHERE team_id=$1 AND uuid=$2 AND deleted_at IS NULL`, c.Team.ID, uuid).Scan(&o.ID, &o.Name)
-		if errors.Is(err, sql.ErrNoRows) {
+		server, err := models.First[models.Server](c, "", "team_id=$1 AND uuid=$2", c.Team.ID, uuid)
+		if err != nil {
+			return nil, err
+		}
+		if server == nil {
 			return nil, webauth.Missing("Server")
 		}
-		return o, err
+		o.ID, o.Name = server.ID, server.Name
+		return o, nil
 	}
 	if c.Params["project_uuid"] == "" {
 		return o, nil
@@ -101,8 +104,8 @@ func (o *Owner) Canvas(c *webauth.Context) string {
 	return c.Path("shared-variables."+o.Scope+".canvas", o.Params()...)
 }
 
-func (o *Owner) Variables(u *apiwrite.Unit) ([]*apiwrite.Record, error) {
-	return u.List("shared_environment_variable", "ctid", "type=$1 AND "+o.Scope+"_id=$2", o.Scope, o.ID)
+func (o *Owner) Variables(u *apiwrite.Unit) ([]*models.SharedEnvironmentVariable, error) {
+	return models.List[models.SharedEnvironmentVariable](u.Ctx, "ctid", "type=$1 AND "+o.Scope+"_id=$2", o.Scope, o.ID)
 }
 
 // Breadcrumbs are the switchers of a project or an environment, or nil.

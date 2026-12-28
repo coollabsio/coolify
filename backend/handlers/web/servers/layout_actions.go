@@ -9,6 +9,7 @@ import (
 	"app/internal/proxy"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // LayoutStar is ServerLayoutController::star().
@@ -19,11 +20,8 @@ func LayoutStar(c *webauth.Context) (*webauth.Response, error) {
 	}
 	starred := false
 	err = c.Write(func(u *apiwrite.Unit) error {
-		result, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM stars WHERE user_id=$1 AND starrable_type=$2 AND starrable_id=$3`, c.User.ID, webaction.ServerClass, s.ID)
-		if err != nil {
-			return err
-		}
-		if removed, err := result.RowsAffected(); err != nil || removed > 0 {
+		removed, err := models.DeleteWhere[models.Star](u.Ctx, "user_id=$1 AND starrable_type=$2 AND starrable_id=$3", c.User.ID, webaction.ServerClass, s.ID)
+		if err != nil || removed > 0 {
 			return err
 		}
 		starred = true
@@ -62,7 +60,7 @@ func layoutFailure(c *webauth.Context, err error) (*webauth.Response, error) {
 // LayoutProxyStart is ServerLayoutController::startProxy().
 var LayoutProxyStart = proxyAction(func(c *webauth.Context, s *Server) (*webauth.Response, error) {
 	var started any
-	err := s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		p, err := proxy.Open(u, server)
 		if err != nil {
 			return err
@@ -87,7 +85,7 @@ var LayoutProxyStart = proxyAction(func(c *webauth.Context, s *Server) (*webauth
 // queueProxy starts a job and answers before it runs.
 func queueProxy(event string, job func(server int64) handoff.Job, more ...any) webauth.Handler {
 	return proxyAction(func(c *webauth.Context, s *Server) (*webauth.Response, error) {
-		err := s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+		err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 			u.Dispatch(job(s.ID))
 			return u.Audit(event, AuditContext(server, more...))
 		})
@@ -113,7 +111,7 @@ var (
 // LayoutProxyCheck is ServerLayoutController::checkProxy().
 var LayoutProxyCheck = proxyAction(func(c *webauth.Context, s *Server) (*webauth.Response, error) {
 	var problem any
-	err := s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+	err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
 		p, err := proxy.Open(u, server)
 		if err == nil {
 			_, err = p.ShouldStart(true)

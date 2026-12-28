@@ -17,6 +17,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/remote"
+	"app/models"
 )
 
 // Env is what the functions of this package share.
@@ -199,14 +200,11 @@ func (e *Env) Save(ctx context.Context, db remote.Querier, s *Server, columns, p
 // UpdateSettings is $server->settings->update([...]).
 func (e *Env) UpdateSettings(ctx context.Context, s *Server, columns *apiwrite.Map) error {
 	err := e.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		record, err := u.Load("server_setting", "id=$1", s.Settings.ID)
-		if err != nil || record == nil {
+		settings, err := models.Load[models.ServerSetting](u.Ctx, "id=$1", s.Settings.ID)
+		if err != nil || settings == nil {
 			return err
 		}
-		if err := record.Fill(columns); err != nil {
-			return err
-		}
-		return u.Save(record)
+		return models.Update(u.Ctx, settings, columns)
 	})
 	if err != nil {
 		return err

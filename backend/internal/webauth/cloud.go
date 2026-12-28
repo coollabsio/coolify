@@ -1,15 +1,12 @@
 package webauth
 
 import (
-	"database/sql"
-	"errors"
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
+	"app/models"
 )
-
-// Cloud reads whether this instance is Coolify Cloud. The start command computes COOLIFY_CLOUD from SELF_HOSTED.
-func Cloud() bool { return flag("COOLIFY_CLOUD", false) }
 
 // Cloud tells whether this instance is Coolify Cloud.
 func (c *Context) Cloud() bool { return c.App.Write != nil && c.App.Write.Cloud }
@@ -28,13 +25,15 @@ func (c *Context) Plan() (Plan, error) {
 		return Plan{}, nil
 	}
 	if c.plan == nil || c.planOf != c.Team.ID {
-		var plan Plan
-		err := c.App.DB.QueryRowContext(c, `SELECT id,COALESCE(stripe_invoice_paid,false),COALESCE(stripe_cancel_at_period_end,false),COALESCE(stripe_past_due,false)
- FROM subscriptions WHERE team_id=$1 ORDER BY id LIMIT 1`, c.Team.ID).Scan(&plan.ID, &plan.Active, &plan.Ending, &plan.PastDue)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		subscription, err := models.First[models.Subscription](c, "id", "team_id=$1", c.Team.ID)
+		if err != nil {
 			return Plan{}, err
 		}
-		if Setting("SUBSCRIPTION_PROVIDER", "") != "stripe" {
+		var plan Plan
+		if subscription != nil {
+			plan = Plan{ID: subscription.ID, Active: subscription.StripeInvoicePaid, Ending: subscription.StripeCancelAtPeriodEnd, PastDue: subscription.StripePastDue}
+		}
+		if config.Get().Billing.Provider != "stripe" {
 			plan.Active, plan.Ending = false, false
 		}
 		plan.Active = plan.Active || c.Team.ID == 0

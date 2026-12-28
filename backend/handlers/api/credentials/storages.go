@@ -14,6 +14,7 @@ import (
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/storageprobe"
+	"app/models"
 	"go.laravel.com/crypt"
 )
 
@@ -70,8 +71,7 @@ func checkStorage(in apiwrite.Input, allowed []string, rules []apiwrite.FieldRul
 // the request changes neither.
 func sftpLogin(c *apiwrite.Call, in apiwrite.Input, current string) (*apiwrite.Map, error) {
 	if in.Filled("private_key_uuid") {
-		var id int64
-		err := c.Tx.QueryRowContext(c.Ctx, "SELECT id FROM private_keys WHERE team_id=$1 AND NOT is_git_related AND uuid=$2", c.P.TeamID, in.Text("private_key_uuid")).Scan(&id)
+		id, err := models.Value[models.PrivateKey, int64](c.Ctx, "id", "team_id=$1 AND NOT is_git_related AND uuid=$2", c.P.TeamID, in.Text("private_key_uuid"))
 		return apiwrite.M("private_key_id", id, "secret", ""), err
 	}
 	if in.Filled("secret") {
@@ -86,8 +86,8 @@ func sftpLogin(c *apiwrite.Call, in apiwrite.Input, current string) (*apiwrite.M
 	return apiwrite.M("private_key_id", nil), nil
 }
 
-func auditStorage(c *apiwrite.Call, event string, storage *apiwrite.Record, more ...any) error {
-	context := apiwrite.M("team_id", c.P.TeamID, "s3_storage_uuid", storage.UUID(), "s3_storage_name", storage.Get("name"))
+func auditStorage(c *apiwrite.Call, event string, storage *models.S3Storage, more ...any) error {
+	context := apiwrite.M("team_id", c.P.TeamID, "s3_storage_uuid", storage.UUID, "s3_storage_name", storage.Name)
 	for i := 0; i < len(more); i += 2 {
 		context.Set(more[i].(string), more[i+1])
 	}
@@ -146,14 +146,14 @@ func CreateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 		usable = false
 	}
 	attributes.Set("is_usable", usable)
-	storage, err := c.Create("s3_storage", attributes)
+	storage, err := models.Create[models.S3Storage](c.Ctx, attributes)
 	if err != nil {
 		return nil, err
 	}
 	if err := auditStorage(c, "created", storage); err != nil {
 		return nil, err
 	}
-	return apiwrite.JSON(201, apiwrite.M("uuid", storage.UUID()))
+	return apiwrite.JSON(201, apiwrite.M("uuid", storage.UUID))
 }
 
 // acceptsPathStyle is S3Storage::detectPathStyleEndpoint(): these providers need the bucket in the host name.
@@ -165,8 +165,8 @@ func acceptsPathStyle(endpoint string) bool {
 	})
 }
 
-func findStorage(c *apiwrite.Call, uuid string) (*apiwrite.Record, error) {
-	storage, err := c.Load("s3_storage", "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
+func findStorage(c *apiwrite.Call, uuid string) (*models.S3Storage, error) {
+	storage, err := models.Load[models.S3Storage](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
 	if err == nil && storage == nil {
 		err = apiwrite.NotFound("S3 storage")
 	}
@@ -187,18 +187,21 @@ func UpdateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	kind := storage.Text("type")
+	kind, endpoint := storage.Type, ""
+	if storage.Endpoint != nil {
+		endpoint = *storage.Endpoint
+	}
 	allowed := append([]string{"name", "description", "is_usable"}, storageFields(kind)...)
-	current := storageprobe.Storage{Type: kind, Storage: outbound.Storage{UUID: storage.UUID(), Endpoint: storage.Text("endpoint")}}
+	current := storageprobe.Storage{Type: kind, Storage: outbound.Storage{UUID: storage.UUID, Endpoint: endpoint}}
 	rules := append([]apiwrite.FieldRules{
 		apiwrite.F("name", apiwrite.RulesOf("nameRules(required: false)")...), apiwrite.F("description", apiwrite.RulesOf("descriptionRules()")...),
-	}, connectionRules(c, current, true, storage.Get("endpoint"))...)
+	}, connectionRules(c, current, true, endpoint)...)
 	if err := checkStorage(in, allowed, rules); err != nil {
 		return nil, err
 	}
 	login := apiwrite.M()
 	if kind == "sftp" {
-		if login, err = sftpLogin(c, in, storage.Text("secret")); err != nil {
+		if login, err = sftpLogin(c, in, storage.Secret.Text(c.Crypt)); err != nil {
 			return nil, err
 		}
 	}
@@ -211,10 +214,7 @@ func UpdateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 	for _, key := range login.Keys() {
 		attributes.Set(key, login.Get(key))
 	}
-	if err := storage.Fill(attributes); err != nil {
-		return nil, err
-	}
-	if err := c.Save(storage); err != nil {
+	if err := models.Update(c.Ctx, storage, attributes); err != nil {
 		return nil, err
 	}
 	changed := []any{}
@@ -226,7 +226,7 @@ func UpdateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := auditStorage(c, "updated", storage, "changed_fields", changed); err != nil {
 		return nil, err
 	}
-	return apiwrite.JSON(200, apiwrite.M("uuid", storage.UUID()))
+	return apiwrite.JSON(200, apiwrite.M("uuid", storage.UUID))
 }
 
 // DeleteStorage is S3StoragesController::destroy().
@@ -235,7 +235,7 @@ func DeleteStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := c.Delete(storage); err != nil {
+	if err := models.Delete(c.Ctx, storage); err != nil {
 		return nil, err
 	}
 	if err := auditStorage(c, "deleted", storage); err != nil {
@@ -266,7 +266,7 @@ func ValidateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	message := failure
 	if message == "" {
-		message = storageprobe.Label(storage.Text("type")) + " storage connection is valid."
+		message = storageprobe.Label(storage.Type) + " storage connection is valid."
 	}
 	return apiwrite.JSON(200, apiwrite.M("valid", failure == "", "message", message))
 }

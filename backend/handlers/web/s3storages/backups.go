@@ -2,12 +2,14 @@ package s3storages
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/models"
 )
 
 // schedule is a kind of backup schedule. uses finds the schedules b that write to the storage $1.
@@ -20,8 +22,9 @@ var (
 		"(b.s3_storage_id=$1 OR EXISTS (SELECT 1 FROM scheduled_volume_backup_s3_storage p WHERE p.scheduled_volume_backup_id=b.id AND p.s3_storage_id=$1))"}
 )
 
-func (s schedule) list(u *apiwrite.Unit, storage int64, where string, args ...any) ([]*apiwrite.Record, error) {
-	return u.List(s.kind, "ctid", "id IN (SELECT b.id FROM "+s.kind+"s b WHERE "+s.uses+") AND "+where, append([]any{storage}, args...)...)
+// where is a condition for the schedules that write to the storage $1.
+func (s schedule) where(more string) string {
+	return "id IN (SELECT b.id FROM " + s.kind + "s b WHERE " + s.uses + ") AND " + more
 }
 
 // related is the record of a relation, or nil when it is deleted.
@@ -63,26 +66,26 @@ func databaseLink(c *webauth.Context, u *apiwrite.Unit, record *apiwrite.Record)
 	if err != nil || owner == nil {
 		return nil, false, err
 	}
-	environment, err := related(u, "environment", owner.Raw("environment_id"))
+	environment, err := models.Load[models.Environment](u.Ctx, "id=$1", owner.Raw("environment_id"))
 	if err != nil || environment == nil {
 		return nil, false, err
 	}
-	project, err := related(u, "project", environment.Raw("project_id"))
+	project, err := models.Load[models.Project](u.Ctx, "id=$1", environment.ProjectID)
 	if err != nil || project == nil {
 		return nil, false, err
 	}
-	return c.RouteURL(route, "project_uuid", project.UUID(), "environment_uuid", environment.UUID(), name, owner.UUID()), owner == record, nil
+	return c.RouteURL(route, "project_uuid", project.UUID, "environment_uuid", environment.UUID, name, owner.UUID()), owner == record, nil
 }
 
 // backupSchedules are the schedules that write to the storage, the ones of a database together.
-func backupSchedules(c *webauth.Context, u *apiwrite.Unit, storage *apiwrite.Record) (inertia.Props, error) {
-	backups, err := database.list(u, storage.ID(), "save_s3")
+func backupSchedules(c *webauth.Context, u *apiwrite.Unit, storage *models.S3Storage) (inertia.Props, error) {
+	backups, err := models.List[models.ScheduledDatabaseBackup](u.Ctx, "ctid", database.where("save_s3"), storage.ID)
 	if err != nil {
 		return nil, err
 	}
-	groups, order := map[string][]*apiwrite.Record{}, []string{}
+	groups, order := map[string][]*models.ScheduledDatabaseBackup{}, []string{}
 	for _, backup := range backups {
-		key := backup.Text("database_type") + "-" + backup.Text("database_id")
+		key := backup.DatabaseType + "-" + strconv.FormatInt(backup.DatabaseID, 10)
 		if groups[key] == nil {
 			order = append(order, key)
 		}
@@ -91,7 +94,7 @@ func backupSchedules(c *webauth.Context, u *apiwrite.Unit, storage *apiwrite.Rec
 	rows := []inertia.Props{}
 	for _, key := range order {
 		first := groups[key][0]
-		record, err := morphed(u, first.Text("database_type"), first.Raw("database_id"), databaseKinds...)
+		record, err := morphed(u, first.DatabaseType, first.DatabaseID, databaseKinds...)
 		if err != nil {
 			return nil, err
 		}
@@ -106,17 +109,18 @@ func backupSchedules(c *webauth.Context, u *apiwrite.Unit, storage *apiwrite.Rec
 		for _, backup := range groups[key] {
 			var frequency any
 			if hasSchedulePage {
-				frequency = link.(string) + "?schedule=" + backup.UUID()
+				frequency = link.(string) + "?schedule=" + backup.UUID
 			}
-			rows = append(rows, inertia.P("kind", "database", "id", backup.ID(), "name", name, "subtitle", nil, "link", link, "frequency", backup.Get("frequency"), "frequencyLink", frequency,
-				"enabled", apiwrite.Bool(backup.Get("enabled")), "search", []string{lower(name), lower(backup.Text("frequency"))}))
+			rows = append(rows, inertia.P("kind", "database", "id", backup.ID, "name", name, "subtitle", nil, "link", link, "frequency", backup.Frequency, "frequencyLink", frequency,
+				"enabled", backup.Enabled, "search", []string{lower(name), lower(backup.Frequency)}))
 		}
 	}
-	if backups, err = volume.list(u, storage.ID(), "save_s3"); err != nil {
+	volumeBackups, err := models.List[models.ScheduledVolumeBackup](u.Ctx, "ctid", volume.where("save_s3"), storage.ID)
+	if err != nil {
 		return nil, err
 	}
-	for _, backup := range backups {
-		target, resource, err := volumeTarget(u, backup)
+	for _, backup := range volumeBackups {
+		target, resource, err := volumeTarget(u, backup.BackupableType, backup.BackupableID)
 		if err != nil {
 			return nil, err
 		}
@@ -136,24 +140,24 @@ func backupSchedules(c *webauth.Context, u *apiwrite.Unit, storage *apiwrite.Rec
 		if apiwrite.Bool(owner) {
 			subtitle += " · " + owner
 		}
-		rows = append(rows, inertia.P("kind", "volume", "id", backup.ID(), "name", name, "subtitle", subtitle, "link", nil, "frequency", backup.Get("frequency"), "frequencyLink", nil,
-			"enabled", apiwrite.Bool(backup.Get("enabled")), "search", []string{lower(name), lower(kind), lower(owner), lower(backup.Text("frequency"))}))
+		rows = append(rows, inertia.P("kind", "volume", "id", backup.ID, "name", name, "subtitle", subtitle, "link", nil, "frequency", backup.Frequency, "frequencyLink", nil,
+			"enabled", backup.Enabled, "search", []string{lower(name), lower(kind), lower(owner), lower(backup.Frequency)}))
 	}
 	options := []inertia.Props{}
-	storages, err := u.List("s3_storage", "name", "team_id=$1", storage.Raw("team_id"))
+	storages, err := models.List[models.S3Storage](u.Ctx, "name", "team_id=$1", storage.TeamID)
 	for _, option := range storages {
-		usable, label := apiwrite.Bool(option.Get("is_usable")), option.Text("name")
-		if !usable {
+		label := option.Name
+		if !option.IsUsable {
 			label += " (unusable)"
 		}
-		options = append(options, inertia.P("value", option.ID(), "label", label, "disabled", !usable))
+		options = append(options, inertia.P("value", option.ID, "label", label, "disabled", !option.IsUsable))
 	}
-	return inertia.P("rows", rows, "storageId", storage.ID(), "storageOptions", options), err
+	return inertia.P("rows", rows, "storageId", storage.ID, "storageOptions", options), err
 }
 
 // volumeTarget is the volume or the directory of a schedule, and the resource that has it.
-func volumeTarget(u *apiwrite.Unit, backup *apiwrite.Record) (target, resource *apiwrite.Record, err error) {
-	target, err = morphed(u, backup.Text("backupable_type"), backup.Raw("backupable_id"), "local_file_volume", "local_persistent_volume")
+func volumeTarget(u *apiwrite.Unit, class string, id any) (target, resource *apiwrite.Record, err error) {
+	target, err = morphed(u, class, id, "local_file_volume", "local_persistent_volume")
 	if err != nil || target == nil {
 		return nil, nil, err
 	}
@@ -162,8 +166,8 @@ func volumeTarget(u *apiwrite.Unit, backup *apiwrite.Record) (target, resource *
 }
 
 // openSchedule runs fn with the schedule that the form names.
-func openSchedule(c *webauth.Context, more []apiwrite.FieldRules, fn func(u *apiwrite.Unit, in apiwrite.Input, storage, backup *apiwrite.Record) error) error {
-	return openToChange(c, func(u *apiwrite.Unit, storage *apiwrite.Record) error {
+func openSchedule(c *webauth.Context, more []apiwrite.FieldRules, fn func(u *apiwrite.Unit, in apiwrite.Input, storage *models.S3Storage, backup *apiwrite.Record) error) error {
+	return openToChange(c, func(u *apiwrite.Unit, storage *models.S3Storage) error {
 		in := c.Form()
 		if errs := in.Validate(nil, append([]apiwrite.FieldRules{apiwrite.F("kind", "required", "in:database,volume"), apiwrite.F("backupId", "required", "integer")}, more...)...); errs.Any() {
 			return webauth.Errors(errs)
@@ -172,7 +176,7 @@ func openSchedule(c *webauth.Context, more []apiwrite.FieldRules, fn func(u *api
 		if in.Text("kind") == "volume" {
 			kind = volume
 		}
-		backups, err := kind.list(u, storage.ID(), "id=$2", apiwrite.Int(in.Get("backupId")))
+		backups, err := u.List(kind.kind, "ctid", kind.where("id=$2"), storage.ID, apiwrite.Int(in.Get("backupId")))
 		if err != nil {
 			return err
 		}
@@ -185,13 +189,13 @@ func openSchedule(c *webauth.Context, more []apiwrite.FieldRules, fn func(u *api
 
 func MoveBackup(c *webauth.Context) (*webauth.Response, error) {
 	var message [][]any
-	err := openSchedule(c, []apiwrite.FieldRules{apiwrite.F("newStorageId", "nullable", "integer")}, func(u *apiwrite.Unit, in apiwrite.Input, storage, backup *apiwrite.Record) error {
+	err := openSchedule(c, []apiwrite.FieldRules{apiwrite.F("newStorageId", "nullable", "integer")}, func(u *apiwrite.Unit, in apiwrite.Input, storage *models.S3Storage, backup *apiwrite.Record) error {
 		id := apiwrite.Int(in.Get("newStorageId"))
-		if !apiwrite.Bool(in.Get("newStorageId")) || id == storage.ID() {
+		if !apiwrite.Bool(in.Get("newStorageId")) || id == storage.ID {
 			message = toasts("error", "No change.", "The backup is already using this storage.")
 			return nil
 		}
-		target, err := u.Load("s3_storage", "id=$1 AND team_id=$2", id, storage.Raw("team_id"))
+		target, err := models.Load[models.S3Storage](u.Ctx, "id=$1 AND team_id=$2", id, storage.TeamID)
 		if err != nil {
 			return err
 		}
@@ -199,8 +203,8 @@ func MoveBackup(c *webauth.Context) (*webauth.Response, error) {
 			message = toasts("error", nil, "Storage not found.")
 			return nil
 		}
-		message = toasts("success", "Backup moved.", "Moved to "+webform.Escape(target.Text("name"))+".")
-		return replace(u, storage, backup, target.ID())
+		message = toasts("success", "Backup moved.", "Moved to "+webform.Escape(target.Name)+".")
+		return replace(u, storage, backup, target.ID)
 	})
 	if err != nil {
 		return nil, err
@@ -210,7 +214,7 @@ func MoveBackup(c *webauth.Context) (*webauth.Response, error) {
 
 func RemoveBackup(c *webauth.Context) (*webauth.Response, error) {
 	text := "S3 backup has been disabled for this schedule."
-	err := openSchedule(c, nil, func(u *apiwrite.Unit, _ apiwrite.Input, storage, backup *apiwrite.Record) error {
+	err := openSchedule(c, nil, func(u *apiwrite.Unit, _ apiwrite.Input, storage *models.S3Storage, backup *apiwrite.Record) error {
 		err := replace(u, storage, backup, 0)
 		if apiwrite.Bool(backup.Get("save_s3")) {
 			text = "This storage was removed from the schedule destinations."
@@ -225,7 +229,7 @@ func RemoveBackup(c *webauth.Context) (*webauth.Response, error) {
 
 // replace is ReplaceBackupS3Storage: next takes the place of the storage in the destinations of the schedule. 0 removes
 // the storage, and S3 backups turn off when no destination remains.
-func replace(u *apiwrite.Unit, storage, backup *apiwrite.Record, next int64) error {
+func replace(u *apiwrite.Unit, storage *models.S3Storage, backup *apiwrite.Record, next int64) error {
 	kind := database
 	if backup.Model.Type == volume.kind {
 		kind = volume
@@ -250,7 +254,7 @@ func replace(u *apiwrite.Unit, storage, backup *apiwrite.Record, next int64) err
 	})
 	wanted := []int64{}
 	for _, id := range selected {
-		if id == storage.ID() {
+		if id == storage.ID {
 			id = next
 		}
 		if id != 0 && !slices.Contains(wanted, id) {
@@ -313,7 +317,7 @@ func destinations(u *apiwrite.Unit, kind schedule, backup int64) (ids []int64, e
 	return ids, rows.Err()
 }
 
-func auditSchedule(u *apiwrite.Unit, kind schedule, storage, backup *apiwrite.Record, changed []any) error {
+func auditSchedule(u *apiwrite.Unit, kind schedule, storage *models.S3Storage, backup *apiwrite.Record, changed []any) error {
 	label := func(record *apiwrite.Record) (uuid, name any) {
 		if record == nil {
 			return nil, nil
@@ -326,9 +330,9 @@ func auditSchedule(u *apiwrite.Unit, kind schedule, storage, backup *apiwrite.Re
 			return err
 		}
 		uuid, name := label(record)
-		return u.Audit("ui.database.backup_schedule_updated", apiwrite.M("team_id", storage.Raw("team_id"), "database_uuid", uuid, "database_name", name, "backup_uuid", backup.UUID(), "changed_fields", changed))
+		return u.Audit("ui.database.backup_schedule_updated", apiwrite.M("team_id", storage.TeamID, "database_uuid", uuid, "database_name", name, "backup_uuid", backup.UUID(), "changed_fields", changed))
 	}
-	target, resource, err := volumeTarget(u, backup)
+	target, resource, err := volumeTarget(u, backup.Text("backupable_type"), backup.Raw("backupable_id"))
 	if err == nil && resource != nil && strings.HasPrefix(resource.Model.Type, "service_") {
 		resource, err = related(u, "service", resource.Raw("service_id"))
 	}
@@ -341,6 +345,6 @@ func auditSchedule(u *apiwrite.Unit, kind schedule, storage, backup *apiwrite.Re
 	}
 	uuid, name := label(resource)
 	place, _ := label(target)
-	return u.Audit("ui.volume_backup.schedule_set", apiwrite.M("team_id", storage.Raw("team_id"), "resource_type", kindName, "resource_uuid", uuid, "resource_name", name,
+	return u.Audit("ui.volume_backup.schedule_set", apiwrite.M("team_id", storage.TeamID, "resource_type", kindName, "resource_uuid", uuid, "resource_name", name,
 		"storage_uuid", place, "backup_uuid", backup.UUID(), "changed_fields", changed))
 }

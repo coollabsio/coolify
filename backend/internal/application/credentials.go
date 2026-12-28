@@ -1,6 +1,9 @@
 package application
 
-import "app/internal/apiwrite"
+import (
+	"app/internal/apiwrite"
+	"app/models"
+)
 
 // UseTeamCredentials is Gate::authorize('useTeamCredentials').
 func UseTeamCredentials(c *apiwrite.Call) error {
@@ -9,7 +12,7 @@ func UseTeamCredentials(c *apiwrite.Call) error {
 
 // UseDeployKey is PrivateKeyPolicy::useAsDeployKey() for a key of the current team.
 func UseDeployKey(c *apiwrite.Call, key int64) error {
-	ofCoolify, err := c.Exists("servers WHERE private_key_id=$1 AND deleted_at IS NULL AND (id=0 OR ip='host.docker.internal')", key)
+	ofCoolify, err := models.Exists[models.Server](c.Ctx, "private_key_id=$1 AND (id=0 OR ip='host.docker.internal')", key)
 	if err != nil {
 		return err
 	}

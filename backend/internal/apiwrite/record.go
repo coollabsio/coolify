@@ -29,6 +29,7 @@ type Record struct {
 	Changed  []string       // getChanges() of the last Save.
 	Extra    map[string]any // PHP properties that are not columns, for the hooks.
 	unit     *Unit
+	bound    func(row *Map) error // See Unit.Bind.
 	raw      *Map
 	original *Map
 	objects  []string       // See SetObject.
@@ -162,7 +163,7 @@ func (u *Unit) Create(kind string, attributes *Map) (*Record, error) {
 
 // Load reads one record and locks it until the commit. The result is nil when no
 // row matches. It skips soft-deleted rows. The condition starts at $1:
-// u.Load("tag", "team_id=$1 AND uuid=$2", team, uuid).
+// u.Load("private_key", "team_id=$1 AND uuid=$2", team, uuid).
 func (u *Unit) Load(kind, where string, args ...any) (*Record, error) {
 	list, err := u.query(ModelOf(kind), where, " LIMIT 1 FOR UPDATE", args)
 	if err != nil || len(list) == 0 {
@@ -186,29 +187,14 @@ func (u *Unit) query(m *Model, where, suffix string, args []any) ([]*Record, err
 		return nil, err
 	}
 	defer rows.Close()
-	columns, err := rows.ColumnTypes()
+	list, err := scanRows(rows)
 	if err != nil {
 		return nil, err
 	}
-	var out []*Record
-	for rows.Next() {
-		values := make([]any, len(columns))
-		targets := make([]any, len(columns))
-		for i := range values {
-			targets[i] = &values[i]
-		}
-		if err := rows.Scan(targets...); err != nil {
-			return nil, err
-		}
-		rec := &Record{Model: m, Exists: true, unit: u, raw: M()}
-		for i, column := range columns {
-			rec.raw.Set(column.Name(), pdo(values[i]))
-		}
-		rec.sync()
-		out = append(out, rec)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	out := make([]*Record, len(list))
+	for i, raw := range list {
+		out[i] = &Record{Model: m, Exists: true, unit: u, raw: raw}
+		out[i].sync()
 	}
 	for _, rec := range out {
 		if err := u.fire(rec, "retrieved"); err != nil {
@@ -216,6 +202,46 @@ func (u *Unit) query(m *Model, where, suffix string, args []any) ([]*Record, err
 		}
 	}
 	return out, nil
+}
+
+// scanRows gives the raw values of each row.
+func scanRows(rows *sql.Rows) (out []*Map, err error) {
+	columns, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		values, targets := make([]any, len(columns)), make([]any, len(columns))
+		for i := range values {
+			targets[i] = &values[i]
+		}
+		if err := rows.Scan(targets...); err != nil {
+			return nil, err
+		}
+		row := M()
+		for i, column := range columns {
+			row.Set(column, pdo(values[i]))
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+// returned runs a write with RETURNING * and gives the stored row to the model of the record.
+func (u *Unit) returned(rec *Record, query string, args []any) (*Map, error) {
+	rows, err := u.Tx.QueryContext(u.Ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list, err := scanRows(rows)
+	if err != nil {
+		return nil, err
+	}
+	if len(list) != 1 {
+		return nil, errRowChanged
+	}
+	return list[0], rec.bound(list[0])
 }
 
 // pdo gives the PHP type that PDO returns for a column.
@@ -343,15 +369,7 @@ func (u *Unit) insert(rec *Record) error {
 }
 
 func (u *Unit) insertRow(rec *Record) error {
-	var columns, marks []string
-	var args []any
-	for i, field := range rec.raw.Keys() {
-		columns = append(columns, quote(field))
-		marks = append(marks, fmt.Sprintf("$%d", i+1))
-		args = append(args, bind(rec.raw.Get(field)))
-	}
-	var id int64
-	err := u.Tx.QueryRowContext(u.Ctx, "INSERT INTO "+quote(rec.Model.Table)+"("+strings.Join(columns, ",")+") VALUES("+strings.Join(marks, ",")+") RETURNING id", args...).Scan(&id)
+	id, err := u.insertValues(rec)
 	if err != nil {
 		return err
 	}
@@ -366,6 +384,23 @@ func (u *Unit) insertRow(rec *Record) error {
 		}
 	}
 	return u.fire(rec, "created")
+}
+
+func (u *Unit) insertValues(rec *Record) (id int64, err error) {
+	var columns, marks []string
+	var args []any
+	for i, field := range rec.raw.Keys() {
+		columns = append(columns, quote(field))
+		marks = append(marks, fmt.Sprintf("$%d", i+1))
+		args = append(args, bind(rec.raw.Get(field)))
+	}
+	insert := "INSERT INTO " + quote(rec.Model.Table) + "(" + strings.Join(columns, ",") + ") VALUES(" + strings.Join(marks, ",") + ") RETURNING "
+	if rec.bound == nil {
+		err = u.Tx.QueryRowContext(u.Ctx, insert+"id", args...).Scan(&id)
+		return id, err
+	}
+	row, err := u.returned(rec, insert+"*", args)
+	return Int(row.Get("id")), err
 }
 
 func (u *Unit) update(rec *Record) error {
@@ -405,7 +440,13 @@ func (u *Unit) write(rec *Record, fields []string) error {
 	if id == nil {
 		id = rec.raw.Get("id")
 	}
-	result, err := u.Tx.ExecContext(u.Ctx, fmt.Sprintf("UPDATE %s SET %s WHERE id=$%d", quote(rec.Model.Table), strings.Join(sets, ","), len(args)+1), append(args, id)...)
+	update := fmt.Sprintf("UPDATE %s SET %s WHERE id=$%d", quote(rec.Model.Table), strings.Join(sets, ","), len(args)+1)
+	args = append(args, id)
+	if rec.bound != nil {
+		_, err := u.returned(rec, update+" RETURNING *", args)
+		return err
+	}
+	result, err := u.Tx.ExecContext(u.Ctx, update, args...)
 	return oneRow(result, err)
 }
 
@@ -414,7 +455,7 @@ func oneRow(result sql.Result, err error) error {
 		return err
 	}
 	if n, err := result.RowsAffected(); err != nil || n != 1 {
-		return errors.New("the row changed during the request")
+		return errRowChanged
 	}
 	return nil
 }

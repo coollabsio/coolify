@@ -127,7 +127,7 @@ func sameText(a, b *string) bool {
 func (p *parser) updateValue(variable *Variable, value *string) {
 	old := variable.Value
 	variable.setValue(value)
-	if sameText(old, variable.Value) {
+	if sameText(old, variable.Value) && (variable.Value == nil || !p.RotatesKey) {
 		return
 	}
 	if variable.Value != nil {
@@ -137,6 +137,7 @@ func (p *parser) updateValue(variable *Variable, value *string) {
 		variable.IsProductionCopy = false
 	}
 	p.record(Updated, variable)
+	p.Changes[len(p.Changes)-1].WritesValue = true
 	if p.service != nil && isEndpointVariable(variable.Key) {
 		for _, part := range p.service.applications() {
 			p.applyEndpointVariable(part, variable.Key, textOf(variable.Value))

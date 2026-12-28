@@ -124,7 +124,7 @@ final class LaravelGoWorker
      */
     public static function start(string $binary, array $env = []): Process
     {
-        $process = self::process($binary, [], $env + ['COOLIFY_GO_WORKER' => 'true'], null, null);
+        $process = self::process($binary, ['worker'], $env + ['COOLIFY_GO_WORKER' => 'true'], null, null);
         $process->start();
 
         return $process;
@@ -158,7 +158,7 @@ final class LaravelGoWorker
      */
     private static function run(array $arguments, array $env, ?string $input = null): string
     {
-        $process = self::process(getenv('LARAVEL_GO_WORKER'), $arguments, $env, $input, 60);
+        $process = self::process(getenv('LARAVEL_GO_COOLIFY'), ['worker', ...$arguments], $env, $input, 60);
         $process->mustRun();
 
         return $process->getErrorOutput();

@@ -10,6 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/schedule"
+	"app/models"
 )
 
 func executions(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal, uuid string) (any, error) {
@@ -70,13 +71,10 @@ func UpdateDockerCleanup(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, apiwrite.InvalidField("docker_cleanup_frequency", "Invalid Cron / Human expression for Docker Cleanup Frequency.")
 		}
 	}
-	if in.Boolean("delete_unused_volumes", false) && !apiwrite.Bool(settings.Get("delete_unused_volumes")) && !c.P.HasAbility("deploy") {
+	if in.Boolean("delete_unused_volumes", false) && !settings.DeleteUnusedVolumes && !c.P.HasAbility("deploy") {
 		return nil, apiwrite.FailMessage(403, "Missing required permissions: deploy. Deleting unused volumes removes data on the server, so it needs a token with the deploy permission.")
 	}
-	if err := fill(settings, in, cleanupFields); err != nil {
-		return nil, err
-	}
-	if err := c.Save(settings); err != nil {
+	if err := models.Update(c.Ctx, settings, given(in, cleanupFields)); err != nil {
 		return nil, err
 	}
 	if err := c.Audit("api.server.docker_cleanup.updated", auditContext(c, server, "changed_fields", changed(in, cleanupFields))); err != nil {
@@ -99,17 +97,17 @@ func RunDockerCleanup(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	settings, err := c.ServerSettings(server.ID())
+	settings, err := models.SettingsOf(c.Ctx, server.ID())
 	if err != nil {
 		return nil, err
 	}
-	choose := func(field string) bool {
+	choose := func(field string, saved bool) bool {
 		if in.Has(field) {
 			return in.Boolean(field, false)
 		}
-		return apiwrite.Bool(settings.Get(field))
+		return saved
 	}
-	volumes, networks := choose("delete_unused_volumes"), choose("delete_unused_networks")
+	volumes, networks := choose("delete_unused_volumes", settings.DeleteUnusedVolumes), choose("delete_unused_networks", settings.DeleteUnusedNetworks)
 	c.Dispatch(handoff.Job{Class: `App\Jobs\DockerCleanupJob`, Args: handoff.Args{
 		"server": handoff.Model("Server", server.ID()), "manualCleanup": true, "deleteUnusedVolumes": volumes, "deleteUnusedNetworks": networks}})
 	if err := c.Audit("api.server.docker_cleanup.run", auditContext(c, server, "delete_unused_volumes", volumes, "delete_unused_networks", networks)); err != nil {

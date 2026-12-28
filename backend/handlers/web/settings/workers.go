@@ -10,7 +10,6 @@ import (
 	"app/internal/horizon"
 	"app/internal/inertia"
 	"app/internal/live"
-	"app/internal/nophp"
 	"app/internal/webauth"
 	"app/internal/webform"
 )
@@ -33,11 +32,7 @@ func Workers(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	props := inertia.P("title", "Workers | Coolify", "workers", workers, "failedJobs", failed)
-	if nophp.On() {
-		props = props.With("withoutHorizon", true)
-	}
-	return c.Render("Settings/Workers", props)
+	return c.Render("Settings/Workers", inertia.P("title", "Workers | Coolify", "workers", workers, "failedJobs", failed))
 }
 
 // FailedJob gives the details of one failed job, which the page shows after a click on it.
@@ -86,6 +81,35 @@ func setPaused(c *webauth.Context, paused bool, event, done string) (*webauth.Re
 		return nil, err
 	}
 	return c.JSON(http.StatusOK, inertia.P("toast", webform.Notice("success", done)))
+}
+
+// SetWorkerSlots changes how many jobs a pool of a worker runs at the same time.
+func SetWorkerSlots(c *webauth.Context) (*webauth.Response, error) {
+	if !c.User.InstanceAdmin() {
+		return nil, webauth.Forbidden
+	}
+	in := c.Form()
+	if errs := in.Validate(nil, live.SlotsRules...); errs.Any() {
+		return c.JSON(http.StatusUnprocessableEntity, inertia.P("message", errs.Summary(), "errors", errs))
+	}
+	queue, ok := c.Acting().Queue.(*handoff.Queue)
+	if !ok {
+		return nil, errors.New("the workers page needs the job queue")
+	}
+	host, pool := c.Params["host"], in.Text("pool")
+	err := c.Write(func(u *apiwrite.Unit) error {
+		if err := live.SetSlots(u.Ctx, queue, c.Cloud(), host, pool, live.SlotsFrom(in)); err != nil {
+			return err
+		}
+		return u.Audit("ui.worker.slots_changed", apiwrite.M("team_id", nil, "resource", "instance", "host", host, "pool", pool, "slots", in.Get("slots")))
+	})
+	if errors.Is(err, live.ErrNoPool) {
+		return nil, &webauth.Abort{Status: http.StatusNotFound, Message: "Worker pool not found."}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return c.JSON(http.StatusOK, inertia.P("toast", webform.Notice("success", live.SlotsSaved)))
 }
 
 func RetryFailedJob(c *webauth.Context) (*webauth.Response, error) {

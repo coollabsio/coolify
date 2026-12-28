@@ -18,6 +18,7 @@ import (
 	"app/internal/traffic"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 const (
@@ -152,7 +153,7 @@ func AnalyticsSave(c *webauth.Context) (*webauth.Response, error) {
 	}
 	in := pick(c, names)
 	in.Set("isGeoipEnabled", c.Form().Boolean("isGeoipEnabled", false))
-	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		if err := s.Authorize(c); err != nil {
 			return err
 		}
@@ -162,12 +163,11 @@ func AnalyticsSave(c *webauth.Context) (*webauth.Response, error) {
 			apiwrite.F("geoipMaxmindLicenseKey", "nullable", "string", "max:255"), apiwrite.F("trafficIpMode", "required", "string", "in:full,anonymized,off")); err != nil {
 			return err
 		}
+		values := apiwrite.M()
 		for _, field := range analyticsFields {
-			if err := settings.Set(field.column, in.Get(field.name)); err != nil {
-				return err
-			}
+			values.Set(field.column, in.Get(field.name))
 		}
-		if err := u.Save(settings); err != nil {
+		if err := models.Update(u.Ctx, settings, values); err != nil {
 			return err
 		}
 		return u.Audit("ui.server.traffic_analytics.updated", AuditContext(server, "changed_fields", columns))
@@ -197,7 +197,9 @@ func AnalyticsToggle(c *webauth.Context) (*webauth.Response, error) {
 		if enable {
 			event = "ui.server.traffic_analytics.enabled"
 		}
-		err = s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error { return u.Audit(event, AuditContext(server)) })
+		err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {
+			return u.Audit(event, AuditContext(server))
+		})
 	}
 	if err == nil {
 		Toast(c, "success", message)
@@ -222,7 +224,7 @@ func (s *Server) toggleAnalytics(c *webauth.Context, enable bool) (message strin
 	if enable {
 		message = "Traffic analytics enabled."
 	}
-	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
+	err = s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
 		if hasProxy {
 			p, err := proxy.Open(u, server)
 			if err != nil {
@@ -232,10 +234,7 @@ func (s *Server) toggleAnalytics(c *webauth.Context, enable bool) (message strin
 				return webauth.Keep(err)
 			}
 		}
-		if err := settings.Set("is_traffic_analytics_enabled", enable); err != nil {
-			return err
-		}
-		if err := u.Save(settings); err != nil {
+		if err := models.Update(u.Ctx, settings, apiwrite.M("is_traffic_analytics_enabled", enable)); err != nil {
 			return err
 		}
 		if kind == proxy.Caddy {
@@ -247,7 +246,10 @@ func (s *Server) toggleAnalytics(c *webauth.Context, enable bool) (message strin
 			return nil
 		}
 		// A proxy that the user stopped stays stopped. Its next start uses the saved file.
-		state := apiwrite.ServerProxy(server)
+		state, err := models.ServerProxy(u.Ctx, server)
+		if err != nil {
+			return err
+		}
 		if apiwrite.Bool(state.Get("force_stop")) || slices.Contains([]any{"exited", "stopped", "stopping", "dead"}, state.Get("status")) {
 			message += " The proxy is stopped, so the new configuration applies the next time you start it."
 			return nil

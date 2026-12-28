@@ -16,6 +16,7 @@ import (
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/application"
+	"app/internal/config"
 	"app/internal/deployqueue"
 	"app/internal/dockerconf"
 	"app/internal/gitclone"
@@ -25,6 +26,7 @@ import (
 	"app/internal/remote"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/models"
 
 	"go.laravel.com/str"
 )
@@ -70,13 +72,13 @@ func sourceProps(p *resources.Page) (inertia.Props, error) {
 		}
 	}
 	if id := app.Raw("private_key_id"); id != nil {
-		used, err := webplace.First(p.Unit, "private_key", "id", "id=$1", id)
+		used, err := models.Find[models.PrivateKey](p.Unit.Ctx, apiwrite.Int(id))
 		if err != nil {
 			return nil, err
 		}
 		var name any
 		if used != nil {
-			name = used.Get("name")
+			name = used.Name
 		}
 		key = inertia.P("id", id, "name", name)
 	}
@@ -158,22 +160,22 @@ func fingerprintProps(line string) inertia.Props {
 }
 
 // mayDeployWith is the policy useAsDeployKey: only an admin uses the key of the Coolify host.
-func mayDeployWith(p *resources.Page, key *apiwrite.Record) error {
-	ofHost, err := p.Unit.Exists("servers WHERE private_key_id=$1 AND deleted_at IS NULL AND (id=0 OR ip='host.docker.internal')", key.ID())
-	if err != nil || !ofHost && key.ID() != 0 {
+func mayDeployWith(p *resources.Page, key *models.PrivateKey) error {
+	ofHost, err := models.Exists[models.Server](p.Unit.Ctx, "private_key_id=$1 AND (id=0 OR ip='host.docker.internal')", key.ID)
+	if err != nil || !ofHost && key.ID != 0 {
 		return err
 	}
 	return resourcepage.CallOf(p).AuthorizeAdmin("Only an admin can use the private key of the server that runs Coolify as a deploy key.")
 }
 
 func deployKeys(p *resources.Page) ([]inertia.Props, error) {
-	list, err := p.Unit.List("private_key", "id", "team_id=$1", p.TeamID)
+	list, err := models.List[models.PrivateKey](p.Unit.Ctx, "id", "team_id=$1", p.TeamID)
 	if err != nil {
 		return nil, err
 	}
 	out := []inertia.Props{}
 	for _, key := range list {
-		if used := p.Record.Raw("private_key_id"); used != nil && apiwrite.Int(used) == key.ID() {
+		if used := p.Record.Raw("private_key_id"); used != nil && apiwrite.Int(used) == key.ID {
 			continue
 		}
 		err := mayDeployWith(p, key)
@@ -183,7 +185,7 @@ func deployKeys(p *resources.Page) ([]inertia.Props, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, inertia.P("id", key.ID(), "name", key.Get("name")))
+		out = append(out, inertia.P("id", key.ID, "name", key.Name))
 	}
 	return out, nil
 }
@@ -411,7 +413,7 @@ func setPrivateKey(p *resources.Page, in apiwrite.Input) (*webauth.Response, err
 		return nil, errors.New(errs.Summary())
 	}
 	id := apiwrite.Int(in.Get("privateKeyId"))
-	key, err := webplace.First(p.Unit, "private_key", "id", "id=$1 AND team_id=$2", id, p.TeamID)
+	key, err := models.First[models.PrivateKey](p.Unit.Ctx, "id", "id=$1 AND team_id=$2", id, p.TeamID)
 	if err != nil {
 		return nil, err
 	}
@@ -421,7 +423,7 @@ func setPrivateKey(p *resources.Page, in apiwrite.Input) (*webauth.Response, err
 	if err := mayDeployWith(p, key); err != nil {
 		return nil, err
 	}
-	if err := p.Record.Set("private_key_id", key.ID()); err != nil {
+	if err := p.Record.Set("private_key_id", key.ID); err != nil {
 		return nil, err
 	}
 	values, err := sourceForm(in)
@@ -600,7 +602,7 @@ func fetchHostKeys(p *resources.Page, _ apiwrite.Input) (*webauth.Response, erro
 
 // scanHostKeys is Application::fetchGitSshHostKeys(). The first server that reads keys is used.
 func scanHostKeys(p *resources.Page, hosts []gitclone.SSHHost) ([]string, error) {
-	image, err := dockerconf.HelperImage(p, p.Unit.Tx, resourcepage.RootDirectory())
+	image, err := dockerconf.HelperImage(p, p.Unit.Tx, config.Get().Paths.Root)
 	if err != nil {
 		return nil, err
 	}

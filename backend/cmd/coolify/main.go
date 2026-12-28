@@ -29,6 +29,16 @@ func register(name, help string, run func(ctx context.Context, args []string) er
 	commands[name] = command{help, run}
 }
 
+// loaded reads .env before a command that "coolify start" does not prepare.
+func loaded(run func(ctx context.Context, args []string) error) func(ctx context.Context, args []string) error {
+	return func(ctx context.Context, args []string) error {
+		if err := config.Load(); err != nil {
+			return err
+		}
+		return run(ctx, args)
+	}
+}
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -47,7 +57,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "coolify:", err)
 			os.Exit(1)
 		}
-		fmt.Println("Coolify", os.Getenv("COOLIFY_VERSION"))
+		fmt.Println("Coolify", config.Get().Version)
 		return
 	}
 	found, ok := commands[name]

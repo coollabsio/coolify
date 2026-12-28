@@ -12,10 +12,13 @@ import (
 	"app/handlers/web/teams"
 	"app/internal/accounts"
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/inertia"
 	"app/internal/jobs/hooks"
+	"app/internal/phpvalue"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 func adminOfTeam(c *webauth.Context) bool {
@@ -122,26 +125,26 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 	if len(blockers) > 0 {
 		actions = []string{}
 	}
-	provider := webauth.Setting("SUBSCRIPTION_PROVIDER", "")
+	provider := config.Get().Billing.Provider
 	name, interval := planOf(subscription, provider)
 	return c.Render("Subscription/Show", inertia.P("title", "Subscription | Coolify", "tabs", tabs, "team", inertia.P("id", c.Team.ID, "name", c.Team.Name),
 		"isStripe", provider == "stripe", "isCloud", true, "plan", name, "billingInterval", interval,
-		"cancelAtPeriodEnd", apiwrite.Bool(subscription.Get("stripe_cancel_at_period_end")), "serverCount", servers, "activeServers", managed, "serverOverflow", int64(managed) > limit,
+		"cancelAtPeriodEnd", subscription.StripeCancelAtPeriodEnd, "serverCount", servers, "activeServers", managed, "serverOverflow", int64(managed) > limit,
 		"serverLimit", limit, "minServerLimit", hooks.MinServers, "maxServerLimit", hooks.MaxServers, "canDeleteAccount", len(blockers) == 0, "deleteAccountBlockers", blockers,
 		"deleteAccountActions", actions, "contactUrl", c.App.Table.ContactURL))
 }
 
 // planOf is Subscription::type() and billingInterval(). Only the usage-based plan is still for sale. The name is null for an
 // unpaid plan.
-func planOf(subscription *apiwrite.Record, provider string) (name any, interval string) {
-	id := subscription.Text("stripe_plan_id")
-	monthly, yearly := id != "" && id == webauth.Setting("STRIPE_PRICE_ID_DYNAMIC_MONTHLY", ""), id != "" && id == webauth.Setting("STRIPE_PRICE_ID_DYNAMIC_YEARLY", "")
+func planOf(subscription *models.Subscription, provider string) (name any, interval string) {
+	id := phpvalue.OrEmpty(subscription.StripePlanID)
+	monthly, yearly := id != "" && id == config.Get().Billing.MonthlyPrice, id != "" && id == config.Get().Billing.YearlyPrice
 	interval = "monthly"
 	if yearly && !monthly {
 		interval = "yearly"
 	}
 	switch {
-	case provider == "stripe" && id != "" && !apiwrite.Bool(subscription.Raw("stripe_invoice_paid")):
+	case provider == "stripe" && id != "" && !subscription.StripeInvoicePaid:
 		return nil, interval
 	case provider == "stripe" && (monthly || yearly):
 		return "Pay-as-you-go", interval
@@ -157,9 +160,11 @@ func serverLimit(c *webauth.Context) (int64, error) {
 	case c.Team.ID == 0 || !c.Cloud():
 		return 999999999999, nil
 	}
-	var limit int64
-	err := c.App.DB.QueryRowContext(c, `SELECT COALESCE(custom_server_limit,2) FROM teams WHERE id=$1`, c.Team.ID).Scan(&limit)
-	return limit, err
+	limit, err := models.Value[models.Team, *int64](c, "custom_server_limit", "id=$1", c.Team.ID)
+	if err != nil || limit == nil {
+		return 2, err
+	}
+	return *limit, nil
 }
 
 func Status(c *webauth.Context) (*webauth.Response, error) {
@@ -208,10 +213,10 @@ func Portal(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if subscription == nil || !apiwrite.Bool(subscription.Raw("stripe_customer_id")) {
+	if subscription == nil || !apiwrite.Bool(phpvalue.OrEmpty(subscription.StripeCustomerID)) {
 		return c.JSON(http.StatusOK, []any{})
 	}
-	address, err := portalURL(c, billing.Stripe(), subscription.Text("stripe_customer_id"))
+	address, err := portalURL(c, billing.Stripe(), phpvalue.OrEmpty(subscription.StripeCustomerID))
 	if err != nil {
 		return nil, err
 	}

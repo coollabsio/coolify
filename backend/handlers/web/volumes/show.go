@@ -17,7 +17,7 @@ import (
 	"app/internal/remote"
 	"app/internal/storages"
 	"app/internal/webaction"
-	"app/internal/webplace"
+	"app/models"
 )
 
 const (
@@ -321,9 +321,9 @@ func (m *mounts) countBackups() (count int64, err error) {
 	return count, err
 }
 
-func (m *mounts) schedule(where string, volume *apiwrite.Record) (*apiwrite.Record, error) {
+func (m *mounts) schedule(where string, volume *apiwrite.Record) (*models.ScheduledVolumeBackup, error) {
 	_, where, _ = strings.Cut(where, " WHERE ")
-	return webplace.First(m.Unit, "scheduled_volume_backup", "id", where, volume.ID())
+	return models.First[models.ScheduledVolumeBackup](m.Unit.Ctx, "id", where, volume.ID())
 }
 
 func (m *mounts) volumeBackup(volume *apiwrite.Record, total int64) (inertia.Props, error) {
@@ -332,22 +332,22 @@ func (m *mounts) volumeBackup(volume *apiwrite.Record, total int64) (inertia.Pro
 		return none, nil
 	}
 	backup, err := m.schedule(volumeBackups, volume)
-	if err != nil || backup == nil || !apiwrite.Bool(backup.Raw("enabled")) {
+	if err != nil || backup == nil || !backup.Enabled {
 		return none, err
 	}
 	prefix := "project.application.backup."
 	if m.isPart() {
 		prefix = "project.service.volume-backups."
 	}
-	return inertia.P("enabled", true, "s3", apiwrite.Bool(backup.Raw("save_s3")), "url", m.scheduleURL(prefix, backup, total > 1, volume.Text("name"))), nil
+	return inertia.P("enabled", true, "s3", backup.SaveS3, "url", m.scheduleURL(prefix, backup, total > 1, volume.Text("name"))), nil
 }
 
 // scheduleURL opens the schedule, or the list with a search when the resource has more schedules.
-func (m *mounts) scheduleURL(prefix string, backup *apiwrite.Record, isList bool, search string) string {
+func (m *mounts) scheduleURL(prefix string, backup *models.ScheduledVolumeBackup, isList bool, search string) string {
 	if isList {
 		return m.RouteURL(prefix+"index", m.Place.Parameters()...) + "?search=" + strings.ReplaceAll(url.QueryEscape(search), "+", "%20")
 	}
-	return m.RouteURL(prefix+"show", m.Place.Parameters("backup_uuid", backup.UUID())...)
+	return m.RouteURL(prefix+"show", m.Place.Parameters("backup_uuid", backup.UUID)...)
 }
 
 // sqlite is the link of the SQLite database whose volume the application mounts.
@@ -356,20 +356,20 @@ func (m *mounts) sqlite(volume *apiwrite.Record) (any, error) {
 	if id == nil {
 		return nil, nil
 	}
-	database, err := webplace.First(m.Unit, "standalone_sqlite", "id", "id=$1 AND deleted_at IS NULL", id)
+	database, err := models.First[models.StandaloneSqlite](m.Unit.Ctx, "", "id=$1", id)
 	if err != nil || database == nil {
 		return nil, err
 	}
 	var project, environment string
-	err = m.Unit.Tx.QueryRowContext(m, "SELECT p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", database.Raw("environment_id")).Scan(&project, &environment)
+	err = m.Unit.Tx.QueryRowContext(m, "SELECT p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", database.EnvironmentID).Scan(&project, &environment)
 	if webaction.IsMissing(err) {
-		return inertia.P("name", database.Get("name"), "href", nil), nil
+		return inertia.P("name", database.Name, "href", nil), nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return inertia.P("name", database.Get("name"), "href",
-		m.RouteURL("project.database.configuration", "project_uuid", project, "environment_uuid", environment, "database_uuid", database.UUID())), nil
+	return inertia.P("name", database.Name, "href",
+		m.RouteURL("project.database.configuration", "project_uuid", project, "environment_uuid", environment, "database_uuid", database.UUID)), nil
 }
 
 // externalVolumes is ResourceStorageMounts::externalVolumes().
@@ -431,7 +431,7 @@ func (m *mounts) fileProps(state *composeState, volume *apiwrite.Record, canUpda
 		if err != nil {
 			return nil, err
 		}
-		preserves = settings != nil && apiwrite.Bool(settings.Raw("is_preserve_repository_enabled"))
+		preserves = settings != nil && settings.IsPreserveRepositoryEnabled
 	}
 	backup, url, err := m.directoryBackup(volume, isDirectory)
 	if err != nil {
@@ -458,7 +458,7 @@ func (m *mounts) directoryBackup(volume *apiwrite.Record, isDirectory bool) (ena
 		return false, nil, nil
 	}
 	backup, err := m.schedule(directoryBackups, volume)
-	if err != nil || backup == nil || !apiwrite.Bool(backup.Raw("enabled")) {
+	if err != nil || backup == nil || !backup.Enabled {
 		return false, nil, err
 	}
 	switch m.owner.Model.Type {

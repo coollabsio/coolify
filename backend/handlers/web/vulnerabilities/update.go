@@ -16,6 +16,7 @@ import (
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/models"
 )
 
 // UpdateImage is UpdateImageFromSecurityCard::handle().
@@ -247,18 +248,18 @@ func (p *page) setVariables(values []vulnerabilities.VariableValue) (old []oldVa
 	if err != nil || len(values) == 0 {
 		return nil, err
 	}
-	records := make([]*apiwrite.Record, len(values))
+	stored := make([]*models.EnvironmentVariable, len(values))
 	for i, v := range values {
 		before := oldVariable{key: v.Key, created: true}
-		if records[i], err = owner.Find(v.Key, false); err != nil {
+		if stored[i], err = owner.Find(v.Key, false); err != nil {
 			return nil, err
 		}
-		if records[i] != nil {
+		if stored[i] != nil {
 			before.created = false
-			if apiwrite.Bool(records[i].Get("is_shown_once")) {
+			if stored[i].IsShownOnce {
 				return nil, vulnerabilities.RefusedUpdate("The variable " + v.Key + " is locked, so Coolify does not change it.")
 			}
-			if before.value, err = envvars.Value(p.u, records[i]); err != nil {
+			if before.value, err = envvars.Value(p.u, stored[i]); err != nil {
 				return nil, err
 			}
 			if before.value != nil && strings.Contains(*before.value, "{{") {
@@ -268,10 +269,10 @@ func (p *page) setVariables(values []vulnerabilities.VariableValue) (old []oldVa
 		old = append(old, before)
 	}
 	for i, v := range values {
-		if records[i] == nil {
+		if stored[i] == nil {
 			_, err = owner.Create(apiwrite.M("key", v.Key, "value", v.Value, "is_preview", false))
 		} else {
-			err = p.set(records[i], "value", v.Value)
+			err = owner.Update(stored[i], apiwrite.M("value", v.Value))
 		}
 		if err != nil {
 			return nil, err
@@ -286,18 +287,18 @@ func (p *page) resetVariables(old []oldVariable) error {
 		return err
 	}
 	for _, v := range old {
-		record, err := owner.Find(v.key, false)
+		stored, err := owner.Find(v.key, false)
 		switch {
 		case err != nil:
 			return err
-		case record == nil:
+		case stored == nil:
 			continue
 		case v.created:
-			err = p.u.Delete(record)
+			err = owner.Delete(stored)
 		case v.value == nil:
-			err = p.set(record, "value", nil)
+			err = owner.Update(stored, apiwrite.M("value", nil))
 		default:
-			err = p.set(record, "value", *v.value)
+			err = owner.Update(stored, apiwrite.M("value", *v.value))
 		}
 		if err != nil {
 			return err
@@ -336,7 +337,7 @@ func (p *page) updateService(changes []*vulnerabilities.ImageChange) ([]string, 
 	if err != nil {
 		return nil, err
 	}
-	if _, err := services.Run(&apiwrite.Call{Unit: p.u, R: p.c.R}, p.Resource, true, true); err != nil {
+	if _, err := services.Start(&apiwrite.Call{Unit: p.u, R: p.c.R}, p.Resource, services.Options{Pull: true, StopFirst: true}); err != nil {
 		return nil, p.undone("The restart failed. Coolify kept the old image.", err, func(p *page) error {
 			if plan.Source != "" {
 				if err := p.set(p.Resource, "docker_compose_raw", source); err != nil {

@@ -15,6 +15,7 @@ import (
 	"app/internal/teamresources"
 	"app/internal/webauth"
 	"app/internal/webshell"
+	"app/models"
 )
 
 // clonable are the resources of an environment in the order of CloneEnvironment: applications, databases, services.
@@ -56,7 +57,7 @@ func Clone(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		for _, server := range servers {
-			networks, err := newresource.Networks(u, server)
+			networks, err := newresource.Networks(u, server.ID())
 			if err != nil {
 				return err
 			}
@@ -189,24 +190,24 @@ func (e *environmentClone) check() error {
 }
 
 // target makes the project and the environment of the clones.
-func (e *environmentClone) target(u *apiwrite.Unit) (environment *apiwrite.Record, err error) {
+func (e *environmentClone) target(u *apiwrite.Unit) (environment *models.Environment, err error) {
 	name, owner := e.name, e.Place.Project.ID
 	e.project = e.Place.Project.UUID
 	if e.kind == "project" {
-		taken, err := u.Exists("projects WHERE team_id=$1 AND name=$2", e.Team, e.name)
+		taken, err := models.Exists[models.Project](u.Ctx, "team_id=$1 AND name=$2", e.Team, e.name)
 		if err != nil {
 			return nil, err
 		}
 		if taken {
 			return nil, webshell.PlainText("Project with the same name already exists.")
 		}
-		project, err := u.Create("project", apiwrite.M("name", e.name, "team_id", e.Team, "description", phpvalue.OrEmpty(e.Place.Project.Description)+" (clone)"))
+		project, err := models.Create[models.Project](u.Ctx, apiwrite.M("name", e.name, "team_id", e.Team, "description", phpvalue.OrEmpty(e.Place.Project.Description)+" (clone)"))
 		if err != nil {
 			return nil, err
 		}
-		e.project, owner, name = project.UUID(), project.ID(), e.Environment.Name
+		e.project, owner, name = project.UUID, project.ID, e.Environment.Name
 	}
-	found, err := u.List("environment", "id", "project_id=$1 AND name=$2", owner, name)
+	found, err := models.List[models.Environment](u.Ctx, "id", "project_id=$1 AND name=$2", owner, name)
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +217,7 @@ func (e *environmentClone) target(u *apiwrite.Unit) (environment *apiwrite.Recor
 		if err != nil {
 			return nil, err
 		}
-		return u.Create("environment", apiwrite.M("name", name, "uuid", uuid, "project_id", owner))
+		return models.Create[models.Environment](u.Ctx, apiwrite.M("name", name, "uuid", uuid, "project_id", owner))
 	case e.kind == "environment":
 		return nil, webshell.PlainText("Environment with the same name already exists.")
 	}
@@ -274,9 +275,9 @@ func (e *environmentClone) run(u *apiwrite.Unit) error {
 	if err != nil {
 		return err
 	}
-	e.environmentUUID = environment.UUID()
+	e.environmentUUID = environment.UUID
 	for _, s := range sources {
-		s.request.Environment = environment.ID()
+		s.request.Environment = environment.ID
 		if _, err := s.clone(u, s.request); err != nil {
 			return err
 		}

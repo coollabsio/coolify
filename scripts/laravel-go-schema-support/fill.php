@@ -65,7 +65,7 @@ $pools = [
     '/^service_applications\.fqdn$/' => fn ($n) => $pick([null, "https://s{$n}.example.com", "wss://s{$n}.example.com:3000/x,http://t{$n}.example.com", "http://u{$n}.example.com:4000", "https://v{$n}.example.com:9999"]),
     '/\.fqdn$/' => fn ($n) => $pick([null, "https://a{$n}.example.com", "wss://a{$n}.example.com, WS://b{$n}.example.com:80", "http://wss.example.com/{$n}"]),
     '/\.docker_compose_domains$/' => [null, '{"app":{"domain":"ws://é.example.com/a,https://b"},"n":[1,2.0,null]}', '{"app":{"domain":"https://a.example.com"}}', '[]', '"wss://x"'],
-    '/^servers\.ip$/' => fn ($n) => $pick(['10.0.0.1', $sameAddresses ? '2A01:04f8:0:0::1' : sprintf('2A01:04f8:0:1::%x', $n), '2a01:4f8:c016:bd23::64', '2a01:4f8:c016:bd24::64', '2a01:4f8::2', $sameAddresses ? '[2a01:4f8::3]' : '10.0.0.2', 'host.example.com', '::ffff:1.2.3.4', 'a:b']),
+    '/^servers\.ip$/' => fn ($n) => $pick(['10.0.0.1', 'host.docker.internal', $sameAddresses ? '2A01:04f8:0:0::1' : sprintf('2A01:04f8:0:1::%x', $n), '2a01:4f8:c016:bd23::64', '2a01:4f8:c016:bd24::64', '2a01:4f8::2', $sameAddresses ? '[2a01:4f8::3]' : '10.0.0.2', 'host.example.com', '::ffff:1.2.3.4', 'a:b']),
     '/^servers\.proxy$/' => fn () => $chance(10) ? null : json_encode($pick($proxies)),
     '/\.sentinel_custom_url$/' => [null, 'http://2A01:4f8::0:1:8000', 'https://1.2.3.4:8000', 'http://[2a01::1]:8000', 'http://2a01:4f8::1:8000/x', 'http://host:8000'],
     '/^server_settings\.server_id$/' => fn ($n) => $n - 1, // Each server has its settings.

@@ -11,6 +11,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/remote"
+	"app/models"
 )
 
 func init() {
@@ -24,9 +25,9 @@ func deleteVolumeSchedule(ctx context.Context, d *live.Deps, raw json.RawMessage
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
 	}
-	var schedule *apiwrite.Record
+	var schedule *models.ScheduledVolumeBackup
 	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		schedule, err = u.Load("scheduled_volume_backup", "id=$1", args.Backup.ID)
+		schedule, err = models.Lock[models.ScheduledVolumeBackup](u.Ctx, args.Backup.ID)
 		return err
 	}); err != nil {
 		return err
@@ -34,7 +35,7 @@ func deleteVolumeSchedule(ctx context.Context, d *live.Deps, raw json.RawMessage
 	if schedule == nil {
 		return live.ErrMissingModel
 	}
-	id, err := volumeServer(ctx, d.DB, schedule.Text("backupable_type"), apiwrite.Int(schedule.Raw("backupable_id")))
+	id, err := volumeServer(ctx, d.DB, schedule.BackupableType, schedule.BackupableID)
 	if err != nil {
 		return err
 	}
@@ -44,7 +45,7 @@ func deleteVolumeSchedule(ctx context.Context, d *live.Deps, raw json.RawMessage
 			return err
 		}
 	}
-	if err := files.DeleteVolumeSchedule(ctx, &backupschedules.Volume{Record: schedule}, true, true); err != nil {
+	if err := files.DeleteVolumeSchedule(ctx, &backupschedules.Volume{ScheduledVolumeBackup: schedule}, true, true); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

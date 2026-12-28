@@ -2,13 +2,13 @@ package notify
 
 import (
 	"context"
-	"database/sql"
 	"net/mail"
 	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/live"
 	"app/internal/webauth"
+	"app/models"
 )
 
 type member struct {
@@ -97,7 +97,7 @@ func (s *subject) allows(ctx context.Context, d *live.Deps, user, team int64, ab
 		return false, err
 	}
 	if ability == "update" {
-		if managed, err := isManaged(ctx, d.DB, at); err != nil || managed {
+		if managed, err := isManaged(d.Write.Context(ctx), at); err != nil || managed {
 			return false, err
 		}
 	}
@@ -105,10 +105,9 @@ func (s *subject) allows(ctx context.Context, d *live.Deps, user, team int64, ab
 }
 
 // isManaged is ManagedResources::isManaged(): a coolify.json file owns the resource.
-func isManaged(ctx context.Context, db *sql.DB, rec *apiwrite.Record) (managed bool, err error) {
+func isManaged(ctx context.Context, rec *apiwrite.Record) (bool, error) {
 	if rec.Raw("config_key") == nil {
 		return false, nil
 	}
-	err = db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM environment_config_links WHERE environment_id = $1 AND suspended_at IS NULL)", rec.Raw("environment_id")).Scan(&managed)
-	return managed, err
+	return models.Exists[models.EnvironmentConfigLink](ctx, "environment_id = $1 AND suspended_at IS NULL", rec.Raw("environment_id"))
 }
