@@ -1,11 +1,11 @@
-// Package metrics serves the local portion of the metrics and traffic APIs.
-// Enabled remote reads require the PHP Sentinel transport during the pilot.
+// Package metrics serves the metrics and traffic of the API, which Sentinel collects on the servers.
 package metrics
 
 import (
 	"context"
 	"database/sql"
 	"errors"
+	"log"
 	"strings"
 	"time"
 
@@ -13,34 +13,43 @@ import (
 	"app/internal/api"
 	"app/internal/apipage"
 	"app/internal/apiwrite"
+	"app/internal/sentinelmetrics"
 	"app/internal/sentineltraffic"
+	"app/internal/serverstate"
 )
 
-type settings struct {
+// readLimit ends slow reads before the write timeout of the server, so the client gets the 502 answer.
+const readLimit = 90 * time.Second
+
+// target is what a request measures, with the settings of its server.
+type target struct {
+	class            string // The PHP class.
+	id, server       int64
 	metrics, traffic bool
 	days             int
+	ipMode           string
 }
 
-const settingsSQL = `SELECT ss.is_metrics_enabled, ss.is_traffic_analytics_enabled, ss.sentinel_metrics_history_days
+const settingsSQL = `SELECT s.id, ss.is_metrics_enabled, ss.is_traffic_analytics_enabled, ss.sentinel_metrics_history_days, COALESCE(ss.traffic_ip_mode,'')
 FROM servers s JOIN server_settings ss ON ss.server_id=s.id
 WHERE s.team_id=$1 AND s.deleted_at IS NULL AND `
 
-// Only fixed table names form SQL. UUIDs and the authenticated team are bound.
+// Only fixed table and class names form SQL. UUIDs and the authenticated team are bound.
 // Services prefer their server relation. Other resources use the polymorphic destination.
-func resourceQuery(tables ...string) string {
+func resourceQuery(kinds ...string) string {
 	var selects []string
-	for _, table := range tables {
-		server := "NULL::bigint"
-		if table == "services" {
+	for _, kind := range kinds {
+		model, server := apiwrite.ModelOf(kind), "NULL::bigint"
+		if kind == "service" {
 			server = "server_id"
 		}
-		query := "SELECT environment_id, destination_type, destination_id, " + server + " AS server_id FROM " + table + " WHERE uuid=$2 AND deleted_at IS NULL"
-		if table == "standalone_postgresqls" {
+		query := "SELECT id, '" + model.Class + "' AS class, environment_id, destination_type, destination_id, " + server + " AS server_id FROM " + model.Table + " WHERE uuid=$2 AND deleted_at IS NULL"
+		if kind == "standalone_postgresql" {
 			query += " AND id<>0"
 		}
 		selects = append(selects, query)
 	}
-	return `SELECT p.uuid, e.uuid, COALESCE(r.server_id, d.server_id, w.server_id)
+	return `SELECT r.id, r.class, p.uuid, e.uuid, COALESCE(r.server_id, d.server_id, w.server_id)
  FROM (` + strings.Join(selects, " UNION ALL ") + `) r
  JOIN environments e ON e.id=r.environment_id
  JOIN projects p ON p.id=e.project_id` + apiwrite.DestinationJoins + `
@@ -48,38 +57,39 @@ func resourceQuery(tables ...string) string {
 }
 
 var resourceQueries = map[string]string{
-	"Application": resourceQuery("applications"),
-	"Service":     resourceQuery("services"),
+	"Application": resourceQuery("application"),
+	"Service":     resourceQuery("service"),
 	"Database": resourceQuery(
-		"standalone_postgresqls", "standalone_redis", "standalone_mongodbs", "standalone_mysqls", "standalone_mariadbs",
-		"standalone_keydbs", "standalone_dragonflies", "standalone_clickhouses", "standalone_influxdbs", "standalone_sqlites",
+		"standalone_postgresql", "standalone_redis", "standalone_mongodb", "standalone_mysql", "standalone_mariadb",
+		"standalone_keydb", "standalone_dragonfly", "standalone_clickhouse", "standalone_influxdb", "standalone_sqlite",
 	),
 }
 
-func lookup(ctx context.Context, db *sql.DB, p access.Principal, kind, uuid string) (settings, error) {
-	var s settings
+func lookup(ctx context.Context, db *sql.DB, p access.Principal, kind, uuid string) (target, error) {
+	var t target
 	var row *sql.Row
 	if kind == "Server" {
 		if !p.CanAccessServer(uuid) {
-			return s, sql.ErrNoRows
+			return t, sql.ErrNoRows
 		}
+		t.class = apiwrite.ModelOf("server").Class
 		row = db.QueryRowContext(ctx, settingsSQL+"s.uuid=$2", p.TeamID, uuid)
 	} else {
 		var project, environment string
-		var id sql.NullInt64
-		if err := db.QueryRowContext(ctx, resourceQueries[kind], p.TeamID, uuid).Scan(&project, &environment, &id); err != nil {
-			return s, err
+		var server sql.NullInt64
+		if err := db.QueryRowContext(ctx, resourceQueries[kind], p.TeamID, uuid).Scan(&t.id, &t.class, &project, &environment, &server); err != nil {
+			return t, err
 		}
 		if !p.CanReadResource(project, environment, uuid) {
-			return s, sql.ErrNoRows
+			return t, sql.ErrNoRows
 		}
-		if !id.Valid {
-			return s, nil
+		if !server.Valid {
+			return t, nil
 		}
-		row = db.QueryRowContext(ctx, settingsSQL+"s.id=$2", p.TeamID, id.Int64)
+		row = db.QueryRowContext(ctx, settingsSQL+"s.id=$2", p.TeamID, server.Int64)
 	}
-	err := row.Scan(&s.metrics, &s.traffic, &s.days)
-	return s, err
+	err := row.Scan(&t.server, &t.metrics, &t.traffic, &t.days, &t.ipMode)
+	return t, err
 }
 
 func Server(c *api.Context)      { showMetrics(c, "Server") }
@@ -93,22 +103,35 @@ func invalid(c *api.Context, fields map[string][]string) {
 	apipage.Write(c.W, 422, map[string]any{"message": "Validation failed.", "errors": fields})
 }
 
-// load reads the settings. When it returns false, it has answered the request.
-func load(c *api.Context, kind string) (settings, bool) {
-	s, err := lookup(c.R.Context(), c.DB, c.P, kind, c.R.PathValue("uuid"))
+// load finds the target. When it returns false, it has answered the request.
+func load(c *api.Context, kind string) (target, bool) {
+	t, err := lookup(c.R.Context(), c.DB, c.P, kind, c.R.PathValue("uuid"))
 	if errors.Is(err, sql.ErrNoRows) {
 		apipage.Message(c.W, 404, kind+" not found.")
-		return s, false
+		return t, false
 	}
 	if err != nil {
 		apipage.Message(c.W, 503, "Service unavailable.")
-		return s, false
+		return t, false
 	}
-	return s, true
+	return t, true
+}
+
+// connect gives what a read from the server of the target needs. No transaction is open after it.
+func connect(ctx context.Context, c *api.Context, t target) (*serverstate.Env, *serverstate.Server, error) {
+	if c.Write == nil || c.Write.Remote == nil {
+		return nil, nil, errors.New("metrics: the API has no connection to servers")
+	}
+	env, err := serverstate.RequestEnv(c.Write.ActingAsToken(c.R, c.P), c.Version, c.Root)
+	if err != nil {
+		return nil, nil, err
+	}
+	server, err := serverstate.Load(ctx, c.DB, t.server)
+	return env, server, err
 }
 
 func showTraffic(c *api.Context, kind string) {
-	s, ok := load(c, kind)
+	t, ok := load(c, kind)
 	if !ok {
 		return
 	}
@@ -117,37 +140,78 @@ func showTraffic(c *api.Context, kind string) {
 		invalid(c, map[string][]string{"range": {"The selected range is invalid."}})
 		return
 	}
-	if !s.traffic {
+	if !t.traffic {
 		apipage.Write(c.W, 200, sentineltraffic.Format(span, c.P.Sensitive, nil))
 		return
 	}
-	needsPHP(c)
+	captures, err := readTraffic(c, t, span, kind == "Service")
+	if err != nil {
+		log.Print("api: cannot read the traffic analytics from Sentinel")
+		apipage.Message(c.W, 502, "Failed to fetch traffic analytics from Sentinel.")
+		return
+	}
+	apipage.Write(c.W, 200, sentineltraffic.Format(span, c.P.Sensitive, captures))
+}
+
+func readTraffic(c *api.Context, t target, span string, service bool) ([]sentineltraffic.Capture, error) {
+	ctx, cancel := context.WithTimeout(c.R.Context(), readLimit)
+	defer cancel()
+	env, server, err := connect(ctx, c, t)
+	if err != nil {
+		return nil, err
+	}
+	uuid := c.R.PathValue("uuid")
+	client := &sentineltraffic.Client{Env: env, Server: server, UUID: uuid, Range: span, Sensitive: c.P.Sensitive, IPMode: t.ipMode}
+	captures, err := client.Collect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return captures, sentineltraffic.AddDomains(ctx, c.DB, service, t.id, uuid, captures)
 }
 
 func showMetrics(c *api.Context, kind string) {
-	s, ok := load(c, kind)
+	t, ok := load(c, kind)
 	if !ok {
 		return
 	}
-	window, failures := parseWindow(c.R.URL.Query(), s.days, kind == "Server", time.Now().UTC())
+	window, failures := parseWindow(c.R.URL.Query(), t.days, kind == "Server", time.Now().UTC())
 	if len(failures) > 0 {
 		invalid(c, failures)
 		return
 	}
-	if !s.metrics {
-		result, err := formatMetrics(window, kind == "Server", nil)
-		if err != nil {
-			apipage.Message(c.W, 502, "Failed to fetch metrics from Sentinel.")
-			return
-		}
-		apipage.Write(c.W, 200, result)
+	metrics, err := readMetrics(c, t, window, kind != "Server")
+	if err != nil {
+		log.Print("api: cannot read the metrics from Sentinel")
+		apipage.Message(c.W, 502, "Failed to fetch metrics from Sentinel.")
 		return
 	}
-	needsPHP(c)
+	apipage.Write(c.W, 200, metrics)
 }
 
-// No remote calls in this read-only pilot. Do not present missing telemetry
-// as a disabled server or as a successful response with no samples.
-func needsPHP(c *api.Context) {
-	apipage.Message(c.W, 503, "Live Sentinel data requires the PHP backend.")
+// readMetrics reads each type with its own command, as PHP does. A type is null when metrics are off or the server does not answer.
+func readMetrics(c *api.Context, t target, w window, resource bool) (*apiwrite.Map, error) {
+	ctx, cancel := context.WithTimeout(c.R.Context(), readLimit)
+	defer cancel()
+	source := &sentinelmetrics.Source{Enabled: t.metrics, Class: t.class, UUID: c.R.PathValue("uuid"), Resource: resource, To: w.to}
+	if t.metrics {
+		var err error
+		if source.Env, source.Server, err = connect(ctx, c, t); err != nil {
+			return nil, err
+		}
+	}
+	out := apiwrite.M()
+	for _, kind := range w.types {
+		if out.Has(kind) {
+			continue
+		}
+		if err := source.Prefetch(ctx, []string{kind}, w.minutes); err != nil {
+			return nil, err
+		}
+		values, err := source.Metrics(kind, w.minutes)
+		if err != nil {
+			return nil, err
+		}
+		out.Set(kind, values)
+	}
+	return out, nil
 }

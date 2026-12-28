@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"app/internal/apiwrite"
-	"app/internal/remote"
 	"app/internal/sentinelmetrics"
 	"app/internal/serverstate"
 )
@@ -19,13 +18,7 @@ const maxMetricMinutes = 43200
 
 // environment is what the packages that talk to servers need.
 func (c *call) environment() (*serverstate.Env, error) {
-	acting := c.s.Write.ActingAsToken(c.r, c.p)
-	cache, ok := acting.Remote.Cache.(remote.RedisCache)
-	if !ok {
-		return nil, errors.New("mcp: no Redis cache")
-	}
-	return &serverstate.Env{DB: acting.DB, Cache: cache, Remote: acting.Remote, Queue: acting.Queue, Write: acting, Now: (&apiwrite.Unit{Service: acting}).Now, Cloud: acting.Cloud,
-		Version: c.s.Version, Root: c.s.Root, Storage: remote.ConfigFromEnv().StorageDir}, nil
+	return serverstate.RequestEnv(c.s.Write.ActingAsToken(c.r, c.p), c.s.Version, c.s.Root)
 }
 
 func (c *call) minutes() (int64, *response, error) {

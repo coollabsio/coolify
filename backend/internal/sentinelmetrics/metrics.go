@@ -24,13 +24,16 @@ type Source struct {
 	Server  *serverstate.Server
 	Enabled bool // isMetricsEnabled() of the server.
 
-	Class     string // The PHP class of the model with the metrics.
-	UUID      string // The uuid of that model.
-	Container string // Only for a container that has another name than the uuid.
-	Resource  bool   // The metrics of a container, not of the server.
+	Class     string    // The PHP class of the model with the metrics.
+	UUID      string    // The uuid of that model.
+	Container string    // Only for a container that has another name than the uuid.
+	Resource  bool      // The metrics of a container, not of the server.
+	To        time.Time // The end of the window. The zero time is now.
 
 	prefetched map[string]*string
 }
+
+const zulu = "2006-01-02T15:04:05Z"
 
 // Series are the points of a chart. PHP answers null without a reply of Sentinel.
 type Series = []Point
@@ -45,6 +48,9 @@ func (s *Source) endpoint(kind, from string, minutes int) string {
 		path += "/container/" + name
 	}
 	address := path + "/" + kind + "/history?from=" + from
+	if !s.To.IsZero() {
+		address += "&to=" + s.To.UTC().Format(zulu)
+	}
 	if minutes > 60 {
 		address += fmt.Sprintf("&bucket_ms=%d", int(math.Ceil(float64(minutes)/1000))*60_000)
 	}
@@ -64,7 +70,11 @@ func (s *Source) Prefetch(ctx context.Context, kinds []string, minutes int) erro
 	if name := s.Container; s.Resource && name != "" && !containerName.Match(name) {
 		return Refusal("Invalid container name.")
 	}
-	from := s.Env.Now().UTC().Add(-time.Duration(minutes) * time.Minute).Format("2006-01-02T15:04:05Z")
+	end, cacheKey := s.Env.Now(), fmt.Sprintf("%s:%s:%s:%s:%d", s.Class, s.UUID, s.Container, strings.Join(kinds, ","), minutes)
+	if !s.To.IsZero() {
+		end, cacheKey = s.To, fmt.Sprintf("%s:%d", cacheKey, s.To.Unix())
+	}
+	from := end.UTC().Add(-time.Duration(minutes) * time.Minute).Format(zulu)
 	token, err := s.Env.SentinelToken(ctx, s.Server)
 	if err != nil {
 		return err
@@ -75,8 +85,7 @@ func (s *Source) Prefetch(ctx context.Context, kinds []string, minutes int) erro
 		requests[i] = `curl -sS --connect-timeout 2 --max-time 3 -H @- "` + s.endpoint(kind, from, minutes) + "\" <<'COOLIFY_SENTINEL_AUTH'\nAuthorization: Bearer " + token + "\nCOOLIFY_SENTINEL_AUTH"
 	}
 	script := strings.Join(requests, "\nprintf '\\036'\n")
-	response, ok, err := FetchOverSSH(ctx, s.Env, s.Server, "docker exec -i coolify-sentinel sh -s <<'COOLIFY_SENTINEL_SCRIPT'\n"+script+"\nCOOLIFY_SENTINEL_SCRIPT",
-		fmt.Sprintf("%s:%s:%s:%s:%d", s.Class, s.UUID, s.Container, strings.Join(kinds, ","), minutes))
+	response, ok, err := FetchOverSSH(ctx, s.Env, s.Server, "docker exec -i coolify-sentinel sh -s <<'COOLIFY_SENTINEL_SCRIPT'\n"+script+"\nCOOLIFY_SENTINEL_SCRIPT", cacheKey)
 	if err != nil || !ok {
 		return err
 	}
@@ -170,6 +179,42 @@ func (s *Source) Disk(minutes int) (Series, error) {
 		rows = slices.DeleteFunc(rows, func(row *apiwrite.Map) bool { return row.Get("mount") != mount })
 	}
 	return series(rows, "usedPercent", minutes), err
+}
+
+// Metrics is getServerMetrics(): one series, or an object with a series for each mount, direction or load average. For a
+// container it has only cpu and memory.
+func (s *Source) Metrics(kind string, minutes int) (any, error) {
+	switch kind {
+	case "cpu":
+		return s.CPU(minutes)
+	case "memory":
+		return s.Memory(minutes)
+	}
+	rows, err := s.rows(kind)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	out := apiwrite.M()
+	switch kind {
+	case "disk":
+		mounts := map[string][]*apiwrite.Map{}
+		for _, row := range rows {
+			mount := apiwrite.String(row.Get("mount"))
+			mounts[mount] = append(mounts[mount], row)
+			out.Set(mount, nil)
+		}
+		for mount, rows := range mounts {
+			out.Set(mount, series(rows, "usedPercent", minutes))
+		}
+	case "network":
+		out.Set("rx", series(rows, "rxBytesPerSec", minutes))
+		out.Set("tx", series(rows, "txBytesPerSec", minutes))
+	case "load":
+		for _, field := range []string{"load1", "load5", "load15"} {
+			out.Set(field, series(rows, field, minutes))
+		}
+	}
+	return out, nil
 }
 
 // rootMount is rootMountName().

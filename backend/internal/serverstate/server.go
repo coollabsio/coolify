@@ -33,6 +33,16 @@ type Env struct {
 	Storage string // storage_path()
 }
 
+// RequestEnv is the Env of a request that acting works for.
+func RequestEnv(acting *apiwrite.Service, version, root string) (*Env, error) {
+	cache, ok := acting.Remote.Cache.(remote.RedisCache)
+	if !ok {
+		return nil, errors.New("serverstate: no Redis cache")
+	}
+	return &Env{DB: acting.DB, Cache: cache, Remote: acting.Remote, Queue: acting.Queue, Write: acting, Now: (&apiwrite.Unit{Service: acting}).Now, Cloud: acting.Cloud,
+		Version: version, Root: root, Storage: remote.ConfigFromEnv().StorageDir}, nil
+}
+
 // Push starts a PHP job, action, broadcast event or notification.
 func (e *Env) Push(ctx context.Context, class string, args handoff.Args) error {
 	return e.Queue.Push(ctx, handoff.Job{Class: class, Args: args})

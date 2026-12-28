@@ -2,9 +2,11 @@ package sentineltraffic
 
 import (
 	"cmp"
+	"encoding/json"
 	"slices"
 	"strings"
 
+	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 )
 
@@ -49,10 +51,16 @@ type overview struct {
 	ErrorRate float64 `json:"error_rate"`
 }
 
+// MarshalJSON keeps the order of the fields in PHP.
+func (o overview) MarshalJSON() ([]byte, error) {
+	return json.Marshal(apiwrite.M("requests", o.Requests, "unique_visitors", o.Visitors, "bytes_in", o.BytesIn, "bytes_out", o.BytesOut,
+		"error_rate", o.ErrorRate, "latency", o.Latency, "status", o.Status))
+}
+
 type bucket struct {
 	Bucket int64 `json:"bucket"`
-	counters
 	statuses
+	counters
 	P95 float64 `json:"p95"`
 }
 
@@ -74,6 +82,22 @@ type breakdown struct {
 	Lon      *float64 `json:"lon,omitempty"`
 }
 
+type breakdowns map[string][]breakdown
+
+// MarshalJSON keeps the order of the dimensions in PHP.
+func (b breakdowns) MarshalJSON() ([]byte, error) {
+	if b == nil {
+		return []byte("null"), nil
+	}
+	out := apiwrite.M()
+	for _, dimension := range dimensions {
+		if rows, ok := b[dimension]; ok {
+			out.Set(dimension, rows)
+		}
+	}
+	return json.Marshal(out)
+}
+
 // One already-scoped Sentinel response set. Domain names and IP mode come
 // from the authorized resource and its server, never the incoming JSON.
 type trafficCapture struct {
@@ -90,15 +114,15 @@ type trafficCapture struct {
 }
 
 type trafficReport struct {
-	Enabled            bool                   `json:"enabled"`
-	Range              string                 `json:"range"`
-	Overview           *overview              `json:"overview"`
-	LatencyApproximate *bool                  `json:"latency_approximate"`
-	UniquesApproximate *bool                  `json:"uniques_approximate"`
-	Series             []bucket               `json:"series"`
-	TopPaths           []path                 `json:"top_paths"`
-	Breakdowns         map[string][]breakdown `json:"breakdowns"`
-	Attribution        *string                `json:"attribution"`
+	Enabled            bool       `json:"enabled"`
+	Range              string     `json:"range"`
+	Overview           *overview  `json:"overview"`
+	LatencyApproximate *bool      `json:"latency_approximate"`
+	UniquesApproximate *bool      `json:"uniques_approximate"`
+	Series             []bucket   `json:"series"`
+	TopPaths           []path     `json:"top_paths"`
+	Breakdowns         breakdowns `json:"breakdowns"`
+	Attribution        *string    `json:"attribution"`
 }
 
 func formatTraffic(span string, sensitive bool, sources []trafficCapture) trafficReport {
@@ -113,7 +137,7 @@ func formatTraffic(span string, sensitive bool, sources []trafficCapture) traffi
 	report.Overview = &overview{}
 	report.Series = []bucket{}
 	report.TopPaths = []path{}
-	report.Breakdowns = map[string][]breakdown{}
+	report.Breakdowns = breakdowns{}
 	byTime := map[int64]int{}
 	byPath := map[[2]string]int{}
 	for _, source := range sources {
@@ -167,7 +191,7 @@ func formatTraffic(span string, sensitive bool, sources []trafficCapture) traffi
 	slices.SortFunc(report.Series, func(a, b bucket) int { return cmp.Compare(a.Bucket, b.Bucket) })
 	slices.SortStableFunc(report.TopPaths, func(a, b path) int { return cmp.Compare(b.Requests, a.Requests) })
 	report.TopPaths = report.TopPaths[:min(50, len(report.TopPaths))]
-	for _, dim := range []string{"country", "city", "referer", "browser", "os", "device", "protocol", "cache", "status", "agent", "ip", "useragent"} {
+	for _, dim := range dimensions {
 		if !sensitive && (dim == "ip" || dim == "useragent") {
 			continue
 		}

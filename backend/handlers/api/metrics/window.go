@@ -11,6 +11,7 @@ import (
 
 type window struct {
 	minutes int
+	to      time.Time // The zero time is now.
 	types   []string
 }
 
@@ -103,6 +104,8 @@ func parseWindow(q url.Values, days int, server bool, now time.Time) (window, ma
 	} else {
 		if !validTo || end.After(now) {
 			end = now
+		} else {
+			result.to = end
 		}
 		if start.Before(now.AddDate(0, 0, -days)) {
 			fail("from", retention)
