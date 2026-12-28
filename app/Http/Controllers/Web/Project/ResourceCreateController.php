@@ -487,10 +487,10 @@ class ResourceCreateController extends Controller
             $input = $this->applicationInput($request, ['repository_url', 'git_branch', 'isStatic']);
             Validator::make($input, [
                 'repository_url' => ['required', 'string', new ValidGitRepositoryUrl],
-                'port' => 'required|numeric',
+                'port' => ValidationPatterns::newGitApplicationRules()['port'],
                 'isStatic' => 'required|boolean',
                 'publish_directory' => ValidationPatterns::directoryPathRules(),
-                'build_pack' => 'required|string',
+                'build_pack' => ValidationPatterns::newGitApplicationRules()['build_pack'],
                 'base_directory' => ValidationPatterns::directoryPathRules(),
                 'docker_compose_location' => ValidationPatterns::filePathRules(),
                 'git_branch' => ['required', 'string', new ValidGitBranch],
@@ -559,6 +559,8 @@ class ResourceCreateController extends Controller
                 'docker_compose_location' => $input['docker_compose_location'],
                 'base_directory' => $input['base_directory'],
                 'publish_directory' => $input['publish_directory'],
+                'build_pack' => $input['build_pack'],
+                'port' => $input['port'],
             ], [
                 'selected_repository_owner' => 'required|string|regex:/^[a-zA-Z0-9\-_]+$/',
                 'selected_repository_repo' => 'required|string|regex:/^[a-zA-Z0-9\-_\.]+$/',
@@ -566,6 +568,7 @@ class ResourceCreateController extends Controller
                 'docker_compose_location' => ValidationPatterns::filePathRules(),
                 'base_directory' => ValidationPatterns::directoryPathRules(),
                 'publish_directory' => ValidationPatterns::directoryPathRules(),
+                ...ValidationPatterns::newGitApplicationRules(),
             ]);
             if ($validator->fails()) {
                 throw new \RuntimeException('Invalid repository data: '.$validator->errors()->first());
@@ -623,12 +626,15 @@ class ResourceCreateController extends Controller
                 'docker_compose_location' => $input['docker_compose_location'],
                 'base_directory' => $input['base_directory'],
                 'publish_directory' => $input['publish_directory'],
+                'build_pack' => $input['build_pack'],
+                'port' => $input['port'],
             ], [
                 'selected_repository_path' => 'required|string',
                 'selected_branch_name' => ['required', 'string', new ValidGitBranch],
                 'docker_compose_location' => ValidationPatterns::filePathRules(),
                 'base_directory' => ValidationPatterns::directoryPathRules(),
                 'publish_directory' => ValidationPatterns::directoryPathRules(),
+                ...ValidationPatterns::newGitApplicationRules(),
             ]);
             if ($validator->fails()) {
                 throw new \RuntimeException('Invalid repository data: '.$validator->errors()->first());
@@ -686,10 +692,10 @@ class ResourceCreateController extends Controller
         $invalid = $this->fieldErrors($input, [
             'repository_url' => ['required', 'string', new ValidGitRepositoryUrl],
             'branch' => ['required', 'string', new ValidGitBranch],
-            'port' => 'required|numeric',
+            'port' => ValidationPatterns::newGitApplicationRules()['port'],
             'is_static' => 'required|boolean',
             'publish_directory' => ValidationPatterns::directoryPathRules(),
-            'build_pack' => 'required|string',
+            'build_pack' => ValidationPatterns::newGitApplicationRules()['build_pack'],
             'base_directory' => ValidationPatterns::directoryPathRules(),
             'docker_compose_location' => ValidationPatterns::filePathRules(),
         ], [

@@ -297,6 +297,12 @@ func (f *applicationForm) git() gitForm {
 	return g
 }
 
+// The rules of the API for the build pack and the port of a new application.
+var (
+	buildPackRule = apiwrite.F("build_pack", "required|string|"+application.BuildPacks)
+	portRule      = apiwrite.F("port", "required|integer|between:1,65535")
+)
+
 // directoryRules check the paths that every Git form has.
 func directoryRules() []apiwrite.FieldRules {
 	return []apiwrite.FieldRules{apiwrite.F("docker_compose_location", apiwrite.RulesOf("filePathRules()")...),
@@ -409,8 +415,8 @@ func (f *applicationForm) importVariables(app *apiwrite.Record) error {
 func (f *applicationForm) public() error {
 	g := f.git()
 	errs := g.Validate(apiwrite.Messages{"attributes.repository_url": "repository", "attributes.isStatic": "static"}, append([]apiwrite.FieldRules{
-		apiwrite.F("repository_url", "required", "string", apiwrite.GitRepositoryURL(false)), apiwrite.F("port", "required|numeric"), apiwrite.F("isStatic", "required|boolean"),
-		directoryRules()[2], apiwrite.F("build_pack", "required|string"), directoryRules()[1], directoryRules()[0]},
+		apiwrite.F("repository_url", "required", "string", apiwrite.GitRepositoryURL(false)), portRule, apiwrite.F("isStatic", "required|boolean"),
+		directoryRules()[2], buildPackRule, directoryRules()[1], directoryRules()[0]},
 		apiwrite.F("git_branch", "required", "string", apiwrite.RuleFunc(apiwrite.GitBranch)))...)
 	if errs.Any() {
 		return webauth.Errors(errs)
@@ -443,10 +449,10 @@ func (f *applicationForm) public() error {
 func (f *applicationForm) github() error {
 	g := f.git()
 	checked := apiwrite.Input{Map: apiwrite.M("selected_repository_owner", g.Get("owner"), "selected_repository_repo", g.Get("repository"), "selected_branch_name", g.Get("git_branch"),
-		"docker_compose_location", g.Get("docker_compose_location"), "base_directory", g.base, "publish_directory", g.publish)}
+		"docker_compose_location", g.Get("docker_compose_location"), "base_directory", g.base, "publish_directory", g.publish, "build_pack", g.Get("build_pack"), "port", g.Get("port"))}
 	errs := checked.Validate(nil, append([]apiwrite.FieldRules{apiwrite.F("selected_repository_owner", "required", "string", `regex:/^[a-zA-Z0-9\-_]+$/`),
 		apiwrite.F("selected_repository_repo", "required", "string", `regex:/^[a-zA-Z0-9\-_\.]+$/`),
-		apiwrite.F("selected_branch_name", "required", "string", apiwrite.RuleFunc(apiwrite.GitBranch))}, directoryRules()...)...)
+		apiwrite.F("selected_branch_name", "required", "string", apiwrite.RuleFunc(apiwrite.GitBranch))}, append(directoryRules(), buildPackRule, portRule)...)...)
 	if errs.Any() {
 		return webshell.PlainText("Invalid repository data: " + errs.First())
 	}
@@ -488,9 +494,9 @@ func (f *applicationForm) provider(provider string) error {
 	}
 	g := f.git()
 	checked := apiwrite.Input{Map: apiwrite.M("selected_repository_path", g.Get("path"), "selected_branch_name", g.Get("git_branch"),
-		"docker_compose_location", g.Get("docker_compose_location"), "base_directory", g.base, "publish_directory", g.publish)}
+		"docker_compose_location", g.Get("docker_compose_location"), "base_directory", g.base, "publish_directory", g.publish, "build_pack", g.Get("build_pack"), "port", g.Get("port"))}
 	errs := checked.Validate(nil, append([]apiwrite.FieldRules{apiwrite.F("selected_repository_path", "required|string"),
-		apiwrite.F("selected_branch_name", "required", "string", apiwrite.RuleFunc(apiwrite.GitBranch))}, directoryRules()...)...)
+		apiwrite.F("selected_branch_name", "required", "string", apiwrite.RuleFunc(apiwrite.GitBranch))}, append(directoryRules(), buildPackRule, portRule)...)...)
 	if errs.Any() {
 		return webshell.PlainText("Invalid repository data: " + errs.First())
 	}
@@ -517,7 +523,7 @@ func (f *applicationForm) deployKey() (*webauth.Response, error) {
 	errs := g.Validate(apiwrite.Messages{"attributes.repository_url": "Repository", "attributes.branch": "Branch", "attributes.port": "Port", "attributes.is_static": "Is static",
 		"attributes.publish_directory": "Publish directory", "attributes.build_pack": "Build pack", "attributes.base_directory": "Base directory"},
 		apiwrite.F("repository_url", "required", "string", apiwrite.GitRepositoryURL(false)), apiwrite.F("branch", "required", "string", apiwrite.RuleFunc(apiwrite.GitBranch)),
-		apiwrite.F("port", "required|numeric"), apiwrite.F("is_static", "required|boolean"), directoryRules()[2], apiwrite.F("build_pack", "required|string"),
+		portRule, apiwrite.F("is_static", "required|boolean"), directoryRules()[2], buildPackRule,
 		directoryRules()[1], directoryRules()[0])
 	if errs.Any() {
 		return f.failed(errs, nil)

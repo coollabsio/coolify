@@ -192,7 +192,7 @@ func controlService(u *apiwrite.Unit, service *apiwrite.Record, action, status s
 	if action == "restart" {
 		return queue("RestartService", "Service restart request queued.", handoff.Args{"pullLatestImages": false})
 	}
-	return queue("StartService", "Service starting request queued.", handoff.Args{})
+	return queue("StartService", "Service starting request queued.", handoff.Args{"pullLatestImages": true})
 }
 
 func (c *call) controlPart(kind, part, action, uuid string) (*response, error) {

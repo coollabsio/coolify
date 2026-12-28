@@ -205,7 +205,7 @@ class Control extends Tool
             return ['message' => 'Service restart request queued.'];
         }
 
-        StartService::dispatch($service);
+        StartService::dispatch($service, true);
 
         return ['message' => 'Service starting request queued.'];
     }

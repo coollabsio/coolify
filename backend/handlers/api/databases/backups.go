@@ -192,8 +192,17 @@ func syncStorages(c *apiwrite.Call, backup *models.ScheduledDatabaseBackup, stor
 	return nil
 }
 
-func runBackup(c *apiwrite.Call, backup *models.ScheduledDatabaseBackup) {
+// notRunning follows the message of a saved schedule whose backup cannot run now.
+const notRunning = " The backup did not start, because the database is not running."
+
+// runBackup queues a backup now. The job skips a database that is not running, so started is false for it. The database
+// of Coolify, with the ID 0, always counts as running.
+func runBackup(c *apiwrite.Call, database *apiwrite.Resource, backup *models.ScheduledDatabaseBackup) (started bool) {
+	if database.ID() != 0 && !strings.HasPrefix(database.Text("status"), "running") {
+		return false
+	}
 	c.Dispatch(handoff.Job{Class: `App\Jobs\DatabaseBackupJob`, Args: handoff.Args{"backup": handoff.Model("ScheduledDatabaseBackup", backup.ID)}})
+	return true
 }
 
 func CreateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -249,8 +258,11 @@ func CreateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := syncStorages(c, backup, storages); err != nil {
 		return nil, err
 	}
+	message := "Backup configuration created successfully."
 	if now {
-		runBackup(c, backup)
+		if now = runBackup(c, database, backup); !now {
+			message += notRunning
+		}
 	}
 	if err := c.Audit("api.database.backup_created", apiwrite.M(
 		"team_id", c.P.TeamID, "database_uuid", database.UUID(), "backup_uuid", backup.UUID, "frequency", backup.Frequency,
@@ -258,7 +270,7 @@ func CreateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 	)); err != nil {
 		return nil, err
 	}
-	return apiwrite.JSON(201, apiwrite.M("uuid", backup.UUID, "message", "Backup configuration created successfully."))
+	return apiwrite.JSON(201, apiwrite.M("uuid", backup.UUID, "message", message))
 }
 
 // findBackup finds the schedule in the team of the token, and only below the database.
@@ -343,8 +355,11 @@ func UpdateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
+	message := "Database backup configuration updated"
 	if now {
-		runBackup(c, backup)
+		if now = runBackup(c, database, backup); !now {
+			message += "." + notRunning
+		}
 	}
 	changed := []any{}
 	for _, field := range backupFields {
@@ -357,7 +372,7 @@ func UpdateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 	)); err != nil {
 		return nil, err
 	}
-	return apiwrite.Message(200, "Database backup configuration updated")
+	return apiwrite.Message(200, message)
 }
 
 // storagesOf reads the destinations of a schedule: current is
