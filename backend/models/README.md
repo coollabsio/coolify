@@ -22,6 +22,7 @@ err = models.Delete(u.Ctx, tag)                           // A soft delete, when
 - **Fields are stored values.** A `Secret` is encrypted (`Open`, `Text`), and a `JSON` is text (`Decode`). A field does not run the accessor of PHP. `models.Get(ctx, &m, "status")` does. For a server it also gives the default of the proxy redirect.
 - **Bulk writes.** `DeleteWhere[models.Star](u.Ctx, "user_id=$1", user)` runs no hooks and refuses a model with soft deletes. Write a bulk update as SQL on `Unit.Tx`, and set `updated_at`.
 - **Deleted rows** are left out. `models.WithTrashed(ctx)` as the context of one call includes them.
+- **Relations.** Do not query in a loop. `models.Related[models.Service](ctx, ids)` gives the models by ID, and `models.RelatedMany[models.Environment](ctx, "name", "project_id", projects)` the models of each parent. Take the IDs from records that the caller may see, because these functions do not check a team.
 - **Joins and reports** are SQL. `models.Select[R](ctx, sql, args...)` reads the rows into a struct with `db` tags. Alias two columns with the same name.
 - **One parameter, one type.** PostgreSQL gives each `$n` one type. Cast it, or use two parameters.
 - `internal/sqlcheck` lets PostgreSQL check the fixed SQL of the module. It skips SQL that is built at run time.

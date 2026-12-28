@@ -29,7 +29,7 @@ func ProjectsGraph(c *canvasAPI) (*webauth.Response, error) {
 	for _, p := range projects {
 		ids = append(ids, p.ID)
 	}
-	stored, err := models.List[models.Project](c, "", "id=ANY($1)", ids)
+	stored, err := models.Related[models.Project](c, ids)
 	if err != nil {
 		return nil, err
 	}

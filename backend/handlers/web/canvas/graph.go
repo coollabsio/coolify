@@ -106,7 +106,7 @@ func (c *canvasAPI) graph(resources []*teamresources.Resource) (*graph, error) {
 		}
 	}
 	saved := map[int64]*apiwrite.Map{}
-	stored, err := models.List[models.Environment](c, "", "id=ANY($1)", environments)
+	stored, err := models.Related[models.Environment](c, environments)
 	if err != nil {
 		return nil, err
 	}

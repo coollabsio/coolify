@@ -69,16 +69,21 @@ func (p *Page) targetServers() (servers, builders []inertia.Props, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	ids := []int64{}
+	for _, server := range records {
+		ids = append(ids, server.ID())
+	}
+	settings, err := models.RelatedMany[models.ServerSetting](p.Unit.Ctx, "id", "server_id", ids)
+	if err != nil {
+		return nil, nil, err
+	}
 	call := p.call()
 	for _, server := range records {
-		settings, err := models.First[models.ServerSetting](p.Unit.Ctx, "id", "server_id=$1", server.ID())
-		if err != nil {
-			return nil, nil, err
-		}
-		if settings == nil {
+		own := settings[server.ID()]
+		if len(own) == 0 {
 			return nil, nil, errors.New("a server has no settings")
 		}
-		if settings.EffectiveRole() == "build" {
+		if own[0].EffectiveRole() == "build" {
 			builders = append(builders, inertia.P("id", server.ID(), "name", server.Text("name")))
 			continue
 		}
@@ -112,17 +117,21 @@ func (p *Page) targetProjects() ([]inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
+	ids := []int64{}
+	for _, project := range projects {
+		ids = append(ids, project.ID)
+	}
+	environments, err := models.RelatedMany[models.Environment](p.Unit.Ctx, "ctid", "project_id", ids)
+	if err != nil {
+		return nil, err
+	}
 	out := []inertia.Props{}
 	for _, project := range projects {
 		if !p.Access.OpensProject(project.UUID) {
 			continue
 		}
-		environments, err := models.List[models.Environment](p.Unit.Ctx, "ctid", "project_id=$1", project.ID)
-		if err != nil {
-			return nil, err
-		}
 		list := []inertia.Props{}
-		for _, environment := range environments {
+		for _, environment := range environments[project.ID] {
 			if p.Access.OpensEnvironment(project.UUID, environment.UUID) {
 				list = append(list, inertia.P("id", environment.ID, "name", environment.Name))
 			}

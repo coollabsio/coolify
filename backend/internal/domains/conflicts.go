@@ -76,14 +76,22 @@ func Conflicts(c *apiwrite.Call, wanted []string, except string) ([]any, error) 
 	if err != nil {
 		return nil, err
 	}
+	ids := []int64{}
+	for _, part := range parts {
+		ids = append(ids, part.ServiceID)
+	}
+	services, err := models.Related[models.Service](c.Ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	for _, part := range parts {
 		for domain := range strings.SplitSeq(phpvalue.OrEmpty(part.FQDN), ",") {
 			if domain = withoutSlash(domain); domain == "" || !keys[conflictKey(domain)] {
 				continue
 			}
-			service, err := models.Find[models.Service](c.Ctx, part.ServiceID)
-			if err != nil || service == nil {
-				return nil, err
+			service := services[part.ServiceID]
+			if service == nil {
+				return nil, nil
 			}
 			shown, err := visible(c, service.EnvironmentID, service.UUID)
 			if err != nil {

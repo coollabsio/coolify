@@ -106,12 +106,17 @@ func serversProps(p *resources.Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
+	ids := []int64{}
+	for _, a := range added {
+		ids = append(ids, a.network)
+	}
+	addedNetworks, err := models.Related[models.StandaloneDocker](p.Unit.Ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	more, networks := []inertia.Props{}, []inertia.Props{}
 	for _, a := range added {
-		network, err := models.Find[models.StandaloneDocker](p.Unit.Ctx, a.network)
-		if err != nil {
-			return nil, err
-		}
+		network := addedNetworks[a.network]
 		if network == nil {
 			continue
 		}
@@ -148,6 +153,14 @@ func availableNetworks(p *resources.Page, primary, primaryServer *apiwrite.Recor
 	if err != nil {
 		return nil, err
 	}
+	ids := []int64{}
+	for _, server := range list {
+		ids = append(ids, server.ID())
+	}
+	found, err := models.RelatedMany[models.StandaloneDocker](p.Unit.Ctx, "id", "server_id", ids)
+	if err != nil {
+		return nil, err
+	}
 	out := []inertia.Props{}
 	for _, server := range list {
 		if servers[server.ID()] {
@@ -158,11 +171,7 @@ func availableNetworks(p *resources.Page, primary, primaryServer *apiwrite.Recor
 		} else if !ok {
 			continue
 		}
-		found, err := models.List[models.StandaloneDocker](p.Unit.Ctx, "id", "server_id=$1", server.ID())
-		if err != nil {
-			return nil, err
-		}
-		for _, network := range found {
+		for _, network := range found[server.ID()] {
 			if !networks[network.ID] {
 				out = append(out, inertia.P("id", network.ID, "serverId", server.ID(), "serverName", server.Text("name"), "serverAddress", server.Text("ip"), "name", network.Name))
 			}
