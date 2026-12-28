@@ -35,6 +35,7 @@ use App\Services\UploadStorageService;
 use App\Support\InertiaPrefetch;
 use App\Support\ProjectBreadcrumbs;
 use App\Support\ValidationPatterns;
+use Closure;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -331,7 +332,7 @@ class ResourceCreateController extends Controller
      * environment of the session team after createAnyResource. A deploy key needs the same access as submit().
      *
      * @param  array<string, mixed>  $rules
-     * @return array{0: array<string, mixed>, 1: \Closure(): Application, 2: Environment}
+     * @return array{0: array<string, mixed>, 1: Closure(): Application, 2: Environment}
      */
     private function scanTarget(Request $request, string $project_uuid, string $environment_uuid, array $rules = []): array
     {
@@ -970,10 +971,13 @@ class ResourceCreateController extends Controller
             return ['teamId' => $forms['teamId'], 'form' => $forms[$provider]];
         };
 
+        // Without access to team credentials the list is empty, as for deploy keys.
+        $usableApps = fn (Closure $apps): Collection => Gate::allows('useTeamCredentials') ? $apps() : collect();
+
         return match ($flow) {
             'public' => ['repositoryUrl' => isDev() ? 'https://github.com/coollabsio/coolify-examples/tree/main' : ''],
             'private-gh-app' => [
-                'apps' => GithubApp::ownedByCurrentTeam()->where('is_public', false)->whereNotNull('app_id')->get()
+                'apps' => $usableApps(fn () => GithubApp::ownedByCurrentTeam()->where('is_public', false)->whereNotNull('app_id')->get())
                     ->map(fn (GithubApp $app): array => [
                         'id' => $app->id,
                         'name' => $app->name,
@@ -985,13 +989,13 @@ class ResourceCreateController extends Controller
                 'createSource' => $createSource('github'),
             ],
             'private-gitlab-app' => [
-                'apps' => GitlabApp::private()->select(['id', 'name', 'html_url'])->get()
+                'apps' => $usableApps(fn () => GitlabApp::private()->select(['id', 'name', 'html_url'])->get())
                     ->map(fn (GitlabApp $app): array => ['id' => $app->id, 'name' => $app->name, 'htmlUrl' => $app->html_url])->values()->all(),
                 'sourcesUrl' => route('source.all', absolute: false),
                 'createSource' => $createSource('gitlab'),
             ],
             'private-gitea-app' => [
-                'apps' => GiteaApp::private()->select(['id', 'name', 'html_url'])->get()
+                'apps' => $usableApps(fn () => GiteaApp::private()->select(['id', 'name', 'html_url'])->get())
                     ->map(fn (GiteaApp $app): array => ['id' => $app->id, 'name' => $app->name, 'htmlUrl' => $app->html_url])->values()->all(),
                 'sourcesUrl' => route('source.all', absolute: false),
                 'createSource' => $createSource('gitea'),
@@ -1044,10 +1048,10 @@ class ResourceCreateController extends Controller
      * The Smart Scan of HasRepositoryDetection::detectRepository(): `create` on the environment, the destination of
      * the page on a validated server, then the scan. Errors are the toasts of the Livewire scan.
      *
-     * @param  \Closure(): Application  $application
+     * @param  Closure(): Application  $application
      * @return array<string, mixed>
      */
-    private function detect(Request $request, string $project_uuid, string $environment_uuid, \Closure $application, ?string $baseDirectory): array
+    private function detect(Request $request, string $project_uuid, string $environment_uuid, Closure $application, ?string $baseDirectory): array
     {
         $environment = Project::ownedByCurrentTeam()->where('uuid', $project_uuid)->first()
             ?->environments()->where('uuid', $environment_uuid)->first();

@@ -11,6 +11,7 @@ use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledVolumeBackup;
 use App\Models\Server;
+use App\Models\ServiceDatabase;
 use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
 use App\Models\Team;
@@ -160,4 +161,23 @@ test('transfer keeps the TLS verification setting of S3 storages', function () {
 
     expect(S3Storage::where('team_id', $targetTeam->id)->pluck('skip_tls_verification', 'bucket')->all())
         ->toBe(['first-bucket' => false, 'second-bucket' => true]);
+});
+
+test('transfer keeps the volume backups of a Docker Compose application database with their S3 destination', function () {
+    $thirdS3 = S3Storage::create([
+        'name' => 'third', 'region' => 'us-east-1', 'key' => 'k3', 'secret' => 's3',
+        'bucket' => 'third-bucket', 'endpoint' => 'https://93.184.216.36', 'team_id' => $this->team->id,
+    ]);
+    $composeDatabase = ServiceDatabase::create(['name' => 'db', 'image' => 'postgres:16', 'application_id' => $this->application->id]);
+    $volume = $composeDatabase->persistentStorages()->create(['name' => 'compose-db-data', 'mount_path' => '/var/lib/postgresql/data']);
+    $backup = $volume->scheduledBackups()->create(['team_id' => $this->team->id, 'save_s3' => true, 'frequency' => '0 4 * * *', 's3_storage_id' => $thirdS3->id]);
+    $backup->syncS3Storages([$thirdS3->id]);
+
+    $bundle = app(ServerTransferExporter::class)->export($this->server);
+    ServiceDatabase::withoutEvents(fn () => $composeDatabase->forceDelete());
+    $targetTeam = importTransferBundleIntoNewTeam($bundle, $this);
+
+    $imported = ScheduledVolumeBackup::where('team_id', $targetTeam->id)->where('frequency', '0 4 * * *')->sole();
+    expect($imported->backupable->name)->toBe('compose-db-data')
+        ->and(transferredBackupBuckets($imported))->toBe(['third-bucket']);
 });

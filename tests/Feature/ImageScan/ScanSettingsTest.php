@@ -89,6 +89,20 @@ function scanSettingsInstanceAdmin(): User
     return scanSettingsMember($rootTeam, 'owner');
 }
 
+it('opens the settings of a team and a server only with access to the whole team', function (string $scope) {
+    $id = ['team' => (string) $this->team->id, 'server' => $this->server->uuid][$scope];
+    $limited = scanSettingsMember($this->team, 'member', [['scope' => 'resource', 'uuid' => $this->application->uuid, 'levels' => ['root']]]);
+    $open = function (User $user, string $type, string $uuid): int {
+        scanSettingsAs($user, $this->team, $type, $uuid)->assertStatus($status = $this->getJson("/image-scan/settings/{$type}?scope_uuid={$uuid}")->getStatusCode());
+
+        return $status;
+    };
+
+    expect($open(scanSettingsMember($this->team), $scope, $id))->toBe(200)
+        ->and($open($limited, $scope, $id))->toBe(404)
+        ->and($open($limited, 'application', $this->application->uuid))->toBe(200);
+})->with(['team', 'server']);
+
 describe('instance scope', function () {
     it('saves the instance defaults', function () {
         $admin = scanSettingsInstanceAdmin();

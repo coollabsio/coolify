@@ -6,6 +6,7 @@ use App\Actions\Project\ListEnvironmentResources;
 use App\Http\Controllers\Controller;
 use App\Models\Environment;
 use App\Models\Project;
+use App\Services\ProjectConfig\EnvironmentConfigurationPage;
 use App\Support\ProjectBreadcrumbs;
 use App\Support\RemembersCanvasView;
 use Illuminate\Http\JsonResponse;
@@ -55,7 +56,7 @@ class EnvironmentResourcesController extends Controller
                 'listUrl' => route('project.resource.index', $parameters, absolute: false),
                 'canvasUrl' => route('project.environment.canvas', $parameters, absolute: false),
                 'configStatus' => $configStatus,
-                'configUrl' => route('project.environment.configuration', $parameters, absolute: false),
+                'configUrl' => EnvironmentConfigurationPage::url($environment, absolute: false),
             ],
             'resources' => $this->rows($project, $environment, $configStatus),
             'viewMode' => $this->listView('environment', 'table'),

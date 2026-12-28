@@ -34,13 +34,13 @@ class EnvironmentConfigurationController extends Controller
 
     /**
      * Same lookup as the Livewire mount(): a project of the current team (SwitchToResourceTeam has switched to the team
-     * of the project when the user is a member of it) and its environment, else 404; then `view` on the environment.
+     * of the project when the user is a member of it) and its environment, else 404; then `viewConfiguration` on the environment.
      */
     public function show(Request $request, string $project_uuid, string $environment_uuid): Response
     {
         $project = Project::ownedByCurrentTeam()->where('uuid', $project_uuid)->firstOrFail();
         $environment = $project->environments()->where('uuid', $environment_uuid)->firstOrFail();
-        $this->authorize('view', $environment);
+        $this->authorize('viewConfiguration', $environment);
 
         return $this->page($request, $project, $environment);
     }

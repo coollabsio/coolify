@@ -123,12 +123,16 @@ class ManagedResources
         return (new EnvironmentVariables($protected))->isGenerated($resource, $key);
     }
 
-    public static function denyReason(Model $resource): string
+    /**
+     * Names the file and the branch only for a user who can open "Config as code".
+     */
+    public static function denyReason(Model $resource, ?User $user): string
     {
         $link = self::link($resource);
         $where = $link?->isGit() ? "{$link->file_path} on {$link->branch}" : 'the API';
+        $details = $link !== null && $user?->can('viewConfiguration', $link->environment) ? " ({$where})" : '';
 
-        return "Managed by coolify.json ({$where}). Change the file, or ask a team admin to suspend the link.";
+        return "Managed by coolify.json{$details}. Change the file, or ask a team admin to suspend the link.";
     }
 
     /**
@@ -156,7 +160,7 @@ class ManagedResources
         }
 
         throw ValidationException::withMessages([
-            'key' => [self::denyReason($resource).' Only the values of required variables can be set here.'],
+            'key' => [self::denyReason($resource, auth()->user()).' Only the values of required variables can be set here.'],
         ]);
     }
 }

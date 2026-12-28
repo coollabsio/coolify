@@ -26,6 +26,7 @@ use App\Models\ServiceDatabase;
 use App\Models\SharedEnvironmentVariable;
 use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
+use App\Models\Tag;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -98,7 +99,7 @@ it('gives the expected result', function (int $index, string $actorName, string 
     $actor = authzMatrixActor($actorName, $world);
 
     [$verb, $target] = explode(' ', $operation['operation'], 2);
-    $body = authzMatrixBody($operation['body'] ?? [], $actor);
+    $body = authzMatrixBody($operation['body'] ?? [], $actor, $world);
     $actual = match (true) {
         $verb === 'ui' => authzMatrixRunUiAction($target, $actor, $world),
         str_starts_with($target, '/api/') => authzMatrixResult(authzMatrixSendApi($verb, authzMatrixPath($target, $world), $body, $actor), $operation, 'api'),
@@ -270,6 +271,13 @@ function authzMatrixBuildRecord(string $name, array $record, array $world): mixe
                 : ['type' => 'server', 'server_id' => $world[$record['server']]->id, 'team_id' => $world[$record['server']]->team_id];
 
             return SharedEnvironmentVariable::create(['key' => $record['name'], 'value' => 'matrix', ...$scope]);
+        case 'tag':
+            $tag = Tag::create(['name' => $record['name'], 'team_id' => $world["team:{$record['team']}"]->id]);
+            if (isset($record['resource'])) {
+                $world[$record['resource']]->tags()->attach($tag->id);
+            }
+
+            return $tag;
         case 'gitlab_app':
         case 'gitea_app':
             $model = $record['type'] === 'gitlab_app' ? GitlabApp::class : GiteaApp::class;
@@ -330,17 +338,21 @@ function authzMatrixPath(string $path, array $world): string
 }
 
 /**
- * Replaces `{session_team}` in the body with the id of the session team of the actor.
+ * Replaces `{session_team}` in the body with the id of the session team of the actor, and `{name}` with the route key
+ * of a record.
  *
  * @param  array<string, mixed>  $body
  * @param  array{user: ?User, team: ?Team, token: ?string}  $actor
+ * @param  array<string, mixed>  $world
  * @return array<string, mixed>
  */
-function authzMatrixBody(array $body, array $actor): array
+function authzMatrixBody(array $body, array $actor, array $world): array
 {
-    array_walk_recursive($body, function (mixed &$value) use ($actor): void {
+    array_walk_recursive($body, function (mixed &$value) use ($actor, $world): void {
         if ($value === '{session_team}') {
             $value = $actor['team']?->id;
+        } elseif (is_string($value) && preg_match('/^\{(\w+)\}$/', $value, $match) === 1 && isset($world[$match[1]])) {
+            $value = authzMatrixPath($value, $world);
         }
     });
 

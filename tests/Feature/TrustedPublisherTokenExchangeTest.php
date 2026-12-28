@@ -215,6 +215,25 @@ test('a token that publishers of two teams match is refused and can be exchanged
     expect((int) PersonalAccessToken::sole()->team_id)->toBe($this->team->id);
 });
 
+test('a job that names its publisher gets a token although a publisher of another team matches', function () {
+    $otherTeam = Team::factory()->create();
+    $otherTeam->members()->attach($this->owner->id, ['role' => 'owner']);
+    $this->publisher->replicate(['uuid'])->fill(['team_id' => $otherTeam->id])->save();
+
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken(), 'publisher' => $this->publisher->uuid])->assertOk();
+
+    expect((int) PersonalAccessToken::sole()->team_id)->toBe($this->team->id);
+});
+
+test('a named publisher accepts only a token that matches it', function (Closure $request) {
+    $this->postJson('/api/v1/auth/oidc/token', $request->call($this))->assertUnauthorized();
+
+    expect(PersonalAccessToken::count())->toBe(0);
+})->with([
+    'an unknown publisher' => [fn () => ['token' => githubIdToken(), 'publisher' => 'missing-publisher']],
+    'a token of another repository' => [fn () => ['token' => githubIdToken(['sub' => 'repo:evil/shop:ref:refs/heads/main']), 'publisher' => $this->publisher->uuid]],
+]);
+
 test('an ID token cannot be exchanged again after the cache is cleared', function () {
     $idToken = githubIdToken();
 

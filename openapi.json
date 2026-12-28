@@ -17476,7 +17476,9 @@
                                         ]
                                     },
                                     "auto_apply": {
-                                        "type": "boolean"
+                                        "description": "Apply safe changes automatically. Needs the deploy ability.",
+                                        "type": "boolean",
+                                        "default": true
                                     },
                                     "server_uuid": {
                                         "description": "Required for git. Reads the file, and resources that name no server go to it.",
@@ -17595,6 +17597,7 @@
                             "schema": {
                                 "properties": {
                                     "auto_apply": {
+                                        "description": "Apply safe changes automatically. To turn it on, the token needs the deploy ability.",
                                         "type": "boolean"
                                     },
                                     "server_uuid": {
@@ -17616,7 +17619,7 @@
                         "description": "The link."
                     },
                     "403": {
-                        "description": "Team admins only, and the deploy ability for a server change."
+                        "description": "Team admins only, and the deploy ability for a server change or to turn on auto_apply."
                     },
                     "422": {
                         "description": "Validation failed."
@@ -17804,7 +17807,7 @@
                     "Project config"
                 ],
                 "summary": "Resume a link",
-                "description": "Without confirm=1, returns the plan of the latest file. With confirm=1, resumes and applies, which needs the deploy ability.",
+                "description": "Without confirm=1, returns the plan of the latest file. With confirm=1, resumes and applies, which needs the deploy ability. When the stored file is not valid, confirm=1 still resumes the link, and the new revision has the status failed.",
                 "operationId": "resume-config-link",
                 "parameters": [
                     {
@@ -17829,6 +17832,9 @@
                     },
                     "403": {
                         "description": "Team admins only."
+                    },
+                    "422": {
+                        "description": "The stored file is not valid. Only without confirm=1."
                     }
                 },
                 "security": [
@@ -29751,6 +29757,14 @@
                                         "description": "The OIDC ID token (JWT) of the CI job.",
                                         "type": "string",
                                         "maxLength": 16384
+                                    },
+                                    "publisher": {
+                                        "description": "The UUID of the trusted publisher. Set it, so that the publishers of other teams have no effect on the exchange.",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 255
                                     }
                                 },
                                 "type": "object"

@@ -22,6 +22,7 @@ class AddApplicationPreview
      */
     public function handle(Application $application, int $pullRequestId, ?string $pullRequestHtmlUrl = null, ?string $dockerRegistryImageTag = null): ?ApplicationPreview
     {
+        self::ensurePullRequestId($pullRequestId);
         self::validateInput($pullRequestHtmlUrl, $dockerRegistryImageTag);
         if ($application->build_pack === 'dockercompose') {
             $found = ApplicationPreview::where('application_id', $application->id)->where('pull_request_id', $pullRequestId)->first();
@@ -54,6 +55,16 @@ class AddApplicationPreview
         $application->refresh();
 
         return $found;
+    }
+
+    /**
+     * Number 0 stands for the production deployment, so a preview action must not use it.
+     */
+    public static function ensurePullRequestId(int $pullRequestId): void
+    {
+        if ($pullRequestId < 1) {
+            throw new \InvalidArgumentException('The pull request number must be at least 1.');
+        }
     }
 
     /**
