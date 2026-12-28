@@ -221,13 +221,18 @@ func (t tunnels) findOrCreate(account, name string) (id, secret string, created 
 	return id, secret, created, nil
 }
 
+// The outer sh lets sudo run this fixed command on a server without Bash.
+func detachedCloudflaredCommand(command string) string {
+	return `sh -c 'nohup setsid sh -c "sleep 2; ` + command + `" > /dev/null 2>&1 < /dev/null &'`
+}
+
 // removeConnector removes the cloudflared container. Coolify usually reaches the server through this tunnel, so the
 // removal runs after the SSH session. It commits the changes of u.
 func removeConnector(u *apiwrite.Unit, server *remote.Server) error {
 	if err := u.Detach(); err != nil {
 		return err
 	}
-	_, err := u.Remote.Run(u.Ctx, server, []string{"nohup setsid sh -c 'sleep 2; docker rm -f coolify-cloudflared' > /dev/null 2>&1 < /dev/null &"},
+	_, err := u.Remote.Run(u.Ctx, server, []string{detachedCloudflaredCommand("docker rm -f coolify-cloudflared")},
 		remote.Opts{IgnoreErrors: true})
 	return err
 }
@@ -309,7 +314,7 @@ func updateCloudflared(u *apiwrite.Unit, server *remote.Server) (int64, error) {
 		"echo Pulling Cloudflare Tunnel image.",
 		"docker compose pull",
 		"echo Recreating the Cloudflare Tunnel container in the background. SSH through the tunnel reconnects in a few seconds.",
-		"nohup setsid sh -c 'sleep 2; docker compose up -d --force-recreate --remove-orphans' > /dev/null 2>&1 < /dev/null &",
+		detachedCloudflaredCommand("docker compose up -d --force-recreate --remove-orphans"),
 	}, activity.Options{})
 }
 

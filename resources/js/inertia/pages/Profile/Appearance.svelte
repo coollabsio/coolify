@@ -69,8 +69,8 @@
         { value: 'floating', label: 'Floating', description: 'Framed panels float on a dotted backdrop, like the canvas.' },
     ];
     const navItemOptions = [
-        { value: '3d', label: '3D', description: 'Buttons and sidebar icons sit on a raised edge that lifts on hover.' },
         { value: 'flat', label: 'Flat', description: 'No raised edges. Sidebar items are plain rows with a highlight for the current page.' },
+        { value: '3d', label: '3D', description: 'Buttons and sidebar icons sit on a raised edge that lifts on hover.' },
     ];
     const chartTimeOptions = [
         { value: 'local', label: 'Your time', description: 'Show the time in the time zone of this browser.', lines: ['Oct 24, 12:30:33'] },

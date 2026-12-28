@@ -84,6 +84,7 @@ use App\Jobs\DeleteFileDownloadJob;
 use App\Jobs\DeleteResourceJob;
 use App\Jobs\DeregisterGithubRunnerJob;
 use App\Jobs\DockerCleanupJob;
+use App\Jobs\EndRedisSessionsJob;
 use App\Jobs\FinalizeResourceMigrationJob;
 use App\Jobs\GithubAppPermissionJob;
 use App\Jobs\HostPathCloneJob;
@@ -293,6 +294,7 @@ final class GoHandoff
         FinalizeResourceMigrationJob::class,
         DeregisterGithubRunnerJob::class,
         DockerCleanupJob::class,
+        EndRedisSessionsJob::class,
         GithubAppPermissionJob::class,
         RemoveContainerJob::class,
         RenewTraefikCertificateJob::class,

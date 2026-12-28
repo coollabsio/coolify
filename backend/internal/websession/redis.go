@@ -135,3 +135,13 @@ func (r *Redis) ofUsers(ctx context.Context, e *crypt.Encrypter, keys []string, 
 	}
 	return found, nil
 }
+
+// EndRedisSessions signs users out if Redis stores the sessions.
+func EndRedisSessions(ctx context.Context, key *crypt.Encrypter, users ...int64) error {
+	store, err := RedisFromEnv()
+	if err != nil || store == nil {
+		return err
+	}
+	defer store.Client.Close()
+	return store.DestroyUsers(ctx, key, users...)
+}

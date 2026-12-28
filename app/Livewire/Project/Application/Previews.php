@@ -160,6 +160,7 @@ class Previews extends Component
     {
         try {
             $this->authorize('update', $this->application);
+            $this->ensurePullRequestId($pull_request_id);
             AddApplicationPreview::validateInput($pull_request_html_url, $docker_registry_image_tag);
             $this->setDeploymentUuid();
             AddApplicationPreview::run($this->application, $pull_request_id, $pull_request_html_url, $docker_registry_image_tag);
@@ -203,6 +204,7 @@ class Previews extends Component
     {
         try {
             $this->authorize('deploy', $this->application);
+            $this->ensurePullRequestId($pull_request_id);
             $result = DeployApplicationPreview::run($this->application, $pull_request_id, $pull_request_html_url, $force_rebuild, $docker_registry_image_tag);
             $this->deployment_uuid = $result['deployment_uuid'];
             $this->parameters['deployment_uuid'] = $this->deployment_uuid;
@@ -261,6 +263,14 @@ class Previews extends Component
         }
     }
 
+    /** Number 0 stands for the production deployment, so a preview action must not use it. */
+    private function ensurePullRequestId(int $pullRequestId): void
+    {
+        if ($pullRequestId < 1) {
+            throw new \InvalidArgumentException('The pull request number must be at least 1.');
+        }
+    }
+
     protected function setDeploymentUuid()
     {
         $this->deployment_uuid = new_public_id();
@@ -297,6 +307,7 @@ class Previews extends Component
     {
         try {
             $this->authorize('deploy', $this->application);
+            $this->ensurePullRequestId($pull_request_id);
             StopApplicationPreviewDeployment::run($this->application, $pull_request_id);
             $this->dispatch('containerStatusUpdated');
             $this->dispatch('success', 'Preview Deployment stopped.');

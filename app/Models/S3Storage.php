@@ -8,6 +8,7 @@ use App\Helpers\SshRetryHandler;
 use App\Rules\SafeWebhookUrl;
 use App\Rules\ValidS3BucketName;
 use App\Support\FtpsFilesystemAdapter;
+use App\Support\S3StorageUnreachable;
 use App\Support\SftpConnection;
 use App\Support\SftpConnectionFailed;
 use App\Support\SftpFilesystemAdapter;
@@ -1012,7 +1013,7 @@ class S3Storage extends BaseModel
         ));
 
         if ($result === self::RESOLVE_PROBE_UNREACHABLE) {
-            throw new \RuntimeException("The server cannot connect to the S3 storage at {$host}:{$port}. Check the network and the firewall between them.");
+            throw new S3StorageUnreachable("The server cannot connect to the S3 storage at {$host}:{$port}. Check the network and the firewall between them.");
         }
         if ($entries === []) {
             return '';

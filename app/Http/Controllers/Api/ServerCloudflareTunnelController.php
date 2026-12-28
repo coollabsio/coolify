@@ -63,7 +63,7 @@ class ServerCloudflareTunnelController extends Controller
             return invalidTokenResponse();
         }
 
-        $server = $this->findServerForTeam($teamId, $request->uuid);
+        $server = $this->findServerForTeam($teamId, $request->route('uuid'));
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
@@ -112,7 +112,7 @@ class ServerCloudflareTunnelController extends Controller
             return $return;
         }
 
-        $server = $this->findServerForTeam($teamId, $request->uuid);
+        $server = $this->findServerForTeam($teamId, $request->route('uuid'));
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
@@ -182,7 +182,7 @@ class ServerCloudflareTunnelController extends Controller
             return invalidTokenResponse();
         }
 
-        $server = $this->findServerForTeam($teamId, $request->uuid);
+        $server = $this->findServerForTeam($teamId, $request->route('uuid'));
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
@@ -233,7 +233,7 @@ class ServerCloudflareTunnelController extends Controller
             return invalidTokenResponse();
         }
 
-        $server = $this->findServerForTeam($teamId, $request->uuid);
+        $server = $this->findServerForTeam($teamId, $request->route('uuid'));
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
         }

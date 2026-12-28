@@ -2585,7 +2585,7 @@
                             "method": "PATCH",
                             "path": "applications/{uuid}",
                             "ability": "write",
-                            "description": "update application settings (data: same fields as the REST update, e.g. name, domains, git_branch, ports_exposes, build_command, is_container_label_readonly_enabled, include_coolify_default_variables, is_image_scan_enabled; instant_deploy and manual_webhook_secret_* need deploy ability)"
+                            "description": "update application settings (data: same fields as the REST update, e.g. name, domains, git_branch, ports_exposes, build_command, is_container_label_readonly_enabled, include_coolify_default_variables, is_image_scan_enabled, traefik_certificate_resolver (null = server setting, \"none\" = no resolver); instant_deploy and manual_webhook_secret_* need deploy ability)"
                         }
                     ],
                     [

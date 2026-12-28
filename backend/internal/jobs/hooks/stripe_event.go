@@ -67,6 +67,13 @@ func (e stripeEvent) get(path string) any { return stripe.Field(e.data, path) }
 func (e stripeEvent) text(path string) string { return apiwrite.String(e.get(path)) }
 
 func (e stripeEvent) handle(ctx context.Context) error {
+	// Team metadata cannot identify a subscription without a Stripe customer.
+	switch e.kind {
+	case "invoice.paid", "invoice.payment_failed", "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted":
+		if apiwrite.Blank(e.get("customer")) {
+			return nil
+		}
+	}
 	switch e.kind {
 	case "radar.early_fraud_warning.created":
 		return e.fraudWarning(ctx)
@@ -448,7 +455,9 @@ func (e stripeEvent) fraudWarning(ctx context.Context) error {
 		return err
 	}
 	customer, email := intent.Get("customer"), ""
-	if apiwrite.Bool(customer) {
+	if apiwrite.Blank(customer) {
+		customer = nil // Empty strings must not match stored subscriptions either.
+	} else {
 		found, err := e.stripe.Get(ctx, customers, apiwrite.String(customer))
 		if err != nil {
 			return err

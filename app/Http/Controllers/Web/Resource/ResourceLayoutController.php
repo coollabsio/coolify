@@ -345,7 +345,7 @@ class ResourceLayoutController extends Controller
         $this->authorize('deploy', $database);
 
         StopProgress::start($database, StopDatabase::STOP_TIMEOUT_SECONDS);
-        StopDatabase::dispatch($database, false, $dockerCleanup);
+        StopDatabase::dispatch($database, $dockerCleanup);
         $this->auditDatabase($database, 'ui.database.stopped');
 
         return ['toasts' => [['info', 'Info', 'Gracefully stopping database.']]];

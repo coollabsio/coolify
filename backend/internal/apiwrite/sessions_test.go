@@ -4,11 +4,13 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"app/internal/access"
+	"app/internal/database"
 	"app/internal/phpserialize"
 	"app/internal/websession"
 
@@ -69,5 +71,33 @@ func TestEndSessionsWaitsForTheCommit(t *testing.T) {
 	}
 	if rows, keys := left(); rows != 1 || keys != 0 {
 		t.Fatalf("%d rows and %d keys are left", rows, keys)
+	}
+}
+
+func TestEndSessionsQueuesRetryWhenRedisFails(t *testing.T) {
+	t.Setenv("SESSION_DRIVER", "redis")
+	t.Setenv("SESSION_CONNECTION", "default")
+	t.Setenv("COOLIFY_QUEUE_URL", "invalid")
+	db, err := database.Open("sqlite:"+filepath.Join(t.TempDir(), "sessions.sqlite"), database.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("CREATE TABLE sessions(user_id INTEGER); INSERT INTO sessions VALUES (1),(2)"); err != nil {
+		t.Fatal(err)
+	}
+	var jobs jobList
+	s := &Service{DB: db, Effects: &access.Effects{Writer: db}, Queue: &jobs}
+	if err := s.InTx(t.Context(), func(u *Unit) error {
+		return u.EndSessions("SELECT 1")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var remaining int
+	if err := db.QueryRow("SELECT user_id FROM sessions").Scan(&remaining); err != nil || remaining != 2 {
+		t.Fatalf("remaining session user %d, error %v", remaining, err)
+	}
+	if len(jobs) != 1 || jobs[0].Class != `App\Jobs\EndRedisSessionsJob` || jobs[0].Args["userId"] != int64(1) {
+		t.Fatalf("expected a retry for user 1, got %v", jobs)
 	}
 }

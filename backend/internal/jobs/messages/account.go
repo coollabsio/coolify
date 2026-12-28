@@ -83,8 +83,18 @@ func warnAboutTokens(ctx context.Context, d *live.Deps, _ json.RawMessage) error
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	enabled := make(map[int64]bool)
 	for _, t := range tokens {
-		err := d.Queue.Push(ctx, handoff.Job{Class: `App\Notifications\ApiTokenExpiringNotification`, Args: handoff.Args{
+		if _, checked := enabled[t.team]; !checked {
+			enabled[t.team], err = notify.HasChannel(ctx, d, t.team, "api_token_expiring")
+			if err != nil {
+				return err
+			}
+		}
+		if !enabled[t.team] {
+			continue
+		}
+		err = d.Queue.Push(ctx, handoff.Job{Class: `App\Notifications\ApiTokenExpiringNotification`, Args: handoff.Args{
 			"notifiable": handoff.Model("Team", t.team), "token": handoff.Model("PersonalAccessToken", t.id)}})
 		if err != nil {
 			return err

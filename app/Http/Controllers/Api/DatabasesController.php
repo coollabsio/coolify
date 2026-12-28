@@ -493,10 +493,10 @@ class DatabasesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -562,10 +562,10 @@ class DatabasesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -728,7 +728,7 @@ class DatabasesController extends Controller
                 'errors' => $validator->errors(),
             ], 422);
         }
-        $uuid = $request->uuid;
+        $uuid = $request->route('uuid');
         $instantDeploy = $request->boolean('instant_deploy');
         $redactAllEnvValuesInLogs = $request->has('redact_all_env_values_in_logs') ? $request->boolean('redact_all_env_values_in_logs') : null;
         $isLogDrainEnabled = $request->has('is_log_drain_enabled') ? $request->boolean('is_log_drain_enabled') : null;
@@ -1219,11 +1219,11 @@ class DatabasesController extends Controller
             ], 422);
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
 
-        $uuid = $request->uuid;
+        $uuid = $request->route('uuid');
         $database = queryDatabaseByUuidWithinTeam($uuid, $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
@@ -1475,16 +1475,16 @@ class DatabasesController extends Controller
             ], 422);
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
 
         // Validate scheduled_backup_uuid is provided
-        if (! $request->scheduled_backup_uuid) {
+        if (! $request->route('scheduled_backup_uuid')) {
             return response()->json(['message' => 'Scheduled backup UUID is required.'], 400);
         }
 
-        $uuid = $request->uuid;
+        $uuid = $request->route('uuid');
         removeUnnecessaryFieldsFromRequest($request);
         $database = queryDatabaseByUuidWithinTeam($uuid, $teamId);
         if (! $database) {
@@ -1517,7 +1517,7 @@ class DatabasesController extends Controller
         }
 
         $backupConfig = ScheduledDatabaseBackup::ownedByCurrentTeamAPI($teamId)->where('database_id', $database->id)->where('database_type', $database->getMorphClass())
-            ->where('uuid', $request->scheduled_backup_uuid)
+            ->where('uuid', $request->route('scheduled_backup_uuid'))
             ->first();
         if (! $backupConfig) {
             return response()->json(['message' => 'Backup config not found.'], 404);
@@ -3180,10 +3180,10 @@ class DatabasesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3282,11 +3282,11 @@ class DatabasesController extends Controller
         }
 
         // Validate scheduled_backup_uuid is provided
-        if (! $request->scheduled_backup_uuid) {
+        if (! $request->route('scheduled_backup_uuid')) {
             return response()->json(['message' => 'Scheduled backup UUID is required.'], 400);
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3295,7 +3295,7 @@ class DatabasesController extends Controller
 
         // Find the backup configuration by its UUID
         $backup = ScheduledDatabaseBackup::ownedByCurrentTeamAPI($teamId)->where('database_id', $database->id)->where('database_type', $database->getMorphClass())
-            ->where('uuid', $request->scheduled_backup_uuid)
+            ->where('uuid', $request->route('scheduled_backup_uuid'))
             ->first();
 
         if (! $backup) {
@@ -3331,7 +3331,7 @@ class DatabasesController extends Controller
             auditLog('api.database.backup_deleted', [
                 'team_id' => $teamId,
                 'database_uuid' => $database->uuid,
-                'backup_uuid' => $request->scheduled_backup_uuid,
+                'backup_uuid' => $request->route('scheduled_backup_uuid'),
                 'delete_s3' => $deleteS3,
                 'executions_deleted' => $executions->count(),
             ]);
@@ -3416,14 +3416,14 @@ class DatabasesController extends Controller
         }
 
         // Validate parameters
-        if (! $request->scheduled_backup_uuid) {
+        if (! $request->route('scheduled_backup_uuid')) {
             return response()->json(['message' => 'Scheduled backup UUID is required.'], 400);
         }
-        if (! $request->execution_uuid) {
+        if (! $request->route('execution_uuid')) {
             return response()->json(['message' => 'Execution UUID is required.'], 400);
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3432,7 +3432,7 @@ class DatabasesController extends Controller
 
         // Find the backup configuration by its UUID
         $backup = ScheduledDatabaseBackup::ownedByCurrentTeamAPI($teamId)->where('database_id', $database->id)->where('database_type', $database->getMorphClass())
-            ->where('uuid', $request->scheduled_backup_uuid)
+            ->where('uuid', $request->route('scheduled_backup_uuid'))
             ->first();
 
         if (! $backup) {
@@ -3440,7 +3440,7 @@ class DatabasesController extends Controller
         }
 
         // Find the specific execution
-        $execution = $backup->executions()->where('uuid', $request->execution_uuid)->first();
+        $execution = $backup->executions()->where('uuid', $request->route('execution_uuid'))->first();
         if (! $execution) {
             return response()->json(['message' => 'Backup execution not found.'], 404);
         }
@@ -3463,8 +3463,8 @@ class DatabasesController extends Controller
             auditLog('api.database.backup_execution_deleted', [
                 'team_id' => $teamId,
                 'database_uuid' => $database->uuid,
-                'backup_uuid' => $request->scheduled_backup_uuid,
-                'execution_uuid' => $request->execution_uuid,
+                'backup_uuid' => $request->route('scheduled_backup_uuid'),
+                'execution_uuid' => $request->route('execution_uuid'),
                 'delete_s3' => $deleteS3,
             ]);
 
@@ -3538,18 +3538,18 @@ class DatabasesController extends Controller
         }
 
         // Validate scheduled_backup_uuid is provided
-        if (! $request->scheduled_backup_uuid) {
+        if (! $request->route('scheduled_backup_uuid')) {
             return response()->json(['message' => 'Scheduled backup UUID is required.'], 400);
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
 
         // Find the backup configuration by its UUID
         $backup = ScheduledDatabaseBackup::ownedByCurrentTeamAPI($teamId)->where('database_id', $database->id)->where('database_type', $database->getMorphClass())
-            ->where('uuid', $request->scheduled_backup_uuid)
+            ->where('uuid', $request->route('scheduled_backup_uuid'))
             ->first();
 
         if (! $backup) {
@@ -3660,7 +3660,7 @@ class DatabasesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3708,7 +3708,7 @@ class DatabasesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3786,7 +3786,7 @@ class DatabasesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3890,7 +3890,7 @@ class DatabasesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3988,7 +3988,7 @@ class DatabasesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -4096,7 +4096,7 @@ class DatabasesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -4675,7 +4675,7 @@ class DatabasesController extends Controller
             return invalidTokenResponse();
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -4756,7 +4756,7 @@ class DatabasesController extends Controller
             return $return;
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -5235,7 +5235,7 @@ class DatabasesController extends Controller
             return invalidTokenResponse();
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }

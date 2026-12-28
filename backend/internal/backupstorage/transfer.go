@@ -78,6 +78,16 @@ func PartSizeOption(size int64) string {
 	return "-e MC_UPLOAD_MULTIPART_SIZE=" + strconv.FormatInt(max(minPartSize, parts*mebibyte), 10)
 }
 
+// S3Unreachable contains only the address that the server could not reach.
+type S3Unreachable struct {
+	Host string
+	Port int
+}
+
+func (e *S3Unreachable) Error() string {
+	return fmt.Sprintf("The server cannot connect to the S3 storage at %s:%d. Check the network and the firewall between them.", e.Host, e.Port)
+}
+
 // PinAddress is minioClientResolveOptions(): mc connects only to a checked address of the endpoint. A container on the
 // network finds the first one that answers. mc waits without an error when none does, so this fails instead. A container
 // with an HTTP proxy can reach the storage without a direct connection, and a probe that did not run says nothing: both
@@ -109,7 +119,7 @@ func (t *Transfer) PinAddress(ctx context.Context) error {
 		return err
 	}
 	if out.Text == probeUnreachable {
-		return fmt.Errorf("The server cannot connect to the S3 storage at %s:%d. Check the network and the firewall between them.", host, port)
+		return &S3Unreachable{Host: host, Port: port}
 	}
 	if len(ips) == 0 {
 		return nil

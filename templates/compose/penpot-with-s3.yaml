@@ -159,6 +159,7 @@ services:
     image: axllent/mailpit:v1.33 # Released on 26 Nov 2025
     environment:
       - SERVICE_URL_MAILPIT_8025
+      - MP_UI_AUTH=${SERVICE_USER_MAILPIT}:${SERVICE_PASSWORD_MAILPIT}
     healthcheck:
       test: ['CMD', '/mailpit', 'readyz']
       interval: 5s

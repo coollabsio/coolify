@@ -2,6 +2,7 @@
 
 use App\Exceptions\RateLimitException;
 use App\Services\DigitalOceanService;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -26,7 +27,7 @@ it('maps final DigitalOcean API error responses', function (int $status, string 
         ->and($exception->getMessage())->toBe('DigitalOcean API error: '.$message)
         ->and($exception->getCode())->toBe($status);
 
-    Http::assertSentCount(3);
+    Http::assertSentCount(1);
 })->with([
     'unauthorized' => [401, 'Unable to authenticate you'],
     'unprocessable entity' => [422, 'Droplet name is invalid'],
@@ -35,8 +36,8 @@ it('maps final DigitalOcean API error responses', function (int $status, string 
 it('maps a final DigitalOcean rate-limit response with Retry-After', function () {
     Http::fake([
         'https://api.digitalocean.com/v2/droplets' => Http::sequence()
-            ->push(['message' => 'Temporary provider error'], 500)
-            ->push(['message' => 'Temporary provider error'], 500)
+            ->push(['message' => 'Too many requests'], 429)
+            ->push(['message' => 'Too many requests'], 429)
             ->push(['message' => 'Too many requests'], 429, ['Retry-After' => '45']),
     ]);
 
@@ -228,4 +229,29 @@ it('powers on and deletes a DigitalOcean droplet', function () {
     $service->deleteDroplet(987);
 
     Http::assertSentCount(2);
+});
+
+it('orders a DigitalOcean server only once when the result of the order is unknown', function (Closure $reply) {
+    $orders = 0;
+    Http::fake(['https://api.digitalocean.com/v2/droplets' => function () use (&$orders, $reply) {
+        $orders++;
+
+        return $reply();
+    }]);
+
+    expect(fn () => (new DigitalOceanService('test-token'))->createDroplet([]))->toThrow(Exception::class);
+
+    expect($orders)->toBe(1);
+})->with([
+    'server error' => [fn () => Http::response(['message' => 'Temporary provider error'], 502)],
+    'timeout' => [fn () => throw new ConnectionException('Operation timed out')],
+]);
+
+it('sends a DigitalOcean request that changes nothing again after a server error', function () {
+    Http::fake(['https://api.digitalocean.com/v2/*' => Http::sequence()
+        ->push(['message' => 'Temporary provider error'], 502)
+        ->push(['regions' => [['slug' => 'ams']]]),
+    ]);
+
+    expect((new DigitalOceanService('test-token'))->getRegions())->toHaveCount(1);
 });

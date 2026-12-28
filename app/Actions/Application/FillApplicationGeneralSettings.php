@@ -5,6 +5,7 @@ namespace App\Actions\Application;
 use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Models\Application;
 use App\Models\User;
+use App\Services\Access\BuildServerAccess;
 use App\Traits\AuditsApplicationSettings;
 use Exception;
 use Illuminate\Support\Facades\Gate;
@@ -99,6 +100,7 @@ class FillApplicationGeneralSettings
 
         if ($application->isDirty(['docker_registry_image_name', 'build_pack'])) {
             $this->ensureImageNameIsNotShared($application, $user);
+            BuildServerAccess::authorizeChange($application);
         }
 
         $this->saveApplicationSettingsWithAudit($application);

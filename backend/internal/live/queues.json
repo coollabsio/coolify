@@ -83,6 +83,7 @@
         "App\\Jobs\\DeleteResourceJob": {"self_hosted":"high","cloud":"high","arguments":["resource","deleteVolumes","deleteConnectedNetworks","deleteConfigurations","dockerCleanup","deleteFromCoolifyOnly","deleteBackups"]},
         "App\\Jobs\\DeregisterGithubRunnerJob": {"self_hosted":"high","cloud":"high","arguments":["githubAppId","runnerId"]},
         "App\\Jobs\\DockerCleanupJob": {"self_hosted":"high","cloud":"maintenance","arguments":["server","manualCleanup","deleteUnusedVolumes","deleteUnusedNetworks","occurrenceUuid"]},
+        "App\\Jobs\\EndRedisSessionsJob": {"self_hosted":"default","cloud":"default","arguments":["userId"]},
         "App\\Jobs\\FinalizeResourceMigrationJob": {"self_hosted":"high","cloud":"high","arguments":["resource","destination"]},
         "App\\Jobs\\GithubAppPermissionJob": {"self_hosted":"default","cloud":"default","arguments":["github_app"]},
         "App\\Jobs\\HostPathCloneJob": {"self_hosted":"high","cloud":"high","arguments":["sourcePath","targetPath","sourceServer","targetServer"]},

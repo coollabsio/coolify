@@ -37,7 +37,7 @@ class DisableCloudflareTunnel
                 $toast('warning', $warning);
             }
         } else {
-            remote_process(['docker rm -f coolify-cloudflared'], $server, false, 10);
+            $tunnels->removeConnector($server);
         }
         if ($beforeSave !== null) {
             $beforeSave();

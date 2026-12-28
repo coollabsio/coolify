@@ -126,8 +126,13 @@ class Show extends Component
     public function redeployAll()
     {
         try {
-            RedeployTagResources::run($this->applications, $this->services);
-            $this->dispatch('success', 'Mass deployment started.');
+            $result = RedeployTagResources::run($this->applications, $this->services);
+            if ($result['started']) {
+                $this->dispatch('success', 'Mass deployment started.');
+            }
+            if ($result['refused'] !== []) {
+                $this->dispatch('error', 'Some applications were not deployed.', implode('<br>', $result['refused']));
+            }
         } catch (\Exception $e) {
             return handleError($e, $this);
         }

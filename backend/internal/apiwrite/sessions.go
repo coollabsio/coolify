@@ -2,7 +2,9 @@ package apiwrite
 
 import (
 	"context"
+	"log"
 
+	"app/internal/handoff"
 	"app/internal/websession"
 )
 
@@ -16,12 +18,16 @@ func (u *Unit) EndSessions(query string, args ...any) error {
 		return err
 	}
 	u.AfterCommit(func(ctx context.Context) error {
-		store, err := websession.RedisFromEnv()
-		if err != nil || store == nil {
-			return err
+		// The change is saved. A failed cleanup or queue must not stop later callbacks.
+		if err := websession.EndRedisSessions(ctx, u.Crypt, users...); err != nil {
+			for _, user := range users {
+				job := handoff.Job{Class: `App\Jobs\EndRedisSessionsJob`, Args: handoff.Args{"userId": user}}
+				if u.Queue == nil || u.Queue.Push(ctx, job) != nil {
+					log.Print("cannot queue a retry to end Redis sessions")
+				}
+			}
 		}
-		defer store.Client.Close()
-		return store.DestroyUsers(ctx, u.Crypt, users...)
+		return nil
 	})
 	return nil
 }

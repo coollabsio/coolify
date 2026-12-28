@@ -332,7 +332,8 @@ class DeleteResourceJob implements ShouldBeEncrypted, ShouldQueue
     {
         $application = $this->resource->application;
 
-        if (! $application) {
+        // A preview without a pull request has no Docker resources: number 0 selects those of production.
+        if (! $application || $this->resource->pull_request_id < 1) {
             $this->deleteApplicationPreviewLocally();
 
             return;

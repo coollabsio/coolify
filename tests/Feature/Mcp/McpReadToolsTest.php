@@ -2840,3 +2840,38 @@ test('get_service hides the compose files from a token without read:sensitive', 
         ->not->toHaveKey('docker_compose_raw')
         ->not->toHaveKey('docker_compose');
 });
+
+it('shows the repository address of an application without its credentials', function (string $address, string $shown) {
+    $this->application->update(['git_repository' => $address]);
+    auth()->forgetGuards();
+    $resource = test()->withHeaders([
+        'Accept' => 'application/json, text/event-stream',
+        'Authorization' => 'Bearer '.mcpReadToken(),
+    ])->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'resources/read',
+        'params' => ['uri' => "coolify://application/{$this->application->uuid}"],
+    ])->json('result.contents.0.text');
+    $list = mcpReadCall('list_applications')->json('result.content.0.text');
+
+    expect(json_decode($resource, true)['git_repository'])->toBe($shown)
+        ->and($resource.$list)->not->toContain('canary')
+        ->and(stripslashes($list))->toContain("\"{$shown}\"");
+})->with([
+    'token' => ['https://ci:canary-token@git.example.com/acme/shop', 'https://git.example.com/acme/shop'],
+    'password with an at sign' => ['https://ci:p@canary@git.example.com/acme/shop', 'https://git.example.com/acme/shop'],
+    'no credentials' => ['git@git.example.com:acme/shop.git', 'git@git.example.com:acme/shop.git'],
+]);
+
+it('finds an application by its repository address, not by the credentials in it', function (string $query, int $count) {
+    $this->application->update(['name' => 'web', 'git_repository' => 'https://ci:Canary-token@git.example.com/Acme/shop']);
+
+    $result = json_decode(mcpReadCall('search_resources', ['query' => $query, 'types' => 'application'])->json('result.content.0.text'), true);
+
+    expect(data_get($result, 'data.count', data_get($result, 'count')))->toBe($count);
+})->with([
+    'address' => ['git.example.com/acme', 1],
+    'complete address without credentials' => ['https://git.example.com/acme/shop', 1],
+    'complete address of another repository' => ['https://git.example.com/other/shop', 0],
+    'credentials' => ['canary-tok', 0],
+    'wildcard' => ['ci:canary%', 0],
+]);

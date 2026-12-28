@@ -2,6 +2,7 @@
 
 namespace App\Actions\Team;
 
+use App\Actions\User\EndUserSessions;
 use App\Models\Application;
 use App\Models\Team;
 use App\Models\User;
@@ -51,7 +52,7 @@ class DeleteTeam
                 ->each(function (User $member) use ($team): void {
                     $member->teams()->detach($team);
                     $member->clearStoredTeamIfMatches($team->id);
-                    DB::table('sessions')->where('user_id', $member->id)->delete();
+                    EndUserSessions::run($member->id);
                 });
 
             // The deleting owner is excluded from the loop above; clear their

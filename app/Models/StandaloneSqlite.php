@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Access\AccessResolver;
 use App\Traits\Auditable;
 use App\Traits\ClearsGlobalSearchCache;
 use App\Traits\HasDatabaseHealthCheck;
@@ -15,6 +16,7 @@ use App\Traits\HasStars;
 use App\Traits\ScopedByAccessGrants;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
 use InvalidArgumentException;
@@ -400,24 +402,32 @@ class StandaloneSqlite extends BaseModel
     }
 
     /**
-     * Whether an application mounts this database's data volume.
+     * Whether an application mounts this database's data volume, also one that the current user cannot see.
      */
     public function hasConnectedApplications(): bool
     {
-        return $this->connectedVolumes()->exists() || $this->composeApplicationsUsingDataVolume()->isNotEmpty();
+        return $this->connectedVolumes()->exists()
+            || app(AccessResolver::class)->withoutVisibilityScope(fn () => $this->composeApplicationsUsingDataVolume())->isNotEmpty();
     }
 
     /**
-     * Names of the resources that mount this database's data volume.
+     * Names of the resources that mount this database's data volume. One that the current user cannot see is
+     * "another application".
      *
      * @return Collection<int, string>
      */
     public function connectedApplicationNames(): Collection
     {
-        return $this->connectedVolumes()->with('resource')->get()
-            ->map(fn (LocalPersistentVolume $volume) => $volume->resource?->name)
+        $connected = fn (): Collection => $this->connectedVolumes()->with('resource')->get()
+            ->map(fn (LocalPersistentVolume $volume) => $volume->resource)
             ->toBase()
-            ->merge($this->composeApplicationsUsingDataVolume()->pluck('name'))
+            ->merge($this->composeApplicationsUsingDataVolume())
+            ->filter();
+        $visible = $connected();
+        $isVisible = fn (Model $resource): bool => $visible->contains(fn (Model $other) => $other->is($resource));
+
+        return app(AccessResolver::class)->withoutVisibilityScope($connected)
+            ->map(fn (Model $resource) => $isVisible($resource) ? $resource->name : 'another application')
             ->filter()
             ->unique()
             ->values();

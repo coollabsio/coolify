@@ -485,7 +485,7 @@ class ServerTransferImporter
                     // The source still manages the server, so the import stays as an archive: it runs nothing on the
                     // host, its deletion keeps the containers and volumes, and the next transfer replaces it.
                     app(ServerTransferClaimer::class)->markTransferred($server, targetInstanceUrl: data_get($server->server_metadata, 'transfer.source_instance_url'));
-                    $result['warnings'][] = 'Server imported, but automatic claim failed: '.$e->getMessage();
+                    $result['warnings'][] = 'Server imported, but automatic claim failed: '.userErrorMessage($e);
 
                     return $result;
                 }

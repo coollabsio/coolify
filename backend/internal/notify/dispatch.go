@@ -130,6 +130,16 @@ func teamSettings(ctx context.Context, d *live.Deps, team int64) (channelSetting
 	return all, err
 }
 
+// HasChannel checks whether a team can receive an event before a job records it as sent.
+func HasChannel(ctx context.Context, d *live.Deps, team int64, event string) (bool, error) {
+	settings, err := teamSettings(ctx, d, team)
+	if err != nil {
+		return false, err
+	}
+	n := Notification{event: event}
+	return len(n.via(settings)) > 0, nil
+}
+
 // via returns the channels of the notification.
 func (n *Notification) via(settings channelSettings) (channels []string) {
 	if n.only != "" {

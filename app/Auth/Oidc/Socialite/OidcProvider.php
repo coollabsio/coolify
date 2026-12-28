@@ -163,7 +163,7 @@ class OidcProvider extends AbstractProvider implements ProviderInterface
 
         /** @var OidcUser $user */
         $user = $this->mapUserToObject($merged);
-        $user->setIdTokenClaims($claims)
+        $user->setIdTokenClaims($claims, $userinfo)
             ->setToken($accessToken)
             ->setRefreshToken(Arr::get($tokenResponse, 'refresh_token'))
             ->setExpiresIn(Arr::get($tokenResponse, 'expires_in'));

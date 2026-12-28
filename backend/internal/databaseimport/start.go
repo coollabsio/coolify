@@ -529,8 +529,15 @@ func (i *run) startHelper(name, options, message string, prepare func() error) (
 		if _, failed := i.Remote.Run(context.WithoutCancel(i.Ctx), i.Server, []string{removeHelper(name)}, remote.Opts{IgnoreErrors: true}); failed != nil {
 			return failed
 		}
-		return fail(message)
+		return fail(helperFailureMessage(err, message))
 	}
 	i.cleanup.Set("containerName", name)
 	return nil
+}
+
+func helperFailureMessage(err error, fallback string) string {
+	if unreachable, ok := errors.AsType[*backupstorage.S3Unreachable](err); ok {
+		return unreachable.Error()
+	}
+	return fallback
 }

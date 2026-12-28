@@ -80,13 +80,13 @@ function redeemAndSetPassword(TeamInvitation $invitation, string $password): Use
 
 function signInWithOidcAsVictim()
 {
-    $oidcUser = (new OidcUser)->setRaw([
+    $oidcUser = (new OidcUser)->setIdTokenClaims($idToken = [
         'iss' => 'https://idp.example.com',
         'sub' => 'victim-subject',
         'email' => 'victim@example.com',
         'email_verified' => true,
         'name' => 'Victim',
-    ])->map(['id' => 'victim-subject', 'name' => 'Victim', 'email' => 'victim@example.com']);
+    ])->setRaw($idToken)->map(['id' => 'victim-subject', 'name' => 'Victim', 'email' => 'victim@example.com']);
 
     $provider = Mockery::mock();
     $provider->shouldReceive('setConfig')->andReturnSelf();

@@ -65,7 +65,7 @@ class TagController extends Controller
         } catch (ValidationException $e) {
             return $this->failedList($request, null, collect($e->errors())->map(fn (array $messages): string => (string) $messages[0])->all());
         } catch (\Throwable $e) {
-            return $this->failedList($request, $e->getMessage());
+            return $this->failedList($request, userErrorMessage($e));
         }
 
         return redirect()->route('tags.show', ['tagName' => $tag->name]);
@@ -107,7 +107,7 @@ class TagController extends Controller
                 return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => 'Resource not found.']], 422);
             }
         } catch (\Throwable $e) {
-            return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => e($e->getMessage())]], $e instanceof AuthorizationException ? 403 : 500);
+            return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => e(userErrorMessage($e))]], $e instanceof AuthorizationException ? 403 : 500);
         }
 
         return response()->json(['groups' => $this->connectable($tag)]);
@@ -139,12 +139,16 @@ class TagController extends Controller
         $tag = $this->tag($tagName);
 
         try {
-            RedeployTagResources::run($tag->applications()->get(), $tag->services()->get());
+            $result = RedeployTagResources::run($tag->applications()->get(), $tag->services()->get());
         } catch (\Throwable $e) {
             return $this->errorJson($e);
         }
 
-        return response()->json(['toast' => ['type' => 'success', 'title' => 'Mass deployment started.']]);
+        if ($result['refused'] !== []) {
+            return response()->json(['toast' => ['type' => 'error', 'title' => 'Some applications were not deployed.', 'description' => implode('<br>', $result['refused'])]]);
+        }
+
+        return response()->json($result['started'] ? ['toast' => ['type' => 'success', 'title' => 'Mass deployment started.']] : (object) []);
     }
 
     /**
@@ -253,7 +257,7 @@ class TagController extends Controller
      */
     private function errorJson(\Throwable $e): JsonResponse
     {
-        return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => e($e->getMessage())]]);
+        return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => e(userErrorMessage($e))]]);
     }
 
     /**

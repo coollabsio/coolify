@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Access\AccessResolver;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
@@ -172,8 +173,11 @@ class LocalPersistentVolume extends BaseModel
             ->where('name', $this->name)
             ->exists();
 
+        // The database is already soft deleted when DeleteResourceJob removes its volumes.
         return $isConnected
-            || ($this->resource instanceof StandaloneSqlite && $this->resource->composeApplicationsUsingDataVolume($this->name)->isNotEmpty());
+            || app(AccessResolver::class)->withoutVisibilityScope(
+                fn () => StandaloneSqlite::withTrashed()->find($this->resource_id)?->composeApplicationsUsingDataVolume($this->name)
+            )?->isNotEmpty();
     }
 
     protected function customizeName($value)

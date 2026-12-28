@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\DeleteResourceJob;
 use App\Livewire\Project\Database\Sqlite\ConnectApplication;
 use App\Livewire\Project\Shared\Danger;
 use App\Livewire\Project\Shared\Storages\All;
@@ -279,6 +280,29 @@ it('keeps the sqlite data volume when the database volumes are deleted while an 
     Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), $databaseVolume->name));
 });
 
+it('keeps the sqlite data volume of a deleted database while a compose application mounts it', function () {
+    Process::fake();
+    $databaseVolume = $this->sqlite->persistentStorages()->sole();
+    createSqliteConnectApplication($this->environment, $this->destination, 'Compose App', 'dockercompose', <<<YAML
+        services:
+          web:
+            image: nginx
+            volumes:
+              - 'data:/data'
+        volumes:
+          data:
+            external: true
+            name: {$databaseVolume->name}
+        YAML);
+
+    // The page and the API soft delete the database before the job removes its volumes.
+    $this->sqlite->delete();
+    (new DeleteResourceJob($this->sqlite->fresh() ?? StandaloneSqlite::withTrashed()->find($this->sqlite->id)))->handle();
+
+    Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), 'docker volume rm'));
+    expect(StandaloneSqlite::withTrashed()->find($this->sqlite->id))->toBeNull();
+});
+
 it('removes the sqlite data volume when no application mounts it', function () {
     Process::fake();
     $databaseVolume = $this->sqlite->persistentStorages()->sole();
@@ -414,3 +438,24 @@ it('lets a member who can update the database unlink an application that no long
 
     expect($volume->fresh())->toBeNull();
 });
+
+it('blocks a limited member from deleting a database that an application outside their grants mounts', function (bool $compose) {
+    $hidden = Environment::factory()->create(['project_id' => Project::factory()->create(['team_id' => $this->team->id])->id]);
+    $application = createSqliteConnectApplication($hidden, $this->destination, 'Hidden App', $compose ? 'dockercompose' : 'dockerimage', $compose ? sqliteVolumeCompose($this->sqlite) : null);
+    if (! $compose) {
+        connectSqliteVolume($application, $this->sqlite);
+    }
+    $member = User::factory()->create();
+    $this->team->members()->attach($member->id, ['role' => 'member', 'access' => json_encode([
+        ['scope' => 'project', 'uuid' => $this->project->uuid, 'levels' => ['write', 'delete']],
+    ])]);
+    $this->actingAs($member);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(Danger::class, ['resource' => $this->sqlite])
+        ->call('delete', 'password')
+        ->assertDispatched('error', 'This database volume is mounted by another application. Remove those mounts before deleting the database.');
+
+    expect(StandaloneSqlite::find($this->sqlite->id))->not->toBeNull()
+        ->and($this->sqlite->persistentStorages()->sole()->isSharedWithAnotherResource())->toBeTrue();
+})->with(['a volume mount' => false, 'a Compose file' => true]);

@@ -87,7 +87,7 @@ $owned = $stripe('customers/cus_1', ['id' => 'cus_1', 'object' => 'customer', 'e
 $open = fn (string $id, string $customer, array $metadata = [], string $status = 'active'): array => ['id' => $id, 'object' => 'subscription', 'customer' => $customer, 'status' => $status, 'metadata' => (object) $metadata];
 
 // Subscription 4 has no customer. An event without a customer must not find it.
-$unknown = fn (string $type, array $data, Closure $check): array => $event($type, $data, ['runtimes' => ['go'], 'check' => $check,
+$unknown = fn (string $type, array $data, Closure $check): array => $event($type, $data, ['check' => $check,
     'before' => fn () => DB::table('subscriptions')->where('id', 4)->update(['stripe_customer_id' => null])]);
 
 return [
@@ -111,6 +111,7 @@ return [
         'ignores the end of an unknown subscription',
         'ignores a paid invoice without a customer',
         'ignores a failed invoice without a customer',
+        'ignores a changed subscription without a customer',
         'changes no email for an admin',
         'changes no email without a subscription',
         'changes no email on a self-hosted instance',
@@ -201,8 +202,7 @@ return [
         'verifies a paid row when a subscription ends' => $event('customer.subscription.deleted', ['id' => 'sub_9', 'customer' => 'cus_4'], ['before' => $subscription(4, ['stripe_invoice_paid' => true]), 'check' => $queues('VerifyStripeSubscriptionStatusJob')]),
         'ignores a paid invoice without a customer' => $unknown('invoice.paid', ['amount_paid' => 500], $nothing),
         'ignores a failed invoice without a customer' => $unknown('invoice.payment_failed', ['id' => 'in_1'], $nothing),
-        'refuses a changed subscription without a customer' => $unknown('customer.subscription.updated', $changed(['id' => 'sub_9', 'customer' => null, 'items' => ['data' => []], 'metadata' => []]),
-            fn (array $result) => expect($result['rows'])->toBe([])->and(json_encode($result['queued']))->toContain('No subscription and team id found')),
+        'ignores a changed subscription without a customer' => $unknown('customer.subscription.updated', $changed(['customer' => null]), $nothing),
         'ignores the end of an unknown subscription' => $event('customer.subscription.deleted', ['id' => 'sub_9', 'customer' => 'cus_9'], ['check' => $nothing]),
 
         // Fraud warnings

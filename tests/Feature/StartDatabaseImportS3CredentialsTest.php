@@ -206,7 +206,7 @@ const IMPORT_S3_ARGV_SECRET = "s3c/r+e\$t 'q\"uo\\te`d` \\n";
  *
  * @return array{0: Collection<int, array{command: string, input: ?string}>, 1: ?Activity, 2: ?Throwable}
  */
-function importS3ArgvTestRun(object $test, string $sshUser, bool $aliasFails = false): array
+function importS3ArgvTestRun(object $test, string $sshUser, bool $aliasFails = false, bool $storageUnreachable = false): array
 {
     $test->server->update(['user' => $sshUser]);
     $storage = S3Storage::create([
@@ -228,8 +228,11 @@ function importS3ArgvTestRun(object $test, string $sshUser, bool $aliasFails = f
     Storage::swap($filesystem);
 
     $processes = collect();
-    Process::fake(function ($process) use ($processes, $aliasFails) {
+    Process::fake(function ($process) use ($processes, $aliasFails, $storageUnreachable) {
         $processes->push(['command' => $process->command, 'input' => $process->input]);
+        if ($storageUnreachable && str_contains(remoteProcessScript($process), '/dev/tcp/')) {
+            return Process::result('unreachable');
+        }
 
         return $aliasFails && str_contains($process->command, 'mc alias set')
             ? Process::result(errorOutput: 'mc: invalid credentials', exitCode: 1)
@@ -355,11 +358,25 @@ it('removes the S3 restore helper when the mc alias cannot be set', function () 
     [$processes, $activity, $error] = importS3ArgvTestRun($this, 'root', aliasFails: true);
 
     expect($activity)->toBeNull()
-        ->and($error)->toBeInstanceOf(DatabaseImportException::class);
+        ->and($error)->toBeInstanceOf(DatabaseImportException::class)
+        ->and($error->getMessage())->toBe('Unable to start the S3 restore helper.');
     $aliasIndex = $processes->search(fn (array $process) => str_contains($process['command'], 'mc alias set'));
     $removedAfterAlias = $processes->slice($aliasIndex + 1)
         ->contains(fn (array $process) => preg_match("/docker rm -f '?s3-restore-/", $process['command']."\n".$process['input']) === 1);
     expect($removedAfterAlias)->toBeTrue();
+    Queue::assertNothingPushed();
+});
+
+it('shows the storage address and removes the S3 restore helper when the server cannot connect to the storage', function () {
+    [$processes, $activity, $error] = importS3ArgvTestRun($this, 'root', storageUnreachable: true);
+
+    expect($activity)->toBeNull()
+        ->and($error)->toBeInstanceOf(DatabaseImportException::class)
+        ->and($error->getMessage())->toBe('The server cannot connect to the S3 storage at 8.8.8.8:443. Check the network and the firewall between them.');
+    $scripts = $processes->map(fn (array $process) => $process['command']."\n".$process['input']);
+    $probeIndex = $scripts->search(fn (string $script) => str_contains($script, '/dev/tcp/'));
+    expect($scripts->slice($probeIndex + 1)->contains(fn (string $script) => preg_match("/docker rm -f '?s3-restore-/", $script) === 1))->toBeTrue()
+        ->and($scripts->contains(fn (string $script) => str_contains($script, 'mc alias set')))->toBeFalse();
     Queue::assertNothingPushed();
 });
 

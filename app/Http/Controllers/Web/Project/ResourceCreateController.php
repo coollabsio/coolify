@@ -969,6 +969,10 @@ class ResourceCreateController extends Controller
      */
     private function flowProps(Request $request, string $flow): array
     {
+        if (in_array($flow, ['private-gh-app', 'private-gitlab-app', 'private-gitea-app'], true) && Gate::denies('useTeamCredentials')) {
+            return ['apps' => [], 'sourcesUrl' => route('source.all', absolute: false)];
+        }
+
         // The "+ Add … App" modal embeds livewire:source.{github,gitlab,gitea}.create.
         $createSource = function (string $provider) use ($request): array {
             $forms = app(SourceController::class)->createForms($request);
