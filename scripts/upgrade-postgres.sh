@@ -385,11 +385,11 @@ upgrade_postgres() {
     DB_PASSWORD=$(get_env_var DB_PASSWORD)
     [ -n "$DB_PASSWORD" ] || fail "DB_PASSWORD is missing in ${ENV_FILE}."
 
-    if ! docker ps -a --format '{{.Names}}' | grep -qx 'coolify-db'; then
+    if [ -z "$(docker ps -a --format '{{.Names}}' | grep -x 'coolify-db')" ]; then
         fail "Container 'coolify-db' was not found. Start Coolify before running this script."
     fi
 
-    if ! docker ps --format '{{.Names}}' | grep -qx 'coolify-db'; then
+    if [ -z "$(docker ps --format '{{.Names}}' | grep -x 'coolify-db')" ]; then
         log "Starting existing coolify-db container for version detection and dump."
         docker start coolify-db >>"$LOGFILE" 2>&1 || fail "Could not start coolify-db."
     fi
@@ -439,7 +439,7 @@ upgrade_postgres() {
     TARGET_IMAGE_MAJOR=$(major_of_image "$TARGET_IMAGE") || true
     [ "$TARGET_IMAGE_MAJOR" = "$TARGET_MAJOR" ] || fail "${TARGET_IMAGE} contains PostgreSQL '${TARGET_IMAGE_MAJOR}', expected ${TARGET_MAJOR}."
 
-    if docker ps --format '{{.Names}}' | grep -qx 'coolify'; then
+    if [ -n "$(docker ps --format '{{.Names}}' | grep -x 'coolify')" ]; then
         log "Stopping Coolify application container to prevent writes during dump."
         COOLIFY_STOPPED=true
         docker stop coolify >>"$LOGFILE" 2>&1 || fail "Could not stop the Coolify application container."

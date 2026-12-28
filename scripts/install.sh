@@ -953,7 +953,8 @@ step_start "Setting up environment variables"
 INSTALLED_DATABASE=""
 if [ -f /data/coolify/sqlite/coolify.sqlite ]; then
     INSTALLED_DATABASE="sqlite"
-elif docker volume ls | grep -q coolify-db; then
+# Not "grep -q": it ends at the first match, and pipefail then reports a failure when docker still writes.
+elif [ -n "$(docker volume ls | grep coolify-db)" ]; then
     INSTALLED_DATABASE="pgsql"
 fi
 if [ -n "$INSTALLED_DATABASE" ] && [ -n "$DB_CONNECTION" ] && [ "$DB_CONNECTION" != "$INSTALLED_DATABASE" ]; then
