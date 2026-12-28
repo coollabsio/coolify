@@ -92,6 +92,16 @@ class ConfigureDevelopmentQemuHost
 
         Process::run("iptables -D LIBVIRT_FWI {$rule}");
         $this->runOrFail("iptables -I LIBVIRT_FWI 1 {$rule}");
+
+        // Docker drops traffic to container IPs from outside their bridge. Backups on the VM upload to MinIO.
+        $minioRule = sprintf(
+            '-s %s -d %s -p tcp --dport 9000 -j ACCEPT',
+            escapeshellarg(config('development-qemu.subnet')),
+            escapeshellarg($subnet),
+        );
+
+        Process::run("iptables -t raw -D PREROUTING {$minioRule}");
+        $this->runOrFail("iptables -t raw -I PREROUTING 1 {$minioRule}");
     }
 
     private function libvirtNetworkXml(string $network): string

@@ -607,6 +607,7 @@ it('configures the instance libvirt network and forwarding rule', function () {
     Process::assertRan(fn ($process) => remoteProcessScript($process) === "virsh net-autostart 'coolify-dev-3'");
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "docker network inspect 'coolify-main'"));
     Process::assertRan(fn ($process) => remoteProcessScript($process) === "iptables -I LIBVIRT_FWI 1 -s '172.30.0.0/16' -d '10.221.3.0/24' -o 'cdevbr3' -j ACCEPT");
+    Process::assertRan(fn ($process) => remoteProcessScript($process) === "iptables -t raw -I PREROUTING 1 -s '10.221.3.0/24' -d '172.30.0.0/16' -p tcp --dport 9000 -j ACCEPT");
     Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), 'virbr0'));
 });
 
@@ -628,6 +629,22 @@ it('keeps the legacy libvirt network definition unchanged', function () {
         '<range start="192.168.122.2" end="192.168.122.254"/>',
     );
     Process::assertRan(fn ($process) => remoteProcessScript($process) === "iptables -I LIBVIRT_FWI 1 -s '172.18.0.0/16' -d '192.168.122.0/24' -o 'virbr0' -j ACCEPT");
+});
+
+it('routes a non-root vm to the minio address that coolify resolves', function () {
+    useDevelopmentQemuInstance('main', 3, sys_get_temp_dir().'/coolify-qemu-minio-test-'.uniqid());
+    Process::fake([
+        '* net-dumpxml *' => Process::result(output: '<network></network>'),
+        '* network inspect *' => Process::result(output: "172.30.0.0/16\n"),
+        '* domstate *' => Process::result(output: "running\n"),
+        '*getent hosts coolify-minio*' => Process::result(output: "172.30.0.6        coolify-minio  coolify-minio\n"),
+        '*' => Process::result(),
+    ]);
+
+    StartDevelopmentQemuVm::run('ubuntu-non-root');
+
+    Process::assertRan(fn ($process) => str_starts_with(remoteProcessScript($process), "docker exec --user www-data 'coolify-main' ssh ")
+        && str_ends_with(remoteProcessScript($process), "'coolify@10.221.3.11' 'sudo -n ip route replace 172.30.0.6/32 via 10.221.3.1'"));
 });
 
 it('creates instance vms with instance domains, ips, and shared prepared images', function () {

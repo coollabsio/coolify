@@ -494,6 +494,7 @@ cmd_destroy() {
     fi
     if [[ -n "$subnet" ]]; then
       "${privileged[@]}" iptables -D LIBVIRT_FWI -s "$subnet" -d "10.221.${slot}.0/24" -o "cdevbr${slot}" -j ACCEPT >/dev/null 2>&1 || true
+      "${privileged[@]}" iptables -t raw -D PREROUTING -s "10.221.${slot}.0/24" -d "$subnet" -p tcp --dport 9000 -j ACCEPT >/dev/null 2>&1 || true
     fi
   fi
   rm -f "$(env_file "$name")" "$ENV_DIR/$name.appkey"
