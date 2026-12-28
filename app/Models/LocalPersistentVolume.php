@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Access\AccessResolver;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
@@ -173,7 +174,8 @@ class LocalPersistentVolume extends BaseModel
             ->exists();
 
         return $isConnected
-            || ($this->resource instanceof StandaloneSqlite && $this->resource->composeApplicationsUsingDataVolume($this->name)->isNotEmpty());
+            || ($this->resource instanceof StandaloneSqlite
+                && app(AccessResolver::class)->withoutVisibilityScope(fn () => $this->resource->composeApplicationsUsingDataVolume($this->name))->isNotEmpty());
     }
 
     protected function customizeName($value)
