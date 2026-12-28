@@ -84,6 +84,17 @@ it('uses the container name prefix for generated container names only', function
         ->and(generateApplicationContainerName(applicationWithContainerNamePrefix(), 42))->toBe('application-uuid-pr-42');
 });
 
+it('keeps the name of a Swarm service within the limit of Docker', function () {
+    $application = applicationWithContainerNamePrefix('');
+    $application->uuid = str_repeat('a', 24);
+
+    $name = generateApplicationContainerName($application, isSwarm: true);
+
+    // docker stack deploy names the service <stack>_<name>, and the stack is the UUID.
+    expect(strlen("{$application->uuid}_{$name}"))->toBeLessThanOrEqual(63)
+        ->and(isGeneratedContainerName($name))->toBeTrue();
+});
+
 it('removes all old generated containers but not the new one', function () {
     $application = applicationWithContainerNaming();
     $application->settings->is_consistent_container_name_enabled = false;
