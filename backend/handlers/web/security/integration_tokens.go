@@ -173,7 +173,7 @@ func CreateIntegrationToken(c *webauth.Context, show func(errs inertia.Props) (*
 
 func withIntegration(c *webauth.Context, fn func(call *apiwrite.Call, token *models.IntegrationToken) error) error {
 	return c.Write(func(u *apiwrite.Unit) error {
-		token, err := models.Load[models.IntegrationToken](u.Ctx, "team_id=$1 AND uuid=$2", c.Team.ID, c.Params["token_uuid"])
+		token, err := models.LoadOwned[models.IntegrationToken](u.Ctx, c.Team.ID, "uuid=$2", c.Params["token_uuid"])
 		if err != nil {
 			return err
 		}

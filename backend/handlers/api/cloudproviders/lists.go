@@ -21,7 +21,7 @@ func providerToken(c *apiwrite.Call, in apiwrite.Input, provider string) (*model
 	if uuid == nil {
 		uuid = in.Get("cloud_provider_token_id")
 	}
-	token, err := models.Load[models.CloudProviderToken](c.Ctx, "team_id=$1 AND uuid=$2 AND provider=$3", c.P.TeamID, apiwrite.String(uuid), provider)
+	token, err := models.LoadOwned[models.CloudProviderToken](c.Ctx, c.P.TeamID, "uuid=$2 AND provider=$3", apiwrite.String(uuid), provider)
 	if err == nil && token == nil {
 		err = apiwrite.NotFound(cloudprovider.Labels[provider] + " cloud provider token")
 	}

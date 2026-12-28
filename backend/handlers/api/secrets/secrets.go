@@ -146,7 +146,7 @@ func (r *secretRequest) token(uuid any) (*models.IntegrationToken, error) {
 	if !ok {
 		return nil, nil
 	}
-	tokens, err := models.List[models.IntegrationToken](r.Ctx, "id", "team_id=$1 AND uuid=$2 AND provider IN ('doppler','infisical','vault')", r.P.TeamID, text)
+	tokens, err := models.ListOwned[models.IntegrationToken](r.Ctx, r.P.TeamID, "id", "uuid=$2 AND provider IN ('doppler','infisical','vault')", text)
 	if err != nil || len(tokens) == 0 {
 		return nil, err
 	}

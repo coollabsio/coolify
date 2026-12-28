@@ -315,7 +315,7 @@ func cancelDeployment(c *call) (*response, error) {
 	}
 	found, status := false, ""
 	if err := c.write(func(u *apiwrite.Unit) error {
-		deployment, err := models.Load[models.ApplicationDeploymentQueue](u.Ctx, "deployment_uuid=$1", uuid)
+		deployment, err := models.LoadOwned[models.ApplicationDeploymentQueue](u.Ctx, c.p.TeamID, "deployment_uuid=$2", uuid)
 		if err != nil || deployment == nil {
 			return err
 		}

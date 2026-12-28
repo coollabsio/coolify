@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"go/token"
 	"go/types"
 	"net/url"
 	"os"
@@ -35,6 +36,12 @@ func TestFixedSQLMatchesTheSchema(t *testing.T) {
 	c, err := collect(root)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Also check the team conditions that no call uses yet.
+	for model, table := range c.tables {
+		if condition := c.teamConditions[model]; condition != "" {
+			c.found = append(c.found, statement{token.Position{Filename: model}, "SELECT 1 FROM " + table + " WHERE " + condition, 1})
+		}
 	}
 	uncounted := 0
 	for _, s := range c.found {

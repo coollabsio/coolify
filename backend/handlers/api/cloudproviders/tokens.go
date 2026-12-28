@@ -43,7 +43,7 @@ func checkToken(c *apiwrite.Call, provider, token string) string {
 }
 
 func findToken(c *apiwrite.Call) (*models.CloudProviderToken, error) {
-	token, err := models.Load[models.CloudProviderToken](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, c.Param("uuid"))
+	token, err := models.LoadOwned[models.CloudProviderToken](c.Ctx, c.P.TeamID, "uuid=$2", c.Param("uuid"))
 	if err == nil && token == nil {
 		err = apiwrite.NotFound(tokenMissing)
 	}

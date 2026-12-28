@@ -24,7 +24,7 @@ func scriptReply(c *apiwrite.Call, status int, script *models.CloudInitScript) (
 }
 
 func findScript(c *apiwrite.Call) (*models.CloudInitScript, error) {
-	script, err := models.Load[models.CloudInitScript](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, c.Param("uuid"))
+	script, err := models.LoadOwned[models.CloudInitScript](c.Ctx, c.P.TeamID, "uuid=$2", c.Param("uuid"))
 	if err == nil && script == nil {
 		err = apiwrite.NotFound("Cloud-init script")
 	}

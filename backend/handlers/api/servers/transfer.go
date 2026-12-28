@@ -119,7 +119,7 @@ func Transfer(c *api.Context) {
 		w.WriteHeader(status)
 		json.NewEncoder(w).Encode(body)
 	}
-	server, err := models.First[models.Server](c.ModelContext(), "", "team_id=$1 AND uuid=$2", c.P.TeamID, c.R.PathValue("uuid"))
+	server, err := models.FirstOwned[models.Server](c.ModelContext(), c.P.TeamID, "", "uuid=$2", c.R.PathValue("uuid"))
 	if err == nil && server == nil {
 		reply(404, map[string]string{"message": "Server not found."})
 		return

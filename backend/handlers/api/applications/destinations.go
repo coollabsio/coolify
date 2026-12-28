@@ -20,7 +20,7 @@ const (
 
 // destination is a Docker network of the token team. It is nil when none matches.
 func destination(c *apiwrite.Call, uuid string) (*models.StandaloneDocker, error) {
-	found, err := models.List[models.StandaloneDocker](c.Ctx, "id", "uuid=$1 AND server_id IN (SELECT id FROM servers WHERE team_id=$2 AND deleted_at IS NULL)", uuid, c.P.TeamID)
+	found, err := models.ListOwned[models.StandaloneDocker](c.Ctx, c.P.TeamID, "id", "uuid=$2 AND server_id IN (SELECT id FROM servers WHERE deleted_at IS NULL)", uuid)
 	if err != nil || len(found) == 0 {
 		return nil, err
 	}

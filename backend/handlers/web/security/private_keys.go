@@ -177,7 +177,7 @@ func StorePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 // withKey opens a key of the session team.
 func withKey(c *webauth.Context, fn func(u *apiwrite.Unit, key *models.PrivateKey) error) error {
 	return c.Write(func(u *apiwrite.Unit) error {
-		key, err := models.Load[models.PrivateKey](u.Ctx, "team_id=$1 AND uuid=$2", c.Team.ID, c.Params["key_uuid"])
+		key, err := models.LoadOwned[models.PrivateKey](u.Ctx, c.Team.ID, "uuid=$2", c.Params["key_uuid"])
 		if err != nil {
 			return err
 		}

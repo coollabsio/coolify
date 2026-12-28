@@ -92,7 +92,7 @@ func (r *linkRequest) open(record *models.EnvironmentConfigLink, label string) e
 
 func links(handle func(*linkRequest) (*apiwrite.Response, error)) apiwrite.Handler {
 	return func(c *apiwrite.Call) (*apiwrite.Response, error) {
-		record, err := models.Load[models.EnvironmentConfigLink](c.Ctx, "uuid=$1", c.Param("uuid"))
+		record, err := models.LoadOwned[models.EnvironmentConfigLink](c.Ctx, c.P.TeamID, "uuid=$2", c.Param("uuid"))
 		if err != nil {
 			return nil, err
 		}
@@ -106,7 +106,7 @@ func links(handle func(*linkRequest) (*apiwrite.Response, error)) apiwrite.Handl
 
 func revisions(handle func(*linkRequest) (*apiwrite.Response, error)) apiwrite.Handler {
 	return func(c *apiwrite.Call) (*apiwrite.Response, error) {
-		revision, err := models.Load[models.EnvironmentConfigRevision](c.Ctx, "uuid=$1", c.Param("uuid"))
+		revision, err := models.LoadOwned[models.EnvironmentConfigRevision](c.Ctx, c.P.TeamID, "uuid=$2", c.Param("uuid"))
 		if err != nil {
 			return nil, err
 		}

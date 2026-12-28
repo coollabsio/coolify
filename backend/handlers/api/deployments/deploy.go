@@ -137,11 +137,11 @@ func findTarget(c *apiwrite.Call, uuid string) (*apiwrite.Resource, error) {
 			return found, err
 		}
 	}
-	part, err := c.Load("service_database", "uuid=$1", uuid)
+	part, err := models.LoadOwned[models.ServiceDatabase](c.Ctx, c.P.TeamID, "uuid=$2", uuid)
 	if err != nil || part == nil {
 		return nil, err
 	}
-	services, err := models.List[models.Service](c.Ctx, "id", "id=$1", part.Raw("service_id"))
+	services, err := models.List[models.Service](c.Ctx, "id", "id=$1", part.ServiceID)
 	if err != nil || len(services) == 0 {
 		return nil, err
 	}
@@ -152,7 +152,11 @@ func findTarget(c *apiwrite.Call, uuid string) (*apiwrite.Resource, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &apiwrite.Resource{Record: part, Project: service.Project, Environment: service.Environment}, nil
+	record, err := models.Record(c.Ctx, part)
+	if err != nil {
+		return nil, err
+	}
+	return &apiwrite.Resource{Record: record, Project: service.Project, Environment: service.Environment}, nil
 }
 
 func deployTags(c *apiwrite.Call, names []string, o deployresource.Options) (*apiwrite.Response, error) {

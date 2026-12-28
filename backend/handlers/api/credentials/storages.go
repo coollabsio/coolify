@@ -189,7 +189,7 @@ func acceptsPathStyle(endpoint string) bool {
 }
 
 func findStorage(c *apiwrite.Call, uuid string) (*models.S3Storage, error) {
-	storage, err := models.Load[models.S3Storage](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
+	storage, err := models.LoadOwned[models.S3Storage](c.Ctx, c.P.TeamID, "uuid=$2", uuid)
 	if err == nil && storage == nil {
 		err = apiwrite.NotFound("S3 storage")
 	}

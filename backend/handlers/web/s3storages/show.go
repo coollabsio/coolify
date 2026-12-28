@@ -33,7 +33,7 @@ func Danger(c *webauth.Context) (*webauth.Response, error) { return sections[2].
 // open runs fn with a storage of the session team. Its members can see the storage, and its admins can change it.
 func open(c *webauth.Context, fn func(u *apiwrite.Unit, storage *models.S3Storage) error) error {
 	return c.Write(func(u *apiwrite.Unit) error {
-		storage, err := models.Load[models.S3Storage](u.Ctx, "team_id=$1 AND uuid=$2", c.Team.ID, c.Params["storage_uuid"])
+		storage, err := models.LoadOwned[models.S3Storage](u.Ctx, c.Team.ID, "uuid=$2", c.Params["storage_uuid"])
 		if err != nil {
 			return err
 		}

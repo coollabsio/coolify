@@ -458,7 +458,7 @@ func (r *creation) defaultName() (string, error) {
 }
 
 func (r *creation) deployKey() (int64, error) {
-	key, err := models.Load[models.PrivateKey](r.c.Ctx, "team_id=$1 AND uuid=$2", r.c.P.TeamID, r.in.Text("private_key_uuid"))
+	key, err := models.LoadOwned[models.PrivateKey](r.c.Ctx, r.c.P.TeamID, "uuid=$2", r.in.Text("private_key_uuid"))
 	if err != nil {
 		return 0, err
 	}

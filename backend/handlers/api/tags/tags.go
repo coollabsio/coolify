@@ -170,7 +170,7 @@ func tagName(c *apiwrite.Call) (string, error) {
 }
 
 func find(c *apiwrite.Call, uuid string) (*models.Tag, error) {
-	tag, err := models.Load[models.Tag](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
+	tag, err := models.LoadOwned[models.Tag](c.Ctx, c.P.TeamID, "uuid=$2", uuid)
 	if err == nil && tag == nil {
 		err = apiwrite.NotFound("Tag")
 	}

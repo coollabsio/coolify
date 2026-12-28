@@ -94,7 +94,7 @@ func keyContext(c *apiwrite.Call, key *models.PrivateKey) *apiwrite.Map {
 // findKey loads a key of the token team. Only an admin of the root team can
 // change its keys, and the token team is then the root team.
 func findKey(c *apiwrite.Call, uuid string) (*models.PrivateKey, error) {
-	key, err := models.Load[models.PrivateKey](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
+	key, err := models.LoadOwned[models.PrivateKey](c.Ctx, c.P.TeamID, "uuid=$2", uuid)
 	if err != nil {
 		return nil, err
 	}

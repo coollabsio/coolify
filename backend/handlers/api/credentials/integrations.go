@@ -54,7 +54,7 @@ func CreateIntegration(c *apiwrite.Call) (*apiwrite.Response, error) {
 }
 
 func findToken(c *apiwrite.Call) (*models.IntegrationToken, error) {
-	token, err := models.Load[models.IntegrationToken](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, c.Param("uuid"))
+	token, err := models.LoadOwned[models.IntegrationToken](c.Ctx, c.P.TeamID, "uuid=$2", c.Param("uuid"))
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +179,7 @@ func ListIntegrations(c *api.Context) {
 func ShowIntegration(c *api.Context) {
 	uuid := c.R.PathValue("uuid")
 	if !c.P.Admin {
-		found, err := models.Exists[models.IntegrationToken](c.ModelContext(), "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
+		found, err := models.ExistsOwned[models.IntegrationToken](c.ModelContext(), c.P.TeamID, "uuid=$2", uuid)
 		if err != nil {
 			failure(c.W)
 			return

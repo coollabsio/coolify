@@ -32,7 +32,7 @@ func newServerToken(c *webauth.Context, u *apiwrite.Unit) (newServerKind, *model
 	if errors.Is(openedForTeam(c), switchedTeam) {
 		return kind, nil, &webauth.Abort{Status: http.StatusForbidden}
 	}
-	tokens, err := models.List[models.CloudProviderToken](u.Ctx, "id", "team_id=$1 AND provider=$2 AND uuid=$3", c.Team.ID, kind.provider, c.Params["token_uuid"])
+	tokens, err := models.ListOwned[models.CloudProviderToken](u.Ctx, c.Team.ID, "id", "provider=$2 AND uuid=$3", kind.provider, c.Params["token_uuid"])
 	if err == nil && len(tokens) == 0 {
 		err = webauth.Missing("CloudProviderToken")
 	}

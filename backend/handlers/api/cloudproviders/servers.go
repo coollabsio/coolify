@@ -112,7 +112,7 @@ func lookUp(o *cloudservers.Order) (err error) {
 	if o.Token, err = providerToken(o.Call, o.In, o.Provider); err != nil {
 		return err
 	}
-	o.Key, err = models.Load[models.PrivateKey](o.Ctx, "team_id=$1 AND uuid=$2", o.P.TeamID, o.In.Text("private_key_uuid"))
+	o.Key, err = models.LoadOwned[models.PrivateKey](o.Ctx, o.P.TeamID, "uuid=$2", o.In.Text("private_key_uuid"))
 	if err == nil && o.Key == nil {
 		err = apiwrite.NotFound("Private key")
 	}

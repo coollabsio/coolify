@@ -48,7 +48,7 @@ type sink struct {
 }
 
 // The functions that build SQL from a model, as in models/read.go, models/eloquent.go and internal/apiwrite/record.go. {table} and
-// {live} (without the deleted rows) come from the model, {1} is an argument, and {order 1} an argument that is an order. All other
+// {live} (without the deleted rows) come from the model, {team} is its TeamCondition with the team as $1, {1} is an argument, and {order 1} an argument that is an order. All other
 // functions that pass SQL on are found in the source.
 var modelSinks = map[string]string{
 	"app/models.First":       "SELECT * FROM {table} WHERE ({2}){live}{order 1} LIMIT 1",
@@ -62,6 +62,11 @@ var modelSinks = map[string]string{
 	"app/models.DeleteWhere": "DELETE FROM {table} WHERE {1}",
 	"app/models.Find":        "SELECT * FROM {table} WHERE (id=$1){live} LIMIT 1",
 	"app/models.Lock":        "SELECT * FROM {table} WHERE (id=$1){live} LIMIT 1 FOR UPDATE",
+
+	"app/models.LoadOwned":   "SELECT * FROM {table} WHERE ({team} AND ({2})){live} LIMIT 1 FOR UPDATE",
+	"app/models.FirstOwned":  "SELECT * FROM {table} WHERE ({team} AND ({3})){live}{order 2} LIMIT 1",
+	"app/models.ListOwned":   "SELECT * FROM {table} WHERE ({team} AND ({3})){live}{order 2}",
+	"app/models.ExistsOwned": "SELECT 1 FROM {table} WHERE ({team} AND ({2})){live} LIMIT 1",
 
 	"(*app/internal/apiwrite.Unit).Load":        "SELECT * FROM {table} WHERE ({1}){live} LIMIT 1 FOR UPDATE",
 	"(*app/internal/apiwrite.Unit).List":        "SELECT * FROM {table} WHERE ({2}){live} ORDER BY {1}",
@@ -85,15 +90,18 @@ type collector struct {
 	files    *token.FileSet
 	packages []*source
 	tables   map[string]string // Table by name of the model type.
-	sinks    map[any][]sink    // By full name, or by variable for a local function.
-	found    []statement
-	skipped  int             // Calls with SQL that is built at run time.
-	unused   map[string]bool // The functions of modelSinks without a call.
+	teams    map[string]string // TeamCondition by name of the type that has the method.
+	// teamConditions has the TeamCondition by name of the model type, also from embedded columns.
+	teamConditions map[string]string
+	sinks          map[any][]sink // By full name, or by variable for a local function.
+	found          []statement
+	skipped        int             // Calls with SQL that is built at run time.
+	unused         map[string]bool // The functions of modelSinks without a call.
 }
 
 // collect reads the Go files of the module that become part of a program, without the migrations.
 func collect(root string) (*collector, error) {
-	c := &collector{files: token.NewFileSet(), tables: map[string]string{}, sinks: map[any][]sink{}, unused: map[string]bool{}}
+	c := &collector{files: token.NewFileSet(), tables: map[string]string{}, teams: map[string]string{}, teamConditions: map[string]string{}, sinks: map[any][]sink{}, unused: map[string]bool{}}
 	for name := range modelSinks {
 		c.unused[name] = true
 	}
@@ -103,6 +111,13 @@ func collect(root string) (*collector, error) {
 	for _, p := range c.packages {
 		p.readVariables()
 		c.readTables(p)
+	}
+	for _, p := range c.packages {
+		for _, object := range p.Defs {
+			if name, ok := object.(*types.TypeName); ok && c.tables[types.TypeString(name.Type(), nil)] != "" {
+				c.teamConditions[types.TypeString(name.Type(), nil)] = c.teamCondition(name.Type())
+			}
+		}
 	}
 	for added := true; added; { // A function can pass its SQL to another one that does.
 		added = false
@@ -279,12 +294,16 @@ func (c *collector) readTables(p *source) {
 	for _, file := range p.files {
 		for _, declaration := range file.Decls {
 			method, ok := declaration.(*ast.FuncDecl)
-			if !ok || method.Recv == nil || method.Name.Name != "TableName" {
+			if !ok || method.Recv == nil || method.Name.Name != "TableName" && method.Name.Name != "TeamCondition" {
 				continue
 			}
 			if result, ok := method.Body.List[0].(*ast.ReturnStmt); ok {
-				table, _ := p.sql(result.Results[0])
-				c.tables[types.TypeString(p.TypeOf(method.Recv.List[0].Type), nil)] = text(table)
+				value, _ := p.sql(result.Results[0])
+				found := c.tables
+				if method.Name.Name == "TeamCondition" {
+					found = c.teams
+				}
+				found[types.TypeString(p.TypeOf(method.Recv.List[0].Type), nil)] = text(value)
 			}
 		}
 	}
@@ -384,13 +403,14 @@ var placeholder = regexp.MustCompile(`\{(order )?(\w+)\}`)
 
 func (c *collector) modelSink(p *source, call *ast.CallExpr, name *ast.Ident, template string) sink {
 	key, _ := p.callee(call)
-	table, live := "", ""
+	table, live, team := "", "", ""
 	if instance, ok := p.Instances[name]; ok {
 		model := instance.TypeArgs.At(0)
 		table = c.tables[types.TypeString(model, nil)]
 		if method, _, _ := types.LookupFieldOrMethod(model, false, p.packageOf(model), "softDeletes"); method != nil {
 			live = " AND " + table + ".deleted_at IS NULL"
 		}
+		team = c.teamCondition(model)
 	} else if kind, ok := p.sql(call.Args[0]); ok && !slices.ContainsFunc(kind, func(piece part) bool { return piece.of != nil }) {
 		table = `"no table of kind ` + text(kind) + `"`
 		for _, model := range apiwrite.Models() {
@@ -414,6 +434,9 @@ func (c *collector) modelSink(p *source, call *ast.CallExpr, name *ast.Ident, te
 			out.sql = append(out.sql, part{text: table})
 		case "live":
 			out.sql = append(out.sql, part{text: live})
+		case "team":
+			out.sql = append(out.sql, part{text: team})
+			out.args = 1
 		default:
 			index, _ := strconv.Atoi(field)
 			out.sql = append(out.sql, part{of: key, param: index, order: at[2] >= 0})
@@ -425,6 +448,16 @@ func (c *collector) modelSink(p *source, call *ast.CallExpr, name *ast.Ident, te
 		out.args, out.rest = 1, unknown
 	}
 	return out
+}
+
+// teamCondition is the TeamCondition of a model, also when it comes from embedded columns.
+func (c *collector) teamCondition(model types.Type) string {
+	method, _, _ := types.LookupFieldOrMethod(model, false, nil, "TeamCondition")
+	function, ok := method.(*types.Func)
+	if !ok {
+		return ""
+	}
+	return c.teams[types.TypeString(function.Signature().Recv().Type(), nil)]
 }
 
 func (*source) packageOf(t types.Type) *types.Package {

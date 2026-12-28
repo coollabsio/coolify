@@ -302,7 +302,7 @@ func selectedScopes(c *webauth.Context, selected []string) ([]any, error) {
 			if !allowed.WholeTeam() {
 				return nil, webform.Refusal("Only users with access to the whole team can limit a token to servers.")
 			}
-			found, err = models.Exists[models.Server](c, "team_id=$1 AND uuid=$2", c.Team.ID, uuid)
+			found, err = models.ExistsOwned[models.Server](c, c.Team.ID, "uuid=$2", uuid)
 		} else if _, err = scopes.Resolve(c, c.App.DB, c.Team.ID, kind, uuid); errors.Is(err, sql.ErrNoRows) {
 			found, err = false, nil
 		}

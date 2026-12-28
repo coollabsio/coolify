@@ -101,8 +101,8 @@ func flashError(c *webauth.Context, err error) error {
 }
 
 // find loads a model of the session team. Only an admin of the team can open it.
-func find[T models.Model](c *webauth.Context, u *apiwrite.Unit, uuid, denied string) (*T, error) {
-	m, err := models.Load[T](u.Ctx, "team_id=$1 AND uuid=$2", c.Team.ID, uuid)
+func find[T models.Owned](c *webauth.Context, u *apiwrite.Unit, uuid, denied string) (*T, error) {
+	m, err := models.LoadOwned[T](u.Ctx, c.Team.ID, "uuid=$2", uuid)
 	if err != nil {
 		return nil, err
 	}

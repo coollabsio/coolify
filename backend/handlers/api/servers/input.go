@@ -62,7 +62,7 @@ func setHostKey(c *apiwrite.Call, settings *models.ServerSetting, key string) er
 }
 
 func privateKey(c *apiwrite.Call, uuid string) (*models.PrivateKey, error) {
-	key, err := models.Load[models.PrivateKey](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
+	key, err := models.LoadOwned[models.PrivateKey](c.Ctx, c.P.TeamID, "uuid=$2", uuid)
 	if err == nil && key == nil {
 		err = apiwrite.NotFound("Private key")
 	}

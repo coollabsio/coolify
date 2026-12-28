@@ -36,7 +36,7 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	server, err := models.Load[models.Server](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, c.Param("server_uuid"))
+	server, err := models.LoadOwned[models.Server](c.Ctx, c.P.TeamID, "uuid=$2", c.Param("server_uuid"))
 	if err != nil {
 		return nil, err
 	}

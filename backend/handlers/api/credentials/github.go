@@ -20,7 +20,7 @@ var githubFields = []string{"name", "organization", "api_url", "html_url", "cust
 const organizationRule = `regex:/\A[^\s\/?#]+\z/`
 
 func teamKey(c *apiwrite.Call, uuid any, message string) (int64, error) {
-	key, err := models.Load[models.PrivateKey](c.Ctx, "uuid=$1 AND team_id=$2", apiwrite.String(uuid), c.P.TeamID)
+	key, err := models.LoadOwned[models.PrivateKey](c.Ctx, c.P.TeamID, "uuid=$2", apiwrite.String(uuid))
 	if err != nil {
 		return 0, err
 	}

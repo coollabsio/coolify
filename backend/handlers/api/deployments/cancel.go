@@ -11,7 +11,7 @@ import (
 // Cancel is cancel_deployment(). Applications in the trash are included, so that
 // a deployment that runs during a delete can still be cancelled.
 func Cancel(c *apiwrite.Call) (*apiwrite.Response, error) {
-	deployment, err := models.Load[models.ApplicationDeploymentQueue](c.Ctx, "deployment_uuid=$1", c.Param("uuid"))
+	deployment, err := models.LoadOwned[models.ApplicationDeploymentQueue](c.Ctx, c.P.TeamID, "deployment_uuid=$2", c.Param("uuid"))
 	if err != nil {
 		return nil, err
 	}
