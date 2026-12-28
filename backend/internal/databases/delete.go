@@ -6,14 +6,14 @@ import (
 	"app/internal/apiwrite"
 )
 
-// DeleteBlocker is DeleteResource::blocker(): why a database cannot be deleted, or "".
-func DeleteBlocker(u *apiwrite.Unit, database *apiwrite.Record, team int64) (string, error) {
+// DeleteBlocker is DeleteResource::blocker(): why a database cannot be deleted, or "". See ConnectedApplications for visible.
+func DeleteBlocker(u *apiwrite.Unit, database *apiwrite.Record, team int64, visible func(*apiwrite.Record) (bool, error)) (string, error) {
 	if database.Model.Type != "standalone_sqlite" {
 		return "", nil
 	}
 	call := &apiwrite.Call{Unit: u}
 	call.P.TeamID = team
-	names, connected, err := ConnectedApplications(call, &apiwrite.Resource{Record: database})
+	names, connected, err := ConnectedApplications(call, &apiwrite.Resource{Record: database}, visible)
 	if err != nil || !connected {
 		return "", err
 	}

@@ -311,7 +311,7 @@ func (p *Page) configFile(settings *models.ApplicationSetting) (inertia.Props, e
 		if link.Mode == "git" {
 			branch = link.Branch
 		}
-		url = p.Path("project.environment.configuration", "project_uuid", p.Project.UUID, "environment_uuid", p.Environment.UUID)
+		url = p.configURL()
 	} else if settings.HasUnlinkedConfigFile && p.Record.Raw("config_key") == nil {
 		linked, err := models.Exists[models.EnvironmentConfigLink](p.Unit.Ctx, "environment_id=$1", p.Environment.ID)
 		if err != nil {

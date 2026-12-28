@@ -83,6 +83,12 @@ func (c *Call) locate(rec *Record) (*Resource, error) {
 	return res, nil
 }
 
+// Sees tells whether the caller can see a loaded record. Use it before an answer names a record that the caller did not open.
+func (c *Call) Sees(rec *Record) (bool, error) {
+	res, err := c.locate(rec)
+	return res != nil, err
+}
+
 // visible is the VisibleThroughAccessGrants scope. A grant on a child also shows
 // its project and environment.
 func (c *Call) visible(res *Resource) bool {

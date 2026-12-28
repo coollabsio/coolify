@@ -14,7 +14,7 @@ import (
 
 // LayoutStar is ServerLayoutController::star().
 func LayoutStar(c *webauth.Context) (*webauth.Response, error) {
-	s, err := FindOwn(c, c.Params["uuid"])
+	s, err := findOwnTeamWide(c, c.Params["uuid"])
 	if err != nil {
 		return nil, err
 	}

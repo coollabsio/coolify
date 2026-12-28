@@ -203,7 +203,7 @@ func publisherProps(c *webauth.Context, u *apiwrite.Unit, publisher *models.Trus
 		summary = strconv.Itoa(len(list)) + " selected"
 	}
 	id := publisher.ID
-	return inertia.P("id", id, "name", publisher.Name, "issuer", publisher.Issuer, "subject", publisher.Subject, "claims", object(publisher.Claims.Decode()),
+	return inertia.P("id", id, "uuid", publisher.UUID, "name", publisher.Name, "issuer", publisher.Issuer, "subject", publisher.Subject, "claims", object(publisher.Claims.Decode()),
 		"abilities", strs(publisher.Abilities.Decode()), "scopeSummary", summary, "tokenTtlMinutes", publisher.TokenTTLMinutes, "audience", publisher.Audience,
 		"lastUsed", ago(c, publisher.LastUsedAt, "never"), "activeTokens", active, "activeTokensLabel", plural(active, "token"),
 		"destroyUrl", c.Path("security.api-tokens.publishers.destroy", "publisher_id", strconv.FormatInt(id, 10))), nil

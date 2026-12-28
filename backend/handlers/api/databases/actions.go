@@ -87,7 +87,7 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	if database.Model.Type == "standalone_sqlite" {
-		names, connected, err := databases.ConnectedApplications(c, database)
+		names, connected, err := databases.ConnectedApplications(c, database, c.Sees)
 		if err != nil {
 			return nil, err
 		}

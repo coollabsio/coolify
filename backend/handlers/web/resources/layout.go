@@ -82,6 +82,14 @@ func Layout(p *Page, route string) (inertia.Props, error) {
 			"configuration", p.Link("configuration"))), nil
 }
 
+// configURL is the "Config as code" page of the environment, or nil for a user who cannot open it.
+func (p *Page) configURL() any {
+	if !p.Access.Allows("read", p.Project.UUID, p.Environment.UUID, "") {
+		return nil
+	}
+	return p.Path("project.environment.configuration", "project_uuid", p.Project.UUID, "environment_uuid", p.Environment.UUID)
+}
+
 // ConfigLink is ConfigLinkProps::of(): the coolify.json file that manages the resource, or nil.
 func (p *Page) ConfigLink() (any, error) {
 	link, err := p.configLink()
@@ -101,7 +109,7 @@ func (p *Page) ConfigLink() (any, error) {
 		}
 	}
 	return inertia.P("isGit", link.Mode == "git", "filePath", link.FilePath, "repository", link.Repository, "branch", link.Branch,
-		"commit", commit, "url", p.Path("project.environment.configuration", "project_uuid", p.Project.UUID, "environment_uuid", p.Environment.UUID)), nil
+		"commit", commit, "url", p.configURL()), nil
 }
 
 // templateBadge is TemplateUpdateChecker::showBadge().

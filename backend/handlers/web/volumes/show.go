@@ -17,7 +17,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/storages"
-	"app/internal/webaction"
+	"app/internal/webplace"
 	"app/models"
 )
 
@@ -352,25 +352,20 @@ func (m *mounts) scheduleURL(prefix string, backup *models.ScheduledVolumeBackup
 	return m.RouteURL(prefix+"show", m.Place.Parameters("backup_uuid", backup.UUID)...)
 }
 
-// sqlite is the link of the SQLite database whose volume the application mounts.
+// sqlite is the link of the SQLite database whose volume the application mounts, or nil when the user cannot see it.
 func (m *mounts) sqlite(volume *models.LocalPersistentVolume) (any, error) {
 	if volume.StandaloneSqliteID == nil {
 		return nil, nil
 	}
-	database, err := models.Find[models.StandaloneSqlite](m.Unit.Ctx, *volume.StandaloneSqliteID)
-	if err != nil || database == nil {
+	record, err := webplace.First(m.Unit, "standalone_sqlite", "id", "id=$1", *volume.StandaloneSqliteID)
+	if err != nil || record == nil {
 		return nil, err
 	}
-	var project, environment string
-	err = m.Unit.Tx.QueryRowContext(m, "SELECT p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", database.EnvironmentID).Scan(&project, &environment)
-	if webaction.IsMissing(err) {
-		return inertia.P("name", database.Name, "href", nil), nil
-	}
-	if err != nil {
+	place, err := webplace.Of(m.Context, m.Unit, "database", record)
+	if err != nil || place == nil {
 		return nil, err
 	}
-	return inertia.P("name", database.Name, "href",
-		m.RouteURL("project.database.configuration", "project_uuid", project, "environment_uuid", environment, "database_uuid", database.UUID)), nil
+	return inertia.P("name", record.Text("name"), "href", m.RouteURL("project.database.configuration", place.Parameters()...)), nil
 }
 
 // externalVolumes is ResourceStorageMounts::externalVolumes().

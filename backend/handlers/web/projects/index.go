@@ -116,7 +116,7 @@ func environmentsPage(c *webauth.Context, at *places.Place) (*webauth.Response, 
 	rows := []inertia.Props{}
 	for _, e := range p.Environments {
 		var config, settings, add any
-		if link, ok := links[e.ID]; ok {
+		if link, ok := links[e.ID]; ok && access.Allows("read", p.UUID, e.UUID, "") {
 			config = link.props(c.Path("project.environment.configuration", "project_uuid", p.UUID, "environment_uuid", e.UUID))
 		}
 		if access.Allows("write", p.UUID, e.UUID, "") {

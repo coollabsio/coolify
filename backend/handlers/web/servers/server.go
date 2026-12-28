@@ -40,6 +40,23 @@ func FindOwn(c *webauth.Context, uuid string) (*Server, error) {
 	return find(c, teams, uuid)
 }
 
+// findOwnTeamWide is FindOwn for a user with access to the whole team of the server. EnsureTeamWideAccess checks only the
+// session team for a route with the parameter uuid.
+func findOwnTeamWide(c *webauth.Context, uuid string) (*Server, error) {
+	s, err := FindOwn(c, uuid)
+	if err != nil {
+		return nil, err
+	}
+	access, err := c.AccessTo(s.TeamID)
+	if err != nil {
+		return nil, err
+	}
+	if !access.WholeTeam() {
+		return nil, webauth.Forbidden
+	}
+	return s, nil
+}
+
 func find(c *webauth.Context, teams []int64, uuid string) (*Server, error) {
 	ids, err := models.Pluck[models.Server, int64](c, "id", "id LIMIT 1", "uuid=$1 AND team_id=ANY($2)", uuid, teams)
 	if err == nil && len(ids) == 0 {

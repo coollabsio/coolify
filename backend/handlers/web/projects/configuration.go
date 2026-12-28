@@ -612,8 +612,12 @@ func Configuration(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A grant on one resource opens the environment only for navigation, and this page shows all its resources.
+	if !p.Allows("read") {
+		return nil, webauth.Forbidden
+	}
 	admin, now := p.Admin(c), c.App.Now()
-	status, err := configStatus(c, p.Environment.ID)
+	status, err := configStatus(c, p)
 	if err != nil {
 		return nil, err
 	}

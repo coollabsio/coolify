@@ -23,14 +23,15 @@ import (
 	"app/internal/webshell"
 )
 
-// configStatus is ConfigSyncStatus::forEnvironment(), or nil without a link.
-func configStatus(c *webauth.Context, environment int64) (any, error) {
+// configStatus is ConfigSyncStatus::forEnvironment(), or nil without a link. The message names resources of the
+// environment, so a user who can read only some of them does not get it.
+func configStatus(c *webauth.Context, p *places.Place) (any, error) {
 	var suspended, git bool
 	var kind, uuid, commit, failure *string
 	var plan []byte
 	err := c.App.DB.QueryRowContext(c, `SELECT l.suspended_at IS NOT NULL,l.mode='git',r.status,r.uuid,r.commit_sha,r.error,r.plan
  FROM environment_config_links l LEFT JOIN LATERAL (SELECT status,uuid,commit_sha,error,plan FROM environment_config_revisions
- WHERE link_id=l.id AND status NOT IN ('skipped','superseded') ORDER BY id DESC LIMIT 1) r ON TRUE WHERE l.environment_id=$1 LIMIT 1`, environment).
+ WHERE link_id=l.id AND status NOT IN ('skipped','superseded') ORDER BY id DESC LIMIT 1) r ON TRUE WHERE l.environment_id=$1 LIMIT 1`, p.Environment.ID).
 		Scan(&suspended, &git, &kind, &uuid, &commit, &failure, &plan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -38,8 +39,12 @@ func configStatus(c *webauth.Context, environment int64) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	reads := p.Allows("read")
 	status := func(state, tone, label string, message any) inertia.Props {
-		return inertia.P("state", state, "tone", tone, "label", label, "needs_attention", state == "waiting" || state == "failed", "message", message)
+		if !reads {
+			message = nil
+		}
+		return inertia.P("state", state, "tone", tone, "label", label, "needs_attention", reads && (state == "waiting" || state == "failed"), "message", message)
 	}
 	none := func(p inertia.Props) (any, error) { return p.With("commit", nil).With("revision_uuid", nil), nil }
 	switch {
@@ -118,7 +123,7 @@ func Resources(c *webauth.Context) (*webauth.Response, error) {
 	if canvasview.Opens(c, "environment") {
 		return c.Redirect(c.Path("project.environment.canvas", p.Params()...)), nil
 	}
-	status, err := configStatus(c, p.Environment.ID)
+	status, err := configStatus(c, p)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +150,7 @@ func Resources(c *webauth.Context) (*webauth.Response, error) {
 			"sharedVariablesUrl", link(true, "shared-variables.environment.show"),
 			"createResourceUrl", link(p.Allows("write"), "project.resource.create"),
 			"listUrl", link(true, "project.resource.index"), "canvasUrl", link(true, "project.environment.canvas"),
-			"configStatus", status, "configUrl", link(true, "project.environment.configuration")),
+			"configStatus", status, "configUrl", link(p.Allows("read"), "project.environment.configuration")),
 		"resources", rows, "viewMode", canvasview.ShownView(c, "environment", "table"), "listViewUrl", c.Path("shell.list-view", "page", "environment"),
 		"resourcesUrl", c.Path("project.resource.index.rows", "environment_uuid", e.UUID), "breadcrumbs", breadcrumbs))
 }
@@ -170,7 +175,7 @@ func RefreshResources(c *webauth.Context) (*webauth.Response, error) {
 		}
 		return nil, err
 	}
-	status, err := configStatus(c, p.Environment.ID)
+	status, err := configStatus(c, p)
 	if err != nil {
 		return nil, err
 	}

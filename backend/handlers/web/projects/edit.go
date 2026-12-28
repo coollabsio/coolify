@@ -286,7 +286,7 @@ func environmentEditPage(c *webauth.Context, p *places.Place, values inertia.Pro
 	if err != nil {
 		return nil, err
 	}
-	status, err := configStatus(c, p.Environment.ID)
+	status, err := configStatus(c, p)
 	if err != nil {
 		return nil, err
 	}
@@ -299,6 +299,10 @@ func environmentEditPage(c *webauth.Context, p *places.Place, values inertia.Pro
 	if access.Allows("write", "", "", "") {
 		clone = c.Path("project.clone-me", p.Params()...)
 	}
+	var config any
+	if p.Allows("read") {
+		config = c.Path("project.environment.configuration", p.Params()...)
+	}
 	e := p.Environment
 	return c.Render("Project/EnvironmentEdit", inertia.P(
 		"title", webshell.Limit(e.Name, 10)+" > Edit | Coolify",
@@ -306,7 +310,7 @@ func environmentEditPage(c *webauth.Context, p *places.Place, values inertia.Pro
 		"environment", inertia.P("uuid", e.UUID, "name", e.Name, "description", e.Description),
 		"values", orNull(values), "canUpdate", p.Allows("write"), "canDelete", p.Allows("delete"), "cloneUrl", clone,
 		"urls", inertia.P("update", c.Path("project.environment.update", p.Params()...), "destroy", c.Path("project.environment.destroy", p.Params()...)),
-		"breadcrumbs", breadcrumbs, "configStatus", status, "configUrl", c.Path("project.environment.configuration", p.Params()...)))
+		"breadcrumbs", breadcrumbs, "configStatus", status, "configUrl", config))
 }
 
 func UpdateEnvironment(c *webauth.Context) (*webauth.Response, error) {

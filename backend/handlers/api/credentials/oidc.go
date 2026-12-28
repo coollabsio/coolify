@@ -51,11 +51,11 @@ func (e *jwksError) Error() string { return e.message }
 // ExchangeOIDCToken is TrustedPublisherTokenController::exchange().
 func ExchangeOIDCToken(c *apiwrite.Call) (*apiwrite.Response, error) {
 	in := postFields(c)
-	errs := in.Validate(nil, apiwrite.F("token", "required|string|max:16384"))
+	errs := in.Validate(nil, apiwrite.F("token", "required|string|max:16384"), apiwrite.F("publisher", "nullable|string|max:255"))
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	secret, seconds, err := exchange(c, apiwrite.String(in.Get("token")))
+	secret, seconds, err := exchange(c, apiwrite.String(in.Get("token")), in.Text("publisher"))
 	var refused *refusedToken
 	if errors.As(err, &refused) {
 		if text, ok := refused.issuer.(string); ok {
@@ -92,26 +92,34 @@ func postFields(c *apiwrite.Call) apiwrite.Input {
 	if err := c.R.ParseMultipartForm(1 << 20); err != nil && !errors.Is(err, http.ErrNotMultipart) {
 		return apiwrite.Input{Map: fields}
 	}
-	if values := c.R.PostForm["token"]; len(values) > 0 {
-		if text := phpvalue.Trim(values[len(values)-1]); text != "" {
-			fields.Set("token", text)
+	for _, name := range []string{"token", "publisher"} {
+		if values := c.R.PostForm[name]; len(values) > 0 {
+			if text := phpvalue.Trim(values[len(values)-1]); text != "" {
+				fields.Set(name, text)
+			}
 		}
 	}
 	return apiwrite.Input{Map: fields}
 }
 
-func exchange(c *apiwrite.Call, token string) (string, int64, error) {
+// exchange issues a token for the publisher that matches the ID token. With a UUID, only this publisher can accept it, so the
+// publishers of other teams cannot make the match ambiguous.
+func exchange(c *apiwrite.Call, token, uuid string) (string, int64, error) {
 	issuer := unverifiedIssuer(token)
 	if issuer == "" {
 		return "", 0, &refusedToken{message: "The ID token is malformed.", reason: "malformed_token"}
 	}
 	// Only issuers that a publisher names are fetched, so a token cannot make Coolify call any other URL.
-	publishers, err := models.List[models.TrustedPublisher](c.Ctx, "", "issuer=$1", issuer)
+	publishers, err := models.List[models.TrustedPublisher](c.Ctx, "", "issuer=$1 AND ($2='' OR uuid=$2)", issuer, uuid)
 	if err != nil {
 		return "", 0, err
 	}
 	if len(publishers) == 0 {
-		return "", 0, &refusedToken{"No trusted publisher matches this token.", "unknown_issuer", issuer, nil}
+		reason := "unknown_issuer"
+		if uuid != "" {
+			reason = "unknown_publisher"
+		}
+		return "", 0, &refusedToken{"No trusted publisher matches this token.", reason, issuer, nil}
 	}
 	c.SlowReply(exchangeLimit)
 	if err := c.Commit(); err != nil {
@@ -163,7 +171,7 @@ func exchange(c *apiwrite.Call, token string) (string, int64, error) {
 		for _, m := range matches {
 			uuids = append(uuids, m.publisher.UUID)
 		}
-		return "", 0, &refusedToken{"More than one trusted publisher matches this token.", "ambiguous_publisher", issuer, "Matching publishers: " + strings.Join(uuids, ", ")}
+		return "", 0, &refusedToken{"More than one trusted publisher matches this token. Send the UUID of your publisher in the publisher field.", "ambiguous_publisher", issuer, "Matching publishers: " + strings.Join(uuids, ", ")}
 	case len(matches) == 1:
 		return issue(c, matches[0].publisher, issuer, matches[0].claims)
 	case subject != nil:

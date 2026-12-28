@@ -11,6 +11,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/remote"
 	"app/internal/webauth"
+	"app/internal/webplace"
 )
 
 // Danger is the section "Danger Zone".
@@ -71,7 +72,10 @@ func DeleteResource(p *Page) (*webauth.Response, error) {
 	if err := p.EnsurePassword(p.Input.String("password")); err != nil {
 		return nil, err
 	}
-	blocker, err := databases.DeleteBlocker(p.Unit, p.Record, p.TeamID)
+	blocker, err := databases.DeleteBlocker(p.Unit, p.Record, p.TeamID, func(application *apiwrite.Record) (bool, error) {
+		place, err := webplace.Of(p.Context, p.Unit, "application", application)
+		return place != nil, err
+	})
 	if err != nil {
 		return nil, err
 	}

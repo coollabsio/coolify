@@ -39,11 +39,13 @@
                         {/if}
                         Deploys, logs, and the terminal work as usual.
                     </p>
-                    <AppLink href={configLink.url}
-                        class="mt-2 inline-flex items-center gap-0.5 text-[12px] font-semibold text-coollabs transition-colors hover:text-coollabs-100 dark:text-brand-light dark:hover:text-brand-light/80">
-                        Open Config as code
-                        <Reicon name="arrow-right" class="size-2.5" />
-                    </AppLink>
+                    {#if configLink.url}
+                        <AppLink href={configLink.url}
+                            class="mt-2 inline-flex items-center gap-0.5 text-[12px] font-semibold text-coollabs transition-colors hover:text-coollabs-100 dark:text-brand-light dark:hover:text-brand-light/80">
+                            Open Config as code
+                            <Reicon name="arrow-right" class="size-2.5" />
+                        </AppLink>
+                    {/if}
                 </div>
             </div>
         </div>

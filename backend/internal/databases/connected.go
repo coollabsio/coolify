@@ -19,14 +19,26 @@ func kindOf(class string) string {
 	return strings.ToLower(wordStart.ReplaceAllString(strings.TrimPrefix(class, `App\Models\`), "${1}_$2"))
 }
 
-// ConnectedApplications is connectedApplicationNames() of a SQLite database.
-// connected can be true without names.
-func ConnectedApplications(c *apiwrite.Call, database *apiwrite.Resource) (names []string, connected bool, err error) {
+// ConnectedApplications is connectedApplicationNames() of a SQLite database. visible tells whether the user can see an
+// application: the others have no name. connected can be true without names.
+func ConnectedApplications(c *apiwrite.Call, database *apiwrite.Resource, visible func(*apiwrite.Record) (bool, error)) (names []string, connected bool, err error) {
 	add := func(name string) {
 		connected = true
 		if !apiwrite.Blank(name) && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
+	}
+	addVisible := func(application *apiwrite.Record) error {
+		seen, err := visible(application)
+		if err != nil {
+			return err
+		}
+		if seen {
+			add(application.Text("name"))
+		} else {
+			add("another application")
+		}
+		return nil
 	}
 	mounts, err := models.List[models.LocalPersistentVolume](c.Ctx, "id", "standalone_sqlite_id=$1", database.ID())
 	if err != nil {
@@ -37,11 +49,11 @@ func ConnectedApplications(c *apiwrite.Call, database *apiwrite.Resource) (names
 		if err != nil {
 			return nil, false, err
 		}
-		name := ""
-		if len(owner) > 0 {
-			name = owner[0].Text("name")
+		if len(owner) == 0 {
+			add("")
+		} else if err := addVisible(owner[0]); err != nil {
+			return nil, false, err
 		}
-		add(name)
 	}
 
 	server, err := databaseops.ServerID(c.Unit, database.Record)
@@ -53,16 +65,18 @@ func ConnectedApplications(c *apiwrite.Call, database *apiwrite.Resource) (names
 		return nil, false, err
 	}
 	// An application of another project of the team can mount the volume too.
-	applications, err := models.ListOwned[models.Application](c.Ctx, c.P.TeamID, "id", `build_pack='dockercompose'
+	applications, err := models.ListOwnedRecords[models.Application](c.Unit, c.P.TeamID, "id", `build_pack='dockercompose'
  AND (destination_type='App\Models\StandaloneDocker' AND destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$2)
  OR destination_type='App\Models\SwarmDocker' AND destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$2))`, server)
 	if err != nil {
 		return nil, false, err
 	}
 	for _, application := range applications {
-		external := compose.ExternalVolumeNames(phpvalue.OrEmpty(application.DockerComposeRaw))
+		external := compose.ExternalVolumeNames(application.Text("docker_compose_raw"))
 		if slices.ContainsFunc(volumes, func(volume *models.LocalPersistentVolume) bool { return slices.Contains(external, volume.Name) }) {
-			add(application.Name)
+			if err := addVisible(application); err != nil {
+				return nil, false, err
+			}
 		}
 	}
 	return names, connected, nil

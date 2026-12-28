@@ -46,6 +46,7 @@
 
     type PublisherRow = {
         id: number;
+        uuid: string;
         name: string;
         issuer: string;
         subject: string;
@@ -480,6 +481,7 @@
                                     <span>{publisher.scopeSummary}</span>
                                     <span>&middot; Tokens live {publisher.tokenTtlMinutes} min</span>
                                     <span>&middot; Audience {publisher.audience}</span>
+                                    <span>&middot; UUID <span class="select-all font-mono">{publisher.uuid}</span></span>
                                     <span>&middot; Last used {publisher.lastUsed}</span>
                                     {#if publisher.activeTokens > 0}
                                         <span>&middot; {publisher.activeTokens} active {publisher.activeTokensLabel}</span>

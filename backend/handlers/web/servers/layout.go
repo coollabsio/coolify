@@ -297,7 +297,7 @@ func teamUsesSwarm(c *webauth.Context, team int64) (swarm bool, err error) {
 
 // LayoutStatus is ServerLayoutController::status().
 func LayoutStatus(c *webauth.Context) (*webauth.Response, error) {
-	s, err := FindOwn(c, c.Params["uuid"])
+	s, err := findOwnTeamWide(c, c.Params["uuid"])
 	if err != nil {
 		return nil, err
 	}

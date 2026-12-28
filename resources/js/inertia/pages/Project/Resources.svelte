@@ -62,7 +62,8 @@
             canvasUrl: string;
             /** ConfigSyncStatus::forEnvironment(), null without a coolify.json link. */
             configStatus: ConfigSyncStatus | null;
-            configUrl: string;
+            /** null without read access on the environment. */
+            configUrl: string | null;
         };
         resources: EnvironmentResource[];
         viewMode: ViewMode;
@@ -382,7 +383,7 @@
             </div>
         </header>
 
-        {#if environment.configStatus?.needs_attention}
+        {#if environment.configUrl && environment.configStatus?.needs_attention}
             <ConfigAttention status={environment.configStatus} href={environment.configUrl} class="mb-4" />
         {/if}
 
@@ -397,7 +398,7 @@
                                 <Reicon name="plus" class="size-3.5" />
                                 Add resource
                             </AppLink>
-                            {#if !environment.configStatus}
+                            {#if environment.configUrl && !environment.configStatus}
                                 <AppLink href={environment.configUrl} class="button" title="Create the resources from a coolify.json file">
                                     <Reicon name="file-content" class="size-3.5" />
                                     Use a config file

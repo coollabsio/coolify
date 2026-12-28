@@ -74,7 +74,7 @@ export type ResourceLive = {
 };
 
 /** ConfigLinkProps::of(): where the settings of a resource that coolify.json manages come from. */
-export type ConfigLink = { isGit: boolean; filePath: string | null; repository: string | null; branch: string | null; commit: string | null; url: string };
+export type ConfigLink = { isGit: boolean; filePath: string | null; repository: string | null; branch: string | null; commit: string | null; url: string | null };
 
 export type ResourceLayoutData = {
     type: ResourceType;
