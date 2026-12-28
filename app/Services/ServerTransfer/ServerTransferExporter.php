@@ -314,12 +314,13 @@ class ServerTransferExporter
         }
 
         foreach ($applications as $application) {
-            $application->loadMissing(['persistentStorages.scheduledBackups', 'fileStorages.scheduledBackups', 'previews.persistentStorages.scheduledBackups', 'databases.scheduledBackups']);
+            $application->loadMissing(['persistentStorages.scheduledBackups', 'fileStorages.scheduledBackups', 'previews.persistentStorages.scheduledBackups', 'databases.scheduledBackups', 'databases.persistentStorages.scheduledBackups', 'databases.fileStorages.scheduledBackups']);
             $collectVolumeS3($application);
             foreach ($application->databases as $applicationDb) {
                 foreach ($applicationDb->scheduledBackups as $backup) {
                     $collectBackupS3($backup);
                 }
+                $collectVolumeS3($applicationDb);
             }
             foreach ($application->previews as $preview) {
                 $collectVolumeS3($preview);
@@ -1901,8 +1902,13 @@ class ServerTransferExporter
                 'persistentStorages.scheduledBackups.s3',
                 'fileStorages.scheduledBackups.s3',
                 'previews.persistentStorages.scheduledBackups.s3',
+                'databases.persistentStorages.scheduledBackups.s3',
+                'databases.fileStorages.scheduledBackups.s3',
             ]);
             $collectFrom($application);
+            foreach ($application->databases as $applicationDb) {
+                $collectFrom($applicationDb);
+            }
             foreach ($application->previews as $preview) {
                 $collectFrom($preview);
             }
