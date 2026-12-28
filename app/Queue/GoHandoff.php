@@ -173,6 +173,7 @@ use App\Notifications\ScheduledJobRecovered;
 use App\Notifications\ScheduledTask\TaskFailed;
 use App\Notifications\ScheduledTask\TaskSuccess;
 use App\Notifications\Server\AutomaticSecurityUpdatesFinished;
+use App\Notifications\Server\CloudServerDeletionFailed;
 use App\Notifications\Server\DockerCleanupFailed;
 use App\Notifications\Server\DockerCleanupSuccess;
 use App\Notifications\Server\ForceDisabled;
@@ -329,6 +330,7 @@ final class GoHandoff
         SubscriptionInvoiceFailedJob::class,
         UpdateStripeCustomerEmailJob::class,
         VerifyStripeSubscriptionStatusJob::class,
+        CloudServerDeletionFailed::class,
         HetznerDeletionFailed::class,
         HighDiskUsage::class,
         HostKeyChanged::class,

@@ -185,17 +185,17 @@ func (a serverDeletion) deleteCloudServers(ctx context.Context, d *live.Deps) er
 				return ctx.Err()
 			}
 			warn("cannot delete Hetzner server %d of team %d", *hetzner, *team)
-			known, failed := models.Exists[models.Team](d.Write.Context(ctx), "id=$1", *team)
-			if failed != nil {
-				return failed
-			}
-			if known {
-				if err := d.ServerEnv().Notify(ctx, *team, `Server\HetznerDeletionFailed`, handoff.Args{
-					"hetznerServerId": *hetzner, "teamId": *team, "errorMessage": remote.Redact(err.Error(), nil, nil)}); err != nil {
-					return err
-				}
+			if err := tellTeam(ctx, d, *team, `Server\HetznerDeletionFailed`, err, handoff.Args{"hetznerServerId": *hetzner}); err != nil {
+				return err
 			}
 		}
+	}
+	// The other providers keep the server in the trash, from where cleanup:stucked-resources deletes it later.
+	refused := func(provider, id string, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errors.Join(err, tellTeam(ctx, d, *team, `Server\CloudServerDeletionFailed`, err, handoff.Args{"provider": provider, "cloudServerId": id}))
 	}
 	if a.DeleteFromVultr && vultr != nil && *vultr != "" && *vultr != "0" {
 		secret, err := cloudToken(ctx, d, "vultr", "Vultr", token, *team)
@@ -203,7 +203,7 @@ func (a serverDeletion) deleteCloudServers(ctx context.Context, d *live.Deps) er
 			err = cloudprovider.NewVultr(d.HTTP, secret).DeleteInstance(ctx, *vultr)
 		}
 		if err != nil {
-			return err
+			return refused("Vultr", *vultr, err)
 		}
 	}
 	if a.DeleteFromDigitalOcean && set(droplet) {
@@ -212,26 +212,43 @@ func (a serverDeletion) deleteCloudServers(ctx context.Context, d *live.Deps) er
 			err = cloudprovider.NewDigitalOcean(d.HTTP, secret).DeleteDroplet(ctx, *droplet)
 		}
 		if err != nil {
-			return err
+			return refused("DigitalOcean", apiwrite.String(*droplet), err)
 		}
 	}
 	if a.DeleteFromHostinger && set(machine) {
-		secret, err := cloudToken(ctx, d, "hostinger", "Hostinger", token, *team)
-		if err != nil {
-			return err
+		if err := cancelHostinger(ctx, d, token, *team, *machine); err != nil {
+			return refused("Hostinger", apiwrite.String(*machine), err)
 		}
-		hostinger := cloudprovider.NewHostinger(d.HTTP, secret)
-		vps, err := hostinger.VirtualMachine(ctx, *machine)
-		if err != nil {
-			return err
-		}
-		subscription := apiwrite.String(vps.Get("subscription_id"))
-		if subscription == "" || subscription == "0" {
-			return errors.New("The Hostinger VPS has no subscription.")
-		}
-		return hostinger.DisableAutoRenewal(ctx, subscription)
 	}
 	return nil
+}
+
+// cancelHostinger stops the renewal, so Hostinger deletes the machine at the end of the paid period.
+func cancelHostinger(ctx context.Context, d *live.Deps, token *int64, team, machine int64) error {
+	secret, err := cloudToken(ctx, d, "hostinger", "Hostinger", token, team)
+	if err != nil {
+		return err
+	}
+	hostinger := cloudprovider.NewHostinger(d.HTTP, secret)
+	vps, err := hostinger.VirtualMachine(ctx, machine)
+	if err != nil {
+		return err
+	}
+	subscription := apiwrite.String(vps.Get("subscription_id"))
+	if subscription == "" || subscription == "0" {
+		return errors.New("The Hostinger VPS has no subscription.")
+	}
+	return hostinger.DisableAutoRenewal(ctx, subscription)
+}
+
+// tellTeam notifies a team that still exists about a cloud server that its provider did not delete.
+func tellTeam(ctx context.Context, d *live.Deps, team int64, class string, cause error, args handoff.Args) error {
+	known, err := models.Exists[models.Team](d.Write.Context(ctx), "id=$1", team)
+	if err != nil || !known {
+		return err
+	}
+	args["teamId"], args["errorMessage"] = team, remote.Redact(cause.Error(), nil, nil)
+	return d.ServerEnv().Notify(ctx, team, class, args)
 }
 
 func or[T any](first, second *T) *T {

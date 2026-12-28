@@ -259,6 +259,7 @@ return [
         'Server\DockerCleanupSuccess' => ['a server' => ['args' => ['server' => $server, 'message' => $text]]],
         'Server\ForceDisabled' => ['a server' => ['args' => ['server' => $server]]],
         'Server\ForceEnabled' => ['a server' => ['args' => ['server' => $server]]],
+        'Server\CloudServerDeletionFailed' => ['a server' => ['args' => ['provider' => 'Vultr', 'cloudServerId' => 'abc-1', 'teamId' => 30, 'errorMessage' => 'not <found>']]],
         'Server\HetznerDeletionFailed' => ['a server' => ['args' => ['hetznerServerId' => 77, 'teamId' => 30, 'errorMessage' => 'not <found>']]],
         'Server\HighDiskUsage' => ['a server' => ['args' => ['server' => $server, 'disk_usage' => 91, 'server_disk_usage_notification_threshold' => 80]]],
         'Server\HostKeyChanged' => ['a server' => ['args' => ['server' => $server]]],

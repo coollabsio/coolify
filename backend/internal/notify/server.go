@@ -13,6 +13,7 @@ import (
 
 func init() {
 	class(`Server\AutomaticSecurityUpdatesFinished`, securityUpdates)
+	class(`Server\CloudServerDeletionFailed`, cloudServerDeletionFailed)
 	class(`Server\DockerCleanupFailed`, cleanupFailed)
 	class(`Server\DockerCleanupSuccess`, cleanupSuccess)
 	class(`Server\ForceDisabled`, forceDisabled)
@@ -182,6 +183,24 @@ func hetznerDeletionFailed(b *builder) *Notification {
 	n.webhook = apiwrite.M("success", false, "message", "[ACTION REQUIRED] "+what+" from Hetzner Cloud. "+removed, "event", "hetzner_deletion_failed",
 		"hetzner_server_id", apiwrite.Int(id), "error", failure, "url", b.base+"/servers")
 	n.mail = email("Coolify: [ACTION REQUIRED] "+what, "hetzner-deletion-failed", "hetznerServerId", id, "errorMessage", failure)
+	return n
+}
+
+func cloudServerDeletionFailed(b *builder) *Notification {
+	provider, id, failure := b.text("provider"), b.text("cloudServerId"), b.text("errorMessage")
+	n := &Notification{event: "hetzner_deletion_failure", about: &subject{Record: b.notified}}
+	const (
+		required = "[ACTION REQUIRED] "
+		advice   = "The server is no longer in Coolify, but can still exist and cost money. Please check your account at the provider and delete the server there if needed."
+	)
+	title, summary := provider+" Server Deletion Failed", "Failed to delete server "+id+" at "+provider+"."
+	text := summary + "\n\nError: " + failure + "\n\n" + advice
+	n.alert(DiscordError, ":cross_mark: Coolify: "+required+title, summary+"\n\n**Error:** "+failure+"\n\n"+advice, "Coolify: "+required+title, text)
+	n.cards(title, "error", required+text, required+text)
+	n.telegram = "Coolify: " + required + text
+	n.webhook = apiwrite.M("success", false, "message", required+summary+" "+advice, "event", "cloud_server_deletion_failed",
+		"provider", provider, "cloud_server_id", id, "error", failure, "url", b.base+"/servers")
+	n.mail = email("Coolify: "+required+"Failed to delete server "+id+" at "+provider, "cloud-server-deletion-failed", "summary", summary, "errorMessage", failure, "advice", advice)
 	return n
 }
 

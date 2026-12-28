@@ -149,6 +149,16 @@ If you did not request this change, please ignore this email and your email addr
 == email-verification
 Verify your email [here]({{e .url}}).
 
+== cloud-server-deletion-failed
+{{e .summary}}
+
+Error:
+<pre>
+{{e .errorMessage}}
+</pre>
+
+{{e .advice}}
+
 == hetzner-deletion-failed
 Failed to delete Hetzner server #{{e .hetznerServerId}} from Hetzner Cloud.
 

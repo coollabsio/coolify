@@ -169,6 +169,7 @@
         "App\\Notifications\\ScheduledTask\\TaskFailed": {"self_hosted":"high","cloud":"high","arguments":["task","output","disabled"]},
         "App\\Notifications\\ScheduledTask\\TaskSuccess": {"self_hosted":"high","cloud":"high","arguments":["task","output"]},
         "App\\Notifications\\Server\\AutomaticSecurityUpdatesFinished": {"self_hosted":"high","cloud":"high","arguments":["server","run"]},
+        "App\\Notifications\\Server\\CloudServerDeletionFailed": {"self_hosted":"high","cloud":"high","arguments":["provider","cloudServerId","teamId","errorMessage"]},
         "App\\Notifications\\Server\\DockerCleanupFailed": {"self_hosted":"high","cloud":"high","arguments":["server","message"]},
         "App\\Notifications\\Server\\DockerCleanupSuccess": {"self_hosted":"high","cloud":"high","arguments":["server","message"]},
         "App\\Notifications\\Server\\ForceDisabled": {"self_hosted":"high","cloud":"high","arguments":["server"]},
