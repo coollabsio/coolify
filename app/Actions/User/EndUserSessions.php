@@ -2,11 +2,13 @@
 
 namespace App\Actions\User;
 
+use App\Jobs\EndRedisSessionsJob;
 use Illuminate\Cache\RedisStore;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Redis\Connections\PhpRedisConnection;
 use Illuminate\Session\CacheBasedSessionHandler;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
@@ -19,14 +21,18 @@ class EndUserSessions
     public static function run(int $userId): void
     {
         DB::table('sessions')->where('user_id', $userId)->delete();
-        // Redis does not roll back with the database.
-        DB::afterCommit(fn () => self::endRedisSessions($userId));
+        // Redis does not roll back with the database. The change is saved, so a Redis error must not reach the caller or stop the next callback.
+        DB::afterCommit(fn () => rescue(
+            fn () => self::endRedisSessions($userId),
+            // The queue can use the same Redis. EndRedisSessionsJob::dispatch() would push the job after this rescue().
+            fn () => rescue(fn () => Bus::dispatch(new EndRedisSessionsJob($userId))),
+        ));
     }
 
     /**
      * Only the encrypted payload of a Redis session names its user, so this opens each session.
      */
-    private static function endRedisSessions(int $userId): void
+    public static function endRedisSessions(int $userId): void
     {
         $handler = Session::getHandler();
         $store = $handler instanceof CacheBasedSessionHandler ? $handler->getCache()->getStore() : null;

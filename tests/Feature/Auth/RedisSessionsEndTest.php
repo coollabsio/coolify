@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Team\DeleteTeam;
+use App\Jobs\EndRedisSessionsJob;
 use App\Models\InstanceSettings;
 use App\Models\Team;
 use App\Models\User;
@@ -8,6 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
@@ -25,6 +27,7 @@ beforeEach(function () {
         'database.redis.client' => 'phpredis',
         'database.redis.options.prefix' => $this->redisPrefix,
         'database.redis.default' => ['url' => $url],
+        'database.redis.unreachable' => ['host' => '127.0.0.1', 'port' => 1],
         'cache.prefix' => 'cache_',
         'session.driver' => 'redis',
         'session.connection' => null,
@@ -90,4 +93,36 @@ it('signs the other members out when their team is deleted, after the database c
 
     expect(redisSessionExists($memberSession))->toBeFalse()
         ->and(redisSessionExists($ownerSession))->toBeTrue();
+});
+
+it('deletes the team while Redis is unreachable, and signs each member out with a queued retry', function () {
+    $owner = User::factory()->create();
+    $members = User::factory()->count(2)->create();
+    $team = Team::factory()->create(['personal_team' => false]);
+    $team->members()->attach($owner, ['role' => 'owner']);
+    $team->members()->attach($members, ['role' => 'member']);
+    $memberSessions = $members->map(redisSessionOf(...))->all();
+    Queue::fake([EndRedisSessionsJob::class]);
+
+    $store = Session::getHandler()->getCache()->getStore();
+    $store->setConnection('unreachable');
+    app(DeleteTeam::class)->handle($team, $owner);
+    $store->setConnection('default');
+
+    expect(Team::find($team->id))->toBeNull()
+        ->and(array_map(redisSessionExists(...), $memberSessions))->toBe([true, true]);
+
+    Queue::pushed(EndRedisSessionsJob::class)->each(fn (EndRedisSessionsJob $job) => $job->handle());
+
+    expect(array_map(redisSessionExists(...), $memberSessions))->toBe([false, false]);
+});
+
+it('saves the new password while Redis and the queue are both unreachable', function () {
+    $user = User::factory()->create();
+    // The sync queue of the tests runs the retry at once, so the push fails too.
+    Session::getHandler()->getCache()->getStore()->setConnection('unreachable');
+
+    $user->update(['password' => Hash::make('New-Password-123!')]);
+
+    expect(Hash::check('New-Password-123!', $user->fresh()->password))->toBeTrue();
 });
