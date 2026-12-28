@@ -87,12 +87,17 @@ class BuildServerAccess
     /**
      * The configuration that a user with write access on the whole team deploys on a build server. The deployment stores it
      * for buildRefusal(), because a member can change the build settings while it waits in the queue. Null when no member
-     * has limited write access, when no build server is used, or without a user. authorizeDeployment() refuses other users.
+     * has limited write access, when no build server is used, or without a user.
+     * Empty for a user without that access: the server can start to need a build server while the deployment waits.
      *
      * @return array<string, mixed>|null
      */
     public static function queuedConfiguration(Application $application, ?Server $server = null): ?array
     {
+        if (self::isLimited($application)) {
+            return [];
+        }
+
         $approves = auth()->user() instanceof User
             && $application->buildServerCandidates($server ?? $application->destination->server, onlyUsable: false)->isNotEmpty()
             && app(AccessResolver::class)->hasLimitedWriter($application);
@@ -109,6 +114,7 @@ class BuildServerAccess
         $queued = $deployment->configuration_snapshot;
 
         return match (true) {
+            $queued === [] => self::DEPLOY_MESSAGE,
             $queued !== null => $application->hasBuildSettingsOf($queued) ? null : self::CHANGED_MESSAGE,
             $deployment->is_webhook && self::hasUnapprovedSettings($application) => self::UNAPPROVED_MESSAGE,
             default => null,

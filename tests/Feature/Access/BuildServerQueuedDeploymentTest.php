@@ -124,6 +124,30 @@ test('a deployment builds on a build server only with the build settings that th
     'a change of an application that builds on its own server' => [fn (Application $application) => $application->update(['dockerfile_target_build' => 'other']), false, fn () => $this->application->settings->update(['is_build_server_enabled' => false])],
 ]);
 
+test('a deployment that a member with access to one project queued never builds on a build server', function (Closure $change, bool $refused) {
+    $this->application->settings->update(['is_build_server_enabled' => false]);
+    $access = [['scope' => 'project', 'uuid' => $this->application->environment->project->uuid]];
+    $this->team->members()->updateExistingPivot($this->member->id, ['access' => json_encode([[...$access[0], 'levels' => ['write', 'deploy']]])]);
+    $token = $this->member->createToken('member', ['read', 'write', 'deploy'], null, $this->team->id);
+    $token->accessToken->forceFill(['scopes' => $access])->save();
+    $this->token = $token->plainTextToken;
+    $deployment = buildServerQueuedDeployment();
+    $change->call($this);
+
+    $deployment = buildServerQueuedRun($deployment);
+
+    expect(str_contains((string) $deployment->logs, 'You need write access on the whole team to deploy it.'))->toBe($refused, (string) $deployment->logs)
+        ->and((string) $deployment->logs)->not->toContain('Found a suitable build server')
+        ->and($deployment->build_server_id)->toBeNull();
+    if ($refused) {
+        expect($deployment->status)->toBe('failed');
+    }
+})->with([
+    'no change' => [fn () => null, false],
+    'the server changes to deployments only' => [fn () => $this->application->destination->server->settings()->update(['server_role' => 'deployment']), true],
+    'an admin turns on build servers' => [fn () => $this->application->settings->update(['is_build_server_enabled' => true]), true],
+]);
+
 test('the settings of a deployment that did not finish are not deployed settings', function (string $status) {
     $deployment = buildServerQueuedDeployment();
     expect($deployment->configuration_snapshot)->not->toBeNull()
