@@ -18,6 +18,7 @@ use App\Support\DatabaseImport\DatabaseImportException;
 use App\Support\DatabaseImport\DatabaseImportSource;
 use App\Support\DatabaseOperationReservation;
 use App\Support\ResourceStartActivity;
+use App\Support\S3StorageUnreachable;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
@@ -391,10 +392,10 @@ class StartDatabaseImport
             $this->setMinioClientAlias($storage, $server, $helper, $resolveOptions);
 
             return 'docker exec '.escapeshellarg($helper).' mc cp'.$resolveOptions.' '.escapeshellarg("s3temp/{$storage->bucket}/{$key}").' /tmp/restore';
-        } catch (Throwable) {
+        } catch (Throwable $exception) {
             instant_remote_process(['docker rm -f '.escapeshellarg($helper).' 2>/dev/null || true'], $server, throwError: false);
 
-            throw new DatabaseImportException('Unable to start the S3 restore helper.');
+            throw new DatabaseImportException($exception instanceof S3StorageUnreachable ? $exception->getMessage() : 'Unable to start the S3 restore helper.');
         }
     }
 
