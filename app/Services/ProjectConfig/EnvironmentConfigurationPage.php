@@ -22,11 +22,21 @@ use Illuminate\Validation\ValidationException;
 /**
  * The "Config as code" page of an environment (the coolify.json link, its revisions, plans, and actions). The Livewire
  * page (Livewire\Project\EnvironmentConfiguration) and its Svelte version (Web\Project\EnvironmentConfigurationController)
- * use it. The callers authorize: `view` on the environment for the page, a team admin of the environment's team for the
+ * use it. The callers authorize: `viewConfiguration` on the environment for the page, a team admin of the environment's team for the
  * link actions, `update` for a retry, and `delete` for an approval.
  */
 final class EnvironmentConfigurationPage
 {
+    /**
+     * The URL of the page, or null for a user who cannot open it.
+     */
+    public static function url(Environment $environment, bool $absolute = true): ?string
+    {
+        return Gate::allows('viewConfiguration', $environment)
+            ? route('project.environment.configuration', ['project_uuid' => $environment->project->uuid, 'environment_uuid' => $environment->uuid], $absolute)
+            : null;
+    }
+
     public static function link(Environment $environment): ?EnvironmentConfigLink
     {
         return EnvironmentConfigLink::query()->where('environment_id', $environment->id)->first();

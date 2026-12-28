@@ -52,7 +52,7 @@
             </div>
         </header>
 
-        @if ($configStatus && $configStatus['needs_attention'])
+        @if ($configUrl && $configStatus && $configStatus['needs_attention'])
             <x-project-config.attention :status="$configStatus" :href="$configUrl" class="mb-4" />
         @endif
 
@@ -68,7 +68,7 @@
                                 <x-reicon name="plus" class="size-3.5" />
                                 Add resource
                             </a>
-                            @unless ($configStatus)
+                            @unless ($configStatus || ! $configUrl)
                                 <a href="{{ $configUrl }}" {{ wireNavigate() }} class="button" title="Create the resources from a coolify.json file">
                                     <x-reicon name="file-content" class="size-3.5" />
                                     Use a config file

@@ -1056,15 +1056,15 @@ operations:
       member_other_session: 403
       other_team: 404
       guest: login
-  # Config as code (coolify.json) of an environment: the page needs `view` (an environment that the actor cannot
-  # see is not found); the link actions need a team admin.
+  # Config as code (coolify.json) of an environment: the page needs `read` on the whole environment, not only on
+  # a resource in it (an environment that the actor cannot see is not found); the link actions need a team admin.
   - operation: GET /project/{project}/environment/{production}/configuration
     expect:
       owner: allow
       admin: allow
       member: allow
       grant_env_root: allow
-      grant_app_root: allow
+      grant_app_root: 403
       grant_staging_root: 404
       member_other_session: allow
       other_team: 404
