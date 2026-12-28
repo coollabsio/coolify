@@ -4,7 +4,7 @@ The goal is to replace the PHP backend with Go in small steps, with the same beh
 
 ## Pilot status
 
-Coolify has two images. The published image has only PHP. The [`go` image](../backend/README.md#the-image-without-php) has no PHP and no Node, serves everything except the Classic interface, and is not published. Users who need the Classic interface stay on the PHP image. An installation changes the runtime with the image, not for a part of Coolify. An image with both runtimes existed until commit `de38fd45b8`.
+Coolify has two images. The published image has only PHP. The [`go` image](../backend/README.md#the-image-without-php) has no PHP and no Node, and serves everything except the Classic interface. It is not released: each push to `laravel-go` only publishes it [for tests](../RELEASE.md#go-images). Users who need the Classic interface stay on the PHP image. An installation changes the runtime with the image, not for a part of Coolify. An image with both runtimes existed until commit `de38fd45b8`.
 
 | Part | In Go | Only in PHP |
 | --- | --- | --- |
@@ -28,13 +28,14 @@ These tests count the routes and jobs, and fail when one loses its Go handler.
 (cd backend && go test -v -count=1 -run '^(TestRouteInventory|TestLiveJobCoverage|TestWebRouteInventory)$' ./bootstrap/... ./cmd/coolify)
 ```
 
-A registered route only shows that Go can answer. The comparisons show that the answer is the same as in PHP. They run in the [Laravel Go workflow](../.github/workflows/laravel-go.yaml).
+A registered route only shows that Go can answer. The comparisons show that the answer is the same as in PHP. Until now they ran only on a developer computer. The [Laravel Go workflow](../.github/workflows/laravel-go.yaml) starts for a pull request, and this branch has none yet.
 
 ## Limits of the evidence
 
 - The comparisons use synthetic data, and recorded replies in place of servers and providers. They do not prove that a real provider or server accepts a command.
-- The [disposable VM test](upgrade-test.md#test-the-image-without-php) covers a real installation on AMD64 with the image without PHP: the upgrade, a deployment, a service, a database backup and its restore, a scheduled task, a webhook, an MCP call and the way back to PHP. The [measurements](laravel-go-benchmark.md#real-installation) come from the same VM. Nothing has run on ARM64 or in the cloud.
+- The [disposable VM test](upgrade-test.md#test-the-image-without-php) covers a real installation on AMD64 with the image without PHP: the upgrade, a deployment, a service, a database backup and its restore, a scheduled task, a webhook, an MCP call and the way back to PHP. The [measurements](laravel-go-benchmark.md#real-installation) come from the same VM. The test is older than the single program and the new migrations of `eb122b3b1d`. Nothing has run on ARM64 or in the cloud.
 - The cases cover the options that their files name. An option without a case can differ.
+- [Open findings](laravel-go-open-findings.md) lists known problems, copied code and missing proof.
 
 ## Who owns what
 
@@ -50,10 +51,10 @@ A registered route only shows that Go can answer. The comparisons show that the 
 
 | Step | Needed proof |
 | --- | --- |
-| 1. Test instances | All comparisons pass on the released commit. A second person reviews the authorization of each area. |
-| 2. Opt-in for self-hosted users | A real server transfer with Go, and real accounts of the Git, DNS and cloud providers. A published `go` image, an installer and an updater that keep the image of the installation, and an upgrade between two `go` images. A run on ARM64. |
+| 1. Test instances | All comparisons pass on the released commit, and the test in the VM passes again. A second person reviews the authorization of each area, and the areas that the [security review](laravel-go-open-findings.md#security) did not cover. |
+| 2. Opt-in for self-hosted users | A real server transfer with Go, and real accounts of the Git, DNS, cloud and sign-in providers. A published `go` image, an installer and an updater that keep the image of the installation, and an upgrade between two `go` images. A run on ARM64. |
 | 3. Cloud | Billing, limits and worker load under real traffic, with an agreed error and memory budget |
-| 4. Go by default | Results of steps 2 and 3, and instructions for the way back |
+| 4. Go by default | Results of steps 2 and 3, and instructions for the way back. A decision about how long this way stays open, and the work [before the PHP code goes](laravel-go-open-findings.md#before-the-php-code-goes). |
 
 Stop and [go back to the PHP image](../backend/README.md#the-image-without-php) when a permission, a team boundary, a stored value or a side effect differs, or when a restore fails.
 

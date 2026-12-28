@@ -17,7 +17,7 @@ The layout follows [Laravel for Go](https://laravel.com/go/docs/structure.md).
 
 | Directory | Contents |
 | --- | --- |
-| `routes/` | `api.go`, `webhooks.go`, `mcp.go` and `web/web.go` list each route with its handler. The method of the API router tells which checks and which setting a route has. The checks of a web route come from `bootstrap/web/generated.json`. |
+| `routes/` | `api.go`, `webhooks.go`, `mcp.go` and `web/web.go` list each route with its handler. The method of the API router tells which checks and which setting a route has. The checks of a web route come from `bootstrap/web/generated.json`, and from `routes.json` next to it for the routes that only Go has. |
 | `handlers/api/<resource>/`, `handlers/web/<resource>/`, `handlers/webhooks/` | The answer to a request |
 | `bootstrap/` | Reads the settings, connects the parts of the API. `bootstrap/web/` does this for the pages. |
 | `models/` | The [typed models](models/README.md) of the tables. They read with SQL conditions, and `internal/apiwrite` writes them |
