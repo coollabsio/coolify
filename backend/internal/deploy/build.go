@@ -49,9 +49,7 @@ func (d *deployment) pushToRegistry() {
 		}
 	}); e != nil {
 		d.line("Failed to push image to docker registry. Please check debug logs for more information.")
-		thrown := failure("%s", e.class+": "+e.message)
-		thrown.code, thrown.previous = e.code, e
-		throw(thrown)
+		throw(wrapped(e.message, e))
 	}
 }
 

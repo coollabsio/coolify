@@ -71,7 +71,7 @@ func (d *deployment) status() string {
 }
 
 func cancelled(message string) *exception {
-	return &exception{class: "RuntimeException", message: message, code: cancelledCode}
+	return &exception{message: message, code: cancelledCode}
 }
 
 // run is execute_remote_command(): one batch of commands on d.server, with their output in the log.
@@ -198,7 +198,7 @@ func (d *deployment) execute(c command, text string) {
 		}
 	}
 	message := d.commandFailure(text, result.Code, reason, c.skipLog)
-	thrown := &exception{class: deploymentException, message: message, code: result.Code}
+	thrown := &exception{kind: deploymentFailed, message: message, code: result.Code}
 	if c.sensitive {
 		thrown.summary, _, _ = strings.Cut(message, "\nError: ")
 		if thrown.detail = strings.TrimLeft(strings.TrimPrefix(message, thrown.summary), "\n"); thrown.detail != "" {

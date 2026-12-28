@@ -112,7 +112,7 @@ func (d *deployment) generateBuildEnvironment() {
 
 func requireValidKey(key string) {
 	if !validKey(key) {
-		throw(&exception{class: "InvalidArgumentException", message: "Invalid environment variable key."})
+		throw(&exception{message: "Invalid environment variable key."})
 	}
 }
 

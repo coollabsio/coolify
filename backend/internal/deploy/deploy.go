@@ -168,8 +168,8 @@ var (
 	dockerTarget     = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
 	safeCommand      = regexp.MustCompile("^(?:[ \\t]+|&&|\\|\\||\"[^\"$`\\\\\\n\\r]*\"|'[^'\\n\\r]*'|[a-zA-Z0-9._\\-/=:@,+\\[\\]{}#%^~*?!]+)+$")
 	validContainer   = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
-	errNoServer      = errors.New(`Attempt to read property "settings" on null`)
-	errNoDestination = errors.New(`Attempt to read property "server" on null`)
+	errNoServer      = errors.New("The server of this deployment does not exist.")
+	errNoDestination = errors.New("The destination of this deployment does not exist.")
 )
 
 func validatePath(value, field string) string {
@@ -264,7 +264,7 @@ func (d *deployment) construct() {
 	d.pullRequest = d.row.PullRequestID
 	commit, err := deployqueue.GitRef(d.row.Commit, "deployment commit")
 	if err != nil {
-		throw(&exception{class: "Exception", message: err.Error()})
+		throw(&exception{message: err.Error()})
 	}
 	d.commit = commit
 	d.rollback = d.row.Rollback

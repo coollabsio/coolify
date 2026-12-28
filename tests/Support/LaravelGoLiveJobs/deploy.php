@@ -299,7 +299,7 @@ return (function (): array {
 
         // The PHP worker cannot do these in the test.
         'stops after the timeout of the server' => $case($node, [['match' => 'bash /artifacts/build.sh', 'delay_ms' => 6000]], fn () => Server::firstOrFail()->settings->forceFill(['dynamic_timeout' => 3])->saveQuietly(), ['runtimes' => ['go'], 'check' => function (array $result) use ($finished) {
-            $finished('failed', 'Deployment failed: Timeout of 3 seconds exceeded.', 'TimeoutExceededException', 'CleanupHelperContainersJob')($result);
+            $finished('failed', 'Deployment failed: Timeout of 3 seconds exceeded.', 'CleanupHelperContainersJob')($result);
         }] + $failed),
         // An intended difference: PHP builds with any settings. Go checks them again, because they can change while a deployment waits.
         'refuses build settings that changed in the queue' => $case($pushed, [$registryLogin], $onBuildServer, ['runtimes' => ['go'], 'change' => fn () => Application::firstOrFail()->update(['custom_docker_build_options' => '--no-cache']), 'check' => function (array $result) use ($finished) {

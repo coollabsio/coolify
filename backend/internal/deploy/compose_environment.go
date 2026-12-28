@@ -186,7 +186,7 @@ func buildSection(service *php.Array) (copied, build *php.Array) {
 	return copied, build
 }
 
-// listOrMap is `$value ?? []` for a value that PHP gives to array_is_list().
+// listOrMap is `$value ?? []` for the build arguments or the labels of a service.
 func listOrMap(value any) *php.Array {
 	switch value := value.(type) {
 	case nil:
@@ -194,7 +194,7 @@ func listOrMap(value any) *php.Array {
 	case *php.Array:
 		return value.Clone()
 	}
-	throw(&exception{class: "TypeError", message: "array_is_list(): Argument #1 ($array) must be of type array"})
+	throw(&exception{message: "The build arguments and labels in the Compose file must be a list or a mapping."})
 	return nil
 }
 

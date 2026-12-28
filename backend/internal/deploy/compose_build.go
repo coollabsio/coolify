@@ -3,6 +3,7 @@ package deploy
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"slices"
 	"strings"
 
@@ -164,14 +165,14 @@ func (d *deployment) runComposeBuildCommand(prefix, args string) {
 	})
 }
 
-// withShellSyntaxHint explains a shell syntax error in a custom command. PHP does it only for a RuntimeException,
-// which a failed command is not.
+// withShellSyntaxHint explains a shell syntax error in a custom command. As in PHP, a command that ran and
+// failed does not get it.
 func (d *deployment) withShellSyntaxHint(kind, text string, step func()) {
 	thrown := attempt(step)
 	if thrown == nil {
 		return
 	}
-	if thrown.class == "RuntimeException" && (strings.Contains(thrown.message, "matching `'") || strings.Contains(thrown.message, "unexpected EOF")) {
+	if errors.As(thrown, new(*remote.Error)) && (strings.Contains(thrown.message, "matching `'") || strings.Contains(thrown.message, "unexpected EOF")) {
 		throw(failure("Custom %s command failed due to shell syntax error. Please check your command for special characters (like unmatched quotes): %s", kind, text))
 	}
 	throw(thrown)

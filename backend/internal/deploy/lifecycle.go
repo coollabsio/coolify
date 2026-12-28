@@ -53,9 +53,9 @@ func Run(ctx context.Context, deps *live.Deps, id int64) (err error) {
 	settling, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer stop()
 	cause := context.Cause(limited)
-	thrown := &exception{class: `Illuminate\Queue\TimeoutExceededException`, message: `App\Jobs\ApplicationDeploymentJob has timed out.`}
+	thrown := &exception{kind: timedOut, message: "The deployment has timed out."}
 	if !errors.Is(cause, errTimeout) {
-		thrown = &exception{class: "RuntimeException", message: "The worker stopped before the deployment ended."}
+		thrown = &exception{message: "The worker stopped before the deployment ended."}
 	}
 	d.ctx = settling
 	if err := attemptRun(func() { d.failed(fresh, thrown) }); err != nil {
@@ -122,7 +122,7 @@ func (d *deployment) handle(fresh core) {
 	d.recheckServer()
 	if !d.server.functional() {
 		d.line("Server is not functional.")
-		fail(&exception{class: `Illuminate\Queue\ManuallyFailedException`, message: "Server is not functional."})
+		fail(&exception{message: "Server is not functional."})
 	}
 
 	waitsForApproval := false
@@ -143,7 +143,7 @@ func (d *deployment) handle(fresh core) {
 		d.detectBuildKit()
 		d.decide()
 	})
-	if thrown != nil && thrown.class == approvalException {
+	if thrown != nil && thrown.kind == approvalRequired {
 		// The status changes after the cleanup below: commands stop when the deployment is cancelled.
 		waitsForApproval, thrown = true, nil
 	}
@@ -249,7 +249,7 @@ func (d *deployment) afterDeployment() {
 func (d *deployment) checkForCancellation() {
 	if d.status() == deployqueue.Cancelled {
 		d.line("Deployment cancelled by user, stopping execution.")
-		throw(&exception{class: deploymentException, message: "Deployment cancelled by user", code: cancelledCode})
+		throw(&exception{kind: deploymentFailed, message: "Deployment cancelled by user", code: cancelledCode})
 	}
 }
 
@@ -285,7 +285,7 @@ func (d *deployment) terminal() bool {
 	case deployqueue.Cancelled:
 		d.line("Deployment cancelled by user, stopping execution.")
 		d.afterCancel()
-		throw(&exception{class: deploymentException, message: "Deployment cancelled by user", code: cancelledCode})
+		throw(&exception{kind: deploymentFailed, message: "Deployment cancelled by user", code: cancelledCode})
 	}
 	return false
 }
@@ -508,7 +508,7 @@ func Died(ctx context.Context, deps *live.Deps, id int64, cause error) error {
 		if name, found, err := d.env.Cache.Get(ctx, "go-deployment-container:"+d.uuid); err == nil && found {
 			d.containerName = name
 		}
-		d.failed(d.core, &exception{class: `Illuminate\Queue\MaxAttemptsExceededException`, message: cause.Error()})
+		d.failed(d.core, &exception{message: cause.Error()})
 	})
 }
 
@@ -548,7 +548,7 @@ func (d *deployment) failed(fresh core, cause *exception) {
 	line := strings.Repeat("=", 40)
 	f.warn("%s", line)
 	switch {
-	case strings.HasSuffix(cause.class, `\TimeoutExceededException`):
+	case cause.kind == timedOut:
 		f.warn("%s", fmt.Sprintf("Deployment failed: Timeout of %d seconds exceeded. Increase the deployment timeout in the Server settings (Advanced > Builds).", int(fresh.timeout/time.Second)))
 	case cause.logged:
 		f.warn("Deployment failed.")
@@ -559,7 +559,6 @@ func (d *deployment) failed(fresh core, cause *exception) {
 		f.warn("%s", "Deployment failed: "+message)
 	}
 	hidden := func(text string) { f.entry(deployqueue.Entry{Text: text, Error: true, Hidden: true}) }
-	hidden("Error type: " + cause.class)
 	hidden("Error code: " + fmt.Sprint(cause.code))
 	hidden("Location: Go worker")
 	if previous := cause.previous; previous != nil {
@@ -568,7 +567,7 @@ func (d *deployment) failed(fresh core, cause *exception) {
 		if !php.Truthy(message) {
 			message = "No message"
 		}
-		hidden("  " + previous.class + ": " + message)
+		hidden("  " + message)
 		hidden("  at Go worker")
 	}
 	f.warn("%s", line)

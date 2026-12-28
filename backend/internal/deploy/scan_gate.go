@@ -119,7 +119,7 @@ func (d *deployment) checkGate(ref string) {
 		failedPull = attempt(func() {
 			d.runHidden([]string{dockerconf.DockerConfigPrefix(d.server.Server) + "docker pull " + remote.Quote(ref)})
 		})
-		if failedPull != nil && failedPull.class != deploymentException {
+		if failedPull != nil && failedPull.kind != deploymentFailed {
 			throw(failedPull)
 		}
 	}

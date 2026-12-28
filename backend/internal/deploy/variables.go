@@ -202,17 +202,10 @@ func (d *deployment) omitted(variable *models.EnvironmentVariable) bool {
 	return !apiwrite.Blank(source) && compose.UnsetVariable(apiwrite.String(source), variable.Key)
 }
 
-// checkCompose throws an error of the Compose parser with the class that PHP reports.
+// checkCompose throws an error of the Compose parser with its message.
 func (d *deployment) checkCompose(err error) {
 	if parser, ok := err.(*compose.Error); ok {
-		class := parser.Class
-		switch class {
-		case "ParseException":
-			class = `Symfony\Component\Yaml\Exception\ParseException`
-		case "InvalidArgument":
-			class = `Spatie\Url\Exceptions\InvalidArgument`
-		}
-		throw(&exception{class: class, message: parser.Message, cause: err})
+		throw(&exception{message: parser.Message, cause: err})
 	}
 	d.check(err)
 }

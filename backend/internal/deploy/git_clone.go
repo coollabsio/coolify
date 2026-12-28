@@ -50,7 +50,7 @@ func (d *deployment) importRepository() {
 		if e == nil {
 			return
 		}
-		if e.class != deploymentException || e.code != 255 || attempts >= config.MaxRetries {
+		if e.kind != deploymentFailed || e.code != 255 || attempts >= config.MaxRetries {
 			throw(e)
 		}
 		delay := int64(config.RetryDelay(attempts-1) / time.Second)
@@ -114,7 +114,7 @@ func (d *deployment) ensureForkCommitIsApproved() {
 			d.sideEffectFailed("Queueing the GitHub approval status failed", e)
 		}
 	}
-	throw(&exception{class: approvalException, message: "The commit of this fork pull request waits for an admin approval."})
+	throw(&exception{kind: approvalRequired, message: "The commit of this fork pull request waits for an admin approval."})
 }
 
 // ensureWorkdirIsInsideRepository stops when the base directory is a symbolic link out of the repository. A directory

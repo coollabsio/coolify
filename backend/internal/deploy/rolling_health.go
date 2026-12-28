@@ -34,7 +34,7 @@ func (d *deployment) healthcheckDisabled() bool {
 // healthCheck is health_check().
 func (d *deployment) healthCheck() {
 	if e := attempt(d.waitUntilHealthy); e != nil {
-		throw(wrapped("Health check failed ("+e.class+"): "+e.message, e))
+		throw(wrapped("Health check failed: "+e.message, e))
 	}
 }
 

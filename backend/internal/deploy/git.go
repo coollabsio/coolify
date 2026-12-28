@@ -10,7 +10,6 @@ import (
 	"app/internal/compose/php"
 	"app/internal/gitclone"
 	"app/internal/gitsource"
-	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/models"
@@ -31,7 +30,7 @@ func (d *deployment) gitCredentials() *gitclone.Credentials {
 	return d.credentials
 }
 
-// checkGitSource throws the error of a Git provider with the class that PHP gives it.
+// checkGitSource throws the error of a Git provider with the code of its answer.
 func (d *deployment) checkGitSource(err error) {
 	if err == nil {
 		return
@@ -42,11 +41,7 @@ func (d *deployment) checkGitSource(err error) {
 	e := runtimeError("%s", err.Error())
 	e.cause = err
 	if refused, ok := errors.AsType[*gitsource.Error](err); ok {
-		e.class, e.code = "Exception", refused.Code
-	} else if _, ok := errors.AsType[*gitsource.ClockError](err); ok {
-		e.class = "Exception"
-	} else if _, ok := errors.AsType[*outbound.ConnectionError](err); ok {
-		e.class = `Illuminate\Http\Client\ConnectionException`
+		e.code = refused.Code
 	}
 	throw(e)
 }
@@ -56,7 +51,7 @@ func (d *deployment) gitURL() (repository, port string) {
 	place, err := d.gitCredentials().Locate(d.ctx, d.application)
 	d.check(err)
 	if place.Port == "" {
-		throw(&exception{class: "TypeError", message: `Cannot assign null to property App\Jobs\ApplicationDeploymentJob::$customPort of type int`})
+		throw(runtimeError("The Git source has no SSH port."))
 	}
 	number, err := strconv.Atoi(place.Port)
 	d.check(err)

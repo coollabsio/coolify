@@ -32,12 +32,14 @@ final class LaravelGoDeployments
                     continue;
                 }
                 $checks = array_unique(array_column(array_filter($logs, fn (array $entry): bool => $isPathCheck($entry['command'] ?? '')), 'batch'));
-                $logs = array_values(array_filter($logs, fn (array $entry): bool => ! $isPathCheck($entry['command'] ?? '')));
+                // An intended difference: PHP logs the class names of its exceptions, and Go does not.
+                $logs = array_values(array_filter($logs, fn (array $entry): bool => ! $isPathCheck($entry['command'] ?? '') && ! str_starts_with($entry['output'], 'Error type: ')));
                 foreach ($logs as $index => &$entry) {
                     $entry['order'] = $index + 1;
                     $entry['batch'] -= count(array_filter($checks, fn (int $batch): bool => $batch < $entry['batch']));
                     // PHP logs the file and line of its exception.
                     $entry['output'] = preg_replace('/^(Location:|at) .*$/', '$1 <code>', $entry['output']);
+                    $entry['output'] = preg_replace(['/ failed \(\\\\?[\w\\\\]+\): /', '/(^\s*|: )(?:\w+\\\\)*(?:\w+Exception|TypeError|InvalidArgument): /'], [' failed: ', '$1'], $entry['output']);
                 }
                 unset($entry);
                 $change === 'added' ? $current['logs'] = $logs : $current['logs'][1] = $logs;

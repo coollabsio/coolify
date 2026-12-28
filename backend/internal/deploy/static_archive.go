@@ -109,7 +109,7 @@ func (d *deployment) extractFromStorage(storage *backupstorage.Storage, object s
 	target := remote.Quote(d.helperArchive())
 	finally(func() {
 		if storage.Unreadable {
-			throw(&exception{class: `Illuminate\Contracts\Encryption\DecryptException`, message: "The payload is invalid."})
+			throw(&exception{message: "Coolify cannot decrypt the credentials of the S3 storage. Enter them again."})
 		}
 		transfer := backupstorage.Transfer{Deps: d.Deps, Storage: storage, Server: d.server.Server, Container: d.uuid}
 		download, err := transfer.CurlDownload(d.ctx, object.Key, d.helperArchive())

@@ -38,7 +38,7 @@ func (d *deployment) validBuildtimeKey(key, origin string) string {
 	}
 	d.warn("%s", rule)
 	thrown := loggedFailure("Invalid environment variable name from " + origin + ": " + shownKey(key) + ". " + invalidKeyRules)
-	thrown.previous = &exception{class: "InvalidArgumentException", message: "Invalid build-time environment variable key."}
+	thrown.previous = &exception{message: "Invalid build-time environment variable key."}
 	throw(thrown)
 	return ""
 }

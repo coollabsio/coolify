@@ -13,14 +13,19 @@ import (
 // cancelledCode is the code of an exception that must not remove the new containers.
 const cancelledCode = 69420
 
+// kind tells the callers that catch an exception what to do with it.
+type kind int
+
 const (
-	deploymentException = `App\Exceptions\DeploymentException`
-	approvalException   = `App\Exceptions\PreviewApprovalRequiredException`
+	unexpected       kind = iota // Any other error.
+	deploymentFailed             // A step of the deployment failed, for example a remote command.
+	timedOut                     // The deployment took longer than the timeout of the server.
+	approvalRequired             // The commit of a fork pull request waits for an admin.
 )
 
 // exception is what a step of the job throws.
 type exception struct {
-	class   string
+	kind    kind
 	message string
 	code    int
 
@@ -37,18 +42,19 @@ func (e *exception) Unwrap() error { return e.cause }
 // aborted ends the run without the finally block, as a killed worker does.
 type aborted struct{ err error }
 
-// failure makes a DeploymentException.
+// failure is a step of the deployment that failed.
 func failure(format string, args ...any) *exception {
-	return &exception{class: deploymentException, message: fmt.Sprintf(format, args...)}
+	return &exception{kind: deploymentFailed, message: fmt.Sprintf(format, args...)}
 }
 
 // loggedFailure is DeploymentException::alreadyLogged().
 func loggedFailure(message string) *exception {
-	return &exception{class: deploymentException, message: message, logged: true}
+	return &exception{kind: deploymentFailed, message: message, logged: true}
 }
 
+// runtimeError is an error that is not a failed step.
 func runtimeError(format string, args ...any) *exception {
-	return &exception{class: "RuntimeException", message: fmt.Sprintf(format, args...)}
+	return &exception{message: fmt.Sprintf(format, args...)}
 }
 
 // throw ends the step. Only attempt() and Run() stop the panic.
@@ -60,10 +66,10 @@ func throw(err error) {
 	if errors.Is(err, live.ErrMissingModel) {
 		panic(aborted{err})
 	}
-	e := &exception{class: "Exception", message: err.Error(), cause: err}
+	e := &exception{message: err.Error(), cause: err}
 	var command *remote.Error
 	if errors.As(err, &command) {
-		e.class, e.code = "RuntimeException", command.Code
+		e.code = command.Code
 	}
 	panic(e)
 }

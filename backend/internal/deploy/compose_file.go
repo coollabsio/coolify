@@ -198,11 +198,11 @@ func (d *deployment) deployToSwarm(file *php.Array, path []string, service *php.
 		decoded, _ := base64.StdEncoding.DecodeString(constraints)
 		parsed, err := yaml.Parse(string(decoded), yaml.DefaultMaxAliases)
 		if err != nil {
-			throw(&exception{class: `Symfony\Component\Yaml\Exception\ParseException`, message: err.Error()})
+			throw(&exception{message: err.Error()})
 		}
 		own, ok := parsed.(*php.Array)
 		if !ok {
-			throw(&exception{class: "TypeError", message: "The placement constraints are not a YAML mapping."})
+			throw(&exception{message: "The placement constraints are not a YAML mapping."})
 		}
 		section = section.Merge(own)
 	}
@@ -440,7 +440,7 @@ func (d *deployment) containerLabels() []string {
 	} else if d.setting.IsContainerLabelReadonlyEnabled {
 		labels = generated(d.preview)
 	} else if d.pullRequest == 0 {
-		throw(&exception{class: "ErrorException", message: "Undefined variable $labels"})
+		throw(&exception{message: "The application has no container labels. Reset the labels to the defaults, then deploy again."})
 	}
 	if d.pullRequest != 0 {
 		labels = append(generated(d.preview), previewLabels(app.Text("custom_labels"))...)

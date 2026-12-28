@@ -64,7 +64,7 @@ func (d *deployment) domains() *string {
 		return d.productionDomains()
 	}
 	if d.preview == nil {
-		throw(&exception{class: "ErrorException", message: `Attempt to read property "fqdn" on null`})
+		throw(&exception{message: "The preview of this pull request does not exist."})
 	}
 	return d.preview.FQDN
 }
@@ -80,7 +80,7 @@ func domainURLs(domains *string) (urls, hosts []string) {
 		}
 		url, err := php.NewURL(domain)
 		if err != nil {
-			throw(&exception{class: `Spatie\Url\Exceptions\InvalidArgument`, message: err.Error()})
+			throw(&exception{message: err.Error()})
 		}
 		urls, hosts = append(urls, url.WithoutPort().String()), append(hosts, url.Host)
 	}

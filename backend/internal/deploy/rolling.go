@@ -69,9 +69,9 @@ func (d *deployment) replicaServiceName() string {
 	return d.containerName
 }
 
-// wrapped is new DeploymentException($message, $e->getCode(), $e).
+// wrapped is a failed step with the code of the error behind it.
 func wrapped(message string, e *exception) *exception {
-	return &exception{class: deploymentException, message: message, code: e.code, previous: e}
+	return &exception{kind: deploymentFailed, message: message, code: e.code, previous: e}
 }
 
 // rollingUpdate is rolling_update().
@@ -134,7 +134,7 @@ func (d *deployment) rollingUpdate() {
 	if thrown.logged {
 		throw(thrown)
 	}
-	throw(wrapped("Rolling update failed ("+thrown.class+"): "+thrown.message, thrown))
+	throw(wrapped("Rolling update failed: "+thrown.message, thrown))
 }
 
 // waitForProxy is wait_for_proxy_to_route_new_container(). The proxy adds the new container some seconds after it is
@@ -254,7 +254,7 @@ func (d *deployment) pullDockerImage() {
 	if thrown == nil {
 		return
 	}
-	if thrown.class != deploymentException {
+	if thrown.kind != deploymentFailed {
 		throw(thrown)
 	}
 	d.run(command{text: d.inHelper("docker image inspect --format " + remote.Quote("{{.Id}}") + " " + remote.Quote(d.productionImageName) + " 2>/dev/null || true"), hidden: true, save: "local_docker_image", replace: true})

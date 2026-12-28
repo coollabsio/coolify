@@ -143,7 +143,7 @@ func railpackRepositoryConfig(text string) *php.Array {
 	const source = "Invalid repository railpack.json: "
 	decoded, err := decodeDocument(text)
 	if err != nil {
-		cause := &exception{class: "JsonException", message: projectconfig.JSONError(text, err)}
+		cause := &exception{message: projectconfig.JSONError(text, err)}
 		cause.code = map[string]int{"Maximum stack depth exceeded": 1, "Control character error, possibly incorrectly encoded": 3, "Syntax error": 4,
 			"Malformed UTF-8 characters, possibly incorrectly encoded": 5, "Single unpaired high surrogate in Unicode escape": 10}[cause.message]
 		thrown := failure("%s", source+cause.message)
