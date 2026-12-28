@@ -17,17 +17,16 @@ var requestPackages = []string{"handlers/", "internal/mcp/", "internal/webaction
 
 // acrossTeams are the reads by UUID without a team, by file and table, each with the reason. Prefer models.LoadOwned.
 var acrossTeams = map[string]string{
-	"handlers/api/credentials/oidc.go trusted_publishers":             "the caller has no team yet. The signed ID token must match the issuer, audience and claims of the publisher",
-	"handlers/api/databases/backups.go s3_storages":                   "the 422 answer of PHP. backupschedules.Requested then reads the storage in the team",
-	"handlers/api/servers/sentinel.go servers":                        "the UUID comes from the encrypted token of the server",
-	"handlers/web/backups/import.go service_databases":                "only selects the kind of page. openImport then checks the team",
-	"handlers/web/dashboard/vulnerabilities.go servers":               "a resource of the team can be on a server of another team",
-	"handlers/web/realtime/realtime.go application_deployment_queues": "a user listens in each of their teams. opensTeam checks the membership",
-	"handlers/web/servers/transfer_finish.go github_apps":             "the UUID comes from the saved checklist of the opened server. The app can be system-wide",
-	"handlers/web/auth/invitations.go team_invitations":               "an invitation is for a user outside the team. ownInvitation checks the user",
-	"internal/mcp/deployments.go application_deployment_queues":       "reads the team, and then compares it with the team of the token",
-	"internal/webaction/activity.go services":                         "reads the team, and then compares it with the team of the activity",
-	"internal/webaction/activity.go servers":                          "reads the team, and then compares it with the team of the activity",
+	"handlers/api/credentials/oidc.go trusted_publishers":       "the caller has no team yet. The signed ID token must match the issuer, audience and claims of the publisher",
+	"handlers/api/databases/backups.go s3_storages":             "the 422 answer of PHP. backupschedules.Requested then reads the storage in the team",
+	"handlers/api/servers/sentinel.go servers":                  "the UUID comes from the encrypted token of the server",
+	"handlers/web/backups/import.go service_databases":          "only selects the kind of page. openImport then checks the team",
+	"handlers/web/dashboard/vulnerabilities.go servers":         "a resource of the team can be on a server of another team",
+	"handlers/web/servers/transfer_finish.go github_apps":       "the UUID comes from the saved checklist of the opened server. The app can be system-wide",
+	"handlers/web/auth/invitations.go team_invitations":         "an invitation is for a user outside the team. ownInvitation checks the user",
+	"internal/mcp/deployments.go application_deployment_queues": "reads the team, and then compares it with the team of the token",
+	"internal/webaction/activity.go services":                   "reads the team, and then compares it with the team of the activity",
+	"internal/webaction/activity.go servers":                    "reads the team, and then compares it with the team of the activity",
 }
 
 var (
