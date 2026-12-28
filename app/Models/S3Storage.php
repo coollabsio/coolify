@@ -118,6 +118,12 @@ class S3Storage extends BaseModel
      */
     private const RESOLVE_PROBE_TIMEOUT_SECONDS = 5;
 
+    private const RESOLVE_PROBE_ATTEMPTS = 3;
+
+    private const RESOLVE_PROBE_DELAY_SECONDS = 5;
+
+    private const RESOLVE_PROBE_UNREACHABLE = 'unreachable';
+
     protected $fillable = [
         'team_id',
         'type',
@@ -937,7 +943,7 @@ class S3Storage extends BaseModel
     private function prepareCurlTransfer(Server $server, string $container, string $url, array $options): string
     {
         $entries = SafeWebhookUrl::minioClientResolveOptions((string) $this->endpoint, $this->trustedInternalHosts());
-        $config = collect(['url = '.self::curlConfigValue($url), 'silent', 'show-error', ...$options])
+        $config = collect(['url = '.self::curlConfigValue($url), 'silent', 'show-error', 'connect-timeout = 10', ...$options])
             ->when($entries !== [], fn ($lines) => $lines->push('resolve = '.self::curlConfigValue(
                 str($entries[0])->beforeLast('=')->toString().':'.collect($entries)
                     ->map(fn (string $entry): string => str($entry)->afterLast('=')->toString())
@@ -973,39 +979,48 @@ class S3Storage extends BaseModel
 
     /**
      * The mc `--resolve` option that pins the endpoint host to one of its validated IPs. mc keeps one IP per host,
-     * so when the host has more than one IP, a helper container on the upload network connects to each IP, IPv4
-     * first, and the first IP that connects is used. A server without IPv4 then uses an IPv6 address of a
-     * dual-stack endpoint. When no IP connects, the first IP is used, so mc reports the real connection error.
+     * so a helper container on the upload network connects to each IP, IPv4 first, and the first IP that connects is
+     * used. A server without IPv4 then uses an IPv6 address of a dual-stack endpoint.
+     *
+     * mc waits without an error when no IP connects, so this fails instead. A container with an HTTP proxy can reach
+     * the storage without a direct connection, and a probe that did not run says nothing: both use the first IP.
      */
     public function minioClientResolveOptions(Server $server, string $image, ?string $network = null): string
     {
         $entries = SafeWebhookUrl::minioClientResolveOptions($this->endpoint, $this->trustedInternalHosts());
+        $url = parse_url((string) $this->endpoint);
+        $host = $url['host'] ?? '';
+        $port = $url['port'] ?? (strtolower($url['scheme'] ?? '') === 'http' ? 80 : 443);
+        $ips = $entries === []
+            ? [trim($host, '[]')]
+            : array_map(fn (string $entry): string => str($entry)->afterLast('=')->toString(), $entries);
+
+        $probe = 'for attempt in {1..'.self::RESOLVE_PROBE_ATTEMPTS.'}; do'
+            .' for ip in '.implode(' ', array_map('escapeshellarg', $ips)).'; do'
+            .' if timeout '.self::RESOLVE_PROBE_TIMEOUT_SECONDS.' bash -c "exec 3<>/dev/tcp/$ip/'.$port.'" 2>/dev/null; then echo "$ip"; exit 0; fi;'
+            .' done;'
+            .' if [ -n "$HTTP_PROXY$HTTPS_PROXY$http_proxy$https_proxy" ]; then exit 0; fi;'
+            .' sleep '.self::RESOLVE_PROBE_DELAY_SECONDS.';'
+            .' done; echo '.self::RESOLVE_PROBE_UNREACHABLE;
+        $result = trim((string) instant_remote_process(
+            ['docker run --rm'.($network === null ? '' : ' --network '.escapeshellarg($network))
+                .' '.escapeshellarg($image).' bash -c '.escapeshellarg($probe)],
+            $server,
+            throwError: false,
+            timeout: self::RESOLVE_PROBE_ATTEMPTS * (count($ips) * self::RESOLVE_PROBE_TIMEOUT_SECONDS + self::RESOLVE_PROBE_DELAY_SECONDS) + 60,
+            disableMultiplexing: true,
+        ));
+
+        if ($result === self::RESOLVE_PROBE_UNREACHABLE) {
+            throw new \RuntimeException("The server cannot connect to the S3 storage at {$host}:{$port}. Check the network and the firewall between them.");
+        }
         if ($entries === []) {
             return '';
         }
 
-        $entry = $entries[0];
-        if (count($entries) > 1) {
-            $ips = array_map(fn (string $entry): string => str($entry)->afterLast('=')->toString(), $entries);
-            $port = (int) str($entries[0])->beforeLast('=')->afterLast(':')->toString();
-            $probe = 'for ip in '.implode(' ', array_map('escapeshellarg', $ips)).'; do'
-                .' if timeout '.self::RESOLVE_PROBE_TIMEOUT_SECONDS.' bash -c "exec 3<>/dev/tcp/$ip/'.$port.'" 2>/dev/null; then echo "$ip"; exit 0; fi;'
-                .' done';
-            $reachableIp = trim((string) instant_remote_process(
-                ['docker run --rm'.($network === null ? '' : ' --network '.escapeshellarg($network))
-                    .' '.escapeshellarg($image).' bash -c '.escapeshellarg($probe)],
-                $server,
-                throwError: false,
-                timeout: count($ips) * self::RESOLVE_PROBE_TIMEOUT_SECONDS + 60,
-                disableMultiplexing: true,
-            ));
-            $reachableIndex = array_search($reachableIp, $ips, true);
-            if ($reachableIndex !== false) {
-                $entry = $entries[$reachableIndex];
-            }
-        }
+        $reachableIndex = array_search($result, $ips, true);
 
-        return ' --resolve '.escapeshellarg($entry);
+        return ' --resolve '.escapeshellarg($entries[$reachableIndex === false ? 0 : $reachableIndex]);
     }
 
     /**
