@@ -21,7 +21,6 @@ These are known problems, copied code and missing proof in `backend/` and in the
 
 | ID | Work | Location | State |
 | --- | --- | --- | --- |
-| M4 | Use the same Redis key for used two-factor codes as PHP. #13051 changed the key in PHP, and the comment in Go says that both are the same. | `internal/webauth/two_factor.go:211` | Confirmed |
 | M5 | Restore the comparison cases that `8cd251350b` changed. Check each row of [Intended differences](../backend/README.md#intended-differences), because PHP now also has some of these fixes. | `tests/Support/`, `README.md` | Reported |
 | M6 | Add `traefik_certificate_resolver` to the text of the MCP tool `manage_application`. | `internal/mcp/server.json` | Reported |
 | M7 | Write the migration `2026_12_25_120000_import_missed_service_endpoint_domains` in Go, after [#13055](https://github.com/coollabsio/coolify/pull/13055) is merged. | `database/migrations/` | Confirmed |

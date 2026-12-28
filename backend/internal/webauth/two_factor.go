@@ -2,9 +2,9 @@ package webauth
 
 import (
 	"crypto/hmac"
-	"crypto/md5"
 	"crypto/rand"
 	"crypto/sha1"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base32"
 	"encoding/binary"
@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,7 +21,6 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
 	"app/internal/qrcode"
-	"app/internal/runtimestore"
 	"app/internal/websession"
 
 	"go.laravel.com/str"
@@ -210,21 +210,8 @@ func (c *Context) Challenged() (*User, error) {
 	return LoadUser(c, c.App.DB, "id=$1", id)
 }
 
-// The key and its value are the ones of Fortify, so a code that one runtime accepted is refused by the other.
-// It stores the step that the code belongs to. Fortify stores the current step, so the code of the next step works twice there.
-var claimStep = runtimestore.NewScript(`
-local used = tonumber(redis.call('GET', KEYS[1]) or -1)
-if used >= tonumber(ARGV[1]) then return 0 end
-redis.call('SET', KEYS[1], ARGV[1], 'EX', 120)
-return 1
-`, func(tx *runtimestore.Tx, keys, args []string) any {
-	if tx.Int(keys[0], -1) >= runtimestore.Number(args[0]) {
-		return int64(0)
-	}
-	tx.Set(keys[0], args[0], 2*time.Minute)
-	return int64(1)
-})
-
+// The key and its value are the ones of SingleUseTwoFactorProvider, so a code that one runtime accepted is refused
+// by the other. Each step has a key, as the provider stores it.
 func (c *Context) UseCode(user *User, code string) (bool, error) {
 	secret, err := cryptreader.SerializedString(c.App.Crypt, user.secret)
 	if err != nil {
@@ -238,8 +225,9 @@ func (c *Context) UseCode(user *User, code string) (bool, error) {
 	if step < 0 {
 		return false, nil
 	}
-	name := fmt.Sprintf("%sfortify.2fa_codes.%x", c.App.CachePrefix, md5.Sum([]byte(code)))
-	return claimStep.Run(c, c.App.Redis, []string{name}, step).Bool()
+	hash := sha256.Sum256([]byte(secret + "|" + strconv.FormatInt(step, 10)))
+	name := fmt.Sprintf("%stwo-factor-code:%x", c.App.CachePrefix, hash)
+	return c.App.Redis.SetNX(c, name, "b:1;", 2*time.Minute).Result()
 }
 
 // matchStep returns the time step of a code, one step before or after now, or -1. It compares all steps.
