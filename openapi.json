@@ -29731,6 +29731,14 @@
                                         "description": "The OIDC ID token (JWT) of the CI job.",
                                         "type": "string",
                                         "maxLength": 16384
+                                    },
+                                    "publisher": {
+                                        "description": "The UUID of the trusted publisher. Set it, so that the publishers of other teams have no effect on the exchange.",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 255
                                     }
                                 },
                                 "type": "object"

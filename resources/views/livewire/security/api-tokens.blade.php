@@ -274,6 +274,7 @@
                                         <span>{{ $publisher->scopes === null ? 'All resources in the team' : count($publisher->scopes).' selected' }}</span>
                                         <span>&middot; Tokens live {{ $publisher->token_ttl_minutes }} min</span>
                                         <span>&middot; Audience {{ $publisher->audience }}</span>
+                                        <span>&middot; UUID <span class="select-all font-mono">{{ $publisher->uuid }}</span></span>
                                         <span>&middot; Last used {{ $publisher->last_used_at?->diffForHumans() ?? 'never' }}</span>
                                         @if ($publisher->active_tokens_count > 0)
                                             <span>&middot; {{ $publisher->active_tokens_count }} active {{ Str::plural('token', $publisher->active_tokens_count) }}</span>

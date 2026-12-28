@@ -30,16 +30,20 @@ class TrustedPublisherTokenExchange
     public function __construct(private OidcTokenValidator $validator) {}
 
     /**
+     * @param  ?string  $publisherUuid  only this publisher can accept the token, so publishers of other teams cannot make the match ambiguous
+     *
      * @throws TrustedPublisherException when no publisher accepts the token
      */
-    public function exchange(string $idToken): NewAccessToken
+    public function exchange(string $idToken, ?string $publisherUuid = null): NewAccessToken
     {
         $issuer = $this->unverifiedIssuer($idToken);
 
         // Only issuers that a publisher names are fetched, so a token cannot make Coolify call any other URL.
-        $publishers = TrustedPublisher::query()->where('issuer', $issuer)->get();
+        $publishers = TrustedPublisher::query()->where('issuer', $issuer)
+            ->when($publisherUuid !== null, fn ($query) => $query->where('uuid', $publisherUuid))
+            ->get();
         if ($publishers->isEmpty()) {
-            throw new TrustedPublisherException('No trusted publisher matches this token.', 'unknown_issuer', $issuer);
+            throw new TrustedPublisherException('No trusted publisher matches this token.', $publisherUuid === null ? 'unknown_issuer' : 'unknown_publisher', $issuer);
         }
 
         $verifiedSubject = null;
@@ -70,7 +74,7 @@ class TrustedPublisherTokenExchange
         // The publisher sets the team and the access, so the result must not depend on the row order.
         if (count($matches) > 1) {
             $uuids = implode(', ', array_map(fn (array $match) => $match[0]->uuid, $matches));
-            throw new TrustedPublisherException('More than one trusted publisher matches this token.', 'ambiguous_publisher', $issuer, "Matching publishers: {$uuids}");
+            throw new TrustedPublisherException('More than one trusted publisher matches this token. Send the UUID of your publisher in the publisher field.', 'ambiguous_publisher', $issuer, "Matching publishers: {$uuids}");
         }
         if ($matches !== []) {
             [$publisher, $claims] = $matches[0];

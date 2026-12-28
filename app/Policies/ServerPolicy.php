@@ -27,6 +27,15 @@ class ServerPolicy
     }
 
     /**
+     * Determine whether the user can see the state of the proxy and Sentinel. A server page needs access to the whole
+     * team of the server, also while the session has another team open.
+     */
+    public function viewStatus(User $user, Server $server): bool
+    {
+        return $this->view($user, $server) && app(AccessResolver::class)->coversWholeTeam($user, (int) $server->team_id);
+    }
+
+    /**
      * Determine whether the user can read the shared variables of the server (team-wide read).
      */
     public function viewSharedVariables(User $user, Server $server): bool

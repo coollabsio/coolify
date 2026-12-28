@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web\Resource;
 
+use App\Services\ProjectConfig\EnvironmentConfigurationPage;
 use App\Services\ProjectConfig\ManagedResources;
 use Illuminate\Database\Eloquent\Model;
 
@@ -12,7 +13,9 @@ use Illuminate\Database\Eloquent\Model;
 final class ConfigLinkProps
 {
     /**
-     * @return array{isGit: bool, filePath: ?string, repository: ?string, branch: ?string, commit: ?string, url: string}|null
+     * A user who cannot open "Config as code" gets no URL and no repository details.
+     *
+     * @return array{isGit: bool, filePath: ?string, repository: ?string, branch: ?string, commit: ?string, url: ?string}|null
      */
     public static function of(Model $resource): ?array
     {
@@ -20,7 +23,10 @@ final class ConfigLinkProps
         if ($configLink === null) {
             return null;
         }
-        $environment = $configLink->environment;
+        $url = EnvironmentConfigurationPage::url($configLink->environment, absolute: false);
+        if ($url === null) {
+            return ['isGit' => $configLink->isGit(), 'filePath' => null, 'repository' => null, 'branch' => null, 'commit' => null, 'url' => null];
+        }
         $commit = $configLink->lastAppliedRevision?->commit_sha;
 
         return [
@@ -29,7 +35,7 @@ final class ConfigLinkProps
             'repository' => $configLink->repository,
             'branch' => $configLink->branch,
             'commit' => $commit ? substr($commit, 0, 7) : null,
-            'url' => route('project.environment.configuration', ['project_uuid' => $environment->project->uuid, 'environment_uuid' => $environment->uuid], absolute: false),
+            'url' => $url,
         ];
     }
 }

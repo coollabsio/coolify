@@ -6,6 +6,7 @@ use App\Models\Environment;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\ProjectConfig\ConfigSyncStatus;
+use App\Services\ProjectConfig\EnvironmentConfigurationPage;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Lorisleiva\Actions\Concerns\AsAction;
 
@@ -94,14 +95,15 @@ class ListProjectEnvironments
     }
 
     /**
-     * The coolify.json sync badge of an environment, or null when the environment has no config link.
+     * The coolify.json sync badge of an environment, or null without a config link or without access to its page.
      *
      * @return array{label: string, title: string, dotClass: string, href: string}|null
      */
     public static function configSyncSummary(Project $project, Environment $environment, bool $absolute = true): ?array
     {
         $status = ConfigSyncStatus::forEnvironment($environment);
-        if ($status === null) {
+        $url = EnvironmentConfigurationPage::url($environment->setRelation('project', $project), $absolute);
+        if ($status === null || $url === null) {
             return null;
         }
 
@@ -115,10 +117,7 @@ class ListProjectEnvironments
                 default => 'Not synced yet',
             },
             'title' => "coolify.json: {$status['label']}",
-            'href' => route('project.environment.configuration', [
-                'project_uuid' => $project->uuid,
-                'environment_uuid' => $environment->uuid,
-            ], $absolute),
+            'href' => $url,
             'dotClass' => match ($status['tone']) {
                 'success' => 'bg-emerald-500',
                 'warning' => 'bg-warning',
