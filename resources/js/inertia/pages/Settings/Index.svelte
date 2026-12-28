@@ -8,6 +8,7 @@
     import Input from '@/components/ui/Input.svelte';
     import Listbox from '@/components/ui/Listbox.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
+    import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { formState } from '@/lib/formState.svelte';
 
@@ -21,10 +22,11 @@
         dev_helper_version: string | null;
     };
 
-    let { settings, timezones, devHelper, domainConflicts, urls }: {
+    let { settings, timezones, devHelper, devRuntime, domainConflicts, urls }: {
         settings: Settings;
         timezones: string[];
         devHelper: { defaultVersion: string } | null;
+        devRuntime?: { database: string };
         domainConflicts: DomainConflict[];
         urls: { save: string; detectPublicIps: string };
     } = $props();
@@ -87,6 +89,12 @@
         <form onsubmit={(event) => { event.preventDefault(); submit(); }} class="application-settings-form flex w-full min-w-0 flex-col gap-6">
             <UnsavedBar dirty={isFormDirty(['fqdn', 'instance_name', 'public_ipv4', 'public_ipv6', 'dev_helper_version'])} saving={busy} onsave={() => submit()} />
             <SettingsSection title="General">
+                {#snippet actions()}
+                    {#if devRuntime}
+                        <StatusBadge status="Go" type="neutral" />
+                        <StatusBadge status={devRuntime.database} type="neutral" />
+                    {/if}
+                {/snippet}
                 <div class="grid gap-4 lg:grid-cols-2">
                     <div class={[!showsHttpsRedirect && 'lg:col-span-2']}>
                         <Input id="fqdn" label="URL" bind:value={form.fqdn} dirty={isDirty('fqdn')} disabled={busy}

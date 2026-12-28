@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -165,11 +166,11 @@ func renderInstance(c *webauth.Context, problems inertia.Props) (*webauth.Respon
 		if err != nil {
 			return err
 		}
-		user := database.Get("postgres_user")
-		if sqliteInstance() {
-			user = nil
+		name, user := database.Get("name"), database.Get("postgres_user")
+		if sqliteInstance() { // The record keeps the name coolify-db, but the page shows the file that the backup copies.
+			name, user = filepath.Base(config.Get().Database.URL), nil
 		}
-		props = props.With("database", inertia.P("name", database.Get("name"), "uuid", database.UUID(), "user", user, "description", database.Get("description"))).
+		props = props.With("database", inertia.P("name", name, "uuid", database.UUID(), "user", user, "description", database.Get("description"))).
 			With("backup", form).With("executions", runs)
 		return nil
 	})

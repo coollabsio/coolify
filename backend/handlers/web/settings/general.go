@@ -8,6 +8,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/config"
+	"app/internal/database"
 	"app/internal/dns"
 	"app/internal/domains"
 	"app/internal/inertia"
@@ -72,10 +74,19 @@ func showGeneral(c *webauth.Context, conflicts []any) (*webauth.Response, error)
 		}
 		helper = inertia.P("defaultVersion", version)
 	}
-	return c.Render("Settings/Index", inertia.P(
+	props := inertia.P(
 		"title", "Settings | Coolify", "settings", form, "timezones", apiwrite.Timezones(), "devHelper", helper, "domainConflicts", conflicts,
 		"urls", inertia.P("save", c.Path("settings.index.save"), "detectPublicIps", c.Path("settings.index.detect-public-ips")),
-	))
+	)
+	// Development shows which runtime and database serve the instance. PHP sends no such property.
+	if c.App.Env == "local" {
+		store := "PostgreSQL"
+		if database.IsSQLite(config.Get().Database.URL) {
+			store = "SQLite"
+		}
+		props = props.With("devRuntime", inertia.P("database", store))
+	}
+	return c.Render("Settings/Index", props)
 }
 
 // SaveGeneral saves the form of the general settings.

@@ -25,7 +25,7 @@ class SeedDevelopmentQemuServerCommand extends Command
         $server = SeedDevelopmentQemuServer::run($this->argument('profile'), ! $this->option('keep-others'), (bool) $this->option('as-localhost'), $this->option('ip') ?: null, (int) $this->option('port'));
         $this->info("Seeded {$server->name} at {$server->ip}.");
 
-        // With SQLite, the instance backup copies the file and needs no container.
+        // With SQLite, the instance backup needs no container: the Go job sends the copy to the VM.
         if ($this->option('as-localhost') && config('database.default') !== 'sqlite') {
             try {
                 StartDevelopmentInstanceDatabase::run($server);

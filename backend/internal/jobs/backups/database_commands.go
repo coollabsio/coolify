@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
+	"app/internal/config"
 	"app/internal/dockerconf"
 	"app/internal/phpvalue"
 	"app/internal/remote"
@@ -38,6 +42,9 @@ func (r *databaseRun) dump(ctx context.Context, database string) error {
 		commands, err := r.cassandraCommands(database, archive)
 		return r.dumpInContainer(ctx, directory, commands, err, r.cassandraCleanup(archive))
 	case "coolify": // The SQLite file of this instance.
+		if config.Get().Local() {
+			return r.uploadDump(ctx, directory)
+		}
 		return r.write(ctx, append(directory, "docker exec "+remote.Quote(r.container)+" coolify db:dump > "+remote.Quote(r.location)))
 	case "sqlite":
 		if !sqliteNames.MatchString(database) {
@@ -51,6 +58,27 @@ func (r *databaseRun) dump(ctx context.Context, database string) error {
 		return r.write(ctx, append(directory, compressed))
 	}
 	return errors.New("Unsupported database type")
+}
+
+// uploadDump is for development, where the localhost server is a virtual machine without the Coolify container: it makes
+// the copy here and sends it to the server.
+func (r *databaseRun) uploadDump(ctx context.Context, directory []string) error {
+	file, err := os.CreateTemp("", "coolify-dump-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	dump := exec.CommandContext(ctx, "coolify", "db:dump")
+	dump.Stdout = file
+	if err := dump.Run(); err != nil {
+		return fmt.Errorf("coolify db:dump failed: %w", err)
+	}
+	uploaded := "/tmp/" + filepath.Base(file.Name())
+	if _, err := r.Remote.Upload(ctx, r.server, file.Name(), uploaded, remote.Opts{}); err != nil {
+		return err
+	}
+	return r.write(ctx, append(directory, "mv "+remote.Quote(uploaded)+" "+remote.Quote(r.location)))
 }
 
 // sqliteNames is StandaloneSqlite::DATABASES_PATTERN.
