@@ -378,7 +378,12 @@ func (d *deployment) newContainerName() string {
 	case consistent:
 		return name
 	}
-	return or(phpvalue.OrEmpty(d.setting.CustomContainerNamePrefix)) + "-" + d.Now().UTC().Format("20060102T150405")
+	stamp := d.Now().UTC().Format("20060102T150405")
+	if d.server.swarm() {
+		// A service is named <uuid>_<name>, and Docker allows 63 characters. The longer time makes it 65.
+		stamp = strings.ReplaceAll(d.Now().UTC().Format("150405.000000"), ".", "")
+	}
+	return or(phpvalue.OrEmpty(d.setting.CustomContainerNamePrefix)) + "-" + stamp
 }
 
 // updatePullRequest queues the job that updates the comment of Coolify on the pull request.
