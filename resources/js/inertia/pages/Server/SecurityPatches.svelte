@@ -2,11 +2,12 @@
     // livewire/server/security/patches.blade.php (Livewire\Server\Security\Patches). The package list of the last
     // check is searched, selected, and paged in the browser. While a check runs, the state reloads every 10 seconds
     // (wire:poll.10s="loadResult") and on ServerPatchCheckFinished. Updates open the process dialog with the log.
-    import { page, router } from '@inertiajs/svelte';
+    import { router } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import ActivityLog from '@/components/server/ActivityLog.svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
-    import { listenTeamEvent, requestJson } from '@/components/server/api';
+    import { listenTeamEvent } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import { livePoll } from '@/lib/livePoll';
     import type { ServerLayoutData } from '@/components/server/types';
     import AppLink from '@/components/ui/AppLink.svelte';
@@ -27,8 +28,9 @@
     import TablePagination from '@/components/ui/TablePagination.svelte';
     import TableSearch from '@/components/ui/table/Search.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
-    import { toast, type ToastType } from '@/lib/toast';
+    import { toast, showToast, type ServerToast } from '@/lib/toast';
     import { onPropReload } from '@/lib/propReload';
+    import { currentTeamId } from '@/lib/realtime';
 
     type PackageUpdate = { package: string; architecture: string; newVersion: string; currentVersion: string | null; security: boolean; risk: string | null };
     type HeldUpdate = { package: string; architecture: string; newVersion: string; currentVersion: string; heldReason: string | null };
@@ -51,7 +53,6 @@
         lastAutoRun: { startedAt: string; failed: boolean; packages: number } | null;
     };
     type PatchForm = { patchCheckFrequency: string; autoSecurityUpdatesTime: string };
-    type JsonToast = { type: ToastType; title: string; description?: string };
 
     let { serverLayout, functional, serverName, canUpdate, isDev, patch: serverPatch, form: serverForm, riskLabels, heldReasonLabels, urls }: {
         serverLayout: ServerLayoutData;
@@ -107,7 +108,7 @@
         });
     });
 
-    const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
+    const teamId = $derived(currentTeamId());
     const formDirty = $derived(form.patchCheckFrequency !== snapshot.patchCheckFrequency || form.autoSecurityUpdatesTime !== snapshot.autoSecurityUpdatesTime);
     const totalUpdates = $derived(patch.updates.length);
     const securityUpdates = $derived(patch.securityUpdates);
@@ -128,7 +129,7 @@
     );
 
     async function reloadState(): Promise<void> {
-        const body = await requestJson<{ patch: PatchState }>(urls.state, { method: 'POST' });
+        const body = await requestJson<{ patch: PatchState }>(urls.state, { method: 'POST', quiet: true });
         if (body) {
             patch = body.patch;
         }
@@ -186,10 +187,8 @@
 
     /** An action that starts a remote process answers {activityId}, or {toast} when it did not start. */
     async function startProcess(url: string, data: Record<string, unknown> = {}): Promise<boolean> {
-        const body = await requestJson<{ activityId?: number; toast?: JsonToast }>(url, { method: 'POST', data });
-        if (body?.toast) {
-            toast(body.toast.type, body.toast.title, body.toast.description ?? '');
-        }
+        const body = await requestJson<{ activityId?: number; toast?: ServerToast }>(url, { method: 'POST', data });
+        showToast(body?.toast);
         if (body?.activityId !== undefined) {
             activityUrl = `${serverLayout.urls.activity}/${body.activityId}`;
             logsOpen = true;
@@ -204,10 +203,8 @@
     async function loadAutomaticUpdatesLog(): Promise<void> {
         loadingLog = true;
         try {
-            const body = await requestJson<{ log?: string; toast?: JsonToast }>(urls.autoUpdatesLog, { method: 'POST' });
-            if (body?.toast) {
-                toast(body.toast.type, body.toast.title, body.toast.description ?? '');
-            }
+            const body = await requestJson<{ log?: string; toast?: ServerToast }>(urls.autoUpdatesLog, { method: 'POST' });
+            showToast(body?.toast);
             if (body?.log !== undefined) {
                 automaticUpdatesLog = body.log;
             }
@@ -217,10 +214,8 @@
     }
 
     async function postWithToast(url: string, data: Record<string, unknown> = {}): Promise<void> {
-        const body = await requestJson<{ toast?: JsonToast }>(url, { method: 'POST', data });
-        if (body?.toast) {
-            toast(body.toast.type, body.toast.title, body.toast.description ?? '');
-        }
+        const body = await requestJson<{ toast?: ServerToast }>(url, { method: 'POST', data });
+        showToast(body?.toast);
     }
 
     async function updateSelected(): Promise<true> {

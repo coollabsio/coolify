@@ -9,6 +9,7 @@
     import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { formState } from '@/lib/formState.svelte';
     import { onPropReload } from '@/lib/propReload';
 
     type SwarmForm = {
@@ -22,19 +23,11 @@
         sectionProps: { canUpdate: boolean; deprecation: string; form: SwarmForm; url: string };
     } = $props();
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<SwarmForm>({ ...sectionProps.form });
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<SwarmForm>({ ...sectionProps.form });
+    const { form, isDirty, isFormDirty, load } = formState(() => sectionProps.form);
     let saving = $state(false);
 
-    onPropReload('sectionProps', () => {
-        form = { ...sectionProps.form };
-        snapshot = { ...sectionProps.form };
-    });
+    onPropReload('sectionProps', () => load());
 
-    const isDirty = (field: keyof SwarmForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived((Object.keys(form) as (keyof SwarmForm)[]).some(isDirty));
     const disabled = $derived(!sectionProps.canUpdate);
 
     const placementOptions: ListboxOption[] = [
@@ -50,7 +43,7 @@
 </script>
 
 <form onsubmit={(event) => { event.preventDefault(); save(); }} class="application-settings-form flex flex-col gap-6">
-    <UnsavedBar dirty={formDirty} {saving} onsave={save} />
+    <UnsavedBar dirty={isFormDirty()} {saving} onsave={save} />
 
     <SettingsSection title="Swarm configuration" description="Legacy placement and replica settings for Docker Swarm deployments.">
         {#snippet actions()}

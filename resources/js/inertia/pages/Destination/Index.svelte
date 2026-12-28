@@ -4,6 +4,8 @@
     import CreateForm, { type CreateDestinationProps } from '@/components/destination/CreateForm.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Empty from '@/components/ui/Empty.svelte';
+    import ListSearchControls from '@/components/ui/ListSearchControls.svelte';
+    import ListSearchEmpty from '@/components/ui/ListSearchEmpty.svelte';
     import Modal from '@/components/ui/Modal.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
@@ -15,32 +17,14 @@
 
     const viewModeKey = 'coolify-destinations-view';
     // Blade: localStorage.getItem(...) || 'table'; any other stored value shows neither view, as on Livewire.
-    let viewMode = $state<string>(localStorage.getItem(viewModeKey) || 'table');
+    let viewMode = $state((localStorage.getItem(viewModeKey) || 'table') as ViewMode);
     let search = $state('');
-    // Blade: x-model.debounce.150ms (livewire/shared/list-search-controls.blade.php).
-    let searchTimer: ReturnType<typeof setTimeout> | undefined;
-    function onSearchInput(event: Event & { currentTarget: HTMLInputElement }): void {
-        const value = event.currentTarget.value;
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => (search = value), 150);
-    }
-    $effect(() => () => clearTimeout(searchTimer));
 
     const typeLabel = (destination: Destination): string => (destination.isSwarm ? 'Docker Swarm' : 'Standalone Docker');
     const query = $derived(search.trim().toLowerCase());
     const matches = (destination: Destination): boolean =>
         !query || [destination.name, destination.server, typeLabel(destination)].some((value) => value.toLowerCase().includes(query));
     const matchCount = $derived(destinations.filter(matches).length);
-
-    function setViewMode(mode: ViewMode): void {
-        viewMode = mode;
-        localStorage.setItem(viewModeKey, mode);
-    }
-
-    const views: [ViewMode, string, string][] = [
-        ['table', 'Table view', 'unordered-list'],
-        ['grid', 'Grid view', 'grid'],
-    ];
 </script>
 
 <div class="application-settings-form w-full">
@@ -73,35 +57,7 @@
             iconName="destinations" />
     {:else}
         <div>
-            <!-- livewire/shared/list-search-controls.blade.php -->
-            <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div class="w-full sm:max-w-sm">
-                    <div class="table-search relative min-w-0 w-full">
-                        <input type="search" placeholder="Search destinations" aria-label="Search destinations" value={search} oninput={onSearchInput}
-                            class="input w-full pl-8! h-8! rounded-lg! border-neutral-200! bg-white! py-0! pr-8! text-[12px]! shadow-none! placeholder:text-neutral-400 focus:border-accent! focus:ring-0! dark:border-white/[0.08]! dark:bg-white/[0.035]! dark:text-fg! dark:placeholder:text-fg-faint" />
-                        <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5">
-                            <Reicon name="search" class="size-3.5 text-neutral-400 dark:text-fg-faint" />
-                        </div>
-                        <button onclick={() => { clearTimeout(searchTimer); search = ''; }} type="button" style:display={search ? null : 'none'}
-                            class="absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg"
-                            aria-label="Clear search">
-                            <Reicon name="x" class="size-3" />
-                        </button>
-                    </div>
-                </div>
-                <!-- components/canvas-view-toggle.blade.php: an icon button that switches to the other view. -->
-                <div class="view-toggle">
-                    <span class="flex w-7.5 shrink-0">
-                        {#each views as [mode, label, icon] (mode)}
-                            <button type="button" onclick={() => setViewMode(mode)} style:display={viewMode !== mode ? null : 'none'}
-                                class="relative flex h-7.5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12px] font-medium transition-colors text-neutral-400 hover:bg-neutral-100 hover:text-black dark:hover:text-white w-7.5 justify-center px-0!"
-                                title={label} aria-label={label}>
-                                <Reicon name={icon} class="size-3.5" />
-                            </button>
-                        {/each}
-                    </span>
-                </div>
-            </div>
+            <ListSearchControls placeholder="Search destinations" bind:search bind:viewMode {viewModeKey} />
 
             <div style:display={viewMode === 'grid' ? null : 'none'} class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {#each destinations as destination (destination.uuid)}
@@ -141,12 +97,9 @@
                     </AppLink>
                 {/each}
             </div>
-            <!-- livewire/shared/list-search-empty.blade.php -->
-            <div style:display={matchCount === 0 ? null : 'none'} class="flex min-h-52 flex-col items-center justify-center rounded-xl border border-neutral-200 bg-white px-6 text-center dark:border-white/[0.08] dark:bg-white/[0.05]">
-                <Reicon name="search" class="mb-3 size-6 text-neutral-300 dark:text-fg-faint" />
-                <p class="text-[13px] font-medium">No matching destinations</p>
-                <p class="mt-1 text-[12px] text-neutral-500 dark:text-fg-dim">Try a different search.</p>
-            </div>
+            {#if matchCount === 0}
+                <ListSearchEmpty title="No matching destinations" />
+            {/if}
         </div>
     {/if}
 </div>

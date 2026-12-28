@@ -6,7 +6,7 @@
     // again; the checked file is client state here, like the entangled Alpine state of the Livewire form.
     import { untrack } from 'svelte';
     import ActivityLog from '@/components/server/ActivityLog.svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import { sectionRequest } from '@/components/resource/section';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';

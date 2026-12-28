@@ -26,7 +26,7 @@
     import { untrack } from 'svelte';
     import type { TransitionConfig } from 'svelte/transition';
     import { portal } from '@/lib/portal';
-    import { trapFocus } from '@/lib/focusTrap';
+    import { trap } from '@/lib/focusTrap';
     import { easeIn, easeOut, opacity } from '@/lib/transitions';
     import Loading from './Loading.svelte';
     import Reicon from './Reicon.svelte';
@@ -66,10 +66,6 @@
             easing,
             css: (t) => `opacity: ${t}; transform: translateY(${(1 - t) * 0.5}rem)${scales ? ` scale(${0.95 + 0.05 * t})` : ''}`,
         };
-    }
-
-    function trap(node: HTMLElement): { destroy(): void } {
-        return { destroy: trapFocus(node) };
     }
 </script>
 

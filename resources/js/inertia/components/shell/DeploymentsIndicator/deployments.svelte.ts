@@ -1,5 +1,6 @@
 import { listenTeamEvent } from '@/components/server/api';
 import { livePoll } from '@/lib/livePoll';
+import { sendJson } from '@/lib/http';
 
 /**
  * The active deployments of the session team (Web\ShellController::deployments()), shared by both copies of
@@ -31,21 +32,13 @@ async function load(): Promise<void> {
     controller?.abort();
     const current = new AbortController();
     controller = current;
-    try {
-        const response = await fetch(URL, {
-            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-            signal: current.signal,
-        });
-        if (response.ok) {
-            const body = (await response.json()) as { deployments: ActiveDeployment[] };
-            activeDeployments.list = body.deployments;
-        }
-    } catch {
-        // Aborted or offline: keep the last list, as a failed Livewire poll does.
-    } finally {
-        if (controller === current) {
-            controller = null;
-        }
+    const { ok, body } = await sendJson<{ deployments: ActiveDeployment[] }>(URL, { signal: current.signal });
+    // Aborted or offline: keep the last list, as a failed Livewire poll does.
+    if (ok && body) {
+        activeDeployments.list = body.deployments;
+    }
+    if (controller === current) {
+        controller = null;
     }
 }
 

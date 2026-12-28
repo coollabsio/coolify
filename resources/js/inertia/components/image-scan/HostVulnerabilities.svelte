@@ -64,11 +64,12 @@
     //   activityUrl  serverLayout.urls.activity (append /{activityId}) for the package update logs
     //   urls         host: GET state (+ /export, /scan, /update-package); reboot and removeUnused: the endpoints of the
     //                Patching page (ServerSecurityPatchesController)
-    import { page } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import { livePoll } from '@/lib/livePoll';
     import ActivityLog from '@/components/server/ActivityLog.svelte';
-    import { listenTeamEvent, requestJson, showToasts, type ServerToast } from '@/components/server/api';
+    import { listenTeamEvent } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
+    import { currentTeamId } from '@/lib/realtime';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -82,7 +83,7 @@
     import TablePagination from '@/components/ui/TablePagination.svelte';
     import TableSearch from '@/components/ui/table/Search.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
-    import { toast, type ToastType } from '@/lib/toast';
+    import { showToasts, toast, showToast, showAnswerToasts, type ServerToast } from '@/lib/toast';
     import ErrorLog from './ErrorLog.svelte';
     import ExportMenu from './ExportMenu.svelte';
     import SeverityBadge from './SeverityBadge.svelte';
@@ -119,14 +120,14 @@
         return params.toString();
     }
 
-    async function load(): Promise<void> {
+    async function load(quiet = false): Promise<void> {
         const id = ++requestId;
         loading = true;
         try {
-            const next = await requestJson<HostState>(`${urls.host}?${query()}`);
+            const next = await requestJson<HostState>(`${urls.host}?${query()}`, { quiet });
             if (next && id === requestId) {
                 data = next;
-                list = { ...next.state };
+                list = { ...next.state, search: list.search };
             }
         } finally {
             if (id === requestId) {
@@ -166,45 +167,38 @@
         logsOpen = true;
     }
 
-    type JsonToast = { type: ToastType; title: string; description?: string };
-
     /** An action that starts a remote process answers {activityId}, or a toast when it did not start. */
     async function startProcess(url: string, payload: Record<string, unknown> = {}): Promise<void> {
-        const answer = await requestJson<{ activityId?: number; toast?: JsonToast; toasts?: ServerToast[] }>(url, { method: 'POST', data: payload });
+        const answer = await requestJson<{ activityId?: number; toast?: ServerToast; toasts?: ServerToast[] }>(url, { method: 'POST', data: payload });
         if (answer?.activityId !== undefined) {
             openLogs(answer.activityId);
             return;
         }
-        if (answer?.toast) {
-            toast(answer.toast.type, answer.toast.title, answer.toast.description ?? '');
-        }
-        showToasts(answer?.toasts);
+        showAnswerToasts(answer);
     }
 
     async function reboot(): Promise<void> {
-        const answer = await requestJson<{ toast?: JsonToast }>(urls.reboot, { method: 'POST' });
-        if (answer?.toast) {
-            toast(answer.toast.type, answer.toast.title, answer.toast.description ?? '');
-        }
+        const answer = await requestJson<{ toast?: ServerToast }>(urls.reboot, { method: 'POST' });
+        showToast(answer?.toast);
     }
 
     const updatePackage = (pkg: string): Promise<void> => startProcess(`${urls.host}/update-package`, { package: pkg });
 
     // HostVulnerabilities::scanFinished(): the scan of this server (or of an unknown server) finished. ImageScanUpdated
     // of this server: the scanner of the server changed its state (PrepareImageScannerJob).
-    const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
+    const teamId = $derived(currentTeamId());
     $effect(() => {
         const id = teamId;
         return untrack(() => {
             const stops = [
                 listenTeamEvent(id, 'ServerPatchCheckFinished', (event) => {
                     if (event.serverUuid === null || event.serverUuid === undefined || event.serverUuid === serverUuid) {
-                        load();
+                        load(true);
                     }
                 }),
                 listenTeamEvent(id, 'ImageScanUpdated', (event) => {
                     if (event.resourceUuid === serverUuid) {
-                        load();
+                        load(true);
                     }
                 }),
             ];
@@ -218,7 +212,7 @@
         if (!data.hostScanRunning) {
             return;
         }
-        return untrack(() => livePoll({ refresh: load, interval: 10_000 }));
+        return untrack(() => livePoll({ refresh: () => load(true), interval: 10_000 }));
     });
 
     const summary = $derived(data.summary);

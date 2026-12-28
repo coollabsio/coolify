@@ -2,12 +2,15 @@
     // livewire/fleet/usage.blade.php (Web\Fleet\UsageController, App\Services\Dashboard\FleetUsageRows): the Usage
     // tab of the dashboard. The first render has the stored values only; the page then reads the live values once
     // (wire:init="loadLive"). The page has every row of the team and applies the search and status filter itself.
-    import DashboardTabs, { type DashboardTab } from '@/components/dashboard/DashboardTabs.svelte';
-    import { requestJson } from '@/components/server/api';
+    import type { DashboardTab } from '@/components/dashboard/DashboardTabs.svelte';
+    import FleetHeading from '@/components/fleet/FleetHeading.svelte';
+    import { replaceQuery } from '@/components/fleet/list.svelte';
+    import { requestJson } from '@/lib/http';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Helper from '@/components/ui/Helper.svelte';
     import TableFilter from '@/components/ui/table/Filter.svelte';
+    import FilterOption from '@/components/ui/table/FilterOption.svelte';
     import TableSearch from '@/components/ui/table/Search.svelte';
     import TableToolbar from '@/components/ui/table/Toolbar.svelte';
 
@@ -47,7 +50,7 @@
 
     $effect(() => {
         let cancelled = false;
-        requestJson<UsageState>(urls.live).then((next) => {
+        requestJson<UsageState>(urls.live, { quiet: true }).then((next) => {
             if (next && !cancelled) {
                 data = next;
             }
@@ -69,13 +72,7 @@
             query.set('search', searchText);
         }
         statuses.forEach((status, index) => query.set(`statuses[${index}]`, status));
-        for (const [key, value] of new URLSearchParams(window.location.search)) {
-            if (key !== 'search' && !key.startsWith('statuses')) {
-                query.append(key, value);
-            }
-        }
-        const string = query.toString();
-        window.history.replaceState(window.history.state, '', `${window.location.pathname}${string ? `?${string}` : ''}`);
+        replaceQuery(query, ['search', 'statuses']);
     });
 
     function toggleStatus(status: string): void {
@@ -86,9 +83,6 @@
     const muted = 'text-[11px] text-neutral-500 dark:text-fg-faint';
     const link = 'text-[12px] font-medium text-neutral-800 underline decoration-neutral-400/40 underline-offset-4 transition-colors hover:text-neutral-950 hover:decoration-current dark:text-fg dark:decoration-white/25 dark:hover:decoration-current';
     const dot = { success: 'bg-emerald-500', warning: 'bg-orange-500 dark:bg-warning', error: 'bg-red-500 dark:bg-red-400' };
-    const checkboxClass = (selected: boolean): string => selected
-        ? 'flex size-4 shrink-0 items-center justify-center rounded-[5px] border border-coollabs bg-coollabs text-white dark:border-brand dark:bg-brand dark:text-white'
-        : 'flex size-4 shrink-0 items-center justify-center rounded-[5px] border border-neutral-300 bg-white dark:border-white/[0.14] dark:bg-white/[0.045]';
     // Neutral below 70%, warning up to the error level, error from it.
     const barColor = (percent: number, errorAt: number): string => percent >= errorAt
         ? 'bg-red-500 dark:bg-red-400'
@@ -130,17 +124,11 @@
 {/snippet}
 
 <div class="flex w-full min-w-0 flex-col gap-6">
-    <DashboardTabs tabs={dashboardTabs} active="usage" />
-
-    <div class="min-w-0">
-        <div class="flex items-center gap-2">
-            <h1 class="min-w-0 text-[24px]! leading-7! font-semibold! tracking-tight!">Usage</h1>
+    <FleetHeading tabs={dashboardTabs} active="usage" title="Usage" description="CPU, memory, disk, and load of each server of your team.">
+        {#snippet help()}
             <Helper label="About usage data" helper="CPU and memory over the last hour, from the last Sentinel report. Coolify reads them now from servers with an older Sentinel. Live values are on the Metrics page." />
-        </div>
-        <p class="mt-1 text-[13px] text-neutral-500 dark:text-fg-dim">
-            CPU, memory, disk, and load of each server of your team.
-        </p>
-    </div>
+        {/snippet}
+    </FleetHeading>
 
     <div class="min-w-0 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
         {#if data.hasServers}
@@ -153,21 +141,9 @@
                     {#snippet children()}
                         <span class={groupLabel}>Status</span>
                         {#each statusOptions as option (option.value)}
-                            {@const selected = statuses.includes(option.value)}
-                            <button type="button" class="listbox-option" role="option" aria-selected={selected ? 'true' : 'false'}
-                                onclick={() => toggleStatus(option.value)}>
+                            <FilterOption selected={statuses.includes(option.value)} count={statusCounts[option.value] ?? 0} onclick={() => toggleStatus(option.value)}>
                                 <span class="truncate">{option.label}</span>
-                                <span class="flex shrink-0 items-center gap-2">
-                                    <span class="text-[11px] tabular-nums text-neutral-500 dark:text-fg-faint">{(statusCounts[option.value] ?? 0).toLocaleString('en-US')}</span>
-                                    <span class={checkboxClass(selected)}>
-                                        {#if selected}
-                                            <svg class="size-3" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                                                <path d="m2.25 6.15 2.35 2.3 5.15-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-                                            </svg>
-                                        {/if}
-                                    </span>
-                                </span>
-                            </button>
+                            </FilterOption>
                         {/each}
                     {/snippet}
                 </TableFilter>

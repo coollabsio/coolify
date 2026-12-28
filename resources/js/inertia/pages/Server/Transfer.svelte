@@ -26,7 +26,7 @@
     // and the server answers with the page; a running transfer refreshes every 5 s (refreshMigration()).
     import { router } from '@inertiajs/svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import type { ServerLayoutData } from '@/components/server/types';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
@@ -114,7 +114,7 @@
             if (document.visibilityState !== 'visible') {
                 return;
             }
-            const next = await requestJson<TransferState>(urls.status);
+            const next = await requestJson<TransferState>(urls.status, { quiet: true });
             if (next) {
                 transferState = next;
                 lastWarnings = next.migration?.warnings ?? lastWarnings;

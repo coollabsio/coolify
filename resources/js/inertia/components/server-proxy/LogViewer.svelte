@@ -28,10 +28,13 @@
         type LogLevel,
         type LogLine,
     } from '../../../runtime-logs.js';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
+    import DownloadLogOption from '@/components/shared/DownloadLogOption.svelte';
     import Loading from '@/components/ui/Loading.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
+    import { fileTimestamp, saveFile } from '@/lib/saveFile';
+    import { scrollUpHandlers } from '@/lib/scrollUp';
     import { toast } from '@/lib/toast';
     import { copyTextToClipboard } from '../../../clipboard.js';
 
@@ -77,7 +80,6 @@
     let searchDebounce: ReturnType<typeof setTimeout> | undefined;
     let destroyed = false;
     let isScrolling = false;
-    let lastTouchY = 0;
 
     const findShortcutLabel = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘F' : 'Ctrl+F';
     let numberOfLines = $state<number | null>(100);
@@ -248,8 +250,8 @@
         };
     }
 
-    async function fetchLogs(data: Record<string, unknown>): Promise<string | null> {
-        const body = await requestJson<{ logs: string; lines: number }>(urls.logs, { method: 'POST', data: { ...params, lines: numberOfLines, ...data } });
+    async function fetchLogs(data: Record<string, unknown>, quiet = false): Promise<string | null> {
+        const body = await requestJson<{ logs: string; lines: number }>(urls.logs, { method: 'POST', data: { ...params, lines: numberOfLines, ...data }, quiet });
         if (!body) {
             return null;
         }
@@ -259,13 +261,13 @@
         return body.logs;
     }
 
-    async function refresh(): Promise<void> {
+    async function refresh(quiet = false): Promise<void> {
         if (loading) {
             return;
         }
         loading = true;
         try {
-            replaceLines(await fetchLogs({}));
+            replaceLines(await fetchLogs({}, quiet));
         } finally {
             loading = false;
             tick().then(() => updateVirtualizer());
@@ -340,12 +342,12 @@
         }
         const since = sinceArgument();
         if (!since) {
-            await refresh();
+            await refresh(true);
             return;
         }
         loading = true;
         try {
-            const output = await fetchLogs({ since });
+            const output = await fetchLogs({ since }, true);
             if (destroyed || !streamLogs || output === null) {
                 return;
             }
@@ -464,20 +466,6 @@
         });
     }
 
-    function downloadText(content: string, filename: string): void {
-        const blob = new Blob([content], { type: 'text/plain' });
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement('a');
-        anchor.href = url;
-        anchor.download = filename;
-        anchor.click();
-        URL.revokeObjectURL(url);
-    }
-
-    function fileTimestamp(): string {
-        return new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
-    }
-
     async function exportLogs(url: string): Promise<string | null> {
         const body = await requestJson<{ logs: string }>(url, { method: 'POST', data: { ...params, lines: numberOfLines, timestamps: showTimeStamps, hide_secrets: hideSecrets } });
         return body ? body.logs : null;
@@ -513,7 +501,7 @@
         }
         let id = 0;
         const exported = filterLogLines(parseLogLines(logs, () => ++id), logFilters, searchQuery);
-        downloadText(visibleText(exported) + '\n', `${container}-logs-${fileTimestamp()}.txt`);
+        saveFile(visibleText(exported) + '\n', `${container}-logs-${fileTimestamp()}.txt`);
     }
 
     async function downloadAllLogs(close: () => void): Promise<void> {
@@ -523,7 +511,7 @@
             if (!logs) {
                 return;
             }
-            downloadText(logs, `${container}-all-logs-${fileTimestamp()}.txt`);
+            saveFile(logs, `${container}-all-logs-${fileTimestamp()}.txt`);
             toast('success', 'Success', 'All logs downloaded.');
         } finally {
             downloadingAllLogs = false;
@@ -586,29 +574,6 @@
         updateVirtualizer();
         if (alwaysScroll) {
             scrollToBottom();
-        }
-    }
-
-    function handleWheel(event: WheelEvent): void {
-        if (alwaysScroll && event.deltaY < 0) {
-            alwaysScroll = false;
-        }
-    }
-
-    function handleTouchMove(event: TouchEvent): void {
-        if (!alwaysScroll) {
-            return;
-        }
-        const currentY = event.touches[0].clientY;
-        if (currentY > lastTouchY) {
-            alwaysScroll = false;
-        }
-        lastTouchY = currentY;
-    }
-
-    function handleKeyScroll(event: KeyboardEvent): void {
-        if (alwaysScroll && ['ArrowUp', 'PageUp', 'Home'].includes(event.key)) {
-            alwaysScroll = false;
         }
     }
 
@@ -797,20 +762,7 @@
                                             <button type="button" role="menuitem" class="listbox-option" onclick={() => downloadLogs(close)}>
                                                 <span class="flex-1 text-left">Download logs</span>
                                             </button>
-                                            <button type="button" role="menuitem" onclick={() => downloadAllLogs(close)} disabled={downloadingAllLogs}
-                                                class={['listbox-option', downloadingAllLogs && 'opacity-50 cursor-not-allowed']}>
-                                                {#if !downloadingAllLogs}
-                                                    <span class="flex-1 text-left">Download all logs</span>
-                                                {:else}
-                                                    <span class="flex items-center gap-2">
-                                                        <svg class="w-4 h-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                                                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                                        </svg>
-                                                        Downloading...
-                                                    </span>
-                                                {/if}
-                                            </button>
+                                            <DownloadLogOption label="Download all logs" downloading={downloadingAllLogs} onclick={() => downloadAllLogs(close)} />
                                         </div>
                                     {/snippet}
                                 </TableDropdown>
@@ -819,8 +771,8 @@
                     </div>
                 </div>
                 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
-                <div id="logsContainer" bind:this={viewport} onscroll={handleScroll} onwheel={handleWheel}
-                    ontouchstart={(event) => (lastTouchY = event.touches[0].clientY)} ontouchmove={handleTouchMove} onkeydown={handleKeyScroll} tabindex="0"
+                <div id="logsContainer" bind:this={viewport} onscroll={handleScroll}
+                    {...scrollUpHandlers(() => (alwaysScroll = false))} tabindex="0"
                     class={['runtime-log-viewport logs-viewer-viewport relative flex min-w-0 w-full flex-col overflow-x-hidden overflow-y-auto scrollbar', fullscreen ? 'flex-1' : fill ? 'min-h-0 flex-1' : 'max-h-[min(40rem,70dvh)] sm:max-h-[40rem]']}>
                     {#if loading && lineCount === 0}
                         <div class="runtime-log-loading" role="status">

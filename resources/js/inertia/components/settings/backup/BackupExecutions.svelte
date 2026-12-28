@@ -30,101 +30,47 @@
 <script lang="ts">
     // livewire/project/database/backup-executions.blade.php: the runs of the schedule, ten per page. The first
     // page refreshes every 5 seconds and on BackupCreated of the team channel, like the Livewire list.
-    import { keepSvelteUi } from '@/lib/shell.svelte';
-    import { page } from '@inertiajs/svelte';
-    import { onDestroy } from 'svelte';
     import type { BackupPageUrls } from './BackupSchedule.svelte';
+    import { download as startDownload } from '@/components/backups/download';
+    import { cleanupFailedBackups, refreshExecutions } from '@/components/backups/executions';
+    import CleanupMenu from '@/components/backups/CleanupMenu.svelte';
     import CopyButton from '@/components/ui/CopyButton.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
-    import RowAction from '@/components/ui/table/RowAction.svelte';
-    import RowActions from '@/components/ui/table/RowActions.svelte';
     import { submitConfirmation, type ConfirmationPayload, type ConfirmationResult } from '@/lib/confirmation';
-    import { toast, type ToastType } from '@/lib/toast';
-    import { listenTeamEvent } from '@/components/server/api';
-    import { livePoll } from '@/lib/livePoll';
     import { onPropReload } from '@/lib/propReload';
+    import { requestJson } from '@/lib/http';
 
     let { initial, urls, s3Downloads }: { initial: ExecutionsPage; urls: BackupPageUrls; s3Downloads: boolean } = $props();
 
     // svelte-ignore state_referenced_locally (the first page of mount())
     let data = $state<ExecutionsPage>(initial);
-    let destroyed = false;
 
     const showPrev = $derived(data.skip > 0);
     const showNext = $derived(data.executions.length >= data.take);
 
-    function headers(): Record<string, string> {
-        return {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-        };
-    }
-
-    async function load(skip = data.skip): Promise<void> {
-        const response = await fetch(`${urls.executions}?skip=${skip}`, { headers: headers(), credentials: 'same-origin' });
-        if (response.ok && !destroyed) {
-            data = (await response.json()) as ExecutionsPage;
+    async function load(skip = data.skip, quiet = false): Promise<void> {
+        const next = await requestJson<ExecutionsPage>(`${urls.executions}?skip=${skip}`, { quiet });
+        if (next && !isDestroyed()) {
+            data = next;
         }
     }
 
-    // wire:poll.5000ms on the first page only, and BackupCreated on the team channel (refreshBackupExecutions()). A
-    // running execution has no event for its running time or for a crashed job, so it keeps the 5 s poll.
-    const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
-    const stopPolling = livePoll({
-        refresh: () => {
-            if (data.skip === 0) {
-                void load(0);
-            }
-        },
-        interval: 5000,
-        listen: (refresh) => [listenTeamEvent(teamId, 'BackupCreated', refresh)],
-        keepPolling: () => data.executions.some((execution) => execution.status === 'running'),
+    const isDestroyed = refreshExecutions({
+        canRefresh: () => data.skip === 0,
+        refresh: () => load(0, true),
+        statuses: () => data.executions,
     });
 
     // A reload of the executions (for example after "Back up now"). It reads the list again, because BackupCreated can
     // bring a newer list than the prop while the reload runs.
     onPropReload('executions', () => {
         if (data.skip === 0) {
-            void load(0);
+            void load(0, true);
         }
     });
-
-    onDestroy(() => {
-        destroyed = true;
-        stopPolling();
-    });
-
-    async function postJson(url: string, body: Record<string, unknown> = {}): Promise<{ ok: boolean; body: Record<string, unknown> }> {
-        const response = await fetch(url, { method: 'POST', headers: headers(), credentials: 'same-origin', body: JSON.stringify(body) });
-
-        return { ok: response.ok, body: (await response.json().catch(() => ({}))) as Record<string, unknown> };
-    }
-
-    function showToast(body: Record<string, unknown>): void {
-        const bodyToast = body.toast as { type: ToastType; title: string; description?: string } | undefined;
-        if (bodyToast) {
-            toast(bodyToast.type, bodyToast.title, bodyToast.description);
-        } else if (typeof body.message === 'string') {
-            toast('error', 'Error', body.message);
-        }
-    }
-
-    // An error keeps the confirmation dialog open.
-    async function cleanupFailed(): Promise<ConfirmationResult> {
-        const result = await postJson(urls.cleanupFailed);
-        showToast(result.body);
-        if (!result.ok) {
-            throw new Error('The cleanup of the failed backups failed.');
-        }
-        await load();
-
-        return true;
-    }
 
     // A confirmation dialog: the endpoint answers with a toast; the list then reloads its current page.
     async function confirm(url: string, payload: ConfirmationPayload, extra: Record<string, unknown> = {}): Promise<ConfirmationResult> {
@@ -137,39 +83,13 @@
     }
 
     // download_file(): without the instance download S3 storage the browser opens the download route.
-    async function download(id: number): Promise<void> {
-        if (!s3Downloads) {
-            window.open(`/download/backup/${id}`, '_blank');
-
-            return;
-        }
-        const result = await postJson(urls.download, { executionId: id });
-        showToast(result.body);
-        if (typeof result.body.url === 'string') {
-            window.location.href = keepSvelteUi(result.body.url);
-        } else if (typeof result.body.downloadId === 'string') {
-            void waitForDownload(result.body.downloadId);
-        }
-    }
-
-    // checkDownloads(), polled every 3 seconds while the download is prepared.
-    async function waitForDownload(downloadId: string): Promise<void> {
-        while (!destroyed) {
-            await new Promise((resolve) => setTimeout(resolve, 3000));
-            const response = await fetch(`${urls.downloadStatus}?id=${encodeURIComponent(downloadId)}`, { headers: headers(), credentials: 'same-origin' });
-            const body = (await response.json().catch(() => ({}))) as { status?: string; url?: string; message?: string };
-            if (body.status === 'ready' && body.url) {
-                window.location.href = keepSvelteUi(body.url);
-
-                return;
-            }
-            if (body.status === 'failed') {
-                toast('error', 'Error', body.message ?? '');
-
-                return;
-            }
-        }
-    }
+    const download = (id: number): Promise<void> => startDownload({
+        direct: s3Downloads ? null : `/download/backup/${id}`,
+        url: urls.download,
+        data: { executionId: id },
+        statusUrl: urls.downloadStatus,
+        isDestroyed,
+    });
 </script>
 
 <div>
@@ -179,30 +99,7 @@
                 <h2>Executions</h2>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-                <RowActions button>
-                    {#snippet danger()}
-                        <ModalConfirmation title="Cleanup Failed Backup Entries?" isErrorButton buttonFullWidth
-                            actions={['Permanently delete the execution records of failed backups, with their error messages.', 'Backup files are not changed.']}
-                            confirmationText="cleanup failed backups"
-                            confirmationLabel="Type cleanup failed backups to confirm."
-                            shortConfirmationLabel="Confirmation" confirmWithPassword={false} step2ButtonText="Delete entries"
-                            onsubmit={cleanupFailed}>
-                            {#snippet trigger()}
-                                <RowAction>Clean failed backups</RowAction>
-                            {/snippet}
-                        </ModalConfirmation>
-                        <ModalConfirmation title="Cleanup Deleted Backup Entries?" isErrorButton buttonFullWidth
-                            actions={['Permanently delete execution records already removed from local storage.', 'Actual backup files are not changed.']}
-                            confirmationText="cleanup deleted backups"
-                            confirmationLabel="Type cleanup deleted backups to confirm."
-                            shortConfirmationLabel="Confirmation" confirmWithPassword={false} step2ButtonText="Delete entries"
-                            onsubmit={(payload) => confirm(urls.cleanupDeleted, payload)}>
-                            {#snippet trigger()}
-                                <RowAction>Clean deleted entries</RowAction>
-                            {/snippet}
-                        </ModalConfirmation>
-                    {/snippet}
-                </RowActions>
+                <CleanupMenu oncleanfailed={() => cleanupFailedBackups(urls.cleanupFailed, load)} oncleandeleted={(payload) => confirm(urls.cleanupDeleted, payload)} />
             </div>
         </div>
 

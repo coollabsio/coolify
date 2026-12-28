@@ -29,10 +29,11 @@
     // bar, confirmations, startup log), the resource meta of the top breadcrumb (status component and star), and the
     // sidebar (components/{application,database,service}/configuration-sidebar.blade.php). The live state comes from
     // ResourceLayoutController (10 s poll and team events), like the Livewire polls and listeners.
-    import { page, router } from '@inertiajs/svelte';
+    import { router } from '@inertiajs/svelte';
     import { onMount, untrack } from 'svelte';
     import ActivityLog from '@/components/server/ActivityLog.svelte';
-    import { listenTeamEvent, requestJson, teleport } from '@/components/server/api';
+    import { listenTeamEvent, teleport } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import LoadingOnButton from '@/components/ui/LoadingOnButton.svelte';
@@ -40,13 +41,14 @@
     import type { ConfirmationPayload } from '@/lib/confirmation';
     import ProcessDialog from '@/components/ui/ProcessDialog.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
+    import StarButton from '@/components/ui/StarButton.svelte';
     import SplitAction from '@/components/ui/SplitAction.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import StatusSummary from '@/components/ui/StatusSummary.svelte';
     import HudChip from '@/components/project-config/HudChip.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
-    import { visit, openPage } from '@/lib/shell.svelte';
-    import { toast } from '@/lib/toast';
+    import { openPage } from '@/lib/shell.svelte';
+    import { toast, showToasts } from '@/lib/toast';
     import ConfigurationChecker from './ConfigurationChecker.svelte';
     import ImageScanGate from './ImageScanGate.svelte';
     import LinksMenu from './LinksMenu.svelte';
@@ -54,6 +56,7 @@
     import ServiceMissingEnvActions from './ServiceMissingEnvActions.svelte';
     import type { ResourceLive } from './types';
     import { onPropReload } from '@/lib/propReload';
+    import { currentTeamId } from '@/lib/realtime';
 
     let {
         layout,
@@ -93,7 +96,7 @@
     const type = $derived(layout.type);
     const status = $derived(live.status || '');
     const exited = $derived(status.startsWith('exited'));
-    const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
+    const teamId = $derived(currentTeamId());
     const statusTitle = $derived(type === 'database' ? 'Database status' : type === 'service' ? 'Service status' : 'Application status');
     const containerName = $derived(type === 'service' ? 'Containers' : live.containerName ?? 'Container');
     const onGeneralPage = $derived(layout.menu.some((group) => group.items.some((item) => item.active && item.key === 'project.application.configuration')));
@@ -120,9 +123,7 @@
         if (!body) {
             return null;
         }
-        for (const item of body.toasts ?? []) {
-            toast(item.type, item.title, item.description ?? '');
-        }
+        showToasts(body.toasts);
         if (body.live) {
             liveOverride = body.live;
         }
@@ -143,7 +144,7 @@
     }
 
     async function refreshLive(): Promise<void> {
-        const body = await requestJson<ResourceLive>(layout.urls.status);
+        const body = await requestJson<ResourceLive>(layout.urls.status, { quiet: true });
         if (body) {
             liveOverride = body;
         }
@@ -154,7 +155,7 @@
 
     /** Heading::checkStatus(): the 10 s poll and ServiceStatusChanged. */
     async function checkStatus(): Promise<void> {
-        const body = await requestJson<{ live: ResourceLive; toasts: ActionAnswer['toasts']; resourceStatuses?: string }>(layout.urls.check, { method: 'POST' });
+        const body = await requestJson<{ live: ResourceLive; toasts: ActionAnswer['toasts']; resourceStatuses?: string }>(layout.urls.check, { method: 'POST', quiet: true });
         if (!body) {
             return;
         }
@@ -213,13 +214,6 @@
         };
     });
 
-    async function toggleStar(): Promise<void> {
-        const body = await requestJson<{ starred: boolean }>(layout.urls.star, { method: 'POST' });
-        if (body) {
-            starred = body.starred;
-        }
-    }
-
     // --- Application ---
 
     async function deploy(forceRebuild = false): Promise<void> {
@@ -274,18 +268,6 @@
         }
     }
 </script>
-
-{#snippet star(key: string)}
-    <button type="button" onclick={toggleStar} data-star={key}
-        title={starred ? 'Remove from the dashboard' : 'Add to the dashboard'}
-        aria-label={starred ? 'Unstar' : 'Star'} aria-pressed={starred ? 'true' : 'false'}
-        class={[
-            'flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-neutral-100 dark:hover:bg-white/[0.05]',
-            starred ? 'text-warning' : 'text-neutral-400 hover:text-black dark:text-fg-faint dark:hover:text-fg',
-        ]}>
-        <Reicon name={starred ? 'star-filled' : 'star'} />
-    </button>
-{/snippet}
 
 {#snippet restartLimit()}
     {#if live.restartLimit}
@@ -494,7 +476,7 @@
     {/if}
 
     <nav class="w-full max-w-none">
-        <div use:teleport={'resource-star-slot-mobile'}>{@render star('mobile')}</div>
+        <div use:teleport={'resource-star-slot-mobile'}><StarButton bind:starred url={layout.urls.star} placement="mobile" /></div>
         {#if layout.configLink}
             <!-- The headings teleport components/project-config/hud-chip.blade.php into the top bar. -->
             <div use:teleport={'configuration-warning-hud-slot'}><div><HudChip configLink={layout.configLink} /></div></div>
@@ -511,7 +493,7 @@
                     {/if}
                 </div>
             </div>
-            {@render star('desktop')}
+            <StarButton bind:starred url={layout.urls.star} placement="desktop" />
         </div>
 
         {#if type !== 'application'}

@@ -3,9 +3,8 @@
     // validates, rate limits, and sends like App\Livewire\Help::submit() and returns the toast to show.
     import Input from '@/components/ui/Input.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
-    import { type ToastType, toast } from '@/lib/toast';
-
-    type FeedbackToast = { type: ToastType; title: string; description: string };
+    import { toast, showToast, type FlashToast } from '@/lib/toast';
+    import { sendJson } from '@/lib/http';
 
     const uid = $props.id();
     // wire:dirty.class of components/forms/input.blade.php and textarea.blade.php.
@@ -26,30 +25,14 @@
         }
         submitting = true;
         synced = { subject, description };
-        const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
-        let result: FeedbackToast | null = null;
-        try {
-            const response = await fetch('/shell/feedback', {
-                method: 'POST',
-                headers: {
-                    Accept: 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-CSRF-TOKEN': token,
-                },
-                body: JSON.stringify({ subject, description }),
-            });
-            result = ((await response.json()) as { toast?: FeedbackToast }).toast ?? null;
-        } catch {
-            result = null;
-        } finally {
-            submitting = false;
-        }
+        const { body } = await sendJson<{ toast?: FlashToast }>('/shell/feedback', { method: 'POST', data: { subject, description } });
+        submitting = false;
+        const result = body?.toast;
         if (!result) {
             toast('error', 'Feedback could not be sent.', 'Please try again later or contact us on Discord.');
             return;
         }
-        toast(result.type, result.title, result.description);
+        showToast(result);
         if (result.type === 'success') {
             subject = '';
             description = '';

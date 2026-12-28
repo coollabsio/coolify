@@ -7,6 +7,7 @@
     import Loading from '@/components/ui/Loading.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import Sparkline from '@/components/analytics/Sparkline.svelte';
+    import { requestJson } from '@/lib/http';
 
     type Range = '24h' | '7d' | '30d';
     type Traffic = {
@@ -35,15 +36,8 @@
     let traffic = $state<Traffic | null>(null);
     let loadingRange = $state<Range | null>(null);
 
-    async function load(range: Range): Promise<void> {
-        try {
-            const response = await fetch(`${url}?range=${range}`, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
-            if (response.ok) {
-                traffic = (await response.json()) as Traffic;
-            }
-        } catch {
-            // Like a failed Livewire request: the panel keeps its data.
-        }
+    async function load(range: Range, quiet = false): Promise<void> {
+        traffic = (await requestJson<Traffic>(`${url}?range=${range}`, { quiet })) ?? traffic;
     }
 
     async function setRange(range: Range): Promise<void> {
@@ -56,7 +50,7 @@
     }
 
     onMount(() => {
-        load('24h');
+        load('24h', true);
     });
 
     const ranges: [Range, string][] = [['24h', '24 hours'], ['7d', '7 days'], ['30d', '30 days']];

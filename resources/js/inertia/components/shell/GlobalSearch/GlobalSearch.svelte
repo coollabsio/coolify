@@ -197,8 +197,9 @@
                 showLoadingSpinner = false;
                 setTimeout(() => searchInput?.focus(), 50);
             })
-            .catch(() => {
+            .catch((error: Error) => {
                 clearTimeout(spinnerTimer);
+                toast('error', 'Error', error.message);
                 modalOpen = false;
                 isLoadingInitialData = false;
                 showLoadingSpinner = false;

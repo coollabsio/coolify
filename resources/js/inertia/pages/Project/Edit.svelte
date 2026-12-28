@@ -1,16 +1,13 @@
 <script lang="ts">
     // livewire/project/edit.blade.php (Livewire\Project\Edit) with livewire/project/delete-project.blade.php
     // (App\Http\Controllers\Web\Project\ProjectEditController). Like Livewire, a failed save is an error toast.
-    import { router } from '@inertiajs/svelte';
-    import type { RequestPayload } from '@inertiajs/core';
-    import { squareAvatar } from '@/components/profile/avatar';
-    import Button from '@/components/ui/Button.svelte';
+    import ImageUpload from '@/components/profile/ImageUpload.svelte';
     import Input from '@/components/ui/Input.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
-    import { onPropReload } from '@/lib/propReload';
+    import { detailsForm } from '@/lib/detailsForm.svelte';
 
     type Fields = { name: string; description: string | null };
 
@@ -21,79 +18,11 @@
         urls: { update: string; icon: string; destroy: string };
     } = $props();
 
-    const fieldsOf = (source: Fields): Fields => ({ name: source.name, description: source.description });
-    // The form, and the values that the server has (the Livewire snapshot that wire:dirty compares with).
-    // svelte-ignore state_referenced_locally
-    let form = $state(fieldsOf(project));
-    // svelte-ignore state_referenced_locally
-    let synced = $state({ ...form });
-    // wire:loading.attr="disabled" of x-forms.input: the fields are disabled while a request runs.
-    let busy = $state(false);
-    const isDirty = (field: keyof Fields): boolean => (form[field] ?? '') !== (synced[field] ?? '');
-    const dirty = $derived(isDirty('name') || isDirty('description'));
-
-    onPropReload('project', () => {
-        const next = values ? { ...form, ...normalize(values) } : fieldsOf(project);
-        form = next;
-        synced = { ...next };
-    });
-
-    function normalize(input: Partial<Record<keyof Fields, unknown>>): Partial<Fields> {
-        const result: Partial<Fields> = {};
-        if (typeof input.name === 'string') {
-            result.name = input.name;
-        }
-        if (input.description === null || typeof input.description === 'string') {
-            result.description = input.description;
-        }
-        return result;
-    }
-
-    function send(method: 'post' | 'delete', url: string, data: RequestPayload, forceFormData = false, onFinish: () => void = () => {}): void {
-        busy = true;
-        synced = { ...form };
-        const options = { preserveScroll: true, preserveState: true, forceFormData, onFinish: () => { busy = false; onFinish(); } };
-        if (method === 'delete') {
-            router.delete(url, { ...options, data });
-        } else {
-            router.post(url, data, options);
-        }
-    }
+    const details = detailsForm('project', (): Fields => ({ name: project.name, description: project.description }), () => values);
+    const { form, isDirty, isFormDirty, send } = details;
 
     function submit(): void {
         send('post', urls.update, { ...form });
-    }
-
-    // Icon: the browser crops and compresses the picture (the Alpine prepareIcon() of the Blade view).
-    let iconInput = $state<HTMLInputElement>();
-    let processing = $state(false);
-    let uploadError = $state<string | null>(null);
-
-    async function prepareIcon(event: Event & { currentTarget: HTMLInputElement }): Promise<void> {
-        const target = event.currentTarget;
-        const file = target.files?.[0];
-        if (!file) {
-            return;
-        }
-        processing = true;
-        uploadError = null;
-        try {
-            const compressed = await squareAvatar(file, 'project-icon.jpg');
-            router.post(urls.icon, { icon: compressed }, {
-                forceFormData: true,
-                preserveScroll: true,
-                preserveState: true,
-                onError: () => (uploadError = 'The image could not be uploaded.'),
-                onNetworkError: () => {
-                    uploadError = 'The image could not be uploaded.';
-                },
-                onFinish: () => (processing = false),
-            });
-        } catch {
-            processing = false;
-            uploadError = 'The image could not be processed in this browser.';
-        }
-        target.value = '';
     }
 
     function removeIcon(): void {
@@ -110,7 +39,7 @@
 
         <div class="flex flex-col gap-6">
         <form onsubmit={(event) => { event.preventDefault(); submit(); }}>
-            <UnsavedBar {dirty} saving={busy} onsave={submit} />
+            <UnsavedBar dirty={isFormDirty()} saving={details.busy} onsave={submit} />
             <section class="application-settings-section">
                 <div class="application-settings-section-header">
                     <div>
@@ -130,26 +59,12 @@
                                     <Reicon name="projects" class="size-6" />
                                 {/if}
                             </div>
-                            <div class="flex min-w-0 flex-1 flex-col gap-2">
-                                <div class="flex flex-wrap gap-2">
-                                    <input bind:this={iconInput} type="file" onchange={prepareIcon}
-                                        accept="image/jpeg,image/png,image/webp" class="hidden">
-                                    <Button onclick={() => iconInput?.click()} disabled={processing}>
-                                        <span>{processing ? 'Uploading…' : 'Browse…'}</span>
-                                    </Button>
-                                    {#if project.iconUrl}
-                                        <Button onclick={removeIcon} disabled={processing} isError>Remove</Button>
-                                    {/if}
-                                </div>
-                                <p class="text-xs text-neutral-500 dark:text-fg-dim">JPG, PNG, or WebP. Shown in the projects list.</p>
-                                {#if uploadError}
-                                    <p class="text-xs text-red-500">{uploadError}</p>
-                                {/if}
-                            </div>
+                            <ImageUpload url={urls.icon} field="icon" fileName="project-icon.jpg"
+                                hint="JPG, PNG, or WebP. Shown in the projects list." hasImage={!!project.iconUrl} onremove={removeIcon} />
                         </div>
                     </div>
-                    <Input label="Name" id="name" disabled={busy} bind:value={form.name} dirty={isDirty('name')} />
-                    <Input label="Description" id="description" disabled={busy} bind:value={form.description} dirty={isDirty('description')} />
+                    <Input label="Name" id="name" disabled={details.busy} bind:value={form.name} dirty={isDirty('name')} />
+                    <Input label="Description" id="description" disabled={details.busy} bind:value={form.description} dirty={isDirty('description')} />
                 </div>
             </section>
         </form>

@@ -8,33 +8,15 @@
     import AuthShell from '@/components/auth/AuthShell.svelte';
     import Guidance from '@/components/auth/Guidance.svelte';
     import Button from '@/components/ui/Button.svelte';
-    import { toast, type ToastType } from '@/lib/toast';
+    import { sendJson, showAnswer } from '@/lib/http';
 
     let sending = $state(false);
 
     async function resend(): Promise<void> {
         sending = true;
-        try {
-            const response = await fetch('/verify', {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    Accept: 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-                },
-            });
-            const body = (await response.json().catch(() => ({}))) as { toast?: { type: ToastType; title: string } };
-            if (body.toast) {
-                toast(body.toast.type, body.toast.title);
-            } else {
-                toast('error', 'Something went wrong.');
-            }
-        } catch {
-            toast('error', 'Something went wrong.');
-        } finally {
-            sending = false;
-        }
+        const answer = await sendJson('/verify', { method: 'POST' });
+        sending = false;
+        showAnswer(answer);
     }
 </script>
 

@@ -25,8 +25,8 @@
     // Livewire\Source\Gitea\Change): a connected source shows its settings and the applications that use it; a source
     // without an OAuth connection shows the three setup steps (OAuth application, credentials, authorization).
     import { router } from '@inertiajs/svelte';
+    import UsedByTable from '@/components/shared/UsedByTable.svelte';
     import { sendSourceAction } from '@/components/source/api';
-    import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Checkbox from '@/components/ui/Checkbox.svelte';
@@ -35,12 +35,12 @@
     import Input from '@/components/ui/Input.svelte';
     import Listbox, { type ListboxOption } from '@/components/ui/Listbox.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
-    import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import SettingsSubsection from '@/components/ui/SettingsSubsection.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
+    import { formState } from '@/lib/formState.svelte';
     import { onPropReload } from '@/lib/propReload';
 
     type Application = { project: string; environment: string; name: string; repository: string; href: string };
@@ -135,11 +135,7 @@
             scope: 'read:user read:repository read:organization',
         });
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<GitOAuthForm>({ ...savedForm });
-    // The form as the server last saw it (the Livewire snapshot that wire:dirty compares with).
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<GitOAuthForm>({ ...savedForm });
+    const { form, snapshot, isDirty, isFormDirty, load, markSaved } = formState(() => savedForm);
     // svelte-ignore state_referenced_locally
     let webhookEndpoint = $state(endpoint.webhook_endpoint);
     // svelte-ignore state_referenced_locally
@@ -150,19 +146,13 @@
     let testing = $state(false);
     let advancedOpen = $state(false);
 
-    onPropReload('form', () => {
-        form = { ...savedForm };
-        snapshot = { ...savedForm };
-    });
+    onPropReload('form', () => load());
     onPropReload('endpoint', () => {
         webhookEndpoint = endpoint.webhook_endpoint;
         useCustomWebhookEndpoint = String(endpoint.use_custom_webhook_endpoint);
         customWebhookEndpoint = endpoint.custom_webhook_endpoint;
     });
 
-    const formFields = $derived(Object.keys(savedForm) as (keyof GitOAuthForm)[]);
-    const isDirty = (field: keyof GitOAuthForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived(formFields.some(isDirty));
 
     // The Alpine redirectUri getter of the setup steps.
     const redirectUri = $derived.by(() => {
@@ -193,7 +183,7 @@
 
     async function save(): Promise<void> {
         // Like the Livewire snapshot, the sent values count as saved, also after a refused save.
-        snapshot = { ...form };
+        markSaved();
         saving = true;
         const answer = await sendSourceAction(urls.save, payload());
         saving = false;
@@ -235,17 +225,12 @@
     }
     $effect(() => () => clearTimeout(endpointTimer));
 
-    // The Resources search (x-model.debounce.150ms).
-    let search = $state('');
-    let searchTimer: ReturnType<typeof setTimeout> | undefined;
-    function onSearchInput(event: Event & { currentTarget: HTMLInputElement }): void {
-        const value = event.currentTarget.value;
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => (search = value), 150);
-    }
-    $effect(() => () => clearTimeout(searchTimer));
-    const matches = (application: Application): boolean =>
-        search === '' || `${application.project} ${application.environment} ${application.name} ${application.repository}`.toLowerCase().includes(search.toLowerCase());
+    const usedBy = $derived(applications.map((application) => ({
+        ...application,
+        detail: application.repository,
+        url: application.href,
+        searchText: `${application.project} ${application.environment} ${application.name} ${application.repository}`.toLowerCase(),
+    })));
 
     const ownerValue = $derived((snapshot[texts.ownerField] ?? '') as string);
     const codeClass = 'rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] dark:bg-white/[0.06]';
@@ -277,7 +262,7 @@
                 {#if can.update}
                     {#if kind === 'gitea'}
                         <!-- The test uses the saved settings. -->
-                        <fieldset class="contents" disabled={formDirty} title="Tests the saved settings">
+                        <fieldset class="contents" disabled={isFormDirty()} title="Tests the saved settings">
                             <Button type="button" loading={testing} onclick={testConnection}>Test connection</Button>
                         </fieldset>
                     {:else}
@@ -291,7 +276,7 @@
         </header>
 
         <form class="application-settings-form flex flex-col gap-6" onsubmit={(event) => { event.preventDefault(); save(); }}>
-            <UnsavedBar dirty={formDirty} {saving} onsave={save} />
+            <UnsavedBar dirty={isFormDirty()} {saving} onsave={save} />
 
             <SettingsSection title="General" description="Name, visibility, and webhook of this source.">
                 <div class="grid gap-4 lg:grid-cols-2">
@@ -357,30 +342,7 @@
                         description="Applications will appear here after this {texts.app} is selected as their source."
                         iconName="sources" size="sm" />
                 {:else}
-                    <div class="border-b border-neutral-200 p-3 dark:border-white/[0.08]">
-                        <div class="relative w-full max-w-sm">
-                            <Reicon name="search" class="pointer-events-none absolute top-1/2 left-2.5 z-10 size-3.5 -translate-y-1/2 text-neutral-400 dark:text-fg-faint" />
-                            <input type="search" placeholder="Search resources" oninput={onSearchInput}
-                                class="h-8! w-full rounded-lg! border-neutral-200! bg-white! py-0! pr-3! pl-8! text-[12px]! shadow-none! placeholder:text-neutral-400 focus:border-accent! focus:ring-0! dark:border-white/[0.08]! dark:bg-white/[0.035]! dark:text-fg! dark:placeholder:text-fg-faint">
-                        </div>
-                    </div>
-                    <div class="overflow-x-auto">
-                        <div class="grid min-w-[680px] grid-cols-[minmax(10rem,.8fr)_minmax(10rem,.8fr)_minmax(12rem,1fr)_8rem] border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
-                            <div>Project</div>
-                            <div>Environment</div>
-                            <div>Resource</div>
-                            <div>Repository</div>
-                        </div>
-                        {#each applications as application, index (index)}
-                            <AppLink href={application.href} style={matches(application) ? undefined : 'display: none;'}
-                                class="grid min-h-13 min-w-[680px] grid-cols-[minmax(10rem,.8fr)_minmax(10rem,.8fr)_minmax(12rem,1fr)_8rem] items-center border-b border-neutral-200 px-4 py-2.5 text-[12px] transition-colors last:border-b-0 hover:bg-neutral-50 hover:no-underline dark:border-white/[0.07] dark:hover:bg-white/[0.025]">
-                                <span class="truncate text-neutral-500 dark:text-fg-dim">{application.project}</span>
-                                <span class="truncate text-neutral-500 dark:text-fg-dim">{application.environment}</span>
-                                <span class="truncate font-medium text-black dark:text-fg">{application.name}</span>
-                                <span class="truncate text-neutral-500 dark:text-fg-dim">{application.repository}</span>
-                            </AppLink>
-                        {/each}
-                    </div>
+                    <UsedByTable rows={usedBy} detailLabel="Repository" truncateDetail />
                 {/if}
             </SettingsSection>
         </div>

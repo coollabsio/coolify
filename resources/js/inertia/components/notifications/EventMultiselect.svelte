@@ -9,6 +9,7 @@
     import { clickOutside } from '@/lib/shell.svelte';
     import { easeIn, easeOut } from '@/lib/transitions';
     import type { TransitionConfig } from 'svelte/transition';
+    import CheckMark from '@/components/ui/table/CheckMark.svelte';
 
     let { id, label, events, disabled = false, ontoggle }: {
         id: string;
@@ -56,19 +57,7 @@
                     <button type="button" class="listbox-option" role="option" aria-selected={event.enabled ? 'true' : 'false'}
                         onclick={() => ontoggle(event.property)} {disabled}>
                         <span class="truncate">{event.label}</span>
-                        <span class={[
-                            'flex size-4 shrink-0 items-center justify-center rounded-[5px] border',
-                            event.enabled
-                                ? 'border-coollabs bg-coollabs text-white dark:border-brand dark:bg-brand dark:text-white'
-                                : 'border-neutral-300 bg-white dark:border-white/[0.14] dark:bg-white/[0.045]',
-                        ]}>
-                            {#if event.enabled}
-                                <svg class="size-3" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                                    <path d="m2.25 6.15 2.35 2.3 5.15-5" stroke="currentColor" stroke-width="1.8"
-                                        stroke-linecap="round" stroke-linejoin="round" />
-                                </svg>
-                            {/if}
-                        </span>
+                        <CheckMark selected={event.enabled} />
                     </button>
                 {/each}
             </div>

@@ -4,6 +4,7 @@
  */
 
 import { vulnerabilitySearchItem } from '../../../../page-globals.js';
+import { errorMessage, sendJson } from '@/lib/http';
 
 /** App\Actions\Search\BuildSearchIndex: a page or a resource of the session team. */
 export type SearchItem = {
@@ -56,44 +57,22 @@ export type StepResult<T> = { items: T[] } | { error: string };
 
 const BASE = '/shell/search';
 
-function csrfToken(): string {
-    return document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
-}
-
-/** A refused request: the message of the JSON answer (for example "This action is unauthorized."), else the status. */
-async function requestError(response: Response): Promise<Error> {
-    const body = (await response.json().catch(() => null)) as { message?: unknown } | null;
-
-    return new Error(typeof body?.message === 'string' && body.message !== '' ? body.message : `${response.status}`);
-}
-
 async function getJson<T>(path: string, query: Record<string, string | number> = {}): Promise<T> {
     const params = new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)]));
-    const response = await fetch(`${BASE}${path}${params.size ? `?${params}` : ''}`, {
-        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-    });
-    if (!response.ok) {
-        throw await requestError(response);
+    const answer = await sendJson<T>(`${BASE}${path}${params.size ? `?${params}` : ''}`);
+    if (!answer.ok || !answer.body) {
+        throw new Error(errorMessage(answer));
     }
-    return (await response.json()) as T;
+    return answer.body;
 }
 
 /** A POST to Web\SearchController. A 422 answer carries the message of the error toast. */
 export async function postJson(path: string, body: Record<string, unknown>): Promise<{ redirect?: string; message?: string }> {
-    const response = await fetch(`${BASE}${path}`, {
-        method: 'POST',
-        headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN': csrfToken(),
-        },
-        body: JSON.stringify(body),
-    });
-    if (!response.ok && response.status !== 422) {
-        throw await requestError(response);
+    const answer = await sendJson<{ redirect?: string; message?: string }>(`${BASE}${path}`, { method: 'POST', data: body });
+    if ((!answer.ok && answer.status !== 422) || !answer.body) {
+        throw new Error(errorMessage(answer));
     }
-    return (await response.json()) as { redirect?: string; message?: string };
+    return answer.body;
 }
 
 export const loadIndex = (): Promise<SearchIndex> => getJson<SearchIndex>('');

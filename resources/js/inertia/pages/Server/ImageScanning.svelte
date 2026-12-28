@@ -2,12 +2,14 @@
     // livewire/image-scan/server-image-scanning.blade.php (Web\Server\ServerImageScanningController): the "Image scanning"
     // card with the scanner state, the scanner limits, and the scan rules of the server (ScanSettings, embedded), then
     // the vulnerabilities of the operating system packages (livewire:server.security.host-vulnerabilities).
-    import { page } from '@inertiajs/svelte';
     import HostVulnerabilities, { type HostState } from '@/components/image-scan/HostVulnerabilities.svelte';
     import ScanSettings, { type ScanSettingsState } from '@/components/image-scan/ScanSettings.svelte';
     import CheckpointItem, { type CheckpointStatus } from '@/components/server/CheckpointItem.svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
-    import { listenTeamEvent, requestJson, showToasts, type ServerToast } from '@/components/server/api';
+    import { listenTeamEvent } from '@/components/server/api';
+    import { requestJson, submitJson } from '@/lib/http';
+    import { currentTeamId } from '@/lib/realtime';
+    import { showToasts, type ServerToast } from '@/lib/toast';
     import type { ServerLayoutData } from '@/components/server/types';
     import Button from '@/components/ui/Button.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -74,42 +76,25 @@
     // The updatedScanner*() hooks (onChange="$commit"): a validation error shows under the field.
     function saveLimit(field: keyof Limits) {
         return async (value: ListboxValue): Promise<void> => {
-            const response = await fetch(`${urls.scanning}/limit`, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    Accept: 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-                },
-                body: JSON.stringify({ field, value: value === null ? '' : String(value) }),
-            }).catch(() => null);
-            if (!response) {
-                return;
-            }
-            const answer = (await response.json().catch(() => ({}))) as { toasts?: ServerToast[]; scanning?: Scanning; errors?: Record<string, string[]>; message?: string };
-            if (response.status === 422 && answer.errors) {
-                limitErrors = Object.fromEntries(Object.entries(answer.errors).map(([key, messages]) => [key, messages[0]]));
-                return;
-            }
-            if (!response.ok) {
-                showToasts([['error', null, answer.message ?? 'Something went wrong.']]);
+            const result = await submitJson<{ scanning?: Scanning }>(`${urls.scanning}/limit`, { field, value: value === null ? '' : String(value) });
+            if (!result.ok) {
+                if (Object.keys(result.errors).length) {
+                    limitErrors = result.errors;
+                }
                 return;
             }
             limitErrors = {};
-            showToasts(answer.toasts);
-            if (answer.scanning) {
-                apply(answer.scanning);
+            if (result.body?.scanning) {
+                apply(result.body.scanning);
             }
         };
     }
 
     // ServerImageScanning::scanUpdated(): the scanner preparation of this server changed.
-    const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
+    const teamId = $derived(currentTeamId());
     $effect(() => listenTeamEvent(teamId, 'ImageScanUpdated', (event) => {
         if (event.resourceUuid === serverLayout.uuid && event.scanUuid === 'prepare') {
-            requestJson<Scanning>(urls.scanning).then((next) => next && apply(next));
+            requestJson<Scanning>(urls.scanning, { quiet: true }).then((next) => next && apply(next));
         }
     }));
 

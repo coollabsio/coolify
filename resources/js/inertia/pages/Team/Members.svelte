@@ -21,6 +21,7 @@
     import RowActions from '@/components/ui/table/RowActions.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
+    import { debouncedSearch } from '@/lib/debouncedSearch.svelte';
 
     type Grant = { scope: string; uuid: string | null; levels: string[] };
     type Member = {
@@ -73,21 +74,12 @@
     } = $props();
 
     // The x-data of the member list: search, role filter, sort, and pages run in the browser.
-    let searchInput = $state('');
     let search = $state('');
-    let searchTimer: ReturnType<typeof setTimeout> | undefined;
-    function onSearchInput(): void {
-        page = 1;
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => (search = searchInput), 150);
-    }
+    const searchInput = debouncedSearch((value) => (search = value));
     function clearSearch(): void {
-        clearTimeout(searchTimer);
-        searchInput = '';
-        search = '';
+        searchInput.clear();
         page = 1;
     }
-    $effect(() => () => clearTimeout(searchTimer));
     let roleFilter = $state<string>('all');
     let sortBy = $state('name-asc');
     let page = $state(1);
@@ -112,6 +104,12 @@
         return filtered.sort((left, right) => order * compare(left, right) || byName(left, right));
     });
     const lastPage = $derived(Math.max(1, Math.ceil(filteredMembers.length / perPage)));
+    // The last page can disappear, for example when its last row is deleted.
+    $effect(() => {
+        if (page > lastPage) {
+            page = lastPage;
+        }
+    });
     const firstVisibleRow = $derived(filteredMembers.length === 0 ? 0 : (page - 1) * perPage + 1);
     const lastVisibleRow = $derived(Math.min(page * perPage, filteredMembers.length));
     const visibleIds = $derived(new Set(filteredMembers.slice((page - 1) * perPage, (page - 1) * perPage + perPage).map((member) => member.id)));
@@ -256,10 +254,10 @@
                 <div class="relative w-full max-w-sm">
                     <Reicon name="search"
                         class="pointer-events-none absolute top-1/2 left-2.5 z-10 size-3.5 -translate-y-1/2 text-neutral-400 dark:text-fg-faint" />
-                    <input bind:value={searchInput} oninput={onSearchInput} type="search"
+                    <input bind:value={searchInput.text} oninput={() => (page = 1)} type="search"
                         placeholder="Search members" aria-label="Search members"
                         class="h-8! w-full rounded-lg! border-neutral-200! bg-white! py-0! pr-8! pl-8! text-[12px]! shadow-none! placeholder:text-neutral-400 focus:border-accent! focus:ring-0! dark:border-white/[0.08]! dark:bg-white/[0.035]! dark:text-fg! dark:placeholder:text-fg-faint">
-                    {#if searchInput}
+                    {#if searchInput.text}
                         <button onclick={clearSearch} type="button"
                             class="absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg"
                             aria-label="Clear search">

@@ -25,7 +25,7 @@
     // private-key/partials/key-field.blade.php and the rotate dialog. The data comes from the editor endpoint; the
     // private key itself only from "Reveal key", and only into this component's state.
     import { router, useForm } from '@inertiajs/svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
@@ -67,9 +67,9 @@
     let pollTimer: ReturnType<typeof setTimeout> | undefined;
     let closed = false;
 
-    async function load(fill: boolean): Promise<void> {
+    async function load(fill: boolean, quiet = false): Promise<void> {
         const url = usageSearch.trim() ? `${editorUrl}?search=${encodeURIComponent(usageSearch)}` : editorUrl;
-        const next = await requestJson<PrivateKeyEditorData>(url);
+        const next = await requestJson<PrivateKeyEditorData>(url, { quiet });
         if (closed || !next) {
             return;
         }
@@ -85,7 +85,7 @@
         // wire:poll.3s of the rotate dialog while a rotation runs.
         clearTimeout(pollTimer);
         if (next.rotation?.isRunning) {
-            pollTimer = setTimeout(() => load(false), 3000);
+            pollTimer = setTimeout(() => load(false, true), 3000);
         }
     }
 

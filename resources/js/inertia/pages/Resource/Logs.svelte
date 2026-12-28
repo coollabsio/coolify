@@ -7,7 +7,8 @@
     import ResourceLayout from '@/components/resource/ResourceLayout.svelte';
     import type { SectionResource } from '@/components/resource/section';
     import type { ResourceLayoutData } from '@/components/resource/types';
-    import { listenTeamEvent, requestJson } from '@/components/server/api';
+    import { listenTeamEvent } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import LogViewer from '@/components/server-proxy/LogViewer.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Empty from '@/components/ui/Empty.svelte';

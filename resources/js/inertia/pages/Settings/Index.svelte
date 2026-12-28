@@ -9,6 +9,7 @@
     import Listbox from '@/components/ui/Listbox.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import { formState } from '@/lib/formState.svelte';
 
     type Settings = {
         fqdn: string | null;
@@ -30,19 +31,12 @@
 
     // The form, and the values that the server has (the Livewire snapshot that wire:dirty compares with). Like
     // Livewire, every request takes over the form values, also a save that fails.
-    // svelte-ignore state_referenced_locally
-    let form = $state({ ...settings });
-    // svelte-ignore state_referenced_locally
-    let synced = $state({ ...settings });
+    const { form, snapshot, isDirty, isFormDirty, load, markSaved } = formState(() => settings);
     let busy = $state(false);
     let detecting = $state(false);
     let conflictModalOpen = $state(false);
 
-    // x-unsaved-bar targets="fqdn,instance_name,public_ipv4,public_ipv6,dev_helper_version".
-    const dirtyFields = ['fqdn', 'instance_name', 'public_ipv4', 'public_ipv6', 'dev_helper_version'] as const;
-    const isDirty = (field: (typeof dirtyFields)[number]): boolean => (form[field] ?? '') !== (synced[field] ?? '');
-    const dirty = $derived(dirtyFields.some(isDirty));
-    const showsHttpsRedirect = $derived((synced.fqdn ?? '').toLowerCase().startsWith('https://'));
+    const showsHttpsRedirect = $derived((snapshot.fqdn ?? '').toLowerCase().startsWith('https://'));
 
     const timezoneOptions = $derived(timezones.map((timezone) => ({ value: timezone, label: timezone })));
     const ipHelper = 'Coolify detects this address on start only when the field is empty. Set it when the detected address is wrong. Detect looks it up again and saves it.';
@@ -53,7 +47,7 @@
 
     function post(url: string, data: RequestPayload, after: (page: Page) => void = () => {}): Promise<void> {
         busy = true;
-        synced = { ...form };
+        markSaved();
         return new Promise((resolve) => {
             router.post(url, data, {
                 preserveScroll: true,
@@ -81,8 +75,7 @@
         await post(urls.detectPublicIps, {}, (page) => {
             if (toastType(page) === 'success') {
                 const saved = (page.props as unknown as { settings: Settings }).settings;
-                form.public_ipv4 = synced.public_ipv4 = saved.public_ipv4;
-                form.public_ipv6 = synced.public_ipv6 = saved.public_ipv6;
+                load({ public_ipv4: saved.public_ipv4, public_ipv6: saved.public_ipv6 });
             }
         });
         detecting = false;
@@ -92,7 +85,7 @@
 <div>
     <SettingsLayout>
         <form onsubmit={(event) => { event.preventDefault(); submit(); }} class="application-settings-form flex w-full min-w-0 flex-col gap-6">
-            <UnsavedBar {dirty} saving={busy} onsave={() => submit()} />
+            <UnsavedBar dirty={isFormDirty(['fqdn', 'instance_name', 'public_ipv4', 'public_ipv6', 'dev_helper_version'])} saving={busy} onsave={() => submit()} />
             <SettingsSection title="General">
                 <div class="grid gap-4 lg:grid-cols-2">
                     <div class={[!showsHttpsRedirect && 'lg:col-span-2']}>

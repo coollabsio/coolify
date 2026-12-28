@@ -44,8 +44,8 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import TablePagination from '@/components/ui/TablePagination.svelte';
     import { onPropReload } from '@/lib/propReload';
-    import { toast, type ToastType } from '@/lib/toast';
-    import { requestJson } from '../api';
+    import { toast, showToast, type ServerToast } from '@/lib/toast';
+    import { requestJson } from '@/lib/http';
 
     let { executions: initialExecutions, canUpdate, urls }: {
         executions: GithubRunnerExecutionPage;
@@ -73,7 +73,7 @@
             loading = true;
         }
         try {
-            const body = await requestJson<{ executions: GithubRunnerExecutionPage }>(urls.executions, { method: 'POST', data: query(page, perPage) });
+            const body = await requestJson<{ executions: GithubRunnerExecutionPage }>(urls.executions, { method: 'POST', data: query(page, perPage), quiet: !showLoading });
             if (body && !destroyed && number === requestNumber) {
                 data = body.executions;
             }
@@ -110,14 +110,12 @@
     });
 
     async function cancel(id: number): Promise<true> {
-        const body = await requestJson<{ toast: { type: ToastType; title: string; description: string } | null; executions: GithubRunnerExecutionPage }>(urls.cancel, {
+        const body = await requestJson<{ toast: ServerToast | null; executions: GithubRunnerExecutionPage }>(urls.cancel, {
             method: 'POST',
             data: { execution: id, ...query(data.page, data.perPage) },
         });
         if (body) {
-            if (body.toast) {
-                toast(body.toast.type, body.toast.title, body.toast.description);
-            }
+            showToast(body.toast);
             data = body.executions;
         }
         return true;

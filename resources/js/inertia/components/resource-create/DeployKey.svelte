@@ -6,13 +6,14 @@
     import Empty from '@/components/ui/Empty.svelte';
     import Input from '@/components/ui/Input.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
-    import { firstErrors, openPage, pageDestination, post } from './api';
+    import { openPage, pageDestination, post } from './api';
     import BaseDirectory from './BaseDirectory.svelte';
     import BuildGrid from './BuildGrid.svelte';
     import FileSelectors from './FileSelectors.svelte';
     import BuildSubmitButton from './BuildSubmitButton.svelte';
     import { RepositoryForm } from './repositoryForm.svelte';
     import SmartScan from './SmartScan.svelte';
+    import { firstErrors } from '@/lib/http';
 
     type KeyOption = { id: number; name: string; description: string | null };
 

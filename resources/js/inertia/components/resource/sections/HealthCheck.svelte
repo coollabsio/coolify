@@ -10,6 +10,7 @@
     import SettingsSubsection from '@/components/ui/SettingsSubsection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { formState } from '@/lib/formState.svelte';
     import { onPropReload } from '@/lib/propReload';
 
     type HealthCheckForm = {
@@ -37,21 +38,13 @@
 
     const sourceTitle = $derived(sectionProps.healthcheckSource.charAt(0).toUpperCase() + sectionProps.healthcheckSource.slice(1));
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<HealthCheckForm>({ ...sectionProps.form });
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<HealthCheckForm>({ ...sectionProps.form });
+    const { form, snapshot, isDirty, isFormDirty, load } = formState(() => sectionProps.form);
     let saving = $state(false);
     let toggling = $state(false);
     let errors = $state<Partial<Record<keyof HealthCheckForm, string>>>({});
 
-    onPropReload('sectionProps', () => {
-        form = { ...sectionProps.form };
-        snapshot = { ...sectionProps.form };
-    });
+    onPropReload('sectionProps', () => load());
 
-    const isDirty = (field: keyof HealthCheckForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived((Object.keys(form) as (keyof HealthCheckForm)[]).some(isDirty));
     const disabled = $derived(!sectionProps.canUpdate);
     // The configuration checker of the layout compares the saved healthcheck (Livewire configurationChanged).
     const reload = ['sectionProps', 'layout'];
@@ -109,7 +102,7 @@
 {/snippet}
 
 <form onsubmit={(event) => { event.preventDefault(); save(); }} class="application-settings-form flex flex-col gap-6">
-    <UnsavedBar dirty={formDirty} {saving} onsave={save} />
+    <UnsavedBar dirty={isFormDirty()} {saving} onsave={save} />
 
     <SettingsSection id="healthcheck-configuration-section" title="Healthcheck" {actions}
         helper="Define how Coolify determines whether this application is ready to receive traffic.">

@@ -5,9 +5,9 @@
     import Input from '@/components/ui/Input.svelte';
     import Listbox, { type ListboxOption, type ListboxValue } from '@/components/ui/Listbox.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
-    import { toast, type ToastType } from '@/lib/toast';
     import { untrack } from 'svelte';
     import { REGISTRY_LOGINS_CHANGED, type RegistryProvider } from './types';
+    import { submitJson } from '@/lib/http';
 
     let {
         url,
@@ -71,63 +71,39 @@
     async function login(event: SubmitEvent): Promise<void> {
         event.preventDefault();
         saving = true;
-        try {
-            const response = await fetch(url, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    Accept: 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-                },
-                body: JSON.stringify({
-                    provider,
-                    registry,
-                    username,
-                    password,
-                    editRegistry,
-                    ...(serverOptions ? { selectedServers } : {}),
-                }),
-            });
-            const body = (await response.json().catch(() => ({}))) as {
-                ok?: boolean;
-                registry?: string;
-                changed?: string[];
-                toast?: { type: ToastType; title: string; description?: string };
-                message?: string;
-                errors?: Record<string, string[]>;
-            };
-            if (response.status === 422 && body.errors) {
-                errors = Object.fromEntries(Object.entries(body.errors).map(([key, messages]) => [key, messages[0]]));
-                return;
+        const result = await submitJson<{ ok?: boolean; registry?: string; changed?: string[] }>(url, {
+            provider,
+            registry,
+            username,
+            password,
+            editRegistry,
+            ...(serverOptions ? { selectedServers } : {}),
+        });
+        saving = false;
+        if (!result.ok) {
+            // Another error than a field error keeps the shown field errors.
+            if (Object.keys(result.errors).length) {
+                errors = result.errors;
             }
-            if (!response.ok) {
-                toast('error', 'Error', body.message ?? 'Something went wrong.');
-                return;
+            return;
+        }
+        const body = result.body;
+        errors = {};
+        password = '';
+        if (body?.registry) {
+            registry = body.registry;
+        }
+        if (body?.changed?.length) {
+            window.dispatchEvent(new CustomEvent(REGISTRY_LOGINS_CHANGED, { detail: { servers: body.changed } }));
+        }
+        if (body?.ok) {
+            if (editRegistry === null) {
+                provider = 'custom';
+                registry = '';
+                username = '';
+                selectedServers = [];
             }
-            errors = {};
-            password = '';
-            if (body.registry) {
-                registry = body.registry;
-            }
-            if (body.changed?.length) {
-                window.dispatchEvent(new CustomEvent(REGISTRY_LOGINS_CHANGED, { detail: { servers: body.changed } }));
-            }
-            if (body.toast) {
-                toast(body.toast.type, body.toast.title, body.toast.description ?? '');
-            }
-            if (body.ok) {
-                if (editRegistry === null) {
-                    provider = 'custom';
-                    registry = '';
-                    username = '';
-                    selectedServers = [];
-                }
-                onsuccess?.();
-            }
-        } finally {
-            saving = false;
+            onsuccess?.();
         }
     }
 </script>

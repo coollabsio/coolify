@@ -6,8 +6,9 @@
     // Log lines are user output: they render as text, never as HTML.
     import { router } from '@inertiajs/svelte';
     import { onDestroy, onMount, tick, untrack } from 'svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import ImageScanGate from '@/components/resource/ImageScanGate.svelte';
+    import DownloadLogOption from '@/components/shared/DownloadLogOption.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
@@ -16,8 +17,11 @@
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import { getEcho } from '@/lib/echo';
     import { livePoll } from '@/lib/livePoll';
-    import { toast } from '@/lib/toast';
+    import { fileTimestamp, saveFile } from '@/lib/saveFile';
+    import { scrollUpHandlers } from '@/lib/scrollUp';
+    import { toast, showToasts } from '@/lib/toast';
     import { copyTextToClipboard } from '../../../clipboard.js';
+    import { isFindShortcut } from '../../../runtime-logs.js';
     import type { DeploymentState } from './types';
 
     let {
@@ -48,7 +52,6 @@
     let scrollDebounce: ReturnType<typeof setTimeout> | null = null;
     let isScrolling = false;
     let destroyed = false;
-    let lastTouchY = 0;
     let showTimestamps = $state(true);
     let searchInput = $state('');
     let searchQuery = $state('');
@@ -190,32 +193,8 @@
         }, 150);
     }
 
-    function handleWheel(event: WheelEvent): void {
-        if (alwaysScroll && event.deltaY < 0) {
-            disableFollow();
-        }
-    }
-
-    function handleTouchMove(event: TouchEvent): void {
-        if (!alwaysScroll) {
-            return;
-        }
-        const currentY = event.touches[0].clientY;
-        if (currentY > lastTouchY) {
-            disableFollow();
-        }
-        lastTouchY = currentY;
-    }
-
-    function handleKeyScroll(event: KeyboardEvent): void {
-        if (alwaysScroll && ['ArrowUp', 'PageUp', 'Home'].includes(event.key)) {
-            disableFollow();
-        }
-    }
-
     function handleFindShortcut(event: KeyboardEvent): void {
-        const isFind = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key?.toLowerCase() === 'f';
-        if (!isFind || !searchElement) {
+        if (!isFindShortcut(event) || !searchElement) {
             return;
         }
         const active = document.activeElement as HTMLElement | null;
@@ -231,9 +210,7 @@
     }
 
     function applyAnswer(body: Answer | null): void {
-        for (const item of body?.toasts ?? []) {
-            toast(item.type, item.title, item.description ?? '');
-        }
+        showToasts(body?.toasts);
         if (body?.deployment) {
             view = body.deployment;
         }
@@ -251,7 +228,7 @@
         }
         polling = true;
         try {
-            const next = await requestJson<DeploymentState>(stateUrl);
+            const next = await requestJson<DeploymentState>(stateUrl, { quiet: true });
             if (next && !destroyed) {
                 const finished = view.running && !next.running;
                 view = next;
@@ -338,17 +315,6 @@
         }
         return body.logs;
     }
-
-    function saveFile(content: string, name: string): void {
-        const url = URL.createObjectURL(new Blob([content], { type: 'text/plain' }));
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = name;
-        link.click();
-        URL.revokeObjectURL(url);
-    }
-
-    const fileTimestamp = (): string => new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
 
     // No await before the copy: iOS accepts the write only during the click.
     function copyLogs(): void {
@@ -537,20 +503,7 @@
                                             <span class="flex-1 text-left">Download visible logs</span>
                                         </button>
                                         {#if view.canDownloadAllLogs}
-                                            <button type="button" role="menuitem" onclick={() => downloadAllLogs(close)} disabled={downloadingAllLogs}
-                                                class={['listbox-option', downloadingAllLogs && 'opacity-50 cursor-not-allowed']}>
-                                                {#if !downloadingAllLogs}
-                                                    <span class="flex-1 text-left">Download full log (with debug)</span>
-                                                {:else}
-                                                    <span class="flex items-center gap-2">
-                                                        <svg class="w-4 h-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                                                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                                        </svg>
-                                                        Downloading...
-                                                    </span>
-                                                {/if}
-                                            </button>
+                                            <DownloadLogOption label="Download full log (with debug)" downloading={downloadingAllLogs} onclick={() => downloadAllLogs(close)} />
                                         {/if}
                                     </div>
                                 {/snippet}
@@ -564,8 +517,8 @@
                 </div>
             </div>
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <div id="logsContainer" role="region" aria-label="Deployment logs" bind:this={logsContainer} onscroll={handleScroll} onwheel={handleWheel}
-                ontouchstart={(event) => (lastTouchY = event.touches[0].clientY)} ontouchmove={handleTouchMove} onkeydown={handleKeyScroll} tabindex="0"
+            <div id="logsContainer" role="region" aria-label="Deployment logs" bind:this={logsContainer} onscroll={handleScroll}
+                {...scrollUpHandlers(disableFollow)} tabindex="0"
                 class="logs-viewer-viewport flex min-h-40 flex-1 flex-col overflow-y-auto overflow-x-hidden scrollbar">
                 <div id="logs" class="flex min-w-0 flex-col font-logs text-[11px] leading-relaxed sm:text-xs">
                     {#if query && matchCount === 0}

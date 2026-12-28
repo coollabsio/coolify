@@ -2,10 +2,7 @@
     // livewire/project/shared/storages/volume-backups/executions.blade.php: the runs of one storage backup schedule,
     // with download, retry of a pending recovery, delete, and the two cleanups. Like the Livewire list it refreshes
     // every 5 seconds and on BackupCreated of the team channel (VolumeBackupController::executions()).
-    import { page } from '@inertiajs/svelte';
-    import { onDestroy } from 'svelte';
-    import { listenTeamEvent, requestJson } from '@/components/server/api';
-    import { livePoll } from '@/lib/livePoll';
+    import { requestJson } from '@/lib/http';
     import { sectionRequest } from '@/components/resource/section';
     import CopyInput from '@/components/ui/CopyInput.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -18,7 +15,8 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import TablePagination from '@/components/ui/TablePagination.svelte';
     import { submitConfirmation, type ConfirmationPayload, type ConfirmationResult } from '@/lib/confirmation';
-    import { download as startDownload } from './download';
+    import { cleanupFailedBackups, refreshExecutions } from '@/components/backups/executions';
+    import { download as startDownload } from '@/components/backups/download';
     import type { ExecutionsPage, ScheduleProps } from './types';
 
     let { schedule }: { schedule: ScheduleProps } = $props();
@@ -27,11 +25,10 @@
     let data = $state<ExecutionsPage>(schedule.executions ?? { total: 0, page: 1, lastPage: 1, perPage: 10, from: 0, to: 0, executions: [] });
     let loading = $state(false);
     let retrying = $state<number | null>(null);
-    let destroyed = false;
 
-    async function load(pageNumber = data.page, perPage = data.perPage): Promise<void> {
-        const body = await requestJson<ExecutionsPage>(`${schedule.urls.executions}?page=${pageNumber}&perPage=${perPage}`);
-        if (body && !destroyed) {
+    async function load(pageNumber = data.page, perPage = data.perPage, quiet = false): Promise<void> {
+        const body = await requestJson<ExecutionsPage>(`${schedule.urls.executions}?page=${pageNumber}&perPage=${perPage}`, { quiet });
+        if (body && !isDestroyed()) {
             data = body;
         }
     }
@@ -45,34 +42,11 @@
         }
     }
 
-    // wire:poll.5000ms (on the first page) and BackupCreated ($refresh). A running execution has no event for its
-    // running time or for a crashed job, so it keeps the 5 s poll.
-    const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
-    const stopPolling = livePoll({
-        refresh: () => {
-            if (data.page === 1) {
-                void load();
-            }
-        },
-        interval: 5000,
-        listen: (refresh) => [listenTeamEvent(teamId, 'BackupCreated', refresh)],
-        keepPolling: () => data.executions.some((execution) => execution.status === 'running'),
+    const isDestroyed = refreshExecutions({
+        canRefresh: () => data.page === 1,
+        refresh: () => load(1, data.perPage, true),
+        statuses: () => data.executions,
     });
-    onDestroy(() => {
-        destroyed = true;
-        stopPolling();
-    });
-
-    // An error keeps the confirmation dialog open.
-    async function cleanupFailed(): Promise<ConfirmationResult> {
-        const result = await sectionRequest(schedule.urls.cleanupFailed, {}, { reload: [] });
-        if (!result.ok) {
-            throw new Error('The cleanup of the failed backups failed.');
-        }
-        await load();
-
-        return true;
-    }
 
     async function retry(id: number): Promise<void> {
         retrying = id;
@@ -99,7 +73,7 @@
             url: schedule.urls.download,
             data: { executionId: id },
             statusUrl: schedule.urls.downloadStatus,
-            isDestroyed: () => destroyed,
+            isDestroyed,
         });
     }
 </script>
@@ -135,7 +109,7 @@
                         confirmationText="cleanup failed backups"
                         confirmationLabel="Please confirm by typing 'cleanup failed backups' below"
                         shortConfirmationLabel="Confirmation" confirmWithPassword={false} step2ButtonText="Delete entries"
-                        onsubmit={cleanupFailed}>
+                        onsubmit={() => cleanupFailedBackups(schedule.urls.cleanupFailed, load)}>
                         {#snippet trigger()}
                             <RowAction>Cleanup failed</RowAction>
                         {/snippet}

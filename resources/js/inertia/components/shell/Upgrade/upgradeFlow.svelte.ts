@@ -1,4 +1,5 @@
 import { INFRASTRUCTURE_FAILURE_STATUSES } from '../../../../livewire-request-failure.js';
+import { sendJson } from '@/lib/http';
 
 /**
  * The state of the upgrade dialog: the Svelte version of Alpine.data('upgradeModal') in livewire/upgrade.blade.php,
@@ -92,23 +93,13 @@ export class UpgradeFlow {
         // Coolify restarts during the upgrade, so do not show failed Livewire requests (other islands) as error pages.
         (window as UpgradeWindow).coolifyUpgradeInProgress = true;
         // Start the upgrade on the server; the status polling shows how it goes.
-        fetch(this.config().startUrl, {
-            method: 'POST',
-            headers: {
-                Accept: 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-            },
-        })
-            .then(async (response) => {
-                // A proxy error (or no answer at all, below) can be the restart of Coolify during the upgrade.
-                if (response.ok || INFRASTRUCTURE_FAILURE_STATUSES.has(response.status)) {
-                    return;
-                }
-                const body = (await response.json().catch(() => null)) as { message?: string } | null;
-                this.showError(body?.message || `The upgrade could not be started (HTTP ${response.status}).`);
-            })
-            .catch(() => {});
+        void sendJson<{ message?: string }>(this.config().startUrl, { method: 'POST' }).then(({ ok, status, body }) => {
+            // A proxy error (or no answer at all) can be the restart of Coolify during the upgrade.
+            if (ok || status === 0 || INFRASTRUCTURE_FAILURE_STATUSES.has(status)) {
+                return;
+            }
+            this.showError(body?.message || `The upgrade could not be started (HTTP ${status}).`);
+        });
         this.upgrade();
         // Prevent accidental navigation during upgrade
         this.beforeUnloadHandler = (event: BeforeUnloadEvent) => {
@@ -149,20 +140,14 @@ export class UpgradeFlow {
      * Error, as the timed-out $wire call of the Livewire version: only a timeout of /api/health counts as one.
      */
     private async fetchUpgradeStatus(): Promise<UpgradeStatus> {
-        let response: Response;
-        try {
-            response = await fetch(this.config().statusUrl, {
-                cache: 'no-store',
-                headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-                signal: AbortSignal.timeout(15000),
-            });
-        } catch {
+        const { ok, status, body } = await sendJson<UpgradeStatus>(this.config().statusUrl, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        if (status === 0) {
             throw new Error('Request timed out');
         }
-        if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
-            throw new Error(`Upgrade status request failed (${response.status})`);
+        if (!ok || !body) {
+            throw new Error(`Upgrade status request failed (${status})`);
         }
-        return (await response.json()) as UpgradeStatus;
+        return body;
     }
 
     // Map backend steps (1-6) to UI steps (1-4)

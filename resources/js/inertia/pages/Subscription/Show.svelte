@@ -13,7 +13,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
-    import { trapFocus } from '@/lib/focusTrap';
+    import { trap } from '@/lib/focusTrap';
     import { portal } from '@/lib/portal';
     import { submitConfirmation, type ConfirmationPayload } from '@/lib/confirmation';
 
@@ -166,10 +166,6 @@
     ]);
 
     const titleId = $props.id();
-
-    function trap(node: HTMLElement): { destroy(): void } {
-        return { destroy: trapFocus(node) };
-    }
 </script>
 
 <svelte:window onkeydown={(event) => { if (event.key === 'Escape' && showModal) closeAdjust(); }} />

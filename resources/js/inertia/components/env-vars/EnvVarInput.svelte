@@ -19,7 +19,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import { clickOutside } from '@/lib/shell.svelte';
     import { onSuccessToast } from '@/lib/toast';
-    import { postJson } from './api';
+    import { submitJson } from '@/lib/http';
     import type { EnvVarAutocomplete } from './types';
 
     let {
@@ -95,10 +95,10 @@
             return;
         }
         vaultKeysLoading = true;
-        const body = await postJson<{ keys?: string[] }>(autocomplete.vaultKeysUrl, {}, { quiet: true });
+        const body = await submitJson<{ keys?: string[] }>(autocomplete.vaultKeysUrl, {}, { quiet: true });
         vaultKeysLoading = false;
         if (body.ok) {
-            vaultKeys = body.data?.keys ?? [];
+            vaultKeys = body.body?.keys ?? [];
             handleInput();
         }
     }

@@ -9,7 +9,7 @@
     // With `onredirect` (the "New private key" dialog of the global search, not modal mode) the form is sent as JSON,
     // and a created key opens the private key list, as Livewire redirectAfterCreation() does.
     import { useForm } from '@inertiajs/svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import { sendSourceAction } from '@/components/source/api';
     import Input from '@/components/ui/Input.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';

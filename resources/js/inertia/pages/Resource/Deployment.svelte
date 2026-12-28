@@ -2,7 +2,7 @@
     // livewire/project/application/deployment/show.blade.php (App\Http\Controllers\Web\Resource\DeploymentController
     // show()): the resource layout, the embedded deployment history, and the logs of one deployment. A row of the
     // history swaps the logs without a page load (Show::selectDeployment()) and replaces the URL.
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import DeploymentHistory from '@/components/deployments/DeploymentHistory.svelte';
     import DeploymentLogs from '@/components/deployments/DeploymentLogs.svelte';
     import type { DeploymentState, DeploymentUrls, HistoryProps } from '@/components/deployments/types';

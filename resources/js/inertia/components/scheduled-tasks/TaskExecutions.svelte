@@ -1,9 +1,9 @@
 <script lang="ts">
     // livewire/project/shared/scheduled-task/executions.blade.php: the last 20 executions of a task (refreshed every
     // 5 seconds, every second while the selected execution runs) and the output of the selected one.
-    import { page } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import { livePoll } from '@/lib/livePoll';
+    import { currentTeamId } from '@/lib/realtime';
     import { listenTeamEvent } from '@/components/server/api';
     import Button from '@/components/ui/Button.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -11,6 +11,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import { taskStatus, taskUrl, type Execution, type ScheduledTasksProps, type SelectedExecution, type Task } from './types';
+    import { requestJson } from '@/lib/http';
 
     let { sectionProps, task }: { sectionProps: ScheduledTasksProps; task: Task } = $props();
 
@@ -25,53 +26,41 @@
     const logLines = $derived(selected ? (canReadOutput && selected.hasOutput ? selected.lines.slice(0, currentPage * perPage) : selected.lines) : []);
     const hasMoreLogs = $derived(!!selected && canReadOutput && selected.hasOutput && selected.lines.length > currentPage * perPage);
 
-    async function refresh(): Promise<void> {
-        try {
-            const response = await fetch(taskUrl(sectionProps, task.uuid, 'executions'), {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    Accept: 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-                },
-                body: JSON.stringify({ selected: selectedKey }),
-            });
-            if (!response.ok) {
-                return;
-            }
-            const body = (await response.json()) as { canReadOutput: boolean; executions: Execution[]; selected: SelectedExecution | null };
-            canReadOutput = body.canReadOutput;
-            executions = body.executions;
-            if (selectedKey !== null) {
-                selected = body.selected;
-            }
-        } finally {
-            loaded = true;
+    async function refresh(quiet = false): Promise<void> {
+        const body = await requestJson<{ canReadOutput: boolean; executions: Execution[]; selected: SelectedExecution | null }>(
+            taskUrl(sectionProps, task.uuid, 'executions'),
+            { method: 'POST', data: { selected: selectedKey }, quiet },
+        );
+        loaded = true;
+        if (!body) {
+            return;
+        }
+        canReadOutput = body.canReadOutput;
+        executions = body.executions;
+        if (selectedKey !== null) {
+            selected = body.selected;
         }
     }
 
     // wire:poll.5000ms="refreshExecutions" and Executions::getListeners() (ScheduledTaskDone refreshes the
     // executions), and the 1-second polling() while the selected execution runs.
-    const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
+    const teamId = $derived(currentTeamId());
     $effect(() => {
         const id = teamId;
         return untrack(() => {
             refresh();
             return livePoll({
-                refresh,
+                refresh: () => refresh(true),
                 interval: 5000,
                 listen: (onEvent) => [listenTeamEvent(id, 'ScheduledTaskDone', onEvent)],
             });
         });
     });
+    const selectedRuns = $derived(selected?.status === 'running');
     $effect(() => {
-        if (selected?.status !== 'running') {
-            return;
+        if (selectedRuns) {
+            return livePoll({ refresh: () => refresh(true), interval: 1000, keepPolling: () => true });
         }
-        const interval = setInterval(refresh, 1000);
-        return () => clearInterval(interval);
     });
 
     function select(id: number): void {

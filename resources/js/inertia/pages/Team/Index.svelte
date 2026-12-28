@@ -1,14 +1,12 @@
 <script lang="ts">
     // livewire/team/index.blade.php in components/team/settings-layout.blade.php (App\Http\Controllers\Web\Team\TeamController).
-    import { router } from '@inertiajs/svelte';
-    import type { RequestPayload } from '@inertiajs/core';
-    import { squareAvatar } from '@/components/profile/avatar';
-    import Button from '@/components/ui/Button.svelte';
+    import ImageUpload from '@/components/profile/ImageUpload.svelte';
     import Input from '@/components/ui/Input.svelte';
     import Listbox, { type ListboxValue } from '@/components/ui/Listbox.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import TeamLayout, { type TeamLayoutProps } from '@/components/team/TeamLayout.svelte';
+    import { detailsForm } from '@/lib/detailsForm.svelte';
     import { onPropReload } from '@/lib/propReload';
 
     type Settings = {
@@ -47,53 +45,9 @@
     });
     // svelte-ignore state_referenced_locally
     let loadedToggles = togglesOf(team);
-    // The form, and the values that the server has (the Livewire snapshot that wire:dirty compares with). Like
-    // Livewire, every request takes over the form values, also a save that fails.
-    // svelte-ignore state_referenced_locally
-    let form = $state(settingsOf(team));
-    // svelte-ignore state_referenced_locally
-    let synced = $state({ ...form });
-    // wire:loading.attr="disabled" of x-forms.input: the fields are disabled while a request runs.
-    let busy = $state(false);
-    // svelte-ignore state_referenced_locally
-    const fields = Object.keys(form) as (keyof Settings)[];
-    const isDirty = (field: keyof Settings): boolean => (form[field] ?? '') !== (synced[field] ?? '');
-    const dirty = $derived(fields.some(isDirty));
-
-    // After a save, the server answers with the team (success) or with the submitted values (failure).
-    onPropReload('team', () => {
-        loadedToggles = togglesOf(team);
-        const next = values ? { ...form, ...normalize(values) } : settingsOf(team);
-        form = next;
-        synced = { ...next };
-    });
-
-    function normalize(input: Partial<Record<keyof Settings, unknown>>): Partial<Settings> {
-        const result: Partial<Settings> = {};
-        if (typeof input.name === 'string') {
-            result.name = input.name;
-        }
-        if (input.description === null || typeof input.description === 'string') {
-            result.description = input.description;
-        }
-        for (const key of ['is_mcp_server_enabled', 'is_build_server_fallback_enabled', 'is_two_factor_required', 'is_terminal_api_enabled'] as const) {
-            if (typeof input[key] === 'boolean') {
-                result[key] = input[key];
-            }
-        }
-        return result;
-    }
-
-    function send(method: 'post' | 'delete', url: string, data: RequestPayload, forceFormData = false, onFinish: () => void = () => {}): void {
-        busy = true;
-        synced = { ...form };
-        const options = { preserveScroll: true, preserveState: true, forceFormData, onFinish: () => { busy = false; onFinish(); } };
-        if (method === 'delete') {
-            router.delete(url, { ...options, data });
-        } else {
-            router.post(url, data, options);
-        }
-    }
+    onPropReload('team', () => (loadedToggles = togglesOf(team)));
+    const details = detailsForm('team', () => settingsOf(team), () => values);
+    const { form, isDirty, isFormDirty, send } = details;
 
     function submit(): void {
         send('post', '/team', { teamId: team.id, ...form, loadedToggles });
@@ -109,38 +63,6 @@
     let twoFactor = $derived(bool(form.is_two_factor_required));
     let terminalApi = $derived(bool(form.is_terminal_api_enabled));
 
-    // Avatar
-    let avatarInput = $state<HTMLInputElement>();
-    let processing = $state(false);
-    let uploadError = $state<string | null>(null);
-
-    async function prepareAvatar(event: Event & { currentTarget: HTMLInputElement }): Promise<void> {
-        const target = event.currentTarget;
-        const file = target.files?.[0];
-        if (!file) {
-            return;
-        }
-        processing = true;
-        uploadError = null;
-        try {
-            const compressed = await squareAvatar(file, 'team-avatar.jpg');
-            router.post('/team/avatar', { teamId: team.id, avatar: compressed }, {
-                forceFormData: true,
-                preserveScroll: true,
-                preserveState: true,
-                onError: () => (uploadError = 'The image could not be uploaded.'),
-                onNetworkError: () => {
-                    uploadError = 'The image could not be uploaded.';
-                },
-                onFinish: () => (processing = false),
-            });
-        } catch {
-            processing = false;
-            uploadError = 'The image could not be processed in this browser.';
-        }
-        target.value = '';
-    }
-
     function removeAvatar(): void {
         send('delete', '/team/avatar', { teamId: team.id });
     }
@@ -149,7 +71,7 @@
 <TeamLayout layout={teamLayout}>
     <div class="flex flex-col gap-6">
         <form onsubmit={(event) => { event.preventDefault(); submit(); }} class="application-settings-form">
-            <UnsavedBar {dirty} saving={busy} onsave={submit} />
+            <UnsavedBar dirty={isFormDirty()} saving={details.busy} onsave={submit} />
             <SettingsSection title="General" description="Manage this team's identity and shared API access.">
                 <div class="grid gap-4 lg:grid-cols-2">
                     <div class="lg:col-span-2">
@@ -163,26 +85,13 @@
                                 </span>
                             {/if}
                             {#if canUpdate}
-                                <div class="flex min-w-0 flex-1 flex-col gap-2">
-                                    <div class="flex flex-wrap gap-2">
-                                        <input bind:this={avatarInput} type="file" onchange={prepareAvatar} accept="image/jpeg,image/png,image/webp" class="hidden">
-                                        <Button onclick={() => avatarInput?.click()} disabled={processing}>
-                                            <span>{processing ? 'Uploading…' : 'Browse…'}</span>
-                                        </Button>
-                                        {#if team.avatarUrl}
-                                            <Button onclick={removeAvatar} disabled={processing} isError>Remove</Button>
-                                        {/if}
-                                    </div>
-                                    <p class="text-xs text-neutral-500 dark:text-fg-dim">JPG, PNG, or WebP. Shown in the team switcher.</p>
-                                    {#if uploadError}
-                                        <p class="text-xs text-red-500">{uploadError}</p>
-                                    {/if}
-                                </div>
+                                <ImageUpload url="/team/avatar" field="avatar" fileName="team-avatar.jpg" data={{ teamId: team.id }}
+                                    hint="JPG, PNG, or WebP. Shown in the team switcher." hasImage={!!team.avatarUrl} onremove={removeAvatar} />
                             {/if}
                         </div>
                     </div>
-                    <Input id="name" label="Name" required disabled={!canUpdate || busy} bind:value={form.name} dirty={isDirty('name')} error={errors.name} />
-                    <Input id="description" label="Description" disabled={!canUpdate || busy} bind:value={form.description} dirty={isDirty('description')} error={errors.description} />
+                    <Input id="name" label="Name" required disabled={!canUpdate || details.busy} bind:value={form.name} dirty={isDirty('name')} error={errors.name} />
+                    <Input id="description" label="Description" disabled={!canUpdate || details.busy} bind:value={form.description} dirty={isDirty('description')} error={errors.description} />
                     <div class="lg:col-span-2">
                         <Listbox id="is_mcp_server_enabled" label="MCP server"
                             helper="Controls whether this team's API tokens can use the instance MCP endpoint."

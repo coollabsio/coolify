@@ -2,7 +2,7 @@
     // livewire/activity-monitor.blade.php: the output of a remote process, polled each second until it exits.
     // `url` is the activity endpoint (null = waiting for the process to start).
     import Loading from '@/components/ui/Loading.svelte';
-    import { requestJson } from './api';
+    import { requestJson } from '@/lib/http';
 
     let { url, header = null, fullHeight = false, onfinished }: { url: string | null; header?: string | null; fullHeight?: boolean; onfinished?: (exitCode: number) => void } = $props();
 
@@ -26,8 +26,8 @@
         }
         let stopped = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const poll = async () => {
-            const body = await requestJson<{ output: string; exitCode: number | null; error: string | null }>(activityUrl);
+        const poll = async (quiet = false) => {
+            const body = await requestJson<{ output: string; exitCode: number | null; error: string | null }>(activityUrl, { quiet });
             if (stopped) {
                 return;
             }
@@ -43,7 +43,7 @@
                     return;
                 }
             }
-            timer = setTimeout(poll, 1000);
+            timer = setTimeout(() => poll(true), 1000);
         };
         poll();
         return () => {

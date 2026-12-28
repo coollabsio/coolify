@@ -1,5 +1,6 @@
 <script lang="ts" module>
     import type { Snippet } from 'svelte';
+    import { teleport } from '@/components/server/api';
     import { shellProps } from '../../lib/shell.svelte';
 
     export type SettingsLayoutProps = {
@@ -40,32 +41,6 @@
             })),
         ),
     );
-
-    /**
-     * Livewire's @teleport('#main-nav-active-children'): moves the node into the slot of the active settings
-     * entry of the desktop sidebar. The slot exists only there, so without it the node stays hidden.
-     */
-    function teleportToActiveChildren(node: HTMLElement): { destroy(): void } {
-        let frame = 0;
-        const place = (retry: boolean) => {
-            const target = document.getElementById('main-nav-active-children');
-            if (target) {
-                node.style.display = '';
-                target.appendChild(node);
-            } else if (retry) {
-                frame = requestAnimationFrame(() => place(false));
-            }
-        };
-        node.style.display = 'none';
-        place(true);
-
-        return {
-            destroy() {
-                cancelAnimationFrame(frame);
-                node.remove();
-            },
-        };
-    }
 </script>
 
 <script lang="ts">
@@ -84,7 +59,8 @@
     </header>
     <div hidden data-settings-search-items={searchItems(withWorkers)}></div>
     {#if submenu}
-        <div use:teleportToActiveChildren>{@render submenu()}</div>
+        <!-- The slot of the active entry exists only in the desktop sidebar, so without it the node stays hidden. -->
+        <div use:teleport={'main-nav-active-children'}>{@render submenu()}</div>
     {/if}
     <div class="min-w-0">
         {@render children()}

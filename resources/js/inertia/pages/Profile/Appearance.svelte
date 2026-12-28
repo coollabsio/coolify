@@ -8,6 +8,7 @@
     import Callout from '@/components/ui/Callout.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import { toast } from '@/lib/toast';
+    import { sendJson } from '@/lib/http';
 
     type UiInterface = 'livewire' | 'svelte';
 
@@ -96,28 +97,16 @@
             return;
         }
         savingInterface = value;
-        try {
-            const response = await fetch(interfaceUrl, {
-                method: 'POST',
-                headers: {
-                    Accept: 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-                },
-                body: JSON.stringify({ interface: value }),
-            });
-            if (!response.ok) {
-                throw new Error(String(response.status));
-            }
-            const body = (await response.json()) as { redirect: string };
-            // Drop the Inertia page state of this entry: keepSvelteUiInHistory() and the head script of
-            // layouts/base.blade.php would load a page with that state in Svelte again (?ui=svelte).
-            window.history.replaceState(null, '', window.location.pathname);
-            window.location.assign(body.redirect);
-        } catch {
+        const { ok, body } = await sendJson<{ redirect: string }>(interfaceUrl, { method: 'POST', data: { interface: value } });
+        if (!ok || !body) {
             savingInterface = null;
             toast('error', 'Could not change the interface.');
+            return;
         }
+        // Drop the Inertia page state of this entry: keepSvelteUiInHistory() and the head script of
+        // layouts/base.blade.php would load a page with that state in Svelte again (?ui=svelte).
+        window.history.replaceState(null, '', window.location.pathname);
+        window.location.assign(body.redirect);
     }
 </script>
 

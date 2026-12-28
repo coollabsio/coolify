@@ -11,9 +11,8 @@
     // ResourceVulnerabilitiesController, which authorizes like the Livewire component), with the list state in the
     // query, and loads it again after each action and on the ImageScanUpdated team event of the resource. A page needs
     // nothing else; it renders the component where the Blade page renders <livewire:image-scan.vulnerabilities>.
-    import { page } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
-    import { listenTeamEvent, showToasts, type ServerToast } from '@/components/server/api';
+    import { listenTeamEvent } from '@/components/server/api';
     import CheckpointItem from '@/components/server/CheckpointItem.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
@@ -25,12 +24,14 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import TablePagination from '@/components/ui/TablePagination.svelte';
     import TableFilter from '@/components/ui/table/Filter.svelte';
+    import FilterOption from '@/components/ui/table/FilterOption.svelte';
     import TableLoading from '@/components/ui/table/Loading.svelte';
     import TableSearch from '@/components/ui/table/Search.svelte';
     import TableToolbar from '@/components/ui/table/Toolbar.svelte';
     import { visit } from '@/lib/shell.svelte';
     import type { ConfirmationResult } from '@/lib/confirmation';
-    import { toast } from '@/lib/toast';
+    import { currentTeamId } from '@/lib/realtime';
+    import { toast, showAnswerToasts } from '@/lib/toast';
     import ErrorLog from './ErrorLog.svelte';
     import ExportMenu from './ExportMenu.svelte';
     import FindingRow from './FindingRow.svelte';
@@ -40,6 +41,7 @@
     import SecurityImage from './SecurityImage.svelte';
     import SeverityBadge from './SeverityBadge.svelte';
     import { imageScanUrl, toQuery, type CardButton, type FindingRow as Row, type IgnoreTarget, type IgnoreValues, type ListState, type PackageGroup, type VulnerabilitiesData } from './types';
+    import { sendJson, showAnswer } from '@/lib/http';
 
     let { resourceType, resourceUuid }: { resourceType: 'application' | 'database' | 'service'; resourceUuid: string } = $props();
 
@@ -54,55 +56,27 @@
     let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
     const showUrl = $derived(imageScanUrl(resourceType, resourceUuid, 'vulnerabilities'));
-    const csrf = (): string => document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
 
-    async function load(): Promise<void> {
+    async function load(quiet = false): Promise<void> {
         const id = ++requestId;
         loading = true;
-        try {
-            const response = await fetch(`${showUrl}?${toQuery({ ...list })}`, {
-                headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-                credentials: 'same-origin',
-            });
-            if (id !== requestId) {
-                return;
-            }
-            if (!response.ok) {
-                toast('error', 'Error', 'Could not load the vulnerabilities.');
-                return;
-            }
-            const body = (await response.json()) as VulnerabilitiesData;
-            if (id === requestId) {
-                data = body;
-                list = { ...body.state };
-            }
-        } catch {
-            // The network is gone; the next event or action loads again.
-        } finally {
-            if (id === requestId) {
-                loading = false;
-            }
+        const { ok, body } = await sendJson<VulnerabilitiesData>(`${showUrl}?${toQuery({ ...list })}`);
+        if (id !== requestId) {
+            return;
+        }
+        loading = false;
+        if (ok && body) {
+            data = body;
+            list = { ...body.state, search: list.search };
+        } else if (!quiet) {
+            toast('error', 'Error', 'Could not load the vulnerabilities.');
         }
     }
 
-    /** A POST to an action endpoint; shows the toasts of the answer. */
-    async function post(url: string, payload: Record<string, unknown> = {}): Promise<{ ok: boolean; status: number; body: { toasts?: ServerToast[]; message?: string; errors?: Record<string, string[]> } }> {
-        const response = await fetch(url, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': csrf() },
-            body: JSON.stringify(payload),
-        });
-        const body = await response.json().catch(() => ({}));
-        if (response.ok) {
-            showToasts(body.toasts);
-        }
-
-        return { ok: response.ok, status: response.status, body };
-    }
-
-    function failed(status: number, message?: string): void {
-        toast('error', 'Error', status === 419 ? 'This page has expired. Reload the page and try again.' : (message ?? 'Something went wrong.'));
+    /** A POST to an action endpoint; shows the toasts of the answer or the error. */
+    async function post(url: string, data: Record<string, unknown> = {}): Promise<void> {
+        const answer = await sendJson(url, { method: 'POST', data });
+        showAnswer(answer);
     }
 
     $effect(() => {
@@ -112,11 +86,11 @@
 
     // The Livewire scanUpdated listener: a scan of the resource or one of its owners renders the section again.
     $effect(() => {
-        const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
+        const teamId = currentTeamId();
 
         return listenTeamEvent(teamId, 'ImageScanUpdated', (payload) => {
             if (data?.eventUuids.includes(String(payload.resourceUuid ?? ''))) {
-                load();
+                load(true);
             }
         });
     });
@@ -162,10 +136,7 @@
         }
         scanning = true;
         try {
-            const result = await post(data.urls.scan);
-            if (!result.ok) {
-                failed(result.status, result.body.message);
-            }
+            await post(data.urls.scan);
             await load();
         } finally {
             scanning = false;
@@ -183,10 +154,7 @@
             updateImage: { candidateRef: first, ownerUuid: second || null },
             updateImages: { actionKey: first },
         }[button.call.method];
-        const result = await post(data.urls[button.call.method], payload);
-        if (!result.ok) {
-            failed(result.status, result.body.message);
-        }
+        await post(data.urls[button.call.method], payload);
         await load();
 
         return true;
@@ -196,10 +164,7 @@
         if (!data?.urls) {
             return;
         }
-        const result = await post(data.urls.removeOverride, { service });
-        if (!result.ok) {
-            failed(result.status, result.body.message);
-        }
+        await post(data.urls.removeOverride, { service });
         await load();
     }
 
@@ -211,39 +176,35 @@
         if (!data?.urls) {
             return false;
         }
-        try {
-            const result = await post(data.urls.ignore, {
+        const answer = await sendJson(data.urls.ignore, {
+            method: 'POST',
+            data: {
                 target: values.target,
                 kind: values.kind,
                 scope: values.scope,
                 expires: values.expires,
                 reason: values.reason,
                 owner: values.owner,
-            });
-            if (result.status === 422) {
-                // Validation errors arrive as an error toast; the modal stays open so the input can be fixed.
-                toast('error', 'Error', result.body.message ?? 'The input is not valid.');
-                return false;
-            }
-            if (!result.ok) {
-                toast('error', 'Could not ignore', 'You may not have permission to do this. Reload the page and try again.');
-                return false;
-            }
-            await load();
-
-            return true;
-        } catch {
+            },
+        });
+        if (answer.status === 422) {
+            // Validation errors arrive as an error toast; the modal stays open so the input can be fixed.
+            showAnswer(answer);
+            return false;
+        }
+        if (!answer.ok) {
             toast('error', 'Could not ignore', 'You may not have permission to do this. Reload the page and try again.');
             return false;
         }
+        showAnswerToasts(answer.body);
+        await load();
+
+        return true;
     }
 
     const segment = 'h-7 rounded-md px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors';
     const segmentActive = 'bg-white text-black shadow-sm ring-1 ring-neutral-200 dark:bg-white/[0.09] dark:text-fg dark:ring-white/[0.08]';
     const segmentIdle = 'text-neutral-500 hover:text-black dark:text-fg-faint dark:hover:text-fg';
-    const checkbox = (selected: boolean): string => selected
-        ? 'flex size-4 shrink-0 items-center justify-center rounded-[5px] border border-coollabs bg-coollabs text-white dark:border-brand dark:bg-brand dark:text-white'
-        : 'flex size-4 shrink-0 items-center justify-center rounded-[5px] border border-neutral-300 bg-white dark:border-white/[0.14] dark:bg-white/[0.045]';
     const muted = 'text-[11px] text-neutral-500 dark:text-fg-faint';
     const format = (value: number): string => value.toLocaleString('en-US');
     const plural = (count: number, noun: string): string => `${format(count)} ${count === 1 ? noun : `${noun}s`}`;
@@ -419,17 +380,9 @@
                             {#snippet children()}
                                 <span class="px-2 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-neutral-400 dark:text-fg-faint">Severity</span>
                                 {#each data?.severityOptions ?? [] as option (option)}
-                                    {@const selected = list.severities.includes(option)}
-                                    <button type="button" class="listbox-option" role="option" aria-selected={selected ? 'true' : 'false'} onclick={() => toggleSeverity(option)}>
+                                    <FilterOption selected={list.severities.includes(option)} onclick={() => toggleSeverity(option)}>
                                         <span>{capitalize(option)}</span>
-                                        <span class={checkbox(selected)}>
-                                            {#if selected}
-                                                <svg class="size-3" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                                                    <path d="m2.25 6.15 2.35 2.3 5.15-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-                                                </svg>
-                                            {/if}
-                                        </span>
-                                    </button>
+                                    </FilterOption>
                                 {/each}
                             {/snippet}
                         </TableFilter>

@@ -7,7 +7,6 @@
     import { listenTeamEvent } from '@/components/server/api';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
-    import { page } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import Button from '@/components/ui/Button.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -18,6 +17,7 @@
     import SettingsSections from '@/components/ui/skeleton/SettingsSections.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
+    import { currentTeamId } from '@/lib/realtime';
 
     type DynamicFile = { key: string; name: string; content: string | null; managed: boolean };
 
@@ -36,7 +36,7 @@
     let addOpen = $state(false);
     let editOpen = $state<Record<string, boolean>>({});
 
-    const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
+    const teamId = $derived(currentTeamId());
 
     async function load(initial = false): Promise<void> {
         if (initial) {

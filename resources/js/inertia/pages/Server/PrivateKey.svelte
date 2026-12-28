@@ -3,7 +3,8 @@
     // this key", "Check connection", and the "Add" menu (generate a key, or livewire/security/private-key/create.blade.php
     // in a dialog). The page gets the name, description, and public key of each key, never the private key.
     import { router, useForm } from '@inertiajs/svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
+    import NewKeyMenu, { type GeneratedKeyType } from '@/components/security/NewKeyMenu.svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
     import Button from '@/components/ui/Button.svelte';
@@ -14,9 +15,7 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
-    import { clickOutside } from '@/lib/shell.svelte';
     import { toast } from '@/lib/toast';
-    import { cubicBezier } from '@/lib/transitions';
     import { copyText } from '../../../clipboard.js';
 
     type PrivateKeyRow = { id: number; name: string; description: string | null; publicKey: string | null; isActive: boolean };
@@ -30,16 +29,9 @@
         urls: { use: string; check: string };
     } = $props();
 
-    let menuOpen = $state(false);
     let manualOpen = $state(false);
     let checking = $state(false);
     let usingKeyId = $state<number | null>(null);
-
-    // x-transition.origin.top.right: scale 95% and fade, 150 ms in, 75 ms out.
-    const easing = cubicBezier(0.4, 0, 0.2, 1);
-    function menuTransition(_node: Element, { duration }: { duration: number }) {
-        return { duration, easing, css: (t: number) => `opacity: ${t}; transform: scale(${0.95 + 0.05 * t}); transform-origin: top right;` };
-    }
 
     function post(url: string, data: Record<string, string | number>, onFinish: () => void): void {
         router.post(url, data, { preserveScroll: true, preserveState: true, onFinish });
@@ -55,8 +47,7 @@
         post(urls.use, { privateKeyId }, () => (usingKeyId = null));
     }
 
-    function generate(type: 'ed25519' | 'rsa' | 'mldsa44-ed25519'): void {
-        menuOpen = false;
+    function generate(type: GeneratedKeyType): void {
         if (create) {
             post(create.generateUrl, { type }, () => {});
         }
@@ -124,36 +115,15 @@
                     </Button>
 
                     {#if create}
-                        <div class="relative" use:clickOutside={() => (menuOpen = false)}>
-                            <Button isHighlighted type="button" onclick={() => (menuOpen = !menuOpen)} aria-haspopup="menu" aria-expanded={menuOpen}>
-                                <Reicon name="plus" class="size-3.5" />
-                                Add
-                                <Reicon name="chevron-down" class="size-3 opacity-55" />
-                            </Button>
-                            {#if menuOpen}
-                                <div role="menu" in:menuTransition={{ duration: 150 }} out:menuTransition={{ duration: 75 }}
-                                    class="listbox-panel left-auto! right-0! z-[90]! w-64! min-w-64!">
-                                    <button type="button" class="listbox-option justify-start! gap-2.5!" onclick={() => generate('ed25519')} role="menuitem">
-                                        <Reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
-                                        Generate ED25519
-                                    </button>
-                                    <button type="button" class="listbox-option justify-start! gap-2.5!" onclick={() => generate('rsa')} role="menuitem">
-                                        <Reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
-                                        Generate RSA
-                                    </button>
-                                    <button type="button" class="listbox-option justify-start! gap-2.5!" onclick={() => generate('mldsa44-ed25519')} role="menuitem">
-                                        <Reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
-                                        Generate ML-DSA
-                                        <span class="ml-auto text-xs text-neutral-500 dark:text-fg-dim">post quantum</span>
-                                    </button>
-                                    <button type="button" class="listbox-option justify-start! gap-2.5! w-full" role="menuitem"
-                                        onclick={() => { menuOpen = false; manualOpen = true; }}>
-                                        <Reicon name="plus" class="size-3.5 shrink-0 opacity-70" />
-                                        Add manually
-                                    </button>
-                                </div>
-                            {/if}
-                        </div>
+                        <NewKeyMenu ongenerate={generate} onmanual={() => (manualOpen = true)}>
+                            {#snippet trigger(open, toggle)}
+                                <Button isHighlighted type="button" onclick={toggle} aria-haspopup="menu" aria-expanded={open}>
+                                    <Reicon name="plus" class="size-3.5" />
+                                    Add
+                                    <Reicon name="chevron-down" class="size-3 opacity-55" />
+                                </Button>
+                            {/snippet}
+                        </NewKeyMenu>
                     {/if}
                 </div>
             {/snippet}

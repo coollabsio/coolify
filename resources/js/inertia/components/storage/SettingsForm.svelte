@@ -32,7 +32,8 @@
     // livewire/storage/form.blade.php (Livewire\Storage\Form): the settings of a backup storage. Save and
     // "Validate connection" post the form to StorageShowController. Like Livewire, the endpoint and the SFTP login
     // listboxes send the form at once ($commit / live), so they do not count as unsaved changes.
-    import { requestJson, showToasts, type ServerToast } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
+    import { showToasts, type ServerToast } from '@/lib/toast';
     import Button from '@/components/ui/Button.svelte';
     import Checkbox from '@/components/ui/Checkbox.svelte';
     import CopyInput from '@/components/ui/CopyInput.svelte';
@@ -42,6 +43,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import ServerEndpointFields from './ServerEndpointFields.svelte';
 
     let { storage, form: initialForm, hostKey: initialHostKey, privateKeys, virtualHostedStyleHostSuffixes, can, urls, onsaved }: {
         storage: StorageInfo;
@@ -242,36 +244,7 @@
                             <Input label="URL" value={form.endpoint} disabled />
                         {/if}
                     {:else}
-                        <!-- livewire/storage/server-endpoint-fields.blade.php -->
-                        <div class="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
-                            <div class="min-w-0">
-                                <div class="mb-1.5 flex h-4 w-full items-center gap-1.5">
-                                    <label for="serverParts-host" class="mb-0! flex items-center gap-1.5 leading-4">
-                                        Host <span class="text-helper">*</span>
-                                    </label>
-                                </div>
-                                <input id="serverParts-host" type="text" class="input" bind:value={form.serverParts.host}
-                                    placeholder="backup.example.com or 192.168.1.50" autocomplete="off" required disabled={!can.update} />
-                            </div>
-                            <div class="min-w-0">
-                                <div class="mb-1.5 flex h-4 w-full items-center gap-1.5">
-                                    <label for="serverParts-port" class="mb-0! flex items-center gap-1.5 leading-4">Port</label>
-                                </div>
-                                <input id="serverParts-port" type="number" class="input" bind:value={form.serverParts.port}
-                                    placeholder={String(storage.defaultPort ?? '')} min="1" max="65535" inputmode="numeric" disabled={!can.update} />
-                            </div>
-                            <div class="min-w-0 sm:col-span-2">
-                                <div class="mb-1.5 flex h-4 w-full items-center gap-1.5">
-                                    <label for="serverParts-path" class="mb-0! flex items-center gap-1.5 leading-4">Directory</label>
-                                </div>
-                                <input id="serverParts-path" type="text" class="input" bind:value={form.serverParts.path}
-                                    placeholder="backups/coolify" autocomplete="off" disabled={!can.update} />
-                                <p class="mt-1 text-[12px] text-neutral-500 dark:text-fg-dim">
-                                    Absolute path from the root of the server, also without a leading slash. For example, home/backups on a
-                                    Hetzner Storage Box, where only home is writable. Leave it empty to use the login directory.
-                                </p>
-                            </div>
-                        </div>
+                        <ServerEndpointFields bind:parts={form.serverParts} portPlaceholder={String(storage.defaultPort ?? '')} disabled={!can.update} />
                     {/if}
                 </div>
                 {#if hidden}

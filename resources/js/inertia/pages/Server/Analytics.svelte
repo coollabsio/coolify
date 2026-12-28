@@ -40,6 +40,7 @@
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import { formState } from '@/lib/formState.svelte';
     import { onPropReload } from '@/lib/propReload';
 
     let { serverLayout, settings, trafficEnabled, dataUrl, analytics }: {
@@ -54,29 +55,22 @@
         trafficTopn: null, trafficSampleThreshold: null, trafficRetention1hDays: null, trafficRetention1dDays: null,
         isGeoipEnabled: false, geoipRefreshDays: null, geoipMaxmindLicenseKey: null, trafficIpMode: 'full',
     };
-    // svelte-ignore state_referenced_locally
-    let form = $state<TrafficSettingsForm>({ ...(settings?.form ?? emptyForm) });
-    // The values the server last saw (the Livewire snapshot that wire:dirty compares with).
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<TrafficSettingsForm>({ ...(settings?.form ?? emptyForm) });
+    const { form, isDirty, isFormDirty, load, markSaved } = formState(() => settings?.form ?? emptyForm);
     let saving = $state(false);
 
     onPropReload('settings', () => {
         if (settings) {
-            form = { ...settings.form };
-            snapshot = { ...settings.form };
+            load();
         }
     });
 
-    const isDirty = (field: keyof TrafficSettingsForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived((Object.keys(form) as (keyof TrafficSettingsForm)[]).some(isDirty));
 
     function save(): Promise<void> {
         if (!settings) {
             return Promise.resolve();
         }
         const sent = { ...form };
-        snapshot = sent;
+        markSaved();
         saving = true;
         return new Promise((resolve) => {
             router.post(settings.urls.save, sent, {
@@ -107,7 +101,7 @@
             <div class="application-settings-form flex w-full flex-col gap-6">
                 <form onsubmit={(event) => { event.preventDefault(); save(); }} class="contents">
                     {#if settings.enabled}
-                        <UnsavedBar dirty={formDirty} {saving} onsave={save} />
+                        <UnsavedBar dirty={isFormDirty()} {saving} onsave={save} />
                     {/if}
 
                     <SettingsSection id="server-traffic-analytics-settings-section" title="Traffic analytics"

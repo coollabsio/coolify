@@ -29,6 +29,8 @@
     import { toast, type ToastType } from '@/lib/toast';
     import { sectionRequest, type SectionResource } from '../section';
     import { scrollToSettingsSection } from '../../../../page-globals.js';
+    import { formState } from '@/lib/formState.svelte';
+    import { sendJson } from '@/lib/http';
     import { onPropReload } from '@/lib/propReload';
 
     type Form = {
@@ -138,13 +140,10 @@
         'isContainerLabelReadonlyEnabled', 'isContainerLabelEscapeEnabled', 'customLabels',
     ];
 
-    // The form (the Livewire properties) and the values that the server has (the snapshot that wire:dirty compares with).
+    const { form, snapshot, isDirty, isFormDirty, load, markSaved } = formState(() => sectionProps.form);
+    /** The form of the last page load: a field with another value has input that is not saved, or that the server refused. */
     // svelte-ignore state_referenced_locally
-    let form = $state<Form>({ ...sectionProps.form });
-    // svelte-ignore state_referenced_locally
-    let synced = $state<Form>({ ...sectionProps.form });
-    /** The form of the last answer: it wins over the reloaded props (the Livewire properties keep typed values). */
-    let answered: Form | null = null;
+    let loaded: Form = { ...sectionProps.form };
     let errors = $state<Record<string, string>>({});
     let saving = $state(false);
     let loadingCompose = $state(false);
@@ -156,11 +155,14 @@
     let internalHostname = $state<string | null>(null);
     let internalHostnameLoaded = $state(false);
 
+    /** Shows the values of the server, except in the fields where `keeps` finds newer input. */
+    function show(next: Form, keeps: (field: keyof Form) => boolean = isDirty): void {
+        load(Object.fromEntries(Object.entries(next).filter(([field]) => !keeps(field as keyof Form))) as Partial<Form>);
+    }
+
     onPropReload('sectionProps', () => {
-        const next = answered ?? sectionProps.form;
-        answered = null;
-        form = { ...next };
-        synced = { ...next };
+        show(sectionProps.form, (field) => isDirty(field) || (form[field] ?? '') !== (loaded[field] ?? ''));
+        loaded = { ...sectionProps.form };
     });
 
     const p = $derived(sectionProps);
@@ -168,7 +170,7 @@
     // shouldDisable() of the Blade view.
     const disabled = $derived(loadingCompose || !canUpdate);
     const isCompose = $derived(form.buildPack === 'dockercompose');
-    const dirty = $derived(dirtyFields.some((field) => (form[field] ?? '') !== (synced[field] ?? '')));
+    const dirty = $derived(isFormDirty(dirtyFields));
     const showStatic = $derived(form.isStatic || form.buildPack === 'static');
 
     onMount(() => {
@@ -187,43 +189,32 @@
     async function loadInternalHostname(): Promise<void> {
         internalHostname = null;
         internalHostnameLoaded = false;
-        try {
-            const response = await fetch(sectionProps.urls.internalHostname, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    Accept: 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-                },
-            });
-            const body = (await response.json().catch(() => null)) as { hostname?: string | null } | null;
-            internalHostname = response.ok ? (body?.hostname ?? null) : null;
-        } catch {
-            internalHostname = null;
-        } finally {
-            internalHostnameLoaded = true;
-        }
+        const { ok, body } = await sendJson<{ hostname?: string | null }>(sectionProps.urls.internalHostname, { method: 'POST' });
+        internalHostname = ok ? (body?.hostname ?? null) : null;
+        internalHostnameLoaded = true;
     }
 
     /** Sends the form to a General endpoint and applies the answer like the Livewire round trip. */
     async function send(url: string, extra: Record<string, unknown> = {}): Promise<Answer | null> {
         saving = true;
         const payload = { ...form };
-        synced = { ...form };
+        const saved = { ...snapshot };
+        markSaved();
         const result = await sectionRequest<Answer>(url, { form: payload, ...extra }, { reload: [] });
         saving = false;
         const body = result.body;
         if (!result.ok) {
+            if (!result.body) {
+                // No answer: the server did not save the form.
+                markSaved(saved);
+            }
             if (Object.keys(result.errors).length) {
                 errors = Object.fromEntries(Object.entries(result.errors).map(([field, message]) => [field.replace(/^form\./, ''), message]));
             }
             return null;
         }
         if (body?.form) {
-            answered = { ...body.form };
-            form = { ...body.form };
-            synced = { ...body.form };
+            show(body.form);
         }
         errors = body?.fieldErrors ?? {};
         lostHosts = body?.labelHostsLostOnManagedLabels ?? [];
@@ -265,16 +256,14 @@
 
     async function generateNginx(payload: ConfirmationPayload): Promise<true | string> {
         saving = true;
-        synced = { ...form };
+        markSaved();
         const result = await sectionRequest<Answer>(sectionProps.urls.nginx, { form: { ...form }, type: sectionProps.application.isSpa ? 'spa' : 'static', password: payload.password }, { reload: [] });
         saving = false;
         if (result.errors.password) {
             return result.errors.password;
         }
         if (result.ok && result.body?.form) {
-            answered = { ...result.body.form };
-            form = { ...result.body.form };
-            synced = { ...result.body.form };
+            show(result.body.form);
             router.reload({ only: ['sectionProps', 'layout'] });
         }
         return true;
@@ -565,13 +554,13 @@
                                                 helper={composeStartCommandHelp} label="Custom start command"
                                                 bind:value={form.dockerComposeCustomStartCommand} error={errors.dockerComposeCustomStartCommand} />
                                         </div>
-                                        {#if synced.dockerComposeCustomBuildCommand}
+                                        {#if snapshot.dockerComposeCustomBuildCommand}
                                             <div>
                                                 <Input readonly value={p.composeBuildCommandPreview} label="Final build command (preview)"
                                                     helper="This shows the actual command that will be executed with auto-injected flags." />
                                             </div>
                                         {/if}
-                                        {#if synced.dockerComposeCustomStartCommand}
+                                        {#if snapshot.dockerComposeCustomStartCommand}
                                             <div>
                                                 <Input readonly value={p.composeStartCommandPreview} label="Final start command (preview)"
                                                     helper="This shows the actual command that will be executed with auto-injected flags." />
@@ -858,7 +847,7 @@
                         </div>
                     {/if}
                 {/if}
-                {#if (!synced.portsExposes || synced.portsExposes === '0') && p.application.fqdn}
+                {#if (!snapshot.portsExposes || snapshot.portsExposes === '0') && p.application.fqdn}
                     <Callout type="info" title="No ports exposed" class="mb-4">
                         This application does not expose any ports and will not be reachable through the proxy or your domains.
                         This behavior is normal for background workers, bots, or scheduled tasks.

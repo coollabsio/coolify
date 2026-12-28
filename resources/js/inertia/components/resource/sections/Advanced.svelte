@@ -15,6 +15,7 @@
     import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { formState } from '@/lib/formState.svelte';
     import { onPropReload } from '@/lib/propReload';
 
     type AdvancedForm = {
@@ -74,21 +75,13 @@
         };
     } = $props();
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<AdvancedForm>({ ...sectionProps.form });
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<AdvancedForm>({ ...sectionProps.form });
+    const { form, snapshot, isDirty, isFormDirty, load } = formState(() => sectionProps.form);
     let errors = $state<Record<string, string>>({});
     let busy = $state<string | null>(null);
 
-    onPropReload('sectionProps', () => {
-        form = { ...sectionProps.form };
-        snapshot = { ...sectionProps.form };
-    });
+    onPropReload('sectionProps', () => load());
 
     const canUpdate = $derived(sectionProps.canUpdate);
-    const isDirty = (field: keyof AdvancedForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const gpuDirty = $derived((['gpuDriver', 'gpuCount', 'gpuDeviceIds', 'gpuOptions'] as const).some(isDirty));
 
     /** Runs a Livewire method of Advanced with the current form (the component state that Livewire sends). */
     async function run(action: string, { layout = true, fields = form }: { layout?: boolean; fields?: Partial<AdvancedForm> } = {}): Promise<void> {
@@ -301,7 +294,7 @@
                     {#if snapshot.isGpuEnabled}
                         <form id="gpu-settings-form" onsubmit={(event) => { event.preventDefault(); run('submit'); }}
                             class="mt-5 flex w-full flex-col gap-4 border-t border-neutral-200 pt-5 dark:border-white/[0.07]">
-                            <UnsavedBar dirty={gpuDirty} saving={busy === 'submit'} onsave={() => run('submit')} />
+                            <UnsavedBar dirty={isFormDirty(['gpuDriver', 'gpuCount', 'gpuDeviceIds', 'gpuOptions'])} saving={busy === 'submit'} onsave={() => run('submit')} />
                             <div class="grid gap-4 sm:grid-cols-2">
                                 <Input label="GPU driver" id="gpuDriver" disabled={!canUpdate} bind:value={form.gpuDriver} dirty={isDirty('gpuDriver')} />
                                 <Input label="GPU count" placeholder="Empty means use all GPUs" helper="A number, or all." id="gpuCount"

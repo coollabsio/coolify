@@ -2,7 +2,6 @@
     // livewire/project/environment-edit.blade.php (Livewire\Project\EnvironmentEdit) with
     // livewire/project/delete-environment.blade.php (App\Http\Controllers\Web\Project\EnvironmentEditController).
     // Like Livewire, a failed save is an error toast; a saved change reloads the page.
-    import { router } from '@inertiajs/svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Input from '@/components/ui/Input.svelte';
     import ExperimentalIcon from '@/components/ui/ExperimentalIcon.svelte';
@@ -13,7 +12,7 @@
     import SyncBadge, { type ConfigSyncStatus } from '@/components/project-config/SyncBadge.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
-    import { onPropReload } from '@/lib/propReload';
+    import { detailsForm } from '@/lib/detailsForm.svelte';
 
     type Fields = { name: string; description: string | null };
 
@@ -32,36 +31,11 @@
         configUrl: string | null;
     } = $props();
 
-    const fieldsOf = (source: Fields): Fields => ({ name: source.name, description: source.description });
-    // svelte-ignore state_referenced_locally
-    let form = $state(fieldsOf(environment));
-    // svelte-ignore state_referenced_locally
-    let synced = $state({ ...form });
-    let busy = $state(false);
-    const isDirty = (field: keyof Fields): boolean => (form[field] ?? '') !== (synced[field] ?? '');
-    const dirty = $derived(isDirty('name') || isDirty('description'));
-
-    onPropReload('environment', () => {
-        const next = values ? { ...form, ...normalize(values) } : fieldsOf(environment);
-        form = next;
-        synced = { ...next };
-    });
-
-    function normalize(input: Partial<Record<keyof Fields, unknown>>): Partial<Fields> {
-        const result: Partial<Fields> = {};
-        if (typeof input.name === 'string') {
-            result.name = input.name;
-        }
-        if (input.description === null || typeof input.description === 'string') {
-            result.description = input.description;
-        }
-        return result;
-    }
+    const details = detailsForm('environment', (): Fields => ({ name: environment.name, description: environment.description }), () => values);
+    const { form, isDirty, isFormDirty, send } = details;
 
     function submit(): void {
-        busy = true;
-        synced = { ...form };
-        router.post(urls.update, { ...form }, { preserveScroll: true, preserveState: true, onFinish: () => (busy = false) });
+        send('post', urls.update, { ...form });
     }
 </script>
 
@@ -86,7 +60,7 @@
 
         <div class="flex flex-col gap-6">
         <form onsubmit={(event) => { event.preventDefault(); submit(); }}>
-            <UnsavedBar {dirty} saving={busy} onsave={submit} />
+            <UnsavedBar dirty={isFormDirty()} saving={details.busy} onsave={submit} />
             <section class="application-settings-section">
                 <div class="application-settings-section-header">
                     <div>
@@ -95,8 +69,8 @@
                     </div>
                 </div>
                 <div class="application-settings-section-body grid gap-4 sm:grid-cols-2">
-                    <Input label="Name" id="name" disabled={!canUpdate || busy} bind:value={form.name} dirty={isDirty('name')} />
-                    <Input label="Description" id="description" disabled={!canUpdate || busy} bind:value={form.description} dirty={isDirty('description')} />
+                    <Input label="Name" id="name" disabled={!canUpdate || details.busy} bind:value={form.name} dirty={isDirty('name')} />
+                    <Input label="Description" id="description" disabled={!canUpdate || details.busy} bind:value={form.description} dirty={isDirty('description')} />
                 </div>
             </section>
         </form>

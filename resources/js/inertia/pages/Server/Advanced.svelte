@@ -22,6 +22,7 @@
     import Listbox, { type ListboxOption } from '@/components/ui/Listbox.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import { formState } from '@/lib/formState.svelte';
     import { onPropReload } from '@/lib/propReload';
 
     let { serverLayout, canUpdate, form: serverForm, url, errors = {} }: {
@@ -32,24 +33,15 @@
         errors?: Partial<Record<keyof ServerAdvancedForm, string>>;
     } = $props();
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<ServerAdvancedForm>({ ...serverForm });
-    // The form as the server last saw it (the Livewire snapshot that wire:dirty compares with).
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<ServerAdvancedForm>({ ...serverForm });
+    const { form, isDirty, isFormDirty, load, markSaved } = formState(() => serverForm);
     let saving = $state(false);
 
-    onPropReload('form', () => {
-        form = { ...serverForm };
-        snapshot = { ...serverForm };
-    });
+    onPropReload('form', () => load());
 
-    const isDirty = (field: keyof ServerAdvancedForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived((Object.keys(form) as (keyof ServerAdvancedForm)[]).some(isDirty));
 
     function post(): Promise<void> {
         const sent = { ...form };
-        snapshot = sent;
+        markSaved();
         saving = true;
 
         return new Promise((resolve) => {
@@ -74,7 +66,7 @@
 
 <ServerLayout {serverLayout} activeMenu="advanced">
     <form onsubmit={(event) => { event.preventDefault(); post(); }} class="application-settings-form flex w-full flex-col gap-6">
-        <UnsavedBar dirty={formDirty} {saving} onsave={post} />
+        <UnsavedBar dirty={isFormDirty()} {saving} onsave={post} />
 
         <SettingsSection id="server-disk-usage-section" title="Disk usage"
             helper="Control when Coolify checks this server and when your team is notified.">

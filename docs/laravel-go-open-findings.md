@@ -127,11 +127,6 @@ Paths are in `resources/js/inertia/`.
 
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
-| C5.1 | Eight wrappers of `fetch` handle a network error differently: one returns nothing, one throws, others show a toast. Toasts have two shapes. | `components/*/api.ts`, `components/team/request.ts`, `components/resource/section.ts`, `lib/confirmation.ts` | One `lib/http.ts`. Then use one shape of a toast in Go. | Reported |
-| C5.2 | 16 files copy the check for unsaved changes. | For example `pages/Server/Show.svelte`, `pages/Source/Github.svelte` | `lib/formState.svelte.ts`. Keep fields that save immediately separate. | Reported |
-| C5.3 | Five pages copy the save of the list view. | `pages/Project/{Index,Show,Resources}.svelte`, `pages/Tags/Show.svelte`, `pages/Server/Index.svelte` | One `saveListView(url, mode)` | Reported |
-| C5.4 | The two domain editors share about 150 lines. The DNS check of previews can run two times at once. | `components/resource/sections/{Domains,ServiceDomains}.svelte`, `components/previews/PreviewDomains.svelte` | Move the DNS check, the listener and the conflict steps to `sections/domains/client.svelte.ts`. | Reported |
-| C5.5 | Two lists read new data each second, also in a hidden tab. | `components/scheduled-tasks/TaskExecutions.svelte`, `components/server/maintenance/DockerCleanupExecutions.svelte` | Use `lib/livePoll.ts`. | Reported |
 | C6 | `running:unhealthy` is green in the resource table and a warning on the canvas. | `pages/Project/Resources.svelte:128`, `../environment-canvas.js:576` | Send the label and the tone from Go. | Confirmed |
 
 ## Leave these alone

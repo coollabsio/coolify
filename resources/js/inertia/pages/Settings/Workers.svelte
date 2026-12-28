@@ -49,7 +49,7 @@
 <script lang="ts">
     // Only Go has this page: the worker nodes, and one tab for each list of jobs, the schedule and the Go queues.
     import { router } from '@inertiajs/svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import SettingsLayout from '@/components/settings/SettingsLayout.svelte';
     import Button from '@/components/ui/Button.svelte';
     import ClientPagination from '@/components/ui/ClientPagination.svelte';

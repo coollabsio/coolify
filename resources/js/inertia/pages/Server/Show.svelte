@@ -47,7 +47,9 @@
     import TransferFinish from '@/components/server/TransferFinish.svelte';
     import ValidateAndInstall from '@/components/server/ValidateAndInstall.svelte';
     import HtmlSegments, { type HtmlSegment } from '@/components/ui/HtmlSegments.svelte';
-    import { listenTeamEvent, requestJson, showToasts, type ServerToast } from '@/components/server/api';
+    import { listenTeamEvent } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
+    import { showToasts, type ServerToast } from '@/lib/toast';
     import type { LinkableProvider, ServerLayoutData } from '@/components/server/types';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
@@ -60,6 +62,7 @@
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { clickOutside, visit } from '@/lib/shell.svelte';
+    import { formState } from '@/lib/formState.svelte';
     import { onPropReload } from '@/lib/propReload';
 
     type Urls = {
@@ -111,11 +114,7 @@
     // The props that an action changes on the server (Livewire refreshServerShow). The form keeps what the user typed.
     const reloadProps = ['server', 'serverLayout', 'serverRole', 'isSwarmWorker', 'isValidating', 'linkableProviders', 'transferFinish'];
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<ServerGeneralForm>({ ...serverForm });
-    // The form as the server last saw it (the Livewire snapshot that wire:dirty compares with).
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<ServerGeneralForm>({ ...serverForm });
+    const { form, isDirty, isFormDirty, load, markSaved } = formState(() => serverForm);
     // svelte-ignore state_referenced_locally
     let role = $state<ListboxValue>(serverRole);
     let pendingRole: string | null = null;
@@ -134,8 +133,7 @@
         if (uuid !== shownServer) {
             shownServer = uuid;
             untrack(() => {
-                form = { ...serverForm };
-                snapshot = { ...serverForm };
+                load();
                 validationOpen = isValidating && server.canBeValidated;
             });
         }
@@ -143,8 +141,6 @@
     onPropReload('serverRole', () => (role = serverRole));
 
     const fields = Object.keys(untrack(() => serverForm)) as (keyof ServerGeneralForm)[];
-    const isDirty = (field: keyof ServerGeneralForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived(fields.some(isDirty));
     const timezoneOptions = $derived(timezones.map((timezone) => ({ value: timezone, label: timezone })));
     const roleOptions = [
         { value: 'deployment', label: 'Deployments only', description: 'Runs your resources. Images are built on a build server.' },
@@ -202,16 +198,16 @@
                     (form as Record<string, unknown>)[field] = answer.form[field];
                 }
             }
-            snapshot = { ...answer.form };
+            markSaved(answer.form);
         } else {
-            form = { ...form, ...(answer.reset ?? {}) };
-            snapshot = { ...sent, ...(answer.reset ?? {}) };
+            markSaved(sent);
+            load(answer.reset ?? {});
         }
     }
 
     async function save(): Promise<void> {
         const sent = { ...form };
-        snapshot = sent;
+        markSaved();
         saving = true;
         const answer = await call<SaveAnswer>('save', urls.save, { form: sent });
         saving = false;
@@ -265,7 +261,7 @@
 
     async function checkLocalhost(): Promise<void> {
         const sent = { ...form };
-        snapshot = sent;
+        markSaved();
         const answer = await call<SaveAnswer>('checkLocalhost', urls.checkLocalhost, { form: sent });
         applySave(answer, sent);
         reload();
@@ -469,7 +465,7 @@
 
         {#if server.isLocalhost}
             <form onsubmit={(event) => { event.preventDefault(); save(); }} class="application-settings-form flex flex-col gap-6">
-                <UnsavedBar dirty={formDirty} {saving} onsave={save} />
+                <UnsavedBar dirty={isFormDirty()} {saving} onsave={save} />
                 <SettingsSection id="server-overview-section" title="Server overview"
                     helper="Operating system and hardware details for the server running this Coolify instance.">
                     {#snippet actions()}
@@ -495,7 +491,7 @@
         {:else}
             <form onsubmit={(event) => { event.preventDefault(); save(); }} class="application-settings-form flex flex-col gap-6">
                 <!-- Server role saves separately; keep dirty tracking on explicit-save fields. -->
-                <UnsavedBar dirty={formDirty} {saving} onsave={save} />
+                <UnsavedBar dirty={isFormDirty()} {saving} onsave={save} />
 
                 <SettingsSection id="server-connection-section" title="Connection" helper="Configure how Coolify identifies, reaches, and validates this server.">
                     {#snippet badges()}

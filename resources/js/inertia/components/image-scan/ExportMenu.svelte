@@ -13,6 +13,7 @@
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import { toast } from '@/lib/toast';
     import { copyTextToClipboard } from '../../../clipboard.js';
+    import { sendJson } from '@/lib/http';
 
     let { count, noun = 'finding', withIds = true, exportUrl, query = {} }: {
         count: number;
@@ -41,9 +42,8 @@
     // The clipboard write starts in the click, with the text later.
     async function copy(close: () => void, format: 'markdown' | 'ids', done: string): Promise<void> {
         close();
-        const text = fetch(url(format), { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
-            .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
-            .then((body: { text: string }) => body.text);
+        const text = sendJson<{ text: string }>(url(format))
+            .then(({ ok, status, body }) => (ok && body ? body.text : Promise.reject(new Error(String(status)))));
         try {
             await copyTextToClipboard(text);
             toast('success', 'Success', done);

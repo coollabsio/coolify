@@ -5,7 +5,7 @@
     import { router } from '@inertiajs/svelte';
     import CanvasViewToggle from '@/components/projects/CanvasViewToggle.svelte';
     import ComposeEditor, { type ServiceCompose } from '@/components/service-configuration/ComposeEditor.svelte';
-    import ResourceDetails, { type ResourceDetailsData } from '@/components/service-configuration/ResourceDetails.svelte';
+    import ResourceDetails, { type ResourceDetailsData } from '@/components/database-general/ResourceDetails.svelte';
     import StackResourceCard from '@/components/service-configuration/StackResourceCard.svelte';
     import type { StackResource } from '@/components/service-configuration/types';
     import Empty from '@/components/ui/Empty.svelte';

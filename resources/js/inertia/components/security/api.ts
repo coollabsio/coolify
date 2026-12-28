@@ -1,10 +1,11 @@
 import { router } from '@inertiajs/svelte';
 import type { ConfirmationPayload } from '@/lib/confirmation';
-import { toast, type ToastType } from '@/lib/toast';
+import { sendJson, showAnswer } from '@/lib/http';
+import { showAnswerToasts, type FlashToast } from '@/lib/toast';
 
 /** The JSON answer of a Keys & Tokens action endpoint (Web\Security\*Controller). */
 export type SecurityActionBody = {
-    toast?: { type: ToastType; title: string; description?: string };
+    toast?: FlashToast;
     redirect?: string;
     [key: string]: unknown;
 };
@@ -15,26 +16,16 @@ export type SecurityActionBody = {
  * again on the same step).
  */
 export async function postAction(url: string, data: Record<string, unknown> = {}, payload?: ConfirmationPayload): Promise<SecurityActionBody> {
-    const response = await fetch(url, {
+    const answer = await sendJson<SecurityActionBody>(url, {
         method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-        },
-        body: JSON.stringify(payload ? { ...data, password: payload.password, selectedActions: payload.selectedActions } : data),
+        data: payload ? { ...data, password: payload.password, selectedActions: payload.selectedActions } : data,
     });
-    const body = (await response.json().catch(() => ({}))) as SecurityActionBody & { message?: string; errors?: Record<string, string[]> };
-    if (!response.ok) {
-        const firstError = body.errors ? Object.values(body.errors)[0]?.[0] : undefined;
-        toast('error', 'Error', firstError ?? body.message ?? 'Something went wrong.');
-        throw new Error(`Request failed with status ${response.status}.`);
+    if (!answer.ok) {
+        showAnswer(answer);
+        throw new Error(`Request failed with status ${answer.status}.`);
     }
-    if (body.toast) {
-        toast(body.toast.type, body.toast.title, body.toast.description);
-    }
+    const body = answer.body ?? {};
+    showAnswerToasts(body);
     if (body.redirect) {
         router.visit(body.redirect);
     }

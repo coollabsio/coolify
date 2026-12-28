@@ -4,8 +4,9 @@
     // Props: state (Web\Fleet\MetricsController::state()), urls.data (state() as JSON for ?range=&server=&cmetric=,
     // with poll=1 for the live refresh), urls.enable (POST: Enable metrics), urls.servers (the Servers page).
     import { router } from '@inertiajs/svelte';
-    import { onDestroy } from 'svelte';
     import LiveToggle from '@/components/analytics/LiveToggle.svelte';
+    import { liveRefresh } from '@/components/analytics/live.svelte';
+    import { rangeOptions } from '@/components/analytics/types';
     import SortHeader from '@/components/analytics/SortHeader.svelte';
     import Sparkline from '@/components/analytics/Sparkline.svelte';
     import { createTrafficTable, type TrafficRow, type TrafficTable } from '@/components/analytics/trafficTable.svelte';
@@ -15,10 +16,11 @@
     import Listbox, { type ListboxValue } from '@/components/ui/Listbox.svelte';
     import Loading from '@/components/ui/Loading.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
-    import { toast, type FlashToast } from '@/lib/toast';
+    import { toast, showToasts, type ServerToast } from '@/lib/toast';
     import TrendCharts from './TrendCharts.svelte';
     import type { MetricsState } from './types';
     import UsageCell from './UsageCell.svelte';
+    import { sendJson } from '@/lib/http';
 
     let { state: initial, urls }: { state: MetricsState; urls: { data: string; enable: string; servers: string } } = $props();
 
@@ -26,7 +28,6 @@
     // svelte-ignore state_referenced_locally (the deferred prop loads once; later data comes from urls.data)
     let current = $state(initial);
     let loading = $state<'serverUuid' | 'range' | 'enable' | null>(null);
-    let live = $state(false);
     // svelte-ignore state_referenced_locally
     let serverValue = $state<ListboxValue>(initial.serverUuid);
     // svelte-ignore state_referenced_locally
@@ -58,60 +59,37 @@
         if (poll) {
             query.set('poll', '1');
         }
-        try {
-            const response = await fetch(`${urls.data}?${query}`, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' });
-            if (!response.ok) {
-                throw new Error(String(response.status));
-            }
-            apply((await response.json()) as MetricsState);
-        } catch {
+        const { ok, body } = await sendJson<MetricsState>(`${urls.data}?${query}`);
+        loading = null;
+        if (ok && body) {
+            apply(body);
+        } else {
             toast('error', 'Error', 'Could not load the metrics. Reload the page and try again.');
-        } finally {
-            loading = null;
         }
     }
 
-    // wire:poll.60s="pollData" while live is on; the server reads the servers at most once a minute.
-    let timer: ReturnType<typeof setInterval> | null = null;
-    function setLive(on: boolean): void {
-        live = on;
-        if (timer) {
-            clearInterval(timer);
-            timer = null;
-        }
-        if (on) {
-            load({ range: current.range, server: current.serverUuid }, null, true);
-            timer = setInterval(() => load({ range: current.range, server: current.serverUuid }, null, true), 60_000);
-        }
-    }
-    onDestroy(() => timer && clearInterval(timer));
+    // The server reads the servers at most once a minute (pollData()).
+    const live = liveRefresh(() => load({ range: current.range, server: current.serverUuid }, null, true));
 
     function setRange(value: ListboxValue): Promise<void> {
         // Every refresh fetches the full range from each server over SSH, so a new range starts paused.
-        setLive(false);
+        live.set(false);
 
         return load({ range: String(value ?? '24h'), server: current.serverUuid }, 'range');
     }
 
     async function enableMetrics(): Promise<void> {
         loading = 'enable';
-        try {
-            const response = await fetch(urls.enable, {
-                method: 'POST',
-                headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '' },
-                credentials: 'same-origin',
-                body: JSON.stringify({ range: current.range, server: current.serverUuid, cmetric: current.containerMetric }),
-            });
-            if (!response.ok) {
-                throw new Error(String(response.status));
-            }
-            const body = (await response.json()) as { toasts: FlashToast[]; state: MetricsState };
+        const { ok, body } = await sendJson<{ toasts: ServerToast[]; state: MetricsState }>(urls.enable, {
+            method: 'POST',
+            data: { range: current.range, server: current.serverUuid, cmetric: current.containerMetric },
+        });
+        loading = null;
+        if (ok && body) {
             apply(body.state);
-            body.toasts.forEach((item) => toast(item.type ?? 'success', item.title, item.description ?? ''));
-        } catch {
+            showToasts(body.toasts);
+        } else {
             toast('error', 'Error', 'Could not enable metrics. Reload the page and try again.');
-        } finally {
-            loading = null;
         }
     }
 
@@ -119,11 +97,6 @@
     const containerTable = createTrafficTable(() => current.topContainers, { per: Number.MAX_SAFE_INTEGER, key: 'cpu' });
     const asTable = (table: unknown) => table as TrafficTable<TrafficRow>;
 
-    const rangeOptions = [
-        { value: '24h', label: 'Last 24 hours' },
-        { value: '7d', label: 'Last 7 days' },
-        { value: '30d', label: 'Last 30 days' },
-    ];
     const serverOptions = $derived([{ value: '', label: 'All servers' }, ...current.serverOptions]);
     const serverColumns: [string, string][] = [['cpu', 'CPU'], ['memory', 'Memory'], ['disk', 'Disk'], ['load', 'Load'], ['network', 'Network']];
     const containerColumns: [string, string][] = [['cpu', 'CPU'], ['memUsed', 'Memory'], ['diskBytes', 'Disk'], ['net', 'Network']];
@@ -167,7 +140,7 @@
                         <Listbox id="range" options={rangeOptions} bind:value={rangeValue} onchange={setRange} />
                         {@render loadingOverlay('range')}
                     </div>
-                    <LiveToggle bind:live storageKey="metrics-live" restoreLive={current.range === '24h'} title="Turn live refresh on or off (updates every 60 seconds)" onchange={setLive} />
+                    <LiveToggle bind:live={live.on} storageKey="metrics-live" restoreLive={current.range === '24h'} title="Turn live refresh on or off (updates every 60 seconds)" onchange={live.set} />
                 </div>
             </div>
         {/if}

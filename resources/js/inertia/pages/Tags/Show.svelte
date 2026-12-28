@@ -8,6 +8,9 @@
     import { livePoll } from '@/lib/livePoll';
     import AppLink from '@/components/ui/AppLink.svelte';
     import ClientPagination from '@/components/ui/ClientPagination.svelte';
+    import ListSearch from '@/components/ui/ListSearch.svelte';
+    import ListSearchEmpty from '@/components/ui/ListSearchEmpty.svelte';
+    import ListSort from '@/components/ui/ListSort.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Input from '@/components/ui/Input.svelte';
     import Loading from '@/components/ui/Loading.svelte';
@@ -17,13 +20,14 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
-    import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import ResourceLogo, { type ResourceLogoData } from '@/components/resource/ResourceLogo.svelte';
     import CanvasViewToggle from '@/components/projects/CanvasViewToggle.svelte';
     import NewTagForm from '@/components/canvas/NewTagForm.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
-    import { toast, type FlashToast } from '@/lib/toast';
     import { onPropReload } from '@/lib/propReload';
+    import { listPages, sortRows } from '@/lib/clientList.svelte';
+    import { saveListView } from '@/lib/listView';
+    import { requestJson, submitJson } from '@/lib/http';
 
     type TagItem = { id: number; name: string; href: string; applicationsCount: number; servicesCount: number; resourceCount: number };
     type TaggedResource = { uuid: string; name: string; href: string; context: string; description: string; logo: ResourceLogoData | null; icon: string };
@@ -50,37 +54,17 @@
     } = $props();
 
     const plural = (count: number, word: string): string => (Number(count) === 1 ? word : `${word}s`);
-    const csrf = (): string => document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
 
     // ── Tag list ──
     // svelte-ignore state_referenced_locally (the remembered view when the page opened)
     let viewMode = $state<ViewMode>(initialViewMode);
     let search = $state('');
     let sortBy = $state('name-asc');
-    let page = $state(1);
-    let pageSize = $state(12);
     const sortOptions = [
         { value: 'name-asc', label: 'Name A–Z' },
         { value: 'name-desc', label: 'Name Z–A' },
         { value: 'resources-desc', label: 'Most resources' },
     ];
-
-    let searchInput = $state<HTMLInputElement>();
-    let searchTimer: ReturnType<typeof setTimeout> | undefined;
-    function onSearchInput(event: Event & { currentTarget: HTMLInputElement }): void {
-        const value = event.currentTarget.value;
-        page = 1;
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => (search = value), 150);
-    }
-    function clearSearch(): void {
-        clearTimeout(searchTimer);
-        search = '';
-        page = 1;
-        if (searchInput) {
-            searchInput.value = '';
-        }
-    }
 
     const sortValues: Record<string, (tag: TagItem) => string | number> = {
         name: (item) => item.name,
@@ -91,43 +75,16 @@
     const filteredTags = $derived.by(() => {
         const query = search.trim().toLowerCase();
         const matches = tags.filter((item) => !query || item.name.toLowerCase().includes(query));
-        const [column, direction] = sortBy.split('-');
-        const sortValue = sortValues[column] || sortValues.name;
-        const order = direction === 'desc' ? -1 : 1;
-        const compare = (first: string | number, second: string | number): number =>
-            typeof first === 'number' ? first - (second as number) : first.localeCompare(second as string);
-        return matches.sort((first, second) => order * compare(sortValue(first), sortValue(second)) || first.name.localeCompare(second.name));
+        return sortRows(matches, sortBy, sortValues);
     });
-    const totalPages = $derived(Math.max(1, Math.ceil(filteredTags.length / pageSize)));
-    $effect(() => {
-        if (page > totalPages) {
-            page = totalPages;
-        }
-    });
-    const currentPage = $derived(Math.min(page, totalPages));
-    const paginatedTags = $derived(filteredTags.slice((currentPage - 1) * pageSize, currentPage * pageSize));
-    const rangeStart = $derived(filteredTags.length === 0 ? 0 : (currentPage - 1) * pageSize + 1);
-    const rangeEnd = $derived(Math.min(currentPage * pageSize, filteredTags.length));
-    const summary = $derived(`${rangeStart}-${rangeEnd} of ${filteredTags.length}`);
+    const pages = listPages(() => filteredTags);
 
-    function setPageSize(size: number): void {
-        pageSize = size;
-        page = 1;
-    }
-
-    /** RemembersCanvasView::saveListView(): a cookie that the next visit reads. */
     function setViewMode(mode: ViewMode): void {
         viewMode = mode;
-        page = 1;
-        if (!urls.saveView) {
-            return;
+        pages.toFirst();
+        if (urls.saveView) {
+            saveListView(urls.saveView, mode);
         }
-        fetch(urls.saveView, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf(), 'X-Requested-With': 'XMLHttpRequest' },
-            body: JSON.stringify({ view: mode }),
-            credentials: 'same-origin',
-        }).catch(() => {});
     }
 
     // ── One tag ──
@@ -158,14 +115,8 @@
         const teamId = untrack(() => (inertiaPage.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
         return livePoll({
             refresh: async () => {
-                try {
-                    const response = await fetch(deploymentsUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-                    if (response.ok) {
-                        deployments = ((await response.json()) as { deployments: Deployment[] }).deployments;
-                    }
-                } catch {
-                    // The next refresh tries again.
-                }
+                const body = await requestJson<{ deployments: Deployment[] }>(deploymentsUrl, { quiet: true });
+                deployments = body?.deployments ?? deployments;
             },
             interval: 2000,
             listen: (refresh) => [listenTeamEvent(teamId, 'DeploymentQueueChanged', refresh)],
@@ -181,37 +132,20 @@
         if (!urls.resources) {
             return;
         }
-        try {
-            const response = await fetch(urls.resources, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-            connectGroups = response.ok ? ((await response.json()) as { groups: ConnectGroup[] }).groups : [];
-        } catch {
-            connectGroups = [];
-        }
+        connectGroups = (await requestJson<{ groups: ConnectGroup[] }>(urls.resources))?.groups ?? [];
     }
     async function toggleResource(uuid: string): Promise<void> {
         if (!urls.toggleResource) {
             return;
         }
         toggling = true;
-        try {
-            const response = await fetch(urls.toggleResource, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf(), 'X-Requested-With': 'XMLHttpRequest' },
-                body: JSON.stringify({ uuid }),
-                credentials: 'same-origin',
-            });
-            const body = (await response.json().catch(() => ({}))) as { groups?: ConnectGroup[]; toast?: FlashToast };
-            if (body.toast) {
-                toast(body.toast.type ?? 'error', body.toast.title, body.toast.description ?? '');
-            }
-            if (body.groups) {
-                connectGroups = body.groups;
-            }
-            // The counts, resource cards, and deployments of the page (the Livewire re-render).
-            router.reload({ only: ['tag', 'deployments'] });
-        } finally {
-            toggling = false;
+        const { body } = await submitJson<{ groups?: ConnectGroup[] }>(urls.toggleResource, { uuid });
+        toggling = false;
+        if (body?.groups) {
+            connectGroups = body.groups;
         }
+        // The counts, resource cards, and deployments of the page (the Livewire re-render).
+        router.reload({ only: ['tag', 'deployments'] });
     }
 
     const resourceCount = $derived(tag?.resources.length ?? 0);
@@ -255,46 +189,11 @@
     {:else if !tag}
         <div class="w-full">
             <div class="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div class="relative w-full sm:max-w-sm">
-                    <Reicon name="search"
-                        class="pointer-events-none absolute top-1/2 left-2.5 z-10 size-3.5 -translate-y-1/2 text-neutral-400 dark:text-fg-faint" />
-                    <input bind:this={searchInput} oninput={onSearchInput} type="search"
-                        placeholder="Search tags"
-                        class="h-8! w-full rounded-lg! border-neutral-200! bg-white! py-0! pr-8! pl-8! text-[12px]! shadow-none! placeholder:text-neutral-400 focus:border-accent! focus:ring-0! dark:border-white/[0.08]! dark:bg-white/[0.035]! dark:text-fg! dark:placeholder:text-fg-faint">
-                    <button style:display={search ? null : 'none'} onclick={clearSearch} type="button"
-                        class="absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg"
-                        aria-label="Clear search">
-                        <span class="text-sm leading-none">×</span>
-                    </button>
-                </div>
+                <ListSearch placeholder="Search tags" bind:search onchange={pages.toFirst} />
 
                 <div class="flex flex-wrap items-center gap-2">
                     <div class={viewMode === 'grid' ? '' : 'min-[641px]:hidden'}>
-                        <TableDropdown panelClass="w-52!">
-                            {#snippet trigger(open)}
-                                <button type="button" class="button" aria-haspopup="listbox" aria-expanded={open}>
-                                    <svg class="size-3.5 opacity-65" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                        <path d="M8 5v14m0 0-3-3m3 3 3-3M16 19V5m0 0-3 3m3-3 3 3"
-                                            stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
-                                            stroke-linejoin="round" />
-                                    </svg>
-                                    Sort
-                                </button>
-                            {/snippet}
-                            {#snippet children(close)}
-                                {#each sortOptions as option (option.value)}
-                                    <button type="button" class="listbox-option"
-                                        onclick={() => { sortBy = option.value; close(); page = 1; }}>
-                                        <span class="flex-1">{option.label}</span>
-                                        <svg style:display={sortBy === option.value ? null : 'none'} class="size-3.5 text-black dark:text-fg"
-                                            viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                                            <path d="m2.5 6.25 2.1 2.1 4.9-5" stroke="currentColor"
-                                                stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-                                        </svg>
-                                    </button>
-                                {/each}
-                            {/snippet}
-                        </TableDropdown>
+                        <ListSort options={sortOptions} bind:sortBy onchange={pages.toFirst} />
                     </div>
 
                     <CanvasViewToggle {viewMode} canvasUrl={urls.canvas} onchange={setViewMode} />
@@ -303,7 +202,7 @@
 
             <div style:display={viewMode === 'grid' ? null : 'none'}>
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    {#each paginatedTags as item (item.id)}
+                    {#each pages.shown as item (item.id)}
                         <article
                             class="group relative flex min-h-28 flex-col rounded-xl border border-neutral-200 bg-white p-3 shadow-sm transition-all hover:-translate-y-px hover:border-neutral-300 hover:shadow-md dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]">
                             <AppLink href={item.href} class="absolute inset-0 rounded-xl" aria-label={`Open ${item.name}`}></AppLink>
@@ -329,7 +228,7 @@
                 </div>
                 <ClientPagination total={filteredTags.length} show={filteredTags.length > 0}
                     class="mt-3 rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]"
-                    {summary} bind:page {totalPages} onpagesize={setPageSize}
+                    summary={pages.summary} bind:page={pages.page} totalPages={pages.totalPages} onpagesize={pages.resize}
                     storageKey="coolify.page-size.tags" options={[12, 24, 48, 96]} />
             </div>
 
@@ -337,14 +236,14 @@
                 class="overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
                 <div
                     class="tags-table-grid border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
-                    <SortHeader label="Tag" asc="name-asc" desc="name-desc" bind:sortBy then={() => (page = 1)} />
-                    <SortHeader label="Resources" asc="resources-asc" desc="resources-desc" first="desc" bind:sortBy then={() => (page = 1)} />
-                    <SortHeader label="Applications" asc="applications-asc" desc="applications-desc" first="desc" bind:sortBy then={() => (page = 1)} />
-                    <SortHeader label="Services" asc="services-asc" desc="services-desc" first="desc" bind:sortBy then={() => (page = 1)}
+                    <SortHeader label="Tag" asc="name-asc" desc="name-desc" bind:sortBy then={pages.toFirst} />
+                    <SortHeader label="Resources" asc="resources-asc" desc="resources-desc" first="desc" bind:sortBy then={pages.toFirst} />
+                    <SortHeader label="Applications" asc="applications-asc" desc="applications-desc" first="desc" bind:sortBy then={pages.toFirst} />
+                    <SortHeader label="Services" asc="services-asc" desc="services-desc" first="desc" bind:sortBy then={pages.toFirst}
                         class="tag-services" />
                 </div>
 
-                {#each paginatedTags as item (item.id)}
+                {#each pages.shown as item (item.id)}
                     <AppLink href={item.href}
                         class="tags-table-grid group min-h-14 items-center border-b border-neutral-200 px-4 py-2.5 transition-colors last:border-b-0 hover:bg-neutral-50 hover:no-underline dark:border-white/[0.07] dark:hover:bg-white/[0.025]"
                         aria-label={`Open ${item.name}`}>
@@ -362,18 +261,13 @@
                     </AppLink>
                 {/each}
                 <ClientPagination total={filteredTags.length} show={filteredTags.length > 0}
-                    {summary} bind:page {totalPages} onpagesize={setPageSize}
+                    summary={pages.summary} bind:page={pages.page} totalPages={pages.totalPages} onpagesize={pages.resize}
                     storageKey="coolify.page-size.tags" options={[12, 24, 48, 96]} />
             </div>
 
-            <div style:display={filteredTags.length === 0 ? null : 'none'}
-                class="flex min-h-52 flex-col items-center justify-center rounded-xl border border-neutral-200 bg-white px-6 text-center dark:border-white/[0.08] dark:bg-white/[0.05]">
-                <Reicon name="search" class="mb-3 size-6 text-neutral-300 dark:text-fg-faint" />
-                <p class="text-[13px] font-medium">No matching tags</p>
-                <p class="mt-1 text-[12px] text-neutral-500 dark:text-fg-dim">
-                    Try a different search.
-                </p>
-            </div>
+            {#if filteredTags.length === 0}
+                <ListSearchEmpty title="No matching tags" />
+            {/if}
         </div>
     {:else}
         <div class="flex flex-col gap-6">

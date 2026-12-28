@@ -1,31 +1,4 @@
-import { toast } from '@/lib/toast';
 import { getEcho } from '@/lib/echo';
-
-/** The answer of a server JSON endpoint: the body, or null after an error (the error toast is shown). */
-export async function requestJson<T>(url: string, { method = 'GET', data }: { method?: 'GET' | 'POST'; data?: Record<string, unknown> } = {}): Promise<T | null> {
-    try {
-        const response = await fetch(url, {
-            method,
-            credentials: 'same-origin',
-            headers: {
-                Accept: 'application/json',
-                ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }),
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-            },
-            body: method === 'GET' ? undefined : JSON.stringify(data ?? {}),
-        });
-        const body = (await response.json().catch(() => ({}))) as T & { message?: string; errors?: Record<string, string[]> };
-        if (!response.ok) {
-            const firstError = body.errors ? Object.values(body.errors)[0]?.[0] : undefined;
-            toast('error', 'Error', firstError ?? body.message ?? 'Something went wrong.');
-            return null;
-        }
-        return body;
-    } catch {
-        return null;
-    }
-}
 
 /**
  * Livewire's @teleport('#id'): moves the node into the element with this id (a slot of layouts/AppLayout.svelte).
@@ -68,16 +41,4 @@ export function listenTeamEvent(teamId: number | undefined, event: string, callb
     const listener = (payload: unknown) => callback((payload ?? {}) as Record<string, unknown>);
     channel.listen(event, listener);
     return () => channel.stopListening(event, listener);
-}
-
-/** A toast of a server JSON answer: [type, title or null, description]. A null title is the Livewire default
- *  ("Success", "Error", "Info", "Warning"), like a one-argument dispatch('success', $message). */
-export type ServerToast = ['success' | 'error' | 'info' | 'warning', string | null, string];
-
-const defaultTitles = { success: 'Success', error: 'Error', info: 'Info', warning: 'Warning' } as const;
-
-export function showToasts(toasts: ServerToast[] | undefined): void {
-    for (const [type, title, description] of toasts ?? []) {
-        toast(type, title ?? defaultTitles[type], description);
-    }
 }
