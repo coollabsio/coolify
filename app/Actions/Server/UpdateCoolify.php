@@ -10,6 +10,7 @@ use App\Services\AutoUpdateNotifier;
 use App\Services\CoolifyUpgradeStatus;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
+use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 class UpdateCoolify
@@ -41,6 +42,7 @@ class UpdateCoolify
         if ($settings->update_channel === 'custom') {
             if ($manual_update && filled($settings->update_custom_tag)) {
                 $this->latestVersion = $settings->update_custom_tag;
+                $this->ensureWorkerTakesJobs();
                 $this->backupDatabase();
                 $this->ensureNoUpgradeIsRunning();
                 $this->update(registryUrl: 'ghcr.io');
@@ -129,6 +131,9 @@ class UpdateCoolify
             );
         }
 
+        if ($manual_update) {
+            $this->ensureWorkerTakesJobs();
+        }
         $this->backupDatabase();
         // Check the lock before the attempt is saved, so a running upgrade keeps its own saved attempt.
         $this->ensureNoUpgradeIsRunning();
@@ -141,6 +146,19 @@ class UpdateCoolify
         }
         $settings->new_version_available = false;
         $settings->save();
+    }
+
+    /**
+     * The upgrade script runs in a queue job. While every worker is paused, that job waits, and the update starts at an
+     * unexpected time. An automatic update is a job itself, so a worker takes jobs then.
+     */
+    private function ensureWorkerTakesJobs(): void
+    {
+        $workers = collect(app(MasterSupervisorRepository::class)->all());
+
+        if ($workers->isNotEmpty() && $workers->every(fn (object $worker): bool => $worker->status === 'paused')) {
+            throw new \Exception('The worker is paused. Resume it, then start the update again.');
+        }
     }
 
     private function backupDatabase(): void

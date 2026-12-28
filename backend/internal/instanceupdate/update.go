@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"time"
 
 	"app/internal/activity"
@@ -205,6 +206,19 @@ func Start(ctx context.Context, d *live.Deps) {
 	}
 }
 
+// workerTakesJobs refuses an update while every worker is paused. The upgrade script runs in a queue job, which would
+// wait and start the update at an unexpected time. An automatic update is a job itself, so a worker takes jobs then.
+func workerTakesJobs(ctx context.Context, d *live.Deps) error {
+	nodes, err := live.Nodes(ctx, d.Queue)
+	if err != nil {
+		return err
+	}
+	if len(nodes) > 0 && !slices.ContainsFunc(nodes, func(n live.Node) bool { return n.State != live.StatePaused }) {
+		return errors.New("The worker is paused. Resume it, then start the update again.")
+	}
+	return nil
+}
+
 // manual is UpdateCoolify::handle(manual_update: true).
 func manual(ctx context.Context, d *live.Deps) error {
 	if config.Get().Local() {
@@ -228,6 +242,9 @@ func manual(ctx context.Context, d *live.Deps) error {
 		return err
 	} else if phpvalue.CompareVersions(target.Coolify, d.Instance.Version) < 0 {
 		return errors.New("Cannot downgrade from " + d.Instance.Version + " to " + target.Coolify + ". If you need to downgrade, please do so manually via Docker commands.")
+	}
+	if err := workerTakesJobs(ctx, d); err != nil {
+		return err
 	}
 	if err := backups.BeforeUpdate(ctx, d); err != nil {
 		return err

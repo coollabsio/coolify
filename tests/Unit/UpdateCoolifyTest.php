@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
 use Illuminate\Support\Sleep;
+use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Livewire\Livewire;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
@@ -110,6 +111,14 @@ function updateCoolifyTestPrepareUpdate(array $settings = []): void
     InstanceSettings::findOrFail(0)->update($settings);
     updateCoolifyTestCreateInstanceBackup();
 }
+
+function updateCoolifyTestReportWorkers(string ...$statuses): void
+{
+    $masters = array_map(fn (string $status) => (object) ['name' => fake()->uuid(), 'status' => $status], $statuses);
+    test()->mock(MasterSupervisorRepository::class)->shouldReceive('all')->andReturn($masters);
+}
+
+beforeEach(fn () => updateCoolifyTestReportWorkers('running'));
 
 afterEach(function () {
     Mockery::close();
@@ -464,3 +473,31 @@ it('keeps the saved attempt of a running upgrade when an automatic update is ski
 
     expect(InstanceSettings::findOrFail(0)->auto_update_target_version)->toBe('4.0.8');
 });
+
+it('refuses a manual update before the backup while every worker is paused', function (array $settings) {
+    updateCoolifyTestPrepareUpdate($settings);
+    updateCoolifyTestReportWorkers('paused', 'paused');
+
+    expect(fn () => (new UpdateCoolify)->handle(manual_update: true))
+        ->toThrow(Exception::class, 'The worker is paused. Resume it, then start the update again.');
+
+    Process::assertNothingRan();
+    expect(Activity::query()->count())->toBe(0)
+        ->and(InstanceSettings::findOrFail(0)->new_version_available)->toBeTruthy();
+})->with([
+    'newest version' => [[]],
+    'custom image' => [['update_channel' => 'custom', 'update_custom_tag' => 'pr-1234']],
+]);
+
+it('starts a manual update when a worker can take the job', function (array $statuses) {
+    updateCoolifyTestPrepareUpgrade();
+    updateCoolifyTestReportWorkers(...$statuses);
+
+    (new UpdateCoolify)->handle(manual_update: true);
+
+    expect(RemoteProcessCommand::read(Activity::query()->latest('id')->first()))
+        ->toContain("bash /data/coolify/source/upgrade.sh '4.0.10'");
+})->with([
+    'one of two workers is paused' => [['paused', 'running']],
+    'no worker reported' => [[]],
+]);

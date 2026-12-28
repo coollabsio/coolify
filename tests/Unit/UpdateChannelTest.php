@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
+use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Livewire\Livewire;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
@@ -24,6 +25,7 @@ uses(TestCase::class, RefreshDatabase::class);
 
 beforeEach(function () {
     Queue::fake();
+    $this->mock(MasterSupervisorRepository::class)->shouldReceive('all')->andReturn([(object) ['name' => 'worker', 'status' => 'running']]);
     config([
         'app.env' => 'testing',
         'constants.coolify.version' => '4.5.0',
