@@ -410,7 +410,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         $this->configuration_dir = $this->application->deploymentWorkdir($this->pull_request_id);
         $this->is_debug_enabled = $this->application->settings->is_debug_enabled;
 
-        $this->container_name = generateApplicationContainerName($this->application, $this->pull_request_id);
+        $this->container_name = generateApplicationContainerName($this->application, $this->pull_request_id, $this->server->isSwarm());
 
         $this->saved_outputs = collect();
 
