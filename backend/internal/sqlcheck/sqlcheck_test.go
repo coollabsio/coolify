@@ -46,7 +46,8 @@ func TestFixedSQLMatchesTheSchema(t *testing.T) {
 	uncounted := 0
 	for _, s := range c.found {
 		at, _ := filepath.Rel(root, s.at.String())
-		if strings.HasPrefix(at, "internal/schema/sqlite.go:") {
+		// PostgreSQL never gets the statements of these files.
+		if strings.HasPrefix(at, "internal/schema/sqlite.go:") || strings.HasPrefix(at, "internal/database/copy.go:") || strings.HasPrefix(at, "internal/runtimestore/") {
 			continue
 		}
 		prepared, err := conn.Prepare(t.Context(), "", s.text)

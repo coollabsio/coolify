@@ -127,7 +127,7 @@ log "Downloading docker-compose.yml from ${CDN}/docker-compose.yml"
 curl -fsSL -L $CDN/docker-compose.yml -o /data/coolify/source/docker-compose.yml
 log "Downloading docker-compose.prod.yml from ${CDN}/docker-compose.prod.yml"
 curl -fsSL -L $CDN/docker-compose.prod.yml -o /data/coolify/source/docker-compose.prod.yml
-# An installation with SQLite has no PostgreSQL container
+# An installation with SQLite has no PostgreSQL and no Redis container
 SQLITE=false
 if grep -q '^DB_CONNECTION=sqlite$' "$ENV_FILE" 2>/dev/null; then
     SQLITE=true
@@ -399,7 +399,7 @@ nohup bash -c "
 
     COMPOSE_FILES='-f /data/coolify/source/docker-compose.yml -f /data/coolify/source/docker-compose.prod.yml'
     if [ '$SQLITE' = true ]; then
-        log 'Using SQLite, without a PostgreSQL container'
+        log 'Using SQLite, without a PostgreSQL and a Redis container'
         COMPOSE_FILES=\"\$COMPOSE_FILES -f /data/coolify/source/docker-compose.sqlite.yml\"
     fi
     if [ -f /data/coolify/source/docker-compose.custom.yml ]; then

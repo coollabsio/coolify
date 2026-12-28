@@ -12,7 +12,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/phpvalue"
-	"github.com/redis/go-redis/v9"
+	"app/internal/runtimestore"
 )
 
 // classes has every notification by its class below App\Notifications.
@@ -198,11 +198,19 @@ func (n *Notification) fanOut(ctx context.Context, d *live.Deps, name string, no
 }
 
 // firstInWindow is RateLimiter::attempt() without attempts that are left. Laravel stores numbers without serialization.
-var firstInWindow = redis.NewScript(`
+var firstInWindow = runtimestore.NewScript(`
 if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end
 redis.call('SET', KEYS[2], ARGV[1], 'EX', ARGV[2])
 redis.call('SET', KEYS[1], 1, 'EX', ARGV[2])
-return 1`)
+return 1`, func(tx *runtimestore.Tx, keys, args []string) any {
+	if tx.Exists(keys[1]) == 1 {
+		return int64(0)
+	}
+	window := runtimestore.Seconds(args[1])
+	tx.Set(keys[1], args[0], window)
+	tx.Set(keys[0], 1, window)
+	return int64(1)
+})
 
 // isRateLimited is isEmailRateLimited(). The first call in a window starts the window.
 func isRateLimited(ctx context.Context, d *live.Deps, key string) (bool, error) {

@@ -16,6 +16,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/outbound"
 	"app/internal/remote"
+	"app/internal/runtimestore"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -40,17 +41,16 @@ func FromEnv() (*Deps, error) {
 	if err != nil {
 		return nil, err
 	}
-	cache, err := redis.ParseURL(settings.CacheURL)
+	cache, err := runtimestore.Open(settings.CacheURL, func(o *redis.Options) { sizeRedis(o, pools) })
 	if err != nil {
 		return nil, errors.New("set COOLIFY_CACHE_URL to the Laravel cache database")
 	}
-	sizeRedis(cache, pools)
 	db, parts, err := openParts(settings.Database.URL, connections)
 	if err != nil {
 		return nil, err
 	}
 	d := &Deps{
-		DB: db, pools: parts, Redis: redis.NewClient(cache), CachePrefix: settings.CachePrefix,
+		DB: db, pools: parts, Redis: cache, CachePrefix: settings.CachePrefix,
 		Queue: queue, Key: queue.Key, Now: time.Now, Instance: Instance{Version: settings.Version, Root: settings.Paths.Root, Cloud: settings.Cloud},
 	}
 	if raw := settings.Testing.Now; raw != "" && (settings.App.Env == "testing" || settings.Local()) {

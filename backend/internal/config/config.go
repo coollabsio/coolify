@@ -53,6 +53,11 @@ func Environment(root string, container []string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	sessions := e.text("SESSION_DRIVER", "database")
+	if path, ok := strings.CutPrefix(database, "sqlite:"); ok { // No Redis runs next to it, see the package runtimestore.
+		directory := "sqlite:" + filepath.Dir(path)
+		cache, queue, sessions = directory+"/cache.sqlite", directory+"/queue.sqlite", "database"
+	}
 	version := e.text("COOLIFY_VERSION", "")
 	if !phpvalue.Truthy(version) {
 		if version, err = stableVersion(root); err != nil {
@@ -76,7 +81,7 @@ func Environment(root string, container []string) (map[string]string, error) {
 		"REDIS_PREFIX":                  e.text("REDIS_PREFIX", slug+"_database_"),
 		"CACHE_PREFIX":                  e.text("CACHE_PREFIX", slug+"_cache_"),
 		"HORIZON_PREFIX":                cmp.Or(e.text("HORIZON_PREFIX", slug+"_horizon:"), "horizon:"),
-		"SESSION_DRIVER":                e.text("SESSION_DRIVER", "database"),
+		"SESSION_DRIVER":                sessions,
 		"SESSION_COOKIE":                e.text("SESSION_COOKIE", slug+"_session"),
 		"SESSION_LIFETIME":              e.text("SESSION_LIFETIME", "10080"),
 		"API_RATE_LIMIT":                e.text("API_RATE_LIMIT", "200"),

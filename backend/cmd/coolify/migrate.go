@@ -14,8 +14,8 @@ import (
 	"app/internal/config"
 	"app/internal/database"
 	"app/internal/handoff"
+	"app/internal/runtimestore"
 	"app/internal/schema"
-	"github.com/redis/go-redis/v9"
 )
 
 func init() {
@@ -51,11 +51,10 @@ func migrate(ctx context.Context, args []string) error {
 		return err
 	}
 	defer queue.Redis.Close()
-	cache, err := redis.ParseURL(s.CacheURL)
+	values, err := runtimestore.Open(s.CacheURL)
 	if err != nil {
-		return errors.New("the Redis settings are not valid")
+		return err
 	}
-	values := redis.NewClient(cache)
 	defer values.Close()
 	return run(ctx, migrations.Services{
 		Write: &apiwrite.Service{

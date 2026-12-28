@@ -10,7 +10,7 @@
 ## DOCKER_POOL_FORCE_OVERRIDE - Force override Docker address pool configuration, also when Docker must restart with running containers (default: false)
 ## AUTOUPDATE - Set to "false" to disable auto-updates
 ## REGISTRY_URL - Custom registry URL for Docker images (default: docker.io)
-## DB_CONNECTION - Database of a new installation: "pgsql", or "sqlite" for one file without a PostgreSQL container. SQLite needs a Coolify image without PHP (default: pgsql)
+## DB_CONNECTION - Database of a new installation: "pgsql", or "sqlite" for files without a PostgreSQL and a Redis container. SQLite needs a Coolify image without PHP (default: pgsql)
 
 ## Arguments that can be passed:
 ## --preview or --nightly - Install the newest version of the preview or nightly channel and switch the instance to that update channel
@@ -1118,7 +1118,7 @@ step_done "$SSH_KEY_DETAIL"
 
 IMAGE_NAMES="coolify · postgres · redis · helper"
 if grep -q '^DB_CONNECTION=sqlite$' "$ENV_FILE"; then
-    IMAGE_NAMES="coolify · redis · helper"
+    IMAGE_NAMES="coolify · helper"
 fi
 step_start "Pulling images" "$IMAGE_NAMES"
 # fd 3 is closed so the detached container restart in upgrade.sh does not hold the terminal open

@@ -12,14 +12,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/redis/go-redis/v9"
-
+	"app/internal/runtimestore"
 	"app/models"
 )
 
 // PHP stores the numbers without serialization. Both runtimes count in the same window, so an attacker gets no second
 // set of attempts from the other runtime. The script checks and counts in one step.
-var hit = redis.NewScript(`
+var hit = runtimestore.NewScript(`
 local count = tonumber(redis.call('GET', KEYS[1]) or 0)
 local reset = tonumber(redis.call('GET', KEYS[2]))
 if count >= tonumber(ARGV[1]) then
@@ -33,7 +32,24 @@ end
 count = redis.call('INCR', KEYS[1])
 if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[3]) end
 return {1, count, reset}
-`)
+`, func(tx *runtimestore.Tx, keys, args []string) any {
+	window := runtimestore.Seconds(args[2])
+	count, reset := tx.Int(keys[0], 0), tx.Int(keys[1], 0)
+	if count >= runtimestore.Number(args[0]) {
+		if reset != 0 {
+			return []any{int64(0), count, reset}
+		}
+		tx.Del(keys[0])
+	}
+	if reset == 0 {
+		reset = runtimestore.Number(args[1]) + runtimestore.Number(args[2])
+		tx.Set(keys[1], reset, window)
+	}
+	if count = tx.Incr(keys[0]); count == 1 {
+		tx.Expire(keys[0], window)
+	}
+	return []any{int64(1), count, reset}
+})
 
 // attempt counts one attempt of a limit for a minute. It returns the attempts left and the seconds to wait.
 func (c *Context) attempt(key string, limit int64) (allowed bool, left, wait int64, err error) {

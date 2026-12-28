@@ -11,6 +11,7 @@ import (
 
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/runtimestore"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -38,6 +39,9 @@ func Follow(ctx context.Context, d *live.Deps) {
 // another node, keeps its jobs until it stops.
 func Import(ctx context.Context, d *live.Deps) (int, error) {
 	total := 0
+	if runtimestore.Of(d.Queue.Redis) != nil {
+		return 0, nil // PHP never ran here.
+	}
 	busy, err := isRunning(ctx, d)
 	if err != nil || busy {
 		return 0, err

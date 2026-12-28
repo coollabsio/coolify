@@ -18,6 +18,7 @@ import (
 	"app/internal/config"
 	"app/internal/database"
 	"app/internal/remote"
+	"app/internal/runtimestore"
 )
 
 func init() {
@@ -61,7 +62,9 @@ func about(c *Console) error {
 		kind = "Coolify Cloud"
 	}
 	redis := "reachable"
-	if c.Redis.Ping(c).Err() != nil {
+	if runtimestore.Of(c.Redis) != nil {
+		redis = "not used"
+	} else if c.Redis.Ping(c).Err() != nil {
 		redis = "not reachable"
 	}
 	app := config.Get().App

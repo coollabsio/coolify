@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"app/internal/handoff"
+	"app/internal/runtimestore"
 	"github.com/redis/go-redis/v9"
-	"go.laravel.com/queue/redisqueue"
 )
 
 // Workers is what the Settings > Workers page, GET /api/v1/workers and the MCP tool show.
@@ -99,6 +99,9 @@ return {waiting, delayed}
 `)
 
 func next(ctx context.Context, q *handoff.Queue, name, queue string) (waiting []QueuedJob, delayed []DelayedJob, err error) {
+	if file := runtimestore.Of(q.Redis); file != nil {
+		return nextInFile(ctx, file, name, queue)
+	}
 	key := "queues:{" + queue + "}"
 	lists, err := nextJobs.Run(ctx, q.Redis, []string{key, key + ":delayed", key + ":reserved", key + ":payloads"}, q.Now().UnixMilli(), jobsPerQueue).Slice()
 	if err != nil {
@@ -127,6 +130,24 @@ func next(ctx context.Context, q *handoff.Queue, name, queue string) (waiting []
 	return waiting, delayed, nil
 }
 
+func nextInFile(ctx context.Context, file *runtimestore.Store, name, queue string) (waiting []QueuedJob, delayed []DelayedJob, err error) {
+	jobs, err := file.Next(ctx, queue, jobsPerQueue)
+	for _, job := range jobs {
+		var e handoff.Envelope
+		_ = json.Unmarshal([]byte(job.Payload), &e)
+		shown := QueuedJob{ID: e.ID, Class: cmp.Or(e.Class, "Unknown"), Queue: name}
+		if e.CreatedAt > 0 {
+			shown.QueuedAt = &e.CreatedAt
+		}
+		if job.DueAt.IsZero() {
+			waiting = append(waiting, shown)
+		} else {
+			delayed = append(delayed, DelayedJob{shown, job.DueAt.Add(time.Second - 1).Unix()}) // Rounded up.
+		}
+	}
+	return waiting, delayed, err
+}
+
 // QueueSize counts the jobs of a Go queue. A due delayed job and a job of a worker that died are waiting.
 type QueueSize struct {
 	Name    string `json:"name"`
@@ -146,7 +167,7 @@ func Status(ctx context.Context, q *handoff.Queue) (Workers, error) {
 		return Workers{}, err
 	}
 	status := Workers{Nodes: append([]Node{}, nodes...), QueuedJobs: []QueuedJob{}, DelayedJobs: []DelayedJob{}, Schedule: events}
-	driver := redisqueue.New(q.Redis, 0)
+	driver := runtimestore.NewQueue(q.Redis, 0)
 	names := append([]string{"inbox"}, handoff.Queues...)
 	for i, queue := range q.Names() {
 		sizes, err := driver.Sizes(ctx, queue)

@@ -17,9 +17,9 @@ import (
 	"app/internal/handoff"
 	"app/internal/nophp"
 	"app/internal/remote"
+	"app/internal/runtimestore"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/queue"
-	"go.laravel.com/queue/redisqueue"
 )
 
 // Worker runs the jobs of the Go queues. Each job moves from the inbox to the
@@ -92,7 +92,7 @@ func (w *Worker) Run(ctx context.Context) {
 	report.Go(func() { w.announce(reporting) })
 	defer report.Wait()
 	defer end()
-	driver := redisqueue.New(w.Queue.Redis, time.Second)
+	driver := runtimestore.NewQueue(w.Queue.Redis, time.Second)
 	var group sync.WaitGroup
 	group.Go(func() { w.serve(ctx, running, driver, []string{w.Queue.InboxName()}, newSlots(1), w.admit) })
 	for _, pool := range w.Pools {
@@ -108,7 +108,7 @@ func (w *Worker) Run(ctx context.Context) {
 // Drain runs the jobs that are ready now, one at a time, and at most limit
 // attempts when limit is positive. It leaves delayed jobs.
 func (w *Worker) Drain(ctx context.Context, limit int) error {
-	driver := redisqueue.New(w.Queue.Redis, 0)
+	driver := runtimestore.NewQueue(w.Queue.Redis, 0)
 	for attempts := 0; limit <= 0 || attempts < limit; {
 		inbox, err := driver.Reserve(ctx, []string{w.Queue.InboxName()})
 		if err != nil {
@@ -128,11 +128,11 @@ func (w *Worker) Drain(ctx context.Context, limit int) error {
 	return nil
 }
 
-type step func(context.Context, *redisqueue.Driver, queue.Reserved)
+type step func(context.Context, queue.Driver, queue.Reserved)
 
 // serve takes a job only when a slot is free, so a job never waits in this process. One connection to Redis waits for
 // all slots.
-func (w *Worker) serve(ctx, running context.Context, driver *redisqueue.Driver, names []string, free *slots, next step) {
+func (w *Worker) serve(ctx, running context.Context, driver queue.Driver, names []string, free *slots, next step) {
 	var jobs sync.WaitGroup
 	defer jobs.Wait()
 	for {
@@ -151,7 +151,7 @@ func (w *Worker) serve(ctx, running context.Context, driver *redisqueue.Driver, 
 }
 
 // reserve waits for a job. It returns nil when ctx ended.
-func (w *Worker) reserve(ctx, running context.Context, driver *redisqueue.Driver, names []string, free *slots) queue.Reserved {
+func (w *Worker) reserve(ctx, running context.Context, driver queue.Driver, names []string, free *slots) queue.Reserved {
 	broken := false
 	for ctx.Err() == nil {
 		down, err := w.down(running)
@@ -267,7 +267,7 @@ func (w *Worker) open(ctx context.Context, r queue.Reserved) (*delivery, bool) {
 }
 
 // admit does what dispatch() does in PHP: it takes the unique lock, or drops the job.
-func (w *Worker) admit(ctx context.Context, driver *redisqueue.Driver, r queue.Reserved) {
+func (w *Worker) admit(ctx context.Context, driver queue.Driver, r queue.Reserved) {
 	d, ok := w.open(ctx, r)
 	if !ok {
 		return
@@ -324,7 +324,7 @@ func (w *Worker) admit(ctx context.Context, driver *redisqueue.Driver, r queue.R
 	w.check(r.Delete(ctx))
 }
 
-func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Reserved) {
+func (w *Worker) process(ctx context.Context, _ queue.Driver, r queue.Reserved) {
 	d, ok := w.open(ctx, r)
 	if !ok {
 		return
@@ -576,10 +576,10 @@ func (w *Worker) lock(ctx context.Context, key, owner string, ttl time.Duration)
 	return held == owner, err
 }
 
-var unlock = redis.NewScript(`
+var unlock = runtimestore.NewScript(`
 if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end
 return 0
-`)
+`, runtimestore.DeleteOwned)
 
 func (w *Worker) check(owned bool, err error) {
 	if err != nil {

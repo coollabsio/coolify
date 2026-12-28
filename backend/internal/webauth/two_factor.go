@@ -13,15 +13,16 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"app/internal/cryptreader"
 	"app/internal/inertia"
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
 	"app/internal/qrcode"
+	"app/internal/runtimestore"
 	"app/internal/websession"
 
-	"github.com/redis/go-redis/v9"
 	"go.laravel.com/str"
 )
 
@@ -211,12 +212,18 @@ func (c *Context) Challenged() (*User, error) {
 
 // The key and its value are the ones of Fortify, so a code that one runtime accepted is refused by the other.
 // It stores the step that the code belongs to. Fortify stores the current step, so the code of the next step works twice there.
-var claimStep = redis.NewScript(`
+var claimStep = runtimestore.NewScript(`
 local used = tonumber(redis.call('GET', KEYS[1]) or -1)
 if used >= tonumber(ARGV[1]) then return 0 end
 redis.call('SET', KEYS[1], ARGV[1], 'EX', 120)
 return 1
-`)
+`, func(tx *runtimestore.Tx, keys, args []string) any {
+	if tx.Int(keys[0], -1) >= runtimestore.Number(args[0]) {
+		return int64(0)
+	}
+	tx.Set(keys[0], args[0], 2*time.Minute)
+	return int64(1)
+})
 
 func (c *Context) UseCode(user *User, code string) (bool, error) {
 	secret, err := cryptreader.SerializedString(c.App.Crypt, user.secret)

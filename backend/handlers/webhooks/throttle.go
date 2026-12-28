@@ -15,6 +15,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/config"
+	"app/internal/runtimestore"
 	"app/models"
 	"github.com/redis/go-redis/v9"
 )
@@ -72,12 +73,21 @@ func (d *delivery) redisInt(key string) (int64, error) {
 }
 
 // hit is RateLimiter::hit(). Laravel stores numbers without serialization.
-var hit = redis.NewScript(`
+var hit = runtimestore.NewScript(`
 redis.call('SET', KEYS[2], ARGV[1], 'NX', 'EX', ARGV[2])
 local added = redis.call('SET', KEYS[1], 0, 'NX', 'EX', ARGV[2])
 local hits = redis.call('INCR', KEYS[1])
 if not added and hits == 1 then redis.call('SET', KEYS[1], 1, 'EX', ARGV[2]) end
-return hits`)
+return hits`, func(tx *runtimestore.Tx, keys, args []string) any {
+	window := runtimestore.Seconds(args[1])
+	if tx.Exists(keys[1]) == 0 {
+		tx.Set(keys[1], args[0], window)
+	}
+	if tx.Exists(keys[0]) == 0 {
+		tx.Set(keys[0], 0, window)
+	}
+	return tx.Incr(keys[0])
+})
 
 var seenMarker = regexp.MustCompile(`"([0-9a-f]{64})"`)
 

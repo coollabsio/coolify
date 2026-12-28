@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"app/internal/handoff"
-	"github.com/redis/go-redis/v9"
+	"app/internal/runtimestore"
 )
 
 // Each worker process describes itself in Redis, so that all nodes, PHP and the admin page can see it. The keys are on
@@ -191,7 +191,7 @@ func (w *Worker) node() Node {
 }
 
 // Redis decides by its own clock which nodes are gone.
-var reportNode = redis.NewScript(`
+var reportNode = runtimestore.NewScript(`
 redis.call('set', KEYS[1], ARGV[1], 'ex', ARGV[2])
 redis.call('zadd', KEYS[2], ARGV[3], ARGV[4])
 for _, id in ipairs(redis.call('zrange', KEYS[2], 0, -1)) do
@@ -199,7 +199,21 @@ for _, id in ipairs(redis.call('zrange', KEYS[2], 0, -1)) do
 end
 redis.call('expire', KEYS[4], ARGV[6])
 return {redis.call('exists', KEYS[3]), redis.call('hgetall', KEYS[5])}
-`)
+`, func(tx *runtimestore.Tx, keys, args []string) any {
+	tx.Set(keys[0], args[0], runtimestore.Seconds(args[1]))
+	tx.Put(keys[1], args[3], args[2])
+	for _, id := range tx.Members(keys[1]) {
+		if tx.Exists(args[4]+id) == 0 {
+			tx.Remove(keys[1], id)
+		}
+	}
+	tx.Expire(keys[3], runtimestore.Seconds(args[5]))
+	slots := []any{}
+	for _, pool := range tx.Members(keys[4]) {
+		slots = append(slots, pool, tx.Field(keys[4], pool))
+	}
+	return []any{tx.Exists(keys[2]), slots}
+})
 
 // report writes the node, and reads whether it is paused and its saved slots. Without Redis the node keeps its state, its
 // slots and its jobs.

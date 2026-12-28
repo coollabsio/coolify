@@ -13,6 +13,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"app/internal/phpvalue"
+	"app/internal/runtimestore"
 )
 
 // Cache holds the locks and marks that PHP and Go share through the Laravel cache.
@@ -84,7 +85,8 @@ func (c RedisCache) Forget(ctx context.Context, key string) error {
 	return c.Values.Del(ctx, c.Prefix+key).Err()
 }
 
-var releaseLock = redis.NewScript(`if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end`)
+// releaseLock deletes a lock only while the caller owns it.
+var releaseLock = runtimestore.NewScript(`if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end`, runtimestore.DeleteOwned)
 
 func (c RedisCache) Lock(ctx context.Context, key string, ttl time.Duration) (func(), bool, error) {
 	owner := rand.Text()

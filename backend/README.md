@@ -53,7 +53,7 @@ The `go` target of `docker/production/Dockerfile` replaces the production image:
 `tini` starts `coolify start`, which runs these steps and then supervises the services:
 
 1. Start Nginx. It answers `502` with the page "Coolify is starting" until Go listens.
-2. Wait for PostgreSQL and Redis, and run `coolify migrate`. A step that fails writes an `ERROR` line to the log and the start goes on, so that people can sign in and find the reason.
+2. Wait for PostgreSQL and Redis, which an installation with SQLite does not have, and run `coolify migrate`. A step that fails writes an `ERROR` line to the log and the start goes on, so that people can sign in and find the reason.
 3. Run `coolify start:seeder`. When the instance settings exist, start `coolify server`: the pages and the API (8081), the realtime server (6001) and the terminal server (6002).
 4. Run `coolify app:init`, then start the worker, which also has the schedule.
 
@@ -73,11 +73,13 @@ Each line of `docker logs coolify` has the time, the name of the step or service
 
 ### With SQLite
 
-The installer uses PostgreSQL. `DB_CONNECTION=sqlite` selects one SQLite file for a new installation, without the `coolify-db` container. Redis stays. Only the image without PHP supports it, and an installation cannot change its database later.
+The installer uses PostgreSQL. `DB_CONNECTION=sqlite` selects SQLite for a new installation, without the `coolify-db` and `coolify-redis` containers. Only the image without PHP supports it, and an installation cannot change its database later.
 
 - The file is `/data/coolify/sqlite/coolify.sqlite`. `install.sh` writes `DB_CONNECTION` and `DB_DATABASE` to `.env`, and `upgrade.sh` then adds `docker-compose.sqlite.yml` and refuses an image with PHP.
 - Do not copy the file while Coolify runs. `Settings` > `Backup` makes consistent copies with `coolify db:dump`, on the server and in S3.
 - To restore a copy, run `docker exec -i coolify coolify db:restore < backup.gz && docker restart coolify`. It refuses a damaged copy and a copy with secrets of another `APP_KEY`, and keeps the database from before in `before-restore.sqlite`. All users must sign in again when their session is not in the copy.
+- Two files in the same directory replace Redis: `queue.sqlite` has the queues, the locks and the state of the workers, and `cache.sqlite` has the cache and the limits. No backup contains them, and Coolify creates them again at the start when they are missing. Then the waiting jobs are lost. The settings `REDIS_*` and `SESSION_DRIVER` have no effect.
+- `internal/runtimestore` runs the commands of the Redis client on these files. A new Lua script needs a second version in Go in `runtimestore.NewScript`, and a new command must be in `commands.go`, or it fails with SQLite.
 - `internal/database` translates the PostgreSQL statements of Coolify to SQLite. After a new migration, `internal/schema/baseline` can write `internal/schema/sqlite.sql` again.
 
 ### Without web pages

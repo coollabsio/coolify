@@ -16,19 +16,15 @@ import (
 	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/ingress"
+	"app/internal/runtimestore"
 	"app/internal/schema"
 
-	"github.com/redis/go-redis/v9"
 	"go.laravel.com/routing"
 )
 
 // Keep request queries on the read-only pool. Project writes require a separate opt-in.
 func EnableEffects(a *api.App, root string) error {
 	s := config.Get()
-	options, err := redis.ParseURL(s.CacheURL)
-	if err != nil {
-		return errors.New("COOLIFY_API_EFFECTS requires a valid COOLIFY_CACHE_URL for the Laravel cache database")
-	}
 	if s.RedisPrefix == "" || s.CachePrefix == s.RedisPrefix {
 		return errors.New("set REDIS_PREFIX and CACHE_PREFIX to the PHP cache prefixes")
 	}
@@ -43,7 +39,11 @@ func EnableEffects(a *api.App, root string) error {
 	if err != nil {
 		return err
 	}
-	client := redis.NewClient(options)
+	client, err := runtimestore.Open(s.CacheURL)
+	if err != nil {
+		writer.Close()
+		return fmt.Errorf("COOLIFY_API_EFFECTS requires COOLIFY_CACHE_URL, the Laravel cache database: %w", err)
+	}
 	a.Root, a.AuditFile = root, file
 	a.Effects = &access.Effects{Writer: writer, Redis: client, Prefix: s.CachePrefix, LogAudit: a.LogAudit}
 	a.Limits.Client = client

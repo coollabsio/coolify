@@ -21,10 +21,10 @@ import (
 	"app/internal/cryptreader"
 	"app/internal/nophp"
 	"app/internal/phpvalue"
+	"app/internal/runtimestore"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/crypt"
 	"go.laravel.com/queue"
-	"go.laravel.com/queue/redisqueue"
 )
 
 const (
@@ -97,7 +97,7 @@ func New(c Config) (*Queue, error) {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	q := &Queue{Config: c, goJobs: map[string]bool{}, goPush: redisqueue.New(c.Redis, 0)}
+	q := &Queue{Config: c, goJobs: map[string]bool{}, goPush: runtimestore.NewQueue(c.Redis, 0)}
 	for _, name := range c.GoJobs {
 		if name = strings.TrimSpace(name); name != "" {
 			q.goJobs[name] = true
@@ -113,17 +113,16 @@ func FromEnv() (*Queue, error) { return FromEnvWith(func(*redis.Options) {}) }
 // FromEnvWith is FromEnv with other options for the Redis connection.
 func FromEnvWith(change func(*redis.Options)) (*Queue, error) {
 	settings := config.Get()
-	options, err := redis.ParseURL(settings.QueueURL)
+	client, err := runtimestore.Open(settings.QueueURL, change)
 	if err != nil {
-		return nil, errors.New("set COOLIFY_QUEUE_URL to the Laravel queue database")
+		return nil, fmt.Errorf("COOLIFY_QUEUE_URL, the Laravel queue database: %w", err)
 	}
-	change(options)
 	key, err := cryptreader.New()
 	if err != nil {
 		return nil, err
 	}
 	return New(Config{
-		Redis: redis.NewClient(options), Key: key,
+		Redis: client, Key: key,
 		Prefix: settings.RedisPrefix, HorizonPrefix: settings.HorizonPrefix,
 		GoJobs: settings.Worker.GoJobs,
 	})

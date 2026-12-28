@@ -15,7 +15,7 @@ import (
 
 	"app/internal/config"
 	"app/internal/database"
-	"github.com/redis/go-redis/v9"
+	"app/internal/runtimestore"
 )
 
 func init() {
@@ -128,23 +128,23 @@ func start(ctx context.Context, args []string) error {
 	return nil
 }
 
-// awaitStores waits for PostgreSQL and Redis. After a restart of the host, Docker starts all containers at once.
+// awaitStores waits for PostgreSQL and Redis, or opens the files of SQLite. After a restart of the host, Docker
+// starts all containers at once.
 func awaitStores(ctx context.Context, db *sql.DB) error {
-	options, err := redis.ParseURL(config.Get().CacheURL)
+	cache, err := runtimestore.Open(config.Get().CacheURL)
 	if err != nil {
 		return err
 	}
-	cache := redis.NewClient(options)
 	defer cache.Close()
 	address, _ := url.Parse(config.Get().Database.URL)
-	store := "PostgreSQL at " + address.Host
+	store, values := "PostgreSQL at "+address.Host, "Redis at "+cache.Options().Addr
 	if database.IsSQLite(config.Get().Database.URL) {
-		store = "the SQLite file"
+		store, values = "the SQLite file", "the SQLite file of the cache"
 	}
 	for _, store := range []struct {
 		name string
 		ping func(context.Context) error
-	}{{store, db.PingContext}, {"Redis at " + options.Addr, func(ctx context.Context) error { return cache.Ping(ctx).Err() }}} {
+	}{{store, db.PingContext}, {values, func(ctx context.Context) error { return cache.Ping(ctx).Err() }}} {
 		for attempt := 0; ; attempt++ {
 			limited, cancel := context.WithTimeout(ctx, 5*time.Second)
 			err := store.ping(limited)

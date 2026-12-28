@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"app/internal/database"
 	"app/internal/inertia"
 	"app/internal/ingress"
+	"app/internal/runtimestore"
 	"app/internal/webauth"
 	"app/internal/webshell"
 	routes "app/routes/web"
@@ -69,11 +71,10 @@ func Pages(run func(http.Handler) error) error {
 		return err
 	}
 	defer transactions.Close()
-	options, err := redis.ParseURL(cache)
+	client, err := runtimestore.Open(cache)
 	if err != nil {
-		return errors.New("COOLIFY_CACHE_URL is not valid")
+		return fmt.Errorf("COOLIFY_CACHE_URL: %w", err)
 	}
-	client := redis.NewClient(options)
 	defer client.Close()
 	handler, err := New(auth, db, client, webshell.Files{Root: s.Paths.Root, Storage: s.Paths.WebStorage, Public: s.Paths.Public})
 	if err != nil {
