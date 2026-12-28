@@ -211,17 +211,17 @@ func HasLimitedWriter(u *apiwrite.Unit, app *apiwrite.Record) (bool, error) {
 	return false, rows.Err()
 }
 
-// refuseUnapproved stores a webhook deployment as failed with the reason, because the reply of a webhook reaches only the
+// refuseWebhook stores a webhook deployment as failed with the reason, because the reply of a webhook reaches only the
 // Git provider.
-func refuseUnapproved(u *apiwrite.Unit, app *apiwrite.Record, deployment *models.ApplicationDeploymentQueue) (Result, error) {
+func refuseWebhook(u *apiwrite.Unit, app *apiwrite.Record, deployment *models.ApplicationDeploymentQueue, reason string) (Result, error) {
 	if err := models.Update(u.Ctx, deployment, apiwrite.M("status", Failed)); err != nil {
 		return Result{}, err
 	}
-	if err := LogOf(deployment).Add(u, Entry{Text: UnapprovedBuildMessage, Error: true}); err != nil {
+	if err := LogOf(deployment).Add(u, Entry{Text: reason, Error: true}); err != nil {
 		return Result{}, err
 	}
 	if err := notifyFailure(u, app, deployment); err != nil {
 		return Result{}, err
 	}
-	return Result{StatusSkipped, UnapprovedBuildMessage, deployment.DeploymentUUID}, u.Commit()
+	return Result{StatusSkipped, reason, deployment.DeploymentUUID}, u.Commit()
 }

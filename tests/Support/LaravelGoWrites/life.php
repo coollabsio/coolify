@@ -79,7 +79,8 @@ return [
         $idle();
         $f->server->settings->update(['deployment_queue_limit' => 25]);
 
-        // Build servers
+        // Build servers. Only Go refuses a deployment without an image name.
+        $app->update(['docker_registry_image_name' => 'registry.example.com/shop']);
         $app->settings->update(['is_build_server_enabled' => true]);
         $deployment($twin, ['build_server_id' => $f->builders[0]->id]);
         $call('POST', "$path/start");
@@ -90,6 +91,7 @@ return [
         $call('POST', "$path/start");
         $idle();
         $app->settings->update(['is_build_server_enabled' => false]);
+        $app->update(['docker_registry_image_name' => null]);
 
         // GitHub shows the deployment
         $app->forceFill(['source_id' => $f->github->id, 'source_type' => GithubApp::class])->save();

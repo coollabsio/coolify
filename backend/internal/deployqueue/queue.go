@@ -79,7 +79,8 @@ type Result struct {
 }
 
 // Queue admits one deployment and starts it when the limits allow it. The
-// returned error means that the deployment is not running.
+// returned error means that the deployment is not running. It is a MissingImage
+// when the application needs a Docker image name first.
 func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 	app := r.Application
 	if r.Webhook && r.PullRequest == 0 && !r.Rollback && app.Raw("config_key") != nil {
@@ -113,10 +114,19 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 	if err := authorizeBuildServers(u, app, place.server); err != nil {
 		return Result{}, err
 	}
-	unapproved := false
-	if r.Webhook && u.Principal() == nil {
-		if unapproved, err = UnapprovedBuild(u, app, place.server); err != nil {
+	refusal := "" // Of a webhook.
+	if missing, err := missingImage(u, app, place.server, r.PullRequest); err != nil {
+		return Result{}, err
+	} else if missing != nil {
+		if !r.Webhook {
+			return Result{}, missing
+		}
+		refusal = missing.Message
+	} else if r.Webhook && u.Principal() == nil {
+		if unapproved, err := UnapprovedBuild(u, app, place.server); err != nil {
 			return Result{}, err
+		} else if unapproved {
+			refusal = UnapprovedBuildMessage
 		}
 	}
 	configuration, err := queuedConfiguration(u, app, place.server)
@@ -157,8 +167,8 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if unapproved {
-		return refuseUnapproved(u, app, deployment)
+	if refusal != "" {
+		return refuseWebhook(u, app, deployment, refusal)
 	}
 	old, err := cancelSuperseded(u, deployment, r.CancelPrevious)
 	if err != nil {

@@ -362,7 +362,7 @@ func RedeployOnServer(p *resources.Page) (*webauth.Response, error) {
 	}
 	result, err := deployqueue.Queue(p.Unit, deployqueue.Request{Application: p.Record, UUID: uuid, Server: server, Destination: network, OnlyThisServer: true, SkipLimits: true})
 	if err != nil {
-		return nil, err
+		return toastOf(p.Context, err)
 	}
 	switch result.Status {
 	case deployqueue.StatusFull:

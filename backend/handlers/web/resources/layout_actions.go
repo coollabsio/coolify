@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -204,14 +203,6 @@ func (p *Page) missingServer(method string) (string, error) {
 	return "Call to a member function " + method + "() on null", nil
 }
 
-const (
-	registryDocs = `<br>More information here: <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/`
-	docsEnd      = `">documentation</a>`
-
-	manyServers = "Before deploying to multiple servers, you must first set a Docker image in the General tab." + registryDocs + "multiple-servers" + docsEnd
-	buildServer = "To use a build server, you must first set a Docker image." + registryDocs + "build-server" + docsEnd
-)
-
 func deploy(p *Page, force bool) (outcome, error) {
 	if err := p.Authorize("deploy"); err != nil {
 		return outcome{}, err
@@ -232,23 +223,8 @@ func deploy(p *Page, force bool) (outcome, error) {
 		text, err := p.missingServer("isSwarm")
 		return outcome{toasts: []Toast{{"error", "Error", E(text)}}}, err
 	}
-	if p.Record.Text("docker_registry_image_name") == "" {
-		settings, err := p.Settings()
-		if err != nil {
-			return outcome{}, err
-		}
-		extra, err := p.extraHosts()
-		if err != nil {
-			return outcome{}, err
-		}
-		switch {
-		case host.Swarm:
-			return say("error", "Failed to deploy.", "To deploy to a Swarm cluster you must set a Docker image name first.")
-		case settings != nil && settings.IsBuildServerEnabled && !slices.Contains([]string{"dockerimage", "dockercompose"}, pack):
-			return say("error", "Failed to deploy.", buildServer)
-		case len(extra) > 0:
-			return say("error", "Failed to deploy.", manyServers)
-		}
+	if host.Swarm && p.Record.Text("docker_registry_image_name") == "" {
+		return say("error", "Failed to deploy.", "To deploy to a Swarm cluster you must set a Docker image name first.")
 	}
 	return p.queueDeployment(deployqueue.Request{Force: force}, "error")
 }
@@ -256,13 +232,6 @@ func deploy(p *Page, force bool) (outcome, error) {
 func restartApplication(p *Page) (outcome, error) {
 	if err := p.Authorize("deploy"); err != nil {
 		return outcome{}, err
-	}
-	extra, err := p.extraHosts()
-	if err != nil {
-		return outcome{}, err
-	}
-	if len(extra) > 0 && p.Record.Text("docker_registry_image_name") == "" {
-		return say("error", "Failed to deploy", manyServers)
 	}
 	return p.queueDeployment(deployqueue.Request{RestartOnly: true}, "success")
 }
@@ -276,6 +245,13 @@ func (p *Page) queueDeployment(r deployqueue.Request, skipped string) (outcome, 
 	result, err := deployqueue.Queue(p.Unit, r)
 	if apiwrite.IsDenied(err) {
 		return say("error", "Failed to deploy.", deployqueue.BuildServerMessage)
+	}
+	if missing, ok := errors.AsType[*deployqueue.MissingImage](err); ok {
+		title := "Failed to deploy."
+		if r.RestartOnly {
+			title = "Failed to deploy" // As PHP.
+		}
+		return say("error", title, E(missing.Message)+`<br>More information here: <a target="_blank" class="underline" href="`+missing.Docs+`">documentation</a>`)
 	}
 	if err != nil {
 		return outcome{}, err

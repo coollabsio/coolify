@@ -143,6 +143,9 @@ func deployApplication(c *apiwrite.Call, app *apiwrite.Resource, o Options) (out
 		// The other resources of the request can still start.
 		return outcome{Message: deployqueue.BuildServerMessage}, nil
 	}
+	if missing, ok := errors.AsType[*deployqueue.MissingImage](err); ok {
+		return outcome{Message: missing.Message}, nil
+	}
 	if err != nil {
 		return outcome{}, err
 	}

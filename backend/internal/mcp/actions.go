@@ -120,6 +120,9 @@ func controlApplication(u *apiwrite.Unit, app *apiwrite.Record, action string) (
 	if apiwrite.IsDenied(err) {
 		return nil, refusal(deployqueue.BuildServerMessage)
 	}
+	if missing, ok := errors.AsType[*deployqueue.MissingImage](err); ok {
+		return nil, refusal(missing.Message)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -259,6 +262,8 @@ func deployTool(c *call) (*response, error) {
 		return u.Audit("mcp.deploy", m("team_id", c.p.TeamID, "application_uuid", name, "deployment_uuid", deployment, "force_rebuild", force, "pull_request_id", pullRequest))
 	}); apiwrite.IsDenied(err) {
 		return c.fail(deployqueue.BuildServerMessage, "resource_uuid", name)
+	} else if missing, ok := errors.AsType[*deployqueue.MissingImage](err); ok {
+		return c.fail(missing.Message, "resource_uuid", name)
 	} else if err != nil {
 		return nil, err
 	}

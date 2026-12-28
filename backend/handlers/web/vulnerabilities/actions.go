@@ -1,6 +1,7 @@
 package vulnerabilities
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -209,6 +210,9 @@ func Rebuild(p *page) (toast, error) {
 		}
 	}
 	result, err := deployqueue.Queue(p.u, request)
+	if missing, ok := errors.AsType[*deployqueue.MissingImage](err); ok {
+		return toast{"error", "The rebuild did not start.", missing.Message}, nil
+	}
 	if err != nil {
 		return toast{}, &refused{failure("The rebuild could not start."), err, nil}
 	}
