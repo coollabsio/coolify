@@ -33,6 +33,22 @@
             </div>
         </header>
 
+        @if ($gitlab_app->needsReadOnlyReconnect())
+            @can('update', $gitlab_app)
+                <x-callout type="warning" title="Reconnect with read-only access" class="mb-6">
+                    <p>
+                        This connection can write to your GitLab projects, and each server that deploys from it receives
+                        its token. In GitLab, enable the <code>read_api</code> and <code>read_repository</code> scopes on
+                        the OAuth application. Then reconnect, and remove the <code>api</code> scope there.
+                    </p>
+                    <a href="{{ $this->getOAuthUrl() }}" class="button mt-3 w-fit">
+                        Reconnect to GitLab
+                        <x-external-link />
+                    </a>
+                </x-callout>
+            @endcan
+        @endif
+
         <form wire:submit="submit" class="application-settings-form flex flex-col gap-6">
             <x-unsaved-bar action="submit" />
 
@@ -210,8 +226,7 @@
                                 x-text="redirectUri || @js($redirectUri)">{{ $redirectUri }}</code>
                         </li>
                         <li>
-                            Enable scopes: <code class="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] dark:bg-white/[0.06]">api</code>,
-                            <code class="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] dark:bg-white/[0.06]">read_user</code>,
+                            Enable scopes: <code class="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] dark:bg-white/[0.06]">read_api</code>,
                             <code class="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] dark:bg-white/[0.06]">read_repository</code>
                         </li>
                         <li>Uncheck <strong class="text-black dark:text-fg">Confidential</strong> if you run into issues</li>

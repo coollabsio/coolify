@@ -99,6 +99,7 @@ describe('GitLab OAuth callback state validation', function () {
                 'access_token' => 'new-access-token',
                 'refresh_token' => 'new-refresh-token',
                 'expires_in' => 7200,
+                'scope' => 'read_api read_repository',
             ]),
         ]);
 
@@ -118,6 +119,7 @@ describe('GitLab OAuth callback state validation', function () {
         $fresh->makeVisible(['access_token', 'refresh_token']);
         expect($fresh->access_token)->toBe('new-access-token');
         expect($fresh->refresh_token)->toBe('new-refresh-token');
+        expect($fresh->oauth_scope)->toBe('read_api read_repository');
 
         // State must be single-use.
         expect(Cache::get($key))->toBeNull();

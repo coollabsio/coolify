@@ -1487,6 +1487,7 @@ class ServerTransferExporter
             'access_token' => $app->access_token,
             'refresh_token' => $app->refresh_token,
             'expires_at' => $app->expires_at,
+            'oauth_scope' => $app->oauth_scope,
             'redirect_uri' => $app->redirect_uri,
             'group_name' => $app->group_name,
             'public_key' => $app->public_key,

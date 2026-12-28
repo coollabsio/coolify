@@ -1959,6 +1959,7 @@ class ServerTransferImporter
             'access_token' => data_get($payload, 'access_token'),
             'refresh_token' => data_get($payload, 'refresh_token'),
             'expires_at' => data_get($payload, 'expires_at'),
+            'oauth_scope' => data_get($payload, 'oauth_scope'),
             'redirect_uri' => data_get($payload, 'redirect_uri'),
             'group_name' => data_get($payload, 'group_name'),
             'public_key' => data_get($payload, 'public_key'),

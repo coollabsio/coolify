@@ -11,6 +11,11 @@ class GitlabApp extends BaseModel
 {
     use Auditable;
 
+    /**
+     * The OAuth scopes that Coolify requests. Git on the servers uses the same token, so it must not have write access.
+     */
+    public const OAUTH_SCOPE = 'read_api read_repository';
+
     protected $fillable = [
         'name',
         'organization',
@@ -28,6 +33,7 @@ class GitlabApp extends BaseModel
         'access_token',
         'refresh_token',
         'expires_at',
+        'oauth_scope',
         'redirect_uri',
         'group_name',
         'public_key',
@@ -148,6 +154,16 @@ class GitlabApp extends BaseModel
     public function isConnected(): bool
     {
         return ! empty($this->access_token) && ! empty($this->refresh_token);
+    }
+
+    /**
+     * GitLab keeps the scopes of a connection when it refreshes the token, so only a new authorization can narrow them.
+     * Connections without a stored scope are from before Coolify requested read-only scopes.
+     */
+    public function needsReadOnlyReconnect(): bool
+    {
+        return $this->isConnected()
+            && array_diff(explode(' ', $this->oauth_scope ?? 'api'), explode(' ', self::OAUTH_SCOPE)) !== [];
     }
 
     public function apiUrlBase(): string

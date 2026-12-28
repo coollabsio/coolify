@@ -1085,6 +1085,7 @@ test('system-wide gitlab apps are not exported and re-link on import by uuid', f
         'client_id' => 'client',
         'client_secret' => 'csecret',
         'group_name' => 'team',
+        'oauth_scope' => 'read_api read_repository',
     ]);
     $teamApp->uuid = 'team-gitlab-app';
     $teamApp->save();
@@ -1146,6 +1147,7 @@ test('system-wide gitlab apps are not exported and re-link on import by uuid', f
         ->and($importedSystem->source_id)->toBe($targetSystemWide->id)
         ->and($importedTeam->source_id)->toBe($importedGlTeam->id)
         ->and($importedGlTeam->is_system_wide)->toBeFalse()
+        ->and($importedGlTeam->oauth_scope)->toBe('read_api read_repository')
         ->and(GitlabApp::where('is_system_wide', true)->where('uuid', 'system-gitlab-public')->count())->toBe(1);
 });
 

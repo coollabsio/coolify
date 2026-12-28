@@ -76,6 +76,7 @@ class Gitlab extends Controller
                 'access_token' => $data['access_token'],
                 'refresh_token' => $data['refresh_token'],
                 'expires_at' => time() + ($data['expires_in'] ?? 7200),
+                'oauth_scope' => $data['scope'] ?? null,
             ]);
 
             return redirect()->route('source.gitlab.show', ['gitlab_app_uuid' => $gitlabApp->uuid]);
