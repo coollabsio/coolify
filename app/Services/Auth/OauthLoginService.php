@@ -336,7 +336,7 @@ class OauthLoginService
             if (! $user->needsInitialInvitationLogin()) {
                 throw new OauthLoginException('OAuth identity cannot be linked to a used invitation account', 'auth.failed.oauth_invitation_account');
             }
-        } elseif ($user->id === 0 || ! $user->hasPassword() || $user->hasVerifiedEmail()) {
+        } elseif (! $user->isUnprovenPasswordAccount()) {
             return;
         }
 

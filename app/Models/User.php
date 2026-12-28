@@ -625,12 +625,15 @@ class User extends Authenticatable implements PasskeyUser, SendsEmail
         $newEmail = $this->pending_email;
 
         // Update email and clear change request fields
-        $this->update([
+        $this->fill([
             'email' => $newEmail,
             'pending_email' => null,
             'email_change_code' => null,
             'email_change_code_expires_at' => null,
-        ]);
+        ])->forceFill([
+            // The code went to the new address, so the user owns it.
+            'email_verified_at' => now(),
+        ])->save();
 
         // For cloud users, dispatch job to update Stripe customer email asynchronously
         $currentTeam = $this->currentTeam();
@@ -671,6 +674,18 @@ class User extends Authenticatable implements PasskeyUser, SendsEmail
     public function hasSsoIdentity(): bool
     {
         return $this->oauthIdentities()->exists();
+    }
+
+    /**
+     * Whether a password registration created this account and nobody proved the ownership of its email address.
+     * SSO accounts do not count, because they belong to the SSO identity. The root user needs no verified address.
+     */
+    public function isUnprovenPasswordAccount(): bool
+    {
+        return $this->id !== 0
+            && $this->hasPassword()
+            && ! $this->hasVerifiedEmail()
+            && ! $this->hasSsoIdentity();
     }
 
     /**

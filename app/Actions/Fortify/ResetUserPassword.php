@@ -5,6 +5,7 @@ namespace App\Actions\Fortify;
 use App\Actions\User\HandOverAccountToEmailOwner;
 use App\Models\User;
 use Illuminate\Auth\Events\Verified;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\Password;
@@ -24,19 +25,31 @@ class ResetUserPassword implements ResetsUserPasswords
         ])->validate();
 
         // The reset link went to the mailbox, so its owner now holds the password.
-        $takesOverInvitationAccount = $user->created_by_invitation;
-        $user->fill([
-            'password' => Hash::make($input['password']),
-            'force_password_reset' => false,
-        ])->forceFill(['created_by_invitation' => false])->save();
-        if ($takesOverInvitationAccount) {
-            // The hand-over removes every other way in, so only the owner of the address uses the account now.
-            if (! $user->hasVerifiedEmail() && $user->markEmailAsVerified()) {
-                event(new Verified($user));
+        $handoverReason = match (true) {
+            $user->created_by_invitation => 'invitation_account_password_reset',
+            $user->isUnprovenPasswordAccount() => 'unverified_account_password_reset',
+            default => null,
+        };
+        // One transaction, so a failed hand-over keeps the account unproven and the next reset runs it again.
+        $newlyVerified = DB::transaction(function () use ($user, $input, $handoverReason): bool {
+            $user->fill([
+                'password' => Hash::make($input['password']),
+                'force_password_reset' => false,
+            ])->forceFill(['created_by_invitation' => false])->save();
+            if ($handoverReason === null) {
+                $user->deleteAllSessions();
+
+                return false;
             }
-            HandOverAccountToEmailOwner::run($user, 'invitation_account_password_reset');
-        } else {
-            $user->deleteAllSessions();
+
+            // The hand-over removes every other way in, so only the owner of the address uses the account now.
+            $newlyVerified = ! $user->hasVerifiedEmail() && $user->markEmailAsVerified();
+            HandOverAccountToEmailOwner::run($user, $handoverReason);
+
+            return $newlyVerified;
+        });
+        if ($newlyVerified) {
+            event(new Verified($user));
         }
     }
 }

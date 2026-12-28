@@ -54,6 +54,8 @@ it('confirms email change with correct verification code', function () {
 
     $code = $user->email_change_code;
 
+    $user->forceFill(['email_verified_at' => null])->save();
+
     $result = $user->confirmEmailChange($code);
 
     $user->refresh();
@@ -63,6 +65,7 @@ it('confirms email change with correct verification code', function () {
         ->and($user->pending_email)->toBeNull()
         ->and($user->email_change_code)->toBeNull()
         ->and($user->email_change_code_expires_at)->toBeNull();
+    expect($user->hasVerifiedEmail())->toBeTrue();
 });
 
 it('rejects email change with incorrect verification code', function () {
