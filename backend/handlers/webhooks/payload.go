@@ -1,6 +1,7 @@
 package webhooks
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -36,16 +37,20 @@ type payload struct{ value any }
 
 // readPayload is webhookBodyPayload(). Only the raw body counts, because only
 // the raw body is signed.
-func readPayload(body []byte) payload {
-	value, err := apiwrite.Decode(body)
-	if form, ok := strings.CutPrefix(string(body), "payload="); (err != nil || !phpvalue.IsArray(value)) && ok {
+func readPayload(body []byte) (payload, error) {
+	// No JSON starts with this name, so the body is only one of both.
+	if form, ok := strings.CutPrefix(string(body), "payload="); ok {
 		form, _, _ = strings.Cut(form, "&")
-		value, _ = apiwrite.Decode([]byte(urlDecode(form)))
+		body = []byte(urlDecode(form))
 	}
+	if phpvalue.JSONSize(body) > maxValues {
+		return payload{}, errors.New("the payload has too many values")
+	}
+	value, _ := apiwrite.Decode(body)
 	if !phpvalue.IsArray(value) {
 		value = nil
 	}
-	return payload{value}
+	return payload{value}, nil
 }
 
 // urlDecode is urldecode(). It keeps a percent sign without two hex digits.

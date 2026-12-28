@@ -24,6 +24,8 @@ const (
 	maxDepth     = 511
 	maxVariables = 1000
 	maxFiles     = 20
+	// maxValues limits the memory of a decoded JSON body, which Go reads before it knows the user.
+	maxValues = 250_000
 )
 
 // ErrTooLarge and ErrBody describe a body that Go does not read.
@@ -72,6 +74,9 @@ func readInput(r *http.Request, upload bool, directory string) (Input, map[strin
 			}
 			// A handler can read the body as it was sent: $request->getContent().
 			r.Body = io.NopCloser(strings.NewReader(string(raw)))
+			if phpvalue.JSONSize(raw) > maxValues {
+				return nil, nil, ErrTooLarge
+			}
 			decoder := json.NewDecoder(strings.NewReader(string(raw)))
 			decoder.UseNumber()
 			var value map[string]any

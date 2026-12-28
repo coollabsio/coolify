@@ -25,6 +25,9 @@ import (
 // GitHub limits a payload to 25 MB.
 const maxBody = 26 << 20
 
+// maxValues limits the memory of a decoded payload, which nobody has signed yet. A payload of 25 MB with real commits has fewer.
+const maxValues = 1_000_000
+
 const (
 	githubApp = `App\Models\GithubApp`
 	gitlabApp = `App\Models\GitlabApp`
@@ -61,7 +64,11 @@ func handle(receive receiver, invalid func(message string) any) apiwrite.Handler
 		if err != nil {
 			return nil, apiwrite.FailMessage(http.StatusRequestEntityTooLarge, "The payload is too large.")
 		}
-		d := &delivery{Call: c, body: body, payload: readPayload(body)}
+		decoded, err := readPayload(body)
+		if err != nil {
+			return nil, apiwrite.FailMessage(http.StatusRequestEntityTooLarge, "The payload is too large.")
+		}
+		d := &delivery{Call: c, body: body, payload: decoded}
 		// Closing a preview runs commands on its server.
 		c.SlowReply(5 * time.Minute)
 		// A provider can close the connection before all deployments are queued.

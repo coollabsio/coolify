@@ -317,7 +317,7 @@ func sendSMTP(ctx context.Context, settings mailSettings, connect string, messag
 	}
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
-	conn = &deadlineConn{conn, timeout}
+	conn = &deadlineConn{conn, timeout, time.Now().Add(max(sessionLimit, timeout)), replyLimit}
 	tlsConfig := &tls.Config{ServerName: host}
 	if implicit {
 		conn = tls.Client(conn, tlsConfig)
@@ -389,19 +389,39 @@ func normalizeHost(host string) string {
 	return strings.TrimSuffix(strings.ToLower(host), ".")
 }
 
-// deadlineConn gives each read and write its own timeout, as PHP streams do.
+const (
+	sessionLimit = 5 * time.Minute
+	replyLimit   = 1 << 20
+)
+
+// deadlineConn gives each read and write its own timeout, as PHP streams do. Teams choose their mail server, so it also limits
+// the time and the replies of the whole session.
 type deadlineConn struct {
 	net.Conn
 	timeout time.Duration
+	end     time.Time
+	left    int // The bytes that the server can still send.
+}
+
+func (c *deadlineConn) deadline() time.Time {
+	if next := time.Now().Add(c.timeout); next.Before(c.end) {
+		return next
+	}
+	return c.end
 }
 
 func (c *deadlineConn) Read(p []byte) (int, error) {
-	c.SetReadDeadline(time.Now().Add(c.timeout))
-	return c.Conn.Read(p)
+	if c.left <= 0 {
+		return 0, errors.New("the server sent too much data")
+	}
+	c.SetReadDeadline(c.deadline())
+	n, err := c.Conn.Read(p[:min(len(p), c.left)])
+	c.left -= n
+	return n, err
 }
 
 func (c *deadlineConn) Write(p []byte) (int, error) {
-	c.SetWriteDeadline(time.Now().Add(c.timeout))
+	c.SetWriteDeadline(c.deadline())
 	return c.Conn.Write(p)
 }
 
