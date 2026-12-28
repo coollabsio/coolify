@@ -33,7 +33,7 @@ func userAtHost(s *Server) (string, error) {
 // assertNotDisabled reads the saved flag too: a job that loaded the server before a transfer finished must stop.
 func (r *Runner) assertNotDisabled(ctx context.Context, s *Server) error {
 	disabled := s.Settings.ForceDisabled
-	if !disabled {
+	if !disabled && !s.Enabling {
 		err := r.DB.QueryRowContext(ctx, `SELECT COALESCE(bool_or(force_disabled), false) FROM server_settings WHERE server_id = $1`, s.ID).Scan(&disabled)
 		if err != nil {
 			return fmt.Errorf("read server state: %w", err)

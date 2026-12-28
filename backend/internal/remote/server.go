@@ -32,6 +32,8 @@ type Server struct {
 	Port         int
 	Unreachable  int
 	Settings     Settings
+	// Enabling is for a caller whose open transaction enables the server. The connection that checks the saved flag cannot see it.
+	Enabling bool
 
 	transferredAway bool
 }

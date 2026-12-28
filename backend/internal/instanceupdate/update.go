@@ -175,13 +175,13 @@ func startScript(ctx context.Context, d *live.Deps, server *remote.Server, targe
 	}
 	download := "curl -fsSL " + script + " -o /data/coolify/source/upgrade.sh"
 	if database.IsSQLite(config.Get().Database.URL) {
-		// An older script starts PostgreSQL and an image that cannot open the SQLite file.
-		out, err := d.Remote.Run(ctx, server, []string{download, "grep -c docker-compose.sqlite.yml /data/coolify/source/upgrade.sh"}, remote.Opts{IgnoreErrors: true})
+		// An older script starts PostgreSQL and an image that cannot open the SQLite file. It must not replace the script on the host.
+		out, err := d.Remote.Run(ctx, server, []string{"curl -fsSL " + script + " | grep -c docker-compose.sqlite.yml"}, remote.Opts{IgnoreErrors: true})
 		if err != nil {
 			return err
 		}
 		if count := phpvalue.Trim(out.Text); count == "" || count == "0" {
-			return errors.New("The upgrade script of Coolify " + target.Coolify + " does not support SQLite, so the update was not started.")
+			return errors.New("The upgrade script of Coolify " + target.Coolify + " does not support SQLite or cannot be downloaded, so the update was not started.")
 		}
 	}
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {

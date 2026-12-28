@@ -2389,6 +2389,14 @@ class ServerTransferImporter
                 ? (string) data_get($previewPayload, 'uuid')
                 : new_public_id();
 
+            // A deleted application, for example of the archive that this import replaces, leaves its previews behind.
+            $orphans = ApplicationPreview::withTrashed()
+                ->where(fn ($query) => $query->where('uuid', $uuid)->when(data_get($previewPayload, 'fqdn'), fn ($query, $fqdn) => $query->orWhere('fqdn', $fqdn)))
+                ->whereDoesntHave('application', fn ($query) => $query->withTrashed())
+                ->pluck('id');
+            LocalPersistentVolume::query()->where('resource_type', ApplicationPreview::class)->whereIn('resource_id', $orphans)->delete();
+            ApplicationPreview::withTrashed()->whereKey($orphans)->forceDelete();
+
             $preview = ApplicationPreview::withTrashed()->where('uuid', $uuid)->first();
             if ($preview && ! $this->previewBelongsToTeam($preview, $teamId)) {
                 throw ValidationException::withMessages([

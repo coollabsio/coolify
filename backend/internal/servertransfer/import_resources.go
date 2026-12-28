@@ -516,6 +516,11 @@ func (i *importer) previews(list []item, application *apiwrite.Record) {
 	}
 	for _, sent := range list {
 		uuid, pullRequest := i.wanted(sent.Map), sent.Get("pull_request_id")
+		// A deleted application, for example of the archive that this import replaces, leaves its previews behind.
+		for _, orphan := range trashed("(uuid=$1 OR fqdn=$2) AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.id=application_id)", uuid, sent.Get("fqdn")) {
+			must(models.DeleteWhere[models.LocalPersistentVolume](i.Ctx, "resource_type=$1 AND resource_id=$2", orphan.Model.Class, orphan.ID()))
+			must(i.Tx.ExecContext(i.Ctx, "DELETE FROM application_previews WHERE id=$1", orphan.ID()))
+		}
 		preview := first(trashed("uuid=$1", uuid))
 		if preview != nil && !i.ofTeam(preview) {
 			panic(stop{invalid("previews", "An imported preview UUID cannot be used on this instance.")})

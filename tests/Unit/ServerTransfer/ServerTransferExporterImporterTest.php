@@ -578,6 +578,27 @@ test('a transfer back replaces the archive of the same team in the import transa
     Process::assertDidntRun(fn ($process) => str_contains($process->command, 'docker rm') || str_contains($process->command, 'docker stop'));
 });
 
+test('a transfer back keeps the previews of the archived application', function () {
+    Queue::fake();
+    $preview = new ApplicationPreview;
+    $preview->forceFill([
+        'uuid' => 'preview-of-archive',
+        'application_id' => $this->application->id,
+        'pull_request_id' => 7,
+        'pull_request_html_url' => '',
+        'fqdn' => 'https://pr-7.app.example.com',
+    ])->saveQuietly();
+    $bundle = $this->exporter->export($this->server);
+    app(ServerTransferClaimer::class)->markTransferred($this->server, targetInstanceUrl: 'https://coolify-b.test');
+
+    $this->importer->import($bundle, teamId: $this->team->id);
+
+    $preview = ApplicationPreview::withTrashed()->where('uuid', 'preview-of-archive')->sole();
+    expect($preview->trashed())->toBeFalse()
+        ->and($preview->fqdn)->toBe('https://pr-7.app.example.com')
+        ->and($preview->application->uuid)->toBe($this->application->uuid);
+});
+
 test('the import check of a transfer back needs a free server slot, because the archive does not use one', function () {
     config()->set('constants.coolify.self_hosted', false);
     $this->team->update(['custom_server_limit' => 1]);

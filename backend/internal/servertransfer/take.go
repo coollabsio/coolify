@@ -73,6 +73,7 @@ func writeOwnerMarker(u *apiwrite.Unit, id int64, claim *apiwrite.Map) error {
 	if err != nil {
 		return err
 	}
+	server.Enabling = true
 	marker, err := apiwrite.Encode(apiwrite.M("claim_id", claim.Get("claim_id"), "instance_url", claim.Get("instance_url"), "server_uuid", claim.Get("server_uuid"), "claimed_at", claim.Get("claimed_at")))
 	if err != nil {
 		return err
