@@ -113,6 +113,20 @@ it('shows usage and rejects invalid arguments', function () {
         ->and($destroyWithoutName->isSuccessful())->toBeFalse();
 });
 
+it('serves the instance from PHP unless a go command starts it', function (string $command, bool $usesGo) {
+    $process = runDevScript('main', [$command]);
+    $up = collect(explode("\n", devScriptLog()))->first(fn (string $line): bool => str_contains($line, ' up -d'));
+
+    expect($process->isSuccessful())->toBeTrue($process->getErrorOutput())
+        ->and($up)->not->toBeNull()
+        ->and(str_contains($up, '-f docker-compose.dev-go.yml'))->toBe($usesGo);
+})->with([
+    ['start', false],
+    ['run', false],
+    ['start:go', true],
+    ['run:go', true],
+]);
+
 it('starts the branch instance of the main checkout on the default ports', function () {
     $process = runDevScript('main', ['start']);
 
@@ -213,7 +227,7 @@ it('destroys only the named instance data, vms, and slot', function () {
 
     expect($process->isSuccessful())->toBeTrue($process->getErrorOutput())
         ->and(devScriptLog())
-        ->toContain('down --remove-orphans --volumes')
+        ->toMatch('/-f docker-compose\.dev-go\.yml .*down --remove-orphans --volumes/')
         ->toContain('virsh --connect qemu:///system undefine coolify-dev-fix-some_thing--ubuntu-root')
         ->not->toContain('undefine coolify-dev-fix-some_thing-2--ubuntu-root')
         ->not->toContain('undefine coolify-dev-ubuntu-root')

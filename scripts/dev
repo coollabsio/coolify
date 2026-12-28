@@ -3,6 +3,7 @@
 #
 # Usage:
 #   ./scripts/dev start [qemu-profile]   # start this branch's instance (KVM VM, Lima VM, or testing-host)
+#   ./scripts/dev start:go | run:go [qemu-profile]   # same, but Go serves the instance, built from backend/ on each change
 #   ./scripts/dev stop [qemu-profile]    # stop containers and VMs; data is kept
 #   ./scripts/dev run [qemu-profile]     # start, follow logs, stop on exit (Jean)
 #   ./scripts/dev urls                   # all instances, ports, and state
@@ -23,7 +24,6 @@
 # redis +4, vite +5, mailpit +6/+7, minio +8/+9.
 #
 # Env: COOLIFY_DEV_SERVER_BACKEND=auto|lima|testing-host, COOLIFY_DEV_KVM_PROFILE=<profile>
-#      COOLIFY_DEV_RUNTIME=go|php selects what serves the instance (default go, built from backend/ on each change)
 #      COOLIFY_DEV_GPU=1 passes the host NVIDIA GPU through to the KVM VM (ubuntu-root only)
 #
 # Side by side: COOLIFY_DEV_INSTANCE=<name> COOLIFY_DEV_SIDE_BY_SIDE=1 starts a second instance of
@@ -38,11 +38,7 @@ ROOT="$(pwd -P)"
 COMPOSE_FILE="docker-compose.dev-multi.yml"
 SIDE_BY_SIDE_COMPOSE_FILE="docker-compose.dev-side-by-side.yml"
 GO_COMPOSE_FILE="docker-compose.dev-go.yml"
-RUNTIME="${COOLIFY_DEV_RUNTIME:-go}"
-if [[ "$RUNTIME" != go && "$RUNTIME" != php ]]; then
-  echo 'COOLIFY_DEV_RUNTIME must be go or php.' >&2
-  exit 2
-fi
+RUNTIME=php
 GIT_COMMON_DIR="$(git rev-parse --path-format=absolute --git-common-dir)"
 # Shared by all worktrees, so slots, APP_KEYs, and data survive worktree removal.
 ENV_DIR="$(dirname "$GIT_COMMON_DIR")/.dev-instances"
@@ -478,6 +474,8 @@ cmd_destroy() {
   echo "==> Destroying ${name} (containers, volumes, VMs, port slot)"
   tailscale_serve off
   subnet="$(docker network inspect "$(project_name "$name")" --format '{{(index .IPAM.Config 0).Subnet}}' 2>/dev/null || true)"
+  # Only the Go file has the volumes of the Go build cache.
+  RUNTIME=go
   compose "$name" --profile '*' down --remove-orphans --volumes
   for domain in $(lima_vms); do
     limactl delete --force "$domain"
@@ -504,6 +502,12 @@ cmd_destroy() {
 
 command="${1:-start}"
 shift || true
+case "$command" in
+  start:go | run:go)
+    command="${command%:go}"
+    RUNTIME=go
+    ;;
+esac
 case "$command" in
   --help | -h | help)
     usage

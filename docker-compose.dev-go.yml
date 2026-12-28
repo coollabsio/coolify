@@ -1,4 +1,4 @@
-# Added by scripts/dev unless COOLIFY_DEV_RUNTIME=php: Go serves the instance from backend/ (docker/development/go/start.sh).
+# Added by scripts/dev start:go and run:go: Go serves the instance from backend/ (docker/development/go/start.sh).
 services:
   coolify:
     image: coolify-go:dev
