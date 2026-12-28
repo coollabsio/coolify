@@ -1,7 +1,11 @@
 <?php
 
+use App\Models\Application;
 use App\Models\GithubApp;
 use App\Models\PrivateKey;
+use App\Models\Project;
+use App\Models\Server;
+use App\Models\StandaloneDocker;
 use App\Models\Team;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -173,4 +177,63 @@ it('does not retry a GitHub API write when GitHub returns a server error', funct
     expect(fn () => githubApi($this->githubApp, 'repos/coollabsio/coolify/issues/1/comments', 'post', ['body' => 'Deployed']))
         ->toThrow(Exception::class, 'GitHub API call failed')
         ->and(githubRepositoryRequests())->toBe(1);
+});
+
+/**
+ * Answers like GitHub: a request without `permissions` gets a token with every permission of the App.
+ */
+function fakeGithubTokensByRequestedPermissions(): void
+{
+    Http::fake([
+        'https://api.github.com/app/installations/*/access_tokens' => fn (Request $request) => Http::response([
+            'token' => ($request->data()['permissions'] ?? null) === ['contents' => 'read'] ? 'read-contents-token' : 'all-permissions-token',
+        ], 201),
+        'https://api.github.com/repos/*' => Http::response(['id' => 42]),
+    ]);
+}
+
+function applicationOfGithubApp(GithubApp $githubApp): Application
+{
+    $server = Server::factory()->create(['team_id' => $githubApp->team_id]);
+    $environment = Project::factory()->create(['team_id' => $githubApp->team_id])->environments()->firstOrFail();
+
+    return Application::factory()->create([
+        'environment_id' => $environment->id,
+        'destination_id' => $server->standaloneDockers()->firstOrFail()->id,
+        'destination_type' => StandaloneDocker::class,
+        'source_id' => $githubApp->id,
+        'source_type' => GithubApp::class,
+        'git_repository' => 'coollabsio/private-app',
+        'git_branch' => 'main',
+    ]);
+}
+
+it('sends only a token that can read repository contents to the server', function (Closure $commands) {
+    fakeGithubTokensByRequestedPermissions();
+    $application = applicationOfGithubApp($this->githubApp);
+
+    // The deployment calls the GitHub API with the same source before it runs git on the server.
+    githubApi($application->source, 'repos/coollabsio/private-app');
+
+    expect($commands($application))
+        ->toContain('x-access-token:read-contents-token@github.com/coollabsio/private-app')
+        ->not->toContain('all-permissions-token');
+})->with([
+    'ls-remote' => [fn (Application $application): string => collect($application->generateGitLsRemoteCommands('deployment')['commands'])->flatten()->implode("\n")],
+    'clone' => [fn (Application $application): string => json_encode($application->generateGitImportCommands('deployment'), JSON_UNESCAPED_SLASHES)],
+    'clone of a pull request' => [fn (Application $application): string => json_encode($application->generateGitImportCommands('deployment', pull_request_id: 7), JSON_UNESCAPED_SLASHES)],
+    'clone of an untrusted pull request' => [fn (Application $application): string => json_encode($application->generateGitImportCommands('deployment', pull_request_id: 7, untrusted_source: true), JSON_UNESCAPED_SLASHES)],
+]);
+
+it('keeps every permission of the GitHub App for GitHub API calls after a clone', function () {
+    fakeGithubTokensByRequestedPermissions();
+    $application = applicationOfGithubApp($this->githubApp);
+    $application->generateGitImportCommands('deployment');
+
+    githubApi($application->source, 'repos/coollabsio/private-app/issues/1/comments', 'post', ['body' => 'Deployed']);
+    $application->generateGitLsRemoteCommands('deployment');
+
+    Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/comments')
+        && $request->hasHeader('Authorization', 'Bearer all-permissions-token'));
+    expect(githubInstallationTokenRequests())->toBe(2);
 });
