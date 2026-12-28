@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\DeploymentException;
 use App\Models\Application;
 use App\Models\Server;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Symfony\Component\Yaml\Yaml;
 
@@ -95,6 +96,10 @@ class ComposeIncludeFlattener
             if (! is_array($compose)) {
                 throw new DeploymentException("{$file} is not a Docker Compose file.");
             }
+            $unreadablePart = self::unreadablePart($compose);
+            if ($unreadablePart !== null) {
+                throw new DeploymentException("{$file} has \"{$unreadablePart}\", which Coolify cannot check. Write the key as plain text.");
+            }
 
             foreach (self::includeEntries($compose, $directory) as $entry) {
                 $envFiles = [...$envFiles, ...$entry['envFiles']];
@@ -119,6 +124,43 @@ class ComposeIncludeFlattener
         }
 
         return $flattened;
+    }
+
+    /**
+     * The first key or text that Symfony YAML and Docker Compose can read differently, or null. Symfony YAML keeps
+     * YAML markup before a key as text. Only the parts that Coolify checks are searched, and Compose accepts no
+     * other key names in them.
+     *
+     * @param  array<mixed>  $compose  Compose file without merge tags
+     */
+    public static function unreadablePart(array $compose): ?string
+    {
+        $entriesOf = fn (string $section): array => is_array($compose[$section] ?? null) ? array_values($compose[$section]) : [];
+        $maps = [$compose, $compose['services'] ?? null, $compose['secrets'] ?? null, ...$entriesOf('services'), ...$entriesOf('secrets')];
+        $mapsOrTexts = $entriesOf('include');
+        foreach (array_filter($entriesOf('services'), is_array(...)) as $service) {
+            array_push($mapsOrTexts, $service['extends'] ?? null, $service['build'] ?? null);
+            $contexts = is_array($service['build'] ?? null) ? ($service['build']['additional_contexts'] ?? null) : null;
+            $maps[] = is_string($contexts) ? $contexts : null;
+        }
+
+        foreach ([...$maps, ...array_filter($mapsOrTexts, is_array(...))] as $map) {
+            if (is_string($map)) {
+                return Str::limit($map, 60);
+            }
+            foreach (array_keys(is_array($map) ? $map : []) as $key) {
+                if (preg_match('/\A(?:x-|[\w.-]+\z)/', (string) $key) !== 1) {
+                    return Str::limit((string) $key, 60);
+                }
+            }
+        }
+        foreach (array_filter($mapsOrTexts, is_string(...)) as $text) {
+            if (preg_match('/:(?:\s|\z)/', $text) === 1) {
+                return Str::limit($text, 60);
+            }
+        }
+
+        return null;
     }
 
     /**
