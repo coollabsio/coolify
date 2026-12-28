@@ -164,7 +164,8 @@
             const root = document.documentElement;
             const theme = localStorage.theme === 'purple' ? 'custom' : (localStorage.theme || 'dark');
             root.dataset.navStyle = localStorage.navStyle === 'floating' ? 'floating' : 'default';
-            root.dataset.navItems = localStorage.navItems === 'flat' ? 'flat' : '3d';
+            // The old 'navItems' key is ignored on purpose, so that every browser starts on Flat one time.
+            root.dataset.navItems = localStorage.uiStyle === '3d' ? '3d' : 'flat';
             root.dataset.uiScale = window.storedUiScale();
             localStorage.theme = theme;
             if (localStorage.themeColor) localStorage.themeColor = window.normalizeThemeColor(localStorage.themeColor);
@@ -253,7 +254,7 @@
             customTheme: window.storedCustomTheme(),
             pageWidth: localStorage.getItem('pageWidth') || 'centered',
             navStyle: localStorage.getItem('navStyle') === 'floating' ? 'floating' : 'default',
-            navItems: localStorage.getItem('navItems') === 'flat' ? 'flat' : '3d',
+            navItems: localStorage.getItem('uiStyle') === '3d' ? '3d' : 'flat',
             chartTimes: localStorage.getItem('chartTimes') === 'utc' ? 'utc' : 'local',
             uiScale: window.storedUiScale(),
             presets: window.customThemePresets,
@@ -341,7 +342,7 @@
             },
             setNavItems(style) {
                 this.navItems = style;
-                localStorage.setItem('navItems', style);
+                localStorage.setItem('uiStyle', style);
                 document.documentElement.dataset.navItems = style;
             },
             setUiScale(scale) {

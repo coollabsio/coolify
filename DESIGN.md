@@ -393,7 +393,8 @@ Class names below are examples. Keep the values and structure.
 
 - Use one primary button per area. Other actions are neutral buttons.
 - Destructive actions use the error color for text and focus ring.
-- With Appearance → Style → Flat, all buttons lose the raised edge.
+- Flat is the default of Appearance → Style: buttons have no raised edge. The
+  depth edge shows only when the user selects 3D.
 
 ### Menus, listboxes, and popovers
 
@@ -744,9 +745,9 @@ color. Row-hover states keep the lighter `dark:hover:bg-white/[0.025]`.
 
 ### Global shell
 
-- Main sidebar groups are compact and use outline Reicons. With Appearance →
-  Navigation items → Flat, rows are 32px high.
-- With the default tile items (not Appearance → Navigation items → Flat), each
+- Main sidebar groups are compact and use outline Reicons. With the
+  default Flat style, rows are 32px high.
+- With tile items (Appearance → Style → 3D), each
   icon sits in a 30px 3D tile (16px icon, 6px padding, 1px border) in a 36px row.
 - With tile items, the row has no fill: the current item shows through its
   purple accent tile and its brighter label. The dark active tile has a 2px
