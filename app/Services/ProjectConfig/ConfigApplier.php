@@ -105,7 +105,7 @@ class ConfigApplier
 
             $changed = ManagedResources::whileApplying(fn () => DB::transaction(fn () => $this->write($revision, $resolved, $plan, $ctx)));
         } catch (Throwable $e) {
-            $this->revisions->fail($revision, $e->getMessage(), [ConfigRevisionStatus::Applying]);
+            $this->revisions->fail($revision, userErrorMessage($e), [ConfigRevisionStatus::Applying]);
 
             return null;
         }

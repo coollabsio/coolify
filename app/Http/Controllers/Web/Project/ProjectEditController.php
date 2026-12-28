@@ -112,7 +112,7 @@ class ProjectEditController extends Controller
     private function project(Request $request, string $projectUuid): Project
     {
         return Project::query()
-            ->whereIn('team_id', $request->user()->teams()->pluck('teams.id'))
+            ->whereIn('team_id', $request->user()->teams->pluck('id'))
             ->where('uuid', $projectUuid)
             ->firstOrFail();
     }

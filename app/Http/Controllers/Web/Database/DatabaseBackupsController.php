@@ -774,7 +774,7 @@ class DatabaseBackupsController extends Controller
         } catch (ModelNotFoundException) {
         }
 
-        $teamIds = $user->teams()->pluck('teams.id');
+        $teamIds = $user->teams->pluck('id');
         $database = ServiceDatabase::query()
             ->where('uuid', $uuid)
             ->where(fn ($query) => $query

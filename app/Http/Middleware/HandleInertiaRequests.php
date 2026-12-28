@@ -161,7 +161,7 @@ class HandleInertiaRequests extends Middleware
         }
         $currentTeamId = currentTeam()?->id;
 
-        return $user->teams->map(fn (Team $team): array => [
+        return $user->teams()->get()->map(fn (Team $team): array => [
             'id' => $team->id,
             'name' => $team->name,
             'avatarUrl' => $team->avatar_path ? team_avatar_url($team) : null,

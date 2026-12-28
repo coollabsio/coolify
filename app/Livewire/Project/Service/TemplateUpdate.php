@@ -5,6 +5,7 @@ namespace App\Livewire\Project\Service;
 use App\Actions\Service\ServiceTemplateUpdate;
 use App\Models\Service;
 use App\Models\ServiceTemplateRevision;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Services\TemplateUpdateChecker;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -38,6 +39,12 @@ class TemplateUpdate extends Component
     {
         $this->service = $service;
         $this->reviewedTemplateHash = TemplateUpdateChecker::currentHash($service->service_type);
+    }
+
+    /** The Compose files can contain secrets, so a user who can only read the service gets none of them. */
+    public function getShowsComposeProperty(): bool
+    {
+        return ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->service);
     }
 
     public function getTemplateProperty(): ?array
@@ -78,6 +85,7 @@ class TemplateUpdate extends Component
     public function setMode(string $mode): void
     {
         if ($mode === 'edit') {
+            abort_unless($this->showsCompose, 403);
             $signature = $this->selectionSignature();
             // Re-seed the editable (right) side when first entering edit mode, or
             // when the hunk selection changed since the last seed — otherwise a
@@ -105,11 +113,13 @@ class TemplateUpdate extends Component
 
     public function seedFromLatest(): void
     {
+        abort_unless($this->showsCompose, 403);
         $this->editorContent = (string) $this->latestCompose;
     }
 
     public function seedFromCurrent(): void
     {
+        abort_unless($this->showsCompose, 403);
         $this->editorContent = (string) $this->service->docker_compose_raw;
     }
 

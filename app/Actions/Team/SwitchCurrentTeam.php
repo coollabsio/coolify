@@ -16,10 +16,12 @@ class SwitchCurrentTeam
      */
     public function handle(User $user, int $teamId): bool
     {
-        $team = $user->teams->firstWhere('id', $teamId);
+        // Also a team that requires 2FA: the next request sends the user to the setup page.
+        $team = $user->teams()->find($teamId);
         if (! $team instanceof Team) {
             return false;
         }
+        $user->unsetRelation('teams');
         refreshSession($team);
 
         return true;

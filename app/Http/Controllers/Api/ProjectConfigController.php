@@ -541,7 +541,7 @@ class ProjectConfigController extends Controller
         }
 
         return response()->json(match (true) {
-            $result instanceof ConfigPlan => $result->toArray(),
+            $result instanceof ConfigPlan => self::canReadSensitive() ? $result->toArray() : ConfigPlanView::withoutValues($result->toArray()),
             $result instanceof EnvironmentConfigRevision => ['link' => self::serializeLink($link->fresh()), 'revision' => self::serializeRevision($result)],
             default => ['link' => self::serializeLink($link->fresh())],
         });

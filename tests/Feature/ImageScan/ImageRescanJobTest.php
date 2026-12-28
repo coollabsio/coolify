@@ -987,3 +987,9 @@ describe('orphaned scan settings', function () {
             ->and(ImageScanPolicy::query()->whereKey($otherPolicy->id)->exists())->toBeTrue();
     });
 });
+
+it('refreshes the summaries for a job that a release without the server option queued', function () {
+    $older = 'O:'.strlen(RefreshImageScanSummariesJob::class).':"'.RefreshImageScanSummariesJob::class.'":1:{s:6:"teamId";i:987654;}';
+
+    expect(fn () => unserialize($older)->handle())->not->toThrow(Error::class);
+});

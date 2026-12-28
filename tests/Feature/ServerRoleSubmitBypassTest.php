@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Server\UpdateServerGeneralSettings;
 use App\Livewire\Server\Show;
 use App\Models\Application;
 use App\Models\Environment;
@@ -75,6 +76,22 @@ it('still saves a confirmed role change', function () {
         ->assertSet('pendingServerRole', 'both')
         ->call('confirmServerRoleChange')
         ->assertSet('serverRole', 'both');
+
+    expect($this->server->settings->fresh()->server_role->value)->toBe('both');
+});
+
+it('refuses the build role for a server with resources in the svelte page, also with a confirmation', function () {
+    config()->set('app.maintenance.store', 'array');
+    $this->team->update(['show_boarding' => false]);
+
+    $this->actingAs($this->user)
+        ->postJson(route('server.show.role', ['server_uuid' => $this->server->uuid]), [
+            'role' => 'build',
+            'confirmed' => true,
+            'form' => UpdateServerGeneralSettings::values($this->server),
+        ])
+        ->assertOk()
+        ->assertJsonPath('saved', false);
 
     expect($this->server->settings->fresh()->server_role->value)->toBe('both');
 });
