@@ -620,7 +620,7 @@ class ServerTransferMigrator
             $message = remove_iip((string) (data_get($response->json(), 'message') ?: 'no details'));
             throw new RuntimeException(match ($response->status()) {
                 401 => 'The other instance does not accept the API token.',
-                403 => 'The API token of the other instance needs root, or read:sensitive and write, from an admin or owner. '.$message,
+                403 => 'The API token of the other instance needs root, or read:sensitive, write, and deploy, from an owner. '.$message,
                 404 => 'The other instance does not know this server, or does not support transfers. '.$message,
                 default => "The other instance did not start the transfer back (HTTP {$response->status()}): {$message}",
             });
