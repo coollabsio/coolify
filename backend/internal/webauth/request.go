@@ -213,9 +213,14 @@ func (c *Context) expectsJSON() bool {
 	return c.wantsJSON() || c.ajax() && c.R.Header.Get("X-PJAX") == "" && (accept == "" || accept == "*/*" || accept == "*")
 }
 
-// PathIs is $request->is() with * as wildcard.
+// PathIs is $request->is() with * as wildcard. After RenderAs it checks the shown page, as PHP does after the redirect
+// back, so that the menu of a form answer is the menu of its page.
 func (c *Context) PathIs(patterns ...string) bool {
 	path := c.path
+	if c.shownAs != "" {
+		shown, _, _ := strings.Cut(c.shownAs, "?")
+		path = strings.Trim(shown, "/")
+	}
 	if path == "" {
 		path = "/"
 	}
