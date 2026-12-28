@@ -75,8 +75,8 @@ use Throwable;
  *                   domains, ports_exposes, docker_registry_image_name, docker_registry_image_tag,
  *                   dockerfile_location, limits_*, health_check_*, ...), plus settings: the application setting
  *                   fields (is_preserve_repository_enabled, is_pr_deployments_public_enabled, ...)
- *   deployment      uuid, commit (default HEAD), pull_request_id (default 0), is_webhook (default false): the
- *                   queued deployment that application.deploy runs
+ *   deployment      uuid, commit (default HEAD), pull_request_id (default 0), is_webhook (default false),
+ *                   restart_only (default false): the queued deployment that application.deploy runs
  *   preview         uuid, pull_request_id, pull_request_html_url, and the other fields of a preview deployment
  *                   (fqdn empty: Coolify generates it from the preview URL template)
  *   server_replies  [{match, stdout, stderr, exit_code, duration}]: the first reply whose match is a substring of the
@@ -418,6 +418,7 @@ final class GoldenHarness
             'commit' => $this->fixture['deployment']['commit'] ?? 'HEAD',
             'pull_request_id' => $this->fixture['deployment']['pull_request_id'] ?? 0,
             'is_webhook' => $this->fixture['deployment']['is_webhook'] ?? false,
+            'restart_only' => $this->fixture['deployment']['restart_only'] ?? false,
             'status' => ApplicationDeploymentStatus::QUEUED->value,
             'server_id' => $server->id,
             'destination_id' => $destination->id,
