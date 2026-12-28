@@ -338,7 +338,11 @@ func sendSMTP(ctx context.Context, settings mailSettings, connect string, messag
 	if err := client.Hello(domain); err != nil {
 		return smtpError(err)
 	}
-	if found, _ := client.Extension("STARTTLS"); found && !implicit && encryption != "none" {
+	found, _ := client.Extension("STARTTLS")
+	if encryption == "starttls" && !implicit && !found {
+		return errors.New("TLS required but neither TLS or STARTTLS are in use.")
+	}
+	if found && !implicit && encryption != "none" {
 		if err := client.StartTLS(tlsConfig); err != nil {
 			return smtpError(err)
 		}

@@ -32,7 +32,6 @@ These are known problems, copied code and missing proof in `backend/` and in the
 | ID | Finding | Location | Next step | State |
 | --- | --- | --- | --- | --- |
 | S1 | The security review did not cover outgoing requests, SQL, HTML output, webhook signatures, secrets in logs, and dependencies. No workflow runs `govulncheck`. | `backend/` | A person reviews these areas. Add `govulncheck` to a workflow. | Confirmed |
-| S3 | An email server with the encryption `starttls` also gets the email when it does not offer encryption. | `internal/notify/mail.go:303` | Compare with PHP, then refuse the connection. | Confirmed |
 | S4 | The access check for shared variables in a clone and a migration covers only the environment and the project. | `internal/envvars/references.go:91`, `internal/cloneresource` | Decide the rule for server variables, then use it in PHP and Go. | Confirmed |
 | S6 | The access tests for IDs in the request body are off by default, because they take half an hour for each actor. No run is known since the new structure of the code. | `tests/Feature/LaravelGoAccessTest.php:393` | Run them once now, and then on a schedule. | Confirmed |
 | S7 | The build pack `dockerfile` reads and writes the Dockerfile without a check for symbolic links. | `internal/deploy/dockerfile.go:131` | Check if this has an effect outside the helper container. | Reported |
