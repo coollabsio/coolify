@@ -4,11 +4,13 @@ namespace App\Actions\Database\Import;
 
 use App\Models\S3Storage;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
  * The usable storages of the team of the database for "Restore from storage" (ImportForm::loadAvailableS3Storages()).
  * Livewire ImportForm and Web\Database\DatabaseImportController use this action. The caller authorizes `view`.
+ * The list is empty for a user who cannot use the credentials of the team.
  */
 class ListDatabaseImportS3Storages
 {
@@ -20,7 +22,7 @@ class ListDatabaseImportS3Storages
     public function handle(Model $resource): array
     {
         $teamId = $resource->team()?->id;
-        if ($teamId === null) {
+        if ($teamId === null || Gate::denies('useTeamCredentials', $resource)) {
             return [];
         }
 

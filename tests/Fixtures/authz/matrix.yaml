@@ -17,7 +17,7 @@
 #          current UI code and checks the `effect`. A new stack maps the same keys to its own UI.
 #
 # `{name}` in a path is the route key of the fixture record `name` (its uuid, or its `key`).
-# `{session_team}` in a body is the id of the session team of the actor.
+# `{session_team}` in a body is the id of the session team of the actor, and `{name}` the route key of a record.
 # `instance: {transactional_email: true}` gives the instance an email provider for the operation. The runner does
 # not deliver the emails.
 #
@@ -61,6 +61,8 @@ fixture:
     server_variable: {type: shared_variable, server: server, key: id, name: MATRIX_SERVER_VAR}
     gitlab_source: {type: gitlab_app, team: main, uuid: mxgitlab00000000000000001}
     gitea_source: {type: gitea_app, team: main, uuid: mxgitea000000000000000001}
+    application_tag: {type: tag, team: main, resource: application, key: id, name: matrix-application}
+    unused_tag: {type: tag, team: main, key: id, name: matrix-unused}
     production_config: {type: config_link, environment: production, uuid: mxconfiglink0000000000001}
     production_config_revision: {type: config_revision, link: production_config, uuid: mxconfigrevision000000001, status: waiting_approval}
 
@@ -1754,6 +1756,84 @@ operations:
       grant_staging_root: 404
       member_other_session: 403
       other_team: 404
+      guest: login
+  # A tag of a resource that the actor can see.
+  - operation: POST /project/{project}/environment/{production}/database/{database}/tags/attach
+    body: {"id": "{application_tag}"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # A tag of the team that no visible resource has: only a user with access to the whole team can find it.
+  - operation: POST /project/{project}/environment/{production}/application/{application}/tags/attach
+    body: {"id": "{unused_tag}"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 404
+      grant_env_deploy: 403
+      grant_project_write: 404
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # The scan settings of a team and a server need access to the whole team.
+  - operation: GET /image-scan/settings/team
+    body: {"scope_uuid": "{session_team}"}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 404
+      grant_project_write: 404
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  - operation: GET /image-scan/settings/server?scope_uuid={server}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 404
+      grant_project_write: 404
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+  - operation: GET /image-scan/settings/application?scope_uuid={application}
+    expect:
+      owner: allow
+      member: allow
+      grant_env_root: allow
+      grant_app_root: allow
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+  # auto_apply is the default, and a link that applies changes automatically needs the deploy ability.
+  - operation: POST /api/v1/config/links
+    allow: 201
+    body: {"project": "project", "environment": "staging", "mode": "api"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      token_read: 403
+      token_deploy: 403
+      token_write: 403
       guest: login
   # A new SMTP server of the team email notifications needs admin in the session team.
   - operation: POST /notifications/email/smtp-server/add

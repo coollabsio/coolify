@@ -34,7 +34,7 @@ class TagsSection extends Controller implements ResourceSection, SectionRoutes
         $canUpdate = Gate::allows('update', $resource);
         // In the order of the relation, like data_get($resource, 'tags') in the Livewire view.
         $assigned = $resource->tags()->get();
-        $teamTags = Tag::query()->where('team_id', $resource->team()?->id)->orderBy('name')->get();
+        $teamTags = Tag::visibleInTeam($request->user(), $resource->team()?->id)->get();
         $parameters = $request->route()->parameters();
         $type = str($request->route()->getName())->after('project.')->before('.')->value();
 
@@ -42,7 +42,7 @@ class TagsSection extends Controller implements ResourceSection, SectionRoutes
             'canUpdate' => $canUpdate,
             'canCreateTags' => $request->user()?->can('create', [Tag::class, $resource->team()]) ?? false,
             'assigned' => $assigned->map(fn (Tag $tag): array => ['id' => $tag->id, 'name' => $tag->name])->values()->all(),
-            // Livewire $filteredTags: the team tags that are not assigned. Only users who may update see them.
+            // Livewire $filteredTags: the visible team tags that are not assigned. Only users who may update see them.
             'available' => $canUpdate
                 ? $teamTags->reject(fn (Tag $tag): bool => $assigned->contains('id', $tag->id))->map(fn (Tag $tag): array => ['id' => $tag->id, 'name' => $tag->name])->values()->all()
                 : [],
@@ -84,7 +84,7 @@ class TagsSection extends Controller implements ResourceSection, SectionRoutes
         $this->authorize('update', $resource);
         $request->validate(['id' => ['required', 'integer']]);
 
-        $tag = Tag::query()->where('team_id', $resource->team()?->id)->findOrFail($request->integer('id'));
+        $tag = Tag::visibleInTeam($request->user(), $resource->team()?->id)->findOrFail($request->integer('id'));
         if ($resource->tags()->whereKey($tag->id)->exists()) {
             return SectionResponse::toasts([['error', 'Duplicate tags.', 'Tag <span class=\'dark:text-warning\'>'.e($tag->name).'</span> already added.']]);
         }
