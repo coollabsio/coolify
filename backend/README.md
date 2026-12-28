@@ -192,11 +192,15 @@ go run ./cmd/coolify api --port 8081
 - The pages generate no domain for a new Docker Compose application, as the API does. Its services have their own domains.
 - The page of a Swarm destination refuses to delete it while it has resources, as the API does.
 - A destination that an application uses as an additional one cannot be deleted. PHP counts only the primary destination of an application.
+- The deletion of a destination succeeds when its Docker network is already gone. With Docker 28 and later, PHP reports an error, because Docker prints one more line.
 - `DELETE /applications/{uuid}/destinations/{destination_uuid}` cancels the deployments of the application on that destination and stops the containers on the server before it removes the destination. The page does the same. After a failed stop it answers `409` and the destination stays. When the server does not respond, the message says that the containers may still run. The containers stay when the application uses the server with another network too.
+- A deployment that is cancelled through the API or the MCP server has one audit event and one update of its GitHub deployment. PHP makes both twice.
 - The `Servers` page of an application refuses a second network on a server that the application already uses, as the API does.
 - `PATCH /servers/{uuid}` tests a new private key and answers `422` without a change when it cannot connect. With a new address or port in the same request, it saves both and starts a validation.
 - The API marks an S3 storage as usable only after a connection test: `is_usable: true`, or a change of the connection of a usable storage, starts one. After a failed test it answers `422` and saves nothing.
 - A backup schedule of the API can only get S3 storages that are usable or already selected in the schedule. PHP checks this only for volumes, and there it also refuses a selected storage that is not usable now.
+- The backup pages refuse a submitted S3 storage that the schedule cannot use, as the API does. PHP leaves it out and reports a successful save. With S3 turned off, the form can still be saved.
+- The deletion of a backup schedule deletes the files of all its backups with one command for each server.
 - The retention of a database backup on the pages cannot be negative.
 - The import page of a database lists the S3 storages only for a user who can use the credentials of the team.
 - The tags page of a resource offers a user without access to the whole team only the tags of resources that the user can see.

@@ -2633,7 +2633,7 @@
                             "path": "applications/{uuid}/destinations/{destination_uuid}",
                             "ability": "delete",
                             "confirm": true,
-                            "description": "detach an additional destination"
+                            "description": "detach an additional destination; cancels its deployments and stops its containers"
                         }
                     ]
                 ],

@@ -115,6 +115,9 @@ return [
             $call('POST', $path, ['type' => $type, 'endpoint' => 'gopher://files.example.com'], 422);
         }
 
+        // An intended difference: Go tests the connection of a usable storage, so these storages are not usable. The case go_rules checks the test.
+        DB::table('s3_storages')->update(['is_usable' => false]);
+
         // Create
         $call('POST', $path, $s3, 201);
         $call('POST', $path, ['type' => null] + $s3, 422);
@@ -122,8 +125,8 @@ return [
         foreach (['https://Bucket.OSS-eu.aliyuncs.com', 'https://aliyuncs.com', 'https://notaliyuncs.com', 'https://cos.myqcloud.com:8443/x', 'https://tos.volces.com', 'https://tos.bytepluses.com'] as $endpoint) {
             $call('POST', $path, ['endpoint' => $endpoint, 'skip_tls_verification' => true, 'description' => 'Text', 'key' => ' key ', 'secret' => " secret\t"] + $s3, 201);
         }
-        $call('POST', $path, ['use_path_style_endpoint' => false, 'is_usable' => 1, 'description' => null] + $s3, 201);
-        $call('POST', $path, ['use_path_style_endpoint' => '1', 'skip_tls_verification' => '0', 'is_usable' => '1'] + $s3, 201, 'write');
+        $call('POST', $path, ['use_path_style_endpoint' => false, 'is_usable' => 0, 'description' => null] + $s3, 201);
+        $call('POST', $path, ['use_path_style_endpoint' => '1', 'skip_tls_verification' => '0', 'is_usable' => '0'] + $s3, 201, 'write');
         $call('POST', $path, $sftp, 201);
         $call('POST', $path, ['private_key_uuid' => 'store-login'] + $sftp, 201);
         $call('POST', $path, ['private_key_uuid' => 'store-login', 'secret' => null] + $sftp, 201);
@@ -131,7 +134,7 @@ return [
         $call('POST', $path, ['private_key_uuid' => null, 'secret' => ''] + $sftp, 422);
         $call('POST', $path, array_diff_key($sftp, ['secret' => 1]), 422);
         $call('POST', $path, ['private_key_uuid' => 'store-git'] + $sftp, 422);
-        $call('POST', $path, ['type' => 'ftps', 'endpoint' => 'ftps://files.example.com/x', 'is_usable' => true] + $login, 201);
+        $call('POST', $path, ['type' => 'ftps', 'endpoint' => 'ftps://files.example.com/x'] + $login, 201);
         $call('POST', $path, ['type' => 'webdav', 'endpoint' => 'https://dav.example.com/x'] + $login, 201);
         $call('POST', $path, ['bucket' => 'x', 'type' => 'webdav', 'endpoint' => 'https://dav.example.com/x'] + $login, 422);
 
@@ -140,11 +143,11 @@ return [
         $call('PATCH', "$path/store-s3", ['skip_tls_verification' => true, 'name' => 'New', 'description' => 'Text', 'is_usable' => false, 'bucket' => 'other', 'region' => ' us ', 'key' => ' new ', 'secret' => 'new', 'use_path_style_endpoint' => false], 200);
         $call('PATCH', "$path/store-s3", ['description' => null, 'endpoint' => ' https://s3.example.com/ '], 200);
         $call('PATCH', "$path/store-s3", ['description' => null, 'endpoint' => 'https://s3.example.com/'], 200, 'write');
-        $call('PATCH', "$path/store-s3", (array) null + ['is_usable' => '1'], 200);
+        $call('PATCH', "$path/store-s3", ['is_usable' => '0'], 200);
         $call('PATCH', "$path/store-s3", '{}', 400);
         $call('PATCH', "$path/store-pinned", ['endpoint' => 'sftp://files.example.com:2222/other'], 200);
-        $call('PATCH', "$path/store-pinned", ['endpoint' => 'sftp://FILES.example.com:2222/other', 'is_usable' => true], 200);
-        $call('PATCH', "$path/store-pinned", ['endpoint' => 'sftp://files.example.com/other', 'is_usable' => true], 200);
+        $call('PATCH', "$path/store-pinned", ['endpoint' => 'sftp://FILES.example.com:2222/other', 'is_usable' => false], 200);
+        $call('PATCH', "$path/store-pinned", ['endpoint' => 'sftp://files.example.com/other', 'is_usable' => false], 200);
         $call('PATCH', "$path/store-pinned", ['private_key_uuid' => null], 422);
         $call('PATCH', "$path/store-pinned", ['private_key_uuid' => '', 'secret' => null], 422);
         $call('PATCH', "$path/store-pinned", ['secret' => ''], 200);
@@ -155,6 +158,7 @@ return [
         $call('PATCH', "$path/store-legacy", ['endpoint' => 'http://user:pass@dav.example.com/x', 'name' => 'Kept'], 200);
         $call('PATCH', "$path/store-legacy", ['endpoint' => 'http://user:pass@dav.example.com/y'], 422);
 
+        DB::table('s3_storages')->update(['is_usable' => true]);
         $set = fn (string $uuid, array $values) => DB::table('s3_storages')->where('uuid', $uuid)->update($values);
         $validate = fn (string $uuid, array $ssh = [], array $http = [], string $role = 'root') => [$call->outside($ssh, $http), $call('POST', "$path/$uuid/validate", null, 200, $role)];
         $xml = ['Content-Type' => 'application/xml'];

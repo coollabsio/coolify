@@ -162,19 +162,21 @@ type InvalidField struct{ Field, Message string }
 
 func (e InvalidField) Error() string { return e.Message }
 
-// Storages is selectedS3StorageIds(): the submitted storages that the schedule can use.
-func (v *Volume) Storages(u *apiwrite.Unit, form apiwrite.Input) ([]int64, error) {
+// Storages is selectedS3StorageIds(): the submitted storages that the schedule can use. all is false when it cannot use one of them.
+func (v *Volume) Storages(u *apiwrite.Unit, form apiwrite.Input) (out []int64, all bool, err error) {
 	available, _, err := v.selectable(u)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	usable, out := StorageIDs(available), []int64{}
+	usable, out, all := StorageIDs(available), []int64{}, true
 	for _, value := range formList(form, "s3StorageIds") {
-		if id := apiwrite.Int(value); slices.Contains(usable, id) && !slices.Contains(out, id) {
+		if id := apiwrite.Int(value); !slices.Contains(usable, id) {
+			all = false
+		} else if !slices.Contains(out, id) {
 			out = append(out, id)
 		}
 	}
-	return out, nil
+	return out, all, nil
 }
 
 func formList(form apiwrite.Input, field string) (list []any) {
@@ -190,15 +192,20 @@ func formList(form apiwrite.Input, field string) (list []any) {
 }
 
 // Check is validationError(): the checks after the rules.
-func (v *Volume) Check(u *apiwrite.Unit, s *VolumeSettings) (err error) {
+func (v *Volume) Check(u *apiwrite.Unit, s *VolumeSettings) error {
 	if !apiwrite.ValidateCron(s.Form.Text("frequency")) {
 		return InvalidField{"frequency", "The frequency must be a valid cron or human expression."}
 	}
-	if s.storages, err = v.Storages(u, s.Form); err != nil {
+	storages, all, err := v.Storages(u, s.Form)
+	if err != nil {
 		return err
 	}
+	s.storages = storages
 	if s.ToS3 && len(s.storages) == 0 {
 		return InvalidField{"s3StorageIds", "Select at least one usable S3 storage owned by your team."}
+	}
+	if s.ToS3 && !all {
+		return InvalidField{"s3StorageIds", UnusableStorage}
 	}
 	return nil
 }

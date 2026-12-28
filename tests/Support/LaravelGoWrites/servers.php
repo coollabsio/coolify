@@ -98,7 +98,7 @@ return [
         // Update
         foreach ([
             ['name' => 'Same'], ['name' => 'Same'], ['description' => null], ['description' => 'Größe'], ['port' => 2200], ['port' => null], ['port' => 22], ['user' => 'root'], ['user' => null], ['user' => 'deployer'],
-            ['ip' => '10.0.0.30'], ['ip' => null], ['ip' => '10.0.0.3', 'port' => '22'], ['private_key_uuid' => $f->secondKey->uuid], ['private_key_uuid' => $f->secondKey->uuid], ['private_key_uuid' => null],
+            ['ip' => '10.0.0.30'], ['ip' => null], ['ip' => '10.0.0.3', 'port' => '22'], ['private_key_uuid' => $f->key->uuid], ['private_key_uuid' => null],
             ['is_terminal_enabled' => false], ['is_terminal_enabled' => null], ['is_terminal_enabled' => '1'], ['wildcard_domain' => 'https://apps.example.com'], ['wildcard_domain' => null],
             ['public_ipv4' => '203.0.113.9', 'public_ipv6' => '2001:DB8:0::5'], ['public_ipv4' => null], ['server_timezone' => 'Europe/Budapest'],
             ['concurrent_builds' => '4', 'dynamic_timeout' => 60, 'deployment_queue_limit' => 5, 'server_disk_usage_notification_threshold' => 90, 'server_disk_usage_check_frequency' => 'daily',
@@ -108,6 +108,10 @@ return [
         ] as $body) {
             $call('PATCH', $empty, $body, 201, 'write');
         }
+        // An intended difference: Go tests a new key and stores the host key. The case go_rules checks it.
+        $call->differs('ssh', 'rows.server_settings');
+        $call('PATCH', $empty, ['private_key_uuid' => $f->secondKey->uuid], 201, 'write');
+        $f->empty->settings()->update(['ssh_host_key' => null, 'ssh_host_key_source' => null, 'ssh_host_key_trusted_at' => null]);
         foreach ([
             ['concurrent_builds' => null], ['concurrent_builds' => 0], ['dynamic_timeout' => 0], ['deployment_queue_limit' => 'x'], ['server_disk_usage_notification_threshold' => 101], ['server_disk_usage_check_frequency' => 5],
             ['server_disk_usage_notification_interval_hours' => 721], ['connection_timeout' => 301], ['wildcard_domain' => 'apps'], ['public_ipv4' => '::1'], ['public_ipv6' => '1.1.1.1'],

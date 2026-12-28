@@ -119,7 +119,7 @@ describe('database backups', function () {
         });
     })->with([
         'local' => [[]], 'member' => [[], 'member'], 'granted' => [[], 'granted'], 'undecided' => [[], 'undecided'],
-        'storage' => [['save_s3' => true, 's3_storage_ids' => ['one']]], 'text' => [['save_s3' => 'yes', 's3_storage_ids' => ['two', 'x', '1a', ['one']], 'enabled' => '0', 'timeout' => '900']],
+        'storage' => [['save_s3' => true, 's3_storage_ids' => ['one']]], 'text' => [['save_s3' => 'yes', 's3_storage_ids' => ['two'], 'enabled' => '0', 'timeout' => '900']], 'storages of text' => [['s3_storage_ids' => ['two', 'x', '1a', ['one']]]],
         'no storage' => [['save_s3' => true]], 'foreign storage' => [['save_s3' => true, 's3_storage_ids' => ['three']]], 'grant with a storage' => [['save_s3' => true, 's3_storage_ids' => ['one']], 'granted'],
         'cron' => [['frequency' => 'sometimes']], 'no cron' => [['frequency' => '']], 'cron list' => [['frequency' => ['daily']]], 'names' => [['databases_to_backup' => 'a;id']], 'no names' => [['databases_to_backup' => null]],
         'one error' => [['timeout' => 5]], 'two errors' => [['timeout' => 5, 'enabled' => 'maybe']], 'errors' => [['timeout' => 'x', 'enabled' => 'maybe', 'missing_backup_notification_days' => 900, 'database_backup_retention_max_storage_s3' => -1]],
@@ -128,6 +128,26 @@ describe('database backups', function () {
         'switch' => [[], 'owner', '/toggle'], 'switch of a member' => [[], 'member', '/toggle'], 'switch with a grant' => [[], 'granted', '/toggle'],
         'other schedule' => [[], 'owner', '/../schedule-other/save'],
     ]);
+
+    it('refuse a storage that the schedule cannot use', function (string|int $refused) {
+        // An intended difference: PHP leaves the storage out and reports a successful save.
+        inGo(function (LaravelGoWebBrowser $browser) use ($refused) {
+            dataSchedules();
+            $ids = DB::table('s3_storages')->pluck('id', 'uuid');
+            $stored = fn (): array => [DB::table('scheduled_database_backups')->where('uuid', 'schedule-nightly')->value('frequency'), DB::table('scheduled_database_backup_s3_storage')->orderBy('s3_storage_id')->pluck('s3_storage_id')->all()];
+            $before = $stored();
+            $browser->login();
+            $form = dataForm(['save_s3' => true, 's3_storage_ids' => [$ids['one'], $ids[$refused] ?? $refused]]);
+            $page = dataSchedulePost($browser, DATA_SCHEDULE.'/save', $form)->page();
+            expect($page->props->errors->s3_storage_ids)->toBe('Select a usable S3 storage owned by your team.')->and($stored())->toBe($before);
+
+            // A selected storage stays, also when it is not usable now. Without S3 the form can be saved.
+            dataSchedulePost($browser, DATA_SCHEDULE.'/save', ['s3_storage_ids' => [$ids['one'], $ids['two']]] + $form);
+            expect($stored())->toBe(['daily', $before[1]]);
+            dataSchedulePost($browser, DATA_SCHEDULE.'/save', ['save_s3' => false, 'frequency' => 'weekly'] + $form);
+            expect($stored())->toBe(['weekly', [$ids['one']]]);
+        });
+    })->with(['foreign' => 'three', 'missing' => 999, 'text' => 'x']);
 
     it('start now', function (string $user, string $status, bool $visit) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $status, $visit) {

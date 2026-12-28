@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
@@ -55,6 +56,9 @@ final class Calls
     /** @var list<string> */
     private array $warnings = [];
 
+    /** @var list<string> */
+    private array $intended = [];
+
     /** @var array<string, string>|null */
     private ?array $files = null;
 
@@ -79,7 +83,7 @@ final class Calls
     public function start(bool $go, object $fixtures, bool $alone = false): void
     {
         [$this->go, $this->fixtures, $this->step, $this->random, $this->watched, $this->warnings] = [$go, $fixtures, 0, [], [], []];
-        [$this->files, $this->replies, $this->alone] = [null, [], $alone];
+        [$this->files, $this->replies, $this->alone, $this->intended] = [null, [], $alone, []];
         $this->world->rules([], []);
     }
 
@@ -230,6 +234,15 @@ final class Calls
     public function mayLog(string ...$texts): void
     {
         $this->warnings = $texts;
+    }
+
+    /**
+     * Intended differences: the next call may differ in these parts of its result, for example "rows.audit_events", and must
+     * differ in each of them.
+     */
+    public function differs(string ...$parts): void
+    {
+        $this->intended = $parts;
     }
 
     /**
@@ -399,6 +412,7 @@ final class Calls
     private function compare(string $label, mixed $result, int $expected): void
     {
         $step = $this->step++;
+        [$intended, $this->intended] = [array_fill_keys($this->intended, false), []];
         $label = LaravelGoState::normalize($label, $this->known);
         if (! $this->go || $this->alone) {
             $this->recorded[] = compact('label', 'result');
@@ -420,7 +434,16 @@ final class Calls
             if (preg_match('~/databases/.+/clone$~', $label) && str_ends_with($difference, '.config_key is missing in Go')) {
                 continue;
             }
+            $part = Arr::first(array_keys($intended), fn (string $part): bool => preg_match('~^'.preg_quote($part).'[. ]~', $difference) === 1);
+            if ($part !== null) {
+                $intended[$part] = true;
+
+                continue;
+            }
             $this->failures[] = "$label: $difference";
+        }
+        foreach (array_keys($intended, false, true) as $part) {
+            $this->failures[] = "$label: $part does not differ, but the case says that it does";
         }
         // The later calls would only repeat this failure.
         if ($php['result']['status'] !== $result['status']) {

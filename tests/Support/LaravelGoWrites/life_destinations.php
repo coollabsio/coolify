@@ -3,6 +3,7 @@
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\LocalPersistentVolume;
+use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
 use Tests\Support\LaravelGoWrites\Support\Calls;
@@ -13,8 +14,9 @@ use Tests\Support\LaravelGoWrites\Support\Calls;
 
 return [
     'fixtures' => function (object $f): void {
+        $key = PrivateKey::factory()->create(['uuid' => 'store-key', 'team_id' => $f->team->id]);
         foreach (['second' => '10.0.0.3', 'third' => '10.0.0.4'] as $name => $ip) {
-            $f->{$name} = Server::factory()->create(['uuid' => "server-$name", 'team_id' => $f->team->id, 'name' => $name, 'ip' => $ip]);
+            $f->{$name} = Server::factory()->create(['uuid' => "server-$name", 'team_id' => $f->team->id, 'name' => $name, 'ip' => $ip, 'private_key_id' => $key->id]);
             $f->{$name}->settings->update(['is_reachable' => true, 'is_usable' => true]);
             $f->{$name}->standaloneDockers()->firstOrFail()->forceFill(['uuid' => "destination-$name"])->save();
         }
@@ -91,8 +93,12 @@ return [
         $call('POST', "$path/other-destination/deploy", null, 404);
         $call('DELETE', "$path/store-destination", null, 422);
         $call('DELETE', "$path/other-destination", null, 404);
+        // An intended difference: Go also cancels the deployments and stops the containers. The case go_rules checks it.
+        ApplicationDeploymentQueue::query()->delete();
+        $call->differs('ssh', 'rows.server_settings', 'jobs');
         $call('DELETE', "$path/destination-second", null, 200, 'granted');
         $call('DELETE', "$path/destination-second", null, 404);
+        $call->differs('ssh', 'rows.server_settings', 'jobs');
         $call('DELETE', "$path/destination-third", null, 200, 'scoped');
     },
 ];

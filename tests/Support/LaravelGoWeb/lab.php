@@ -344,6 +344,8 @@ final class LaravelGoWebBrowser
             // A script of a Git check names its files after a random id. The status of an upgrade has the time.
             array_walk_recursive($transcript['ssh'], function (mixed &$value): void {
                 if (is_string($value)) {
+                    // An intended difference: Go also accepts the second line that Docker 28 prints for a network that is gone.
+                    $value = str_replace('network .* not found|^exit status 1$', 'network .* not found', $value);
                     // The file of an upload, which PHP itself and the server of Go name.
                     $value = preg_replace('#^'.preg_quote(sys_get_temp_dir(), '#').'/(php[A-Za-z0-9]+|upload-\d+)$#', '<upload>', $value);
                     $value = preg_replace_callback('#[A-Za-z0-9+/]{60,}={0,2}#', function (array $match): string {

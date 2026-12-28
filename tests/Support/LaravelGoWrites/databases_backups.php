@@ -170,10 +170,13 @@ return [
         $call('DELETE', "$url/store-remote/executions/store-r1?delete_s3=1");
         $call('DELETE', "$url/store-remote?delete_s3=1");
 
-        // Delete schedules
+        // Delete schedules. An intended difference: Go deletes the files of all backups with one command.
+        $call->differs('ssh');
         $call('DELETE', "$url/store-plain?delete_s3=1", null, 500);
+        $call->differs('ssh');
         $call('DELETE', "$url/store-plain");
         $f->server->update(['user' => 'ubuntu']);
+        $call->differs('ssh');
         $call('DELETE', "$url/store-stored", ['delete_s3' => true]);
         $f->server->settings()->update(['is_reachable' => false]);
         $call('DELETE', "$url/store-column", null, 200, 'granted');

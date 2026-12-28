@@ -6,6 +6,7 @@ use App\Models\EnvironmentVariable;
 use App\Models\GithubApp;
 use App\Models\PrivateKey;
 use App\Models\Server;
+use Illuminate\Support\Facades\DB;
 use Tests\Support\LaravelGoWrites\Support\Calls;
 
 /*
@@ -32,6 +33,12 @@ return [
 
             return "/api/v1/deployments/$uuid/cancel";
         };
+        // An intended difference: PHP writes a second audit event, and $job is its second update of GitHub. The case go_rules checks the event of Go.
+        $cancel = function (string $path, string $role = 'root', string ...$job) use ($call): void {
+            $call->differs('rows.audit_events', ...$job);
+            $call('POST', $path, null, 200, $role);
+            DB::table('audit_events')->delete();
+        };
         $running = [['match' => 'docker ps', 'stdout' => 'dep']];
 
         // Access
@@ -43,7 +50,7 @@ return [
         $call('POST', '/api/v1/deployments/missing/cancel', null, 404);
         $call('POST', $deployment('dep-lost', ['application_id' => 999999]), null, 404);
         foreach (['root', 'deploy', 'granted', 'scoped', 'scopedResource'] as $role) {
-            $call('POST', $deployment("dep-$role"), null, 200, $role);
+            $cancel($deployment("dep-$role"), $role);
         }
         foreach (['finished', 'failed', 'cancelled-by-user'] as $status) {
             $call('POST', $deployment("dep-$status", ['status' => $status]), null, 400);
@@ -52,34 +59,34 @@ return [
 
         // Containers on the build server and the deployment server
         $call->outside($running);
-        $call('POST', $deployment('dep-running'));
-        $call('POST', $deployment('dep-build', ['build_server_id' => $f->builder->id, 'pull_request_id' => 4]));
-        $call('POST', $deployment('dep-same', ['build_server_id' => $f->server->id]));
-        $call('POST', $deployment('dep-other-team', ['build_server_id' => $f->other->server->id]));
+        $cancel($deployment('dep-running'));
+        $cancel($deployment('dep-build', ['build_server_id' => $f->builder->id, 'pull_request_id' => 4]));
+        $cancel($deployment('dep-same', ['build_server_id' => $f->server->id]));
+        $cancel($deployment('dep-other-team', ['build_server_id' => $f->other->server->id]));
         $app->update(['build_pack' => 'railpack']);
-        $call('POST', $deployment('dep-railpack', ['build_server_id' => $f->builder->id]));
+        $cancel($deployment('dep-railpack', ['build_server_id' => $f->builder->id]));
         $app->update(['build_pack' => 'nixpacks']);
         $call->mayLog('cannot clean up cancelled deployment', 'the stored log cannot be decoded');
         $call->outside([['match' => 'docker ps', 'exit_code' => 1, 'stderr' => 'no docker']]);
-        $call('POST', $deployment('dep-error'));
+        $cancel($deployment('dep-error'));
         $call->outside([['match' => 'docker ps', 'stdout' => 'dep'], ['match' => 'docker rm', 'host' => '10.0.0.9', 'exit_code' => 1, 'stderr' => 'no']]);
-        $call('POST', $deployment('dep-half', ['build_server_id' => $f->builder->id]));
+        $cancel($deployment('dep-half', ['build_server_id' => $f->builder->id]));
 
         // Logs, GitHub and the next deployments
         $call->outside($running);
-        $call('POST', $deployment('dep-logs', ['logs' => json_encode([['command' => null, 'output' => 'first', 'type' => 'stdout', 'timestamp' => 'x', 'hidden' => false, 'batch' => 1, 'order' => 1]])]));
-        $call('POST', $deployment('dep-broken-logs', ['logs' => 'broken']));
+        $cancel($deployment('dep-logs', ['logs' => json_encode([['command' => null, 'output' => 'first', 'type' => 'stdout', 'timestamp' => 'x', 'hidden' => false, 'batch' => 1, 'order' => 1]])]));
+        $cancel($deployment('dep-broken-logs', ['logs' => 'broken']));
         $app->forceFill(['source_id' => $f->github->id, 'source_type' => GithubApp::class])->saveQuietly();
-        $call('POST', $deployment('dep-github'));
+        $cancel($deployment('dep-github'), 'root', 'jobs.1');
         $deployment('dep-next', ['status' => 'queued']);
         $deployment('dep-later', ['status' => 'queued', 'pull_request_id' => 9]);
-        $call('POST', $deployment('dep-current'));
-        $call('POST', $deployment('dep-queued', ['status' => 'queued', 'pull_request_id' => 12]));
+        $cancel($deployment('dep-current'), 'root', 'jobs.5');
+        $cancel($deployment('dep-queued', ['status' => 'queued', 'pull_request_id' => 12]), 'root', 'jobs.1');
 
         // In the trash
         $app->deleteQuietly();
-        $call('POST', $deployment('dep-trash'));
+        $cancel($deployment('dep-trash'), 'root', 'jobs.1');
         $call('POST', $deployment('dep-trash-scoped'), null, 404, 'scopedElsewhere');
-        $call('POST', $deployment('dep-trash-granted'), null, 200, 'scoped');
+        $cancel($deployment('dep-trash-granted'), 'scoped', 'jobs.1');
     },
 ];

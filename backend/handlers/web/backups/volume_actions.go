@@ -97,7 +97,7 @@ func ToggleVolumeStorage(v *volumeCall) (*webauth.Response, error) {
 	form := v.Form()
 	on := !form.Boolean("saveToS3", false)
 	if on {
-		storages, err := v.Storages(v.Unit, form)
+		storages, _, err := v.Storages(v.Unit, form)
 		if err != nil {
 			return nil, err
 		}

@@ -171,7 +171,7 @@ describe('volume backups', function () {
         });
     })->with([
         'local' => [[]], 'service' => [[], 'owner', 'settings', 'volume-nightly', 'service'], 'member' => [[], 'member'], 'granted' => [[], 'granted'], 'undecided' => [[], 'undecided'], 'message' => [['s3StoragesChanged' => true]],
-        'storage' => [['saveToS3' => true, 's3StorageIds' => ['one']]], 'unusable storage' => [['saveToS3' => '1', 's3StorageIds' => ['two', 'x', '1a']]], 'foreign storage' => [['saveToS3' => true, 's3StorageIds' => ['three']]],
+        'storage' => [['saveToS3' => true, 's3StorageIds' => ['one']]], 'unusable storage' => [['saveToS3' => '1', 's3StorageIds' => ['two']]], 'storages without S3' => [['s3StorageIds' => ['two', 'x', '1a']]], 'foreign storage' => [['saveToS3' => true, 's3StorageIds' => ['three']]],
         'new storage' => [['saveToS3' => true, 's3StorageIds' => ['one'], 'disableLocalBackup' => false], 'owner', 'settings', 'volume-off'], 'grant with a new storage' => [['saveToS3' => true, 's3StorageIds' => ['one']], 'granted', 'settings', 'volume-off'],
         'grant with the storage' => [['saveToS3' => true, 's3StorageIds' => ['one']], 'granted'], 'storages of text' => [['s3StorageIds' => 'x']], 'cron' => [['frequency' => 'x']], 'errors' => [['frequency' => '', 'retentionAmountLocally' => 10001, 'retentionDaysS3' => -1, 'timeout' => 5, 'enabled' => 'maybe', 'retentionMaxStorageS3' => 'x', 'missingBackupNotificationDays' => 900]],
         'nothing' => [array_fill_keys(array_keys(dataVolumeKeys()), null)],
@@ -179,6 +179,18 @@ describe('volume backups', function () {
         'switch' => [[], 'owner', 'toggle'], 'switch of a member' => [[], 'member', 'toggle'], 'run' => [[], 'owner', 'run'], 'run of a service' => [[], 'owner', 'run', 'volume-nightly', 'service'], 'run of a member' => [[], 'member', 'run'],
         'other schedule' => [[], 'owner', 'settings', 'volume-other'],
     ]);
+
+    it('refuse a storage that the schedule cannot use', function (string|int $refused) {
+        // An intended difference: PHP leaves the storage out and reports a successful save.
+        inGo(function (LaravelGoWebBrowser $browser) use ($refused) {
+            dataVolumes('application');
+            $stored = fn (): array => DB::table('scheduled_volume_backup_s3_storage')->orderBy('s3_storage_id')->pluck('s3_storage_id')->all();
+            $before = $stored();
+            $browser->login();
+            $reply = dataPost($browser, DATA_VOLUME_PAGES['application'].'/volume-nightly/settings', dataVolumeForm(['saveToS3' => true, 's3StorageIds' => ['one', $refused]]));
+            expect($reply->status)->toBe(422)->and($reply->body)->toContain('Select a usable S3 storage owned by your team.')->and($stored())->toBe($before);
+        });
+    })->with(['foreign' => 'three', 'missing' => 999, 'text' => 'x']);
 
     it('are deleted with their files', function (string $path, array $form, string $user = 'owner', array $rules = [], string $host = 'root', string $type = 'application', bool $running = false, array $http = []) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($path, $form, $user, $rules, $host, $type, $running, $http) {

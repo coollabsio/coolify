@@ -1,10 +1,11 @@
 <?php
 
 use Scripts\LaravelGoWrites\McpMetadata;
+use Tests\Support\LaravelGoWrites\Support\Mcp;
 
 /*
  * Go owns backend/internal/mcp/server.json. This test keeps the PHP MCP server equal to it while both exist, except for
- * the tools that only Go has. Delete it with the PHP MCP server.
+ * the tools that only Go has and the text of an action that only Go does completely. Delete it with the PHP MCP server.
  */
 it('has the same MCP tools, prompts, and resources in PHP as in Go', function () {
     require_once base_path('scripts/laravel-go-writes-support/McpMetadata.php');
@@ -13,7 +14,7 @@ it('has the same MCP tools, prompts, and resources in PHP as in Go', function ()
     $server = json_decode(file_get_contents(base_path('backend/internal/mcp/server.json')), flags: JSON_THROW_ON_ERROR);
     $onlyGo = ['list_workers', 'manage_workers', 'manage_failed_jobs'];
     $server->tools = array_values(array_filter($server->tools, fn (object $tool): bool => ! in_array($tool->definition->name, $onlyGo, true)));
-    $go = $lines(json_encode($server, JSON_THROW_ON_ERROR));
+    $go = $lines(str_replace(Mcp::ONLY_GO_TEXT, '', json_encode($server, JSON_THROW_ON_ERROR)));
     $php = $lines(McpMetadata::json());
     $line = collect($go)->search(fn (string $text, int $index): bool => $text !== ($php[$index] ?? null));
 

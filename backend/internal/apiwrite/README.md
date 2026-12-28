@@ -71,7 +71,7 @@ scripts/test-laravel-go-writes --show tags   # with the values that differ
 scripts/test-laravel-go-writes --validator   # the validator and string functions
 ```
 
-A case file returns `run`, and `fixtures` for more rows. `run` executes once in PHP and once in Go, each in its own copy of the database, so its PHP code can also change rows between calls. For routes that only Go has, add `'runtimes' => ['go']`: then each call only checks its status, and `run` must check the rest.
+A case file returns `run`, and `fixtures` for more rows. `run` executes once in PHP and once in Go, each in its own copy of the database, so its PHP code can also change rows between calls. For an intended difference, call `$call->differs('rows.audit_events')` with the parts that differ before the call, and check the result of Go in `go_rules.php`. For routes that only Go has, add `'runtimes' => ['go']`: then each call only checks its status, and `run` must check the rest.
 
 ```php
 return [

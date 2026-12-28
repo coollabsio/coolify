@@ -36,13 +36,21 @@ final class Mcp
             ->map(fn (string $class): string => app($class)->name())->values()->all();
     }
 
+    /** Only Go does this when it detaches a destination, so only its text of the action says it. */
+    public const string ONLY_GO_TEXT = '; cancels its deployments and stops its containers';
+
     /**
-     * Leaves the tools that only Go has out of tools/list and coolify_help.
+     * Leaves the tools and the text that only Go has out of tools/list and coolify_help.
      */
     public static function withoutGoTools(mixed $body): void
     {
         if (is_array($body->result->tools ?? null)) {
             $body->result->tools = array_values(array_filter($body->result->tools, fn (object $tool): bool => ! in_array($tool->name, self::ONLY_GO, true)));
+            foreach ($body->result->tools as $tool) {
+                if (is_string($tool->inputSchema->properties->action->description ?? null)) {
+                    $tool->inputSchema->properties->action->description = str_replace(self::ONLY_GO_TEXT, '', $tool->inputSchema->properties->action->description);
+                }
+            }
         }
         if (is_string($body->result->content[0]->text ?? null)) {
             $tool = '"(?:'.implode('|', self::ONLY_GO).')":"(?:[^"\\\\]|\\\\.)*"';

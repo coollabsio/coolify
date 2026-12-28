@@ -79,6 +79,7 @@ return [
 
         $call('DELETE', $main, null, 409);
         $call->outside(ssh: [['match' => 'disconnect', 'exit_code' => 1, 'stderr' => 'is not connected']]);
+        $call->differs('ssh'); // An intended difference: Go also accepts the second line that Docker 28 prints for a network that is gone.
         $call('DELETE', '/api/v1/destinations/store-deployer-network');
         $call('DELETE', '/api/v1/destinations/store-deployer-network', null, 404);
         $call('DELETE', '/api/v1/destinations/store-swarm-network');

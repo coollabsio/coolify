@@ -153,9 +153,9 @@ func strictBool(value any) any {
 	return nil
 }
 
-// selectable are the submitted storages that the schedule can use.
-func selectable(input *apiwrite.Map, available []int64) []int64 {
-	out := []int64{}
+// selectable are the submitted storages that the schedule can use. all is false when it cannot use one of them.
+func selectable(input *apiwrite.Map, available []int64) (out []int64, all bool) {
+	out, all = []int64{}, true
 	list, _ := input.Get("s3_storage_ids").([]any)
 	for _, value := range list {
 		var id int64
@@ -165,17 +165,21 @@ func selectable(input *apiwrite.Map, available []int64) []int64 {
 		case string:
 			parsed, err := strconv.ParseInt(v, 10, 64)
 			if err != nil || strings.Trim(v, "0123456789") != "" {
+				all = false
 				continue
 			}
 			id = parsed
 		default:
+			all = false
 			continue
 		}
-		if slices.Contains(available, id) && !slices.Contains(out, id) {
+		if !slices.Contains(available, id) {
+			all = false
+		} else if !slices.Contains(out, id) {
 			out = append(out, id)
 		}
 	}
-	return out
+	return out, all
 }
 
 // SwitchStorage changes the form as BackupEdit::toggleS3() does: S3 on or off, with the other fields.
@@ -185,7 +189,7 @@ func (s *Schedule) SwitchStorage(u *apiwrite.Unit, input *apiwrite.Map) error {
 		return err
 	}
 	on := !apiwrite.Bool(input.Get("save_s3"))
-	if on && len(selectable(input, StorageIDs(available))) == 0 {
+	if storages, _ := selectable(input, StorageIDs(available)); on && len(storages) == 0 {
 		return Refusal("Select a usable S3 storage before enabling S3 backups.")
 	}
 	input.Set("save_s3", on)
@@ -238,11 +242,13 @@ func (s *Schedule) save(u *apiwrite.Unit, input *apiwrite.Map, teamWide func() (
 		return nil, err
 	}
 	toS3, noLocal := apiwrite.Bool(input.Get("save_s3")), apiwrite.Bool(input.Get("disable_local_backup"))
-	storages := selectable(input, StorageIDs(available))
+	storages, all := selectable(input, StorageIDs(available))
 	if len(available) == 0 {
 		toS3 = false
 	} else if toS3 && len(storages) == 0 {
 		return nil, InvalidStorage("Select at least one usable S3 storage.")
+	} else if toS3 && !all {
+		return nil, InvalidStorage(UnusableStorage)
 	}
 	noLocal = noLocal && toS3
 	if frequency, ok := input.Get("frequency").(string); ok && !apiwrite.ValidateCron(frequency) {
