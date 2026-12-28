@@ -1,38 +1,24 @@
 name: Laravel Go migration checks
 
+# A pull request that changes Go checks only Go. The comparisons with PHP take much longer, so they run each night on next.
 on:
   pull_request:
     paths:
       - backend/**
-      - .env.testing
-      - docker/production/**
-      - scripts/*laravel-go*
+      - docker/production/Dockerfile
+      - docker/production/go/**
+      - docker/production/php-shim
+      - scripts/laravel-go-containers.sh
+      - scripts/test-laravel-go
       - scripts/test-go-image
-      - scripts/laravel-go-*/**
-      - tests/Feature/LaravelGo*Test.php
-      - tests/Feature/ApiTokenFailureNotificationTest.php
-      - tests/Feature/ServiceParserReferenceTest.php
-      - tests/Fixtures/golden/**
-      - tests/Fixtures/parser/**
-      - tests/Golden/**
-      - tests/Pest.php
-      - tests/TestCase.php
-      - tests/Support/**
-      - docs/laravel-go-api.csv
-      - app/**
-      - bootstrap/**
-      - config/**
-      - database/**
-      - lang/**
-      - resources/views/**
-      - routes/**
-      - templates/**
-      - composer.lock
-      - phpunit.pgsql.xml
-      - release.json
-      - upstream.json
       - .github/workflows/laravel-go.yaml
+  schedule:
+    - cron: "30 1 * * *"
   workflow_dispatch:
+
+env:
+  # GitHub starts a schedule on the default branch. Empty means the commit of the event.
+  REF: ${{ github.event_name == 'schedule' && 'next' || '' }}
 
 permissions:
   contents: read
@@ -48,6 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          ref: ${{ env.REF }}
           persist-credentials: false
       - uses: actions/setup-go@v7.1.0
         with:
@@ -67,62 +54,90 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          ref: ${{ env.REF }}
           persist-credentials: false
       - name: Build and check the image without PHP
         run: scripts/test-go-image
 
-  # Each part starts its own PostgreSQL 15 and Redis 7. A --shard option splits the case files, so a new file needs no change here.
-  compare:
-    name: compare (${{ matrix.part }})
+  go:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: backend/go.sum
+      - uses: shivammathur/setup-php@2.40.0
+        with:
+          php-version: '8.4'
+          extensions: bcmath, pcntl, pdo_pgsql, pdo_sqlite, redis, sockets, sodium, sqlite3, zip
+          ini-values: memory_limit=-1
+          coverage: none
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - name: Run the Go tests
+        run: scripts/test-laravel-go
+
+  # Each line of "checks" starts its own PostgreSQL 15 and Redis 7. A --shard option splits the case files, so a new file needs no change here.
+  compare:
+    name: compare (${{ matrix.part }})
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { part: go, run: scripts/test-laravel-go }
-          - { part: reads, run: scripts/test-laravel-go-extended }
-          - { part: writes 1, run: scripts/test-laravel-go-writes --shard=1/4 }
-          - { part: writes 2, run: scripts/test-laravel-go-writes --shard=2/4 }
-          - { part: writes 3, run: scripts/test-laravel-go-writes --shard=3/4 }
-          - { part: writes 4, run: scripts/test-laravel-go-writes --shard=4/4 }
-          - { part: jobs 1, run: scripts/test-laravel-go-live-jobs --shard=1/3 }
-          - { part: jobs 2, run: scripts/test-laravel-go-live-jobs --shard=2/3 }
-          - { part: jobs 3, run: scripts/test-laravel-go-live-jobs --shard=3/3 }
-          - { part: handoff, run: scripts/test-laravel-go-live-jobs handoff }
-          - { part: scheduler, run: scripts/test-laravel-go-live-jobs scheduler }
-          - { part: notifications, run: scripts/test-laravel-go-live-jobs notifications }
-          - { part: drain, run: scripts/test-laravel-go-live-jobs drain }
-          # Each worker gets its own host name in a user namespace, which Ubuntu restricts.
-          - { part: nodes, run: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 && scripts/test-laravel-go-nodes }
-          - { part: access, run: scripts/test-laravel-go-access }
-          - { part: remote, run: scripts/test-laravel-go-remote }
-          - { part: git source, run: scripts/test-laravel-go-git-source }
-          - { part: transfer, run: scripts/test-laravel-go-transfer }
-          - { part: commands, run: scripts/test-laravel-go-commands }
-          # It reads the migrations of older releases from their tags.
-          - { part: schema, run: scripts/test-laravel-go-schema, fetch-depth: '0' }
-          - { part: compose, run: scripts/compare-laravel-go-compose }
-          - { part: web core, run: scripts/test-laravel-go-web --core }
-          - { part: web core without PHP, run: COOLIFY_GO_ONLY=true scripts/test-laravel-go-web --core }
-          - { part: web 1, run: scripts/test-laravel-go-web --shard=1/12 }
-          - { part: web 2, run: scripts/test-laravel-go-web --shard=2/12 }
-          - { part: web 3, run: scripts/test-laravel-go-web --shard=3/12 }
-          - { part: web 4, run: scripts/test-laravel-go-web --shard=4/12 }
-          - { part: web 5, run: scripts/test-laravel-go-web --shard=5/12 }
-          - { part: web 6, run: scripts/test-laravel-go-web --shard=6/12 }
-          - { part: web 7, run: scripts/test-laravel-go-web --shard=7/12 }
-          - { part: web 8, run: scripts/test-laravel-go-web --shard=8/12 }
-          - { part: web 9, run: scripts/test-laravel-go-web --shard=9/12 }
-          - { part: web 10, run: scripts/test-laravel-go-web --shard=10/12 }
-          - { part: web 11, run: scripts/test-laravel-go-web --shard=11/12 }
-          - { part: web 12, run: scripts/test-laravel-go-web --shard=12/12 }
-          - { part: web cloud, run: LARAVEL_GO_WEB_CLOUD=1 scripts/test-laravel-go-web }
-          # Only a development instance migrates resources.
-          - { part: web local, run: INERTIA_DEVTOOLS_ENABLED=false SERVER_TIMING_ENABLED=false LARAVEL_GO_WEB_APP_ENV=local scripts/test-laravel-go-web --filter='migrates in development' }
+          - { part: reads, checks: scripts/test-laravel-go-extended }
+          - { part: writes 1, checks: scripts/test-laravel-go-writes --shard=1/4 }
+          - { part: writes 2, checks: scripts/test-laravel-go-writes --shard=2/4 }
+          - { part: writes 3, checks: scripts/test-laravel-go-writes --shard=3/4 }
+          - { part: writes 4, checks: scripts/test-laravel-go-writes --shard=4/4 }
+          - { part: jobs 1, checks: scripts/test-laravel-go-live-jobs --shard=1/3 }
+          - { part: jobs 2, checks: scripts/test-laravel-go-live-jobs --shard=2/3 }
+          - { part: jobs 3, checks: scripts/test-laravel-go-live-jobs --shard=3/3 }
+          - part: queues
+            # Each worker of the nodes check gets its own host name in a user namespace, which Ubuntu restricts.
+            checks: |
+              scripts/test-laravel-go-live-jobs handoff
+              scripts/test-laravel-go-live-jobs import
+              scripts/test-laravel-go-live-jobs scheduler
+              scripts/test-laravel-go-live-jobs notifications
+              scripts/test-laravel-go-live-jobs drain
+              sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 && scripts/test-laravel-go-nodes
+          - part: servers
+            checks: |
+              scripts/test-laravel-go-access
+              scripts/test-laravel-go-remote
+              scripts/test-laravel-go-git-source
+              scripts/test-laravel-go-transfer
+          - part: schema
+            # The schema check reads the migrations of older releases from their tags.
+            fetch-depth: '0'
+            checks: |
+              scripts/test-laravel-go-schema
+              scripts/test-laravel-go-commands
+              scripts/compare-laravel-go-compose
+          - part: web core
+            # Only a development instance migrates resources.
+            checks: |
+              scripts/test-laravel-go-web --core
+              COOLIFY_GO_ONLY=true scripts/test-laravel-go-web --core
+              LARAVEL_GO_WEB_CLOUD=1 scripts/test-laravel-go-web
+              INERTIA_DEVTOOLS_ENABLED=false SERVER_TIMING_ENABLED=false LARAVEL_GO_WEB_APP_ENV=local scripts/test-laravel-go-web --filter='migrates in development'
+          - { part: web 1, checks: scripts/test-laravel-go-web --shard=1/6 }
+          - { part: web 2, checks: scripts/test-laravel-go-web --shard=2/6 }
+          - { part: web 3, checks: scripts/test-laravel-go-web --shard=3/6 }
+          - { part: web 4, checks: scripts/test-laravel-go-web --shard=4/6 }
+          - { part: web 5, checks: scripts/test-laravel-go-web --shard=5/6 }
+          - { part: web 6, checks: scripts/test-laravel-go-web --shard=6/6 }
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          ref: ${{ env.REF }}
           persist-credentials: false
           fetch-depth: ${{ matrix.fetch-depth || '1' }}
       - uses: actions/setup-go@v7.1.0
@@ -137,4 +152,20 @@ jobs:
           coverage: none
       - run: composer install --no-interaction --no-progress --prefer-dist
       - name: Compare PHP and Go
-        run: ${{ matrix.run }}
+        env:
+          CHECKS: ${{ matrix.checks }}
+        # A failed check does not stop the next ones.
+        run: |
+          failed=0
+          while IFS= read -r check <&3; do
+            [ -n "$check" ] || continue
+            echo "::group::$check"
+            result=0
+            bash -c "$check" 3<&- || result=$?
+            echo '::endgroup::'
+            if [ "$result" != 0 ]; then
+              echo "::error::Failed with $result: $check"
+              failed=1
+            fi
+          done 3<<< "$CHECKS"
+          exit "$failed"

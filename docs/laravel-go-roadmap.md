@@ -28,7 +28,7 @@ These tests count the routes and jobs, and fail when one loses its Go handler.
 (cd backend && go test -v -count=1 -run '^(TestRouteInventory|TestLiveJobCoverage|TestWebRouteInventory)$' ./bootstrap/... ./cmd/coolify)
 ```
 
-A registered route only shows that Go can answer. The comparisons show that the answer is the same as in PHP. Until now they ran only on a developer computer. The [Laravel Go workflow](../.github/workflows/laravel-go.yaml) starts for a pull request, and this branch has none yet.
+A registered route only shows that Go can answer. The comparisons show that the answer is the same as in PHP. Until now they ran only on a developer computer. The [Laravel Go workflow](../.github/workflows/laravel-go.yaml) runs them each night on `next`, after its file is on `main`. A pull request checks only Go.
 
 ## Limits of the evidence
 

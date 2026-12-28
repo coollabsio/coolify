@@ -118,7 +118,7 @@ You need Go 1.27.5 with a C compiler, PHP with the PostgreSQL and Redis extensio
 | `scripts/compare-laravel-go-compose [part]` | The Compose parsers of all versions. It uses the PHP code of `HEAD`. |
 
 - `LARAVEL_GO_COMPOSE_VERSION=2` before `writes`, `live-jobs` or `web` gives all applications and services this `compose_parsing_version`. A case that states the result of version 5 then fails in the PHP run.
-- `writes`, `live-jobs` and `web` take `--shard=1/4` for the first of four parts. The [workflow](../.github/workflows/laravel-go.yaml) runs all scripts this way.
+- `writes`, `live-jobs` and `web` take `--shard=1/4` for the first of four parts. The [workflow](../.github/workflows/laravel-go.yaml) runs all scripts this way each night on `next`. A pull request that changes Go runs only the Go tests and the image check.
 - To run a part of the web pages, use `--group=page-<file>` or `--filter='<name>'`.
 - `COOLIFY_GO_ONLY=true scripts/test-laravel-go-web` runs the same scenarios as on an installation without PHP. A scenario fails when Go needs PHP.
 - `LARAVEL_GO_FROM_HORIZON=1 scripts/test-laravel-go-live-jobs` lets PHP queue each job, and Go takes it from Horizon.
