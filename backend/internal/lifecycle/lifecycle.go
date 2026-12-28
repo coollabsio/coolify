@@ -125,6 +125,36 @@ func RestartService(c *apiwrite.Call, service *models.Service, pull bool) (int64
 	return DeployService(c, service, services.Options{Pull: pull, StopFirst: true})
 }
 
+// QueueServiceStart checks that a service can start, and queues StartService, as MCP does.
+func QueueServiceStart(u *apiwrite.Unit, service *models.Service) error {
+	status, err := ServiceStatus(u, service)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(status, "running") {
+		return &Refusal{Already, "Service is already running."}
+	}
+	return queueService(u, service, `App\Actions\Service\StartService`, true)
+}
+
+// QueueServiceRestart queues RestartService, as MCP does.
+func QueueServiceRestart(u *apiwrite.Unit, service *models.Service) error {
+	return queueService(u, service, `App\Actions\Service\RestartService`, false)
+}
+
+func queueService(u *apiwrite.Unit, service *models.Service, class string, pull bool) error {
+	running, err := databaseops.LatestRunning(u, service.UUID)
+	if err != nil {
+		return err
+	}
+	if running {
+		return &Refusal{Busy, services.InProgress}
+	}
+	u.Dispatch(handoff.Job{Class: class, Args: handoff.Args{
+		"service": handoff.Model("Service", service.ID), "pullLatestImages": pull}})
+	return nil
+}
+
 // DeployService starts a service also when it runs.
 func DeployService(c *apiwrite.Call, service *models.Service, o services.Options) (int64, error) {
 	id, err := services.Start(c, service, o)

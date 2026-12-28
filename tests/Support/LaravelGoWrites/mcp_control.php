@@ -64,10 +64,17 @@ return [
             }
         }
 
-        // Accepted
+        // Accepted. Go shares the stop rules of the API and the pages with MCP: it refuses to stop a resource that is
+        // stopped already, and its stop jobs carry the options of the shared code.
         foreach ($resources as $resource => $uuid) {
             foreach (['stop', 'start', 'restart'] as $action) {
                 foreach (['root', 'deploy', 'granted', 'scoped', 'server'] as $role) {
+                    if ($resource === 'database' && $action === 'stop') {
+                        $call->differs('body.result.content.0.text', 'jobs');
+                    }
+                    if ($resource === 'service' && $action === 'stop') {
+                        $call->differs('jobs.0.args');
+                    }
                     $mcp->ok('control', ['resource' => $resource, 'action' => $action, 'uuid' => $uuid, 'confirm' => 'true'], $role);
                     $idle();
                 }
@@ -153,9 +160,14 @@ return [
             $mcp->error('cancel_deployment', ['uuid' => 'store-cancel'], 'not found', $role);
         }
         $call->outside([['match' => 'docker ps', 'stdout' => 'store-cancel']]);
+        // An intended difference: PHP writes a second audit event of the changed deployment.
+        $call->differs('rows.audit_events');
         $mcp->ok('cancel_deployment', ['uuid' => 'store-cancel']);
+        DB::table('audit_events')->delete();
         $deployment('store-cancel-granted', 'queued');
+        $call->differs('rows.audit_events');
         $mcp->ok('cancel_deployment', ['uuid' => 'store-cancel-granted', 'confirm' => true], 'granted');
+        DB::table('audit_events')->delete();
         $deployment('store-finished', 'finished');
         $mcp->error('cancel_deployment', ['uuid' => 'store-finished', 'confirm' => true], 'cannot be cancelled');
         $deployment('other-deployment', app: $f->other->application->id);

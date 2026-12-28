@@ -151,28 +151,20 @@ func controlDatabase(u *apiwrite.Unit, database *apiwrite.Record, action string)
 	return m("message", "Database starting request queued."), lifecycle.StartDatabase(u, database)
 }
 
-// controlService writes the files of the service before the answer, as the API does. See controlDatabase.
+// controlService queues the start, stop and restart job of a service. See controlDatabase.
 func (c *call) controlService(u *apiwrite.Unit, record *apiwrite.Record, action string) (result fields, err error) {
 	service, err := models.Of[models.Service](record)
 	if err != nil {
 		return nil, err
 	}
-	switch request := (&apiwrite.Call{Unit: u, R: c.r}); action {
+	switch action {
 	case "stop":
 		return m("message", "Service stopping request queued."), lifecycle.StopService(u, service, lifecycle.StopOptions{DockerCleanup: true})
 	case "restart":
-		result = m("message", "Service restart request queued.")
-		_, err = lifecycle.RestartService(request, service, false)
+		return m("message", "Service restart request queued."), lifecycle.QueueServiceRestart(u, service)
 	default:
-		result = m("message", "Service starting request queued.")
-		_, err = lifecycle.StartService(request, service)
+		return m("message", "Service starting request queued."), lifecycle.QueueServiceStart(u, service)
 	}
-	// The start goes on when the client disconnects, so the audit event of the tool must also be written then.
-	c.ctx = u.Ctx
-	if text, ok := lifecycle.Message(err); ok {
-		err = refusal(text)
-	}
-	return result, err
 }
 
 func (c *call) controlPart(kind, part, action, uuid string) (*response, error) {

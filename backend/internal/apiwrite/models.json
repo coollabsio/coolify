@@ -101,6 +101,7 @@
                 "app/Traits/HasSecretManager.php"
             ],
             "deleted": [
+                "app/Traits/HasResourceLinks.php",
                 "app/Traits/HasStars.php",
                 "app/Traits/ReleasesManagedDnsRecords.php"
             ],
@@ -1579,6 +1580,7 @@
                 "app/Traits/HasSecretManager.php"
             ],
             "deleted": [
+                "app/Traits/HasResourceLinks.php",
                 "app/Traits/HasStars.php"
             ]
         }
@@ -1818,6 +1820,7 @@
                 "app/Traits/HasSecretManager.php"
             ],
             "deleted": [
+                "app/Traits/HasResourceLinks.php",
                 "app/Traits/HasStars.php"
             ],
             "forceDeleting": [
@@ -1898,6 +1901,7 @@
                 "app/Traits/HasSecretManager.php"
             ],
             "deleted": [
+                "app/Traits/HasResourceLinks.php",
                 "app/Traits/HasStars.php"
             ],
             "forceDeleting": [
@@ -1964,6 +1968,7 @@
                 "app/Traits/HasSecretManager.php"
             ],
             "deleted": [
+                "app/Traits/HasResourceLinks.php",
                 "app/Traits/HasStars.php"
             ],
             "forceDeleting": [
@@ -2029,6 +2034,7 @@
                 "app/Traits/HasSecretManager.php"
             ],
             "deleted": [
+                "app/Traits/HasResourceLinks.php",
                 "app/Traits/HasStars.php"
             ],
             "forceDeleting": [
@@ -2093,6 +2099,7 @@
                 "app/Traits/HasSecretManager.php"
             ],
             "deleted": [
+                "app/Traits/HasResourceLinks.php",
                 "app/Traits/HasStars.php"
             ],
             "forceDeleting": [
@@ -2156,6 +2163,7 @@
                 "app/Traits/HasSecretManager.php"
             ],
             "deleted": [
+                "app/Traits/HasResourceLinks.php",
                 "app/Traits/HasStars.php"
             ],
             "forceDeleting": [
@@ -2221,6 +2229,7 @@
                 "app/Traits/HasSecretManager.php"
             ],
             "deleted": [
+                "app/Traits/HasResourceLinks.php",
                 "app/Traits/HasStars.php"
             ],
             "forceDeleting": [
@@ -2286,6 +2295,7 @@
                 "app/Traits/HasSecretManager.php"
             ],
             "deleted": [
+                "app/Traits/HasResourceLinks.php",
                 "app/Traits/HasStars.php"
             ],
             "forceDeleting": [
@@ -2353,6 +2363,7 @@
                 "app/Traits/HasSecretManager.php"
             ],
             "deleted": [
+                "app/Traits/HasResourceLinks.php",
                 "app/Traits/HasStars.php"
             ],
             "forceDeleting": [
@@ -2411,6 +2422,7 @@
                 "app/Traits/HasSecretManager.php"
             ],
             "deleted": [
+                "app/Traits/HasResourceLinks.php",
                 "app/Traits/HasStars.php"
             ],
             "forceDeleting": [

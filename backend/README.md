@@ -167,6 +167,7 @@ go run ./cmd/coolify api --port 8081
 - For PuTTY and XML keys, and for curves outside the Go standard library, Go shows `Error loading private key` as the public key.
 - The download of a backup answers `404 Backup not found.` for a backup that does not exist and for one that the user cannot see.
 - Go refuses a second start of a service from the moment that the first request arrives. PHP refuses it only when the first start has its activity.
+- The MCP server refuses to stop a database or service that is stopped already, as the API and the pages do. PHP queues the stop.
 - The pages of a database refuse a public port that another database on the server has, also while that database is stopped. PHP refuses it only when the proxy cannot open the port.
 - The template page of a service shows the Compose files only to users with write access to the service.
 - A refused Compose file of a service is never stored, also when the service has no configuration hash yet.
