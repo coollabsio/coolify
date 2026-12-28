@@ -23,6 +23,7 @@ const (
 	retentionClaim  = "backup-retention-enforcement"
 	throttleClaim   = "notification-throttle-orphan-cleanup"
 	stoppedGrace    = 600
+	lostAfter       = 5 * time.Minute
 	stoppedReason   = "Deployment failed: the worker that ran it stopped, for example because the Coolify host ran out of memory. Check the free memory and deploy again."
 	downloadsPrefix = "coolify-file-downloads/"
 )
@@ -81,7 +82,7 @@ func deleteFileDownload(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 }
 
 func cleanupInstance(ctx context.Context, d *live.Deps, _ json.RawMessage) error {
-	for _, step := range []func(context.Context, *live.Deps) error{expireInvitations, expireEmailChanges, enforceRetention, deleteOrphanedThrottles, failStoppedDeployments} {
+	for _, step := range []func(context.Context, *live.Deps) error{expireInvitations, expireEmailChanges, enforceRetention, deleteOrphanedThrottles, resendLostDeployments, failStoppedDeployments} {
 		if err := step(ctx, d); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -174,6 +175,28 @@ func deleteOrphanedThrottles(ctx context.Context, d *live.Deps) error {
 		}
 		return nil
 	})
+}
+
+// resendLostDeployments sends the jobs of deployments that started, but whose job no worker took. The process can stop between the
+// commit and the queue, and Redis can lose its data. A job that only waits for a slot looks the same, so it can get copies, but
+// only the first one runs. The new updated_at delays the next copy.
+func resendLostDeployments(ctx context.Context, d *live.Deps) error {
+	ids, err := apiwrite.Column[int64](ctx, d.DB, `UPDATE application_deployment_queues SET updated_at = $1
+		WHERE status = 'in_progress' AND horizon_job_id IS NULL AND horizon_job_worker IS NULL AND updated_at < $2 RETURNING id`,
+		phptime.DateTime(d.Now()), phptime.DateTime(d.Now().Add(-lostAfter)))
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		deployment, err := models.Load[models.ApplicationDeploymentQueue](d.Write.Context(ctx), "id=$1", id)
+		if err == nil && deployment != nil {
+			err = d.Queue.Push(ctx, deployqueue.Job(deployment))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // failStoppedDeployments is fail_deployments_of_stopped_workers().

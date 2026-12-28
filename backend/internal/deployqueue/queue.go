@@ -10,6 +10,7 @@ package deployqueue
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -209,6 +210,13 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 	return Result{StatusQueued, "Deployment queued.", r.UUID}, started.err
 }
 
+// Job runs a deployment that is in progress. Its ID always is the same, so it runs only once when it is sent again.
+func Job(deployment *models.ApplicationDeploymentQueue) handoff.Job {
+	id := sha256.Sum256([]byte("deployment:" + deployment.DeploymentUUID))
+	return handoff.Job{Class: `App\Jobs\ApplicationDeploymentJob`, Args: handoff.Args{"application_deployment_queue_id": deployment.ID},
+		ID: fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:16])}
+}
+
 // dispatch starts ApplicationDeploymentJob as soon as the status is saved. The
 // client can disconnect at that moment, and a deployment that stays in progress
 // without a job would block every later one.
@@ -222,7 +230,7 @@ func (d *dispatch) after(u *apiwrite.Unit, deployment *models.ApplicationDeploym
 		case u.Queue == nil:
 			d.err = errors.New("no queue")
 		default:
-			d.err = u.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\ApplicationDeploymentJob`, Args: handoff.Args{"application_deployment_queue_id": deployment.ID}})
+			d.err = u.Queue.Push(ctx, Job(deployment))
 		}
 		if d.err == nil {
 			return nil

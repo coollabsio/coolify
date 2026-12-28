@@ -9,6 +9,7 @@
 package handoff
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -53,6 +54,7 @@ type Job struct {
 	Args  Args          // Omit an argument to use the PHP default.
 	Queue string        // Only when the PHP call has ->onQueue().
 	Delay time.Duration // Only when the PHP call has ->delay(), in whole seconds.
+	ID    string        // Only for a job that can be sent again. The Go worker runs one job with this ID in 24 hours.
 }
 
 // Envelope is the stored form of a job. Args are encrypted with APP_KEY,
@@ -134,13 +136,17 @@ func (q *Queue) Push(ctx context.Context, job Job) error {
 	if err != nil {
 		return err
 	}
-	return q.PushSealed(ctx, e)
+	return q.push(ctx, e, cmp.Or(job.ID, phpvalue.UUID()))
 }
 
 // PushSealed starts a job that has the form of Seal. It counts as a new job.
 func (q *Queue) PushSealed(ctx context.Context, e Envelope) error {
+	return q.push(ctx, e, phpvalue.UUID())
+}
+
+func (q *Queue) push(ctx context.Context, e Envelope, id string) error {
 	if q.RunsInGo(e.Class) {
-		e.ID, e.CreatedAt, e.Lock, e.Copy, e.FromPHP, e.Before = phpvalue.UUID(), q.Now().Unix(), "", "", false, 0
+		e.ID, e.CreatedAt, e.Lock, e.Copy, e.FromPHP, e.Before = id, q.Now().Unix(), "", "", false, 0
 		return q.PushInbox(ctx, e)
 	}
 	return q.PushPHP(ctx, e)
