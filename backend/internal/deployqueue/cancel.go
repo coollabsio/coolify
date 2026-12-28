@@ -21,6 +21,10 @@ func MarkCancelled(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQue
 	if n, err := result.RowsAffected(); err != nil || n != 1 {
 		return false, err
 	}
+	// Without the new status, the next save of the deployment would count as a second cancel, with its audit event.
+	if err := models.Refresh(u.Ctx, deployment); err != nil {
+		return false, err
+	}
 	broadcastStatus(u, deployment)
 	return true, SyncGithub(u, deployment)
 }
@@ -77,7 +81,6 @@ func CleanUpCancelled(u *apiwrite.Unit, deployment *models.ApplicationDeployment
 			return err
 		}
 	}
-	// MarkCancelled stores the status without the model events.
 	if err := models.Update(u.Ctx, deployment, apiwrite.M("status", Cancelled, "current_process_id", nil)); err != nil {
 		return err
 	}
@@ -141,4 +144,47 @@ func AdvanceAfterCancel(u *apiwrite.Unit, app *apiwrite.Record, server *int64) e
 		return u.Restart()
 	}
 	return nil
+}
+
+// CancelOn cancels the deployments of an application that wait or run on one network of a server, for example because the
+// application leaves the server. reason is the line in their logs, and source starts the name of the audit event. It commits the
+// unit. A failed cleanup does not undo the cancel. It reports whether it cancelled a deployment.
+func CancelOn(u *apiwrite.Unit, app *apiwrite.Record, team, network, server int64, source, reason string) (bool, error) {
+	active, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "id", "application_id=$1 AND server_id=$2 AND destination_id=$3 AND status IN ('queued','in_progress')",
+		apiwrite.String(app.ID()), server, apiwrite.String(network))
+	if err != nil {
+		return false, err
+	}
+	// All of them end before the queue advances, so that none of them starts.
+	cancelled := []*models.ApplicationDeploymentQueue{}
+	for _, deployment := range active {
+		if ok, err := MarkCancelled(u, deployment); err != nil {
+			return false, err
+		} else if !ok {
+			continue
+		}
+		if err := auditDeployment(u, deployment, source+".deployment.cancelled"); err != nil {
+			return false, err
+		}
+		cancelled = append(cancelled, deployment)
+	}
+	if len(cancelled) == 0 {
+		return false, nil
+	}
+	if err := u.Detach(); err != nil {
+		return true, err
+	}
+	for _, deployment := range cancelled {
+		err := LogOf(deployment).Add(u, Entry{Text: reason, Error: true})
+		if err == nil {
+			err = CleanUpCancelled(u, deployment, team)
+		}
+		if err != nil {
+			log.Printf("cannot clean up cancelled deployment %d", deployment.ID)
+			if err := u.Restart(); err != nil {
+				return true, err
+			}
+		}
+	}
+	return true, AdvanceAfterCancel(u, app, &server)
 }

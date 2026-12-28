@@ -3,6 +3,7 @@
 package additionalservers
 
 import (
+	"log"
 	"slices"
 
 	"app/internal/access"
@@ -111,9 +112,12 @@ func Stop(u *apiwrite.Unit, env *serverstate.Env, app *apiwrite.Record, server i
 	return stopping.Deps{Env: env}.ApplicationOnServer(u.Ctx, app.ID(), server)
 }
 
-// Detach stops the containers on an additional server and removes the server from the application. After a failed stop the server
+const detached = "Deployment cancelled, because the server was removed from the application."
+
+// Detach cancels the deployments of the application on an additional server, stops its containers there and removes the server
+// from the application. source is "api" or "ui", for the audit events of the deployments. After a failed stop the server
 // stays. A server that does not respond is removed too, and then responds is false: its containers can still run.
-func Detach(u *apiwrite.Unit, env *serverstate.Env, team int64, app *apiwrite.Record, network, server int64) (responds bool, err error) {
+func Detach(u *apiwrite.Unit, env *serverstate.Env, source string, team int64, app *apiwrite.Record, network, server int64) (responds bool, err error) {
 	state, err := serverstate.Load(u.Ctx, u.Tx, server)
 	if err != nil {
 		return false, err
@@ -122,6 +126,10 @@ func Detach(u *apiwrite.Unit, env *serverstate.Env, team int64, app *apiwrite.Re
 	used, err := usedOtherwise(u, app, network, server)
 	if err != nil {
 		return false, err
+	}
+	cancelled, err := deployqueue.CancelOn(u, app, team, network, server, source, detached)
+	if err != nil {
+		return responds, err
 	}
 	if responds && !used {
 		if err := Stop(u, env, app, server); err != nil {
@@ -132,6 +140,21 @@ func Detach(u *apiwrite.Unit, env *serverstate.Env, team int64, app *apiwrite.Re
 		return responds, err
 	}
 	u.Dispatch(handoff.Job{Class: `App\Events\ApplicationStatusChanged`, Args: handoff.Args{"teamId": team}})
+	if err := u.Commit(); err != nil {
+		return responds, err
+	}
+	// A deployment can start between the first cancel and the removal, and a cancelled one can still have started a container.
+	// The worker removes a container that starts after this.
+	late, err := deployqueue.CancelOn(u, app, team, network, server, source, detached)
+	if err != nil {
+		return responds, err
+	}
+	if responds && !used && (cancelled || late) {
+		if err := Stop(u, env, app, server); err != nil {
+			log.Printf("cannot stop the containers of application %d on the removed server %d", app.ID(), server)
+			return false, u.Restart()
+		}
+	}
 	return responds || used, nil
 }
 

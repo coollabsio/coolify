@@ -88,7 +88,7 @@ func AddDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.JSON(201, apiwrite.M("message", "Destination attached.", "uuid", network.UUID))
 }
 
-// RemoveDestination also stops the containers on the server.
+// RemoveDestination also cancels the deployments and stops the containers on the server.
 func RemoveDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	app, err := findApplication(c, "update")
 	if err != nil {
@@ -115,7 +115,7 @@ func RemoveDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	env := &serverstate.Env{DB: c.DB, Remote: c.Remote, Write: c.Service, Now: c.Now, Cloud: c.Cloud}
-	responds, err := additionalservers.Detach(c.Unit, env, c.P.TeamID, app.Record, network.ID, network.ServerID)
+	responds, err := additionalservers.Detach(c.Unit, env, "api", c.P.TeamID, app.Record, network.ID, network.ServerID)
 	if failed, ok := errors.AsType[*remote.Error](err); ok {
 		return nil, apiwrite.FailMessage(409, "The containers on the server could not be stopped, so the destination stays attached. "+failed.Message)
 	}

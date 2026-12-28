@@ -468,7 +468,7 @@ func RemoveServer(p *resources.Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	responds, err := additionalservers.Detach(p.Unit, env, p.TeamID, p.Record, networkID, serverID)
+	responds, err := additionalservers.Detach(p.Unit, env, "ui", p.TeamID, p.Record, networkID, serverID)
 	if err != nil {
 		text, ok := resourcepage.Shown(err)
 		if !ok {

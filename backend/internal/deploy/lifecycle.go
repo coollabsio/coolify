@@ -18,6 +18,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/stopping"
 	"app/models"
 
 	"github.com/redis/go-redis/v9"
@@ -293,8 +294,32 @@ func (d *deployment) parent() string { return phpvalue.OrEmpty(d.row.ParentDeplo
 
 // afterCancel sends the notification of a multi-server deployment when this was its last server.
 func (d *deployment) afterCancel() {
+	if e := attempt(d.removeFromDetachedServer); e != nil {
+		d.sideEffectFailed("Removing the new container from a removed server failed", e)
+	}
 	if !php.Blank(d.parent()) {
 		d.notifyMultiServer(d.parent())
+	}
+}
+
+// removeFromDetachedServer removes the new containers when the application left the additional server during the deployment. A
+// start command that runs outside the helper continues after the cancel, so its container can appear after the others stopped.
+func (d *deployment) removeFromDetachedServer() {
+	if !d.isAdditionalServer || d.pullRequest != 0 || d.mainServer.swarm() || d.containerName == "" {
+		return
+	}
+	uses := false
+	d.tx(func(u *apiwrite.Unit) (err error) {
+		uses, err = u.Exists(`applications a JOIN standalone_dockers s ON s.server_id=$2 AND (a.destination_id=s.id AND a.destination_type=$3
+ OR EXISTS (SELECT 1 FROM additional_destinations d WHERE d.application_id=a.id AND d.standalone_docker_id=s.id)) WHERE a.id=$1`,
+			d.application.ID(), d.mainServer.ID, apiwrite.ModelOf("standalone_docker").Class)
+		return err
+	})
+	if uses {
+		return
+	}
+	for _, name := range d.newContainerNames() {
+		d.instantWith(d.mainServer, remote.Opts{IgnoreErrors: true}, stopping.RemoveCommandWithTimeout(name))
 	}
 }
 

@@ -186,9 +186,6 @@ func (c *Console) moveDeployment(id int64) (item moved, err error) {
 			item.problem = "It ended before it was cancelled."
 			return nil
 		}
-		if err := models.Refresh(u.Ctx, old); err != nil {
-			return err
-		}
 		if err := deployqueue.LogOf(old).Add(u, deployqueue.Entry{Text: backups.MovedMessage, Kind: "stderr"}); err != nil {
 			return err
 		}

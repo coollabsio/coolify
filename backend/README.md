@@ -188,7 +188,7 @@ go run ./cmd/coolify api --port 8081
 - The scan settings of a team and a server open only for a user with access to the whole team.
 - The page of a Swarm destination refuses to delete it while it has resources, as the API does.
 - A destination that an application uses as an additional one cannot be deleted. PHP counts only the primary destination of an application.
-- `DELETE /applications/{uuid}/destinations/{destination_uuid}` stops the containers on the server before it removes the destination. After a failed stop it answers `409` and the destination stays. When the server does not respond, the message says that the containers may still run. The containers stay when the application uses the server with another network too.
+- `DELETE /applications/{uuid}/destinations/{destination_uuid}` cancels the deployments of the application on that destination and stops the containers on the server before it removes the destination. The page does the same. After a failed stop it answers `409` and the destination stays. When the server does not respond, the message says that the containers may still run. The containers stay when the application uses the server with another network too.
 - The `Servers` page of an application refuses a second network on a server that the application already uses, as the API does.
 - `PATCH /servers/{uuid}` tests a new private key and answers `422` without a change when it cannot connect. With a new address or port in the same request, it saves both and starts a validation.
 - The API marks an S3 storage as usable only after a connection test: `is_usable: true`, or a change of the connection of a usable storage, starts one. After a failed test it answers `422` and saves nothing.
