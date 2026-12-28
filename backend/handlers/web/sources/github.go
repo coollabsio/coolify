@@ -191,7 +191,8 @@ func githubRegistration(c *webauth.Context, app *apiwrite.Record, updates bool, 
 		manifest = inertia.P("name", shown, "organization", organization, "htmlUrl", app.Get("html_url"), "state", state, "isDev", c.App.Env == "local", "devWebhook", hook)
 	}
 	return inertia.P("showEndpointChoice", choosesEndpoint(c), "endpointOptions", endpointOptions(addresses.all()), "webhookEndpoint", addresses.first(c), "hasPublicWebhookEndpoint", addresses.public(),
-		"previewDeploymentPermissions", !form.Has("previews") || webaction.Truthy(form.Get("previews")), "githubRunners", filled(organization) && webaction.Truthy(form.Get("runners")),
+		"previewDeploymentPermissions", !form.Has("previews") || webaction.Truthy(form.Get("previews")), "deploymentStatusPermissions", !form.Has("deployments") || webaction.Truthy(form.Get("deployments")),
+		"githubRunners", filled(organization) && webaction.Truthy(form.Get("runners")),
 		"hasOrganization", filled(organization), "manifest", manifest), nil
 }
 

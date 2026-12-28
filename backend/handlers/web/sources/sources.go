@@ -40,7 +40,7 @@ type provider struct {
 }
 
 var providers = []provider{
-	{"github", "GitHub App", "", "organization", []string{"name", "organization", "api_url", "html_url", "custom_user", "custom_port", "is_system_wide", "use_for_pull_request_previews", "use_for_github_runners"}},
+	{"github", "GitHub App", "", "organization", []string{"name", "organization", "api_url", "html_url", "custom_user", "custom_port", "is_system_wide", "use_for_pull_request_previews", "use_for_github_deployments", "use_for_github_runners"}},
 	{"gitlab", "GitLab App", "/api/v4", "group_name", []string{"name", "html_url", "api_url", "custom_user", "custom_port", "is_system_wide", "group_name"}},
 	{"gitea", "Gitea / Forgejo App", "/api/v1", "organization", []string{"name", "html_url", "api_url", "custom_user", "custom_port", "is_system_wide", "organization"}},
 }
@@ -171,7 +171,7 @@ func createForms(c *webauth.Context) (inertia.Props, error) {
 	hosted := func(host string) inertia.Props { return inertia.P("html_url", host, "api_url", host+"/api/v1") }
 	forms := inertia.P("teamId", c.Team.ID,
 		"github", form("github", c.User.InstanceAdmin(), "organization", "", "html_url", "https://github.com", "api_url", "https://api.github.com",
-			"use_for_pull_request_previews", true, "use_for_github_runners", false),
+			"use_for_pull_request_previews", true, "use_for_github_deployments", true, "use_for_github_runners", false),
 		"gitlab", form("gitlab", c.User.InstanceAdmin(), "group_name", "", "html_url", "https://gitlab.com", "api_url", "https://gitlab.com/api/v4"),
 		"gitea", append(form("gitea", true, "organization", "", "html_url", "https://gitea.com", "api_url", "https://gitea.com/api/v1"),
 			inertia.P("hostedProviders", inertia.P("gitea.com", hosted("https://gitea.com"), "codeberg.org", hosted("https://codeberg.org")))...))
@@ -250,7 +250,7 @@ func (p provider) createRules(c *webauth.Context, values apiwrite.Input) []apiwr
 		presence = "required"
 	}
 	return append(append([]apiwrite.FieldRules{name, f("organization", presence, "string", organizationRule), apiURL, htmlURL}, rest...),
-		f("use_for_pull_request_previews", "required|boolean"), f("use_for_github_runners", "required|boolean"))
+		f("use_for_pull_request_previews", "required|boolean"), f("use_for_github_deployments", "required|boolean"), f("use_for_github_runners", "required|boolean"))
 }
 
 // gitURL is SafeExternalUrl::forGitSource().
@@ -327,7 +327,8 @@ func Store(c *webauth.Context) (*webauth.Response, error) {
 	target := p.path(c, "show", source.UUID())
 	if p.kind == "github" {
 		flag := map[bool]string{true: "1", false: "0"}
-		target += "?previews=" + flag[apiwrite.Bool(values.Get("use_for_pull_request_previews"))] + "&runners=" + flag[apiwrite.Bool(values.Get("use_for_github_runners"))]
+		target += "?previews=" + flag[apiwrite.Bool(values.Get("use_for_pull_request_previews"))] + "&deployments=" + flag[apiwrite.Bool(values.Get("use_for_github_deployments"))] +
+			"&runners=" + flag[apiwrite.Bool(values.Get("use_for_github_runners"))]
 	}
 	return c.JSON(http.StatusOK, inertia.P("redirect", target))
 }

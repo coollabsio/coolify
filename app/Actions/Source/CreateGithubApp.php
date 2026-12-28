@@ -17,7 +17,7 @@ class CreateGithubApp
     use AsAction;
 
     /** The field names (the Livewire properties) of the form. */
-    public const FIELDS = ['name', 'organization', 'api_url', 'html_url', 'custom_user', 'custom_port', 'is_system_wide', 'use_for_pull_request_previews', 'use_for_github_runners'];
+    public const FIELDS = ['name', 'organization', 'api_url', 'html_url', 'custom_user', 'custom_port', 'is_system_wide', 'use_for_pull_request_previews', 'use_for_github_deployments', 'use_for_github_runners'];
 
     /**
      * Trims the organization and fills an empty API URL from the HTML URL.
@@ -51,6 +51,7 @@ class CreateGithubApp
             'custom_port' => 'required|int',
             'is_system_wide' => 'required|bool',
             'use_for_pull_request_previews' => 'required|bool',
+            'use_for_github_deployments' => 'required|bool',
             'use_for_github_runners' => 'required|bool',
         ];
     }

@@ -11,6 +11,7 @@
         custom_port: number | string;
         is_system_wide: boolean;
         use_for_pull_request_previews: boolean;
+        use_for_github_deployments: boolean;
         use_for_github_runners: boolean;
     };
 
@@ -49,6 +50,7 @@
         custom_port: 22,
         is_system_wide: false,
         use_for_pull_request_previews: true,
+        use_for_github_deployments: true,
         use_for_github_runners: false,
         ...form.values,
     });
@@ -179,6 +181,8 @@
                 <div class="mt-2 flex max-w-xs flex-col gap-1">
                     <Checkbox id="use_for_pull_request_previews" label="Pull request previews" bind:checked={values.use_for_pull_request_previews}
                         helper="Deploys pull requests and posts deployment status on them." />
+                    <Checkbox id="use_for_github_deployments" label="GitHub deployments" bind:checked={values.use_for_github_deployments}
+                        helper="Shows each deployment and its status on GitHub." />
                     <Checkbox id="use_for_github_runners" label="GitHub Actions runners" bind:checked={values.use_for_github_runners}
                         helper="Runs workflow jobs on your servers. Needs an organization." />
                 </div>

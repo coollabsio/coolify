@@ -93,14 +93,14 @@ describe('account sources', function () {
             $browser->log[] = ['secret' => $secret === null ? null : strlen(Crypt::decryptString($secret))];
         });
     })->with(function () {
-        $github = ['name' => 'New <b>app', 'organization' => ' /acme/ ', 'html_url' => 'https://github.com', 'api_url' => 'https://api.github.com', 'custom_user' => 'git', 'custom_port' => 22, 'is_system_wide' => false, 'use_for_pull_request_previews' => true, 'use_for_github_runners' => false];
+        $github = ['name' => 'New <b>app', 'organization' => ' /acme/ ', 'html_url' => 'https://github.com', 'api_url' => 'https://api.github.com', 'custom_user' => 'git', 'custom_port' => 22, 'is_system_wide' => false, 'use_for_pull_request_previews' => true, 'use_for_github_deployments' => true, 'use_for_github_runners' => false];
         $gitlab = ['name' => 'New app', 'html_url' => 'https://gitlab.com/', 'api_url' => 'https://gitlab.com/api/v4/', 'custom_user' => 'git', 'custom_port' => '2222', 'is_system_wide' => false, 'group_name' => 'a/b'];
         $gitea = [...array_diff_key($gitlab, ['group_name' => 1]), 'html_url' => 'https://codeberg.org', 'api_url' => null, 'organization' => 'acme'];
         $previous = fn (string $html, ?string $api): array => ['previous' => ['html_url' => $html, 'api_url' => $api]];
 
         return [
             'github' => ['github', $github],
-            'github runners' => ['github', [...$github, 'use_for_github_runners' => true, 'use_for_pull_request_previews' => false]],
+            'github runners' => ['github', [...$github, 'use_for_github_runners' => true, 'use_for_pull_request_previews' => false, 'use_for_github_deployments' => false]],
             'github runners without an organization' => ['github', [...$github, 'organization' => '', 'use_for_github_runners' => true]],
             'github enterprise' => ['github', [...$github, 'html_url' => 'https://acme.ghe.com', ...$previous('https://github.com', 'https://api.github.com')]],
             'github own api' => ['github', [...$github, 'html_url' => 'https://git.example.com:8443', 'api_url' => 'https://api.example.com', ...$previous('https://github.com', 'https://api.github.com')]],
@@ -165,7 +165,7 @@ describe('account GitHub App', function () {
 
         return [
             'new' => [$new()],
-            'new with an organization' => [$new(['organization' => 'Acme Corp', 'name' => 'CoolifyApp Test']), 'owner', '?previews=0&runners=1'],
+            'new with an organization' => [$new(['organization' => 'Acme Corp', 'name' => 'CoolifyApp Test']), 'owner', '?previews=0&deployments=0&runners=1'],
             'new for a member' => [$new(), 'member'],
             'new with a domain' => [$new(), 'owner', '', $public(['fqdn' => 'https://coolify.example.com', 'public_ipv4' => '1.2.3.4', 'public_ipv6' => '2001:DB8::1'])],
             'new with addresses' => [$new(), 'owner', '', $public(['public_ipv4' => '1.2.3.4', 'public_ipv6' => '2001:db8::1'])],

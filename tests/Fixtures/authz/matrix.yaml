@@ -1498,7 +1498,7 @@ operations:
       guest: login
   # Creating a source needs admin in the session team. A member who owns a personal team creates it there.
   - operation: POST /sources/github
-    body: {"teamId": "{session_team}", "name": "matrix-github", "html_url": "https://github.com", "api_url": "", "custom_user": "git", "custom_port": 22, "is_system_wide": false, "use_for_pull_request_previews": true, "use_for_github_runners": false}
+    body: {"teamId": "{session_team}", "name": "matrix-github", "html_url": "https://github.com", "api_url": "", "custom_user": "git", "custom_port": 22, "is_system_wide": false, "use_for_pull_request_previews": true, "use_for_github_deployments": true, "use_for_github_runners": false}
     expect:
       owner: allow
       admin: allow

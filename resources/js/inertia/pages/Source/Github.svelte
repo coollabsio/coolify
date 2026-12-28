@@ -50,6 +50,7 @@
         webhookEndpoint: string;
         hasPublicWebhookEndpoint: boolean;
         previewDeploymentPermissions: boolean;
+        deploymentStatusPermissions: boolean;
         githubRunners: boolean;
         hasOrganization: boolean;
         manifest: { name: string; organization: string | null; htmlUrl: string; state: string; isDev: boolean; devWebhook: string | null } | null;
@@ -155,7 +156,8 @@
     let customWebhookEndpoint = $state('');
     // svelte-ignore state_referenced_locally
     let previewDeploymentPermissions = $state(String(registration?.previewDeploymentPermissions ?? true));
-    let deploymentStatusPermissions = $state('true');
+    // svelte-ignore state_referenced_locally
+    let deploymentStatusPermissions = $state(String(registration?.deploymentStatusPermissions ?? true));
     // svelte-ignore state_referenced_locally
     let githubRunners = $state(String(registration?.githubRunners ?? false));
 

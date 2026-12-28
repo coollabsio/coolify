@@ -36,6 +36,8 @@
             <div class="mt-2 flex max-w-xs flex-col gap-1">
                 <x-forms.checkbox id="use_for_pull_request_previews" label="Pull request previews"
                     helper="Deploys pull requests and posts deployment status on them." />
+                <x-forms.checkbox id="use_for_github_deployments" label="GitHub deployments"
+                    helper="Shows each deployment and its status on GitHub." />
                 <x-forms.checkbox id="use_for_github_runners" live label="GitHub Actions runners"
                     helper="Runs workflow jobs on your servers. Needs an organization." />
             </div>

@@ -358,6 +358,7 @@ class GithubAppController extends Controller
             'webhookEndpoint' => (string) $webhookEndpoint,
             'hasPublicWebhookEndpoint' => GitSourceSetupState::hasPublicWebhookEndpoint($fqdn, $ipv4, $ipv6),
             'previewDeploymentPermissions' => $request->boolean('previews', true),
+            'deploymentStatusPermissions' => $request->boolean('deployments', true),
             'githubRunners' => filled($githubApp->organization) && $request->boolean('runners'),
             'hasOrganization' => filled($githubApp->organization),
             // The manifest form of createGithubApp() in the Blade view; rendered for updaters only.
