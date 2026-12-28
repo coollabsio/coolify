@@ -111,6 +111,9 @@ class ServerTransferClaimer
      * All database writes run in one transaction so partial disable state cannot stick on failure.
      * Local SSH key cache cleanup runs after commit (filesystem; not transactional).
      *
+     * A server that is transferred already keeps the time of the transfer, its parked DNS records and, when the call
+     * has no address, the address with its trust.
+     *
      * @return array{server_uuid: string, message: string}
      */
     public function markTransferred(Server $server, ?string $exportId = null, ?string $targetInstanceUrl = null, bool $fromOwnerMarker = false): array
@@ -129,13 +132,18 @@ class ServerTransferClaimer
             }
 
             $metadata = $server->server_metadata ?? [];
+            $saved = $server->isTransferredAway() ? $metadata['transfer'] : [];
+            if ($targetInstanceUrl === null) {
+                $targetInstanceUrl = $saved['target_instance_url'] ?? null;
+                $fromOwnerMarker = $saved['claimed_by_marker'] ?? $fromOwnerMarker;
+            }
             $metadata['transfer'] = array_merge((array) data_get($metadata, 'transfer', []), [
                 'status' => 'transferred',
                 'export_id' => $exportId ?? data_get($metadata, 'transfer.export_id'),
                 'target_instance_url' => $targetInstanceUrl,
                 // Anyone who can write files on the host can write the owner marker, so its URL is not trusted.
                 'claimed_by_marker' => $fromOwnerMarker,
-                'transferred_at' => now()->toIso8601String(),
+                'transferred_at' => $saved['transferred_at'] ?? now()->toIso8601String(),
             ]);
             unset($metadata['transfer']['finish'], $metadata['transfer']['taken_back_at'], $metadata['transfer']['owner_marker_conflict']);
             $server->server_metadata = $metadata;
@@ -144,7 +152,10 @@ class ServerTransferClaimer
             $this->releaseGithubRunners($server);
 
             // Kept for a take back. Not owned, so this instance never changes or deletes them at the provider.
-            $metadata['transfer']['parked_dns_record_ids'] = app(ManagedDnsRecordCleanup::class)->parkResources($this->dnsResources($server));
+            $metadata['transfer']['parked_dns_record_ids'] = array_values(array_unique([
+                ...$saved['parked_dns_record_ids'] ?? [],
+                ...app(ManagedDnsRecordCleanup::class)->parkResources($this->dnsResources($server)),
+            ]));
             $server->server_metadata = $metadata;
             $server->save();
 

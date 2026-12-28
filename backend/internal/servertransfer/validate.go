@@ -265,6 +265,7 @@ func (v *validator) server(bundle *apiwrite.Map) {
 	v.check("server.proxy.last_saved_settings", phpvalue.At(bundle, "server", "proxy", "last_saved_settings"), "nullable", "string", `regex:/\A[0-9a-f]{32}\z/`)
 	// Line breaks would add blocks to the proxy configuration. Older servers can have any other text.
 	v.check("server.proxy.redirect_url", phpvalue.At(bundle, "server", "proxy", "redirect_url"), "nullable", "string", `not_regex:/[\x00-\x1F\x7F]/`)
+	v.check("server.detected_traefik_version", phpvalue.At(bundle, "server", "detected_traefik_version"), "nullable", "string", "max:255", `regex:/\A[A-Za-z0-9.+_-]+\z/`)
 }
 
 var resolverRule = apiwrite.F("traefik_certificate_resolver", "nullable|string|max:255", `regex:/^[A-Za-z0-9_-]+$/`)

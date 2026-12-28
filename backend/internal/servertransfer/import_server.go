@@ -21,7 +21,7 @@ func (i *importer) importServer(payload *apiwrite.Map, key *apiwrite.Record) {
 	}
 	server := i.New("server")
 	values := fields(payload, "description", "ip", "hetzner_server_id", "vultr_instance_id", "digitalocean_droplet_id", "hostinger_virtual_machine_id",
-		"proxy_error_page", "swarm_cluster")
+		"proxy_error_page", "detected_traefik_version", "swarm_cluster") // The proxy keeps running, and its default redirect file depends on the version.
 	values.Set("name", name)
 	values.Set("port", apiwrite.Int(payload.Get("port")))
 	values.Set("user", or(payload.Get("user"), "root"))

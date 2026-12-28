@@ -720,6 +720,8 @@ class ServerTransferImporter
             'digitalocean_droplet_id' => data_get($payload, 'digitalocean_droplet_id'),
             'hostinger_virtual_machine_id' => data_get($payload, 'hostinger_virtual_machine_id'),
             'proxy_error_page' => data_get($payload, 'proxy_error_page'),
+            // The proxy keeps running, and its default redirect file depends on the version.
+            'detected_traefik_version' => data_get($payload, 'detected_traefik_version'),
             'swarm_cluster' => data_get($payload, 'swarm_cluster'),
         ]);
         $server->uuid = $uuid;

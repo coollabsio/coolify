@@ -16,6 +16,7 @@ use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
+use App\Services\ServerTransfer\ServerTransferClaimer;
 use App\Services\ServerTransfer\ServerTransferExporter;
 use App\Services\ServerTransfer\ServerTransferImporter;
 use Illuminate\Database\Eloquent\Model;
@@ -146,6 +147,18 @@ test('integration tokens get a new uuid in the target team when another team has
         ->and($link->integration_token_id)->toBe($targetTokens['doppler']->id)
         ->and(Server::where('uuid', $result['server_uuid'])->firstOrFail()->settings->cloudflare_tunnel_integration_token_id)->toBe($targetTokens['cloudflare']->id)
         ->and($secretsToken->fresh()->team_id)->toBe($this->team->id);
+});
+
+test('a server that is marked as transferred again keeps the list of DNS records for a take back', function () {
+    Http::fake();
+    $record = dnsTransferRecord($this, 'app.example.com', [$this->application]);
+    $claimer = app(ServerTransferClaimer::class);
+
+    $claimer->markTransferred($this->server, targetInstanceUrl: 'https://coolify-b.test');
+    $claimer->markTransferred($this->server->fresh());
+
+    expect($record->fresh()->owned)->toBeFalse()
+        ->and($this->server->fresh()->server_metadata['transfer']['parked_dns_record_ids'])->toBe([$record->id]);
 });
 
 test('managed DNS records, their zone and references move with the resources', function () {

@@ -1684,6 +1684,35 @@ test('export refuses credentials of another team', function () {
         ->toThrow(RuntimeException::class, 'does not belong to the server team');
 });
 
+test('a transferred server keeps its default redirect file, because the same Traefik keeps running', function (string $version) {
+    $this->application->forceFill(['fqdn' => 'https://app.example.com'])->saveQuietly();
+    $this->server->forceFill(['detected_traefik_version' => $version])->saveQuietly();
+    $source = $this->server->fresh();
+    $source->proxy->set('type', 'TRAEFIK');
+    $source->proxy->set('unknown_host_status', 404);
+    $source->proxy->set('default_redirect_hash', md5($source->defaultRedirectConfiguration()));
+    $source->save();
+    $file = $source->defaultRedirectConfiguration();
+
+    $bundle = $this->exporter->export($source->fresh());
+    $this->service->forceDelete();
+    $this->application->forceDelete();
+    $this->database->forceDelete();
+    $this->server->forceDelete();
+    $result = $this->importer->import($bundle, teamId: $this->team->id);
+
+    $server = Server::where('uuid', $result['server_uuid'])->sole();
+    expect($server->defaultRedirectConfiguration())->toBe($file)
+        ->and($server->claimOutdatedDefaultRedirectRefresh())->toBeNull();
+})->with(['Traefik 2' => 'v2.11.2', 'Traefik 3' => '3.6.1']);
+
+test('the bundle rejects a Traefik version that is not a version', function () {
+    $bundle = $this->exporter->export($this->server->fresh());
+    $bundle['server']['detected_traefik_version'] = "3.6\n<b>";
+
+    expect(ServerTransferBundle::validate($bundle)['errors'])->toContain('The server.detected_traefik_version field format is invalid.');
+});
+
 test('transfer keeps maintenance mode, the server error page and swarm cluster, environment variable flags and Compose service scope, the Coolify default variables switch, and the production values in previews switch and copies', function () {
     $this->application->forceFill(['is_maintenance_enabled' => true, 'maintenance_page' => '<h1>App down</h1>'])->saveQuietly();
     $this->service->forceFill(['is_maintenance_enabled' => true, 'maintenance_page' => '<h1>Service down</h1>', 'include_coolify_default_variables' => false])->saveQuietly();

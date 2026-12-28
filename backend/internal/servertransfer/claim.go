@@ -9,6 +9,7 @@ import (
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/dns"
+	"app/internal/phpvalue"
 	"app/internal/servers"
 	"app/models"
 )
@@ -61,6 +62,8 @@ func Release(u *apiwrite.Unit, server *models.Server, targetURL string) error {
 	return err
 }
 
+// A server that is transferred already keeps the time of the transfer, its parked DNS records and, when the call has no
+// address, the address with its trust.
 func markTransferred(u *apiwrite.Unit, server *models.Server, actor *access.Principal, exportID, targetURL any, byMarker bool) (*apiwrite.Map, error) {
 	id := server.ID
 	if id == 0 {
@@ -85,11 +88,24 @@ func markTransferred(u *apiwrite.Unit, server *models.Server, actor *access.Prin
 		if exportID == nil {
 			exportID = transfer.Get("export_id")
 		}
+		saved := apiwrite.M()
+		if server.IsTransferredAway() {
+			saved = section(metadata, "transfer")
+		}
+		moved := u.Now().Format(isoTime)
+		if targetURL == nil {
+			targetURL = saved.Get("target_instance_url")
+			byMarker = byMarker || apiwrite.Bool(saved.Get("claimed_by_marker"))
+		}
+		if at, ok := saved.Get("transferred_at").(string); ok {
+			moved = at
+		}
+		kept := phpvalue.ArrayItems(saved.Get("parked_dns_record_ids"))
 		transfer.Set("status", "transferred")
 		transfer.Set("export_id", exportID)
 		transfer.Set("target_instance_url", targetURL)
 		transfer.Set("claimed_by_marker", byMarker)
-		transfer.Set("transferred_at", u.Now().Format(isoTime))
+		transfer.Set("transferred_at", moved)
 		for _, key := range []string{"finish", "taken_back_at", "owner_marker_conflict"} {
 			transfer.Delete(key)
 		}
@@ -113,7 +129,7 @@ func markTransferred(u *apiwrite.Unit, server *models.Server, actor *access.Prin
 		if err != nil {
 			return err
 		}
-		transfer.Set("parked_dns_record_ids", parked)
+		transfer.Set("parked_dns_record_ids", distinct(append(kept, parked...)))
 		return saveMetadata(u, server, metadata)
 	})
 	if err != nil {

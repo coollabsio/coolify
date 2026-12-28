@@ -74,6 +74,7 @@ func (e *exporter) serverPayload() *apiwrite.Map {
 	return apiwrite.M(
 		"uuid", e.server.UUID, "name", e.server.Name, "description", e.server.Description,
 		"ip", apiwrite.ServerIP(server), "port", port, "user", apiwrite.ServerUser(server), "proxy", proxy,
+		"detected_traefik_version", e.server.DetectedTraefikVersion,
 		"server_role", role, "is_build_server", role == "build",
 		"cloud_provider_token_uuid", uuidOf[models.CloudProviderToken](e, e.server.CloudProviderTokenID),
 		"hetzner_server_id", e.server.HetznerServerID, "vultr_instance_id", e.server.VultrInstanceID, "digitalocean_droplet_id", e.server.DigitalOceanDropletID,

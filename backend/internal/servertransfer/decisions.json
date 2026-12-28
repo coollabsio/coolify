@@ -1327,7 +1327,6 @@
             "left_out": [
                 "canvas_position",
                 "cloud_provider_token_id",
-                "detected_traefik_version",
                 "digitalocean_droplet_status",
                 "hetzner_server_status",
                 "high_disk_usage_notification_sent",
