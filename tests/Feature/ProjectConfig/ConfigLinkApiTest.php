@@ -173,6 +173,51 @@ it('hides links of another team and checks token abilities', function () {
     linkApi('POST', '/config/links', ['project' => 'acme', 'environment' => 'x', 'mode' => 'api'], $readToken)->assertForbidden();
 });
 
+it('needs the deploy ability for a link that applies changes automatically', function () {
+    $writeToken = $this->fx['user']->createToken('w', ['read', 'write'], teamId: $this->fx['team']->id)->plainTextToken;
+    $deployToken = $this->fx['user']->createToken('d', ['read', 'write', 'deploy'], teamId: $this->fx['team']->id)->plainTextToken;
+    $message = 'A link with auto_apply needs the deploy ability. Send auto_apply=false to approve each change.';
+    $body = ['project' => 'acme', 'environment' => 'production', 'mode' => 'api'];
+
+    linkApi('POST', '/config/links', $body, $writeToken)->assertForbidden()->assertJsonPath('message', $message);
+    linkApi('POST', '/config/links', ['auto_apply' => true] + $body, $writeToken)->assertForbidden();
+    expect(EnvironmentConfigLink::count())->toBe(0);
+
+    $uuid = linkApi('POST', '/config/links', ['auto_apply' => false] + $body, $writeToken)->assertCreated()->json('uuid');
+    linkApi('PATCH', "/config/links/{$uuid}", ['auto_apply' => true], $writeToken)->assertForbidden()->assertJsonPath('message', $message);
+    linkApi('PATCH', "/config/links/{$uuid}", ['auto_apply' => false], $writeToken)->assertOk();
+    expect(EnvironmentConfigLink::sole()->auto_apply)->toBeFalse();
+
+    linkApi('PATCH', "/config/links/{$uuid}", ['auto_apply' => true], $deployToken)->assertOk()->assertJsonPath('auto_apply', true);
+    // The link applies changes automatically already.
+    linkApi('PATCH', "/config/links/{$uuid}", ['auto_apply' => true], $writeToken)->assertOk();
+    linkApi('POST', '/config/links', ['environment' => 'staging'] + $body, $deployToken)->assertCreated()->assertJsonPath('auto_apply', true);
+});
+
+it('answers with the errors of an invalid stored file when a link resumes', function () {
+    $uuid = linkApiCreate();
+    $link = EnvironmentConfigLink::where('uuid', $uuid)->first();
+    EnvironmentConfigRevision::factory()->create(['link_id' => $link->id, 'status' => ConfigRevisionStatus::Failed, 'file_contents' => '{']);
+    linkApi('POST', "/config/links/{$uuid}/suspend")->assertOk();
+
+    $response = linkApi('POST', "/config/links/{$uuid}/resume")->assertUnprocessable()->assertJsonPath('message', 'The file is not valid.');
+
+    expect($response->json('errors'))->toHaveCount(1)
+        ->and($response->json('errors.0'))->toHaveKeys(['path', 'message'])
+        ->and($link->fresh()->isSuspended())->toBeTrue();
+});
+
+it('resumes a link with an invalid stored file when confirmed, and reports a failed revision', function () {
+    $uuid = linkApiCreate();
+    $link = EnvironmentConfigLink::where('uuid', $uuid)->first();
+    EnvironmentConfigRevision::factory()->create(['link_id' => $link->id, 'status' => ConfigRevisionStatus::Failed, 'file_contents' => '{']);
+    linkApi('POST', "/config/links/{$uuid}/suspend")->assertOk();
+
+    linkApi('POST', "/config/links/{$uuid}/resume?confirm=1")->assertOk()->assertJsonPath('revision.status', 'failed');
+
+    expect($link->fresh()->isSuspended())->toBeFalse();
+});
+
 it('lists revision plans without values for a token without read:sensitive', function () {
     $uuid = linkApiCreate();
     linkApi('POST', "/config/links/{$uuid}/apply", ['file' => linkApiFile(['api' => linkApiApp()])]);
@@ -202,4 +247,20 @@ it('needs the deploy ability to resume with confirm and to retry', function () {
 
     expect($link->fresh()->isSuspended())->toBeTrue()
         ->and(EnvironmentConfigRevision::where('link_id', $link->id)->count())->toBe(2);
+});
+
+it('shows the plan of a resume without values to a token without read:sensitive', function () {
+    $uuid = linkApiCreate();
+    $app = linkApiApp();
+    $app['build']['install_command'] = 'npm ci && echo marker9731';
+    linkApi('POST', "/config/links/{$uuid}/apply", ['file' => linkApiFile(['api' => $app])])->assertAccepted();
+    linkApi('POST', "/config/links/{$uuid}/suspend")->assertOk();
+    Application::where('config_key', 'api')->update(['install_command' => 'npm ci']);
+    $writeToken = $this->fx['user']->createToken('w', ['read', 'write'], teamId: $this->fx['team']->id)->plainTextToken;
+
+    $limited = linkApi('POST', "/config/links/{$uuid}/resume", [], $writeToken)->assertOk();
+
+    expect($limited->json('changes'))->not->toBeEmpty()
+        ->and($limited->getContent())->not->toContain('marker9731')
+        ->and(linkApi('POST', "/config/links/{$uuid}/resume")->assertOk()->getContent())->toContain('marker9731');
 });

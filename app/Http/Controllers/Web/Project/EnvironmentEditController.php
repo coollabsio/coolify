@@ -9,6 +9,7 @@ use App\Http\Controllers\Web\Server\Concerns\ToastsHandledErrors;
 use App\Models\Environment;
 use App\Models\Project;
 use App\Services\ProjectConfig\ConfigSyncStatus;
+use App\Services\ProjectConfig\EnvironmentConfigurationPage;
 use App\Support\ProjectBreadcrumbs;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -87,7 +88,7 @@ class EnvironmentEditController extends Controller
     private function find(Request $request, string $projectUuid, string $environmentUuid): array
     {
         $project = Project::query()
-            ->whereIn('team_id', $request->user()->teams()->pluck('teams.id'))
+            ->whereIn('team_id', $request->user()->teams->pluck('id'))
             ->where('uuid', $projectUuid)
             ->firstOrFail();
 
@@ -125,7 +126,7 @@ class EnvironmentEditController extends Controller
             'breadcrumbs' => ProjectBreadcrumbs::forEnvironment($project, $environment),
             // The "Config as code" section: the coolify.json sync state, null when no file is connected.
             'configStatus' => ConfigSyncStatus::forEnvironment($environment),
-            'configUrl' => route('project.environment.configuration', $parameters, absolute: false),
+            'configUrl' => EnvironmentConfigurationPage::url($environment, absolute: false),
         ]);
     }
 }

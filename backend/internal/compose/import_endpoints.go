@@ -8,7 +8,7 @@ import (
 // ImportEndpoints is importServiceEndpoints() of a service application, for the database migrations.
 func ImportEndpoints(s *Service, part *Part) (err error) {
 	defer recoverError(&err)
-	newServiceParser(s).importEndpoints(part)
+	newServiceParser(s).importEndpoints(part, false)
 	return nil
 }
 

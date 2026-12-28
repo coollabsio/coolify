@@ -111,7 +111,7 @@ func (p *parser) declareServiceDomains(services *php.Array, name string, section
 	}
 	environment := environmentOf(section)
 	if !part.IsDatabase {
-		p.importEndpoints(part)
+		p.importEndpoints(part, true)
 	}
 	magic := php.NewArray()
 	addMagicNames(environment, magic)
@@ -216,7 +216,7 @@ func (p *parser) buildService(s *composeService, top *topLevel, names *php.Array
 	p.provide(s, "COOLIFY_RESOURCE_UUID", p.UUID)
 	p.provide(s, "COOLIFY_CONTAINER_NAME", containerName)
 	if !part.IsDatabase {
-		p.importEndpoints(part)
+		p.importEndpoints(part, true)
 		synced := p.syncEndpointVariables(part)
 		for _, key := range synced.Keys() {
 			if s.environment.Has(key) && !strings.HasPrefix(text(s.environment.Get(key)), "$") {

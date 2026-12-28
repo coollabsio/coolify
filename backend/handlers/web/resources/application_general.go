@@ -307,10 +307,10 @@ func (p *Page) configFile(settings *models.ApplicationSetting) (inertia.Props, e
 	}
 	branch, url, hint := any(nil), any(nil), false
 	if link != nil {
-		if link.Mode == "git" {
+		url = p.configURL()
+		if url != nil && link.Mode == "git" {
 			branch = link.Branch
 		}
-		url = p.configURL()
 	} else if settings.HasUnlinkedConfigFile && p.Record.Raw("config_key") == nil {
 		linked, err := models.Exists[models.EnvironmentConfigLink](p.Unit.Ctx, "environment_id=$1", p.Environment.ID)
 		if err != nil {

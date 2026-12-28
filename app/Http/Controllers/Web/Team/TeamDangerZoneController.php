@@ -114,6 +114,6 @@ class TeamDangerZoneController extends Controller
             throw ValidationException::withMessages(['teamId' => 'The team is missing.']);
         }
 
-        return $request->user()->teams()->whereKey((int) $teamId)->firstOrFail();
+        return $request->user()->teams->findOrFail((int) $teamId);
     }
 }

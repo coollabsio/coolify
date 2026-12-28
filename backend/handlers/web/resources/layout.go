@@ -96,6 +96,10 @@ func (p *Page) ConfigLink() (any, error) {
 	if err != nil || link == nil {
 		return nil, err
 	}
+	url := p.configURL()
+	if url == nil {
+		return inertia.P("isGit", link.Mode == "git", "filePath", nil, "repository", nil, "branch", nil, "commit", nil, "url", nil), nil
+	}
 	commit := any(nil)
 	if link.LastAppliedRevisionID != nil {
 		revision, err := models.Find[models.EnvironmentConfigRevision](p.Unit.Ctx, *link.LastAppliedRevisionID)
@@ -109,7 +113,7 @@ func (p *Page) ConfigLink() (any, error) {
 		}
 	}
 	return inertia.P("isGit", link.Mode == "git", "filePath", link.FilePath, "repository", link.Repository, "branch", link.Branch,
-		"commit", commit, "url", p.configURL()), nil
+		"commit", commit, "url", url), nil
 }
 
 // templateBadge is TemplateUpdateChecker::showBadge().

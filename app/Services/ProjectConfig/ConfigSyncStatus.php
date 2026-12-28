@@ -6,6 +6,7 @@ use App\Enums\ConfigRevisionStatus;
 use App\Models\Environment;
 use App\Models\EnvironmentConfigLink;
 use App\Models\EnvironmentConfigRevision;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * The coolify.json sync state of an environment, in the words the UI shows.
@@ -13,13 +14,21 @@ use App\Models\EnvironmentConfigRevision;
 final class ConfigSyncStatus
 {
     /**
+     * The state for the current user. The message names resources of the environment, so a user who can read only some
+     * of them does not get it.
+     *
      * @return array{state: string, tone: string, label: string, needs_attention: bool, message: ?string, commit: ?string, revision_uuid: ?string}|null
      */
     public static function forEnvironment(Environment $environment): ?array
     {
         $link = $environment->relationLoaded('configLink') ? $environment->configLink : $environment->configLink()->first();
 
-        return $link === null ? null : self::forLink($link);
+        if ($link === null) {
+            return null;
+        }
+        $status = self::forLink($link);
+
+        return Gate::allows('viewConfiguration', $environment) ? $status : ['needs_attention' => false, 'message' => null] + $status;
     }
 
     /**

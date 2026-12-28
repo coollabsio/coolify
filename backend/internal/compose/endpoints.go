@@ -173,8 +173,8 @@ func (p *parser) endpointURL(part *Part, name string) (string, bool) {
 	return part.domainOf(found.key)
 }
 
-// importEndpoints gives a part with endpoints one domain for each endpoint.
-func (p *parser) importEndpoints(part *Part) {
+// importEndpoints assigns domains to endpoints. An upgrade keeps empty endpoints empty.
+func (p *parser) importEndpoints(part *Part, generateMissing bool) {
 	if part.DomainEndpoints != nil {
 		return
 	}
@@ -183,7 +183,7 @@ func (p *parser) importEndpoints(part *Part) {
 		return
 	}
 	if len(imageEndpoints(part.Image)) == 0 {
-		p.importComposeEndpoints(part, endpoints)
+		p.importComposeEndpoints(part, endpoints, generateMissing)
 		return
 	}
 	domains := php.NewArray()
@@ -194,6 +194,9 @@ func (p *parser) importEndpoints(part *Part) {
 		}
 		var domain string
 		if blank(variable.Value) {
+			if !generateMissing {
+				continue
+			}
 			domain = p.Server.generateURL(e.prefix+part.UUID, e.forceHTTPS)
 			p.updateValue(variable, &domain)
 		} else {
@@ -206,7 +209,7 @@ func (p *parser) importEndpoints(part *Part) {
 	p.saveEndpoints(part, domains)
 }
 
-func (p *parser) importComposeEndpoints(part *Part, endpoints []endpoint) {
+func (p *parser) importComposeEndpoints(part *Part, endpoints []endpoint, generateMissing bool) {
 	byPort := func(port int) *endpoint {
 		return findEndpoint(endpoints, func(e endpoint) bool { return e.port == port })
 	}
@@ -235,11 +238,14 @@ func (p *parser) importComposeEndpoints(part *Part, endpoints []endpoint) {
 		domains.Set(portless, target.key)
 	}
 	for _, e := range endpoints {
-		if !slices.Contains(domains.Values(), any(e.key)) {
+		if generateMissing && !slices.Contains(domains.Values(), any(e.key)) {
 			if domain := p.Server.generateURL(e.prefix+p.UUID, false) + e.path; !domains.Has(domain) {
 				domains.Set(domain, e.key)
 			}
 		}
+	}
+	if domains.Len() == 0 {
+		part.IsDomainRemoved = true
 	}
 	p.saveEndpoints(part, domains)
 }

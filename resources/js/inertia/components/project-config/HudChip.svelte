@@ -30,7 +30,9 @@
                 <div class="min-w-0 flex-1">
                     <p class="text-[13px] font-semibold leading-4 text-neutral-950 dark:text-fg">Managed by coolify.json</p>
                     <p class="mt-1 text-[12px] leading-4 text-neutral-600 dark:text-fg-dim">
-                        {#if configLink.isGit}
+                        {#if !configLink.url}
+                            Settings come from a coolify.json file.
+                        {:else if configLink.isGit}
                             Settings come from <code>{configLink.filePath}</code> in <span class="break-all">{configLink.repository}</span>
                             on {configLink.branch}{#if configLink.commit}, commit <code>{configLink.commit}</code>{/if}.
                             Change the file and push to update them.

@@ -41,7 +41,7 @@ class ApplicationPolicy
     public function update(User $user, Application $application): Response
     {
         if (ManagedResources::isManaged($application)) {
-            return Response::deny(ManagedResources::denyReason($application));
+            return Response::deny(ManagedResources::denyReason($application, $user));
         }
         if ($user->canAccess(AccessLevel::Write, $application)) {
             return Response::allow();

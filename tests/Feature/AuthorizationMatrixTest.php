@@ -72,7 +72,7 @@ it('gives the expected result', function (int $index, string $actorName, string 
     $actor = authzMatrixActor($actorName, $world);
 
     [$verb, $target] = explode(' ', $operation['operation'], 2);
-    $body = authzMatrixBody($operation['body'] ?? [], $actor);
+    $body = authzMatrixBody($operation['body'] ?? [], $actor, $world);
     $actual = match (true) {
         $verb === 'ui' => authzMatrixRunUiAction($target, $actor, $world),
         str_starts_with($target, '/api/') => authzMatrixResult(authzMatrixSendApi($verb, authzMatrixPath($target, $world), $body, $actor), $operation, 'api'),

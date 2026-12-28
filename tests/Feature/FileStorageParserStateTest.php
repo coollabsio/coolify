@@ -593,6 +593,8 @@ it('marks the file mounts of a service part that the Compose file does not have 
 });
 
 it('changes nothing but the status when an application from before the upgrade redeploys', function () {
+    // The container name has the time in seconds.
+    $this->freezeTime();
     $application = makeComposeApplication(TWO_FILE_COMPOSE);
     $before = applicationParser($application)->toArray();
     // Rows saved before the upgrade have no status, and a removed mount can still have a row.

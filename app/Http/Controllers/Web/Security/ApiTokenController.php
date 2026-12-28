@@ -321,6 +321,7 @@ class ApiTokenController extends Controller
     {
         return [
             'id' => $publisher->id,
+            'uuid' => $publisher->uuid,
             'name' => $publisher->name,
             'issuer' => $publisher->issuer,
             'subject' => $publisher->subject,

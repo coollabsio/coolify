@@ -65,11 +65,10 @@ func (o *Owner) managedReason() (string, error) {
 	if err != nil || len(links) == 0 || links[0].SuspendedAt != nil {
 		return "", err
 	}
-	where := "the API"
-	if links[0].Mode == "git" {
-		where = links[0].FilePath + " on " + phpvalue.OrEmpty(links[0].Branch)
-	}
-	return "Managed by coolify.json (" + where + "). Change the file, or ask a team admin to suspend the link.", nil
+	user := o.unit.Principal()
+	canRead := user != nil && user.TeamID == o.Team && user.Allows("read", o.ProjectUUID, o.EnvironmentUUID, "")
+	link := links[0]
+	return apiwrite.ManagedReason(canRead, link.Mode, link.FilePath, phpvalue.OrEmpty(link.Branch)), nil
 }
 
 var composeVariable = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)`)

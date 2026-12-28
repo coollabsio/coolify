@@ -20,7 +20,7 @@ class SelectTeamController extends Controller
         $user = auth()->user();
 
         // A team is already active, or the user has at most one team: nothing to pick.
-        if ($user->currentTeam() || $user->teams->count() <= 1) {
+        if ($user->currentTeam() || $user->teams()->count() <= 1) {
             $resolved = $user->resolveStoredTeam();
             if ($resolved) {
                 refreshSession($resolved);
@@ -30,7 +30,7 @@ class SelectTeamController extends Controller
         }
 
         return Inertia::render('Account/SelectTeam', [
-            'teams' => $user->teams->map(fn (Team $team): array => [
+            'teams' => $user->teams()->get()->map(fn (Team $team): array => [
                 'id' => $team->id,
                 'name' => $team->name,
             ])->values(),

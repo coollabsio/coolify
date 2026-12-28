@@ -29,7 +29,7 @@
             latestCompose: string;
             hunks: Hunk[];
             keep: number;
-            /** The Go server hides the Compose files from a user who can only read the service. */
+            /** A user who can only read the service does not get the Compose files. */
             composeHidden?: boolean;
             revisions: { id: number; createdAt: string; createdAtHuman: string; compose: string }[];
             urls: { dismiss: string; seed: string; apply: string; replaceAll: string; applyEditor: string; restore: string };

@@ -309,7 +309,7 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
         }
         $this->authorize('update', $application);
         $request->validate([
-            'pullRequestId' => ['required', 'integer', 'min:1'],
+            'pullRequestId' => ['required', 'integer'],
             'htmlUrl' => ['nullable', 'string'],
             'dockerTag' => ['nullable', 'string'],
         ]);
@@ -341,7 +341,7 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
         $application = $this->application($request);
         $this->authorize('deploy', $application);
         $request->validate([
-            'pullRequestId' => ['required', 'integer', 'min:1'],
+            'pullRequestId' => ['required', 'integer'],
             'forceRebuild' => ['boolean'],
         ]);
         $pullRequestId = $request->integer('pullRequestId');
@@ -391,7 +391,7 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
     {
         $application = $this->application($request);
         $this->authorize('deploy', $application);
-        $request->validate(['pullRequestId' => ['required', 'integer', 'min:1']]);
+        $request->validate(['pullRequestId' => ['required', 'integer']]);
 
         try {
             StopApplicationPreviewDeployment::run($application, $request->integer('pullRequestId'));

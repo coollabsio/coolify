@@ -177,11 +177,21 @@ func (c *Call) managedReason(res *Resource) (string, error) {
 	if err != nil || len(links) == 0 || links[0].Raw("suspended_at") != nil {
 		return "", err
 	}
-	where := "the API"
-	if links[0].Text("mode") == "git" {
-		where = links[0].Text("file_path") + " on " + links[0].Text("branch")
+	canRead := c.P.Allows("read", res.Project, res.Environment, "")
+	link := links[0]
+	return ManagedReason(canRead, link.Text("mode"), link.Text("file_path"), link.Text("branch")), nil
+}
+
+// ManagedReason names the configuration source only for readers of the whole environment.
+func ManagedReason(canRead bool, mode, path, branch string) string {
+	details := ""
+	if canRead {
+		details = " (the API)"
+		if mode == "git" {
+			details = " (" + path + " on " + branch + ")"
+		}
 	}
-	return "Managed by coolify.json (" + where + "). Change the file, or ask a team admin to suspend the link.", nil
+	return "Managed by coolify.json" + details + ". Change the file, or ask a team admin to suspend the link."
 }
 
 func (c *Call) authorizeServer(ability string, res *Resource) error {

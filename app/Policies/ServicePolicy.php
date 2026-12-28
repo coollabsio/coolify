@@ -41,7 +41,7 @@ class ServicePolicy
     public function update(User $user, Service $service): Response
     {
         if (ManagedResources::isManaged($service)) {
-            return Response::deny(ManagedResources::denyReason($service));
+            return Response::deny(ManagedResources::denyReason($service, $user));
         }
 
         return $user->canAccess(AccessLevel::Write, $service) ? Response::allow() : Response::deny();

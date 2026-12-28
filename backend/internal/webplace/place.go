@@ -214,11 +214,8 @@ func (p *Place) Managed() (string, error) {
 	if err != nil || link == nil || link.SuspendedAt != nil {
 		return "", err
 	}
-	where := "the API"
-	if link.Mode == "git" {
-		where = link.FilePath + " on " + phpvalue.OrEmpty(link.Branch)
-	}
-	return "Managed by coolify.json (" + where + "). Change the file, or ask a team admin to suspend the link.", nil
+	canRead := p.Access.Allows("read", p.Project.UUID, p.Environment.UUID, "")
+	return apiwrite.ManagedReason(canRead, link.Mode, link.FilePath, phpvalue.OrEmpty(link.Branch)), nil
 }
 
 // Parameters are the route parameters of the pages of the resource, for Context.Path.
