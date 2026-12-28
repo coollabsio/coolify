@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"app/internal/config"
+	"app/internal/database"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -77,7 +78,7 @@ func start(ctx context.Context, args []string) error {
 	defer stopFront()
 	last.Go(func() { front.supervise(fronting, container) })
 
-	db, err := sql.Open("pgx", config.Get().Database.URL)
+	db, err := database.Open(config.Get().Database.URL, database.Options{})
 	if err != nil {
 		return err
 	}
@@ -135,11 +136,15 @@ func awaitStores(ctx context.Context, db *sql.DB) error {
 	}
 	cache := redis.NewClient(options)
 	defer cache.Close()
-	database, _ := url.Parse(config.Get().Database.URL)
+	address, _ := url.Parse(config.Get().Database.URL)
+	store := "PostgreSQL at " + address.Host
+	if database.IsSQLite(config.Get().Database.URL) {
+		store = "the SQLite file"
+	}
 	for _, store := range []struct {
 		name string
 		ping func(context.Context) error
-	}{{"PostgreSQL at " + database.Host, db.PingContext}, {"Redis at " + options.Addr, func(ctx context.Context) error { return cache.Ping(ctx).Err() }}} {
+	}{{store, db.PingContext}, {"Redis at " + options.Addr, func(ctx context.Context) error { return cache.Ping(ctx).Err() }}} {
 		for attempt := 0; ; attempt++ {
 			limited, cancel := context.WithTimeout(ctx, 5*time.Second)
 			err := store.ping(limited)

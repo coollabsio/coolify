@@ -10,13 +10,13 @@ import (
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/database"
 	"app/internal/dns"
 	"app/internal/envvars"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/stopping"
 	"app/models"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Apply is ApplyEnvironmentConfigJob: it applies a planned or approved revision. One apply of a link runs at a time.
@@ -130,8 +130,8 @@ func (a *applier) fail(cause error) error {
 
 // reason is the text that the revision shows. The message of a database error can contain values of the file.
 func reason(err error) string {
-	if failed, ok := errors.AsType[*pgconn.PgError](err); ok {
-		return "The database rejected the change (SQLSTATE " + failed.Code + ")."
+	if code := database.Code(err); code != "" {
+		return "The database rejected the change (SQLSTATE " + code + ")."
 	}
 	return err.Error()
 }

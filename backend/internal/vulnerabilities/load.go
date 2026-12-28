@@ -258,11 +258,11 @@ func (l *loader) parts(resources []*resource) error {
 const (
 	latestScans = `
  WITH latest AS (
-  SELECT DISTINCT ON (i.resource_id) i.resource_id,i.id,i.deployment_queue_id FROM image_scans i
+  SELECT resource_id,id,deployment_queue_id FROM (SELECT i.resource_id,i.id,i.deployment_queue_id,row_number() OVER (PARTITION BY i.resource_id
+  ORDER BY CASE WHEN i.deployment_queue_id IS NULL THEN 1 WHEN q.status='finished' THEN 0 ELSE 2 END,
+  i.deployment_queue_id DESC,i.scanned_at DESC,i.id DESC) AS place FROM image_scans i
   LEFT JOIN application_deployment_queues q ON q.id=i.deployment_queue_id
-  WHERE i.resource_type=$1 AND i.resource_id=ANY($2) AND i.status='completed' AND (i.deployment_queue_id IS NULL OR q.pull_request_id=0)
-  ORDER BY i.resource_id,CASE WHEN i.deployment_queue_id IS NULL THEN 1 WHEN q.status='finished' THEN 0 ELSE 2 END,
-  i.deployment_queue_id DESC,i.scanned_at DESC,i.id DESC)`
+  WHERE i.resource_type=$1 AND i.resource_id=ANY($2) AND i.status='completed' AND (i.deployment_queue_id IS NULL OR q.pull_request_id=0)) ranked WHERE place=1)`
 	scanDetails = ",i.findings,i.candidates"
 	scanColumns = ` SELECT i.resource_id,i.id,i.uuid,i.image_ref,i.error_code,i.base_image_ref,i.deployment_queue_id,COALESCE(q.commit,''),i.summary,
  i.builds_image,COALESCE(t.image_rescan_days,0),i.grype_db_built_at,i.scanned_at,i.created_at,COALESCE(q.pull_request_id,0)<>0`

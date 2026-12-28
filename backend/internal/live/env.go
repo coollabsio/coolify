@@ -12,12 +12,10 @@ import (
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/config"
+	"app/internal/database"
 	"app/internal/handoff"
-	"app/internal/latetx"
 	"app/internal/outbound"
 	"app/internal/remote"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -47,13 +45,10 @@ func FromEnv() (*Deps, error) {
 		return nil, errors.New("set COOLIFY_CACHE_URL to the Laravel cache database")
 	}
 	sizeRedis(cache, pools)
-	cfg, err := pgx.ParseConfig(settings.Database.URL)
-	if err != nil || settings.Database.URL == "" {
-		return nil, errors.New("set DATABASE_URL to the PostgreSQL database")
+	db, parts, err := openParts(settings.Database.URL, connections)
+	if err != nil {
+		return nil, err
 	}
-	cfg.RuntimeParams["timezone"] = "UTC"
-	cfg.ConnectTimeout = 3 * time.Second
-	db, parts := openParts(cfg, connections)
 	d := &Deps{
 		DB: db, pools: parts, Redis: redis.NewClient(cache), CachePrefix: settings.CachePrefix,
 		Queue: queue, Key: queue.Key, Now: time.Now, Instance: Instance{Version: settings.Version, Root: settings.Paths.Root, Cloud: settings.Cloud},
@@ -82,8 +77,6 @@ func FromEnv() (*Deps, error) {
 	return d, nil
 }
 
-func openDB(cfg *pgx.ConnConfig) *sql.DB { return stdlib.OpenDB(*cfg) }
-
 // databaseConnections is the PostgreSQL limit of this process. Most slots wait for SSH and hold no connection, so Cloud
 // needs far fewer connections than slots.
 func databaseConnections(cloud bool) (int, error) {
@@ -105,16 +98,19 @@ func databaseConnections(cloud bool) (int, error) {
 // openParts divides the connections between transactions and single queries. A job with an open transaction also sends
 // single queries, so with one part, many such jobs would wait for each other forever. latetx also takes a connection only
 // at the first statement of a transaction. Without it, a unit of work keeps one during its SSH commands.
-func openParts(cfg *pgx.ConnConfig, connections int) (*sql.DB, []*sql.DB) {
-	queries, transactions := openDB(cfg), openDB(cfg)
+func openParts(address string, connections int) (*sql.DB, []*sql.DB, error) {
 	single := max(1, connections*3/8)
-	for db, limit := range map[*sql.DB]int{queries: single, transactions: connections - single} {
-		db.SetMaxOpenConns(limit)
-		// With fewer idle connections, parallel jobs open a new one for almost each query, which is slow.
-		db.SetMaxIdleConns(limit)
-		db.SetConnMaxIdleTime(time.Minute)
+	utc := map[string]string{"timezone": "UTC"}
+	transactions, err := database.Open(address, database.Options{Connections: connections - single, Settings: utc})
+	if err != nil {
+		return nil, nil, err
 	}
-	return latetx.Open(transactions, queries), []*sql.DB{transactions, queries}
+	queries, err := database.Open(address, database.Options{Connections: single, Settings: utc})
+	if err != nil {
+		transactions.Close()
+		return nil, nil, err
+	}
+	return database.Late(address, transactions, queries), []*sql.DB{transactions, queries}, nil
 }
 
 // sizeRedis lets each slot use a connection at the same time as the loops of the pools, which wait in BLPOP. The default

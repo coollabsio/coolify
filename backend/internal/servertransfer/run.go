@@ -12,13 +12,12 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/config"
+	"app/internal/database"
 	"app/internal/notify"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/models"
-
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const (
@@ -48,8 +47,8 @@ func reasonOf(err error) string {
 		return string(problem)
 	}
 	// Other errors can hold values of the bundle, so neither the user nor the log gets their text.
-	if database, ok := errors.AsType[*pgconn.PgError](err); ok {
-		log.Printf("servertransfer: database error %s in table %q, column %q, constraint %q", database.Code, database.TableName, database.ColumnName, database.ConstraintName)
+	if code := database.Code(err); code != "" {
+		log.Printf("servertransfer: database error %s in table %q, column %q, constraint %q", code, database.Table(err), database.Column(err), database.Constraint(err))
 	} else {
 		log.Printf("servertransfer: %T", err)
 	}

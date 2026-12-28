@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"app/internal/handoff"
-	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -199,7 +198,10 @@ func TestDatabaseConnections(t *testing.T) {
 		}
 	}
 	for _, limit := range []int{2, 3, 16, 64} {
-		_, parts := openParts(&pgx.ConnConfig{}, limit)
+		_, parts, err := openParts("postgres://localhost", limit)
+		if err != nil {
+			t.Fatal(err)
+		}
 		total := 0
 		for _, part := range parts {
 			n := part.Stats().MaxOpenConnections
@@ -237,11 +239,10 @@ func TestOpenTransactionsDoNotBlockTheJobs(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	cfg, err := pgx.ParseConfig(dsn)
+	db, parts, err := openParts(dsn, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, parts := openParts(cfg, 4)
 	t.Cleanup(func() {
 		for _, part := range parts {
 			part.Close()

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math/big"
 	"net/http"
 	"runtime/debug"
@@ -19,10 +20,10 @@ import (
 	"time"
 
 	"app/internal/access"
+	"app/internal/database"
 	"app/internal/handoff"
 	"app/internal/outbound"
 	"app/internal/remote"
-	"github.com/jackc/pgx/v5/pgconn"
 	"go.laravel.com/crypt"
 )
 
@@ -55,6 +56,7 @@ type Unit struct {
 	guest  *actor // The client of a request without a user.
 	cache  map[string]bool
 	after  []func(context.Context) error
+	outer  *Unit // The unit whose context this one started with.
 	audits *auditOrder
 }
 
@@ -156,12 +158,11 @@ func (s *Service) reply(w http.ResponseWriter, r *http.Request, p *access.Princi
 }
 
 func (s *Service) report(r *http.Request, err error) {
-	var pg *pgconn.PgError
 	switch {
 	case s.Debug:
 		log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
-	case errors.As(err, &pg):
-		log.Printf("%s %s failed: SQLSTATE %s", r.Method, r.Pattern, pg.Code)
+	case database.Code(err) != "":
+		log.Printf("%s %s failed: SQLSTATE %s", r.Method, r.Pattern, database.Code(err))
 	default:
 		log.Printf("%s %s failed", r.Method, r.Pattern)
 	}
@@ -189,7 +190,8 @@ func respond(w http.ResponseWriter, result *Response) {
 
 func (s *Service) unit(ctx context.Context) *Unit {
 	u := &Unit{Service: s, actor: s.actor, cache: map[string]bool{}}
-	u.Ctx = context.WithValue(s.Context(ctx), unitKey{}, u)
+	u.outer, _ = ctx.Value(unitKey{}).(*Unit)
+	u.Ctx = context.WithValue(database.WithUnit(s.Context(ctx)), unitKey{}, u)
 	return u
 }
 
@@ -231,6 +233,14 @@ func (u *Unit) begin() error {
 func (u *Unit) commit() error {
 	err := u.Tx.Commit()
 	u.Tx = nil
+	if err == nil && u.outer != nil && database.Writing(u.outer.Ctx) {
+		// The rows are saved with the outer unit, so the side effects wait for it too.
+		u.outer.after = append(u.outer.after, u.after...)
+		maps.Copy(u.outer.cache, u.cache)
+		u.after = nil
+		clear(u.cache)
+		return nil
+	}
 	// The client can disconnect, but the change is saved.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(u.Ctx), 5*time.Second)
 	defer cancel()
@@ -324,8 +334,7 @@ func (u *Unit) Savepoint(fn func() error) error {
 
 // IsUniqueViolation reports a duplicate key error.
 func IsUniqueViolation(err error) bool {
-	var pg *pgconn.PgError
-	return errors.As(err, &pg) && pg.Code == "23505"
+	return database.Code(err) == "23505"
 }
 
 // Exists is $query->exists(): c.Exists("tags WHERE team_id=$1 AND name=$2", ...).

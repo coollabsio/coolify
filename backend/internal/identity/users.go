@@ -26,8 +26,14 @@ func PersonalTeamName(user string) string {
 // CreatePersonalTeam makes the user the owner of a new personal team, or of the root team for the user 0.
 func CreatePersonalTeam(u *apiwrite.Unit, user int64, name string) (int64, error) {
 	if user == 0 {
-		_, err := u.Tx.ExecContext(u.Ctx, `WITH changed AS (UPDATE team_user SET role='owner' WHERE team_id=0 AND user_id=0 RETURNING 1)
- INSERT INTO team_user(team_id,user_id,role) SELECT 0,0,'owner' WHERE NOT EXISTS(SELECT 1 FROM changed)`)
+		result, err := u.Tx.ExecContext(u.Ctx, `UPDATE team_user SET role='owner' WHERE team_id=0 AND user_id=0`)
+		if err != nil {
+			return 0, err
+		}
+		if changed, err := result.RowsAffected(); err != nil || changed > 0 {
+			return 0, err
+		}
+		_, err = u.Tx.ExecContext(u.Ctx, `INSERT INTO team_user(team_id,user_id,role) VALUES(0,0,'owner')`)
 		return 0, err
 	}
 	team, err := models.Create[models.Team](u.Ctx, apiwrite.M("name", PersonalTeamName(name), "personal_team", true, "show_boarding", true))

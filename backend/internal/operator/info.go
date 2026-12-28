@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"app/internal/config"
+	"app/internal/database"
 	"app/internal/remote"
 )
 
@@ -48,8 +49,11 @@ func init() {
 }
 
 func about(c *Console) error {
-	var database string
-	if err := c.DB.QueryRowContext(c, `SHOW server_version`).Scan(&database); err != nil {
+	engine, version, query := "PostgreSQL", "", `SHOW server_version`
+	if database.IsSQLite(config.Get().Database.URL) {
+		engine, query = "SQLite", `SELECT sqlite_version()`
+	}
+	if err := c.DB.QueryRowContext(c, query).Scan(&version); err != nil {
 		return err
 	}
 	kind := "Self-hosted"
@@ -62,7 +66,7 @@ func about(c *Console) error {
 	}
 	app := config.Get().App
 	c.Table([]string{"Setting", "Value"}, [][]string{{"Coolify version", c.Instance.Version}, {"Instance", kind}, {"Environment", string(app.Env)}, {"URL", app.URL},
-		{"PostgreSQL", database}, {"Redis", redis}})
+		{engine, version}, {"Redis", redis}})
 	return nil
 }
 

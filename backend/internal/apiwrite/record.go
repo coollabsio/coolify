@@ -269,16 +269,16 @@ func pdo(value any) any {
 func quote(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
 
 // bind sends each value as text, as PDO does. PostgreSQL then converts it to
-// the column type.
+// the column type. A boolean is 1 or 0, which SQLite converts too.
 func bind(value any) any {
 	switch v := value.(type) {
 	case nil:
 		return nil
 	case bool:
 		if v {
-			return "true"
+			return "1"
 		}
-		return "false"
+		return "0"
 	}
 	return String(value)
 }

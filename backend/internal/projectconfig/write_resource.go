@@ -10,6 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/composestore"
+	"app/internal/database"
 	"app/internal/databases"
 	"app/internal/export"
 	"app/internal/gitsource"
@@ -17,8 +18,6 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/services"
 	"app/models"
-
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // at finds the server and the destination that the file names.
@@ -272,8 +271,7 @@ func (w *writer) lookup(kind string, id int64, repository string) (gitsource.Rep
 func refusable(repository gitsource.Repository, err error) (gitsource.Repository, error) {
 	_, clock := errors.AsType[*gitsource.ClockError](err)
 	_, connection := errors.AsType[*outbound.ConnectionError](err)
-	_, database := errors.AsType[*pgconn.PgError](err)
-	if err != nil && !clock && !connection && !database {
+	if err != nil && !clock && !connection && database.Code(err) == "" {
 		err = Refused{err.Error()}
 	}
 	return repository, err

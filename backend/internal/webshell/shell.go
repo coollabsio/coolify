@@ -241,10 +241,9 @@ func (s Shell) UnreadChanges(c *webauth.Context) (any, error) {
 	if len(tags) == 0 {
 		return 0, nil
 	}
-	var unread int
-	err := c.App.DB.QueryRowContext(c, `SELECT count(*) FROM unnest($1::text[]) tag WHERE NOT EXISTS(SELECT 1 FROM user_changelog_reads WHERE user_id=$2 AND release_tag=tag)`,
-		tags, c.User.ID).Scan(&unread)
-	return unread, err
+	var read int
+	err := c.App.DB.QueryRowContext(c, `SELECT count(DISTINCT release_tag) FROM user_changelog_reads WHERE user_id=$1 AND release_tag=ANY($2)`, c.User.ID, tags).Scan(&read)
+	return len(tags) - read, err
 }
 
 func (s Shell) Entries(now time.Time) []Entry {

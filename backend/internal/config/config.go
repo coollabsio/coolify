@@ -159,6 +159,17 @@ func stableVersion(root string) (string, error) {
 type server map[string]string
 
 func (e environment) database() (string, error) {
+	// A SQLite file has no host or user: DATABASE_URL=sqlite:/path/to/file, or DB_CONNECTION=sqlite with the path in DB_DATABASE.
+	if address := e.text("DATABASE_URL", ""); strings.HasPrefix(address, "sqlite:") {
+		return address, nil
+	}
+	if e.text("DB_CONNECTION", "pgsql") == "sqlite" {
+		path := e.text("DB_DATABASE", "")
+		if !filepath.IsAbs(path) {
+			return "", errors.New("DB_DATABASE must be the absolute path of the SQLite file")
+		}
+		return "sqlite:" + path, nil
+	}
 	if e.text("DB_CONNECTION", "pgsql") != "pgsql" {
 		return "", errors.New("the Go services need PostgreSQL")
 	}

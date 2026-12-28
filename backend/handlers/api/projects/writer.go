@@ -12,7 +12,7 @@ import (
 	"app/internal/api"
 	"app/internal/apipage"
 	"app/internal/apiwrite"
-	"github.com/jackc/pgx/v5/pgconn"
+	"app/internal/database"
 )
 
 // mutation is one change of a project or environment. The routes are enabled only on the opt-in development API.
@@ -133,8 +133,7 @@ func mutate(c *api.Context, fields map[string]*string, environment bool, run fun
 	m := &mutation{Context: c, tx: tx, fields: fields}
 	result, err := run(m, ctx)
 	if err != nil {
-		var pg *pgconn.PgError
-		if environment && errors.As(err, &pg) && pg.Code == "23505" && strings.Contains(pg.ConstraintName, "name_project_id") {
+		if environment && database.Code(err) == "23505" && strings.Contains(database.Constraint(err), "name_project_id") {
 			respond(c, duplicateEnvironment)
 		} else {
 			writeResponse(c.W, nil, errors.New("project operation failed"))

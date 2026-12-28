@@ -14,14 +14,12 @@ import (
 	"time"
 
 	"app/internal/config"
+	"app/internal/database"
 	"app/internal/inertia"
 	"app/internal/ingress"
-	"app/internal/latetx"
 	"app/internal/webauth"
 	"app/internal/webshell"
 	routes "app/routes/web"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -81,7 +79,7 @@ func Pages(run func(http.Handler) error) error {
 	if err != nil {
 		return err
 	}
-	queue, err := enableWrites(handler, db, latetx.Open(transactions, db), client)
+	queue, err := enableWrites(handler, db, database.Late(dsn, transactions, db), client)
 	if err != nil {
 		return err
 	}
@@ -92,18 +90,8 @@ func Pages(run func(http.Handler) error) error {
 // openPool opens a part of the connections to the database. Transactions and single queries have their own part, because a request
 // with an open transaction also sends single queries. With one part, a few such requests would wait for each other forever.
 func openPool(dsn string, connections int) (*sql.DB, error) {
-	cfg, err := pgx.ParseConfig(dsn)
-	if err != nil {
-		return nil, errors.New("DATABASE_URL is not valid")
-	}
 	// A page answers in 60 seconds at most. Without a limit, a few queries that wait for a lock would keep all connections.
-	cfg.RuntimeParams["statement_timeout"] = "30000"
-	cfg.ConnectTimeout = 3 * time.Second
-	db := stdlib.OpenDB(*cfg)
-	db.SetMaxOpenConns(connections)
-	db.SetMaxIdleConns(connections) // With the default of two, parallel requests open a new one for almost each query.
-	db.SetConnMaxIdleTime(time.Minute)
-	return db, nil
+	return database.Open(dsn, database.Options{Connections: connections, Settings: map[string]string{"statement_timeout": "30000"}})
 }
 
 func New(config webauth.Config, db *sql.DB, client *redis.Client, dirs webshell.Files) (*webauth.App, error) {

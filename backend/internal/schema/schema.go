@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"app/database/migrations"
+	"app/internal/database"
 	"app/internal/phpvalue"
 
 	"go.laravel.com/db"
@@ -134,11 +135,10 @@ type querier interface {
 
 // Batches gives the batch of each migration that ran, or nil when the database has no table for them.
 func Batches(ctx context.Context, db querier) (map[string]int, error) {
-	var found bool
-	if err := db.QueryRowContext(ctx, "SELECT to_regclass('migrations') IS NOT NULL").Scan(&found); err != nil || !found {
-		return nil, err
-	}
 	rows, err := db.QueryContext(ctx, "SELECT migration, batch FROM migrations")
+	if database.Code(err) == "42P01" { // undefined_table
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

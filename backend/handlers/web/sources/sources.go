@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"go.laravel.com/str"
 
 	"app/internal/apiwrite"
 	"app/internal/config"
+	"app/internal/database"
 	"app/internal/gitsource"
 	"app/internal/inertia"
 	"app/internal/phpserialize"
@@ -506,11 +506,7 @@ func answerSource(c *webauth.Context, err error) (*webauth.Response, error) {
 
 // answerProvider is answerSource for an action that asks the provider: PHP shows the text of each failure.
 func answerProvider(c *webauth.Context, err error) (*webauth.Response, error) {
-	var (
-		database *pgconn.PgError
-		abort    *webauth.Abort
-	)
-	if errors.As(err, &database) || errors.As(err, &abort) {
+	if _, abort := errors.AsType[*webauth.Abort](err); abort || database.Code(err) != "" {
 		return answerSource(c, err)
 	}
 	return webshell.AnswerToast(c, webshell.Toast("error", err.Error()))

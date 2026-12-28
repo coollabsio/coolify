@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,9 +12,9 @@ import (
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/config"
+	"app/internal/database"
 	"app/internal/handoff"
 	"app/internal/schema"
-	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -40,12 +41,11 @@ func migrate(ctx context.Context, args []string) error {
 		fmt.Println("Migration is disabled on this server.")
 		return nil
 	}
-	conn, err := schema.Open(s.Database.URL)
+	pool, run, err := migrator(s.Database.URL)
 	if err != nil {
 		return errors.New("the database settings are not valid")
 	}
-	defer conn.Close()
-	pool := conn.Pool()
+	defer pool.Close()
 	queue, err := handoff.FromEnv()
 	if err != nil {
 		return err
@@ -57,15 +57,28 @@ func migrate(ctx context.Context, args []string) error {
 	}
 	values := redis.NewClient(cache)
 	defer values.Close()
-	m := &schema.Migrator{
-		DB: conn,
-		Services: migrations.Services{
-			Write: &apiwrite.Service{
-				DB: pool, Crypt: queue.Key, Queue: queue, Clock: time.Now, Cloud: s.Cloud,
-				Effects: &access.Effects{Writer: pool, Redis: values, Prefix: s.CachePrefix},
-			},
-			Log: func(format string, args ...any) { fmt.Printf(format+"\n", args...) },
+	return run(ctx, migrations.Services{
+		Write: &apiwrite.Service{
+			DB: pool, Crypt: queue.Key, Queue: queue, Clock: time.Now, Cloud: s.Cloud,
+			Effects: &access.Effects{Writer: pool, Redis: values, Prefix: s.CachePrefix},
 		},
+		Log: func(format string, args ...any) { fmt.Printf(format+"\n", args...) },
+	})
+}
+
+// migrator returns the database of the address, and the function that brings it to the schema of this release.
+func migrator(address string) (*sql.DB, func(context.Context, migrations.Services) error, error) {
+	if database.IsSQLite(address) {
+		pool, err := database.Open(address, database.Options{})
+		return pool, func(ctx context.Context, services migrations.Services) error {
+			return schema.CreateSQLite(ctx, address, pool, services)
+		}, err
 	}
-	return m.Run(ctx)
+	conn, err := schema.Open(address)
+	if err != nil {
+		return nil, nil, err
+	}
+	return conn.Pool(), func(ctx context.Context, services migrations.Services) error {
+		return (&schema.Migrator{DB: conn, Services: services}).Run(ctx)
+	}, nil
 }

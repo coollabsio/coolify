@@ -72,7 +72,7 @@ func (e *eraser) dns(class string, id int64) {
 // volumeSchedules is volumeBackupSchedules()->each->delete(). Without it, the scheduler keeps running backups of
 // volumes that no longer exist in Coolify.
 func (e *eraser) volumeSchedules(r *stopping.Resource) {
-	e.exec(`DELETE FROM scheduled_volume_backups b USING (`+storagesOf+`) s WHERE b.backupable_type=s.type AND b.backupable_id=s.id`, r.Class, r.ID)
+	e.exec(`DELETE FROM scheduled_volume_backups WHERE (backupable_type,backupable_id) IN (SELECT v.type,v.id FROM (`+storagesOf+`) v)`, r.Class, r.ID)
 }
 
 // storagesOf selects the volumes and the file mounts of a resource, and of the parts of a service. They are in the

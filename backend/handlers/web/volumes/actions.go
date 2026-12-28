@@ -14,6 +14,7 @@ import (
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/database"
 	"app/internal/dockerconf"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
@@ -23,8 +24,6 @@ import (
 	"app/internal/webplace"
 	"app/internal/webshell"
 	"app/models"
-
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // OnMounts finds the storage block of the field "target" in the resource of the route and checks an ability on it.
@@ -105,7 +104,7 @@ func (m *mounts) findFile(id any) (*models.LocalFileVolume, error) {
 
 // failed shows the message of an exception. A failure of the database or a request that ended stays an error.
 func (m *mounts) failed(err error, show func(string) (*webauth.Response, error)) (*webauth.Response, error) {
-	if _, isDatabase := errors.AsType[*pgconn.PgError](err); isDatabase || m.Err() != nil {
+	if database.Code(err) != "" || m.Err() != nil {
 		return nil, err
 	}
 	return show(err.Error())

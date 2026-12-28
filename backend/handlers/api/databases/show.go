@@ -148,7 +148,7 @@ func ImportStatus(c *api.Context) {
 	var log string
 	if err == nil && id > 0 {
 		err = c.DB.QueryRowContext(c.R.Context(), `
-  SELECT row_to_json(import),log FROM (
+  SELECT row_to_json(import),(SELECT COALESCE(description,'') FROM activity_log WHERE id=import.id) FROM (
    SELECT id,properties->'status' AS status,properties->'exitCode' AS exit_code,NULL::text AS output,
     to_char(created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
     to_char(updated_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at,
@@ -156,7 +156,7 @@ func ImportStatus(c *api.Context) {
       THEN to_char(updated_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END AS finished_at
    FROM activity_log WHERE id=$1 AND properties->>'team_id'=$2 AND properties->>'type_uuid'=$3
    AND properties->>'operation'='database_import'
-  ) import, LATERAL (SELECT COALESCE(description,'') AS log FROM activity_log WHERE id=import.id) entry`, id, strconv.FormatInt(c.P.TeamID, 10), rec.UUID).Scan(&raw, &log)
+  ) import`, id, strconv.FormatInt(c.P.TeamID, 10), rec.UUID).Scan(&raw, &log)
 	} else {
 		err = sql.ErrNoRows
 	}

@@ -90,7 +90,7 @@ func (item resource) sources(ctx context.Context, db *sql.DB, team int64) ([]sou
 func (item resource) available(ctx context.Context, db *sql.DB, p access.Principal) ([]option, error) {
 	rows, err := db.QueryContext(ctx, `
         SELECT t.uuid,t.name,t.provider FROM integration_tokens t
-        WHERE t.team_id=$1 AND t.provider IN ('doppler','infisical','vault') AND t.capabilities::jsonb ? 'secrets'
+        WHERE t.team_id=$1 AND t.provider IN ('doppler','infisical','vault') AND t.capabilities::jsonb @> '["secrets"]'::jsonb
         AND ($2 OR EXISTS (
             SELECT 1 FROM secret_manager_links l WHERE l.integration_token_id=t.id AND l.resourceable_type=$3 AND l.resourceable_id=$4
         )) ORDER BY t.id`, p.TeamID, p.CanUseTeamCredentials(), item.model, item.id)

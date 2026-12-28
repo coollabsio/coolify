@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"app/internal/config"
+	"app/internal/database"
 	"app/internal/inertia"
 	"app/internal/webauth"
 )
@@ -32,9 +33,9 @@ type Postgres struct {
 	now           time.Time
 }
 
-// InstancePostgres is nil on Coolify Cloud, where no user can upgrade the database.
+// InstancePostgres is nil on Coolify Cloud, where no user can upgrade the database, and on an installation with SQLite.
 func InstancePostgres(c *webauth.Context) (*Postgres, error) {
-	if c.Cloud() {
+	if c.Cloud() || database.IsSQLite(config.Get().Database.URL) {
 		return nil, nil
 	}
 	var version string

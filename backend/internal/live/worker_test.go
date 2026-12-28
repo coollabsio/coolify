@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"app/internal/database"
 	"app/internal/handoff"
 	"app/internal/nophp"
-	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/crypt"
 	"go.laravel.com/queue"
@@ -36,13 +36,12 @@ func start(t *testing.T, jobs ...string) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := pgx.ParseConfig(dsn)
+	name := "live_" + strings.ToLower(rand.Text())
+	db, err := database.Open(dsn, database.Options{Connections: 100, Settings: map[string]string{"search_path": name}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := "live_" + strings.ToLower(rand.Text())
-	cfg.RuntimeParams["search_path"] = name
-	client, db := redis.NewClient(options), openDB(cfg)
+	client := redis.NewClient(options)
 	t.Cleanup(func() {
 		db.Exec(`DROP SCHEMA ` + name + ` CASCADE`)
 		db.Close()

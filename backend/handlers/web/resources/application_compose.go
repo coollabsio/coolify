@@ -12,6 +12,7 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/composestore"
+	"app/internal/database"
 	"app/internal/domains"
 	"app/internal/envvars"
 	"app/internal/loadcompose"
@@ -21,7 +22,6 @@ import (
 	"app/internal/storages"
 	"app/internal/webauth"
 	"app/models"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // parseCompose is $application->parse(). The document is nil without a Compose file.
@@ -170,8 +170,7 @@ func (e *applicationEditor) loadCompose(toast bool, directory, location any) (lo
 }
 
 func isDatabaseError(err error) bool {
-	_, refused := errors.AsType[*pgconn.PgError](err)
-	return refused || errors.Is(err, sql.ErrNoRows) || errors.Is(err, driver.ErrBadConn)
+	return database.Code(err) != "" || errors.Is(err, sql.ErrNoRows) || errors.Is(err, driver.ErrBadConn)
 }
 
 // saveServiceDomains saves the domains of the form with the names of the services in the Compose file.

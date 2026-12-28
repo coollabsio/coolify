@@ -66,7 +66,7 @@ func warnAboutTokens(ctx context.Context, d *live.Deps, _ json.RawMessage) error
 	rows, err := d.DB.QueryContext(ctx, `SELECT t.id, t.team_id::bigint FROM personal_access_tokens t
 		JOIN teams ON teams.id = t.team_id::bigint JOIN team_user m ON m.team_id = teams.id AND m.user_id = t.tokenable_id
 		WHERE t.tokenable_type = 'App\Models\User' AND `+due+`
-		AND (t.expires_at - t.created_at > interval '7 days' OR t.expires_at <= $3) GROUP BY t.id, t.team_id ORDER BY t.id`,
+		AND (t.expires_at > t.created_at + interval '7 days' OR t.expires_at <= $3) GROUP BY t.id, t.team_id ORDER BY t.id`,
 		now, now.Add(warningDays), now.Add(24*time.Hour))
 	if err != nil {
 		return err

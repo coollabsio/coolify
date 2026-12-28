@@ -46,6 +46,9 @@ func TestFixedSQLMatchesTheSchema(t *testing.T) {
 	uncounted := 0
 	for _, s := range c.found {
 		at, _ := filepath.Rel(root, s.at.String())
+		if strings.HasPrefix(at, "internal/schema/sqlite.go:") {
+			continue
+		}
 		prepared, err := conn.Prepare(t.Context(), "", s.text)
 		if err != nil {
 			if pg, ok := errors.AsType[*pgconn.PgError](err); ok {

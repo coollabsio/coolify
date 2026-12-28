@@ -57,7 +57,9 @@ func runningOf(ctx context.Context, d *live.Deps, query, host string, make func(
 		if err := rows.Scan(&r.execution, &r.UUID, &r.schedule, &r.Resource, &r.class, &r.resource); err != nil {
 			return nil, err
 		}
-		found = append(found, r)
+		if n := len(found); n == 0 || found[n-1].schedule != r.schedule { // The oldest one of each schedule.
+			found = append(found, r)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -77,7 +79,7 @@ func runningOf(ctx context.Context, d *live.Deps, query, host string, make func(
 }
 
 func runningTasks(ctx context.Context, d *live.Deps, host string) ([]*Run, error) {
-	return runningOf(ctx, d, `SELECT DISTINCT ON (t.id) e.id, e.uuid, t.id, t.name, CASE WHEN t.application_id IS NOT NULL THEN 'App\Models\Application' ELSE 'App\Models\Service' END, COALESCE(t.application_id, t.service_id, 0)
+	return runningOf(ctx, d, `SELECT e.id, e.uuid, t.id, t.name, CASE WHEN t.application_id IS NOT NULL THEN 'App\Models\Application' ELSE 'App\Models\Service' END, COALESCE(t.application_id, t.service_id, 0)
 		FROM scheduled_task_executions e JOIN scheduled_tasks t ON t.id = e.scheduled_task_id WHERE e.worker_host = $1 AND e.status = 'running' ORDER BY t.id, e.id`, host,
 		func(r *Run, class string, resource int64) (*int64, error) {
 			r.Kind, r.executions, r.lock = "scheduled_task", "scheduled_task_executions", `App\Jobs\ScheduledTaskJob:scheduled-task-`+itoa(r.schedule)
@@ -87,7 +89,7 @@ func runningTasks(ctx context.Context, d *live.Deps, host string) ([]*Run, error
 }
 
 func runningDatabaseBackups(ctx context.Context, d *live.Deps, host string) ([]*Run, error) {
-	return runningOf(ctx, d, `SELECT DISTINCT ON (b.id) e.id, e.uuid, b.id, b.uuid, b.database_type, b.database_id
+	return runningOf(ctx, d, `SELECT e.id, e.uuid, b.id, b.uuid, b.database_type, b.database_id
 		FROM scheduled_database_backup_executions e JOIN scheduled_database_backups b ON b.id = e.scheduled_database_backup_id WHERE e.worker_host = $1 AND e.status = 'running' ORDER BY b.id, e.id`, host,
 		func(r *Run, class string, resource int64) (*int64, error) {
 			r.Kind, r.executions, r.lock = "database_backup", "scheduled_database_backup_executions", `App\Jobs\DatabaseBackupJob:database-backup-`+itoa(r.schedule)
@@ -111,7 +113,7 @@ func runningDatabaseBackups(ctx context.Context, d *live.Deps, host string) ([]*
 // The archive and stream helpers have the name volume-backup-*, and the upload has volume-upload-*. Without its archive helper
 // the backup script ends, and its trap starts the containers that it stopped.
 func runningVolumeBackups(ctx context.Context, d *live.Deps, host string) ([]*Run, error) {
-	return runningOf(ctx, d, `SELECT DISTINCT ON (b.id) e.id, e.uuid, b.id, COALESCE(v.name, f.fs_path, 'Unknown storage'), b.backupable_type, b.backupable_id
+	return runningOf(ctx, d, `SELECT e.id, e.uuid, b.id, COALESCE(v.name, f.fs_path, 'Unknown storage'), b.backupable_type, b.backupable_id
 		FROM scheduled_volume_backup_executions e JOIN scheduled_volume_backups b ON b.id = e.scheduled_volume_backup_id
 		LEFT JOIN local_persistent_volumes v ON v.id = b.backupable_id AND b.backupable_type = 'App\Models\LocalPersistentVolume'
 		LEFT JOIN local_file_volumes f ON f.id = b.backupable_id AND b.backupable_type = 'App\Models\LocalFileVolume'

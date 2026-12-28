@@ -2,27 +2,20 @@
 package system
 
 import (
-	"errors"
 	"io"
 	"net/http"
 
 	"app/internal/api"
-
-	"github.com/jackc/pgx/v5/pgconn"
+	"app/internal/database"
 )
 
 func Health(c *api.Context) {
 	if c.Enabled {
-		var pending bool
-		err := c.DB.QueryRowContext(c.R.Context(), `
-            SELECT EXISTS (
-                SELECT unnest($1::text[])
-                EXCEPT SELECT migration FROM migrations
-            )`, c.Migrations).Scan(&pending)
+		done := len(c.Migrations)
+		err := c.DB.QueryRowContext(c.R.Context(), `SELECT count(DISTINCT migration) FROM migrations WHERE migration=ANY($1::text[])`, c.Migrations).Scan(&done)
 		// PHP reports a missing repository as pending, but ignores all other
 		// database errors. This endpoint checks upgrade progress, not DB liveness.
-		pgErr, _ := errors.AsType[*pgconn.PgError](err)
-		if pending || (pgErr != nil && pgErr.Code == "42P01") {
+		if done < len(c.Migrations) || database.Code(err) == "42P01" {
 			respond(c.W, http.StatusServiceUnavailable, "Database migrations are running.")
 			return
 		}

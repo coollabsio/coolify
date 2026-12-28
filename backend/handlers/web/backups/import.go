@@ -12,6 +12,7 @@ import (
 	"app/internal/access"
 	"app/internal/activity"
 	"app/internal/apiwrite"
+	"app/internal/database"
 	"app/internal/databaseimport"
 	"app/internal/inertia"
 	"app/internal/outbound"
@@ -21,8 +22,6 @@ import (
 	"app/internal/webauth"
 	"app/internal/webplace"
 	"app/models"
-
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // importPage is a standalone database or a database of a service, in any team of the user.
@@ -136,7 +135,7 @@ func (p *importPage) failed(err error) (*webauth.Response, error) {
 }
 
 func (p *importPage) message(err error) (string, error) {
-	if _, isDatabase := errors.AsType[*pgconn.PgError](err); isDatabase || p.Err() != nil {
+	if database.Code(err) != "" || p.Err() != nil {
 		return "", err
 	}
 	err = webauth.Translated(err)

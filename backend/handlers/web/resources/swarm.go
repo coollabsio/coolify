@@ -2,15 +2,14 @@ package resources
 
 import (
 	"encoding/base64"
-	"errors"
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/database"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/models"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Swarm is the section "Swarm".
@@ -87,9 +86,8 @@ func (p *Page) saved(write func() error) error {
 	if apiwrite.IsUniqueViolation(err) {
 		return webauth.Refusal("Duplicate entry found. Please use a different name.")
 	}
-	var refused *pgconn.PgError
-	if errors.As(err, &refused) && (strings.HasPrefix(refused.Code, "22") || strings.HasPrefix(refused.Code, "23")) {
-		return webauth.Refusal("The database refuses a value: " + refused.Message + ".")
+	if code := database.Code(err); strings.HasPrefix(code, "22") || strings.HasPrefix(code, "23") {
+		return webauth.Refusal("The database refuses a value: " + database.Message(err) + ".")
 	}
 	return err
 }

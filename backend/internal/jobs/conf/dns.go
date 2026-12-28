@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/database"
 	"app/internal/dns"
 	"app/internal/handoff"
 	"app/internal/live"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const releaseAttempts = 3
@@ -180,7 +180,6 @@ func configureRecord(ctx context.Context, d *live.Deps, raw json.RawMessage) err
 			message = "DNS record replaced for " + args.Hostname + ". It pointed to " + conflict.Current + ", which no other resource uses."
 			conflict = nil
 		}
-		var database *pgconn.PgError
 		switch {
 		case err == nil:
 			successful = true
@@ -191,7 +190,7 @@ func configureRecord(ctx context.Context, d *live.Deps, raw json.RawMessage) err
 			}
 			message = "Another DNS change for this hostname is still in progress. Try again later."
 			return nil
-		case ctx.Err() != nil || errors.As(err, &database):
+		case ctx.Err() != nil || database.Code(err) != "":
 			return err
 		}
 		message = err.Error()

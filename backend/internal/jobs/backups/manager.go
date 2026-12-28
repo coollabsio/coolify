@@ -269,8 +269,8 @@ func (m *manager) failInterruptedCleanups(ctx context.Context) error {
 		return err
 	}
 	for _, id := range ids {
-		teams, err := apiwrite.Column[cleanupOwner](ctx, m.DB, `UPDATE docker_cleanup_executions e SET status = 'failed', message = $2, finished_at = $3::timestamp, updated_at = $3::timestamp WHERE id = $1 AND status = 'running' AND finished_at IS NULL
-			RETURNING (SELECT json_build_object('server', s.id, 'team', t.id) FROM servers s JOIN teams t ON t.id = s.team_id WHERE s.id = e.server_id AND s.deleted_at IS NULL)`, id, interruptedMessage, phptime.DateTime(m.Now()))
+		teams, err := apiwrite.Column[cleanupOwner](ctx, m.DB, `UPDATE docker_cleanup_executions SET status = 'failed', message = $2, finished_at = $3::timestamp, updated_at = $3::timestamp WHERE id = $1 AND status = 'running' AND finished_at IS NULL
+			RETURNING (SELECT json_build_object('server', s.id, 'team', t.id) FROM servers s JOIN teams t ON t.id = s.team_id WHERE s.id = docker_cleanup_executions.server_id AND s.deleted_at IS NULL)`, id, interruptedMessage, phptime.DateTime(m.Now()))
 		if err != nil {
 			return err
 		}
