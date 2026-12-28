@@ -144,7 +144,7 @@ func backupSchedules(c *webauth.Context, u *apiwrite.Unit, storage *models.S3Sto
 			"enabled", backup.Enabled, "search", []string{lower(name), lower(kind), lower(owner), lower(backup.Frequency)}))
 	}
 	options := []inertia.Props{}
-	storages, err := models.List[models.S3Storage](u.Ctx, "name", "team_id=$1", storage.TeamID)
+	storages, err := models.ListOwned[models.S3Storage](u.Ctx, storage.TeamID, "name", "true")
 	for _, option := range storages {
 		label := option.Name
 		if !option.IsUsable {
@@ -195,7 +195,7 @@ func MoveBackup(c *webauth.Context) (*webauth.Response, error) {
 			message = toasts("error", "No change.", "The backup is already using this storage.")
 			return nil
 		}
-		target, err := models.Load[models.S3Storage](u.Ctx, "id=$1 AND team_id=$2", id, storage.TeamID)
+		target, err := models.LoadOwned[models.S3Storage](u.Ctx, storage.TeamID, "id=$2", id)
 		if err != nil {
 			return err
 		}

@@ -177,7 +177,7 @@ func ImportState(p *importPage) (*webauth.Response, error) {
 	}
 	var saved []*models.S3Storage
 	if resourcepage.UsesTeamCredentials(p.Page) {
-		if saved, err = models.List[models.S3Storage](p.Unit.Ctx, "name", "team_id=$1 AND is_usable", p.TeamID); err != nil {
+		if saved, err = models.ListOwned[models.S3Storage](p.Unit.Ctx, p.TeamID, "name", "is_usable"); err != nil {
 			return nil, err
 		}
 	}

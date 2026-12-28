@@ -215,7 +215,7 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 		if servers, err = checks.servers(); err != nil {
 			return nil, err
 		}
-		if hasKeys, err = models.Exists[models.PrivateKey](c, "team_id=$1", c.Team.ID); err != nil {
+		if hasKeys, err = models.ExistsOwned[models.PrivateKey](c, c.Team.ID, "true"); err != nil {
 			return nil, err
 		}
 	}

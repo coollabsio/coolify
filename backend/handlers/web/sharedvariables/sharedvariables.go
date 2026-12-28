@@ -454,7 +454,7 @@ func readable(u *apiwrite.Unit, v *models.SharedEnvironmentVariable) any {
 func WithVariable(level string, handler func(*variablePage) (*webauth.Response, error)) webauth.Handler {
 	return func(c *webauth.Context) (response *webauth.Response, err error) {
 		err = c.Write(func(u *apiwrite.Unit) error {
-			variable, err := models.Load[models.SharedEnvironmentVariable](u.Ctx, "team_id=$1 AND id=$2", c.Team.ID, c.Params["variable_id"])
+			variable, err := models.LoadOwned[models.SharedEnvironmentVariable](u.Ctx, c.Team.ID, "id=$2", c.Params["variable_id"])
 			if err != nil {
 				return err
 			}

@@ -177,7 +177,7 @@ func cleanupHelpers(ctx context.Context, d *live.Deps) error {
 			continue
 		}
 		if d.Instance.Cloud {
-			subscription, err := models.First[models.Subscription](d.Write.Context(ctx), "id", "team_id=$1", server.TeamID)
+			subscription, err := models.FirstOwned[models.Subscription](d.Write.Context(ctx), server.TeamID, "id", "true")
 			if err != nil {
 				return err
 			}

@@ -26,7 +26,7 @@ func (p *Page) tags() ([]*models.Tag, error) {
 // cover.
 func (p *Page) teamTags() ([]*models.Tag, error) {
 	if p.Access.WholeTeam() {
-		return models.List[models.Tag](p.Unit.Ctx, "name", "team_id=$1", p.TeamID)
+		return models.ListOwned[models.Tag](p.Unit.Ctx, p.TeamID, "name", "true")
 	}
 	projects, environments, resources := p.Access.Scope()
 	var tagged []string
@@ -35,7 +35,7 @@ func (p *Page) teamTags() ([]*models.Tag, error) {
 		tagged = append(tagged, fmt.Sprintf(`SELECT t.tag_id FROM taggables t JOIN %s r ON r.id=t.taggable_id JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
  WHERE t.taggable_type='%s' AND p.team_id=$1 AND r.deleted_at IS NULL AND (p.uuid=ANY($2) OR e.uuid=ANY($3) OR r.uuid=ANY($4))`, kind.Table, kind.Class))
 	}
-	return models.List[models.Tag](p.Unit.Ctx, "name", "team_id=$1 AND id IN ("+strings.Join(tagged, " UNION ALL ")+")", p.TeamID, projects, environments, resources)
+	return models.ListOwned[models.Tag](p.Unit.Ctx, p.TeamID, "name", "id IN ("+strings.Join(tagged, " UNION ALL ")+")", projects, environments, resources)
 }
 
 func tagsProps(p *Page) (inertia.Props, error) {
@@ -89,7 +89,7 @@ func AddTags(p *Page) (*webauth.Response, error) {
 			refuse("Invalid tag.", label+"is invalid. Min length is 2.")
 			continue
 		}
-		found, err := models.First[models.Tag](p.Unit.Ctx, "id", "team_id=$1 AND name=$2", p.TeamID, name)
+		found, err := models.FirstOwned[models.Tag](p.Unit.Ctx, p.TeamID, "id", "name=$2", name)
 		if err != nil {
 			return nil, err
 		}

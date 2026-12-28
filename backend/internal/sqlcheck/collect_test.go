@@ -68,6 +68,11 @@ var modelSinks = map[string]string{
 	"app/models.ListOwned":   "SELECT * FROM {table} WHERE ({team} AND ({3})){live}{order 2}",
 	"app/models.ExistsOwned": "SELECT 1 FROM {table} WHERE ({team} AND ({2})){live} LIMIT 1",
 
+	"app/models.DeleteWhereOwned": "DELETE FROM {table} WHERE {team} AND ({2})",
+	"app/models.CountOwned":       "SELECT count(*) FROM {table} WHERE ({team} AND ({2})){live} LIMIT 1",
+	"app/models.ValueOwned":       "SELECT {2} FROM {table} WHERE ({team} AND ({3})){live} LIMIT 1",
+	"app/models.PluckOwned":       "SELECT {2} FROM {table} WHERE ({team} AND ({4})){live}{order 3}",
+
 	"app/models.Related":     "SELECT * FROM {table} WHERE (id=ANY($1)){live}",
 	"app/models.RelatedMany": "SELECT * FROM {table} WHERE ({2}=ANY($1)){live}{order 1}",
 

@@ -99,7 +99,7 @@ func APITokens(c *webauth.Context) (*webauth.Response, error) {
 			}
 			tokens = append(tokens, props)
 		}
-		owned, err := models.List[models.TrustedPublisher](u.Ctx, "created_at DESC, id DESC", "user_id=$1 AND team_id=$2", c.User.ID, c.Team.ID)
+		owned, err := models.ListOwned[models.TrustedPublisher](u.Ctx, c.Team.ID, "created_at DESC, id DESC", "user_id=$2", c.User.ID)
 		if err != nil {
 			return err
 		}
@@ -541,7 +541,7 @@ func DeletePublisher(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return webauth.NotFound
 		}
-		publisher, err := models.Load[models.TrustedPublisher](u.Ctx, "user_id=$1 AND team_id=$2 AND id=$3", c.User.ID, c.Team.ID, id)
+		publisher, err := models.LoadOwned[models.TrustedPublisher](u.Ctx, c.Team.ID, "user_id=$2 AND id=$3", c.User.ID, id)
 		if err != nil {
 			return err
 		}

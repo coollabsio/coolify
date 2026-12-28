@@ -100,7 +100,7 @@ func Redeem(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	ownKey, err := models.Exists[models.PrivateKey](c, "id=$1 AND team_id=$2", s.PrivateKeyID, c.Team.ID)
+	ownKey, err := models.ExistsOwned[models.PrivateKey](c, c.Team.ID, "id=$2", s.PrivateKeyID)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +158,7 @@ func subscribed(c *webauth.Context, team int64) (paid bool, err error) {
 	if settings.Get().Billing.Provider != "stripe" {
 		return false, nil
 	}
-	subscription, err := models.First[models.Subscription](c, "id", "team_id=$1", team)
+	subscription, err := models.FirstOwned[models.Subscription](c, team, "id", "true")
 	if err != nil || subscription == nil {
 		return false, err
 	}

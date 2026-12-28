@@ -25,7 +25,7 @@ func scriptList(c *webauth.Context, errs *apiwrite.Errors) (*webauth.Response, e
 	list := []inertia.Props{}
 	err := c.Write(func(u *apiwrite.Unit) error {
 		// Scripts from before the uuid column get one.
-		old, err := models.List[models.CloudInitScript](u.Ctx, "id", "team_id=$1 AND uuid IS NULL", c.Team.ID)
+		old, err := models.ListOwned[models.CloudInitScript](u.Ctx, c.Team.ID, "id", "uuid IS NULL")
 		if err != nil {
 			return err
 		}
@@ -38,7 +38,7 @@ func scriptList(c *webauth.Context, errs *apiwrite.Errors) (*webauth.Response, e
 				return err
 			}
 		}
-		scripts, err := models.List[models.CloudInitScript](u.Ctx, "created_at DESC", "team_id=$1", c.Team.ID)
+		scripts, err := models.ListOwned[models.CloudInitScript](u.Ctx, c.Team.ID, "created_at DESC", "true")
 		for _, script := range scripts {
 			list = append(list, scriptProps(c, u, script).With("updatedAgo", ago(c, script.UpdatedAt, nil)))
 		}

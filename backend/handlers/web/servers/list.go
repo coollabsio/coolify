@@ -44,7 +44,7 @@ func renderIndex(c *webauth.Context, view string) (*webauth.Response, error) {
 
 // teamServers returns the servers of the current team in the order of their name.
 func teamServers(c *webauth.Context) ([]*Server, error) {
-	ids, err := models.Pluck[models.Server, int64](c, "id", "name", "team_id=$1", c.Team.ID)
+	ids, err := models.PluckOwned[models.Server, int64](c, c.Team.ID, "id", "name", "true")
 	if err != nil {
 		return nil, err
 	}

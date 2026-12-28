@@ -176,8 +176,7 @@ func terminalServers(c *apiwrite.Call, app *apiwrite.Resource) ([]*stopping.Serv
 	if primary != nil {
 		first = primary.ID
 	}
-	found, err := models.Pluck[models.Server, int64](c.Ctx, "id", "id<>$2,id",
-		"team_id=$1 AND (id=$2 OR id IN (SELECT server_id FROM additional_destinations WHERE application_id=$3))", c.P.TeamID, first, app.ID())
+	found, err := models.PluckOwned[models.Server, int64](c.Ctx, c.P.TeamID, "id", "id<>$2,id", "(id=$2 OR id IN (SELECT server_id FROM additional_destinations WHERE application_id=$3))", first, app.ID())
 	if err != nil {
 		return nil, err
 	}

@@ -78,7 +78,7 @@ func probeStorage(u *apiwrite.Unit, settingsURL string, storage *apiwrite.Record
 	rules := []apiwrite.FieldRules{EndpointRules(u, settingsURL, s, "required", storage.Get("endpoint")), f("key", "required", "string", "max:255", LoginName)}
 	if s.Type == "sftp" {
 		rules = append(rules, f("secret", "required_without:private_key_id", "nullable", "string", "max:255"),
-			f("private_key_id", "nullable", "integer", PrivateKeyRule(u, "id", "private key id", storage.Raw("team_id"))))
+			f("private_key_id", "nullable", "integer", PrivateKeyRule(u, "id", "private key id", apiwrite.Int(storage.Raw("team_id")))))
 	} else {
 		rules = append(rules, f("secret", "required", "string", "max:255"))
 	}

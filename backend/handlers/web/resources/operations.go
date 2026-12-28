@@ -113,7 +113,7 @@ func (p *Page) targetServers() (servers, builders []inertia.Props, err error) {
 }
 
 func (p *Page) targetProjects() ([]inertia.Props, error) {
-	projects, err := models.List[models.Project](p.Unit.Ctx, "LOWER(name)", "team_id=$1", p.TeamID)
+	projects, err := models.ListOwned[models.Project](p.Unit.Ctx, p.TeamID, "LOWER(name)", "true")
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +146,7 @@ func (p *Page) target(id int64) (environment *models.Environment, project *model
 	if environment, err = models.Find[models.Environment](p.Unit.Ctx, id); err != nil || environment == nil {
 		return nil, nil, err
 	}
-	if project, err = models.First[models.Project](p.Unit.Ctx, "", "id=$1 AND team_id=$2", environment.ProjectID, p.TeamID); err != nil || project == nil {
+	if project, err = models.FirstOwned[models.Project](p.Unit.Ctx, p.TeamID, "", "id=$2", environment.ProjectID); err != nil || project == nil {
 		return nil, nil, err
 	}
 	if !p.Access.OpensProject(project.UUID) || !p.Access.OpensEnvironment(project.UUID, environment.UUID) {

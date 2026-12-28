@@ -182,7 +182,7 @@ func cancelledOn(u *apiwrite.Unit, app *resourcepage.Resource, d *models.Applica
 		}
 		id = new(server.ID())
 	}
-	owned, err := models.Exists[models.Server](u.Ctx, "id=$1 AND team_id=$2", id, app.Team)
+	owned, err := models.ExistsOwned[models.Server](u.Ctx, app.Team, "id=$2", id)
 	if err != nil || !owned {
 		return nil, err
 	}

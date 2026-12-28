@@ -17,8 +17,7 @@ func ResourceConflicts(u *apiwrite.Unit, wanted []string, except *apiwrite.Recor
 		keys[conflictKey(withoutSlash(domain))] = true
 	}
 	conflicts := []any{}
-	const inTeam = "(SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1)"
-	applications, err := models.List[models.Application](u.Ctx, "id", "environment_id IN "+inTeam+" AND uuid<>$2", team, except.UUID())
+	applications, err := models.ListOwned[models.Application](u.Ctx, team, "id", "uuid<>$2", except.UUID())
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +38,7 @@ func ResourceConflicts(u *apiwrite.Unit, wanted []string, except *apiwrite.Recor
 			conflicts = append(conflicts, conflict)
 		}
 	}
-	parts, err := models.List[models.ServiceApplication](u.Ctx, "id", "fqdn<>'' AND service_id IN (SELECT id FROM services WHERE deleted_at IS NULL AND environment_id IN "+inTeam+") AND uuid<>$2", team, except.UUID())
+	parts, err := models.ListOwned[models.ServiceApplication](u.Ctx, team, "id", "service_id IN (SELECT id FROM services WHERE deleted_at IS NULL) AND uuid<>$2 AND fqdn<>''", except.UUID())
 	if err != nil {
 		return nil, err
 	}

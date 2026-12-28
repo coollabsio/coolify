@@ -22,7 +22,7 @@ func conflictKey(s *servers.Server) string { return "cloudflare-tunnel-dns-confl
 
 // tunnelTokens lists the Cloudflare tokens of the team of the server that can manage tunnels.
 func tunnelTokens(u *apiwrite.Unit, s *servers.Server) ([]*models.IntegrationToken, error) {
-	tokens, err := models.List[models.IntegrationToken](u.Ctx, "name", "team_id=$1 AND provider='cloudflare'", s.TeamID)
+	tokens, err := models.ListOwned[models.IntegrationToken](u.Ctx, s.TeamID, "name", "provider='cloudflare'")
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +64,7 @@ func renderTunnel(c *webauth.Context, errs inertia.Props, keepConflict bool) (*w
 		for _, token := range tokens {
 			options = append(options, inertia.P("value", token.ID, "label", token.Name))
 		}
-		connected, err = models.Exists[models.IntegrationToken](u.Ctx, "team_id=$1 AND provider='cloudflare'", s.TeamID)
+		connected, err = models.ExistsOwned[models.IntegrationToken](u.Ctx, s.TeamID, "provider='cloudflare'")
 		return err
 	}); err != nil {
 		return nil, err

@@ -310,7 +310,7 @@ func (m *manager) volumeBackup(ctx context.Context, b *scheduled) error {
 	if !s.functional {
 		reason = "server_not_functional"
 	} else if m.Instance.Cloud && b.team != 0 {
-		paid, err := models.Pluck[models.Subscription, bool](m.Write.Context(ctx), "stripe_invoice_paid", "id LIMIT 1", "team_id = $1", b.team)
+		paid, err := models.PluckOwned[models.Subscription, bool](m.Write.Context(ctx), b.team, "stripe_invoice_paid", "id LIMIT 1", "true")
 		if err != nil {
 			return err
 		}

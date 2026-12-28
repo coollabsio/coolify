@@ -127,7 +127,7 @@ func (c *Console) subscriptionsOf(billing hooks.Billing, email string, plans []a
 			continue
 		}
 		deleted = append(deleted, plan.ID)
-		found, err := models.Pluck[models.Subscription, string](c, "stripe_customer_id", "", "team_id=$1 AND stripe_customer_id IS NOT NULL", plan.ID)
+		found, err := models.PluckOwned[models.Subscription, string](c, plan.ID, "stripe_customer_id", "", "stripe_customer_id IS NOT NULL")
 		if err != nil {
 			return nil, err
 		}

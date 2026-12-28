@@ -136,7 +136,7 @@ func providerTokens(c *apiwrite.Call, server *apiwrite.Record) error {
 			continue
 		}
 		linked = true
-		found, err := models.Exists[models.CloudProviderToken](c.Ctx, "team_id=$1 AND provider=$2", server.Raw("team_id"), provider[0])
+		found, err := models.ExistsOwned[models.CloudProviderToken](c.Ctx, apiwrite.Int(server.Raw("team_id")), "provider=$2", provider[0])
 		if err != nil {
 			return err
 		}

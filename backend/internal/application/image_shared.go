@@ -13,7 +13,7 @@ func SharedImage(u *apiwrite.Unit, app *apiwrite.Record, team int64) (string, er
 	if !pushesImage(image, app.Text("build_pack")) {
 		return "", nil
 	}
-	applications, err := models.List[models.Application](u.Ctx, "ctid", inTeam+" AND id<>$2", team, app.ID())
+	applications, err := models.ListOwned[models.Application](u.Ctx, team, "ctid", "id<>$2", app.ID())
 	if err != nil {
 		return "", err
 	}

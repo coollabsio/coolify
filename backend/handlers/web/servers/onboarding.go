@@ -176,7 +176,7 @@ func (o *onboarding) ownKey(id *int64) (*models.PrivateKey, error) {
 	if id == nil {
 		return nil, nil
 	}
-	return models.First[models.PrivateKey](o.c, "", "id=$1 AND team_id=$2", *id, o.c.Team.ID)
+	return models.FirstOwned[models.PrivateKey](o.c, o.c.Team.ID, "", "id=$2", *id)
 }
 
 // server is the server of the progress: the server that runs Coolify, or a server of the team. It is nil without one.
@@ -196,7 +196,7 @@ func (o *onboarding) server() (*Server, error) {
 		}
 		return s, s.Authorize(o.c)
 	case o.state.serverType == "remote" && id != 0:
-		if known, err := models.Exists[models.Server](o.c, "id=$1 AND team_id=$2", id, o.c.Team.ID); err != nil || !known {
+		if known, err := models.ExistsOwned[models.Server](o.c, o.c.Team.ID, "id=$2", id); err != nil || !known {
 			return nil, err
 		}
 		return Load(o.c, o.c.App.DB, id)
@@ -370,7 +370,7 @@ func connection(reachable bool, attempts int64, activityURL any) inertia.Props {
 func (o *onboarding) providers() (inertia.Props, error) {
 	out := inertia.Props{}
 	for _, p := range [][3]string{{"hetzner", "hetzner", "Hetzner"}, {"vultr", "vultr", "Vultr"}, {"digital-ocean", "digitalocean", "DigitalOcean"}, {"hostinger", "hostinger", "Hostinger"}} {
-		list, err := models.List[models.CloudProviderToken](o.c, "id", "team_id=$1 AND provider=$2", o.c.Team.ID, p[1])
+		list, err := models.ListOwned[models.CloudProviderToken](o.c, o.c.Team.ID, "id", "provider=$2", p[1])
 		if err != nil {
 			return nil, err
 		}
@@ -650,7 +650,7 @@ func (o *onboarding) chooseProject(form apiwrite.Input) (*webauth.Response, erro
 	found := false
 	if id != nil {
 		var err error
-		if found, err = models.Exists[models.Project](o.c, "id=$1 AND team_id=$2", *id, o.c.Team.ID); err != nil {
+		if found, err = models.ExistsOwned[models.Project](o.c, o.c.Team.ID, "id=$2", *id); err != nil {
 			return nil, err
 		}
 	}

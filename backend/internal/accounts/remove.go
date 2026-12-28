@@ -64,7 +64,7 @@ func PlanRemoval(u *apiwrite.Unit, user int64) ([]TeamPlan, error) {
 }
 
 func (p *TeamPlan) contents(u *apiwrite.Unit) error {
-	list, err := models.List[models.Server](u.Ctx, "id", "team_id=$1", p.ID)
+	list, err := models.ListOwned[models.Server](u.Ctx, p.ID, "id", "true")
 	if err != nil {
 		return err
 	}

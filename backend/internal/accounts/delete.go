@@ -135,7 +135,7 @@ func transfer(u *apiwrite.Unit, m membership, user int64) (bool, error) {
 
 // paysAlone tells that the team has a running subscription, which can be the one of the user.
 func paysAlone(u *apiwrite.Unit, team int64) (bool, error) {
-	return models.Exists[models.Subscription](u.Ctx, `team_id=$1 AND stripe_customer_id<>'' AND stripe_subscription_id<>'' AND stripe_invoice_paid`, team)
+	return models.ExistsOwned[models.Subscription](u.Ctx, team, `stripe_customer_id<>'' AND stripe_subscription_id<>'' AND stripe_invoice_paid`)
 }
 
 func leave(u *apiwrite.Unit, m membership, _ int64) (bool, error) {

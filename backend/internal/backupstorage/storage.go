@@ -64,7 +64,7 @@ func (s *Storage) loadLogin(u *apiwrite.Unit, row *models.S3Storage) error {
 	if row.PrivateKeyID == nil {
 		return nil
 	}
-	key, err := models.Load[models.PrivateKey](u.Ctx, "id=$1 AND team_id=$2 AND NOT is_git_related", *row.PrivateKeyID, s.team)
+	key, err := models.LoadOwned[models.PrivateKey](u.Ctx, s.team, "id=$2 AND NOT is_git_related", *row.PrivateKeyID)
 	if err != nil {
 		return err
 	}

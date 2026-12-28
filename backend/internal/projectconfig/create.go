@@ -35,7 +35,7 @@ func GitAttributes(c *apiwrite.Call, data apiwrite.Input) (*apiwrite.Map, error)
 	case "public":
 		return attributes, nil
 	case "deploy_key":
-		key, err := models.Load[models.PrivateKey](c.Ctx, "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
+		key, err := models.LoadOwned[models.PrivateKey](c.Ctx, c.P.TeamID, "uuid=$2", uuid)
 		if err != nil {
 			return nil, err
 		}

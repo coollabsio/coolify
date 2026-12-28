@@ -70,7 +70,7 @@ func checkStorage(in apiwrite.Input, allowed []string, rules []apiwrite.FieldRul
 // the request changes neither.
 func sftpLogin(c *apiwrite.Call, in apiwrite.Input, current string) (*apiwrite.Map, error) {
 	if in.Filled("private_key_uuid") {
-		id, err := models.Value[models.PrivateKey, int64](c.Ctx, "id", "team_id=$1 AND NOT is_git_related AND uuid=$2", c.P.TeamID, in.Text("private_key_uuid"))
+		id, err := models.ValueOwned[models.PrivateKey, int64](c.Ctx, c.P.TeamID, "id", "NOT is_git_related AND uuid=$2", in.Text("private_key_uuid"))
 		return apiwrite.M("private_key_id", id, "secret", ""), err
 	}
 	if in.Filled("secret") {

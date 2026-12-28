@@ -89,7 +89,7 @@ type canvasTag struct {
 }
 
 func (c *canvasAPI) tags() ([]canvasTag, error) {
-	tags, err := models.List[models.Tag](c, "name", "team_id=$1", c.Team.ID)
+	tags, err := models.ListOwned[models.Tag](c, c.Team.ID, "name", "true")
 	var out []canvasTag
 	for _, tag := range tags {
 		out = append(out, canvasTag{tag.ID, tag.UUID, tag.Name})

@@ -71,7 +71,7 @@ func integrationList(c *webauth.Context, errs inertia.Props) (*webauth.Response,
 	}
 	list := []inertia.Props{}
 	err := c.Write(func(u *apiwrite.Unit) error {
-		tokens, err := models.List[models.IntegrationToken](u.Ctx, "created_at DESC", "team_id=$1", c.Team.ID)
+		tokens, err := models.ListOwned[models.IntegrationToken](u.Ctx, c.Team.ID, "created_at DESC", "true")
 		if err != nil {
 			return err
 		}

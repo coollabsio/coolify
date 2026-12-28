@@ -138,7 +138,7 @@ func (e stripeEvent) role(ctx context.Context, team int64, user string) (role st
 // store creates the subscription of a team, or changes it when update is set.
 func (e stripeEvent) store(ctx context.Context, team int64, update bool, pairs ...any) (subscription *models.Subscription, err error) {
 	err = e.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		if subscription, err = models.First[models.Subscription](u.Ctx, "id", "team_id=$1", team); err != nil {
+		if subscription, err = models.FirstOwned[models.Subscription](u.Ctx, team, "id", "true"); err != nil {
 			return err
 		}
 		values := apiwrite.M(pairs...)

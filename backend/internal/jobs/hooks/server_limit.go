@@ -46,7 +46,7 @@ func enforceServerLimit(ctx context.Context, d *live.Deps, team int64) error {
 			return live.ErrMissingModel
 		}
 		// A server that moved to another instance uses no slot.
-		servers, err = models.List[models.Server](u.Ctx, "id", "team_id=$1 AND (server_metadata#>>'{transfer,status}') IS DISTINCT FROM 'transferred'", team)
+		servers, err = models.ListOwned[models.Server](u.Ctx, team, "id", "(server_metadata#>>'{transfer,status}') IS DISTINCT FROM 'transferred'")
 		if err != nil || !d.Instance.Cloud || team == 0 {
 			return err
 		}

@@ -37,7 +37,7 @@ func FindOwner(c *webauth.Context) (*Owner, error) {
 	}
 	if uuid := c.Params["server_uuid"]; uuid != "" {
 		o.Scope, o.UUID = "server", uuid
-		server, err := models.First[models.Server](c, "", "team_id=$1 AND uuid=$2", c.Team.ID, uuid)
+		server, err := models.FirstOwned[models.Server](c, c.Team.ID, "", "uuid=$2", uuid)
 		if err != nil {
 			return nil, err
 		}

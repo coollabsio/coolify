@@ -169,7 +169,7 @@ func (s *store) resource() (*compose.Resource, error) {
 		kind string
 		id   int64
 	}{{"team", s.owner.Team}, {"project", s.owner.Project}, {"environment", s.owner.Environment}, {"server", *s.owner.Server}} {
-		shared, err := models.List[models.SharedEnvironmentVariable](u.Ctx, "id", "type=$1 AND team_id=$2 AND "+scope.kind+"_id=$3", scope.kind, s.owner.Team, scope.id)
+		shared, err := models.ListOwned[models.SharedEnvironmentVariable](u.Ctx, s.owner.Team, "id", "type=$2 AND "+scope.kind+"_id=$3", scope.kind, scope.id)
 		if err != nil {
 			return nil, err
 		}

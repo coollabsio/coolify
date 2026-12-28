@@ -82,7 +82,7 @@ func (d Destinations) Requested(u *apiwrite.Unit, team int64, in apiwrite.Input,
 	if strings.TrimSpace(primary) != "" && !slices.Contains(uuids, primary) {
 		return nil, true, InvalidField{"s3_storage_uuid", "The s3_storage_uuid must be one of the s3_storage_uuids."}
 	}
-	storages, err = models.List[models.S3Storage](u.Ctx, "name,id", "team_id=$1 AND uuid=ANY($2)", team, uuids)
+	storages, err = models.ListOwned[models.S3Storage](u.Ctx, team, "name,id", "uuid=ANY($2)", uuids)
 	if err != nil {
 		return nil, true, err
 	}

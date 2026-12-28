@@ -353,7 +353,7 @@ func cancelDeployment(c *call) (*response, error) {
 
 func (c *call) finishCancel(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue, app *apiwrite.Record) error {
 	var server *int64
-	if owned, err := models.Exists[models.Server](u.Ctx, "id=$1 AND team_id=$2", deployment.ServerID, c.p.TeamID); err != nil {
+	if owned, err := models.ExistsOwned[models.Server](u.Ctx, c.p.TeamID, "id=$2", deployment.ServerID); err != nil {
 		return err
 	} else if owned {
 		server = deployment.ServerID

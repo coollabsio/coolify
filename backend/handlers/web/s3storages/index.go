@@ -40,7 +40,7 @@ func Index(c *webauth.Context) (*webauth.Response, error) { return list(c, false
 func list(c *webauth.Context, withKeys bool) (*webauth.Response, error) {
 	storages := []inertia.Props{}
 	err := c.Write(func(u *apiwrite.Unit) error {
-		records, err := models.List[models.S3Storage](u.Ctx, "name", "team_id=$1", c.Team.ID)
+		records, err := models.ListOwned[models.S3Storage](u.Ctx, c.Team.ID, "name", "true")
 		for _, storage := range records {
 			description := phpvalue.OrEmpty(storage.Description)
 			if !apiwrite.Bool(description) {
@@ -84,7 +84,7 @@ func createProps(c *webauth.Context) inertia.Props {
 func privateKeys(c *webauth.Context) ([]inertia.Props, error) {
 	options := []inertia.Props{}
 	err := c.Write(func(u *apiwrite.Unit) error {
-		keys, err := models.List[models.PrivateKey](u.Ctx, "name", "team_id=$1 AND NOT is_git_related", c.Team.ID)
+		keys, err := models.ListOwned[models.PrivateKey](u.Ctx, c.Team.ID, "name", "NOT is_git_related")
 		for _, key := range keys {
 			options = append(options, inertia.P("value", key.ID, "label", key.Name, "publicKey", sshkeys.PublicKey(key.PrivateKey.Text(u.Crypt))))
 		}

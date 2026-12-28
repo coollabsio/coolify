@@ -23,7 +23,7 @@ type providerToken struct {
 
 // providerToken gives nil when the team has no such token for the provider.
 func (s *Server) providerToken(c *webauth.Context, provider string, id int64) (*providerToken, error) {
-	token, err := models.First[models.CloudProviderToken](c, "", "id=$1 AND team_id=$2 AND provider=$3", id, s.TeamID, provider)
+	token, err := models.FirstOwned[models.CloudProviderToken](c, s.TeamID, "", "id=$2 AND provider=$3", id, provider)
 	if err != nil || token == nil {
 		return nil, err
 	}

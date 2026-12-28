@@ -254,7 +254,7 @@ func tearDown(u *apiwrite.Unit, s *servers.Server, server *models.Server, settin
 		}
 	}
 	name := tunnelName(s.UUID)
-	token, err := models.Load[models.IntegrationToken](u.Ctx, "team_id=$1 AND id=$2", s.TeamID, settings.CloudflareTunnelIntegrationTokenID)
+	token, err := models.LoadOwned[models.IntegrationToken](u.Ctx, s.TeamID, "id=$2", settings.CloudflareTunnelIntegrationTokenID)
 	if err != nil {
 		return nil, err
 	}

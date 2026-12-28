@@ -239,7 +239,7 @@ func (i *importer) teamVariables(list []any) {
 	for _, value := range list {
 		variable := asMap(value)
 		key := text1(variable.Get("key"))
-		if must(models.Exists[models.SharedEnvironmentVariable](i.Ctx, "type='team' AND team_id=$1 AND key=$2", i.Team, key)) {
+		if must(models.ExistsOwned[models.SharedEnvironmentVariable](i.Ctx, i.Team, "type='team' AND key=$2", key)) {
 			i.warn("Team shared variable %s already exists on this instance. It keeps its value here, which can differ from the value on the source instance.", key)
 			continue
 		}
@@ -258,7 +258,7 @@ func (i *importer) sharedVariable(variable *apiwrite.Map, kind, column string, i
 
 func (i *importer) project(payload *apiwrite.Map) {
 	uuid := i.wanted(payload)
-	project := must(models.First[models.Project](i.Ctx, "id", "uuid=$1 AND team_id=$2", uuid, i.Team))
+	project := must(models.FirstOwned[models.Project](i.Ctx, i.Team, "id", "uuid=$2", uuid))
 	if project == nil {
 		name := payload.Get("name")
 		if !apiwrite.Bool(name) {

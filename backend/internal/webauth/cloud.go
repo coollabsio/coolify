@@ -25,7 +25,7 @@ func (c *Context) Plan() (Plan, error) {
 		return Plan{}, nil
 	}
 	if c.plan == nil || c.planOf != c.Team.ID {
-		subscription, err := models.First[models.Subscription](c, "id", "team_id=$1", c.Team.ID)
+		subscription, err := models.FirstOwned[models.Subscription](c, c.Team.ID, "id", "true")
 		if err != nil {
 			return Plan{}, err
 		}

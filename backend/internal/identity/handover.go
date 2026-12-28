@@ -53,7 +53,7 @@ func RemoveAccess(u *apiwrite.Unit, user int64, reason, now string) (*RemovedAcc
 		return nil, err
 	}
 	for _, team := range teams {
-		if _, err := models.DeleteWhere[models.TeamInvitation](u.Ctx, "team_id=$1", team); err != nil {
+		if _, err := models.DeleteWhereOwned[models.TeamInvitation](u.Ctx, team, "true"); err != nil {
 			return nil, err
 		}
 		members, err := IDs(u, `SELECT user_id FROM team_user WHERE team_id=$1 AND user_id<>$2 ORDER BY user_id`, team, user)

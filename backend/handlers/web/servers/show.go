@@ -187,7 +187,7 @@ func tenths(value float64) string { return strconv.FormatFloat(rounded(value), '
 
 // linkableProviders is LinkServerCloudProvider::linkable().
 func (s *Server) linkableProviders(c *webauth.Context) ([]inertia.Props, error) {
-	list, err := models.List[models.CloudProviderToken](c, "", "team_id=$1", s.TeamID)
+	list, err := models.ListOwned[models.CloudProviderToken](c, s.TeamID, "", "true")
 	if err != nil {
 		return nil, err
 	}

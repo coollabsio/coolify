@@ -79,14 +79,14 @@ func (b billing) ended(ctx context.Context, team int64, subscription *models.Sub
 	var servers []int64
 	paying := false
 	err := b.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		all, err := models.List[models.Subscription](u.Ctx, "id", "team_id=$1", team)
+		all, err := models.ListOwned[models.Subscription](u.Ctx, team, "id", "true")
 		if err != nil {
 			return err
 		}
 		for _, other := range all {
 			paying = paying || isPaying(other)
 		}
-		servers, err = models.Pluck[models.Server, int64](u.Ctx, "id", "id", "team_id=$1", team)
+		servers, err = models.PluckOwned[models.Server, int64](u.Ctx, team, "id", "id", "true")
 		return err
 	})
 	if err != nil || paying {

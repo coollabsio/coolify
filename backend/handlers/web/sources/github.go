@@ -222,7 +222,7 @@ func UpdateGithub(c *webauth.Context) (*webauth.Response, error) {
 		invalid = values.Validate(nil, f("name", "required|string"), f("organization", "nullable", "string", organizationRule), f("apiUrl", "required", "string", "url", safe),
 			f("htmlUrl", "required", "string", "url", safe), f("customUser", "required|string"), f("customPort", "required|integer"), f("appId", "nullable|integer"),
 			f("installationId", "nullable|integer"), f("clientId", "nullable|string"), f("clientSecret", "nullable|string"), f("webhookSecret", "nullable|string"),
-			f("isSystemWide", "required|boolean"), f("privateKeyId", "nullable", "integer", teamKeyRule(u, app.Raw("team_id"))))
+			f("isSystemWide", "required|boolean"), f("privateKeyId", "nullable", "integer", teamKeyRule(u, apiwrite.Int(app.Raw("team_id")))))
 		if invalid.Any() {
 			return nil
 		}
@@ -359,7 +359,7 @@ func syncGithubName(c *webauth.Context, app *apiwrite.Record, appID, keyID any) 
 		if err := models.Update(u.Ctx, app, apiwrite.M("app_id", appID, "private_key_id", keyID, "name", slug)); err != nil {
 			return err
 		}
-		key, err := models.Load[models.PrivateKey](u.Ctx, "id=$1 AND team_id=$2", keyID, app.TeamID)
+		key, err := models.LoadOwned[models.PrivateKey](u.Ctx, app.TeamID, "id=$2", keyID)
 		if err != nil || key == nil {
 			return err
 		}
@@ -390,7 +390,7 @@ func SyncGithubName(c *webauth.Context) (*webauth.Response, error) {
 	if appID == 0 {
 		return answer("error", "App ID is required before synchronizing the GitHub App name.", nil)
 	}
-	known, err := models.Exists[models.PrivateKey](c, "id=$1 AND team_id=$2", keyID, app.Raw("team_id"))
+	known, err := models.ExistsOwned[models.PrivateKey](c, apiwrite.Int(app.Raw("team_id")), "id=$2", keyID)
 	if err != nil {
 		return nil, err
 	}

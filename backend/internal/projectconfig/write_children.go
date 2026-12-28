@@ -243,7 +243,7 @@ func (w *writer) backups(owner *apiwrite.Record, desired any) error {
 func (w *writer) tags(owner *apiwrite.Record, desired any) error {
 	ids := []int64{}
 	for _, name := range texts(cast(desired)) {
-		tag, err := models.First[models.Tag](w.Ctx, "id", "team_id=$1 AND name=$2", w.Link.Team, name)
+		tag, err := models.FirstOwned[models.Tag](w.Ctx, w.Link.Team, "id", "name=$2", name)
 		if err != nil {
 			return err
 		}

@@ -132,7 +132,7 @@ func DeleteEmptyTeam(u *apiwrite.Unit, id, user int64) error {
 	} else if !owner {
 		return webaction.Refusal("Only team owners can delete a team.")
 	}
-	applications, err := models.List[models.Application](u.Ctx, "id", `environment_id IN (SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1) AND deleted_at IS NULL`, id)
+	applications, err := models.ListOwned[models.Application](u.Ctx, id, "id", "true")
 	if err != nil {
 		return err
 	}
@@ -145,7 +145,7 @@ func DeleteEmptyTeam(u *apiwrite.Unit, id, user int64) error {
 			return webaction.Refusal("Stop all running applications before deleting this team.")
 		}
 	}
-	if servers, err := models.Exists[models.Server](u.Ctx, "team_id=$1", id); err != nil {
+	if servers, err := models.ExistsOwned[models.Server](u.Ctx, id, "true"); err != nil {
 		return err
 	} else if servers {
 		return webaction.Refusal("Delete all team servers before deleting this team.")

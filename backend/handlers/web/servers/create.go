@@ -120,7 +120,7 @@ func named(c *webauth.Context, id, label, query string) ([]inertia.Props, error)
 }
 
 func cloudProps(c *webauth.Context, kind newServerKind, chosen, scanImages string) (any, error) {
-	list, err := models.List[models.CloudProviderToken](c, "id", "team_id=$1 AND provider=$2", c.Team.ID, kind.provider)
+	list, err := models.ListOwned[models.CloudProviderToken](c, c.Team.ID, "id", "provider=$2", kind.provider)
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +230,7 @@ func ownKey(c *webauth.Context) apiwrite.RuleFunc {
 		if err != nil {
 			return nil
 		}
-		if found, err := models.Exists[models.PrivateKey](c, "id=$1 AND team_id=$2", id, c.Team.ID); err == nil && found {
+		if found, err := models.ExistsOwned[models.PrivateKey](c, c.Team.ID, "id=$2", id); err == nil && found {
 			return nil
 		}
 		return []string{"The selected Private Key is invalid."}
@@ -338,7 +338,7 @@ func CreateCloudInitScript(c *webauth.Context) (response *webauth.Response, err 
 		if err != nil {
 			return webauth.Missing("CloudInitScript")
 		}
-		scripts, err := models.List[models.CloudInitScript](u.Ctx, "id", "team_id=$1 AND id=$2", c.Team.ID, id)
+		scripts, err := models.ListOwned[models.CloudInitScript](u.Ctx, c.Team.ID, "id", "id=$2", id)
 		if err != nil {
 			return err
 		}

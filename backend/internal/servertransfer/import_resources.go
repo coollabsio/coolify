@@ -400,7 +400,7 @@ func (i *importer) tags(list any, resource *apiwrite.Record) {
 		if name == "" {
 			continue
 		}
-		tag := must(models.First[models.Tag](i.Ctx, "id", "team_id=$1 AND name=$2", i.Team, name))
+		tag := must(models.FirstOwned[models.Tag](i.Ctx, i.Team, "id", "name=$2", name))
 		if tag == nil {
 			tag = must(models.Create[models.Tag](i.Ctx, apiwrite.M("uuid", i.kept("tag", sent.Map), "name", name, "team_id", i.Team)))
 		}

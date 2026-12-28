@@ -53,9 +53,9 @@ func ConnectedApplications(c *apiwrite.Call, database *apiwrite.Resource) (names
 		return nil, false, err
 	}
 	// An application of another project of the team can mount the volume too.
-	applications, err := models.List[models.Application](c.Ctx, "id", `build_pack='dockercompose' AND environment_id IN (SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1)
+	applications, err := models.ListOwned[models.Application](c.Ctx, c.P.TeamID, "id", `build_pack='dockercompose'
  AND (destination_type='App\Models\StandaloneDocker' AND destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$2)
- OR destination_type='App\Models\SwarmDocker' AND destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$2))`, c.P.TeamID, server)
+ OR destination_type='App\Models\SwarmDocker' AND destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$2))`, server)
 	if err != nil {
 		return nil, false, err
 	}

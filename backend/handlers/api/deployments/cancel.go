@@ -42,7 +42,7 @@ func Cancel(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, apiwrite.FailMessage(400, "Deployment cannot be cancelled. Current status: "+deployment.Status)
 	}
 	var server *int64
-	if owned, err := models.Exists[models.Server](c.Ctx, "id=$1 AND team_id=$2", deployment.ServerID, team); err != nil {
+	if owned, err := models.ExistsOwned[models.Server](c.Ctx, team, "id=$2", deployment.ServerID); err != nil {
 		return nil, err
 	} else if owned {
 		server = deployment.ServerID

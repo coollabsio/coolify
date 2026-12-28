@@ -1,6 +1,8 @@
 package sqlcheck
 
 import (
+	"go/ast"
+	"go/constant"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -63,6 +65,49 @@ func TestReadsByUUIDHaveATeam(t *testing.T) {
 		if !used[key] {
 			t.Errorf("remove %q from acrossTeams: no such read", key)
 		}
+	}
+}
+
+var byHand = regexp.MustCompile(`\bteam_id\s*=\s*\$\d`)
+
+// A model with a TeamCondition is the only place with the SQL path to its team. A read in one team uses models.LoadOwned and the
+// functions next to it.
+func TestTeamConditionsAreNotWrittenByHand(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := collect(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range c.packages {
+		p.calls(func(call *ast.CallExpr) {
+			key, name := p.callee(call)
+			function, _ := key.(string)
+			instance, generic := p.Instances[name]
+			if modelSinks[function] == "" || strings.HasSuffix(function, "Owned") || !generic || c.teamCondition(instance.TypeArgs.At(0)) == "" {
+				return
+			}
+			for _, argument := range call.Args {
+				ast.Inspect(argument, func(n ast.Node) bool {
+					e, ok := n.(ast.Expr)
+					if !ok {
+						return true
+					}
+					value := p.Types[e].Value
+					if value == nil || value.Kind() != constant.String {
+						return true
+					}
+					if text := constant.StringVal(value); byHand.MatchString(text) {
+						at := c.files.Position(call.Pos())
+						file, _ := filepath.Rel(root, at.Filename)
+						t.Errorf("%s:%d: use %sOwned, and not a team in the condition %q", file, at.Line, name.Name, text)
+					}
+					return false
+				})
+			}
+		})
 	}
 }
 

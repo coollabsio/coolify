@@ -126,7 +126,7 @@ func (o *Owner) Resolve(value *string, server *int64, reveal Reveal) (*string, e
 		default:
 			continue
 		}
-		found, err := models.List[models.SharedEnvironmentVariable](o.unit.Ctx, "id", "type=$1 AND key=$2 AND team_id=$3 AND "+match[1]+"_id=$4", match[1], match[2], o.Team, scope)
+		found, err := models.ListOwned[models.SharedEnvironmentVariable](o.unit.Ctx, o.Team, "id", "type=$2 AND key=$3 AND "+match[1]+"_id=$4", match[1], match[2], scope)
 		if err != nil {
 			return nil, err
 		}

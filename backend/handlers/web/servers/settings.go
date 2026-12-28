@@ -164,7 +164,7 @@ func cloudTokenPage(c *webauth.Context, errors inertia.Props) (*webauth.Response
 	provider, name, hosted := s.provider()
 	tokens := []inertia.Props{}
 	if hosted {
-		list, err := models.List[models.CloudProviderToken](c, "", "team_id=$1 AND provider=$2", s.TeamID, provider)
+		list, err := models.ListOwned[models.CloudProviderToken](c, s.TeamID, "", "provider=$2", provider)
 		if err != nil {
 			return nil, err
 		}

@@ -137,7 +137,7 @@ func (p provider) Update(c *webauth.Context) (*webauth.Response, error) {
 		f, safe := apiwrite.F, gitURL(c)
 		if errs := values.Validate(nil, f("name", "required|string"), f("apiUrl", "required", "string", "url", safe), f("htmlUrl", "required", "string", "url", safe),
 			f("customUser", "required|string"), f("customPort", "required|integer"), f("clientId", "nullable|string"), f("clientSecretInput", "nullable|string"), f(secret, "nullable|string"),
-			f(owner, "nullable|string"), f("isSystemWide", "required|boolean"), f("privateKeyId", "nullable", "integer", teamKeyRule(u, source.Raw("team_id"))),
+			f(owner, "nullable|string"), f("isSystemWide", "required|boolean"), f("privateKeyId", "nullable", "integer", teamKeyRule(u, apiwrite.Int(source.Raw("team_id")))),
 			f("webhook_endpoint", "required|string|url"), f("custom_webhook_endpoint", "nullable|string|url"), f("use_custom_webhook_endpoint", "required|boolean")); errs.Any() {
 			return webauth.Errors(errs)
 		}

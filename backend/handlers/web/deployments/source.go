@@ -170,7 +170,7 @@ func mayDeployWith(p *resources.Page, key *models.PrivateKey) error {
 }
 
 func deployKeys(p *resources.Page) ([]inertia.Props, error) {
-	list, err := models.List[models.PrivateKey](p.Unit.Ctx, "id", "team_id=$1", p.TeamID)
+	list, err := models.ListOwned[models.PrivateKey](p.Unit.Ctx, p.TeamID, "id", "true")
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +410,7 @@ func setPrivateKey(p *resources.Page, in apiwrite.Input) (*webauth.Response, err
 		return nil, errors.New(errs.Summary())
 	}
 	id := apiwrite.Int(in.Get("privateKeyId"))
-	key, err := models.First[models.PrivateKey](p.Unit.Ctx, "id", "id=$1 AND team_id=$2", id, p.TeamID)
+	key, err := models.FirstOwned[models.PrivateKey](p.Unit.Ctx, p.TeamID, "id", "id=$2", id)
 	if err != nil {
 		return nil, err
 	}

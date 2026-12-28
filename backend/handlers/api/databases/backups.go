@@ -214,8 +214,7 @@ func CreateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // findBackup finds the schedule in the team of the token, and only below the database.
 func findBackup(c *apiwrite.Call, in apiwrite.Input, database *apiwrite.Resource, missing string) (*models.ScheduledDatabaseBackup, error) {
-	backup, err := models.Load[models.ScheduledDatabaseBackup](c.Ctx, "team_id=$1 AND database_id=$2 AND database_type=$3 AND uuid=$4",
-		c.P.TeamID, database.ID(), database.Model.Class, parameter(c, in, "scheduled_backup_uuid"))
+	backup, err := models.LoadOwned[models.ScheduledDatabaseBackup](c.Ctx, c.P.TeamID, "database_id=$2 AND database_type=$3 AND uuid=$4", database.ID(), database.Model.Class, parameter(c, in, "scheduled_backup_uuid"))
 	if err == nil && backup == nil {
 		err = apiwrite.FailMessage(404, missing)
 	}

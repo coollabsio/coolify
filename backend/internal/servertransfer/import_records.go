@@ -202,8 +202,8 @@ func (i *importer) scanIgnores(list []any) {
 			pack = nil
 		}
 		// A repeated import finds the ignore that it created before.
-		if must(models.Exists[models.ImageScanIgnore](i.Ctx, `team_id=$1 AND resource_type=$2 AND resource_id=$3
- AND vulnerability_id IS NOT DISTINCT FROM $4::text AND package IS NOT DISTINCT FROM $5::text`, i.Team, resource.Model.Class, resource.ID(), vulnerability, pack)) {
+		if must(models.ExistsOwned[models.ImageScanIgnore](i.Ctx, i.Team, `resource_type=$2 AND resource_id=$3
+ AND vulnerability_id IS NOT DISTINCT FROM $4::text AND package IS NOT DISTINCT FROM $5::text`, resource.Model.Class, resource.ID(), vulnerability, pack)) {
 			continue
 		}
 		var expires any

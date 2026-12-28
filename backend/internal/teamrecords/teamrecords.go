@@ -73,7 +73,7 @@ func steps(u *apiwrite.Unit, team int64) ([]step, error) {
 			return nil, err
 		}
 	}
-	tags, err := models.List[models.Tag](u.Ctx, "id", "team_id=$1", team)
+	tags, err := models.ListOwned[models.Tag](u.Ctx, team, "id", "true")
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func steps(u *apiwrite.Unit, team int64) ([]step, error) {
 	return append(list, func(u *apiwrite.Unit) error {
 		_, err := models.DeleteWhere[models.ImageScanPolicy](u.Ctx, "scope_type=$1 AND scope_id=$2", apiwrite.ModelOf("team").Class, team)
 		if err == nil {
-			_, err = models.DeleteWhere[models.ImageScanIgnore](u.Ctx, "team_id=$1", team)
+			_, err = models.DeleteWhereOwned[models.ImageScanIgnore](u.Ctx, team, "true")
 		}
 		return err
 	}), nil

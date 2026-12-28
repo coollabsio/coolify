@@ -19,7 +19,7 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	taken, err := models.Exists[models.Tag](c.Ctx, "team_id=$1 AND name=$2", c.P.TeamID, name)
+	taken, err := models.ExistsOwned[models.Tag](c.Ctx, c.P.TeamID, "name=$2", name)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.AuthorizeTeam("write", ""); err != nil {
 		return nil, err
 	}
-	taken, err := models.Exists[models.Tag](c.Ctx, "team_id=$1 AND name=$2 AND id<>$3", c.P.TeamID, name, tag.ID)
+	taken, err := models.ExistsOwned[models.Tag](c.Ctx, c.P.TeamID, "name=$2 AND id<>$3", name, tag.ID)
 	if err != nil {
 		return nil, err
 	}

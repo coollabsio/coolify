@@ -98,7 +98,7 @@ func helperServers(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQue
 		if id == nil {
 			continue
 		}
-		owned, err := models.Exists[models.Server](u.Ctx, "id=$1 AND team_id=$2", id, team)
+		owned, err := models.ExistsOwned[models.Server](u.Ctx, team, "id=$2", id)
 		if err != nil {
 			return nil, err
 		}

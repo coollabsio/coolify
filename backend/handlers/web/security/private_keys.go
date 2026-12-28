@@ -40,7 +40,7 @@ func keyList(c *webauth.Context, errs *apiwrite.Errors) (*webauth.Response, erro
 	list := []inertia.Props{}
 	err := c.Write(func(u *apiwrite.Unit) error {
 		// PHP reads the rows without an order.
-		keys, err := models.List[models.PrivateKey](u.Ctx, "ctid", "team_id=$1", c.Team.ID)
+		keys, err := models.ListOwned[models.PrivateKey](u.Ctx, c.Team.ID, "ctid", "true")
 		if err != nil {
 			return err
 		}
@@ -107,7 +107,7 @@ func CleanupPrivateKeys(c *webauth.Context) (*webauth.Response, error) {
 		return nil, webauth.Forbidden
 	}
 	err := c.Write(func(u *apiwrite.Unit) error {
-		keys, err := models.List[models.PrivateKey](u.Ctx, "id", "team_id=$1", c.Team.ID)
+		keys, err := models.ListOwned[models.PrivateKey](u.Ctx, c.Team.ID, "id", "true")
 		if err != nil {
 			return err
 		}

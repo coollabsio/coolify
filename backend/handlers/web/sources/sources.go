@@ -557,9 +557,9 @@ func boolValue(form apiwrite.Input, field string) any {
 }
 
 // teamKeyRule is Rule::exists('private_keys', 'id') for the keys of a team.
-func teamKeyRule(u *apiwrite.Unit, team any) apiwrite.RuleFunc {
+func teamKeyRule(u *apiwrite.Unit, team int64) apiwrite.RuleFunc {
 	return func(_ *apiwrite.Validation, _ string, value any) []string {
-		if found, err := models.Exists[models.PrivateKey](u.Ctx, "id=$1 AND team_id=$2", apiwrite.Int(value), team); err == nil && found {
+		if found, err := models.ExistsOwned[models.PrivateKey](u.Ctx, team, "id=$2", apiwrite.Int(value)); err == nil && found {
 			return nil
 		}
 		return []string{"The selected :attribute is invalid."}

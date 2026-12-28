@@ -43,7 +43,7 @@ func Rotation(c *webauth.Context, key *models.PrivateKey) (inertia.Props, error)
 				"message", text(item.Value.Get("message")), "reachable", true, "transferred", transferred != nil && transferred.Truthy()))
 		}
 		if id, ok := state.Get("new_private_key_id").Integer(); ok {
-			replacement, err := models.First[models.PrivateKey](c, "", "id=$1 AND team_id=$2", id, key.TeamID)
+			replacement, err := models.FirstOwned[models.PrivateKey](c, key.TeamID, "", "id=$2", id)
 			if err != nil {
 				return nil, err
 			}

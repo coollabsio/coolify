@@ -37,7 +37,7 @@ func Rotate(c *webauth.Context, key *models.PrivateKey, kind string) error {
 	if !ok {
 		return errors.New("privatekeys: no Redis cache")
 	}
-	used, err := models.Exists[models.Server](c, "team_id=$1 AND private_key_id=$2", key.TeamID, key.ID)
+	used, err := models.ExistsOwned[models.Server](c, key.TeamID, "private_key_id=$2", key.ID)
 	if err != nil {
 		return err
 	}
@@ -60,7 +60,7 @@ func Rotate(c *webauth.Context, key *models.PrivateKey, kind string) error {
 	var replacement *models.PrivateKey
 	if id, ok := state.Get("new_private_key_id").Integer(); ok {
 		err := c.Write(func(u *apiwrite.Unit) (err error) {
-			replacement, err = models.Load[models.PrivateKey](u.Ctx, "team_id=$1 AND id=$2", key.TeamID, id)
+			replacement, err = models.LoadOwned[models.PrivateKey](u.Ctx, key.TeamID, "id=$2", id)
 			return err
 		})
 		if err != nil {

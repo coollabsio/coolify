@@ -83,10 +83,10 @@ func rotatePrivateKey(ctx context.Context, d *live.Deps, raw json.RawMessage) er
 		if r.old, err = models.Load[models.PrivateKey](u.Ctx, "id=$1", args.Old); err != nil || r.old == nil {
 			return err
 		}
-		if r.new, err = models.Load[models.PrivateKey](u.Ctx, "id=$1 AND team_id=$2", args.New, r.old.TeamID); err != nil || r.new == nil {
+		if r.new, err = models.LoadOwned[models.PrivateKey](u.Ctx, r.old.TeamID, "id=$2", args.New); err != nil || r.new == nil {
 			return err
 		}
-		servers, err = models.List[models.Server](u.Ctx, "id", "team_id=$1 AND private_key_id=$2", r.old.TeamID, args.Old)
+		servers, err = models.ListOwned[models.Server](u.Ctx, r.old.TeamID, "id", "private_key_id=$2", args.Old)
 		return err
 	})
 	if err != nil || r.old == nil {

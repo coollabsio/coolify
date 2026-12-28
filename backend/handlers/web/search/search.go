@@ -320,7 +320,7 @@ func searchServers(c *webauth.Context, access *webauth.Access, items *phpseriali
 		if err != nil {
 			return err
 		}
-		servers, err := models.List[models.Server](u.Ctx, "name,id", "team_id=$1", c.Team.ID)
+		servers, err := models.ListOwned[models.Server](u.Ctx, c.Team.ID, "name,id", "true")
 		for _, server := range servers {
 			items.Append(found(server.ID, server.Name, "server", "uuid", server.UUID, "description", server.Description,
 				"link", notify.BaseURL(settings)+"/server/"+server.UUID, "project", nil, "environment", nil,

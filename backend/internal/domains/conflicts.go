@@ -39,7 +39,7 @@ func Conflicts(c *apiwrite.Call, wanted []string, except string) ([]any, error) 
 		keys[conflictKey(withoutSlash(domain))] = true
 	}
 	conflicts := []any{}
-	applications, err := models.List[models.Application](c.Ctx, "name,id", "environment_id IN (SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1) AND uuid<>$2", c.P.TeamID, except)
+	applications, err := models.ListOwned[models.Application](c.Ctx, c.P.TeamID, "name,id", "uuid<>$2", except)
 	if err != nil {
 		return nil, err
 	}
@@ -71,8 +71,7 @@ func Conflicts(c *apiwrite.Call, wanted []string, except string) ([]any, error) 
 			conflicts = append(conflicts, conflict)
 		}
 	}
-	parts, err := models.List[models.ServiceApplication](c.Ctx, "name,id", `service_id IN (SELECT s.id FROM services s JOIN environments e ON e.id=s.environment_id
- JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1 AND s.deleted_at IS NULL) AND uuid<>$2 AND fqdn<>''`, c.P.TeamID, except)
+	parts, err := models.ListOwned[models.ServiceApplication](c.Ctx, c.P.TeamID, "name,id", "service_id IN (SELECT id FROM services WHERE deleted_at IS NULL) AND uuid<>$2 AND fqdn<>''", except)
 	if err != nil {
 		return nil, err
 	}

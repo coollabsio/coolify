@@ -39,7 +39,7 @@ func Create(c *apiwrite.Call, in apiwrite.Input) (*models.EnvironmentConfigLink,
 
 // The caller has write access to the whole team, so it can create both.
 func findOrCreateEnvironment(c *apiwrite.Call, projectName, name string) (*models.Environment, error) {
-	project, err := models.First[models.Project](c.Ctx, "id", "team_id=$1 AND name=$2", c.P.TeamID, projectName)
+	project, err := models.FirstOwned[models.Project](c.Ctx, c.P.TeamID, "id", "name=$2", projectName)
 	if err != nil {
 		return nil, err
 	}

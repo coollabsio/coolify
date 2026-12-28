@@ -122,7 +122,7 @@ func proxyChanged(ctx context.Context, d *live.Deps, raw json.RawMessage) error 
 		return nil
 	}
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		server, err := models.First[models.Server](u.Ctx, "", "id=$1 AND team_id=$2", args.Data.ServerID, *args.Data.TeamID)
+		server, err := models.FirstOwned[models.Server](u.Ctx, *args.Data.TeamID, "", "id=$2", args.Data.ServerID)
 		if err != nil || server == nil {
 			return err
 		}

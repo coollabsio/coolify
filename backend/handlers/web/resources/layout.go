@@ -360,7 +360,7 @@ func (p *Page) searchItems(menu []inertia.Props) []inertia.Props {
 
 // Breadcrumbs is ResourceLayout::breadcrumbs(): the switchers for the project, the environment and the resource.
 func Breadcrumbs(p *Page) (inertia.Props, error) {
-	projects, err := models.List[models.Project](p.Unit.Ctx, "id", "team_id=$1", p.Context.Team.ID)
+	projects, err := models.ListOwned[models.Project](p.Unit.Ctx, p.Context.Team.ID, "id", "true")
 	if err != nil {
 		return nil, err
 	}

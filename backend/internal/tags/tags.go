@@ -15,7 +15,7 @@ import (
 // AttachNames is authorizeNewTags() and then attachTagsToResource(). The routes
 // that create a resource with a "tags" field use it too.
 func AttachNames(c *apiwrite.Call, resource *apiwrite.Resource, names []string) error {
-	existing, err := models.List[models.Tag](c.Ctx, "id", "team_id=$1 AND name=ANY($2)", c.P.TeamID, names)
+	existing, err := models.ListOwned[models.Tag](c.Ctx, c.P.TeamID, "id", "name=ANY($2)", names)
 	if err != nil {
 		return err
 	}
@@ -36,7 +36,7 @@ func AttachNames(c *apiwrite.Call, resource *apiwrite.Resource, names []string) 
 				return err
 			})
 			if db.IsUniqueViolation(err) {
-				tag, err = models.Load[models.Tag](c.Ctx, "team_id=$1 AND name=$2", c.P.TeamID, name)
+				tag, err = models.LoadOwned[models.Tag](c.Ctx, c.P.TeamID, "name=$2", name)
 			}
 			if err == nil && tag == nil {
 				err = sql.ErrNoRows
@@ -54,7 +54,7 @@ func AttachNames(c *apiwrite.Call, resource *apiwrite.Resource, names []string) 
 
 // Missing reports that the team has not all of the tags, so that the request would create one.
 func Missing(c *apiwrite.Call, names []string) (bool, error) {
-	found, err := models.Count[models.Tag](c.Ctx, "team_id=$1 AND name=ANY($2)", c.P.TeamID, names)
+	found, err := models.CountOwned[models.Tag](c.Ctx, c.P.TeamID, "name=ANY($2)", names)
 	return found < len(names), err
 }
 

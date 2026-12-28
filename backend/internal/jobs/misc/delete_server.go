@@ -246,7 +246,7 @@ func set(id *int64) bool { return id != nil && *id != 0 }
 
 // cloudToken reads the given token of a team, or the first one of the team for the provider.
 func cloudToken(ctx context.Context, d *live.Deps, provider, label string, id *int64, team int64) (string, error) {
-	tokens, err := models.List[models.CloudProviderToken](d.Write.Context(ctx), "id", "team_id=$1 AND provider=$2", team, provider)
+	tokens, err := models.ListOwned[models.CloudProviderToken](d.Write.Context(ctx), team, "id", "provider=$2", provider)
 	if err != nil {
 		return "", err
 	}

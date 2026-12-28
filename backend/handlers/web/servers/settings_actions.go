@@ -163,7 +163,7 @@ func KeyUse(c *webauth.Context) (*webauth.Response, error) {
 	key, valid := integer(c.Form().Get("privateKeyId"))
 	var owned bool
 	if valid {
-		if owned, err = models.Exists[models.PrivateKey](c, "id=$1 AND team_id=$2", key, s.TeamID); err != nil {
+		if owned, err = models.ExistsOwned[models.PrivateKey](c, s.TeamID, "id=$2", key); err != nil {
 			return nil, err
 		}
 	}
@@ -405,7 +405,7 @@ func TokenUse(c *webauth.Context) (*webauth.Response, error) {
 	}
 	var token *models.CloudProviderToken
 	if id, valid := integer(c.Form().Get("tokenId")); valid {
-		if token, err = models.First[models.CloudProviderToken](c, "", "id=$1 AND team_id=$2", id, s.TeamID); err != nil {
+		if token, err = models.FirstOwned[models.CloudProviderToken](c, s.TeamID, "", "id=$2", id); err != nil {
 			return nil, err
 		}
 	}

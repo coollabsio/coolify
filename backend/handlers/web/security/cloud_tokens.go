@@ -33,7 +33,7 @@ func cloudTokenList(c *webauth.Context, errs *apiwrite.Errors) (*webauth.Respons
 	list := []inertia.Props{}
 	err := c.Write(func(u *apiwrite.Unit) error {
 		// PHP reads the rows without an order.
-		tokens, err := models.List[models.CloudProviderToken](u.Ctx, "ctid", "team_id=$1", c.Team.ID)
+		tokens, err := models.ListOwned[models.CloudProviderToken](u.Ctx, c.Team.ID, "ctid", "true")
 		for _, token := range tokens {
 			list = append(list, cloudTokenProps(c, token))
 		}

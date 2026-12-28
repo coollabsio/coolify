@@ -212,7 +212,7 @@ func CreateCloudStore(c *webauth.Context) (*webauth.Response, error) {
 		if reached {
 			return webaction.Refusal(overServerLimit)
 		}
-		key, err := models.Load[models.PrivateKey](u.Ctx, "team_id=$1 AND id=$2", c.Team.ID, apiwrite.Int(form.Get("private_key_id")))
+		key, err := models.LoadOwned[models.PrivateKey](u.Ctx, c.Team.ID, "id=$2", apiwrite.Int(form.Get("private_key_id")))
 		if err == nil && key == nil {
 			err = webauth.Missing("PrivateKey")
 		}

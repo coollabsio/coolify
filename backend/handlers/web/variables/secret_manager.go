@@ -87,7 +87,7 @@ func secretManagerProps(p *resources.Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	all, err := models.List[models.IntegrationToken](p.Unit.Ctx, "id", "team_id=$1 AND "+secretProviders, p.TeamID)
+	all, err := models.ListOwned[models.IntegrationToken](p.Unit.Ctx, p.TeamID, "id", secretProviders)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +152,7 @@ func LinkToken(p *resources.Page) (*webauth.Response, error) {
 	if errs := in.Validate(nil, apiwrite.F("integration_token_uuid", "required|string"), apiwrite.F("settings", "nullable|array")); errs.Any() {
 		return nil, webauth.Errors(errs)
 	}
-	found, err := models.List[models.IntegrationToken](p.Unit.Ctx, "id", "team_id=$1 AND uuid=$2 AND "+secretProviders, p.TeamID, in.Text("integration_token_uuid"))
+	found, err := models.ListOwned[models.IntegrationToken](p.Unit.Ctx, p.TeamID, "id", "uuid=$2 AND "+secretProviders, in.Text("integration_token_uuid"))
 	if err != nil {
 		return nil, err
 	}

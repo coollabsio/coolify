@@ -110,7 +110,7 @@ func (v *Volume) selectable(u *apiwrite.Unit) (available []*models.S3Storage, se
 		return nil, nil, err
 	}
 	selected = StorageIDs(list)
-	available, err = models.List[models.S3Storage](u.Ctx, "name", "team_id=$1 AND (is_usable OR id=ANY($2))", v.Team, selected)
+	available, err = models.ListOwned[models.S3Storage](u.Ctx, v.Team, "name", "(is_usable OR id=ANY($2))", selected)
 	return available, selected, err
 }
 

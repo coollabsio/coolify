@@ -278,7 +278,7 @@ func newTag(c *webauth.Context) (name string, err error) {
 		if utf8.RuneCountInString(name) < 2 {
 			return webauth.Fail("newTagName", "The tag name must be at least 2 characters after sanitization.")
 		}
-		taken, err := models.Exists[models.Tag](u.Ctx, "team_id=$1 AND name=$2", c.Team.ID, name)
+		taken, err := models.ExistsOwned[models.Tag](u.Ctx, c.Team.ID, "name=$2", name)
 		if err != nil {
 			return err
 		}
@@ -397,7 +397,7 @@ func Destroy(c *webauth.Context, t *tag) (*webauth.Response, error) {
 		err = webauth.Forbidden
 	} else {
 		err = c.Write(func(u *apiwrite.Unit) error {
-			tag, err := models.Load[models.Tag](u.Ctx, "team_id=$1 AND id=$2", c.Team.ID, t.id)
+			tag, err := models.LoadOwned[models.Tag](u.Ctx, c.Team.ID, "id=$2", t.id)
 			if err != nil || tag == nil {
 				return err
 			}

@@ -194,7 +194,7 @@ func (e *environmentClone) target(u *apiwrite.Unit) (environment *models.Environ
 	name, owner := e.name, e.Place.Project.ID
 	e.project = e.Place.Project.UUID
 	if e.kind == "project" {
-		taken, err := models.Exists[models.Project](u.Ctx, "team_id=$1 AND name=$2", e.Team, e.name)
+		taken, err := models.ExistsOwned[models.Project](u.Ctx, e.Team, "name=$2", e.name)
 		if err != nil {
 			return nil, err
 		}

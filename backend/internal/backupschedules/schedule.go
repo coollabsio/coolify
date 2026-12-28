@@ -62,7 +62,7 @@ func (s *Schedule) Available(u *apiwrite.Unit) (available []*models.S3Storage, s
 	if !s.HasTeam {
 		return nil, selected, nil
 	}
-	available, err = models.List[models.S3Storage](u.Ctx, "id", "team_id=$1 AND (is_usable OR id=ANY($2))", s.Team, selected)
+	available, err = models.ListOwned[models.S3Storage](u.Ctx, s.Team, "id", "(is_usable OR id=ANY($2))", selected)
 	return available, selected, err
 }
 

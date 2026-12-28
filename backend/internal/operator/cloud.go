@@ -225,7 +225,7 @@ func (c *Console) askStripe(billing hooks.Billing, t *expiredTeam) error {
 	if err != nil {
 		return err
 	}
-	customers, err := models.Pluck[models.Subscription, string](c, "stripe_customer_id", "", "team_id=$1 AND stripe_customer_id IS NOT NULL", t.id)
+	customers, err := models.PluckOwned[models.Subscription, string](c, t.id, "stripe_customer_id", "", "stripe_customer_id IS NOT NULL")
 	if err != nil {
 		return err
 	}

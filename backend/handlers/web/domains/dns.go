@@ -108,7 +108,7 @@ func (s *domainSet) findProposals(hostnames []string) ([]proposal, error) {
 		if len(zones) == 0 {
 			continue
 		}
-		managed, err := models.Exists[models.ManagedDnsRecord](s.Unit.Ctx, "team_id=$1 AND name=$2", s.TeamID, hostname)
+		managed, err := models.ExistsOwned[models.ManagedDnsRecord](s.Unit.Ctx, s.TeamID, "name=$2", hostname)
 		if err != nil {
 			return nil, err
 		}

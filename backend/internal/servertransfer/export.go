@@ -67,7 +67,7 @@ func Export(u *apiwrite.Unit, server *apiwrite.Record, version string) (bundle *
 	}
 	projectWarnings := e.warnings
 	warnings := slices.Concat(e.resourceWarnings(), dnsWarnings, projectWarnings)
-	if must(models.Exists[models.ImageScanIgnore](u.Ctx, "team_id=$1 AND resource_type IS NULL", e.team)) {
+	if must(models.ExistsOwned[models.ImageScanIgnore](u.Ctx, e.team, "resource_type IS NULL")) {
 		warnings = append(warnings, "Team-wide vulnerability ignores stay on this instance.")
 	}
 	if must(models.Exists[models.ProxyConfigurationVersion](u.Ctx, "server_id=$1", server.ID())) {

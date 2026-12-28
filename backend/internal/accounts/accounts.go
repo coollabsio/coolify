@@ -137,7 +137,7 @@ func leaveTeams(u *apiwrite.Unit, user *apiwrite.Record) error {
 // deleteRecords deletes the servers with their resources, and the projects, of a team that is deleted next. Nothing runs on
 // the servers.
 func deleteRecords(u *apiwrite.Unit, team int64) error {
-	list, err := models.List[models.Server](u.Ctx, "id", "team_id=$1", team)
+	list, err := models.ListOwned[models.Server](u.Ctx, team, "id", "true")
 	if err != nil {
 		return err
 	}
@@ -163,7 +163,7 @@ func deleteRecords(u *apiwrite.Unit, team int64) error {
 			return err
 		}
 	}
-	projects, err := models.List[models.Project](u.Ctx, "id", "team_id=$1", team)
+	projects, err := models.ListOwned[models.Project](u.Ctx, team, "id", "true")
 	if err != nil {
 		return err
 	}

@@ -118,7 +118,7 @@ func inviteForm(c *webauth.Context, team *webauth.Team) (inertia.Props, error) {
 }
 
 func pendingInvitations(c *webauth.Context, team int64) ([]inertia.Props, error) {
-	list, err := models.List[models.TeamInvitation](c, "", "team_id=$1", team)
+	list, err := models.ListOwned[models.TeamInvitation](c, team, "", "true")
 	if err != nil {
 		return nil, err
 	}
@@ -380,7 +380,7 @@ func createInvitation(c *webauth.Context, team *webauth.Team, email, role string
 			message = email + " is already a member of " + team.Name + "."
 			return nil
 		}
-		old, err := models.Load[models.TeamInvitation](u.Ctx, "team_id=$1 AND email=$2", team.ID, email)
+		old, err := models.LoadOwned[models.TeamInvitation](u.Ctx, team.ID, "email=$2", email)
 		if err != nil {
 			return err
 		}
@@ -459,7 +459,7 @@ func RevokeInvitation(c *webauth.Context) (*webauth.Response, error) {
 		if !team.Admin() {
 			return missing
 		}
-		invitation, err := models.Load[models.TeamInvitation](u.Ctx, "team_id=$1 AND id=$2", team.ID, apiwrite.Int(c.Form().Get("invitationId")))
+		invitation, err := models.LoadOwned[models.TeamInvitation](u.Ctx, team.ID, "id=$2", apiwrite.Int(c.Form().Get("invitationId")))
 		if err != nil || invitation == nil {
 			return errors.Join(err, missing)
 		}

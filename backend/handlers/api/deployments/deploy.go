@@ -162,7 +162,7 @@ func findTarget(c *apiwrite.Call, uuid string) (*apiwrite.Resource, error) {
 func deployTags(c *apiwrite.Call, names []string, o deployresource.Options) (*apiwrite.Response, error) {
 	messages, details := []any{}, []any{}
 	for _, name := range names {
-		tags, err := models.List[models.Tag](c.Ctx, "id", "team_id=$1 AND name=$2", c.P.TeamID, name)
+		tags, err := models.ListOwned[models.Tag](c.Ctx, c.P.TeamID, "id", "name=$2", name)
 		if err != nil {
 			return nil, err
 		}
