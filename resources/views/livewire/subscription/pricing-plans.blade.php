@@ -3,7 +3,7 @@
         description="Dynamic pricing based on the number of servers connected to your team.">
         <x-slot:actions>
             <div
-                class="flex h-8 items-center rounded-lg border border-neutral-200 bg-neutral-100 p-0.5 dark:border-white/[0.08] dark:bg-white/[0.035]">
+                class="flex h-8 items-center rounded-lg bg-neutral-100 p-0.5 dark:bg-white/[0.04]">
                 <button type="button" x-on:click="selected = 'monthly'"
                     class="app-tab h-6! px-2.5!"
                     :class="selected === 'monthly'

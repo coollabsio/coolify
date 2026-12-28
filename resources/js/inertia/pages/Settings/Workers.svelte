@@ -345,7 +345,7 @@
 
         <SettingsSection title={lists[tab].title} helper={lists[tab].helper} flush={lists[tab].flush}>
             {#snippet actions()}
-                <div role="group" aria-label="Lists" class="flex max-w-full min-w-0 items-center gap-0.5 overflow-x-auto rounded-[10px] border border-neutral-200 bg-neutral-100 p-1 dark:border-white/[0.07] dark:bg-white/[0.035]">
+                <div role="group" aria-label="Lists" class="flex max-w-full min-w-0 items-center gap-0.5 overflow-x-auto rounded-lg bg-neutral-100 p-1 dark:bg-white/[0.04]">
                     {#each TABS as key (key)}
                         {@const { label, count = 0 } = lists[key]}
                         <button type="button" onclick={() => open(key)} aria-pressed={key === tab} class={['app-tab shrink-0 cursor-pointer', key === tab && 'app-tab-active']}>
