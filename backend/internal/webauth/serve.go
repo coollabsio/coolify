@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"app/internal/inertia"
+	"app/internal/memorybudget"
 	"app/internal/nophp"
 	"app/internal/phpvalue"
 	"app/internal/remote"
@@ -66,11 +67,17 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 	if closed := c.maintenance(); closed != nil {
 		return closed, nil
 	}
-	input, files, err := c.readInput(w)
+	var memory memorybudget.Reservation
+	defer memory.Release()
+	input, files, err := c.readInput(w, &memory)
 	defer websession.RemoveFiles(files)
 	switch {
 	case errors.Is(err, websession.ErrTooLarge):
 		return Respond(http.StatusRequestEntityTooLarge, "text/plain; charset=utf-8", nil), nil
+	case errors.Is(err, websession.ErrBusy):
+		busy := Respond(http.StatusServiceUnavailable, "text/plain; charset=utf-8", []byte("Too many large requests. Try again later.\n"))
+		busy.Header.Set("Retry-After", "30")
+		return busy, nil
 	case err != nil && !nophp.On():
 		return Unported("the request body"), nil
 	case err != nil:

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"app/internal/memorybudget"
 	"app/internal/websession"
 )
 
@@ -38,11 +39,17 @@ func (a *App) HandleSlow(name string, h Handler) {
 }
 
 // readInput reads files only for a user with a login in the session. PHP answers a file of anybody else.
-func (c *Context) readInput(w http.ResponseWriter) (websession.Input, map[string]websession.File, error) {
+func (c *Context) readInput(w http.ResponseWriter, memory *memorybudget.Reservation) (websession.Input, map[string]websession.File, error) {
 	a, r := c.App, c.R
+	read := func() (websession.Input, error) {
+		if err := websession.Reserve(r, memory); err != nil {
+			return nil, err
+		}
+		return websession.ReadInput(r)
+	}
 	route, _, _ := a.Table.Find(r.Method, r.URL.Path)
 	if route == nil || r.Method != http.MethodPost || a.uploads[route.key()] == 0 {
-		input, err := websession.ReadInput(r)
+		input, err := read()
 		return input, nil, err
 	}
 	limit := a.uploads[route.key()]
@@ -50,7 +57,7 @@ func (c *Context) readInput(w http.ResponseWriter) (websession.Input, map[string
 	control, until := http.NewResponseController(w), time.Now().Add(uploadTime)
 	if limit == slowRoute {
 		_ = control.SetWriteDeadline(until)
-		input, err := websession.ReadInput(r)
+		input, err := read()
 		return input, nil, err
 	}
 	session, err := a.Sessions.Load(c, c.Cookies.SessionID())
@@ -58,7 +65,7 @@ func (c *Context) readInput(w http.ResponseWriter) (websession.Input, map[string
 		return nil, nil, err
 	}
 	if _, ok := session.Int(loginKey); !ok {
-		input, err := websession.ReadInput(r)
+		input, err := read()
 		return input, nil, err
 	}
 	if r.ContentLength > limit {

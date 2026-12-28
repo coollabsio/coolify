@@ -9,6 +9,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/gitevents"
+	"app/internal/memorybudget"
 	"app/internal/phpvalue"
 )
 
@@ -32,19 +33,25 @@ var (
 	unsafeURL     = regexp.MustCompile(`[\s\x00-\x1F\x7F]`)
 )
 
+var errBusy = errors.New("other large requests use the memory")
+
 // payload is the decoded JSON of a delivery: *apiwrite.Map, []any or nil.
 type payload struct{ value any }
 
 // readPayload is webhookBodyPayload(). Only the raw body counts, because only
 // the raw body is signed.
-func readPayload(body []byte) (payload, error) {
+func readPayload(body []byte, memory *memorybudget.Reservation) (payload, error) {
 	// No JSON starts with this name, so the body is only one of both.
 	if form, ok := strings.CutPrefix(string(body), "payload="); ok {
 		form, _, _ = strings.Cut(form, "&")
 		body = []byte(urlDecode(form))
 	}
-	if phpvalue.JSONSize(body) > maxValues {
+	size := phpvalue.JSONSize(body)
+	if size > maxValues {
 		return payload{}, errors.New("the payload has too many values")
+	}
+	if !memory.AddValues(size) {
+		return payload{}, errBusy
 	}
 	value, _ := apiwrite.Decode(body)
 	if !phpvalue.IsArray(value) {

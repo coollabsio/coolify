@@ -162,6 +162,7 @@ go run ./cmd/coolify api --port 8081
 - Go changes a project and writes its audit event in one transaction. In PHP, the change stays when the audit event fails.
 - Go does not repeat the order of a server at DigitalOcean or Vultr after a timeout or a server error, because the first order can have worked.
 - Go sends the job of a deployment again when no worker took it for 5 minutes. In PHP, a deployment whose job is lost stays in progress.
+- Go answers `503` when all large requests together need more than 256 MiB. In PHP, each request has its own limit.
 - When the database refuses a value, Go shows and stores the reason without the SQL statement.
 - Go keeps the SSH host key that it saw during a failed claim of a server.
 - Go looks up DNS records for each request. PHP keeps the answers for 60 seconds.

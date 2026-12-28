@@ -16,6 +16,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/gitevents"
+	"app/internal/memorybudget"
 	"app/internal/phpvalue"
 	"app/internal/previews"
 	"app/internal/remote"
@@ -60,11 +61,19 @@ type receiver func(d *delivery) (*apiwrite.Response, error)
 // handle runs receive. invalid makes the reply for a payload with a wrong field.
 func handle(receive receiver, invalid func(message string) any) apiwrite.Handler {
 	return func(c *apiwrite.Call) (*apiwrite.Response, error) {
+		var memory memorybudget.Reservation
+		defer memory.Release()
+		if !memory.Add(bodyMemory(c.R)) {
+			return busy(), nil
+		}
 		body, err := io.ReadAll(http.MaxBytesReader(nil, c.R.Body, maxBody))
 		if err != nil {
 			return nil, apiwrite.FailMessage(http.StatusRequestEntityTooLarge, "The payload is too large.")
 		}
-		decoded, err := readPayload(body)
+		decoded, err := readPayload(body, &memory)
+		if errors.Is(err, errBusy) {
+			return busy(), nil
+		}
 		if err != nil {
 			return nil, apiwrite.FailMessage(http.StatusRequestEntityTooLarge, "The payload is too large.")
 		}
@@ -97,6 +106,18 @@ func handle(receive receiver, invalid func(message string) any) apiwrite.Handler
 		}
 		return response, err
 	}
+}
+
+// bodyMemory is the size of the body and of its copies. The decoder copies each text. Nginx always sends the length.
+func bodyMemory(r *http.Request) int64 {
+	if r.ContentLength < 0 {
+		return 2 * maxBody
+	}
+	return 2 * min(r.ContentLength, maxBody)
+}
+
+func busy() *apiwrite.Response {
+	return &apiwrite.Response{Status: http.StatusServiceUnavailable, Body: apiwrite.M("message", "Too many large requests. Try again later."), Header: http.Header{"Retry-After": {"30"}}}
 }
 
 func say(text string) (*apiwrite.Response, error) {

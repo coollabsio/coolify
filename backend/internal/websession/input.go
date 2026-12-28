@@ -1,6 +1,7 @@
 package websession
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"app/internal/memorybudget"
 	"app/internal/phpvalue"
 )
 
@@ -32,6 +34,8 @@ const (
 var (
 	ErrTooLarge = errors.New("request body is too large")
 	ErrBody     = errors.New("request body cannot be read")
+	// ErrBusy means that other large requests use the memory.
+	ErrBusy = errors.New("too many large requests")
 )
 
 // The middleware keeps the spaces of passwords.
@@ -43,6 +47,30 @@ type File struct {
 	Size int64
 	// Name is the last part of the file name that the browser sent. Never use it as a path.
 	Name string
+}
+
+// Reserve takes the memory that ReadInput needs for the body. It counts the values of a JSON body before the decoding.
+func Reserve(r *http.Request, memory *memorybudget.Reservation) error {
+	size := r.ContentLength
+	if size < 0 || size > maxBody {
+		size = maxBody
+	}
+	// The body, its copies and its texts.
+	if !memory.Add(4 * size) {
+		return ErrBusy
+	}
+	if r.Body == nil || !strings.Contains(r.Header.Get("Content-Type"), "json") {
+		return nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+	if err != nil {
+		return ErrBody
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	if !memory.AddValues(min(phpvalue.JSONSize(raw), maxValues)) {
+		return ErrBusy
+	}
+	return nil
 }
 
 // ReadInput merges the query with a JSON, URL-encoded or multipart body. The body wins. It refuses a file.
