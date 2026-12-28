@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Events\TestEvent;
+use App\Exceptions\NoEmailSettingsException;
 use App\Models\TeamInvitation;
 use App\Models\User;
 use App\Providers\RouteServiceProvider;
@@ -74,6 +75,8 @@ class Controller extends BaseController
 
         try {
             $user->sendVerificationEmail();
+        } catch (NoEmailSettingsException $e) {
+            return response()->json(['toast' => ['type' => 'error', 'title' => $e->getMessage()]], 422);
         } catch (\Throwable $e) {
             report($e);
 

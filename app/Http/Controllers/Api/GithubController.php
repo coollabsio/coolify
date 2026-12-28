@@ -30,6 +30,14 @@ class GithubController extends Controller
         }
     }
 
+    private function findTeamGithubApp(mixed $id, int|string $teamId): GithubApp
+    {
+        // PostgreSQL refuses an ID that is not a bigint.
+        return GithubApp::where('id', filter_var($id, FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE))
+            ->where('team_id', $teamId)
+            ->firstOrFail();
+    }
+
     private function removeSensitiveData(GithubApp $githubApp, int $teamId)
     {
         if (request()->attributes->get('can_read_sensitive', false) === true && $githubApp->team_id === $teamId) {
@@ -375,9 +383,7 @@ class GithubController extends Controller
         $this->authorizeTeamCredentials((int) $teamId);
 
         try {
-            $githubApp = GithubApp::where('id', $github_app_id)
-                ->where('team_id', $teamId)
-                ->firstOrFail();
+            $githubApp = $this->findTeamGithubApp($github_app_id, $teamId);
 
             $token = generateGithubInstallationToken($githubApp);
             $repositories = collect();
@@ -505,9 +511,7 @@ class GithubController extends Controller
         }
 
         try {
-            $githubApp = GithubApp::where('id', $github_app_id)
-                ->where('team_id', $teamId)
-                ->firstOrFail();
+            $githubApp = $this->findTeamGithubApp($github_app_id, $teamId);
 
             $token = generateGithubInstallationToken($githubApp);
 
@@ -608,9 +612,7 @@ class GithubController extends Controller
         }
 
         try {
-            $githubApp = GithubApp::where('id', $github_app_id)
-                ->where('team_id', $teamId)
-                ->firstOrFail();
+            $githubApp = $this->findTeamGithubApp($github_app_id, $teamId);
             $this->authorize('update', $githubApp);
 
             // Define allowed fields for update
@@ -797,9 +799,7 @@ class GithubController extends Controller
         }
 
         try {
-            $githubApp = GithubApp::where('id', $github_app_id)
-                ->where('team_id', $teamId)
-                ->firstOrFail();
+            $githubApp = $this->findTeamGithubApp($github_app_id, $teamId);
             $this->authorize('delete', $githubApp);
 
             // Check if the GitHub app is being used by any applications

@@ -54,10 +54,14 @@ class Docker extends Component
 
     public function updatedServerId(): void
     {
-        $this->selectedServer = $this->servers->find($this->serverId);
-        if (! $this->selectedServer) {
-            throw new \Exception('Server not found.');
+        $server = $this->servers->find($this->serverId);
+        if (! $server) {
+            $this->serverId = (string) $this->selectedServer->id;
+            $this->dispatch('error', 'Server not found.');
+
+            return;
         }
+        $this->selectedServer = $server;
         $this->generateName();
     }
 
