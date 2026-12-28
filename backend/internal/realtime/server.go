@@ -6,9 +6,12 @@ package realtime
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,8 +33,11 @@ const (
 	stopTimeout   = 3 * time.Second
 )
 
-// Config has the credentials of the one application.
-type Config struct{ AppID, Key, Secret string }
+// Config has the application credentials and the read-only database for private channels.
+type Config struct {
+	AppID, Key, Secret string
+	DB                 *sql.DB
+}
 
 // Server is an http.Handler. One mutex guards all its state and the state of its connections.
 type Server struct {
@@ -47,6 +53,14 @@ type Server struct {
 }
 
 func New(config Config) *Server {
+	if config.DB == nil {
+		panic("realtime requires a database for channel authorization")
+	}
+	return newServer(config)
+}
+
+// Protocol tests use the Reverb server without Coolify's membership rules.
+func newServer(config Config) *Server {
 	s := &Server{
 		config: config, mux: http.NewServeMux(), connections: map[*connection]struct{}{}, channels: map[string]map[*connection]struct{}{},
 		upgrader: websocket.Upgrader{
@@ -106,6 +120,12 @@ func (s *Server) stop(ctx context.Context) {
 // connection without a message in the interval.
 func (s *Server) checkIdle(now time.Time) {
 	s.mu.Lock()
+	channels := slices.Collect(maps.Keys(s.channels))
+	s.mu.Unlock()
+	for _, channel := range channels {
+		s.checkChannel(channel)
+	}
+	s.mu.Lock()
 	defer s.mu.Unlock()
 	for c := range s.connections {
 		switch {
@@ -126,15 +146,16 @@ func (s *Server) checkIdle(now time.Time) {
 
 // broadcast sends one frame to all subscribers of the channel except one.
 func (s *Server) broadcast(channel string, except string, m message) {
+	allowed := s.checkChannel(channel)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.channels[channel]) == 0 {
+	if len(s.channels[channel]) == 0 || (allowed != nil && m.UserID != "" && !allowed[m.UserID]) {
 		return
 	}
 	m.Channel = channel
 	frame := encode(m)
 	for c := range s.channels[channel] {
-		if c.id != except {
+		if c.id != except && (allowed == nil || allowed[c.channels[channel]]) {
 			s.push(c, frame)
 		}
 	}

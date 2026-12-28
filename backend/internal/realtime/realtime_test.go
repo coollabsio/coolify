@@ -26,7 +26,7 @@ func TestBrowserClientGetsTheFramesOfReverb(t *testing.T) {
 	if _, err := os.Stat("../../../node_modules/pusher-js"); err != nil {
 		t.Skip("needs the packages of the frontend")
 	}
-	server := httptest.NewServer(New(testConfig))
+	server := httptest.NewServer(newServer(testConfig))
 	defer server.Close()
 	command := exec.CommandContext(t.Context(), "node", "testdata/client.mjs", server.URL)
 	var stderr bytes.Buffer
@@ -87,7 +87,7 @@ func subscribe(t testing.TB, s *Server, socket *websocket.Conn, id string) {
 }
 
 func TestIdleConnectionGetsAPingAndEndsWithoutAnAnswer(t *testing.T) {
-	s := New(testConfig)
+	s := newServer(testConfig)
 	server := httptest.NewServer(s)
 	defer server.Close()
 	quiet, _ := dial(t, server.URL)
@@ -116,7 +116,7 @@ func TestIdleConnectionGetsAPingAndEndsWithoutAnAnswer(t *testing.T) {
 }
 
 func TestSlowClientLosesItsConnectionAndDoesNotStopTheOthers(t *testing.T) {
-	s := New(testConfig)
+	s := newServer(testConfig)
 	server := httptest.NewServer(s)
 	defer server.Close()
 	slow, slowID := dial(t, server.URL)
@@ -144,7 +144,7 @@ func TestSlowClientLosesItsConnectionAndDoesNotStopTheOthers(t *testing.T) {
 }
 
 func TestStopSendsWaitingEventsAndClosesEachConnection(t *testing.T) {
-	s := New(testConfig)
+	s := newServer(testConfig)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -178,7 +178,7 @@ func TestStopSendsWaitingEventsAndClosesEachConnection(t *testing.T) {
 }
 
 func TestSignatureCoversTheWholeRequest(t *testing.T) {
-	s := New(testConfig)
+	s := newServer(testConfig)
 	request := func(method, path, query, signature string) int {
 		if signature != "" {
 			query += "&auth_signature=" + signature

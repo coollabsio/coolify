@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"app/internal/config"
+	"app/internal/database"
 	"app/internal/realtime"
 )
 
@@ -27,6 +28,12 @@ func serveRealtime(ctx context.Context, args []string) error {
 		}
 		fmt.Fprintln(os.Stderr, "   WARN  "+reason+".")
 	}
+	db, err := database.Open(s.Database.URL, database.Options{Connections: 4, ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	settings.DB = db
 	address := "0.0.0.0:" + s.Pusher.BackendPort
 	if len(args) > 0 {
 		address = args[0]

@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,6 +11,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -270,6 +272,18 @@ func (s *Server) subscribe(c *connection, channel string, rawAuth, rawData json.
 		return nil
 	}
 
+	identity := userID(data)
+	if strings.HasPrefix(channel, "private") && s.config.DB != nil {
+		user, err := strconv.ParseInt(identity, 10, 64)
+		if err != nil {
+			return refuse("AuthError", "Missing user")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), accessTimeout)
+		defer cancel()
+		if allowed, err := Allowed(ctx, s.config.DB, user, channel); err != nil || !allowed {
+			return refuse("AuthError", "Access denied")
+		}
+	}
 	s.mu.Lock()
 	_, member := c.channels[channel]
 	if full := !member && len(c.channels) >= maxChannels; full {
@@ -280,7 +294,7 @@ func (s *Server) subscribe(c *connection, channel string, rawAuth, rawData json.
 	if c.finished {
 		return nil
 	}
-	c.channels[channel] = userID(data)
+	c.channels[channel] = identity
 	if s.channels[channel] == nil {
 		s.channels[channel] = map[*connection]struct{}{}
 	}

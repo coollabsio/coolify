@@ -5,26 +5,19 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
 
-	"app/handlers/web/resources"
-	"app/internal/apiwrite"
 	"app/internal/config"
 	"app/internal/inertia"
+	"app/internal/realtime"
 	"app/internal/webauth"
-	"app/models"
 )
 
-var (
-	// The realtime server gives each connection an ID of this form. The same secret signs the HTTP API of that server, so
-	// no other text may get a signature.
-	socketID        = regexp.MustCompile(`\A\d+\.\d+\z`)
-	numberedChannel = regexp.MustCompile(`\Aprivate-(team|user)\.(\d+)\z`)
-	deploymentLog   = regexp.MustCompile(`\Aprivate-deployment\.([^.]+)\z`)
-)
+// The realtime server gives each connection an ID of this form. The same secret signs the HTTP API of that server, so
+// no other text may get a signature.
+var socketID = regexp.MustCompile(`\A\d+\.\d+\z`)
 
 // Authorize signs the subscription of a page to a private channel. The rules are those of routes/channels.php.
 func Authorize(c *webauth.Context) (*webauth.Response, error) {
@@ -34,7 +27,7 @@ func Authorize(c *webauth.Context) (*webauth.Response, error) {
 	if c.User == nil || !socketID.MatchString(socket) {
 		return nil, denied
 	}
-	allowed, err := listens(c, channel)
+	allowed, err := realtime.Allowed(c, c.App.DB, c.User.ID, channel)
 	if err != nil {
 		return nil, err
 	}
@@ -42,46 +35,7 @@ func Authorize(c *webauth.Context) (*webauth.Response, error) {
 		return nil, denied
 	}
 	mac := hmac.New(sha256.New, []byte(config.Get().Pusher.Secret))
-	mac.Write([]byte(socket + ":" + channel))
-	return c.JSON(http.StatusOK, inertia.P("auth", config.Get().Pusher.Key+":"+hex.EncodeToString(mac.Sum(nil))))
-}
-
-func listens(c *webauth.Context, channel string) (bool, error) {
-	if found := numberedChannel.FindStringSubmatch(channel); found != nil {
-		id, err := strconv.ParseInt(found[2], 10, 64)
-		if err != nil {
-			return false, nil
-		}
-		if found[1] == "user" {
-			return id == c.User.ID, nil
-		}
-		return opensTeam(c, id), nil
-	}
-	found := deploymentLog.FindStringSubmatch(channel)
-	if found == nil {
-		return false, nil
-	}
-	allowed := false
-	err := c.Write(func(u *apiwrite.Unit) error {
-		deployment, err := models.First[models.ApplicationDeploymentQueue](u.Ctx, "id", "deployment_uuid=$1", found[1])
-		if err != nil || deployment == nil {
-			return err
-		}
-		p, err := resources.OpenModel(c, u, `App\Models\Application`, apiwrite.Int(deployment.ApplicationID))
-		if _, refused := errors.AsType[*webauth.Abort](err); refused {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		allowed = opensTeam(c, p.Place.Team)
-		return nil
-	})
-	return allowed, err
-}
-
-// opensTeam tells whether the user is a member of the team and has the two-factor authentication that the team requires.
-func opensTeam(c *webauth.Context, id int64) bool {
-	team := c.User.TeamByID(id)
-	return team != nil && (!team.TwoFactorRequired || c.User.TwoFactor)
+	data := `{"user_id":"` + strconv.FormatInt(c.User.ID, 10) + `"}`
+	mac.Write([]byte(socket + ":" + channel + ":" + data))
+	return c.JSON(http.StatusOK, inertia.P("auth", config.Get().Pusher.Key+":"+hex.EncodeToString(mac.Sum(nil)), "channel_data", data))
 }

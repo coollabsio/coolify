@@ -22,7 +22,8 @@ describe('private channels', function () {
             $reply = realtimeAuth($browser, $channel);
             expect($reply->status)->toBe($allowed ? 200 : 403, $reply->body);
             if ($allowed) {
-                expect($reply->body)->toBe((new Pusher('realtime-key', 'coolify', 'coolify'))->authorizeChannel($channel, '123.456'));
+                $data = json_encode(['user_id' => (string) $lab->ids['users'][$user]], JSON_THROW_ON_ERROR);
+                expect($reply->body)->toBe((new Pusher('realtime-key', 'coolify', 'coolify'))->authorizeChannel($channel, '123.456', $data));
             } else {
                 expect($reply->body)->not->toContain('realtime-key');
             }

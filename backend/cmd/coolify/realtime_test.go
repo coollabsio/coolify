@@ -14,6 +14,7 @@ func TestRealtimeNeedsItsOwnSecretInProduction(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("COOLIFY_ROOT", root)
+	t.Setenv("DATABASE_URL", "sqlite:"+filepath.Join(root, "realtime.sqlite"))
 	for _, test := range []struct {
 		environment, secret string
 		starts              bool
