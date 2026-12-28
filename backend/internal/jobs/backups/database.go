@@ -16,6 +16,8 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
 	"app/internal/compose/php"
+	"app/internal/config"
+	"app/internal/database"
 	"app/internal/databaseops"
 	"app/internal/dockerconf"
 	"app/internal/handoff"
@@ -379,6 +381,9 @@ func (r *databaseRun) prepare(ctx context.Context) ([]sql.NullString, error) {
 func (r *databaseRun) inDirectory(ctx context.Context, databases []sql.NullString) ([]sql.NullString, error) {
 	if r.instance() {
 		r.container, r.directory = "coolify-db", backupstorage.Root+"/coolify/coolify-db-"+php.Slug(r.server.IP)
+		if database.IsSQLite(config.Get().Database.URL) {
+			r.engine, r.container = "coolify", "coolify"
+		}
 		return []sql.NullString{named("coolify")}, nil
 	}
 	team, err := teamName(ctx, r.Deps, *r.team)
@@ -611,6 +616,8 @@ func (r *databaseRun) fileName(database string) (file, name string) {
 		return "clickhouse-backup" + suffix + ".zip", database
 	case "sqlite":
 		return "sqlite-backup-" + database + suffix + ".gz", database
+	case "coolify":
+		return "coolify-sqlite" + suffix + ".gz", database
 	case "influxdb", "cassandra":
 		return r.engine + "-backup" + suffix + ".tar.gz", database
 	}

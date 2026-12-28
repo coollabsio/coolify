@@ -26,7 +26,7 @@ const lockWait = 30 * time.Second
 const slowWrite = 2 * time.Second
 
 func openSQLite(address string, readOnly bool) (*sql.DB, error) {
-	path := strings.TrimPrefix(strings.TrimPrefix(address, "sqlite:"), "//")
+	path := sqlitePath(address)
 	if path == "" || strings.Contains(path, "?") {
 		return nil, errors.New("DATABASE_URL is not valid: use sqlite:/path/to/file")
 	}

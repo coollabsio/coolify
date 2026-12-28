@@ -37,6 +37,8 @@ func (r *databaseRun) dump(ctx context.Context, database string) error {
 	case "cassandra":
 		commands, err := r.cassandraCommands(database, archive)
 		return r.dumpInContainer(ctx, directory, commands, err, r.cassandraCleanup(archive))
+	case "coolify": // The SQLite file of this instance.
+		return r.write(ctx, append(directory, "docker exec "+remote.Quote(r.container)+" coolify db:dump > "+remote.Quote(r.location)))
 	case "sqlite":
 		if !sqliteNames.MatchString(database) {
 			return errors.New("Invalid database file name: " + database)

@@ -1,0 +1,8 @@
+# For an installation with DB_CONNECTION=sqlite in .env: the data is in one file, so no PostgreSQL runs.
+services:
+  coolify:
+    volumes:
+      - /data/coolify/sqlite:/var/www/html/storage/app/sqlite
+    depends_on:
+      postgres: !reset null
+  postgres: !reset null

@@ -12,6 +12,8 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/backupschedules"
 	"app/internal/backupstorage"
+	"app/internal/config"
+	"app/internal/database"
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
@@ -104,6 +106,9 @@ func openInstance(c *webauth.Context, fn func(u *apiwrite.Unit, s *backupschedul
 	})
 }
 
+// sqliteInstance tells if the data of this instance is in a SQLite file. Its backups still belong to the record of coolify-db.
+func sqliteInstance() bool { return database.IsSQLite(config.Get().Database.URL) }
+
 // serverState tells whether the instance server is functional. An unknown server is a 404.
 func serverState(c *webauth.Context, u *apiwrite.Unit) (uuid, zone string, functional bool, err error) {
 	var stored sql.NullString
@@ -160,7 +165,11 @@ func renderInstance(c *webauth.Context, problems inertia.Props) (*webauth.Respon
 		if err != nil {
 			return err
 		}
-		props = props.With("database", inertia.P("name", database.Get("name"), "uuid", database.UUID(), "user", database.Get("postgres_user"), "description", database.Get("description"))).
+		user := database.Get("postgres_user")
+		if sqliteInstance() {
+			user = nil
+		}
+		props = props.With("database", inertia.P("name", database.Get("name"), "uuid", database.UUID(), "user", user, "description", database.Get("description"))).
 			With("backup", form).With("executions", runs)
 		return nil
 	})
@@ -246,8 +255,8 @@ func ConfigureInstance(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	login := map[string]string{}
-	if !stored {
+	login := map[string]string{"POSTGRES_USER": "coolify", "POSTGRES_PASSWORD": "", "POSTGRES_DB": "coolify"}
+	if !stored && !sqliteInstance() { // A SQLite file has no container and no login.
 		server, err := remote.LoadServer(c, c.App.DB, 0)
 		if errors.Is(err, remote.ErrServerNotFound) {
 			return answerInstance(c, "error", `No query results for model [App\Models\Server] 0`, nil)

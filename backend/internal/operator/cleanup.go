@@ -17,6 +17,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/cleanup"
 	"app/internal/config"
+	"app/internal/database"
 	"app/internal/dns"
 	"app/internal/live"
 	"app/internal/phpvalue"
@@ -220,9 +221,21 @@ func cleanupNames(c *Console) error {
 
 // dumpDatabase writes a backup. The command stops when that fails.
 func (c *Console) dumpDatabase() error {
-	path := filepath.Join(remote.ConfigFromEnv().StorageDir, "backups/name-cleanup-backup-"+c.Now().UTC().Format("2006-01-02-15-04-05")+".sql")
+	path := filepath.Join(remote.ConfigFromEnv().StorageDir, "backups/name-cleanup-backup-"+c.Now().UTC().Format("2006-01-02-15-04-05"))
+	if database.IsSQLite(config.Get().Database.URL) {
+		path += ".sqlite"
+	} else {
+		path += ".sql"
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
+	}
+	if address := config.Get().Database.URL; database.IsSQLite(address) {
+		if err := database.CopySQLite(c, address, path); err != nil {
+			return fmt.Errorf("cannot create the backup, so nothing was changed: %w", err)
+		}
+		c.Line("Created the backup %s", path)
+		return nil
 	}
 	dump := exec.CommandContext(c, "pg_dump", "--file", path)
 	settings, err := pgx.ParseConfig(config.Get().Database.URL)

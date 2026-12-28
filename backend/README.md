@@ -72,6 +72,15 @@ Each line of `docker logs coolify` has the time, the name of the step or service
 - When the realtime or the terminal server cannot start, for example without `PUSHER_APP_SECRET`, the pages and the API still run, and the log has a `WARN` line. A crash of the server ends all four parts for about one second.
 - An invalid `API_RATE_LIMIT`, `API_FAILED_REQUEST_RATE_LIMIT` or `LOG_AUDIT_DAYS` gives an `ERROR` line, and the default applies.
 
+### With SQLite
+
+The installer uses PostgreSQL. `DB_CONNECTION=sqlite` selects one SQLite file for a new installation, without the `coolify-db` container. Redis stays. Only the image without PHP supports it, and an installation cannot change its database later.
+
+- The file is `/data/coolify/sqlite/coolify.sqlite`. `install.sh` writes `DB_CONNECTION` and `DB_DATABASE` to `.env`, and `upgrade.sh` then adds `docker-compose.sqlite.yml` and refuses an image with PHP.
+- Do not copy the file while Coolify runs. `Settings` > `Backup` makes consistent copies with `coolify db:dump`, on the server and in S3.
+- To restore a copy, run `docker exec -i coolify coolify db:restore < backup.gz && docker restart coolify`. It refuses a damaged copy and a copy with secrets of another `APP_KEY`, and keeps the database from before in `before-restore.sqlite`. All users must sign in again when their session is not in the copy.
+- `internal/database` translates the PostgreSQL statements of Coolify to SQLite. After a new migration, `internal/schema/baseline` can write `internal/schema/sqlite.sql` again.
+
 ### Without web pages
 
 `COOLIFY_HEADLESS=true` in `.env` runs Coolify without the web interface. The API, MCP, the webhooks of the Git providers, the jobs and the schedule work as before. Each page, also the sign-in and the registration, answers 404.
