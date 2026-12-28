@@ -19,7 +19,7 @@ type repository struct {
 	git      string // git with the -c options of a credential.
 	// probeGit is git for git ls-remote, whose address can have the credential already.
 	probeGit string
-	ssh      string // GIT_SSH_COMMAND="..." of a clone with a key.
+	ssh      string // GIT_SSH_COMMAND="..." of a clone, with a key or the saved host keys.
 	probeSSH string // The same for git ls-remote.
 	keySetup string // Commands that write the private key.
 	hosts    string // Commands that write the SSH configuration.
@@ -55,8 +55,17 @@ func newRepository(ctx context.Context, d *Deps, app *apiwrite.Record, id string
 			r.git += " " + option
 			r.probeGit = r.git
 		}
-		if a.UsesSSH() {
+	}
+	if a.UsesSSH() {
+		// The clone checks the host key like the ls-remote before it. A port here would replace the ports of the
+		// submodules, so it is set only when address() removed it from the repository address.
+		clonePort := ""
+		if a.Repository != app.Text("git_repository") {
+			clonePort = a.Port
+		}
+		if a.Key == nil {
 			r.probeSSH = gitclone.SSH(id, a.Port, gitclone.OwnKey) + " "
+			r.ssh = gitclone.SSH(id, clonePort, gitclone.OwnKey) + " "
 		}
 	}
 	if !a.UsesSSH() {

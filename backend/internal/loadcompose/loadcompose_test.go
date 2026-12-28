@@ -3,8 +3,15 @@ package loadcompose
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"app/internal/apiwrite"
+	"app/internal/gitclone"
+	"app/internal/remote"
+	"app/internal/runtimestore"
 )
 
 func TestRepositoryPathStaysInTheRepository(t *testing.T) {
@@ -29,6 +36,52 @@ func TestIncludesAreFoundLikeTheFileIsLoaded(t *testing.T) {
 		if got := HasIncludes(source); got != want {
 			t.Errorf("%.60q: got %t", source, got)
 		}
+	}
+}
+
+func TestTheCloneChecksTheSavedHostKeys(t *testing.T) {
+	client, err := runtimestore.Open("sqlite:" + filepath.Join(t.TempDir(), "runtime.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.Close() })
+	record := func(repository string) *apiwrite.Record {
+		app := (&apiwrite.Unit{Service: &apiwrite.Service{}}).New("application")
+		if err := app.Set("git_repository", repository); err != nil {
+			t.Fatal(err)
+		}
+		if err := app.Set("git_branch", "main"); err != nil {
+			t.Fatal(err)
+		}
+		return app
+	}
+	for _, test := range []struct{ repository, port string }{
+		{"git@git.example.com:org/repo.git", ""},
+		{"ssh://git@git.example.com:2222/org/repo.git", ""},
+		{"git@git.example.com:2222/org/repo.git", "2222"},
+	} {
+		t.Run(test.repository, func(t *testing.T) {
+			d := &Deps{Credentials: &gitclone.Credentials{}, Cache: remote.RedisCache{Values: client, Locks: client}}
+			r, err := newRepository(t.Context(), d, record(test.repository), "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			command := r.clone("/checkout", true, true, true)
+			match := regexp.MustCompile(`GIT_SSH_COMMAND="ssh -F /root/\.ssh/coolify_git_test\.config([^"]*)" git clone`).FindStringSubmatch(command)
+			if match == nil {
+				t.Fatalf("the clone has no SSH command: %s", command)
+			}
+			port := ""
+			if found := regexp.MustCompile(`-p (\d+)`).FindStringSubmatch(match[1]); found != nil {
+				port = found[1]
+			}
+			if port != test.port {
+				t.Errorf("the clone port is %q, want %q: %s", port, test.port, match[1])
+			}
+			if !strings.Contains(match[1], gitclone.OwnKey) {
+				t.Errorf("the clone has no root key option: %s", match[1])
+			}
+		})
 	}
 }
 
