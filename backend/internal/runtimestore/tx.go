@@ -109,6 +109,9 @@ func (t *Tx) Set(key string, value any, ttl time.Duration) {
 // Incr keeps the end of the counter.
 func (t *Tx) Incr(key string) int64 { return t.add(key, 1) }
 
+// Decr keeps the end of the counter.
+func (t *Tx) Decr(key string) int64 { return t.add(key, -1) }
+
 func (t *Tx) add(key string, by int64) int64 {
 	value, found := t.Get(key)
 	if !found {
