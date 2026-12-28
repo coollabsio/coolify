@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
@@ -49,59 +48,17 @@ type InvalidForm struct{ Errors *apiwrite.Errors }
 func (e InvalidForm) Error() string { return summary(e.Errors) }
 func (e InvalidForm) Unwrap() error { return Refusal(summary(e.Errors)) }
 
-// destinations are the S3 storages of a schedule of the kind scheduled_database_backup or scheduled_volume_backup.
-type destinations struct {
-	kind    string
-	id      int64
-	primary *int64
-}
-
-func (s *Schedule) destinations() destinations {
-	return destinations{s.RecordKind(), s.ID, s.S3StorageID}
-}
-
-// primaryID is 0 without a primary destination.
-func (d destinations) primaryID() int64 {
-	if d.primary == nil {
-		return 0
-	}
-	return *d.primary
-}
-
-// selected is selectedS3Storages(): the destinations by name, the primary one first.
-func (d destinations) selected(u *apiwrite.Unit) ([]*models.S3Storage, error) {
-	primary := d.primaryID()
-	list, err := models.List[models.S3Storage](u.Ctx, "name,id", "id IN (SELECT s3_storage_id FROM "+d.kind+"_s3_storage WHERE "+d.kind+"_id=$1)", d.id)
-	if err == nil && len(list) == 0 {
-		return models.List[models.S3Storage](u.Ctx, "id", "id=$1", primary)
-	}
-	slices.SortStableFunc(list, func(a, b *models.S3Storage) int {
-		rank := func(storage *models.S3Storage) int {
-			if storage.ID == primary {
-				return 0
-			}
-			return 1
-		}
-		return rank(a) - rank(b)
-	})
-	return list, err
-}
-
-func ids(list []*models.S3Storage) []int64 {
-	out := []int64{}
-	for _, storage := range list {
-		out = append(out, storage.ID)
-	}
-	return out
+func (s *Schedule) destinations() Destinations {
+	return Destinations{s.RecordKind(), s.ID, s.S3StorageID}
 }
 
 // Available is availableS3StorageIds(): the usable storages of the team and the current destinations.
 func (s *Schedule) Available(u *apiwrite.Unit) (available []*models.S3Storage, selected []int64, err error) {
-	list, err := s.destinations().selected(u)
+	list, err := s.destinations().Selected(u)
 	if err != nil {
 		return nil, nil, err
 	}
-	selected = ids(list)
+	selected = StorageIDs(list)
 	if !s.HasTeam {
 		return nil, selected, nil
 	}
@@ -116,11 +73,11 @@ func (s *Schedule) Props(u *apiwrite.Unit, timezone, status string, manage, remo
 		return nil, err
 	}
 	if len(selected) == 0 && len(available) > 0 {
-		selected = ids(available[:1])
+		selected = StorageIDs(available[:1])
 	}
 	options := []inertia.Props{}
 	// The database sorts the names, because its collation is not that of Go.
-	sorted, err := models.List[models.S3Storage](u.Ctx, "name", "id=ANY($1)", ids(available))
+	sorted, err := models.List[models.S3Storage](u.Ctx, "name", "id=ANY($1)", StorageIDs(available))
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +185,7 @@ func (s *Schedule) SwitchStorage(u *apiwrite.Unit, input *apiwrite.Map) error {
 		return err
 	}
 	on := !apiwrite.Bool(input.Get("save_s3"))
-	if on && len(selectable(input, ids(available))) == 0 {
+	if on && len(selectable(input, StorageIDs(available))) == 0 {
 		return Refusal("Select a usable S3 storage before enabling S3 backups.")
 	}
 	input.Set("save_s3", on)
@@ -238,9 +195,9 @@ func (s *Schedule) SwitchStorage(u *apiwrite.Unit, input *apiwrite.Map) error {
 
 var rules = []apiwrite.FieldRules{
 	apiwrite.F("enabled", "required|boolean"), apiwrite.F("frequency", "required|string"),
-	apiwrite.F("database_backup_retention_amount_locally", "required|integer"), apiwrite.F("database_backup_retention_days_locally", "required|integer"),
+	apiwrite.F("database_backup_retention_amount_locally", "required|integer|min:0"), apiwrite.F("database_backup_retention_days_locally", "required|integer|min:0"),
 	apiwrite.F("database_backup_retention_max_storage_locally", "required|numeric|min:0"),
-	apiwrite.F("database_backup_retention_amount_s3", "required|integer"), apiwrite.F("database_backup_retention_days_s3", "required|integer"),
+	apiwrite.F("database_backup_retention_amount_s3", "required|integer|min:0"), apiwrite.F("database_backup_retention_days_s3", "required|integer|min:0"),
 	apiwrite.F("database_backup_retention_max_storage_s3", "required|numeric|min:0"),
 	apiwrite.F("save_s3", "required|boolean"), apiwrite.F("disable_local_backup", "required|boolean"), apiwrite.F("s3_storage_ids", "array"),
 	apiwrite.F("databases_to_backup", "nullable|string"), apiwrite.F("dump_all", "required|boolean"), apiwrite.F("timeout", "required|integer|min:60|max:36000"),
@@ -281,7 +238,7 @@ func (s *Schedule) save(u *apiwrite.Unit, input *apiwrite.Map, teamWide func() (
 		return nil, err
 	}
 	toS3, noLocal := apiwrite.Bool(input.Get("save_s3")), apiwrite.Bool(input.Get("disable_local_backup"))
-	storages := selectable(input, ids(available))
+	storages := selectable(input, StorageIDs(available))
 	if len(available) == 0 {
 		toS3 = false
 	} else if toS3 && len(storages) == 0 {
@@ -319,15 +276,11 @@ func (s *Schedule) save(u *apiwrite.Unit, input *apiwrite.Map, teamWide func() (
 	values.Set("missing_backup_notification_days", apiwrite.Int(form.Get("missing_backup_notification_days")))
 
 	destinations := s.destinations()
-	stored, err := destinations.stored(u)
+	stored, err := destinations.Stored(u)
 	if err != nil {
 		return nil, err
 	}
-	known := append(slices.Clone(stored), destinations.primaryID())
-	if toS3 && !s.SaveS3 {
-		known = nil
-	}
-	if slices.ContainsFunc(storages, func(id int64) bool { return !slices.Contains(known, id) }) {
+	if destinations.NeedTeam(stored, storages, toS3 && !s.SaveS3) {
 		allowed, err := teamWide()
 		if err != nil {
 			return nil, err
@@ -368,48 +321,6 @@ func update[T models.Model](u *apiwrite.Unit, row *T, values *apiwrite.Map) ([]s
 	return changed, u.Save(rec)
 }
 
-// stored are the IDs of the destinations.
-func (d destinations) stored(u *apiwrite.Unit) ([]int64, error) {
-	rows, err := u.Tx.QueryContext(u.Ctx, "SELECT s3_storage_id FROM "+d.kind+"_s3_storage WHERE "+d.kind+"_id=$1 ORDER BY s3_storage_id", d.id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	list := []int64{}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		list = append(list, id)
-	}
-	return list, rows.Err()
-}
-
-// sync is syncS3Storages(). It gives the attributes that the caller saves in the schedule: the primary destination stays the
-// primary one while it is selected.
-func (d destinations) sync(u *apiwrite.Unit, stored, storages []int64) (*apiwrite.Map, error) {
-	if _, err := u.Tx.ExecContext(u.Ctx, "DELETE FROM "+d.kind+"_s3_storage WHERE "+d.kind+"_id=$1 AND NOT s3_storage_id=ANY($2)", d.id, storages); err != nil {
-		return nil, err
-	}
-	for _, id := range storages {
-		if slices.Contains(stored, id) {
-			continue
-		}
-		if _, err := u.Tx.ExecContext(u.Ctx, "INSERT INTO "+d.kind+"_s3_storage ("+d.kind+"_id,s3_storage_id,created_at,updated_at) VALUES ($1,$2,$3,$3)",
-			d.id, id, u.Now().UTC().Format(time.DateTime)); err != nil {
-			return nil, err
-		}
-	}
-	switch {
-	case d.primary != nil && slices.Contains(storages, *d.primary):
-		return apiwrite.M(), nil
-	case len(storages) > 0:
-		return apiwrite.M("s3_storage_id", storages[0]), nil
-	}
-	return apiwrite.M("s3_storage_id", nil), nil
-}
-
 // AuditContext has the fields of every audit event of a schedule.
 func (s *Schedule) AuditContext(more ...any) *apiwrite.Map {
 	var team any
@@ -429,12 +340,21 @@ func (s *Schedule) Toggle(u *apiwrite.Unit) (bool, error) {
 	return enabled, u.Audit("ui.database.backup_schedule_updated", s.AuditContext("changed_fields", changed))
 }
 
-// Queue is QueueDatabaseBackup. status is that of the database. The instance database always counts as running.
+// Start queues a backup now. The job skips a database that does not run, so Start gives false for it. status is that of the
+// database. The instance database, with the ID 0, always counts as running.
+func Start(u *apiwrite.Unit, database *apiwrite.Record, status string, schedule int64) bool {
+	if database.ID() != 0 && !strings.HasPrefix(status, "running") {
+		return false
+	}
+	u.Dispatch(handoff.Job{Class: `App\Jobs\DatabaseBackupJob`, Args: handoff.Args{"backup": handoff.Model("ScheduledDatabaseBackup", schedule)}})
+	return true
+}
+
+// Queue is QueueDatabaseBackup.
 func (s *Schedule) Queue(u *apiwrite.Unit, status string) error {
-	if s.Database.ID() != 0 && !strings.HasPrefix(status, "running") {
+	if !Start(u, s.Database, status, s.ID) {
 		return Refusal("The database must be running to start a backup.")
 	}
-	u.Dispatch(handoff.Job{Class: `App\Jobs\DatabaseBackupJob`, Args: handoff.Args{"backup": handoff.Model("ScheduledDatabaseBackup", s.ID)}})
 	return u.Audit("ui.database.backup_started", s.AuditContext())
 }
 
@@ -477,6 +397,8 @@ type Files struct {
 	Deps *live.Deps
 	// Server is nil when it is unavailable.
 	Server *remote.Server
+	// KeepLocal leaves the file of an execution on the server.
+	KeepLocal bool
 	// Cache has the lock of a running volume backup.
 	Cache remote.Cache
 }
@@ -487,7 +409,7 @@ func (f *Files) DeleteExecution(ctx context.Context, execution int64, copies boo
 	if err != nil {
 		return err
 	}
-	if name := phpvalue.OrEmpty(row.Filename); apiwrite.Bool(name) && !row.LocalStorageDeleted {
+	if name := phpvalue.OrEmpty(row.Filename); apiwrite.Bool(name) && !row.LocalStorageDeleted && !f.KeepLocal {
 		if f.Server == nil {
 			return Refusal("The backup server is unavailable.")
 		}

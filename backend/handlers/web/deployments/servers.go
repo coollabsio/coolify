@@ -8,12 +8,11 @@ import (
 
 	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
+	"app/internal/additionalservers"
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
-	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/serverstate"
-	"app/internal/stopping"
 	"app/internal/webauth"
 	"app/internal/webplace"
 	"app/models"
@@ -99,7 +98,7 @@ func serversProps(p *resources.Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	unavailable, err := additionalUnavailable(p)
+	unavailable, err := additionalservers.Unavailable(p.Unit, p.Record)
 	if err != nil {
 		return nil, err
 	}
@@ -190,37 +189,6 @@ func placeOn(p *resources.Page, server *apiwrite.Record) error {
 	return call.Authorize("placeResource", &apiwrite.Resource{Record: server})
 }
 
-// additionalUnavailable is Application::additionalServersUnavailableReason() without a server, "" without a reason.
-func additionalUnavailable(p *resources.Page) (string, error) {
-	switch {
-	case p.Record.Text("destination_type") == apiwrite.ModelOf("swarm_docker").Class:
-		return "Applications on Docker Swarm cannot use multiple servers.", nil
-	case p.Record.Text("build_pack") == "dockercompose":
-		return "Docker Compose applications cannot use multiple servers.", nil
-	}
-	found, err := models.Exists[models.LocalPersistentVolume](p.Unit.Ctx, "resource_id=$1 AND resource_type=$2", p.Record.ID(), p.Record.Model.Class)
-	if err != nil {
-		return "", err
-	}
-	if found {
-		return "Applications with persistent storage cannot use multiple servers because volumes are not shared between servers.", nil
-	}
-	if apiwrite.Int(p.Record.Raw("replicas")) > 1 {
-		return "Replicas run on one server. Set the replicas to 1 to use multiple servers.", nil
-	}
-	return "", nil
-}
-
-// proxyMismatch is Application::proxyMismatchReason(), "" without a reason.
-func proxyMismatch(primary, other *apiwrite.Record) string {
-	routes := func(proxy string) bool { return proxy == "TRAEFIK" || proxy == "CADDY" }
-	own, theirs := apiwrite.String(apiwrite.ServerProxy(primary).Get("type")), apiwrite.String(apiwrite.ServerProxy(other).Get("type"))
-	if own == theirs || !routes(own) || !routes(theirs) {
-		return ""
-	}
-	return "The primary server uses " + own + " and " + other.Text("name") + " uses " + theirs + ". All servers of an application must use the same proxy, because they share the same proxy labels."
-}
-
 // teamServer is a server of the team of the application.
 func teamServer(p *resources.Page, id int64) (*apiwrite.Record, error) {
 	server, err := webplace.First(p.Unit, "server", "id", "id=$1 AND team_id=$2", id, p.TeamID)
@@ -262,14 +230,6 @@ func attachedNetwork(p *resources.Page, network, server int64) (bool, error) {
 	return p.Unit.Exists("additional_destinations WHERE application_id=$1 AND server_id=$2 AND standalone_docker_id=$3", p.Record.ID(), server, network)
 }
 
-// stopContainers is StopApplicationOneServer.
-func stopContainers(p *resources.Page, env *serverstate.Env, server *apiwrite.Record) error {
-	if err := p.Unit.Commit(); err != nil {
-		return err
-	}
-	return stopping.Deps{Env: env}.ApplicationOnServer(p, p.Record.ID(), server.ID())
-}
-
 func functional(p *resources.Page, env *serverstate.Env, server *apiwrite.Record) (bool, error) {
 	loaded, err := serverstate.Load(p, p.Unit.Tx, server.ID())
 	return err == nil && loaded != nil && env.Functional(loaded), err
@@ -309,7 +269,7 @@ func StopOnServer(p *resources.Page) (*webauth.Response, error) {
 	} else if !ready && !swarm {
 		return resources.Error(p.Context, "Server "+server.Text("name")+" is not functional.")
 	}
-	if err := stopContainers(p, env, server); err != nil {
+	if err := additionalservers.Stop(p.Unit, env, p.Record, server.ID()); err != nil {
 		return nil, err
 	}
 	if err := p.Unit.Audit("ui.application.destination_stopped", apiwrite.M("team_id", p.TeamID, "application_uuid", p.Record.UUID(), "application_name", p.Record.Get("name"),
@@ -419,7 +379,7 @@ func PromoteServer(p *resources.Page) (*webauth.Response, error) {
 	if _, err := p.Unit.Tx.ExecContext(p.Unit.Ctx, "DELETE FROM additional_destinations WHERE application_id=$1 AND server_id=$2 AND standalone_docker_id=$3", p.Record.ID(), server.ID(), network.ID); err != nil {
 		return nil, err
 	}
-	if err := attachNetwork(p, main.ID(), mainServer.ID()); err != nil {
+	if err := additionalservers.Insert(p.Unit, p.Record, main.ID(), mainServer.ID()); err != nil {
 		return nil, err
 	}
 	env, err := resourcepage.Environment(p.Context)
@@ -441,11 +401,6 @@ func authorizeServers(p *resources.Page, change func([]int64) []int64) error {
 	after := before
 	after.Servers = change(slices.Clone(before.Servers))
 	return deployqueue.AuthorizeBuildPlan(p.Unit, p.Unit.Principal(), p.Record.Raw("environment_id"), before, after)
-}
-
-func attachNetwork(p *resources.Page, network, server int64) error {
-	_, err := p.Unit.Tx.ExecContext(p.Unit.Ctx, "INSERT INTO additional_destinations (application_id,standalone_docker_id,server_id) VALUES ($1,$2,$3)", p.Record.ID(), network, server)
-	return err
 }
 
 func AddServer(p *resources.Page) (*webauth.Response, error) {
@@ -471,31 +426,11 @@ func AddServer(p *resources.Page) (*webauth.Response, error) {
 	if network == nil {
 		return nil, resourcepage.MissingID("StandaloneDocker", networkID)
 	}
-	reason, err := additionalUnavailable(p)
-	if err != nil {
+	err = additionalservers.Attach(p.Unit, p.Unit.Principal(), p.Record, network, server)
+	if refused, ok := errors.AsType[additionalservers.Refusal](err); ok && refused != additionalservers.ErrAttached {
+		return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: title, Text: string(refused)})
+	} else if !ok && err != nil {
 		return nil, err
-	}
-	if reason == "" {
-		_, primary, err := resourcepage.PrimaryNetwork(p)
-		if err != nil {
-			return nil, err
-		}
-		reason = proxyMismatch(primary, server)
-	}
-	if reason != "" {
-		return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: title, Text: reason})
-	}
-	found, err := p.Unit.Exists("additional_destinations WHERE application_id=$1 AND standalone_docker_id=$2", p.Record.ID(), network.ID)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		if err := authorizeServers(p, func(servers []int64) []int64 { return append(servers, server.ID()) }); err != nil {
-			return nil, err
-		}
-		if err := attachNetwork(p, network.ID, server.ID()); err != nil {
-			return nil, err
-		}
 	}
 	return resourcepage.Answer(p.Context, nil)
 }
@@ -533,24 +468,15 @@ func RemoveServer(p *resources.Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	ready, err := functional(p, env, server)
+	responds, err := additionalservers.Detach(p.Unit, env, p.TeamID, p.Record, networkID, serverID)
 	if err != nil {
-		return nil, err
-	}
-	if ready {
-		if err := stopContainers(p, env, server); err != nil {
-			text, ok := resourcepage.Shown(err)
-			if !ok {
-				return nil, err
-			}
-			return one("error", "Error", resources.E(text))
+		text, ok := resourcepage.Shown(err)
+		if !ok {
+			return nil, err
 		}
+		return one("error", "Error", resources.E(text))
 	}
-	if _, err := p.Unit.Tx.ExecContext(p.Unit.Ctx, "DELETE FROM additional_destinations WHERE application_id=$1 AND server_id=$2 AND standalone_docker_id=$3", p.Record.ID(), serverID, networkID); err != nil {
-		return nil, err
-	}
-	p.Unit.Dispatch(handoff.Job{Class: `App\Events\ApplicationStatusChanged`, Args: handoff.Args{"teamId": p.TeamID}})
-	if !ready {
+	if !responds {
 		return one("warning", "Server "+server.Text("name")+" does not respond, so the containers of this application may still run there.", "")
 	}
 	return p.JSON(http.StatusOK, []any{})

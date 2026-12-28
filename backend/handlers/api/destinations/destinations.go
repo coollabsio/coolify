@@ -2,6 +2,7 @@ package destinations
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 	"strings"
 
@@ -154,26 +155,9 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	attached, err := destinations.Attached(c.Unit, destination)
-	if err != nil {
-		return nil, err
-	}
-	if attached {
+	if err := destinations.Delete(c.Unit, destination); errors.Is(err, destinations.ErrAttached) {
 		return nil, apiwrite.FailMessage(409, "Destination has attached resources, detach first.")
-	}
-	if destination.Model.Type == standaloneDocker {
-		target, err := remote.LoadServer(c.Ctx, c.Tx, server.ID)
-		if err != nil {
-			return nil, err
-		}
-		if err := c.Commit(); err != nil {
-			return nil, err
-		}
-		if err := destinations.RemoveNetwork(c.Ctx, c.Remote, target, apiwrite.String(destination.Raw("network"))); err != nil {
-			return nil, err
-		}
-	}
-	if err := c.Delete(destination); err != nil {
+	} else if err != nil {
 		return nil, err
 	}
 	if err := c.Audit("api.destination.deleted", destinationContext(c, destination, server)); err != nil {

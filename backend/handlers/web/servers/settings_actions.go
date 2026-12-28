@@ -191,14 +191,11 @@ func (s *Server) setKey(c *webauth.Context, key int64) error {
 	if err != nil {
 		return err
 	}
-	problem, err := env.TryKey(c, s.Server, key)
+	problem, err := env.CheckNewKey(c, s.Server, key, "")
 	if err != nil {
 		return err
 	}
 	if problem != "" {
-		if _, err := env.ValidateConnection(c, s.Server); err != nil {
-			return err
-		}
 		return unreachable(problem)
 	}
 	return s.Change(c, func(u *apiwrite.Unit, server *models.Server, _ *models.ServerSetting) error {

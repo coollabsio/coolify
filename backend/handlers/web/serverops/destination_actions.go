@@ -9,7 +9,6 @@ import (
 	"app/internal/destinations"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
-	"app/internal/remote"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -205,27 +204,9 @@ func DestinationDestroy(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		if !d.swarm {
-			attached, err := destinations.Attached(u, record)
-			if err != nil {
-				return err
-			}
-			if attached {
-				return refusal("You must delete all resources before deleting this destination.")
-			}
-			server, err := remote.LoadServer(u.Ctx, u.Tx, d.serverID)
-			if err != nil {
-				return err
-			}
-			// No row stays locked during the SSH commands.
-			if err := u.Commit(); err != nil {
-				return err
-			}
-			if err := destinations.RemoveNetwork(u.Ctx, u.Remote, server, d.network); err != nil {
-				return err
-			}
-		}
-		if err := u.Delete(record); err != nil {
+		if err := destinations.Delete(u, record); errors.Is(err, destinations.ErrAttached) {
+			return refusal(err.Error())
+		} else if err != nil {
 			return err
 		}
 		return u.Audit("ui.destination.deleted", destinationContext(c, d, record))

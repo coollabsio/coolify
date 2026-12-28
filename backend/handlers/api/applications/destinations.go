@@ -1,16 +1,22 @@
 package applications
 
 import (
-	"slices"
+	"errors"
+	"time"
 
+	"app/internal/additionalservers"
 	"app/internal/apiwrite"
-	"app/internal/application"
 	"app/internal/deployqueue"
 	"app/internal/deployresource"
+	"app/internal/remote"
+	"app/internal/serverstate"
 	"app/models"
 )
 
-const standaloneDocker = `App\Models\StandaloneDocker`
+const (
+	standaloneDocker = `App\Models\StandaloneDocker`
+	removeLimit      = 10 * time.Minute
+)
 
 // destination is a Docker network of the token team. It is nil when none matches.
 func destination(c *apiwrite.Call, uuid string) (*models.StandaloneDocker, error) {
@@ -69,23 +75,11 @@ func AddDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Authorize("placeResource", &apiwrite.Resource{Record: servers[0]}); err != nil {
 		return nil, err
 	}
-	reason, err := cannotAttach(c, app, network, servers[0])
+	err = additionalservers.Attach(c.Unit, &c.P, app.Record, network, servers[0])
+	if refused, ok := errors.AsType[additionalservers.Refusal](err); ok {
+		return nil, apiwrite.FailMessage(422, string(refused))
+	}
 	if err != nil {
-		return nil, err
-	}
-	if reason != "" {
-		return nil, apiwrite.FailMessage(422, reason)
-	}
-	before, err := deployqueue.BuildPlanOf(c.Unit, app.Record)
-	if err != nil {
-		return nil, err
-	}
-	after := before
-	after.Servers = append(slices.Clone(before.Servers), id)
-	if err := deployqueue.AuthorizeBuildPlan(c.Unit, &c.P, app.Raw("environment_id"), before, after); err != nil {
-		return nil, err
-	}
-	if _, err := c.Tx.ExecContext(c.Ctx, "INSERT INTO additional_destinations (application_id,standalone_docker_id,server_id) VALUES ($1,$2,$3)", app.ID(), network.ID, id); err != nil {
 		return nil, err
 	}
 	if err := c.Audit("api.application.destination_added", apiwrite.M("team_id", c.P.TeamID, "application_uuid", app.UUID(), "destination_uuid", network.UUID)); err != nil {
@@ -94,44 +88,7 @@ func AddDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.JSON(201, apiwrite.M("message", "Destination attached.", "uuid", network.UUID))
 }
 
-func cannotAttach(c *apiwrite.Call, app *apiwrite.Resource, network *models.StandaloneDocker, server *apiwrite.Record) (string, error) {
-	if isPrimary(app, network) {
-		return "Destination is already the primary destination.", nil
-	}
-	if found, err := attached(c, app, network.ID); err != nil || found {
-		return "Destination is already attached.", err
-	}
-	primary, err := application.ServerOf(c.Unit, app.Record)
-	if err != nil {
-		return "", err
-	}
-	if primary != nil && primary.ID == server.ID() {
-		return "Cannot attach a destination on the same server as the primary destination.", nil
-	}
-	if found, err := c.Exists("additional_destinations WHERE application_id=$1 AND server_id=$2", app.ID(), server.ID()); err != nil || found {
-		return "A destination on this server is already attached.", err
-	}
-	// additionalServersUnavailableReason() and proxyMismatchReason().
-	if app.Text("destination_type") == `App\Models\SwarmDocker` {
-		return "Applications on Docker Swarm cannot use multiple servers.", nil
-	}
-	if app.Text("build_pack") == "dockercompose" {
-		return "Docker Compose applications cannot use multiple servers.", nil
-	}
-	if found, err := models.Exists[models.LocalPersistentVolume](c.Ctx, "resource_id=$1 AND resource_type=$2", app.ID(), `App\Models\Application`); err != nil || found {
-		return "Applications with persistent storage cannot use multiple servers because volumes are not shared between servers.", err
-	}
-	if apiwrite.Int(app.Raw("replicas")) > 1 {
-		return "Replicas run on one server. Set the replicas to 1 to use multiple servers.", nil
-	}
-	routing := []string{"TRAEFIK", "CADDY"}
-	own := apiwrite.String(apiwrite.ServerProxy(server).Get("type"))
-	if primary == nil || !slices.Contains(routing, primary.ProxyType()) || !slices.Contains(routing, own) || primary.ProxyType() == own {
-		return "", nil
-	}
-	return "The primary server uses " + primary.ProxyType() + " and " + server.Text("name") + " uses " + own + ". All servers of an application must use the same proxy, because they share the same proxy labels.", nil
-}
-
+// RemoveDestination also stops the containers on the server.
 func RemoveDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	app, err := findApplication(c, "update")
 	if err != nil {
@@ -147,17 +104,29 @@ func RemoveDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if isPrimary(app, network) {
 		return nil, apiwrite.FailMessage(422, "Cannot remove the primary destination.")
 	}
-	result, err := c.Tx.ExecContext(c.Ctx, "DELETE FROM additional_destinations WHERE application_id=$1 AND standalone_docker_id=$2", app.ID(), network.ID)
+	if found, err := attached(c, app, network.ID); err != nil {
+		return nil, err
+	} else if !found {
+		return nil, apiwrite.NotFound("Destination")
+	}
+	c.SlowReply(removeLimit)
+	// A stop that started must also remove the server when the client disconnects.
+	if err := c.Detach(); err != nil {
+		return nil, err
+	}
+	env := &serverstate.Env{DB: c.DB, Remote: c.Remote, Write: c.Service, Now: c.Now, Cloud: c.Cloud}
+	responds, err := additionalservers.Detach(c.Unit, env, c.P.TeamID, app.Record, network.ID, network.ServerID)
+	if failed, ok := errors.AsType[*remote.Error](err); ok {
+		return nil, apiwrite.FailMessage(409, "The containers on the server could not be stopped, so the destination stays attached. "+failed.Message)
+	}
 	if err != nil {
 		return nil, err
 	}
-	if n, err := result.RowsAffected(); err != nil {
-		return nil, err
-	} else if n == 0 {
-		return nil, apiwrite.NotFound("Destination")
-	}
 	if err := c.Audit("api.application.destination_removed", apiwrite.M("team_id", c.P.TeamID, "application_uuid", app.UUID(), "destination_uuid", network.UUID)); err != nil {
 		return nil, err
+	}
+	if !responds {
+		return apiwrite.Message(200, "Destination detached. The server does not respond, so the containers of this application may still run there.")
 	}
 	return apiwrite.Message(200, "Destination detached.")
 }

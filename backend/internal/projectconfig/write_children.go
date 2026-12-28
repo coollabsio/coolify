@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/backupschedules"
 	"app/internal/databaseops"
 	"app/internal/export"
 	"app/internal/handoff"
@@ -538,7 +539,12 @@ func (w *writer) storageBackups(owner *apiwrite.Record, desired any) error {
 		if err := w.store(backups[0], attributes); err != nil {
 			return err
 		}
-		if err := storagespkg.SyncS3(w.Unit, backups[0], storages); err != nil {
+		destinations := backupschedules.Destinations{Kind: "scheduled_volume_backup", ID: backups[0].ID()}
+		stored, err := destinations.Stored(w.Unit)
+		if err != nil {
+			return err
+		}
+		if err := destinations.Replace(w.Unit, stored, storages); err != nil {
 			return err
 		}
 		if err := w.deleteSchedules(rows[1:]); err != nil {

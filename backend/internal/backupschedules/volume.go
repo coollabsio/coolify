@@ -99,17 +99,17 @@ func (v *Volume) TargetName() string {
 	return v.Target.Text("name")
 }
 
-func (v *Volume) destinations() destinations {
-	return destinations{v.RecordKind(), v.ID, v.S3StorageID}
+func (v *Volume) destinations() Destinations {
+	return Destinations{v.RecordKind(), v.ID, v.S3StorageID}
 }
 
 // selectable is selectableS3Storages(): the usable storages of the team and the current destinations, by name.
 func (v *Volume) selectable(u *apiwrite.Unit) (available []*models.S3Storage, selected []int64, err error) {
-	list, err := v.destinations().selected(u)
+	list, err := v.destinations().Selected(u)
 	if err != nil {
 		return nil, nil, err
 	}
-	selected = ids(list)
+	selected = StorageIDs(list)
 	available, err = models.List[models.S3Storage](u.Ctx, "name", "team_id=$1 AND (is_usable OR id=ANY($2))", v.Team, selected)
 	return available, selected, err
 }
@@ -121,7 +121,7 @@ func (v *Volume) Settings(u *apiwrite.Unit, timezone string) (inertia.Props, err
 		return nil, err
 	}
 	if len(selected) == 0 && len(available) > 0 {
-		selected = ids(available[:1])
+		selected = StorageIDs(available[:1])
 	}
 	options := []inertia.Props{}
 	for _, storage := range available {
@@ -168,7 +168,7 @@ func (v *Volume) Storages(u *apiwrite.Unit, form apiwrite.Input) ([]int64, error
 	if err != nil {
 		return nil, err
 	}
-	usable, out := ids(available), []int64{}
+	usable, out := StorageIDs(available), []int64{}
 	for _, value := range formList(form, "s3StorageIds") {
 		if id := apiwrite.Int(value); slices.Contains(usable, id) && !slices.Contains(out, id) {
 			out = append(out, id)
@@ -210,15 +210,11 @@ var ErrTeamCredentials = errors.New("You need write access on the whole team to 
 // which a new storage needs.
 func (v *Volume) Save(u *apiwrite.Unit, s *VolumeSettings, teamWide bool) error {
 	destinations := v.destinations()
-	stored, err := destinations.stored(u)
+	stored, err := destinations.Stored(u)
 	if err != nil {
 		return err
 	}
-	known := append(slices.Clone(stored), destinations.primaryID())
-	if s.ToS3 && !v.SaveS3 {
-		known = nil
-	}
-	if !teamWide && slices.ContainsFunc(s.storages, func(id int64) bool { return !slices.Contains(known, id) }) {
+	if !teamWide && destinations.NeedTeam(stored, s.storages, s.ToS3 && !v.SaveS3) {
 		return ErrTeamCredentials
 	}
 	values := apiwrite.M("team_id", v.Team, "frequency", s.Form.Get("frequency"), "save_s3", s.ToS3, "disable_local_backup", s.NoLocal,

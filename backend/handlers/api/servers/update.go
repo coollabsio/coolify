@@ -1,12 +1,15 @@
 package servers
 
 import (
+	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/remote"
 	"app/internal/servers"
+	"app/internal/serverstate"
 	"app/models"
 )
 
@@ -17,6 +20,8 @@ var updateFields = strings.Fields(`name description ip port user private_key_uui
 
 var advancedFields = strings.Fields(`concurrent_builds dynamic_timeout deployment_queue_limit server_disk_usage_notification_threshold
  server_disk_usage_check_frequency server_disk_usage_notification_interval_hours connection_timeout server_timezone backup_compression_cpu_percentage`)
+
+const keyCheckLimit = 5 * time.Minute
 
 func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	in, err := c.Body()
@@ -77,7 +82,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	validate := apiwrite.Bool(in.Get("instant_validate"))
-	if validate {
+	if validate || newKey {
 		address := in.Get("ip")
 		if address == nil {
 			address = apiwrite.ServerIP(server)
@@ -90,13 +95,14 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if apiwrite.Bool(proxyType) && !servers.ValidProxyType(proxyType) {
 		return nil, apiwrite.FailMessage(422, "Invalid proxy type.")
 	}
-	changes := in.Only("name", "description", "ip", "port", "user")
+	changes, newKeyID := in.Only("name", "description", "ip", "port", "user"), int64(0)
 	if in.Filled("private_key_uuid") {
 		key, err := privateKey(c, in.Text("private_key_uuid"))
 		if err != nil {
 			return nil, err
 		}
 		changes.Set("private_key_id", key.ID)
+		newKeyID = key.ID
 		c.KeepServerKey(server)
 	}
 	if in.Has("server_disk_usage_check_frequency") && !apiwrite.ValidateCron(in.Text("server_disk_usage_check_frequency")) {
@@ -142,6 +148,14 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	newProxy := apiwrite.Bool(proxyType) && !strings.EqualFold(proxyType, servers.ProxyType(server))
 	if newProxy {
 		if err := needsDeploy(c, "Changing the proxy type starts the new proxy on the server, so it needs a token with the deploy permission."); err != nil {
+			return nil, err
+		}
+	}
+	if newKey && moved {
+		// The saved login is for the old address, so there is nothing to keep. The validation shows whether the new one works.
+		validate = true
+	} else if newKey {
+		if err := checkKey(c, server, newKeyID, in.Text("user")); err != nil {
 			return nil, err
 		}
 	}
@@ -221,4 +235,27 @@ func transferredChanges(in apiwrite.Input, server *apiwrite.Record, keyUUID stri
 		}
 	}
 	return errs
+}
+
+// checkKey refuses a private key that cannot connect, so the server keeps its key. It commits the unit.
+func checkKey(c *apiwrite.Call, server *apiwrite.Record, key int64, user string) error {
+	acting := c.Acting()
+	cache, ok := acting.Remote.Cache.(remote.RedisCache)
+	if !ok {
+		return errors.New("servers: no Redis cache")
+	}
+	env := &serverstate.Env{DB: c.Effects.Writer, Cache: cache, Remote: acting.Remote, Queue: acting.Queue, Write: acting, Now: c.Now, Cloud: c.Cloud}
+	c.SlowReply(keyCheckLimit)
+	if err := c.Commit(); err != nil {
+		return err
+	}
+	state, err := serverstate.Load(c.Ctx, c.Tx, server.ID())
+	if err != nil {
+		return err
+	}
+	problem, err := env.CheckNewKey(c.Ctx, state, key, user)
+	if err == nil && problem != "" {
+		err = apiwrite.InvalidField("private_key_uuid", "The server is not reachable with this private key, so nothing was changed. "+problem)
+	}
+	return err
 }

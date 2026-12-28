@@ -9,7 +9,6 @@ import (
 	"app/internal/api"
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
-	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
@@ -141,12 +140,20 @@ func CreateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	attributes.Set("use_path_style_endpoint", pathStyle)
 	attributes.Set("skip_tls_verification", skip)
-	usable := in.Get("is_usable")
-	if usable == nil {
-		usable = false
+	attributes.Set("is_usable", false)
+	record := c.New("s3_storage")
+	if err := record.Fill(attributes); err != nil {
+		return nil, err
 	}
-	attributes.Set("is_usable", usable)
-	storage, err := models.Create[models.S3Storage](c.Ctx, attributes)
+	if in.Boolean("is_usable", false) {
+		if err := checkConnection(c, record); err != nil {
+			return nil, err
+		}
+	}
+	if err := c.Save(record); err != nil {
+		return nil, err
+	}
+	storage, err := models.Of[models.S3Storage](record)
 	if err != nil {
 		return nil, err
 	}
@@ -154,6 +161,22 @@ func CreateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	return apiwrite.JSON(201, apiwrite.M("uuid", storage.UUID))
+}
+
+// connectionColumns decide whether Coolify can use the storage.
+var connectionColumns = []string{"endpoint", "bucket", "region", "key", "secret", "private_key_id", "use_path_style_endpoint", "skip_tls_verification"}
+
+// checkConnection tests the unsaved values of a storage. Only a storage that passes is usable, and a failure saves nothing. It
+// commits the unit.
+func checkConnection(c *apiwrite.Call, storage *apiwrite.Record) error {
+	c.SlowReply(storageTestLimit)
+	// The refused values are not those of the saved storage, so no email tells the team that it is broken.
+	storage.SetRaw("unusable_email_sent", nil)
+	failure, err := storageprobe.Check(c.Unit, live.ForCall(c), c.AdvancedSettingsURL(), storage)
+	if err == nil && failure != "" {
+		err = apiwrite.FailMessage(422, "The connection test failed, so nothing was saved. "+failure)
+	}
+	return err
 }
 
 // acceptsPathStyle is S3Storage::detectPathStyleEndpoint(): these providers need the bucket in the host name.
@@ -214,7 +237,23 @@ func UpdateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 	for _, key := range login.Keys() {
 		attributes.Set(key, login.Get(key))
 	}
-	if err := models.Update(c.Ctx, storage, attributes); err != nil {
+	wasUsable := storage.IsUsable
+	record, err := models.Record(c.Ctx, storage)
+	if err != nil {
+		return nil, err
+	}
+	if err := record.Fill(attributes); err != nil {
+		return nil, err
+	}
+	connects := slices.ContainsFunc(record.Dirty(), func(column string) bool { return slices.Contains(connectionColumns, column) })
+	// Another SFTP server clears is_usable, also when the request sets it.
+	usable := in.Boolean("is_usable", false) || apiwrite.Bool(record.Get("is_usable"))
+	if usable && (connects || !wasUsable) {
+		if err := checkConnection(c, record); err != nil {
+			return nil, err
+		}
+	}
+	if err := c.Save(record); err != nil {
 		return nil, err
 	}
 	changed := []any{}
@@ -254,10 +293,7 @@ func ValidateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Detach(); err != nil {
 		return nil, err
 	}
-	queue, _ := c.Queue.(*handoff.Queue)
-	failure, err := storageprobe.Test(c.Unit, &live.Deps{
-		DB: c.Effects.Writer, Redis: c.Effects.Redis, CachePrefix: c.Effects.Prefix, Queue: queue, Remote: c.Remote, HTTP: c.HTTP, Write: c.Service, Key: c.Crypt, Now: c.Now,
-	}, c.AdvancedSettingsURL(), storage, true)
+	failure, err := storageprobe.Test(c.Unit, live.ForCall(c), c.AdvancedSettingsURL(), storage, true)
 	if err != nil {
 		return nil, err
 	}

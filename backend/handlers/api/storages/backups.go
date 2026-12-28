@@ -5,11 +5,10 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/backupschedules"
 	"app/internal/handoff"
-	"app/internal/storages"
 	"app/models"
 )
 
@@ -57,11 +56,11 @@ func SetBackup(kind string) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
-		s3, err := t.validateBackup(in, s)
+		backup, err := t.backup(s)
 		if err != nil {
 			return nil, err
 		}
-		backup, err := t.backup(s)
+		s3, err := t.validateBackup(in, s, destinationsOf(backup))
 		if err != nil {
 			return nil, err
 		}
@@ -72,12 +71,16 @@ func SetBackup(kind string) apiwrite.Handler {
 				return nil, err
 			}
 		}
-		selected, err := t.selectedS3(backup)
+		destinations := destinationsOf(backup)
+		stored, err := destinations.Stored(c.Unit)
 		if err != nil {
 			return nil, err
 		}
-		if err := t.authorizeS3(in, backup, selected, s3); err != nil {
-			return nil, err
+		storages := backupschedules.StorageIDs(s3)
+		if destinations.NeedTeam(stored, storages, in.Boolean("save_s3", false) && !apiwrite.Bool(backup.Raw("save_s3"))) {
+			if err := c.AuthorizeTeam("write", backupschedules.ErrTeamCredentials.Error()); err != nil {
+				return nil, err
+			}
 		}
 		if err := backup.Fill(t.schedule(in, s3)); err != nil {
 			return nil, err
@@ -85,7 +88,7 @@ func SetBackup(kind string) apiwrite.Handler {
 		if err := c.Save(backup); err != nil {
 			return nil, err
 		}
-		if err := t.syncS3(backup, selected, s3); err != nil {
+		if err := destinationsOf(backup).Replace(c.Unit, stored, storages); err != nil {
 			return nil, err
 		}
 		if err := t.auditBackup("schedule_set", s, backup); err != nil {
@@ -99,8 +102,21 @@ func SetBackup(kind string) apiwrite.Handler {
 	}
 }
 
+// destinationsOf are the S3 storages of a schedule, which is nil or not saved for a storage without one.
+func destinationsOf(backup *apiwrite.Record) backupschedules.Destinations {
+	d := backupschedules.Destinations{Kind: "scheduled_volume_backup"}
+	if backup != nil {
+		d.ID = backup.ID()
+		if backup.Raw("s3_storage_id") != nil {
+			primary := apiwrite.Int(backup.Raw("s3_storage_id"))
+			d.Primary = &primary
+		}
+	}
+	return d
+}
+
 // validateBackup checks the request, and gives the S3 storages with the primary one first.
-func (t *target) validateBackup(in apiwrite.Input, s *storage) ([]*models.S3Storage, error) {
+func (t *target) validateBackup(in apiwrite.Input, s *storage, destinations backupschedules.Destinations) ([]*models.S3Storage, error) {
 	rules := []apiwrite.FieldRules{apiwrite.F("frequency", "required|string|max:255")}
 	for _, field := range backupBooleans {
 		rules = append(rules, apiwrite.F(field, "boolean"))
@@ -124,8 +140,17 @@ func (t *target) validateBackup(in apiwrite.Input, s *storage) ([]*models.S3Stor
 	var s3 []*models.S3Storage
 	if saveToS3 && !errs.Has("s3_storage_uuid") && !errs.Has("s3_storage_uuids") && !slices.ContainsFunc(listItems(in), errs.Has) {
 		var err error
-		if s3, err = t.requestedS3(in, errs); err != nil {
+		s3, _, err = destinations.Requested(t.call.Unit, t.call.P.TeamID, in, backupschedules.UnusableStorage)
+		if invalid, ok := errors.AsType[backupschedules.InvalidField](err); ok {
+			errs.Add(invalid.Field, invalid.Message)
+		} else if err != nil {
 			return nil, err
+		} else if len(s3) == 0 {
+			field := "s3_storage_uuid"
+			if in.Has("s3_storage_uuids") {
+				field = "s3_storage_uuids"
+			}
+			errs.Add(field, backupschedules.UnusableStorage)
 		}
 	}
 	if s.isFile() && (!apiwrite.Bool(s.Raw("is_directory")) || apiwrite.Bool(s.Raw("is_host_file"))) {
@@ -153,79 +178,6 @@ func listItems(in apiwrite.Input) []string {
 	return names
 }
 
-func listValues(value any) []any {
-	list, _ := value.([]any)
-	if fields, ok := value.(*apiwrite.Map); ok {
-		for _, key := range fields.Keys() {
-			list = append(list, fields.Get(key))
-		}
-	}
-	return list
-}
-
-func (t *target) requestedS3(in apiwrite.Input, errs *apiwrite.Errors) ([]*models.S3Storage, error) {
-	hasList := in.Has("s3_storage_uuids")
-	items := []any{in.Get("s3_storage_uuid")}
-	if hasList {
-		items = listValues(in.Get("s3_storage_uuids"))
-	}
-	var uuids []string
-	for _, item := range items {
-		if uuid := apiwrite.String(item); apiwrite.Bool(item) && !slices.Contains(uuids, uuid) {
-			uuids = append(uuids, uuid)
-		}
-	}
-	primary := in.Text("s3_storage_uuid")
-	if in.Get("s3_storage_uuid") == nil && len(uuids) > 0 {
-		primary = uuids[0]
-	}
-	var s3 []*models.S3Storage
-	if len(uuids) > 0 {
-		var err error
-		if s3, err = models.List[models.S3Storage](t.call.Ctx, "id", "team_id=$1 AND is_usable AND uuid=ANY($2)", t.call.P.TeamID, uuids); err != nil {
-			return nil, err
-		}
-	}
-	slices.SortStableFunc(s3, func(a, b *models.S3Storage) int {
-		switch primary {
-		case a.UUID:
-			return -1
-		case b.UUID:
-			return 1
-		}
-		return 0
-	})
-	field := "s3_storage_uuid"
-	if hasList {
-		field = "s3_storage_uuids"
-	}
-	if hasList && strings.TrimSpace(primary) != "" && !slices.Contains(uuids, primary) {
-		errs.Add("s3_storage_uuid", "The s3_storage_uuid must be one of the s3_storage_uuids.")
-	} else if len(uuids) == 0 || len(s3) != len(uuids) {
-		errs.Add(field, "Select a usable S3 storage owned by your team.")
-	}
-	return s3, nil
-}
-
-func (t *target) selectedS3(backup *apiwrite.Record) ([]int64, error) {
-	return storages.SelectedS3(t.call.Unit, backup)
-}
-
-// authorizeS3 needs write access on the whole team for a storage that is not a destination yet. A change that turns
-// the S3 backups on counts every storage as new, see newS3StorageIds().
-func (t *target) authorizeS3(in apiwrite.Input, backup *apiwrite.Record, selected []int64, s3 []*models.S3Storage) error {
-	var current []int64
-	if !in.Boolean("save_s3", false) || apiwrite.Bool(backup.Raw("save_s3")) {
-		current = append(slices.Clone(selected), apiwrite.Int(backup.Raw("s3_storage_id")))
-	}
-	for _, storage := range s3 {
-		if !slices.Contains(current, storage.ID) && !t.call.P.Allows("write", "", "", "") {
-			return apiwrite.Denied("You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages.")
-		}
-	}
-	return nil
-}
-
 func (t *target) schedule(in apiwrite.Input, s3 []*models.S3Storage) *apiwrite.Map {
 	saveToS3 := in.Boolean("save_s3", false)
 	var primary any
@@ -250,14 +202,6 @@ func (t *target) schedule(in apiwrite.Input, s3 []*models.S3Storage) *apiwrite.M
 		}
 	}
 	return attributes
-}
-
-func (t *target) syncS3(backup *apiwrite.Record, selected []int64, s3 []*models.S3Storage) error {
-	ids := make([]int64, len(s3))
-	for i, storage := range s3 {
-		ids[i] = storage.ID
-	}
-	return storages.ReplaceS3(t.call.Unit, backup, selected, ids)
 }
 
 func showBackup(message string, s *storage, backup *apiwrite.Record, s3 []*models.S3Storage) *apiwrite.Map {
@@ -305,9 +249,6 @@ func DeleteBackup(kind string) apiwrite.Handler {
 			return nil, err
 		}
 		if err := t.deleteBackup(backup); err != nil {
-			if reason := storages.BackupConflict(""); errors.As(err, &reason) {
-				err = apiwrite.FailMessage(409, string(reason))
-			}
 			return nil, err
 		}
 		if err := t.auditBackup("schedule_deleted", s, backup); err != nil {
