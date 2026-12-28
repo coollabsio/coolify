@@ -243,7 +243,10 @@ test('every exported value arrives unchanged on the target', function () {
         Server::class => ['proxy' => ['type' => 'TRAEFIK', 'status' => 'running', 'redirect_enabled' => false, 'redirect_url' => 'https://fuzz.example.test']],
         // The import accepts only valid host key lines and cron expressions.
         ServerSetting::class => ['ssh_host_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKgKlP9E2JBLjQ8DDxZUaI5vOJlvo8Uv06UAyqDbyC2I', 'docker_cleanup_frequency' => '0 5 * * *', 'server_disk_usage_check_frequency' => '0 6 * * *', 'patch_check_frequency' => '0 7 * * 1'],
-        Application::class => ['fqdn' => 'https://fuzz-a.example.test,https://fuzz-b.example.test', 'domain_port_overrides' => null, 'noindex_domains' => ['https://fuzz-b.example.test'], 'http_basic_auth_bcrypt_cost' => 11, 'http_basic_auth_argon2id_memory_cost' => 16384, 'http_basic_auth_argon2id_time_cost' => 3],
+        Application::class => ['fqdn' => 'https://fuzz-a.example.test,https://fuzz-b.example.test', 'domain_port_overrides' => null, 'noindex_domains' => ['https://fuzz-b.example.test'], 'http_basic_auth_bcrypt_cost' => 11, 'http_basic_auth_argon2id_memory_cost' => 16384, 'http_basic_auth_argon2id_time_cost' => 3,
+            'base_directory' => '/fuzz', 'publish_directory' => '/fuzz-dist', 'dockerfile_location' => '/Dockerfile.fuzz', 'docker_compose_location' => '/compose.fuzz.yaml',
+            'docker_compose_raw' => "services:\n  fuzz-raw:\n    image: nginx\n", 'docker_compose' => "services:\n  fuzz:\n    image: nginx\n"],
+        Service::class => ['docker_compose_raw' => "services:\n  fuzz-raw:\n    image: nginx\n", 'docker_compose' => "services:\n  fuzz:\n    image: nginx\n"],
         ApplicationPreview::class => ['fqdn' => 'https://pr-fuzz.example.test', 'domain_port_overrides' => null],
         // A part with a domain never has a removed domain.
         ServiceApplication::class => ['fqdn' => 'https://fuzz-service.example.test', 'domain_port_overrides' => null, 'noindex_domains' => [], 'is_domain_removed' => false],

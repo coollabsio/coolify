@@ -137,6 +137,27 @@ describe('POST /api/v1/servers/import', function () {
         expect(Server::count())->toBe($before);
     });
 
+    test('refuses application values and Compose files that the API does not accept', function (string $path, string $value) {
+        $export = transferExportForApiTest($this->server);
+        data_set($export, "projects.0.environments.0.applications.0.attributes.{$path}", $value);
+        $this->application->forceDelete();
+        $this->server->forceDelete();
+        $this->privateKey->delete();
+
+        foreach ([true, false] as $dryRun) {
+            $response = $this->withHeaders(transferHeaders($this->importToken))
+                ->postJson('/api/v1/servers/import', ['bundle' => $export, 'dry_run' => $dryRun])
+                ->assertUnprocessable();
+            expect(implode(' ', $response->json('errors.bundle')))->toContain("applications.0.attributes.{$path}");
+        }
+
+        expect(Server::count())->toBe(0)
+            ->and(Application::count())->toBe(0);
+    })->with([
+        'Compose file' => ['docker_compose_raw', "services:\n  'web;x':\n    image: nginx\n"],
+        'Compose location' => ['docker_compose_location', '/docker-compose.yml;x'],
+    ]);
+
     test('imports after source handoff and preserves application uuid', function () {
         $export = transferExportForApiTest($this->server);
 
