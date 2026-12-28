@@ -83,6 +83,7 @@ class Kernel extends HttpKernel
             KeepConcurrentTeamSwitch::class,
             ShareErrorsFromSession::class,
             VerifyCsrfToken::class,
+            AuthenticateSession::class,
             SubstituteBindings::class,
             CheckForcePasswordReset::class,
             SwitchToResourceTeam::class,
