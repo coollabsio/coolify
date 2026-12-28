@@ -6,8 +6,7 @@
 @if ($configLink)
     @php
         $commit = $configLink->lastAppliedRevision?->commit_sha;
-        $environment = $configLink->environment;
-        $configUrl = route('project.environment.configuration', ['project_uuid' => $environment->project->uuid, 'environment_uuid' => $environment->uuid]);
+        $configUrl = \App\Services\ProjectConfig\EnvironmentConfigurationPage::url($configLink->environment);
     @endphp
     <div class="relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
         <button type="button" aria-label="Managed by coolify.json" aria-haspopup="dialog" :aria-expanded="open" @click="open = !open"
@@ -35,11 +34,13 @@
                         @endif
                         Deploys, logs, and the terminal work as usual.
                     </p>
-                    <a href="{{ $configUrl }}" @if (wireNavigate()) wire:navigate @endif
-                        class="mt-2 inline-flex items-center gap-0.5 text-[12px] font-semibold text-coollabs transition-colors hover:text-coollabs-100 dark:text-brand-light dark:hover:text-brand-light/80">
-                        Open Config as code
-                        <x-reicon name="arrow-right" class="size-2.5" />
-                    </a>
+                    @if ($configUrl)
+                        <a href="{{ $configUrl }}" @if (wireNavigate()) wire:navigate @endif
+                            class="mt-2 inline-flex items-center gap-0.5 text-[12px] font-semibold text-coollabs transition-colors hover:text-coollabs-100 dark:text-brand-light dark:hover:text-brand-light/80">
+                            Open Config as code
+                            <x-reicon name="arrow-right" class="size-2.5" />
+                        </a>
+                    @endif
                 </div>
             </div>
         </div>

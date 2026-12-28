@@ -36,6 +36,14 @@ class EnvironmentPolicy
     }
 
     /**
+     * Determine whether the user can open "Config as code", which shows the changes of every resource in the environment.
+     */
+    public function viewConfiguration(User $user, Environment $environment): bool
+    {
+        return $user->canAccess(AccessLevel::Read, $environment);
+    }
+
+    /**
      * Determine whether the user can create environments, in the project when one is given.
      */
     public function create(User $user, ?Project $project = null): bool

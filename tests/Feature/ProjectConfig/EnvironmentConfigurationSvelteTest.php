@@ -3,6 +3,7 @@
 use App\Enums\ConfigRevisionStatus;
 use App\Jobs\ApplyEnvironmentConfigJob;
 use App\Jobs\PlanEnvironmentConfigJob;
+use App\Models\Application;
 use App\Models\EnvironmentConfigLink;
 use App\Models\EnvironmentConfigRevision;
 use App\Models\StandalonePostgresql;
@@ -243,3 +244,28 @@ it('shows the sync badge and the managed marker on the environment and project p
         ->where('environment.configStatus.state', 'paused')
         ->where('resources.0.managed', false));
 });
+
+it('shows the changes of an environment only to a member who can read the whole environment', function (string $scope, bool $allowed) {
+    svelteConfigWaiting(svelteConfigLink($this));
+    $application = Application::factory()->create([
+        'environment_id' => $this->fx['environment']->id,
+        'destination_id' => $this->fx['destination']->id,
+        'destination_type' => $this->fx['destination']->getMorphClass(),
+    ]);
+    $member = User::factory()->create();
+    $this->fx['team']->members()->attach($member->id, ['role' => 'member', 'access' => json_encode([
+        ['scope' => $scope, 'uuid' => $scope === 'resource' ? $application->uuid : $this->fx['environment']->uuid, 'levels' => ['write']],
+    ])]);
+    $this->actingAs($member);
+    session(['currentTeam' => $this->fx['team']]);
+
+    $this->get($this->page)->assertStatus($allowed ? 200 : 403);
+    $this->get("{$this->page}?ui=livewire")->assertStatus($allowed ? 200 : 403);
+    $this->get("{$this->base}?ui=svelte")->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('environment.configStatus.state', 'waiting')
+        ->where('environment.configStatus.message', $allowed ? 'Commit ccccccc removes old-db and changes 1 setting. Deploys from this push wait.' : null)
+        ->where('environment.configUrl', $allowed ? $this->page : null));
+})->with([
+    'a grant on one resource' => ['resource', false],
+    'a grant on the environment' => ['environment', true],
+]);

@@ -9,6 +9,7 @@ use App\Http\Controllers\Web\Server\Concerns\ToastsHandledErrors;
 use App\Models\Environment;
 use App\Models\Project;
 use App\Services\ProjectConfig\ConfigSyncStatus;
+use App\Services\ProjectConfig\EnvironmentConfigurationPage;
 use App\Support\ProjectBreadcrumbs;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -125,7 +126,7 @@ class EnvironmentEditController extends Controller
             'breadcrumbs' => ProjectBreadcrumbs::forEnvironment($project, $environment),
             // The "Config as code" section: the coolify.json sync state, null when no file is connected.
             'configStatus' => ConfigSyncStatus::forEnvironment($environment),
-            'configUrl' => route('project.environment.configuration', $parameters, absolute: false),
+            'configUrl' => EnvironmentConfigurationPage::url($environment, absolute: false),
         ]);
     }
 }

@@ -31,7 +31,7 @@ class ServerLayoutController extends Controller
     public function status(Request $request, string $uuid): JsonResponse
     {
         $server = $this->server($request, $uuid);
-        $this->authorize('view', $server);
+        $this->authorize('viewStatus', $server);
 
         return response()->json(ServerLayout::status($server, $request));
     }
@@ -42,7 +42,7 @@ class ServerLayoutController extends Controller
     public function star(Request $request, string $uuid): JsonResponse
     {
         $server = $this->server($request, $uuid);
-        $this->authorize('view', $server);
+        $this->authorize('viewStatus', $server);
 
         $user = $request->user();
         $stars = fn () => $user->stars()->where('starrable_type', $server->getMorphClass())->where('starrable_id', $server->id);
