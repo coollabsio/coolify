@@ -3,7 +3,6 @@ package serverops
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -204,8 +203,7 @@ func ServerDestinationsStore(c *webauth.Context) (*webauth.Response, error) {
 	}
 	id, valid := validInt(c.Input["serverId"])
 	if !valid {
-		// PHP sends the text to PostgreSQL, which refuses it.
-		return nil, fmt.Errorf("invalid server id")
+		return answerDestinations(c, s, "Server not found.", nil)
 	}
 	if id != s.ID {
 		servers, err := usableServers(c)

@@ -218,3 +218,6 @@ go run ./cmd/coolify api --port 8081
 - The status and the star of a server in the page layout need access to the whole team of the server, also while the session has another team open.
 - The refusal to delete a SQLite database names only the applications that the user can see. The others are `another application`.
 - The import of a server checks the imported values with the rules of the forms and the API, and names each value that must change on the source instance. PHP checks fewer values. Stored database credentials and the install, build and start commands stay as they are.
+- The API answers `404` for the ID of a GitHub or GitLab App that is not a number. PHP answers `500`.
+- The form for a new destination on the page of a server answers `Server not found.` for a server ID that is not a number. PHP answers `500`.
+- A request for a new verification email answers `422` when the instance has no email settings. PHP answers `500`.

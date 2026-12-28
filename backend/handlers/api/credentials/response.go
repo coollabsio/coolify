@@ -4,6 +4,7 @@ package credentials
 
 import (
 	"slices"
+	"strconv"
 
 	"app/internal/apiwrite"
 )
@@ -63,7 +64,11 @@ func authorizeSystem(c *apiwrite.Call) error {
 
 // findSource loads a GitHub or GitLab source of the token team by the id in the route.
 func findSource(c *apiwrite.Call, kind, param, label string) (*apiwrite.Record, error) {
-	source, err := c.Load(kind, "id=$1 AND team_id=$2", c.Param(param), c.P.TeamID)
+	id, err := strconv.ParseInt(c.Param(param), 10, 64)
+	if err != nil {
+		return nil, apiwrite.NotFound(label)
+	}
+	source, err := c.Load(kind, "id=$1 AND team_id=$2", id, c.P.TeamID)
 	if err == nil && source == nil {
 		err = apiwrite.NotFound(label)
 	}

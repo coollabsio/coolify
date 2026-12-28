@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -45,7 +44,7 @@ func SendVerificationEmail(ctx context.Context, d *live.Deps, id int64) error {
 		return err
 	}
 	if notify.Provider(settings.ResendEnabled, settings.SMTPEnabled) == "" {
-		return errors.New("No email settings found.")
+		return notify.ErrNoMailer
 	}
 	email := user.Email
 	links := urls.Generator{Root: notify.BaseURL(settings), Key: config.Get().App.Key}

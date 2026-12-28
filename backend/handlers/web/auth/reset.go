@@ -16,6 +16,7 @@ import (
 	"app/internal/cryptreader"
 	"app/internal/identity"
 	"app/internal/inertia"
+	"app/internal/notify"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/websession"
@@ -293,7 +294,11 @@ func ResendVerification(c *webauth.Context) (*webauth.Response, error) {
 			return toast(http.StatusTooManyRequests, "error", fmt.Sprintf("Too many requests. Please try again in %d seconds.", wait))
 		}
 	}
-	if err := c.App.Mail.VerifyEmail(c, c.User.ID); err != nil {
+	err := c.App.Mail.VerifyEmail(c, c.User.ID)
+	if errors.Is(err, notify.ErrNoMailer) {
+		return toast(http.StatusUnprocessableEntity, "error", err.Error())
+	}
+	if err != nil {
 		webauth.LogError("send a verification email", err)
 		return toast(http.StatusInternalServerError, "error", err.Error())
 	}

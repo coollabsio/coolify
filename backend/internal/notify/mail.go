@@ -180,8 +180,11 @@ func SendInstance(ctx context.Context, d *live.Deps, instance *models.InstanceSe
 	case "smtp":
 		return sendSMTP(ctx, settings, "", envelope{from: from, to: []string{to}, cc: cc, mail: mail, now: d.Now()})
 	}
-	return errors.New("No email settings found.")
+	return ErrNoMailer
 }
+
+// ErrNoMailer tells that nobody set up SMTP or Resend.
+var ErrNoMailer = errors.New("No email settings found.")
 
 // ResendError is an error that Resend sent as JSON.
 type ResendError struct {
