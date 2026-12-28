@@ -10,6 +10,7 @@ use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
 use App\Traits\HasRepositoryDetection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 use Livewire\Attributes\Locked;
@@ -90,10 +91,9 @@ class GithubPrivateRepository extends Component
         $this->parameters = get_route_parameters();
         $this->query = request()->query();
         $this->repositories = $this->branches = collect();
-        $this->github_apps = GithubApp::ownedByCurrentTeam()
-            ->where('is_public', false)
-            ->whereNotNull('app_id')
-            ->get();
+        $this->github_apps = Gate::allows('useTeamCredentials')
+            ? GithubApp::ownedByCurrentTeam()->where('is_public', false)->whereNotNull('app_id')->get()
+            : collect();
     }
 
     /**
