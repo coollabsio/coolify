@@ -925,6 +925,22 @@ class Show extends Component
         }
     }
 
+    public function restorePreviousIp()
+    {
+        try {
+            $this->authorize('update', $this->server);
+            if (! $this->server->restorePreviousIp()) {
+                throw new \Exception('The previous IP address cannot be restored. Enter the IP address manually.');
+            }
+            $this->ip = $this->server->ip;
+            $this->validationLogs = null;
+            $this->dispatch('success', 'Previous IP address restored. If the validation fails, the server may have a new IP address: enter it and validate again.');
+            $this->validateServer(false);
+        } catch (\Throwable $e) {
+            return handleError($e, $this);
+        }
+    }
+
     public function loadHetznerTokens(): void
     {
         $this->availableHetznerTokens = CloudProviderToken::where('team_id', $this->server->team_id)

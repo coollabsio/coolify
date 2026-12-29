@@ -190,8 +190,8 @@ class Server extends BaseModel
             if ($server->ip) {
                 $payload['ip'] = trim($server->ip);
 
-                // Update ip_previous when ip is being changed
-                if ($server->isDirty('ip') && $server->getOriginal('ip')) {
+                // ip_previous keeps the last real address, so a placeholder never replaces it.
+                if ($server->isDirty('ip') && ! self::isPlaceholderIp((string) $server->getOriginal('ip'))) {
                     $payload['ip_previous'] = $server->getOriginal('ip');
                 }
             }
@@ -426,6 +426,36 @@ class Server extends BaseModel
     public static function isPlaceholderIp(?string $ip): bool
     {
         return blank($ip) || in_array($ip, self::PLACEHOLDER_IPS, true);
+    }
+
+    /**
+     * The real address that the cloud cleanup replaced with the placeholder, when it can be put back.
+     */
+    public function restorablePreviousIp(): ?string
+    {
+        if (! $this->hasPlaceholderIp() || $this->isTransferredAway()) {
+            return null;
+        }
+        $previous = self::normalizeIp($this->ip_previous);
+        if (self::isPlaceholderIp($previous) || self::sshEndpointInUse($previous, $this->port, $this->id)) {
+            return null;
+        }
+
+        return $previous;
+    }
+
+    /**
+     * Returns true when the previous IP was put back.
+     */
+    public function restorePreviousIp(): bool
+    {
+        $ip = $this->restorablePreviousIp();
+        if ($ip === null) {
+            return false;
+        }
+        $this->update(['ip' => $ip, 'validation_logs' => null]);
+
+        return true;
     }
 
     /**
@@ -2663,7 +2693,9 @@ $siteAddress {
             $this->forceEnableServer();
         }
         if ($this->skipServer()) {
-            return ['uptime' => false, 'error' => 'Server skipped.'];
+            return ['uptime' => false, 'error' => $this->hasPlaceholderIp()
+                ? 'Server skipped: its IP address is a placeholder. Coolify replaces the IP of a cloud server that stays unreachable, for example after a subscription ends. Set the real IP address'.($this->restorablePreviousIp() ? ' or click Restore previous IP' : '').', then validate again.'
+                : 'Server skipped.'];
         }
         try {
             // Enforce mode cannot connect without the key, so it reads the key first. Warn mode learns it after the connection.

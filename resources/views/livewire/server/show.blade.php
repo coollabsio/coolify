@@ -224,6 +224,18 @@
 
                         @include('livewire.server.partials.force-disabled-callout')
 
+                        @if ($server->restorablePreviousIp())
+                            <x-callout type="warning" title="IP address replaced" class="mb-4">
+                                Coolify replaced the IP address of this server with a placeholder because the server
+                                stayed unreachable, for example after the subscription ended. Coolify does not connect
+                                to it. Restore the previous IP address, or enter the correct one and validate again.
+                                @can('update', $server)
+                                    <x-forms.button class="mt-2" wire:click="restorePreviousIp"
+                                        :disabled="$isValidating">Restore previous IP</x-forms.button>
+                                @endcan
+                            </x-callout>
+                        @endif
+
                         <div class="grid gap-4 sm:grid-cols-2">
                             <x-forms.input canGate="update" :canResource="$server" id="name" label="Name"
                                 required :disabled="$isValidating" />

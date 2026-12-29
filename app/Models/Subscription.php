@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Jobs\CheckRestoredServerIpJob;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -47,6 +48,16 @@ class Subscription extends Model
                 $subscription->ended_at = null;
             } elseif ($subscription->ended_at === null) {
                 $subscription->ended_at = now();
+            }
+        });
+        // Paying again puts back the server IPs that the cloud cleanup replaced while the team did not pay.
+        static::saved(function (Subscription $subscription): void {
+            if ($subscription->isPaying() && ($subscription->wasRecentlyCreated || $subscription->wasChanged(['stripe_invoice_paid', 'stripe_past_due']))) {
+                foreach ($subscription->team?->servers ?? [] as $server) {
+                    if ($server->restorePreviousIp()) {
+                        CheckRestoredServerIpJob::dispatch($server);
+                    }
+                }
             }
         });
     }
