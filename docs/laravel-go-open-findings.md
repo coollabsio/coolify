@@ -11,8 +11,7 @@ These are known problems, copied code and missing proof in `backend/` and in the
 
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
-| P1 | 9 page comparison cases fail: 5 in `deployments_sections` and 4 in `gaps_images`. Since `4d8ccff1e6`, Go refuses a deployment to several servers without a Docker image name, and PHP accepts it. | `tests/Support/LaravelGoWeb/pages/` | Give the applications of the cases an image name. Check the refusal in a case for Go, and add the difference to [Intended differences](../backend/README.md#intended-differences) if it is not there. | Confirmed |
-| M2 | The comparisons have never run on GitHub. The workflow runs them each night on `next` or by hand, and GitHub knows both only when the file is on the default branch. A pull request checks only Go. | `.github/workflows/laravel-go.yaml` | Move the workflow to `main`, or run the scripts on a developer computer before a Go release. Fix P1 first, because it fails the nightly run. | Confirmed |
+| M2 | The comparisons have never run on GitHub. The workflow runs them each night on `next` or by hand, and GitHub knows both only when the file is on the default branch. A pull request checks only Go. | `.github/workflows/laravel-go.yaml` | Move the workflow to `main`, or run the scripts on a developer computer before a Go release. | Confirmed |
 | B1 | No workflow runs the Svelte type check. The JavaScript tests run only for `main` and `next`, and the paths of `laravel-go.yaml` do not include `resources/js/**`. | `.github/workflows/`, `package.json:9` | Add a job for `check:svelte` and `test:js`. The type check gave 0 errors and 16 warnings. | Confirmed |
 | B2 | About 200 places queue a job with a class name and arguments without types. In Go, a wrong argument name becomes an empty value without an error. Some handlers have no JSON tags, so a new field name breaks the job. | `internal/handoff`; `internal/jobs/misc/runners.go:165`, `delete_resource.go:33` | Add a test that compares the class and the names of each `handoff.Job` literal with `ALLOWED` and the PHP constructor. Then add constructors for the jobs with many callers. Keep the format of the queue. | Reported |
 
@@ -21,14 +20,13 @@ These are known problems, copied code and missing proof in `backend/` and in the
 | ID | Work | Location | State |
 | --- | --- | --- | --- |
 | M5 | Restore the comparison cases that `8cd251350b` changed. Check each row of [Intended differences](../backend/README.md#intended-differences), because PHP now also has some of these fixes. | `tests/Support/`, `README.md` | Reported |
-| M8 | Compare Go with the fixes of [#13060](https://github.com/coollabsio/coolify/pull/13060), [#13067](https://github.com/coollabsio/coolify/pull/13067) and [#13075](https://github.com/coollabsio/coolify/pull/13075). They are merged, and this branch has their PHP code. | `backend/` | Confirmed |
 
 ## Security
 
 | ID | Finding | Location | Next step | State |
 | --- | --- | --- | --- | --- |
 | S1 | The security review did not cover outgoing requests, SQL, HTML output, webhook signatures, secrets in logs, and dependencies. No workflow runs `govulncheck`. | `backend/` | A person reviews these areas. Add `govulncheck` to a workflow. | Confirmed |
-| S4 | The access check for shared variables in a clone and a migration covers only the environment and the project. | `internal/envvars/references.go:91`, `internal/cloneresource` | Decide the rule for server variables, then use it in PHP and Go. | Confirmed |
+| S4 | The access check for shared variables in a move and a migration covers only the environment and the project. The clone of an application checks all shared variables, as in PHP. | `internal/envvars/references.go:91`, `internal/cloneresource` | Decide the rule for server variables, then use it in PHP and Go. | Confirmed |
 | S6 | The access tests for IDs in the request body are off by default, because they take half an hour for each actor. No run is known since the new structure of the code. | `tests/Feature/LaravelGoAccessTest.php:393` | Run them once now, and then on a schedule. | Confirmed |
 | S7 | The build pack `dockerfile` reads and writes the Dockerfile without a check for symbolic links. | `internal/deploy/dockerfile.go:131` | Check if this has an effect outside the helper container. | Reported |
 | S8 | The number of WebSocket connections has no limit. | `internal/realtime/connection.go:81` | Add a limit for each address. | Confirmed |
@@ -68,7 +66,6 @@ First decide which rule is correct. Then move it into one package that both use,
 | F3 | A deployment usually fails when its SSH connection stops during a command (6 of 8 tests). | `internal/deploy/execute.go` | Connect again and read the result of the command. | Reported |
 | F4 | A deployment keeps its build slot while it waits for the proxy and stops the old container. | `internal/deploy/rolling.go:128` | Release the slot after the build. | Reported |
 | F5 | Git submodules get the SSH port of the main repository. | `internal/gitclone/hostkeys.go:132`, `import.go:105` | Set the port only for the host of the main repository. | Confirmed |
-| F6 | The removal and the update of a Cloudflare Tunnel can fail on a server with a non-root user and without Bash. | `web/serverops/tunnel_service.go:229`, `:311` | Use the outer `sh -c` of #13066. | Reported |
 | F7 | The warning about an API token that expires counts as sent when the team has no notification channel. | `internal/jobs/messages/account.go:90` | Mark it only after a channel accepted it. | Reported |
 | F8 | The settings pages do not pass the Cloud setting to the code of the jobs. The update check on Cloud does not stop early. | `web/settings/updates.go:26` | Set `Instance.Cloud`. | Confirmed |
 | F9 | A page that reloads its status can change the team of the session, also for other tabs. | `resources/js/inertia/components/resource/ResourceLayout.svelte:190`, `internal/webauth/team.go:69` | Do not switch the team for partial reloads. | Confirmed |
@@ -78,6 +75,8 @@ First decide which rule is correct. Then move it into one package that both use,
 | F13 | A save of a variable with the same value can show `Changes pending`. | `web/variables/` | Reproduce it first. | Reported |
 | F14 | The page `Workers` shows IDs for failed jobs, and has no button to move the jobs of a node. | `resources/js/inertia/pages/Settings/Workers.svelte` | Decide if users need this. | Reported |
 | F15 | A local backup file that Coolify could not delete stays forever when the schedule has no local retention limit. PHP and volume backups have the same problem. | `internal/jobs/backups/retention.go` | Decide if the cleanup deletes such a file without a limit. | Confirmed |
+| F16 | `PATCH` of a `coolify.json` link that answers `422` for the server still saves `auto_apply`. PHP does the same. | `api/config/links.go` | Check all fields before the first save. | Confirmed |
+| F17 | A clone of an application with its volume data stops the source. When the source runs on several servers and has no Docker image name, Coolify refuses to start it again. | `internal/cloneresource`, `internal/deployqueue/image.go` | Check the image name before the stop. | Reported |
 
 ## Speed
 
@@ -110,8 +109,6 @@ First decide which rule is correct. Then move it into one package that both use,
 | T6 | The terminal and the live updates were not tested in a browser since Go has one program. | `coolify start` | Test them in the VM of T1. | Reported |
 | T7 | The Go tests are slow. With the race detector, `TestNodesTakeTheJobsOfAKilledNode` takes 63 of about 80 seconds. | `internal/live` | Make the time limits of the test shorter. | Reported |
 | T8 | The load test did not cover Git clones, Railpack and remote servers. | Test VM | Repeat it with these cases. | Reported |
-| T9 | One case of `deployments_source` failed because of a different `updated_at`. | `tests/Support/LaravelGoWeb/pages/` | Run it again together with P1. | Reported |
-| T10 | The comparisons with PHP did not run for the commits `4be020ee57` to `2f3ca6d010` (metrics, imports, backups, locks, limits). | `scripts/test-laravel-go*` | Run them together with P1. | Confirmed |
 | T11 | The reliability fixes of 2026-12-29 were tested by hand on a development instance, but have no regression tests. | `internal/{live,stopping,databaseops,outbound,realtime}` | Add tests before the next release. | Confirmed |
 
 ## Before the PHP code goes
