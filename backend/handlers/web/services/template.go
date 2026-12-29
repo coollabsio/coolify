@@ -3,6 +3,7 @@ package services
 import (
 	"encoding/base64"
 	"errors"
+	"net/http"
 	"time"
 
 	"app/handlers/web/resourcepage"
@@ -111,7 +112,7 @@ func templateProps(p *resources.Page) (inertia.Props, error) {
 	}
 	url := func(name string) string { return p.Link("template." + name) }
 	props := inertia.P("canUpdate", update, "hasTemplate", template.found, "updateAvailable", template.hash != nil && template.hash != p.Record.Raw("template_reference_hash"),
-		"latestUpdatedAt", template.updated, "reviewedHash", template.hash, "currentCompose", current, "latestCompose", latest, "hunks", hunks, "keep", keptRevisions, "revisions", revisions,
+		"latestUpdatedAt", template.updated, "reviewedHash", template.hash, "composeHidden", false, "currentCompose", current, "latestCompose", latest, "hunks", hunks, "keep", keptRevisions, "revisions", revisions,
 		"urls", inertia.P("dismiss", url("dismiss"), "seed", url("seed"), "apply", url("apply"), "replaceAll", url("replace-all"), "applyEditor", url("apply-editor"), "restore", url("restore")))
 	if !p.CanIgnoringFile() {
 		// The Compose files can contain secrets, so a user who can only read the service gets none of them.
@@ -145,7 +146,7 @@ func acceptedHunks(in apiwrite.Input) (accepted []int64) {
 
 func SeedTemplate(p *resources.Page) (*webauth.Response, error) {
 	if !p.CanIgnoringFile() {
-		return nil, webauth.Forbidden
+		return nil, &webauth.Abort{Status: http.StatusForbidden}
 	}
 	in, err := resourcepage.Validate(p.Context, acceptedRules...)
 	if err != nil {

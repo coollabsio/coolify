@@ -42,7 +42,8 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Authorize("delete", resource); err != nil {
 		return nil, err
 	}
-	server, err := models.Of[models.Server](resource.Record)
+	// The audit event of the deletion has the stored values, and the record already has defaults.
+	server, err := models.Load[models.Server](c.Ctx, "id=$1", resource.ID())
 	if err != nil {
 		return nil, err
 	}

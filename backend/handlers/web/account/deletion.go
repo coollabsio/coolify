@@ -166,18 +166,11 @@ func Delete(c *webauth.Context, cancelled int64) error {
 			return accounts.Refusal("Could not cancel the subscription of " + owner + ". Your account was not deleted. Please try again.")
 		}
 	}
-	var teamPurged bool
-	err = c.Write(func(u *apiwrite.Unit) (err error) {
-		teamPurged, err = accounts.DeleteOwn(u, c.User.ID, c.Team.ID, cancelled)
-		return err
-	})
-	if err != nil {
+	if err := c.Write(func(u *apiwrite.Unit) error { return accounts.DeleteOwn(u, c.User.ID, cancelled) }); err != nil {
 		return err
 	}
-	if teamPurged {
-		c.Team = nil
-		c.Session.Forget("currentTeam")
-	}
+	c.Team = nil
+	c.Session.Forget("currentTeam")
 	return c.SignOut()
 }
 

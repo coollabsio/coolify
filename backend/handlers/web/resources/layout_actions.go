@@ -234,6 +234,18 @@ func restartApplication(p *Page) (outcome, error) {
 	if err := p.Authorize("deploy"); err != nil {
 		return outcome{}, err
 	}
+	host, err := p.Host()
+	if err != nil {
+		return outcome{}, err
+	}
+	if host == nil {
+		destination, err := cloneresource.DestinationOf(p.Unit, p.Record)
+		text := noServer
+		if destination != nil {
+			text = `Attempt to read property "id" on null`
+		}
+		return outcome{toasts: []Toast{{"error", "Error", phpvalue.EscapeHTML(text)}}}, err
+	}
 	return p.queueDeployment(deployqueue.Request{RestartOnly: true}, "success")
 }
 

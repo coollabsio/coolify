@@ -4,6 +4,7 @@ package teams
 import (
 	"database/sql"
 	"strconv"
+	"strings"
 	"time"
 
 	"app/internal/apiwrite"
@@ -50,7 +51,9 @@ func formTeam(c *webauth.Context) (*webauth.Team, error) {
 	if team := c.User.TeamByID(id); team != nil {
 		return team, nil
 	}
-	return nil, webauth.Missing("Team")
+	missing := webauth.Missing("Team")
+	missing.Message = strings.TrimSuffix(missing.Message, ".") + " " + strconv.FormatInt(id, 10) // findOrFail() of a collection.
+	return nil, missing
 }
 
 var teamToggles = []string{"is_mcp_server_enabled", "is_build_server_fallback_enabled", "is_two_factor_required", "is_terminal_api_enabled"}
