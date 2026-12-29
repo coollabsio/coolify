@@ -223,8 +223,8 @@ it('rejects a symlinked included file', function () {
 it('validates the flattened file like any other Compose file', function () {
     fakeIncludeRepository([
         'docker-compose.yml' => "include:\n  - evil.yml\n",
-        'evil.yml' => "services:\n  'web;touch /tmp/pwned':\n    image: nginx\n",
-    ], "services:\n  'web;touch /tmp/pwned':\n    image: nginx\n");
+        'evil.yml' => "services:\n  web:\n    image: nginx\n    volumes: ['/data;touch /tmp/pwned:/data']\n",
+    ], "services:\n  web:\n    image: nginx\n    volumes: ['/data;touch /tmp/pwned:/data']\n");
 
     expect(fn () => $this->application->loadComposeFile())
         ->toThrow(DeploymentException::class, 'is not safe to use');

@@ -2700,6 +2700,10 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         if (! is_array($compose)) {
             $this->stopComposeDeployment('the Docker Compose file has no content that Coolify can check. A pull request that can come from a fork needs this check.');
         }
+        $unreadablePart = ComposeIncludeFlattener::unreadablePart($compose);
+        if ($unreadablePart !== null) {
+            $this->stopComposeDeployment("the Docker Compose file has \"{$unreadablePart}\", which Coolify cannot check. A pull request that can come from a fork needs this check. Write the key as plain text.");
+        }
 
         return $compose;
     }

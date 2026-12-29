@@ -2659,7 +2659,7 @@ class Application extends BaseModel
                     $fullRepoUrl = "{$this->source->html_url}/{$customRepository}";
                     $base_command = "{$base_command} {$escapedRepoUrl}";
                 } else {
-                    $github_access_token = generateGithubInstallationToken($this->source);
+                    $github_access_token = generateGithubCloneToken($this->source);
                     $encodedToken = rawurlencode($github_access_token);
 
                     if ($exec_in_docker) {
@@ -3061,7 +3061,7 @@ class Application extends BaseModel
                         $commands->push($this->gitCommand($git_clone_command));
                     }
                 } else {
-                    $github_access_token = generateGithubInstallationToken($this->source);
+                    $github_access_token = generateGithubCloneToken($this->source);
                     $encodedToken = rawurlencode($github_access_token);
 
                     $untrustedCloneUrl = "{$source_html_url_scheme}://{$source_html_url_host}/{$customRepository}.git";
