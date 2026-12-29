@@ -103,9 +103,7 @@ func setForceDisabled(ctx context.Context, d *live.Deps, team int64, server *mod
 	class := `App\Notifications\Server\ForceEnabled`
 	if disable {
 		class = `App\Notifications\Server\ForceDisabled`
-		if err := d.Remote.DeleteServerKey(server.UUID); err != nil {
-			return err
-		}
+		d.Remote.DeleteServerKey(server.UUID)
 	}
 	return d.Queue.Push(ctx, handoff.Job{Class: class, Args: handoff.Args{"notifiable": handoff.Model("Team", team), "server": handoff.Model("Server", server.ID)}})
 }

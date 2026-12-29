@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,8 +33,11 @@ func (r *Runner) StoreKey(uuid, content string) error {
 func (r *Runner) DeleteKey(uuid string) error { return removeKey(r.keyPath(uuid)) }
 
 // DeleteServerKey deletes the key file of a server that an older version of Coolify left, as Server::forceDisableServer().
-func (r *Runner) DeleteServerKey(serverUUID string) error {
-	return removeKey(filepath.Join(r.sshDir("keys"), "id.root@"+serverUUID))
+// The callers have saved their change already, so a file that stays is no failure of theirs.
+func (r *Runner) DeleteServerKey(serverUUID string) {
+	if err := removeKey(filepath.Join(r.sshDir("keys"), "id.root@"+serverUUID)); err != nil {
+		log.Printf("remote: could not delete the old key file of server %s: %v", serverUUID, err)
+	}
 }
 
 func removeKey(path string) error {

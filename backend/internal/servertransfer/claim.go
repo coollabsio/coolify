@@ -141,10 +141,7 @@ func markTransferred(u *apiwrite.Unit, server *models.Server, actor *access.Prin
 	if err := u.Commit(); err != nil {
 		return nil, err
 	}
-	// The files of the key do not roll back, so they go last.
-	if err := u.Remote.DeleteServerKey(server.UUID); err != nil {
-		return nil, err
-	}
+	u.Remote.DeleteServerKey(server.UUID) // The files of the key do not roll back, so they go last.
 	return apiwrite.M("server_uuid", server.UUID, "message", "Server marked as transferred. Automations disabled on this instance."), nil
 }
 

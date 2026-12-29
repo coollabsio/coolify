@@ -50,9 +50,7 @@ func (e *Env) validate(ctx context.Context, s *Server, justCheckingNewKey bool) 
 		if err := e.forceDisabled(ctx, s, true); err != nil {
 			return "", err
 		}
-		if err := e.Remote.DeleteServerKey(s.UUID); err != nil {
-			return "", err
-		}
+		e.Remote.DeleteServerKey(s.UUID)
 	}
 	problem = failure.Error()
 	if problem == remote.HostKeyChangedMessage {

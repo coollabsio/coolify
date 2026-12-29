@@ -40,6 +40,9 @@ func abandon(u *apiwrite.Unit, id int64) error {
 	if err := models.Update(u.Ctx, settings, apiwrite.M("force_disabled", true)); err != nil {
 		return err
 	}
-	u.AfterCommit(func(context.Context) error { return u.Remote.DeleteServerKey(server.UUID) })
+	u.AfterCommit(func(context.Context) error {
+		u.Remote.DeleteServerKey(server.UUID)
+		return nil
+	})
 	return nil
 }
