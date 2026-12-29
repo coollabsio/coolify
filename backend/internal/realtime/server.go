@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log"
 	"maps"
 	"net"
 	"net/http"
@@ -123,7 +124,11 @@ func (s *Server) checkIdle(now time.Time) {
 	channels := slices.Collect(maps.Keys(s.channels))
 	s.mu.Unlock()
 	for _, channel := range channels {
-		s.checkChannel(channel)
+		// The other channels would wait for the same database. The next round checks them all again.
+		if _, err := s.checkChannel(channel); err != nil {
+			log.Printf("realtime: could not check the access to the channels: %v", err)
+			break
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -146,7 +151,12 @@ func (s *Server) checkIdle(now time.Time) {
 
 // broadcast sends one frame to all subscribers of the channel except one.
 func (s *Server) broadcast(channel string, except string, m message) {
-	allowed := s.checkChannel(channel)
+	allowed, err := s.checkChannel(channel)
+	if err != nil {
+		// The page misses this event. Access that is not confirmed gets no event.
+		log.Printf("realtime: did not send %q to %q, because the access check failed: %v", m.Event, channel, err)
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.channels[channel]) == 0 || (allowed != nil && m.UserID != "" && !allowed[m.UserID]) {

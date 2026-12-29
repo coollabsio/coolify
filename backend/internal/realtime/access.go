@@ -16,13 +16,30 @@ import (
 
 const accessTimeout = 5 * time.Second
 
+// accessRetry is the wait before the one retry of a failed check, for a database that restarts or changes its primary.
+const accessRetry = 250 * time.Millisecond
+
 var numberedChannel = regexp.MustCompile(`\Aprivate-(team|user)\.(\d+)\z`)
 var deploymentLog = regexp.MustCompile(`\Aprivate-deployment\.([^.]+)\z`)
 
 // Allowed checks the same current permissions at authorization and delivery.
 func Allowed(ctx context.Context, db *sql.DB, user int64, channel string) (bool, error) {
-	allowed, err := listeners(ctx, db, []int64{user}, channel)
+	allowed, err := confirmed(ctx, db, []int64{user}, channel)
 	return allowed[user], err
+}
+
+// confirmed is listeners with one retry.
+func confirmed(ctx context.Context, db *sql.DB, users []int64, channel string) (map[int64]bool, error) {
+	allowed, err := listeners(ctx, db, users, channel)
+	if err == nil {
+		return allowed, nil
+	}
+	select {
+	case <-time.After(accessRetry):
+		return listeners(ctx, db, users, channel)
+	case <-ctx.Done():
+		return nil, err
+	}
 }
 
 // Resolve a team or deployment once for all subscribers of an event.
@@ -85,9 +102,12 @@ func listeners(ctx context.Context, db *sql.DB, users []int64, channel string) (
 
 // Check each user once per channel, outside the server lock. A new subscription
 // must not receive an event based on a different user's check.
-func (s *Server) checkChannel(channel string) map[string]bool {
+//
+// With an error no user is confirmed, so the caller delivers nothing. The connections stay: a database that fails
+// for a moment says nothing about access, and a page that connects again then gets no subscription either.
+func (s *Server) checkChannel(channel string) (map[string]bool, error) {
 	if s.config.DB == nil || !strings.HasPrefix(channel, "private") {
-		return nil
+		return nil, nil
 	}
 	users := map[string]bool{}
 	s.mu.Lock()
@@ -96,7 +116,7 @@ func (s *Server) checkChannel(channel string) map[string]bool {
 	}
 	s.mu.Unlock()
 	if len(users) == 0 {
-		return users
+		return users, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), accessTimeout)
 	defer cancel()
@@ -106,11 +126,12 @@ func (s *Server) checkChannel(channel string) map[string]bool {
 			ids = append(ids, user)
 		}
 	}
-	allowed, err := listeners(ctx, s.config.DB, ids, channel)
-	if err == nil {
-		for _, id := range ids {
-			users[strconv.FormatInt(id, 10)] = allowed[id]
-		}
+	allowed, err := confirmed(ctx, s.config.DB, ids, channel)
+	if err != nil {
+		return users, err
+	}
+	for _, id := range ids {
+		users[strconv.FormatInt(id, 10)] = allowed[id]
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -120,5 +141,5 @@ func (s *Server) checkChannel(channel string) map[string]bool {
 			s.finish(c, websocket.ClosePolicyViolation)
 		}
 	}
-	return users
+	return users, nil
 }
