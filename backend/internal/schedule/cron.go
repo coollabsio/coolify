@@ -66,8 +66,12 @@ func Parse(text string) (Expression, error) {
 	return e, nil
 }
 
-// FixedHours reports a schedule with fixed hours, for example 30 2 * * *.
-func (e Expression) FixedHours() bool { return hours.MatchString(e.fields[hour]) }
+// Repeats is cronRepeatsLocalTime(): the clock has the same local times twice when daylight saving time ends, and a schedule
+// with fixed hours, for example 30 2 * * *, runs once for each of them. The zone is the one of due.
+func (e Expression) Repeats(last, due time.Time) bool {
+	const layout = "2006-01-02 15:04"
+	return hours.MatchString(e.fields[hour]) && last.In(due.Location()).Format(layout) >= due.Format(layout)
+}
 
 func literal(position int, value string) string {
 	names := map[int][]string{month: months, weekday: weekdays}[position]

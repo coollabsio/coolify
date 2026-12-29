@@ -47,6 +47,7 @@ use App\Services\Dns\ServerDnsAddresses;
 use App\Services\Security\SensitiveDataRedactor;
 use App\Support\DnsRecordHints;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -1238,15 +1239,33 @@ function shouldRunCronNow(string $frequency, string $timezone, ?string $dedupKey
     $previousDue = Carbon::instance($cron->getPreviousRunDate($executionTime, allowCurrentDate: true));
     $lastDispatched = Cache::get($dedupKey);
 
-    $shouldFire = $lastDispatched === null
-        ? $cron->isDue($executionTime)
-        : $previousDue->gt(Carbon::parse($lastDispatched));
+    if ($lastDispatched === null) {
+        $shouldFire = $cron->isDue($executionTime);
+    } else {
+        $last = Carbon::parse($lastDispatched);
+        $shouldFire = $previousDue->gt($last) && ! cronRepeatsLocalTime($cron, $last, $previousDue, $timezone);
+    }
 
-    // Always write: seeds on first miss, refreshes on dispatch.
+    // Always write: seeds on first miss, refreshes on dispatch. A stored time never goes back.
     // 30-day static TTL covers all intervals; orphan keys self-clean.
-    Cache::put($dedupKey, ($shouldFire ? $executionTime : $previousDue)->toIso8601String(), 2592000);
+    Cache::put($dedupKey, $shouldFire ? $executionTime->toIso8601String() : ($lastDispatched ?? $previousDue->toIso8601String()), 2592000);
 
     return $shouldFire;
+}
+
+/**
+ * The clock has the same local times twice when daylight saving time ends. A schedule with fixed hours (for example
+ * `30 2 * * *`) then runs once for each local time. A schedule with `*` or `/` in the hour field runs in both hours.
+ */
+function cronRepeatsLocalTime(Cron\CronExpression $cron, CarbonInterface $last, CarbonInterface $due, string $timezone): bool
+{
+    if (preg_match('/^[\d,\-]+$/', (string) $cron->getExpression(Cron\CronExpression::HOUR)) !== 1) {
+        return false;
+    }
+
+    $format = 'Y-m-d H:i';
+
+    return $last->copy()->setTimezone($timezone)->format($format) >= $due->copy()->setTimezone($timezone)->format($format);
 }
 
 function validate_timezone(string $timezone): bool

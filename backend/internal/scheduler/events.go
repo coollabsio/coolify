@@ -186,12 +186,27 @@ func (e event) describe(now time.Time) live.ScheduledEvent {
 	}
 	out := live.ScheduledEvent{Name: strings.TrimPrefix(strings.TrimPrefix(e.name, e.cron), "php artisan "), Cron: e.cron, Timezone: zone.String()}
 	if expression, err := schedule.Parse(e.cron); err == nil {
-		if next, err := expression.Next(e.wall(now)); err == nil {
-			at := time.Date(next.Year(), next.Month(), next.Day(), next.Hour(), next.Minute(), 0, 0, zone).Unix()
-			out.NextRunAt = &at
+		if at, err := e.next(expression, now, zone); err == nil {
+			unix := at.Unix()
+			out.NextRunAt = &unix
 		}
 	}
 	return out
+}
+
+// next follows the real time for a day, because a clock change skips or repeats local times. After that the local time is
+// exact enough.
+func (e event) next(expression schedule.Expression, now time.Time, zone *time.Location) (time.Time, error) {
+	start, end := now.In(zone).ZoneBounds()
+	if start.After(now.AddDate(0, 0, -1)) || !end.IsZero() && end.Before(now.AddDate(0, 0, 1)) {
+		for at := now.Truncate(time.Minute).Add(time.Minute); at.Before(now.AddDate(0, 0, 2)); at = at.Add(time.Minute) {
+			if expression.Due(e.wall(at)) {
+				return at, nil
+			}
+		}
+	}
+	next, err := expression.Next(e.wall(now))
+	return time.Date(next.Year(), next.Month(), next.Day(), next.Hour(), next.Minute(), 0, 0, zone), err
 }
 
 // describeAll puts the event that starts first at the top, and one that never starts at the end.

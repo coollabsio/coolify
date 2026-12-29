@@ -100,12 +100,11 @@ func databaseConnections(cloud bool) (int, error) {
 // at the first statement of a transaction. Without it, a unit of work keeps one during its SSH commands.
 func openParts(address string, connections int) (*sql.DB, []*sql.DB, error) {
 	single := max(1, connections*3/8)
-	utc := map[string]string{"timezone": "UTC"}
-	transactions, err := database.Open(address, database.Options{Connections: connections - single, Settings: utc})
+	transactions, err := database.Open(address, database.Options{Connections: connections - single})
 	if err != nil {
 		return nil, nil, err
 	}
-	queries, err := database.Open(address, database.Options{Connections: single, Settings: utc})
+	queries, err := database.Open(address, database.Options{Connections: single})
 	if err != nil {
 		transactions.Close()
 		return nil, nil, err

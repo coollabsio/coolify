@@ -143,7 +143,7 @@ func (s Deliveries) record(ctx context.Context, o Occurrence, now time.Time, del
 	if err := tx.QueryRowContext(ctx, `SELECT id, last_scheduled_for FROM scheduled_job_states WHERE schedule_key = $1 FOR UPDATE`, o.Key).Scan(&state, &last); err != nil {
 		return 0, err
 	}
-	if last.Valid && (!last.Time.Before(at) || cron.FixedHours() && sameLocalMinute(last.Time, at, o.Zone)) {
+	if last.Valid && (!last.Time.Before(at) || cron.Repeats(last.Time, at)) {
 		return 0, nil
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE scheduled_job_states SET last_scheduled_for = $2, updated_at = $3 WHERE id = $1`, state, phptime.DateTime(at), s.stamp()); err != nil {
@@ -163,12 +163,6 @@ func (s Deliveries) record(ctx context.Context, o Occurrence, now time.Time, del
 		return 0, err
 	}
 	return id, tx.Commit()
-}
-
-// sameLocalMinute finds the second pass of a local time when daylight saving time ends.
-func sameLocalMinute(a, b time.Time, zone *time.Location) bool {
-	const layout = "2006-01-02 15:04"
-	return a.In(zone).Format(layout) == b.In(zone).Format(layout)
 }
 
 func (s Deliveries) load(ctx context.Context, where string, args ...any) (list []delivery, err error) {

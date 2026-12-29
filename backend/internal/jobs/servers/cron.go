@@ -37,11 +37,13 @@ func (m *manager) cronDue(ctx context.Context, frequency string, zone *time.Loca
 		if err != nil {
 			return false, err
 		}
-		due = previous.After(last)
+		due = previous.After(last) && !cron.Repeats(last, previous)
 	}
-	next := previous
+	next := previous.Format(isoTime)
 	if due {
-		next = now
+		next = now.Format(isoTime)
+	} else if found {
+		next = stored // The stored time never goes back.
 	}
-	return due, m.Cache.Put(ctx, key, next.Format(isoTime), cronMemory)
+	return due, m.Cache.Put(ctx, key, next, cronMemory)
 }

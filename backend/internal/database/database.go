@@ -41,6 +41,7 @@ func Open(address string, o Options) (*sql.DB, error) {
 		return nil, errors.New("DATABASE_URL is not valid")
 	}
 	cfg.ConnectTimeout = 3 * time.Second
+	cfg.RuntimeParams["timezone"] = "UTC" // As in PHP: the times in the queries have no zone.
 	maps.Copy(cfg.RuntimeParams, o.Settings)
 	if o.ReadOnly {
 		cfg.RuntimeParams["default_transaction_read_only"] = "on"

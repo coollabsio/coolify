@@ -166,3 +166,21 @@ it('passes explicit execution time instead of using Carbon::now()', function () 
 
     expect($result)->toBeTrue();
 });
+
+it('runs a schedule with fixed hours once per local time when the clock goes back', function (string $frequency, string $timezone, string $from, array $expected) {
+    $runs = [];
+    for ($minute = 0; $minute < 480; $minute++) {
+        $at = Carbon::parse($from, 'UTC')->addMinutes($minute);
+        if (shouldRunCronNow($frequency, $timezone, 'test-clock-change', $at)) {
+            $runs[] = $at->format('H:i');
+        }
+    }
+
+    expect($runs)->toBe($expected);
+})->with([
+    'one fixed time' => ['30 2 * * *', 'Europe/Budapest', '2027-10-30 22:00', ['00:30']],
+    'two fixed times' => ['0,30 2 * * *', 'Europe/Budapest', '2027-10-30 22:00', ['00:00', '00:30']],
+    'the hour before midnight' => ['0 23 * * *', 'America/Santiago', '2027-04-04 00:00', ['02:00']],
+    'a change of 30 minutes' => ['30 1 * * *', 'Australia/Lord_Howe', '2027-04-03 13:00', ['14:30']],
+    'each hour' => ['0 * * * *', 'Europe/Budapest', '2027-10-30 22:00', ['22:00', '23:00', '00:00', '01:00', '02:00', '03:00', '04:00', '05:00']],
+]);
