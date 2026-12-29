@@ -1,6 +1,6 @@
 # Decision 0047: Remove Flux when the application is Go
 
-**Status: Accepted, not built**
+**Status: Accepted, amended 2026-12-29, not built**
 
 **Date: 2026-12-07**
 
@@ -30,6 +30,37 @@ A Go application can keep these connections itself.
 - The Coolify application must keep its connections open during a restart or
   upgrade, or Nodes reconnect, as they do after a Flux restart today.
 
+## Amendment (2026-12-29): where the connections live
+
+- **Process.** `coolify server` owns the Node connections. It already runs the
+  terminal and the live logs, so these call the connection directly.
+- **Worker.** `coolify worker` runs the deployments and backups in a separate
+  process. It reaches the connections through a Unix socket of the server, with
+  the Protobuf messages of the Sentinel protocol. The JSON API, the events
+  webhook, and the internal token of Flux are removed.
+- **One interface.** The connection code is its own package. Callers use one Go
+  interface and do not know which process or host has the connection.
+- **A dropped connection does not fail a command.** Coolify waits for the Node
+  and sends the same command ID again. Sentinel runs one command at a time
+  across all connections of a Node, so the repeated command waits for the
+  active run and gets the stored result. Sentinel reports
+  `command_interrupted` when it restarted during the command. Coolify then
+  checks the state of the Node, and does not run the command again blindly.
+- **Commands that Sentinel does not store** (for example commands with secrets)
+  get a state check before Coolify sends them again.
+- **Cloud.** Forwarding between hosts comes later. A Node can connect to one
+  host while its deployment runs on another host. The interface allows this
+  from the start.
+
+Refused:
+
+- **An own process (`coolify control`).** It protects only against a crash of
+  the web server. An upgrade restarts the container in each case. Look at this
+  again when the restart test shows that running deployments fail, or when
+  Cloud needs it.
+- **The worker.** It stops and drains for its own reasons, and Cloud has many
+  workers.
+
 ## Not decided here
 
-- More than one application instance with Sentinel connections (roadmap P3).
+- How the forwarding between application instances works (roadmap P3).

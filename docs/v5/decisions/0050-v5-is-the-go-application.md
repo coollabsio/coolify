@@ -1,6 +1,6 @@
 # Decision 0050: v5.0 is the Go application, built when Laravel Go is ready
 
-**Status: Accepted**
+**Status: Accepted, amended 2026-12-29**
 
 **Date: 2026-12-07**
 
@@ -35,11 +35,26 @@ verification are missing.
   the v5.0 upgrade can read.
 - The start date depends on Laravel Go, not on us.
 
+## Amendment (2026-12-29): the port starts now
+
+The branch `laravel-go` has the v4 part of Coolify in Go, with two-factor
+authentication, passkeys, and email verification. The reason to wait is gone.
+
+- **Start.** The port of the Nodes to Go starts now, on `v5-progress`.
+  `laravel-go` is merged into `v5-progress` often, and only in this direction.
+  Changes to v4 behavior go to `laravel-go` or `next`, not to `v5-progress`.
+- **PHP Node code.** It is a reference. It gets no new features, and it does
+  not ship to users.
+- **Not a line by line port.** These decisions, the Sentinel protocol, and the
+  data of the Svelte pages stay the same. The code can be simpler.
+- **v4 servers.** v5.0 manages them, as decision 0004 says, with the code of
+  `laravel-go`.
+- **Interface.** v5.0 ships only the Svelte interface.
+- **REST API.** The endpoints of `/api/v1` keep working.
+- **Schema.** The Node migrations were never released. A few new Go migrations
+  for PostgreSQL and SQLite replace them, and the v5 test installs are reset.
+  Released migrations do not change.
+
 ## Not decided here
 
-- Whether the Nodes of the PHP branch ship to users before v5.0, and with
-  which version number.
-- Whether the old REST API endpoints keep working in v5.0.
-- Whether v5.0 manages v4 servers. Decision 0004 supports them permanently, so
-  the Go application would need its own v4 server path.
-- Which UI ships with v5.0.
+- The release date, and the beta stages of v5.0.

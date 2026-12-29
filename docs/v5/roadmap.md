@@ -1,16 +1,33 @@
 # Coolify v5 Roadmap
 
-**Last reviewed:** 2026-12-07
+**Last reviewed:** 2026-12-29
 
 This list sorts the open v5 work. Every item in "Build" has an accepted
 decision. The accepted decisions are in [decisions/README.md](decisions/README.md).
 Decision [0015](decisions/0015-node-release-criteria.md) defines what beta and
 stable need.
 
-v5.0 is the Go application, written when Laravel Go is ready (decision
-[0050](decisions/0050-v5-is-the-go-application.md)). The items below build the
-Nodes in the PHP application and are the reference for v5.0. How they ship
-before v5.0 is not decided (see "Open decisions").
+v5.0 is the Go application (decision
+[0050](decisions/0050-v5-is-the-go-application.md)). The port of the Nodes to Go
+is the current work. The PHP Node code is frozen: it is the reference for the
+port and does not ship. The items below describe what it has.
+
+## The port to Go
+
+The first milestone is one Node that works fully in Go. The other areas start
+after it, in parallel.
+
+| # | Work | Done when |
+| --- | --- | --- |
+| G1 | Record the commands that PHP sends to Flux ([recordings](../../tests/Fixtures/flux-commands/README.md)), and list the [changes in shared files](go-port-shared-changes.md) | Done 2026-12-29. 18 of the 39 requests have no recording |
+| G2 | Merge `laravel-go` into `v5-progress` | The Go build and its tests pass, and v4 works in a dev instance |
+| G3 | Make the protocol of Sentinel a public Go package | Coolify imports it |
+| G4 | New schema and models for PostgreSQL and SQLite, and a reset of the test installs | A new install works with both databases |
+| G5 | The connection code in `coolify server`, and the Unix socket ([0047](decisions/0047-remove-flux-with-the-go-application.md)) | A Node connects, and a running command survives a server restart |
+| G6 | Add a Node, deploy an image, read its logs | It works on a VM from the Svelte pages |
+| G7 | The areas: network, ingress and DNS; builds, Git and previews; volumes, backups and databases; Compose stacks; replicas and failover; **Move to cluster**; REST API and MCP | Each area works on a VM |
+| G8 | The hooks in shared v4 code | Each NODE row of the list is ported |
+| G9 | Delete the PHP Node code and Flux | `scripts/node-e2e` and the Hetzner test pass |
 
 ## Still to do
 
@@ -25,17 +42,16 @@ are in each item below.
 | 4 | L24 | Merge the template fixes for `executor`, `gramps-web`, and `langfuse` (branch `fix/template-compose-defects`, to `main`) | [0043](decisions/0043-parse-compose-with-compose-go.md) (rejected) |
 | 5 | S6 | **Move to cluster**: live tests of managed DNS records and of a Compose application with `build:` services | [0041](decisions/0041-move-v4-resources-to-clusters.md) |
 | 6 | L26 | gVisor runtime for workloads | [0045](decisions/0045-node-container-engine-and-runtimes.md) |
-| 7 | V1 | Start the Go application (v5.0) when Laravel Go has 2FA, passkeys, global scopes, and email verification | [0050](decisions/0050-v5-is-the-go-application.md) |
+| 7 | V1 | ~~Start the Go application~~ Started 2026-12-29, see "The port to Go" | [0050](decisions/0050-v5-is-the-go-application.md) |
 | — | P3 to P6, P8 | Postponed: more Flux instances, log export, volume replication, combined mode, Flux removal and the SQLite install | See "Postponed" |
 
 ## Open decisions
 
+D1 to D4 were decided on 2026-12-29 (amendment of
+[0050](decisions/0050-v5-is-the-go-application.md)).
+
 | # | Question | Left open in |
 | --- | --- | --- |
-| D1 | Do the Nodes of the PHP application ship to users before v5.0, and with which version number? | [0050](decisions/0050-v5-is-the-go-application.md) |
-| D2 | Does v5.0 manage v4 servers? Decision 0004 supports them permanently, so the Go application would need its own v4 server path. | 0050, [0004](decisions/0004-support-legacy-servers-and-nodes-permanently.md) |
-| D3 | Which UI ships with v5.0: the new component library, or the current pages? | 0050 |
-| D4 | Do the old REST API endpoints keep working in v5.0? | 0050 |
 | D5 | How does an existing install move from Postgres 15 to 19? | [0048](decisions/0048-install-options.md) |
 | D6 | Record the Steward split and a non-root Sentinel as refused for now, with the reason. | — |
 | D7 | Team process: proposals before work, review by Andrin, v4 features marked experimental. | — |
