@@ -2430,6 +2430,16 @@ $siteAddress {
         return false;
     }
 
+    /**
+     * The `uname -m` value of the server, or null when it was not collected yet.
+     */
+    public function architecture(): ?string
+    {
+        $architecture = data_get($this->server_metadata, 'arch');
+
+        return filled($architecture) && $architecture !== 'Unknown' ? $architecture : null;
+    }
+
     public function gatherServerMetadata(): ?array
     {
         if (! $this->isFunctional()) {
