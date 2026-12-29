@@ -155,10 +155,17 @@ func UnapprovedBuild(u *apiwrite.Unit, app *models.Application, server int64) (b
 
 // queuedConfiguration is the configuration that a user with write access on the whole team deploys on a build server. The
 // deployment stores it for RefuseBuild. It is nil when no member can change the application but not the whole team, or
-// when the deployment uses no build server. authorizeBuildServers already refused other users.
+// when the deployment uses no build server. It is empty for a user without that access: the server can start to need a
+// build server while the deployment waits.
 func queuedConfiguration(u *apiwrite.Unit, app *models.Application, server int64) (*apiwrite.Map, error) {
-	if u.Principal() == nil {
+	user := u.Principal()
+	if user == nil {
 		return nil, nil
+	}
+	if wide, err := writesTeam(u, user, app.EnvironmentID); err != nil {
+		return nil, err
+	} else if !wide {
+		return apiwrite.M(), nil
 	}
 	if builders, err := buildServers(u, app, server, false); err != nil || len(builders) == 0 {
 		return nil, err
@@ -178,7 +185,11 @@ func queuedConfiguration(u *apiwrite.Unit, app *models.Application, server int64
 // user builds only with the build settings that the application had when the user queued it. current is the Snapshot that
 // the caller keeps for the build, and limited is the result of HasLimitedWriter.
 func RefuseBuild(u *apiwrite.Unit, app *models.Application, deployment *models.ApplicationDeploymentQueue, current *apiwrite.Map, limited bool) (string, error) {
-	if queued := application.StoredSnapshot(u, deployment); queued != nil {
+	if deployment.ConfigurationSnapshot != nil {
+		queued := application.StoredSnapshot(u, deployment)
+		if queued == nil {
+			return BuildServerMessage, nil // Queued by a user without write access on the whole team.
+		}
 		if same, err := application.HasBuildSettings(app, current, queued); err != nil || !same {
 			return ChangedBuildMessage, err
 		}

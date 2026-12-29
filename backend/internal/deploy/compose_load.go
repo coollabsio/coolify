@@ -68,6 +68,9 @@ func (d *deployment) loadedCompose() *php.Array {
 	if document == nil {
 		d.stopCompose("the Docker Compose file has no content that Coolify can check. A pull request that can come from a fork needs this check.", nil)
 	}
+	if part, unreadable := loadcompose.UnreadablePart(document); unreadable {
+		d.stopCompose("the Docker Compose file has \""+part+"\", which Coolify cannot check. A pull request that can come from a fork needs this check. Write the key as plain text.", nil)
+	}
 	return document
 }
 

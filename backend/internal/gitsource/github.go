@@ -34,9 +34,14 @@ type Github struct {
 	Public, SystemWide     bool
 	Deployments            string
 	privateKey             sql.NullString
-	token                  string
-	tokenExpires           time.Time
+	apiToken, cloneToken   keptToken
 	clientID, clientSecret sql.NullString
+}
+
+// keptToken is an installation token in memory.
+type keptToken struct {
+	value   string
+	expires time.Time
 }
 
 // Connected is GithubApp::isConnected().
@@ -147,11 +152,23 @@ func retryGithub() outbound.Retry {
 var noFields = []any{}
 
 // InstallationToken is GithubApp::installationToken(). The token gives access to
-// every repository of the installation, so never show or log it. A timeout of 0
-// keeps the default of the HTTP client.
+// every repository of the installation with every permission of the App, so never
+// show or log it, and never send it to a server. A timeout of 0 keeps the default
+// of the HTTP client.
 func (c *Client) InstallationToken(ctx context.Context, g *Github, timeout time.Duration) (string, error) {
-	if g.token != "" && c.Now().Before(g.tokenExpires) {
-		return g.token, nil
+	return c.installationToken(ctx, g, timeout, &g.apiToken, noFields)
+}
+
+// CloneToken is generateGithubCloneToken(): the token that git uses on a server. It can only read repository contents,
+// because everyone with root on that server can read it. Submodules can be in other repositories, so it is not limited
+// to one repository.
+func (c *Client) CloneToken(ctx context.Context, g *Github) (string, error) {
+	return c.installationToken(ctx, g, 0, &g.cloneToken, apiwrite.M("permissions", apiwrite.M("contents", "read")))
+}
+
+func (c *Client) installationToken(ctx context.Context, g *Github, timeout time.Duration, kept *keptToken, body any) (string, error) {
+	if kept.value != "" && c.Now().Before(kept.expires) {
+		return kept.value, nil
 	}
 	jwt, err := c.GithubJWT(g)
 	if err != nil {
@@ -165,7 +182,7 @@ func (c *Client) InstallationToken(ctx context.Context, g *Github, timeout time.
 	response, err := c.HTTP.Do(ctx, outbound.Request{
 		Method: http.MethodPost, URL: g.APIURL + "/app/installations/" + installation + "/access_tokens", Token: jwt,
 		Header: map[string]string{"Accept": "application/vnd.github.machine-man-preview+json"},
-		JSON:   noFields, Rule: &rule, Redirects: outbound.SameOriginRedirects, Timeout: timeout, ConnectTimeout: timeout, Retry: retryGithub(),
+		JSON:   body, Rule: &rule, Redirects: outbound.SameOriginRedirects, Timeout: timeout, ConnectTimeout: timeout, Retry: retryGithub(),
 	})
 	if err != nil {
 		return "", err
@@ -184,7 +201,7 @@ func (c *Client) InstallationToken(ctx context.Context, g *Github, timeout time.
 	if token == "" {
 		return "", errors.New("GitHub did not return an installation token.")
 	}
-	g.token, g.tokenExpires = token, c.Now().Add(50*time.Minute)
+	*kept = keptToken{token, c.Now().Add(50 * time.Minute)}
 	return token, nil
 }
 

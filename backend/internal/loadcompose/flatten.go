@@ -88,6 +88,9 @@ func (f flattener) flatten(ctx context.Context, file, directory string) (string,
 		if document == nil {
 			return "", refuse("%s is not a Docker Compose file.", current.file)
 		}
+		if part, unreadable := UnreadablePart(document); unreadable {
+			return "", refuse("%s has \"%s\", which Coolify cannot check. Write the key as plain text.", current.file, part)
+		}
 		next, env, err := includes(document, current.directory)
 		if err != nil {
 			return "", err
@@ -169,6 +172,61 @@ func (f flattener) merge(ctx context.Context, file, directory string, envFiles [
 		return "", errMergedSize
 	}
 	return merged, err
+}
+
+var (
+	plainKey  = regexp.MustCompile(`\A(?:x-|[\w.-]+\z)`)
+	mapInText = regexp.MustCompile(`:(?:[\s\v]|\z)`)
+)
+
+// UnreadablePart is the first key or text that this parser and Docker Compose can read differently. The parser keeps YAML
+// markup before a key as text, as Symfony YAML does. Only the parts that Coolify checks are searched, and Compose accepts
+// no other key names in them. document has no merge tags.
+func UnreadablePart(document *php.Array) (part string, unreadable bool) {
+	services, secrets := document.Array("services"), document.Array("secrets")
+	maps := []any{document, document.Get("services"), document.Get("secrets")}
+	var mapsOrTexts []any
+	if include := document.Array("include"); include != nil {
+		mapsOrTexts = include.Values()
+	}
+	if services != nil {
+		maps = append(maps, services.Values()...)
+	}
+	if secrets != nil {
+		maps = append(maps, secrets.Values()...)
+	}
+	if services != nil {
+		for _, value := range services.Values() {
+			service, _ := value.(*php.Array)
+			mapsOrTexts = append(mapsOrTexts, service.Get("extends"), service.Get("build"))
+			if contexts, ok := service.Array("build").Get("additional_contexts").(string); ok {
+				maps = append(maps, contexts)
+			}
+		}
+	}
+	for _, value := range mapsOrTexts {
+		if php.IsArray(value) {
+			maps = append(maps, value)
+		}
+	}
+	for _, value := range maps {
+		if text, ok := value.(string); ok {
+			return phpvalue.Shorten(text, 60), true
+		}
+		if entries, _ := value.(*php.Array); entries != nil {
+			for _, key := range entries.StringKeys() {
+				if !plainKey.MatchString(key) {
+					return phpvalue.Shorten(key, 60), true
+				}
+			}
+		}
+	}
+	for _, value := range mapsOrTexts {
+		if text, ok := value.(string); ok && mapInText.MatchString(text) {
+			return phpvalue.Shorten(text, 60), true
+		}
+	}
+	return "", false
 }
 
 // includes are the files and the environment files in the include section.

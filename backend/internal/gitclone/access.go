@@ -213,7 +213,7 @@ func (c *Credentials) useGithub(ctx context.Context, a *Access) error {
 		return nil
 	}
 	a.User = "x-access-token"
-	a.Token, err = c.Client.InstallationToken(ctx, github, 0)
+	a.Token, err = c.Client.CloneToken(ctx, github)
 	return err
 }
 
