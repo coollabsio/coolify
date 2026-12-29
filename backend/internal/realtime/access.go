@@ -61,7 +61,7 @@ func listeners(ctx context.Context, db *sql.DB, users []int64, channel string) (
 		team = id
 	} else if found := deploymentLog.FindStringSubmatch(channel); found != nil {
 		err := db.QueryRowContext(ctx, `SELECT p.team_id,p.uuid,e.uuid,a.uuid FROM application_deployment_queues d
- JOIN applications a ON a.id=d.application_id JOIN environments e ON e.id=a.environment_id
+ JOIN applications a ON a.id::text=d.application_id JOIN environments e ON e.id=a.environment_id
  JOIN projects p ON p.id=e.project_id WHERE d.deployment_uuid=$1 AND a.deleted_at IS NULL`, found[1]).Scan(&team, &project, &environment, &resource)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
