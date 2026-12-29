@@ -303,6 +303,10 @@ func read(variables []string) *Settings {
 	if s.SSH.CommandTimeout <= 0 {
 		s.SSH.CommandTimeout = 3600
 	}
+	if s.SSH.MuxLockTTL <= 0 {
+		// Without an end, the lock of a process that was killed stays forever.
+		s.SSH.MuxLockTTL = 30
+	}
 	s.Audit = Audit{Level: strings.ToLower(e.filled("LOG_AUDIT_LEVEL", "info")), Days: s.whole(e, "audit", "LOG_AUDIT_DAYS", 90, 0), Redact: s.Cloud || e["LOG_REDACTION_ENABLED"] == "" || e.is("LOG_REDACTION_ENABLED", true)}
 
 	s.Pusher = Pusher{ID: e.text("PUSHER_APP_ID", "coolify"), Key: e.text("PUSHER_APP_KEY", "coolify"), Secret: e.text("PUSHER_APP_SECRET", "coolify"),

@@ -56,21 +56,14 @@ func Acquire(ctx context.Context, cache remote.Cache, uuid string) (string, erro
 }
 
 // Renew reports whether the token still holds the reservation, and extends it.
+// The check and the change are one step, so a reservation that ended meanwhile and that another operation took stays.
 func Renew(ctx context.Context, cache remote.Cache, uuid, token string) (bool, error) {
-	holder, found, err := cache.Get(ctx, key(uuid))
-	if err != nil || !found || holder != token {
-		return false, err
-	}
-	return true, cache.Put(ctx, key(uuid), token, reservationTTL)
+	return cache.Extend(ctx, key(uuid), token, reservationTTL)
 }
 
 // Release drops the reservation only while the token holds it.
 func Release(ctx context.Context, cache remote.Cache, uuid, token string) error {
-	holder, found, err := cache.Get(ctx, key(uuid))
-	if err != nil || !found || holder != token {
-		return err
-	}
-	return cache.Forget(ctx, key(uuid))
+	return cache.ForgetOwned(ctx, key(uuid), token)
 }
 
 // Busy is StartDatabase::operationInProgressError() !== null. token is the

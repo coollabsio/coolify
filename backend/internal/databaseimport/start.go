@@ -172,6 +172,7 @@ type run struct {
 	kind, sqliteFile, id string
 	image                string // Of the helper container. See startHelper.
 	cleanup              *apiwrite.Map
+	discardUpload        func() // Deletes the staged upload. start calls it after the import started.
 }
 
 func importLock(database string) string { return "database-import:" + database }
@@ -220,16 +221,31 @@ func (i *run) start() (id int64, err error) {
 	script := i.backup() + ".sh"
 	i.cleanup = apiwrite.M("container", i.Container, "containerTmpPath", i.backup(), "scriptPath", script, "serverId", i.Server.ID, "operationUuid", i.id)
 	commands, err := i.fetch()
+	if err == nil {
+		commands = append(commands, i.restoreCommands(script)...)
+		id, err = activity.Start(i.Unit, i.Server, commands, activity.Options{TypeUUID: uuid, Subject: i.Database, Event: "DatabaseImportFinished", EventData: i.cleanup, Timeout: activity.LongTimeout(),
+			Properties: apiwrite.M("operation", databaseops.Import, "resource_kind", i.Kind, "operation_uuid", i.id, "cleanup", i.cleanup)})
+	}
+	if err == nil {
+		err = i.Commit() // Before the reservation ends.
+	}
 	if err != nil {
+		i.abandon()
 		return 0, err
 	}
-	commands = append(commands, i.restoreCommands(script)...)
-	id, err = activity.Start(i.Unit, i.Server, commands, activity.Options{TypeUUID: uuid, Subject: i.Database, Event: "DatabaseImportFinished", EventData: i.cleanup, Timeout: activity.LongTimeout(),
-		Properties: apiwrite.M("operation", databaseops.Import, "resource_kind", i.Kind, "operation_uuid", i.id, "cleanup", i.cleanup)})
-	if err != nil {
-		return 0, err
+	if i.discardUpload != nil {
+		i.discardUpload()
 	}
-	return id, i.Commit() // Before the reservation ends.
+	return id, nil
+}
+
+// abandon removes the helper container and the copy of the upload from the server, because a start that failed has no
+// activity that cleans up. The upload stays for the next try.
+func (i *run) abandon() {
+	left := apiwrite.M("containerName", i.cleanup.Get("containerName"), "serverTmpPath", i.cleanup.Get("serverTmpPath"))
+	if commands := cleanupCommands(left, false, i.id); len(commands) > 0 {
+		_, _ = i.Remote.Run(context.WithoutCancel(i.Ctx), i.Server, commands, remote.Opts{IgnoreErrors: true})
+	}
 }
 
 func (i *run) restoreCommands(script string) []string {
@@ -299,9 +315,11 @@ func (i *run) fromUpload() ([]string, error) {
 	}
 	onServer := "/tmp/database-import-" + i.id
 	if _, err := i.Remote.Upload(i.Ctx, i.Server, local, onServer, remote.Opts{}); err != nil {
+		i.cleanup.Set("serverTmpPath", onServer) // A part of the file can be there.
 		return nil, err
 	}
-	_ = remove(folder)
+	// PHP deletes the upload here. Then a start that fails after the copy makes the user upload the backup again.
+	i.discardUpload = func() { _ = remove(folder) }
 	commands, err := i.copyIntoContainer(onServer, magic[:n])
 	i.cleanup.Set("serverTmpPath", onServer)
 	return append(commands, "rm -f "+remote.Quote(onServer)), err

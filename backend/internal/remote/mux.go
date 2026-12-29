@@ -39,11 +39,15 @@ func (r *Runner) ensureMaster(ctx context.Context, s *Server, key privateKey) bo
 		return true
 	}
 	ok := false
-	err := block(ctx, r.Cache, muxLockKey(s), time.Duration(r.config.MuxLockTTL)*time.Second, time.Duration(r.config.MuxLockTimeout)*time.Second, func() (err error) {
+	err := r.masterLock(ctx, s, func(ctx context.Context) (err error) {
 		if ok = r.masterReusable(ctx, s, key); ok {
 			return nil
 		}
 		check, answered := r.muxControl(ctx, s, "check")
+		if ctx.Err() != nil {
+			// A check that the context ended says nothing about the master, so its socket stays.
+			return ctx.Err()
+		}
 		if answered && check.Code == 0 {
 			r.StopMaster(ctx, s)
 		} else if !answered {
@@ -149,20 +153,27 @@ func (r *Runner) StopMaster(ctx context.Context, s *Server) {
 		return
 	}
 	if mark != "" {
-		_ = r.Cache.Forget(ctx, mark)
+		// Also when ctx ended meanwhile, because the mark has no end.
+		_ = r.Cache.Forget(context.WithoutCancel(ctx), mark)
 	}
 	_ = os.Remove(muxSocket(s))
 }
 
 // StopMasterAfterHostKeyChange takes the connection lock, so no process opens a connection with the old settings meanwhile.
 func (r *Runner) StopMasterAfterHostKeyChange(ctx context.Context, s *Server) {
-	err := block(ctx, r.Cache, muxLockKey(s), time.Duration(r.config.MuxLockTTL)*time.Second, time.Duration(r.config.MuxLockTimeout)*time.Second, func() error {
+	err := r.masterLock(ctx, s, func(ctx context.Context) error {
 		r.StopMaster(ctx, s)
 		return nil
 	})
 	if errors.Is(err, errLockTimeout) {
 		r.StopMaster(ctx, s)
 	}
+}
+
+// masterLock is the lock around each change of the master. The checks, the stop and the connect in it can together take
+// much longer than SSH_MUX_LOCK_TTL, and PHP takes the same lock with that time. So the work ends before the lock does.
+func (r *Runner) masterLock(ctx context.Context, s *Server, run func(ctx context.Context) error) error {
+	return blockUntil(ctx, r.Cache, muxLockKey(s), time.Duration(r.config.MuxLockTTL)*time.Second, time.Duration(r.config.MuxLockTimeout)*time.Second, run)
 }
 
 func retirementKey(pid, socket string) string {
