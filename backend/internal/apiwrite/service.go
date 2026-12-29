@@ -150,6 +150,9 @@ func (s *Service) reply(w http.ResponseWriter, r *http.Request, p *access.Princi
 		if failed.denied != "" {
 			s.Effects.AuditPolicyDeniedReason(r, s.DB, s.Cloud, p, failed.denied)
 		}
+	} else if large, ok := errors.AsType[*outbound.TooLarge](err); ok {
+		s.report(r, err)
+		result = &Response{Status: http.StatusBadGateway, Body: M("message", large.Message)}
 	} else if err != nil {
 		s.report(r, err)
 		result = &Response{Status: http.StatusInternalServerError, Body: M("message", "Server Error")}

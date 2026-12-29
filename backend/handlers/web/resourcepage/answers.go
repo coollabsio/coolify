@@ -10,6 +10,7 @@ import (
 	"app/internal/compose"
 	"app/internal/envvars"
 	"app/internal/inertia"
+	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/services"
@@ -80,6 +81,9 @@ func Shown(err error) (string, bool) {
 	}
 	if refused, ok := errors.AsType[*sitearchive.Refused](err); ok {
 		return refused.Message, true
+	}
+	if large, ok := errors.AsType[*outbound.TooLarge](err); ok {
+		return large.Message, true
 	}
 	if reply, ok := apiwrite.Failure(err); ok {
 		if body, ok := reply.Body.(*apiwrite.Map); ok {

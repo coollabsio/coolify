@@ -144,6 +144,15 @@ type ConnectionError struct {
 
 func (e *ConnectionError) Error() string { return e.Message }
 
+// TooLarge is an answer above the limits of the request. Its text has no address, so every user can see it.
+type TooLarge struct{ Message string }
+
+func (e *TooLarge) Error() string { return e.Message }
+
+func tooLarge(m *message, limit string) error {
+	return &TooLarge{"The response of " + m.url.Hostname() + " is too large. The limit is " + limit + "."}
+}
+
 // StatusError is a response with a status of 400 or more.
 type StatusError struct{ Response *Response }
 
@@ -495,10 +504,10 @@ func send(ctx context.Context, client *http.Client, req Request, m *message) (*R
 		return nil, connectionError(parent, err, m.url, timeout, true)
 	}
 	if int64(len(body)) > limit {
-		return nil, fmt.Errorf("the response of %s is larger than %d bytes", RedactURL(m.url.String()), limit)
+		return nil, tooLarge(m, fmt.Sprintf("%d bytes", limit))
 	}
 	if !req.raw && tooManyValues(body) {
-		return nil, fmt.Errorf("the response of %s has more than %d JSON values", RedactURL(m.url.String()), maxValues)
+		return nil, tooLarge(m, fmt.Sprintf("%d JSON values", maxValues))
 	}
 	_, reason, _ := strings.Cut(response.Status, " ")
 	return &Response{response.StatusCode, response.Header, body, cmp.Or(reason, http.StatusText(response.StatusCode))}, nil

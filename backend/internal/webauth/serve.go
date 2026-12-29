@@ -16,6 +16,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/memorybudget"
 	"app/internal/nophp"
+	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/websession"
@@ -369,6 +370,9 @@ func (c *Context) fail(err error) (*Response, error) {
 	} else if !errors.As(err, &abort) {
 		LogError(c.R.Method+" "+c.Route.URI, err)
 		abort = &Abort{Status: http.StatusInternalServerError, Message: "Server Error"}
+		if large, ok := errors.AsType[*outbound.TooLarge](err); ok {
+			abort = &Abort{Status: http.StatusBadGateway, Message: large.Message}
+		}
 	}
 	var response *Response
 	switch {

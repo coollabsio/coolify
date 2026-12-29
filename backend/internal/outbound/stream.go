@@ -46,7 +46,7 @@ func stream(ctx context.Context, client *http.Client, req Request, m *message, s
 		// A slow browser does not count as a server that sends nothing.
 		timer.Stop()
 		if sent += int64(n); sent > req.MaxBytes {
-			return nil, fmt.Errorf("the response of %s is larger than %d bytes", RedactURL(m.url.String()), req.MaxBytes)
+			return nil, tooLarge(m, fmt.Sprintf("%d bytes", req.MaxBytes))
 		}
 		if n > 0 {
 			if _, err := req.Sink.Write(buffer[:n]); err != nil {
