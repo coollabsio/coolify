@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -139,7 +140,7 @@ func (d *deployment) execute(c command, text string) {
 		d.hiddenLine("[CMD]: " + d.redact(text))
 	}
 	// The callbacks cannot stop the process, and they run in other goroutines, so execute panics for them at the end.
-	var broken any
+	var broken, brokenOutput any
 	written := &outputLog{write: d.writeOutput}
 	report := func(stream, output string) {
 		entry := deployqueue.Entry{Text: phpvalue.Trim(remote.SanitizeUTF8(output)), Error: stream == remote.Stderr, Hidden: c.hidden, Batch: d.batch, Sensitive: c.sensitive, At: d.Now()}
@@ -158,15 +159,20 @@ func (d *deployment) execute(c command, text string) {
 	result, err := d.Remote.Stream(d.ctx, d.server.Server, text, remote.StreamOpts{
 		Input: c.input,
 		OnOutput: func(stream, chunk string) {
-			if pending[stream] == nil {
-				pending[stream] = new(string)
-				streams = append(streams, stream)
+			if brokenOutput != nil {
+				return
 			}
-			*pending[stream] += chunk
-			if complete := remote.TakeCompleteOutput(pending[stream], false); complete != "" {
-				report(stream, complete)
-			}
-			d.save(c, remote.SanitizeUTF8(chunk))
+			brokenOutput = capture(func() {
+				if pending[stream] == nil {
+					pending[stream] = new(string)
+					streams = append(streams, stream)
+				}
+				*pending[stream] += chunk
+				if complete := remote.TakeCompleteOutput(pending[stream], false); complete != "" {
+					report(stream, complete)
+				}
+				d.save(c, remote.SanitizeUTF8(chunk))
+			})
 		},
 		OnStart: func(pid int) {
 			broken = capture(func() {
@@ -181,7 +187,7 @@ func (d *deployment) execute(c command, text string) {
 		}
 	}
 	failedWrite := written.close()
-	if broken != nil {
+	if broken = cmp.Or(broken, brokenOutput); broken != nil {
 		panic(broken)
 	}
 	d.check(failedWrite)

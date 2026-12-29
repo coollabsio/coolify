@@ -66,6 +66,11 @@ func (s *Scheduler) load(ctx context.Context) ([]event, error) {
 // Tick runs the events that are due now. PHP and Go use the same locks, so an event for one server runs once for each
 // minute, also while both start it.
 func (s *Scheduler) Tick(ctx context.Context) {
+	defer func() {
+		if p := recover(); p != nil {
+			log.Printf("scheduler: a minute panicked: %v", p)
+		}
+	}()
 	now := s.Now().UTC()
 	if n, err := s.Redis.Exists(ctx, s.CachePrefix+downtime.Key).Result(); err != nil || n > 0 {
 		return

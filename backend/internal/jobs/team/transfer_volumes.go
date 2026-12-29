@@ -107,8 +107,8 @@ func transferFailed(ctx context.Context, d *live.Deps, raw json.RawMessage, caus
 	if err := json.Unmarshal(raw, &t); err != nil || t.Destination != nil || errors.As(cause, new(recovered)) || errors.Is(cause, live.ErrMissingModel) {
 		return err
 	}
-	// Shorter than the lease of the job, so that no other worker does the same.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+	// Shorter than the time of the hook, so that the failure can still be reported.
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	s, err := loadSource(ctx, d, t.Resource)
 	if err != nil {

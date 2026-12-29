@@ -206,6 +206,42 @@ func settling(ctx context.Context) (context.Context, context.CancelFunc) {
 // lease: it tries again each second, for renewFor at most.
 const renewFor = 3 * time.Second
 
+// hookFor is the time limit of a Failed hook. A hook can run remote commands, so it gets more time than settling gives.
+const hookFor = time.Minute
+
+var errLost = errors.New("another worker took the job")
+
+// renew keeps the lease of r until the returned function is called. It calls lost when another worker took the job.
+func renew(ctx context.Context, r queue.Reserved, lost context.CancelCauseFunc) (stop func()) {
+	var heartbeat sync.WaitGroup
+	done := make(chan struct{})
+	heartbeat.Go(func() {
+		wait := queue.Heartbeat
+		for {
+			select {
+			case <-done:
+				return
+			case <-time.After(wait):
+				renewing, cancel := context.WithTimeout(context.WithoutCancel(ctx), renewFor)
+				owned, err := r.Renew(renewing)
+				cancel()
+				if err == nil && !owned {
+					lost(errLost)
+					return
+				}
+				wait = queue.Heartbeat
+				if err != nil {
+					wait = time.Second // Be back before another worker takes the job, see afterBreak.
+				}
+			}
+		}
+	})
+	return func() {
+		close(done)
+		heartbeat.Wait()
+	}
+}
+
 var afterBreak = 10 * time.Second
 
 // copyFor is how long a second copy of a job is recognized. A worker that stops between the push to the ready queue and
@@ -353,29 +389,7 @@ func (w *Worker) process(ctx context.Context, _ queue.Driver, r queue.Reserved) 
 	defer cancel()
 	jobCtx, lose := context.WithCancelCause(jobCtx)
 	defer lose(nil)
-	var heartbeat sync.WaitGroup
-	done := make(chan struct{})
-	heartbeat.Go(func() {
-		wait := queue.Heartbeat
-		for {
-			select {
-			case <-done:
-				return
-			case <-time.After(wait):
-				renewing, cancel := context.WithTimeout(context.WithoutCancel(ctx), renewFor)
-				owned, err := r.Renew(renewing)
-				cancel()
-				if err == nil && !owned {
-					lose(errors.New("another worker took the job"))
-					return
-				}
-				wait = queue.Heartbeat
-				if err != nil {
-					wait = time.Second // Be back before another worker takes the job, see afterBreak.
-				}
-			}
-		}
-	})
+	stop := renew(ctx, r, lose)
 	err := limitsErr
 	if err == nil {
 		err = caught(func() error { return w.handle(jobCtx, d) })
@@ -383,26 +397,26 @@ func (w *Worker) process(ctx context.Context, _ queue.Driver, r queue.Reserved) 
 	if err != nil && jobCtx.Err() != nil {
 		err = errors.Join(context.Cause(jobCtx), err)
 	}
-	close(done)
-	heartbeat.Wait()
+	stop()
 
-	ctx, cancel = settling(ctx)
+	// fail and missing get ctx, because the Failed hook has its own time limit and the record after it has a new one.
+	settle, cancel := settling(ctx)
 	defer cancel()
-	if owned, renewErr := r.Renew(ctx); renewErr != nil || !owned {
+	if owned, renewErr := r.Renew(settle); renewErr != nil || !owned {
 		log.Printf("live: %s no longer holds its lease; another worker settles it", d.name)
 		return
 	}
 	var release releaseError
 	switch {
 	case err == nil:
-		w.unlockUnique(ctx, d)
-		w.check(r.Delete(ctx))
+		w.unlockUnique(settle, d)
+		w.check(r.Delete(settle))
 	case errors.As(err, &release):
 		log.Printf("live: %s runs again in %.0f seconds", d.name, time.Duration(release).Seconds())
-		w.check(r.Release(ctx, time.Duration(release)))
+		w.check(r.Release(settle, time.Duration(release)))
 	case errors.Is(err, ErrMissingModel):
 		w.missing(ctx, d)
-	case w.final(ctx, d, err):
+	case w.final(settle, d, err):
 		w.fail(ctx, d, err)
 	default:
 		var backoff time.Duration
@@ -414,7 +428,7 @@ func (w *Worker) process(ctx context.Context, _ queue.Driver, r queue.Reserved) 
 			backoff = steps[min(d.Attempts(), n)-1]
 		}
 		log.Printf("live: %s failed attempt %d and runs again in %.0f seconds%s", d.name, d.Attempts(), backoff.Seconds(), w.detail(err))
-		w.check(r.Release(ctx, backoff))
+		w.check(r.Release(settle, backoff))
 	}
 }
 
@@ -522,6 +536,8 @@ func (w *Worker) missing(ctx context.Context, d *delivery) {
 		w.fail(ctx, d, ErrMissingModel)
 		return
 	}
+	ctx, cancel := settling(ctx)
+	defer cancel()
 	w.unlockUnique(ctx, d)
 	w.check(d.Delete(ctx))
 }
@@ -532,12 +548,11 @@ func (w *Worker) missing(ctx context.Context, d *delivery) {
 func (w *Worker) fail(ctx context.Context, d *delivery, cause error) {
 	log.Printf("live: %s failed%s", d.name, w.detail(cause))
 	// The hook comes first. A worker that stops before the row exists runs it again, and never loses it.
-	if d.Failed != nil && d.args != nil {
-		if err := caught(func() error { return d.Failed(d.context(ctx), w.Deps, d.args, cause) }); err != nil {
-			log.Printf("live: the failed hook of %s returned an error", d.name)
-		}
+	if d.Failed != nil && d.args != nil && !w.hook(ctx, d, cause) {
+		log.Printf("live: %s lost its lease in the failed hook; another worker settles it", d.name)
+		return
 	}
-	ctx, cancel := settling(ctx) // The hook can use up its time.
+	ctx, cancel := settling(ctx)
 	defer cancel()
 	e := d.Envelope
 	e.Queue = w.queueOf(d) // The list of failed jobs shows it, and a retry uses it.
@@ -553,6 +568,25 @@ func (w *Worker) fail(ctx context.Context, d *delivery, cause error) {
 	}
 	w.unlockUnique(ctx, d)
 	w.check(d.Delete(ctx))
+}
+
+// hook runs the Failed hook and keeps the lease in this time, also when the worker stops. It returns false when another
+// worker took the job, which then runs the hook again.
+func (w *Worker) hook(ctx context.Context, d *delivery, cause error) bool {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), hookFor)
+	defer cancel()
+	ctx, lose := context.WithCancelCause(ctx)
+	defer lose(nil)
+	stop := renew(ctx, d.Reserved, lose)
+	err := caught(func() error { return d.Failed(d.context(ctx), w.Deps, d.args, cause) })
+	stop()
+	if errors.Is(context.Cause(ctx), errLost) {
+		return false
+	}
+	if err != nil {
+		log.Printf("live: the failed hook of %s returned an error", d.name)
+	}
+	return true
 }
 
 // unlockUnique removes the lock only while this job still owns it.

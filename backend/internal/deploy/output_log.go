@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -68,7 +69,16 @@ func (o *outputLog) flush() {
 		return
 	}
 	started := time.Now()
-	o.err = o.write(o.pending)
+	// The timer and the output of a command call flush outside the goroutine of the job, where a panic stops the worker
+	// with all its jobs.
+	func() {
+		defer func() {
+			if p := recover(); p != nil {
+				o.err = fmt.Errorf("panic: %v", p)
+			}
+		}()
+		o.err = o.write(o.pending)
+	}()
 	o.pending = nil
 	o.next = time.Now().Add(min(max(logWaitFactor*time.Since(started), logInterval), maxLogInterval))
 }
