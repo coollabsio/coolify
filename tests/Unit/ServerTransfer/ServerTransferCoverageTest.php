@@ -3,6 +3,7 @@
 use App\Jobs\ValidateAndInstallServerJob;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
+use App\Models\ApplicationSetting;
 use App\Models\CloudProviderToken;
 use App\Models\DnsProviderZone;
 use App\Models\Environment;
@@ -246,6 +247,7 @@ test('every exported value arrives unchanged on the target', function () {
         Application::class => ['fqdn' => 'https://fuzz-a.example.test,https://fuzz-b.example.test', 'domain_port_overrides' => null, 'noindex_domains' => ['https://fuzz-b.example.test'], 'http_basic_auth_bcrypt_cost' => 11, 'http_basic_auth_argon2id_memory_cost' => 16384, 'http_basic_auth_argon2id_time_cost' => 3,
             'base_directory' => '/fuzz', 'publish_directory' => '/fuzz-dist', 'dockerfile_location' => '/Dockerfile.fuzz', 'docker_compose_location' => '/compose.fuzz.yaml',
             'docker_compose_raw' => "services:\n  fuzz-raw:\n    image: nginx\n", 'docker_compose' => "services:\n  fuzz:\n    image: nginx\n"],
+        ApplicationSetting::class => ['custom_container_name_prefix' => 'fuzz-prefix'],
         Service::class => ['docker_compose_raw' => "services:\n  fuzz-raw:\n    image: nginx\n", 'docker_compose' => "services:\n  fuzz:\n    image: nginx\n"],
         ApplicationPreview::class => ['fqdn' => 'https://pr-fuzz.example.test', 'domain_port_overrides' => null],
         // A part with a domain never has a removed domain.

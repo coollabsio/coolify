@@ -269,6 +269,7 @@ test('validate rejects unsafe container names and preview image tags of an appli
 })->with([
     'custom name' => [['settings' => ['custom_internal_name' => 'web;x']], 'settings.custom_internal_name'],
     'name prefix' => [['settings' => ['custom_container_name_prefix' => 'web x']], 'settings.custom_container_name_prefix'],
+    'name prefix over 30 characters' => [['settings' => ['custom_container_name_prefix' => str_repeat('a', 31)]], 'settings.custom_container_name_prefix'],
     'preview image tag' => [['previews' => [['docker_registry_image_tag' => 'pr-1;x']]], 'previews.0.docker_registry_image_tag'],
 ]);
 
@@ -291,6 +292,7 @@ test('validate accepts the application and service values that Coolify stores', 
         'custom_docker_run_options' => '--cap-add=SYS_ADMIN --device=/dev/fuse:/dev/fuse', 'docker_compose_custom_start_command' => 'docker compose -f ./compose.yml up -d',
         'docker_compose_custom_build_command' => 'docker compose build --pull', 'pre_deployment_command_container' => 'web', 'post_deployment_command_container' => 'web-1',
     ], 'settings' => ['custom_internal_name' => 'my-app', 'custom_container_name_prefix' => 'shop'], 'previews' => [['docker_registry_image_tag' => 'pr-1']]]],
+    'longest name prefix and a longer custom name' => ['applications', ['settings' => ['custom_container_name_prefix' => str_repeat('a', 30), 'custom_internal_name' => str_repeat('b', 31)]]],
     // Applications from before the check of the UI can have directories without the leading slash.
     'publish directory without a leading slash' => ['applications', ['attributes' => ['publish_directory' => 'dist']]],
     // Build commands from before the check of the UI stay valid, also there.

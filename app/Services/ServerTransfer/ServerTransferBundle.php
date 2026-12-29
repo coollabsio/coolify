@@ -4,6 +4,7 @@ namespace App\Services\ServerTransfer;
 
 use App\Enums\BackupStorageType;
 use App\Helpers\SslHelper;
+use App\Models\ApplicationSetting;
 use App\Rules\SafeWebhookUrl;
 use App\Rules\ValidS3BucketName;
 use App\Support\ValidationPatterns;
@@ -438,8 +439,11 @@ class ServerTransferBundle
             self::check($errors, "{$at}.attributes.{$field}", is_string($directory) ? '/'.ltrim($directory, '/') : $directory, ['bail', ...$apiRules[$field]]);
         }
 
-        foreach (['custom_internal_name', 'custom_container_name_prefix'] as $field) {
-            self::check($errors, "{$at}.settings.{$field}", data_get($application, "settings.{$field}"), ['bail', 'nullable', ...ValidationPatterns::containerNameRules()]);
+        foreach ([
+            'custom_internal_name' => ValidationPatterns::containerNameRules(),
+            'custom_container_name_prefix' => ValidationPatterns::containerNameRules(ApplicationSetting::MAX_CONTAINER_NAME_PREFIX_LENGTH),
+        ] as $field => $rules) {
+            self::check($errors, "{$at}.settings.{$field}", data_get($application, "settings.{$field}"), ['bail', 'nullable', ...$rules]);
         }
 
         foreach (self::items($application['previews'] ?? null) as $i => $preview) {
