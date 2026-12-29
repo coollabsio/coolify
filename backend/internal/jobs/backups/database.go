@@ -675,17 +675,21 @@ var leadingDigits = regexp.MustCompile(`^[+-]?\d+`)
 
 // failed records a failed dump. It reports true when another Horizon node runs the backup again.
 func (r *databaseRun) failed(ctx context.Context, database *string, cause error) (moved bool, err error) {
-	// Retention never sees the partial file.
+	message := r.hide(ctx, cause.Error())
+	var kept any // The name of a partial file that stays. The deletion of the execution or the schedule tries it again.
 	if r.location != "" {
-		if err := backupstorage.DeleteLocal(ctx, r.Deps, r.server, false, r.location); err != nil {
-			return false, err
+		if err := backupstorage.DeleteLocal(ctx, r.Deps, r.server, true, r.location); err != nil {
+			if ctx.Err() != nil {
+				return false, ctx.Err()
+			}
+			kept = r.location
+			message += "\n\nWarning: The partial backup file could not be deleted: " + r.hide(ctx, err.Error())
 		}
 	}
-	message := r.hide(ctx, cause.Error())
 	if explained := r.explain(backupstorage.Code(cause)); explained != "" {
 		message = explained + "\n\n" + message
 	}
-	if err := r.update(ctx, apiwrite.M("status", "failed", "message", message, "size", max(r.size, 0), "filename", nil, "s3_uploaded", nil, "finished_at", phptime.DateTime(r.Now()))); err != nil {
+	if err := r.update(ctx, apiwrite.M("status", "failed", "message", message, "size", max(r.size, 0), "filename", kept, "s3_uploaded", nil, "finished_at", phptime.DateTime(r.Now()))); err != nil {
 		return false, err
 	}
 	if movedToOtherNode(ctx, r.Deps, "database_backup", r.id) {
@@ -927,6 +931,7 @@ func databaseBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMess
 	}
 	message := reason(cause)
 	var names, partial []string
+	var unfinished []*models.ScheduledDatabaseBackupExecution // Those of the partial files.
 	count := 0
 	text := b.redact(ctx, source, fmt.Sprintf("Job permanently failed after %d attempts: %s", live.Attempt(ctx), message))
 	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
@@ -936,10 +941,7 @@ func databaseBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMess
 			file := phpvalue.OrEmpty(execution.Filename)
 			if execution.Status == "failed" && file != "" {
 				// The start of Coolify ended the execution of the stopped worker, but it does not delete the file.
-				partial = append(partial, file)
-				if err := models.Update(u.Ctx, execution, apiwrite.M("filename", nil)); err != nil {
-					return err
-				}
+				partial, unfinished = append(partial, file), append(unfinished, execution)
 			}
 			if execution.Status == "success" || execution.Status == "failed" {
 				continue
@@ -950,9 +952,9 @@ func databaseBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMess
 			}
 			names = append(names, name)
 			if file != "" {
-				partial = append(partial, file)
+				partial, unfinished = append(partial, file), append(unfinished, execution)
 			}
-			if err := models.Update(u.Ctx, execution, apiwrite.M("status", "failed", "message", text, "size", int64(0), "filename", nil, "finished_at", phptime.DateTime(d.Now()))); err != nil {
+			if err := models.Update(u.Ctx, execution, apiwrite.M("status", "failed", "message", text, "size", int64(0), "finished_at", phptime.DateTime(d.Now()))); err != nil {
 				return err
 			}
 		}
@@ -960,10 +962,17 @@ func databaseBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMess
 	}); err != nil {
 		return err
 	}
-	// Retention never sees the partial files, because the executions have no file name now.
+	// Retention never sees the partial files. An execution whose file stays keeps the name, so the deletion of the execution
+	// or the schedule tries it again.
 	if len(partial) > 0 {
 		if server, err := b.server(ctx, source); err != nil || server != nil && backupstorage.DeleteLocal(ctx, d, server, true, partial...) != nil {
 			log.Printf("backups: cannot delete the partial file of backup %s", b.uuid)
+			unfinished = nil
+		}
+	}
+	for _, execution := range unfinished {
+		if err := models.Update(d.Write.Context(ctx), execution, apiwrite.M("filename", nil)); err != nil {
+			return err
 		}
 	}
 	if count > 0 && len(names) == 0 {
