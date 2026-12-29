@@ -186,8 +186,11 @@ func deleteOrphanedThrottles(ctx context.Context, d *live.Deps) error {
 
 // resendLostDeployments sends the jobs of deployments that started, but whose job no worker took. The process can stop between the
 // commit and the queue, and Redis can lose its data. A job that only waits for a slot looks the same, so it can get copies, but
-// only the first one runs. The new updated_at delays the next copy.
+// only the first one runs. The new updated_at delays the next copy. Horizon would run each copy, so PHP gets none.
 func resendLostDeployments(ctx context.Context, d *live.Deps) error {
+	if !d.Queue.RunsInGo(`App\Jobs\ApplicationDeploymentJob`) {
+		return nil
+	}
 	ids, err := apiwrite.Column[int64](ctx, d.DB, `UPDATE application_deployment_queues SET updated_at = $1
 		WHERE status = 'in_progress' AND horizon_job_id IS NULL AND horizon_job_worker IS NULL AND updated_at < $2 RETURNING id`,
 		phptime.DateTime(d.Now()), phptime.DateTime(d.Now().Add(-lostAfter)))

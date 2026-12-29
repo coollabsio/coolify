@@ -201,19 +201,22 @@ func (t *target) cleanUp(ctx context.Context, d *live.Deps, o deletion) error {
 	if err := outcome(stops.Database(ctx, &t.Resource, stopping.DatabaseOptions{DockerCleanup: o.DockerCleanup})); err != nil {
 		return err
 	}
+	// A refused folder does not keep the volumes on the server. The error tells the team about the folder.
+	var refused error
 	if o.DeleteConfigurations {
 		folder, err := t.configFolder("databases")
 		if err != nil {
-			return err
-		}
-		if _, err := run(ctx, d, t.Server, true, "rm -rf "+folder); err != nil {
+			refused = err
+		} else if _, err := run(ctx, d, t.Server, true, "rm -rf "+folder); err != nil {
 			return err
 		}
 	}
 	if o.DeleteVolumes {
-		return t.removeVolumes(ctx, d, t.Server)
+		if err := t.removeVolumes(ctx, d, t.Server); err != nil {
+			return err
+		}
 	}
-	return nil
+	return refused
 }
 
 // outcome makes an error of the message that a stop action returns.
@@ -251,15 +254,16 @@ func (t *target) cleanUpApplication(ctx context.Context, d *live.Deps, stops sto
 	if blocking != "" {
 		return errors.New(blocking)
 	}
+	// A refused folder does not keep the volumes and the network on the server. The error tells the team about the folder.
+	folder, refused := "", error(nil)
+	if o.DeleteConfigurations {
+		folder, refused = t.configFolder("applications")
+	}
 	for _, s := range t.servers() {
 		if slices.Contains(skip, s.ID) {
 			continue
 		}
-		if o.DeleteConfigurations {
-			folder, err := t.configFolder("applications")
-			if err != nil {
-				return err
-			}
+		if o.DeleteConfigurations && refused == nil {
 			previews, err := models.Pluck[models.ApplicationPreview, int64](models.WithTrashed(d.Write.Context(ctx)), "pull_request_id", "pull_request_id DESC", "application_id=$1", t.ID)
 			if err != nil {
 				return err
@@ -283,7 +287,7 @@ func (t *target) cleanUpApplication(ctx context.Context, d *live.Deps, stops sto
 			}
 		}
 	}
-	return nil
+	return refused
 }
 
 // withPreview is addPreviewDeploymentSuffix().

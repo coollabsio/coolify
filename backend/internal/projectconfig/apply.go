@@ -3,6 +3,7 @@ package projectconfig
 import (
 	"database/sql"
 	"errors"
+	"log"
 	"slices"
 	"strconv"
 	"strings"
@@ -128,10 +129,12 @@ func (a *applier) fail(cause error) error {
 	return link.Fail(a.Unit, revision, reason(cause), Applying)
 }
 
-// reason is the text that the revision shows. The message of a database error can contain values of the file.
+// reason is userErrorMessage(): the text that the revision shows. The message of a database error can contain values of
+// the file, so the log gets only its code.
 func reason(err error) string {
 	if code := database.Code(err); code != "" {
-		return "The database rejected the change (SQLSTATE " + code + ")."
+		log.Printf("projectconfig: database error %s in table %q, column %q, constraint %q", code, database.Table(err), database.Column(err), database.Constraint(err))
+		return "A database error occurred. The Coolify log has the details."
 	}
 	return err.Error()
 }

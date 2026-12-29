@@ -48,7 +48,7 @@ type unconfirmed string
 func (u unconfirmed) Error() string { return string(u) }
 
 func (t *Transfer) unconfirmed(reason string) unconfirmed {
-	return unconfirmed(reason + " This instance could not confirm whether " + t.target + " manages the server. Check the server on the target. If the target manages it, call POST /api/v1/servers/" +
+	return unconfirmed(reason + " This instance could not ask " + t.target + " whether it imported the server. Check the server on the target. If the target manages it, call POST /api/v1/servers/" +
 		t.serverUUID + "/transfer/complete on this instance. If not, transfer again.")
 }
 
@@ -269,9 +269,10 @@ func (t *Transfer) send(ctx context.Context, bundle *apiwrite.Map, export string
 		return nil, ctx.Err()
 	}
 	if lost, ok := errors.AsType[*outbound.ConnectionError](err); ok {
-		reply, err := t.askForResult(ctx, export, "the request could not reach the target or timed out")
+		failure := "Could not reach target instance at " + remote.Redact(address, nil, nil) + ": " + remote.Redact(lost.Message, nil, nil)
+		reply, err := t.askForResult(ctx, export, "the request could not reach the target or timed out", failure)
 		if reply == nil && err == nil {
-			err = Problem("Could not reach target instance at " + remote.Redact(address, nil, nil) + ": " + remote.Redact(lost.Message, nil, nil))
+			err = Problem(failure)
 		}
 		return reply, err
 	}
@@ -288,7 +289,7 @@ func (t *Transfer) send(ctx context.Context, bundle *apiwrite.Map, export string
 	}
 	// A timeout of a proxy or a server error does not mean that the import failed.
 	if response.Status >= 500 {
-		if result, err := t.askForResult(ctx, export, fmt.Sprintf("the target answered with HTTP %d", response.Status)); result != nil || err != nil {
+		if result, err := t.askForResult(ctx, export, fmt.Sprintf("the target answered with HTTP %d", response.Status), fmt.Sprintf("Target import failed (HTTP %d).", response.Status)); result != nil || err != nil {
 			return result, err
 		}
 	}
@@ -313,8 +314,8 @@ func (t *Transfer) send(ctx context.Context, bundle *apiwrite.Map, export string
 }
 
 // askForResult is resultFromTargetStatus(). The reply is nil when the target does not know the export. The error is
-// unconfirmed when the target did not tell the result.
-func (t *Transfer) askForResult(ctx context.Context, export, reason string) (*apiwrite.Map, error) {
+// unconfirmed, with the failure of the import request, when the target did not tell the result.
+func (t *Transfer) askForResult(ctx context.Context, export, reason, failure string) (*apiwrite.Map, error) {
 	if err := t.log(ctx, "warning", "The import request did not finish ("+reason+"). The target can still finish the import, so this instance asks the target for the result."); err != nil {
 		return nil, err
 	}
@@ -332,7 +333,7 @@ func (t *Transfer) askForResult(ctx context.Context, export, reason string) (*ap
 		}
 	}
 	if status != "absent" {
-		return nil, t.unconfirmed(phpvalue.UCFirst(reason) + ".")
+		return nil, t.unconfirmed(failure)
 	}
 	return nil, nil
 }
