@@ -25,7 +25,8 @@
     // livewire/storage/resources.blade.php (Livewire\Storage\Resources): the backup schedules that write to this
     // storage. Move sends the schedule to the storage of its listbox; the trash button removes this storage from it.
     import { router } from '@inertiajs/svelte';
-    import { requestJson, showToasts, type ServerToast } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
+    import { showToasts, type ServerToast } from '@/lib/toast';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Listbox, { type ListboxValue } from '@/components/ui/Listbox.svelte';
@@ -33,6 +34,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
+    import SearchRow from '@/components/ui/table/SearchRow.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
 
     let { resources, urls }: { resources: StorageResources; urls: { moveBackup: string; removeBackup: string } } = $props();
@@ -44,15 +46,7 @@
     let selected = $state<Record<string, ListboxValue>>({});
     const selectedFor = (row: Row): ListboxValue => selected[rowKey(row)] ?? resources.storageId;
 
-    // x-model.debounce.150ms="search"
     let search = $state('');
-    let searchTimer: ReturnType<typeof setTimeout> | undefined;
-    function onSearchInput(event: Event & { currentTarget: HTMLInputElement }): void {
-        const value = event.currentTarget.value;
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => (search = value), 150);
-    }
-    $effect(() => () => clearTimeout(searchTimer));
     const visible = (row: Row): boolean => search === '' || row.search.some((text) => text.includes(search.toLowerCase()));
 
     async function move(row: Row): Promise<void> {
@@ -79,13 +73,7 @@
                 description="Select this storage from a database or volume backup schedule to see it here."
                 iconName="storages" size="sm" />
         {:else}
-            <div class="border-b border-neutral-200 p-3 dark:border-white/[0.08]">
-                <div class="relative w-full max-w-sm">
-                    <Reicon name="search" class="pointer-events-none absolute top-1/2 left-2.5 z-10 size-3.5 -translate-y-1/2 text-neutral-400 dark:text-fg-faint" />
-                    <input type="search" placeholder="Search backup schedules" oninput={onSearchInput}
-                        class="h-8! w-full rounded-lg! border-neutral-200! bg-white! py-0! pr-3! pl-8! text-[12px]! shadow-none! placeholder:text-neutral-400 focus:border-accent! focus:ring-0! dark:border-white/[0.08]! dark:bg-white/[0.035]! dark:text-fg! dark:placeholder:text-fg-faint">
-                </div>
-            </div>
+            <SearchRow placeholder="Search backup schedules" bind:search />
 
             <div class="overflow-x-auto">
                 <div class="grid min-w-[780px] grid-cols-[minmax(12rem,1fr)_9rem_7rem_minmax(12rem,1.2fr)_4.5rem] border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">

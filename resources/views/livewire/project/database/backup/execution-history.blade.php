@@ -43,19 +43,34 @@
         @if ($executions->total() > 10 || ($canDeleteExecutions && $executions->isNotEmpty()))
             <x-slot:actions>
                 @if ($canDeleteExecutions && $executions->isNotEmpty())
-                    <x-forms.button wire:click="cleanupFailed">Clean failed backups</x-forms.button>
-                    <x-modal-confirmation title="Cleanup Deleted Backup Entries?" isErrorButton
-                        submitAction="cleanupDeleted()" :actions="[
-                            'Permanently delete execution records already removed from local storage.',
-                            'Actual backup files are not changed.',
-                        ]"
-                        confirmationText="cleanup deleted backups"
-                        confirmationLabel="Type cleanup deleted backups to confirm."
-                        shortConfirmationLabel="Confirmation">
-                        <x-slot:trigger>
-                            <x-forms.button isError>Clean deleted entries</x-forms.button>
-                        </x-slot:trigger>
-                    </x-modal-confirmation>
+                    <x-table.row-actions button>
+                        <x-slot:danger>
+                            <x-modal-confirmation title="Cleanup Failed Backup Entries?" isErrorButton buttonFullWidth
+                                submitAction="cleanupFailed()" :actions="[
+                                    'Permanently delete the execution records of failed backups, with their error messages.',
+                                    'Backup files are not changed.',
+                                ]"
+                                confirmationText="cleanup failed backups"
+                                confirmationLabel="Type cleanup failed backups to confirm."
+                                shortConfirmationLabel="Confirmation" :confirmWithPassword="false" step2ButtonText="Delete entries">
+                                <x-slot:trigger>
+                                    <x-table.row-action>Clean failed backups</x-table.row-action>
+                                </x-slot:trigger>
+                            </x-modal-confirmation>
+                            <x-modal-confirmation title="Cleanup Deleted Backup Entries?" isErrorButton buttonFullWidth
+                                submitAction="cleanupDeleted()" :actions="[
+                                    'Permanently delete execution records already removed from local storage.',
+                                    'Actual backup files are not changed.',
+                                ]"
+                                confirmationText="cleanup deleted backups"
+                                confirmationLabel="Type cleanup deleted backups to confirm."
+                                shortConfirmationLabel="Confirmation" :confirmWithPassword="false" step2ButtonText="Delete entries">
+                                <x-slot:trigger>
+                                    <x-table.row-action>Clean deleted entries</x-table.row-action>
+                                </x-slot:trigger>
+                            </x-modal-confirmation>
+                        </x-slot:danger>
+                    </x-table.row-actions>
                 @endif
                 @if ($executions->total() > 10)
                     <x-page-size-select model="perPage" livewire />

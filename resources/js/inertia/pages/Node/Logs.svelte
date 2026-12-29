@@ -3,7 +3,7 @@
     import { untrack } from 'svelte';
     import NodeLayout from '@/components/cluster/NodeLayout.svelte';
     import type { NodeLayoutData } from '@/components/cluster/types';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Checkbox from '@/components/ui/Checkbox.svelte';

@@ -176,17 +176,7 @@ class ScheduledJobDeliveryService
             return false;
         }
 
-        if ($last->gte($scheduledFor)) {
-            return true;
-        }
-
-        if (preg_match('/^[\d,\-]+$/', (string) $cron->getExpression(CronExpression::HOUR)) !== 1) {
-            return false;
-        }
-
-        $format = 'Y-m-d H:i';
-
-        return $last->copy()->setTimezone($timezone)->format($format) === $scheduledFor->copy()->setTimezone($timezone)->format($format);
+        return $last->gte($scheduledFor) || cronRepeatsLocalTime($cron, $last, $scheduledFor, $timezone);
     }
 
     /**

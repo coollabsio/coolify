@@ -2,7 +2,7 @@
     // livewire/project/new/github-private-repository-deploy-key.blade.php (Livewire\Project\New\GithubPrivateRepositoryDeployKey).
     // The key list holds only keys that the user may use as deploy keys; the server checks the key again on scan and submit.
     import Input from '@/components/ui/Input.svelte';
-    import { firstErrors, openPage, pageDestination, post } from './api';
+    import { openPage, pageDestination, post } from './api';
     import BaseDirectory from './BaseDirectory.svelte';
     import BuildGrid from './BuildGrid.svelte';
     import FileSelectors from './FileSelectors.svelte';
@@ -10,6 +10,7 @@
     import PrivateKeyList, { type KeyOption } from './PrivateKeyList.svelte';
     import { RepositoryForm } from './repositoryForm.svelte';
     import SmartScan from './SmartScan.svelte';
+    import { firstErrors } from '@/lib/http';
 
     let { flow, urls, texts }: {
         flow: { repositoryUrl: string; privateKeys: KeyOption[]; privateKeysUrl: string };

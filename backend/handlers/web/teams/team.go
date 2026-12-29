@@ -1,0 +1,260 @@
+// Package teams serves the pages of a team: settings, members, audit log, instance users and danger zone.
+package teams
+
+import (
+	"database/sql"
+	"strconv"
+	"time"
+
+	"app/internal/apiwrite"
+	"app/internal/inertia"
+	"app/internal/phpvalue"
+	"app/internal/pictures"
+	"app/internal/webaction"
+	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/models"
+)
+
+func navigates(c *webauth.Context) (bool, error) {
+	return models.Value[models.InstanceSettings, bool](c, "is_wire_navigate_enabled", "id=0")
+}
+
+// teamLayout is App\Support\TeamLayout::props().
+func teamLayout(c *webauth.Context, team *webauth.Team) (inertia.Props, error) {
+	on, err := navigates(c)
+	if err != nil {
+		return nil, err
+	}
+	items := []inertia.Props{}
+	add := func(shown bool, label, route string) {
+		if shown {
+			items = append(items, inertia.P("label", label, "breadcrumb", "Team", "search_text", label+" Team", "href", c.RouteURL(route), "navigate", on))
+		}
+	}
+	add(true, "General", "team.index")
+	add(true, "Members", "team.member.index")
+	add(team.Admin(), "Audit log", "team.audit-log")
+	add(true, "Image Scanning", "team.image-scanning")
+	add(c.User.InstanceAdmin(), "Admin View", "team.admin-view")
+	add(team.Role == "owner", "Danger Zone", "team.danger-zone")
+	return inertia.P("searchItems", items), nil
+}
+
+// formTeam is the team that the page showed when the user sent the form: a team of the user, else 404.
+func formTeam(c *webauth.Context) (*webauth.Team, error) {
+	id, ok := webaction.Numeric(c.Form().Get("teamId"))
+	if !ok {
+		return nil, webauth.Fail("teamId", "The team is missing.")
+	}
+	if team := c.User.TeamByID(id); team != nil {
+		return team, nil
+	}
+	return nil, webauth.Missing("Team")
+}
+
+var teamToggles = []string{"is_mcp_server_enabled", "is_build_server_fallback_enabled", "is_two_factor_required", "is_terminal_api_enabled"}
+
+func Index(c *webauth.Context) (*webauth.Response, error) { return teamPage(c, c.Team, nil, nil) }
+
+func teamPage(c *webauth.Context, team *webauth.Team, failed, values inertia.Props) (*webauth.Response, error) {
+	row, err := models.Find[models.Team](c, team.ID)
+	if err == nil && row == nil {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return nil, err
+	}
+	picture := webauth.Image{Path: phpvalue.OrEmpty(row.AvatarPath), Storage: phpvalue.OrEmpty(row.AvatarStorageType), Version: time.Time{}.Unix()}
+	if row.AvatarS3StorageID != nil {
+		id := *row.AvatarS3StorageID
+		picture.StorageID = &id
+	}
+	if row.UpdatedAt != nil {
+		picture.Version = row.UpdatedAt.Unix()
+	}
+	avatar, err := c.ImageURL(picture, "team.avatar", "team_id", strconv.FormatInt(team.ID, 10))
+	if err != nil {
+		return nil, err
+	}
+	layout, err := teamLayout(c, team)
+	if err != nil {
+		return nil, err
+	}
+	var kept any
+	if len(values) > 0 {
+		kept = values
+	}
+	props := inertia.P("title", "Teams | Coolify", "team", inertia.P("id", team.ID, "name", row.Name, "description", row.Description, "avatarUrl", avatar, "initial", webaction.Initial(row.Name, ""),
+		"is_mcp_server_enabled", row.IsMCPServerEnabled, "is_build_server_fallback_enabled", row.IsBuildServerFallbackEnabled, "is_two_factor_required", row.IsTwoFactorRequired,
+		"is_terminal_api_enabled", row.IsTerminalAPIEnabled),
+		"values", kept, "canUpdate", team.Admin(), "teamLayout", layout)
+	if len(failed) > 0 {
+		props = props.With("errors", failed)
+	}
+	return c.Render("Team/Index", props)
+}
+
+// answerTeam is the page again, at the URL of the page that sent the form, with a toast.
+func answerTeam(c *webauth.Context, team *webauth.Team, kind, text string, failed, values inertia.Props) (*webauth.Response, error) {
+	if kind != "" {
+		webshell.FlashToast(c, webshell.Toast(kind, text))
+	}
+	c.RenderAs(c.Path("team.index"))
+	return teamPage(c, team, failed, values)
+}
+
+func answerTeamError(c *webauth.Context, team *webauth.Team, err error, values inertia.Props) (*webauth.Response, error) {
+	text, ok := webaction.FormErrorText(c, err)
+	if !ok {
+		return nil, err
+	}
+	return answerTeam(c, team, "error", text, nil, values)
+}
+
+const twoFactorFirst = webauth.Refusal("Enable two-factor authentication on your profile before you require it for the team.")
+
+func Update(c *webauth.Context) (*webauth.Response, error) {
+	team, err := formTeam(c)
+	if err != nil {
+		return nil, err
+	}
+	form, values := apiwrite.Input{Map: apiwrite.M()}, inertia.Props{}
+	sent := c.Form()
+	for _, field := range append([]string{"name", "description"}, teamToggles...) {
+		form.Set(field, sent.Get(field))
+		values = append(values, inertia.Prop{Name: field, Value: c.Input[field]})
+	}
+	messages := apiwrite.MessagesOf("combinedMessages()")
+	messages["name.required"] = "The Name field is required."
+	rules := []apiwrite.FieldRules{{Name: "name", Rules: apiwrite.RulesOf("nameRules()")}, {Name: "description", Rules: apiwrite.RulesOf("descriptionRules()")}}
+	for _, field := range teamToggles {
+		rules = append(rules, apiwrite.F(field, "boolean"))
+	}
+	if errs := form.Validate(messages, rules...); errs.Any() {
+		return answerTeam(c, team, "", "", webaction.FirstMessages(errs), values)
+	}
+	if !team.Admin() {
+		return answerTeamError(c, team, webauth.Forbidden, values)
+	}
+	loaded, _ := sent.Get("loadedToggles").(*apiwrite.Map)
+	err = c.Write(func(u *apiwrite.Unit) error {
+		record, err := models.Load[models.Team](u.Ctx, "id=$1", team.ID)
+		if err != nil {
+			return err
+		}
+		if record == nil {
+			return webauth.Missing("Team")
+		}
+		requires := loaded != nil && loaded.Has("is_two_factor_required") && webaction.Truthy(loaded.Get("is_two_factor_required"))
+		if apiwrite.Bool(form.Get("is_two_factor_required")) && !requires && !record.IsTwoFactorRequired && !c.User.TwoFactor {
+			return twoFactorFirst
+		}
+		changes := apiwrite.M("name", form.Text("name"), "description", form.Get("description"))
+		for _, field := range teamToggles {
+			on := apiwrite.Bool(form.Get(field))
+			if loaded == nil || !loaded.Has(field) || webaction.Truthy(loaded.Get(field)) != on {
+				changes.Set(field, on)
+			}
+		}
+		before := record.IsTerminalAPIEnabled
+		if err := models.Update(u.Ctx, record, changes); err != nil {
+			return err
+		}
+		if after := record.IsTerminalAPIEnabled; after != before {
+			return u.Audit("ui.team.terminal_api_updated", apiwrite.M("team_id", team.ID, "is_terminal_api_enabled", after), "warning")
+		}
+		return nil
+	})
+	if err != nil {
+		if err == error(twoFactorFirst) {
+			values = values.With("is_two_factor_required", false)
+		}
+		return answerTeamError(c, team, err, values)
+	}
+	if err := c.RefreshTeam(); err != nil {
+		return nil, err
+	}
+	return answerTeam(c, team, "success", "Team updated.", nil, nil)
+}
+
+func StoreAvatar(c *webauth.Context) (*webauth.Response, error) {
+	team, err := formTeam(c)
+	if err != nil {
+		return nil, err
+	}
+	if !team.Admin() {
+		return answerTeamError(c, team, webauth.Forbidden, nil)
+	}
+	contents, errs, err := pictures.Check("avatar", webaction.Upload(c, "avatar"))
+	if err == nil && errs.Any() {
+		err = webauth.Errors(errs)
+	}
+	if err == nil {
+		err = c.Write(func(u *apiwrite.Unit) error {
+			record, err := u.Load("team", "id=$1", team.ID)
+			if err != nil {
+				return err
+			}
+			return pictures.Store(u, record, "avatar", "team-avatars/"+strconv.FormatInt(team.ID, 10)+"/avatar.jpg", "team avatar", contents)
+		})
+	}
+	if err != nil {
+		return answerTeamError(c, team, err, nil)
+	}
+	if err := c.RefreshTeam(); err != nil {
+		return nil, err
+	}
+	return answerTeam(c, team, "success", "Team avatar updated.", nil, nil)
+}
+
+func DestroyAvatar(c *webauth.Context) (*webauth.Response, error) {
+	team, err := formTeam(c)
+	if err != nil {
+		return nil, err
+	}
+	if !team.Admin() {
+		return answerTeamError(c, team, webauth.Forbidden, nil)
+	}
+	err = c.Write(func(u *apiwrite.Unit) error {
+		record, err := u.Load("team", "id=$1", team.ID)
+		if err != nil {
+			return err
+		}
+		return pictures.Delete(u, record, "avatar", true)
+	})
+	if err != nil {
+		return answerTeamError(c, team, err, nil)
+	}
+	if err := c.RefreshTeam(); err != nil {
+		return nil, err
+	}
+	return answerTeam(c, team, "success", "Team avatar removed.", nil, nil)
+}
+
+func Avatar(c *webauth.Context) (*webauth.Response, error) {
+	id, err := strconv.ParseInt(c.Params["team_id"], 10, 64)
+	if err != nil || c.User.Membership(id) == nil {
+		return nil, webauth.Missing("Team")
+	}
+	return webaction.Picture(c, "team", "avatar", id)
+}
+
+// MemberAvatar is the avatar of a user in one of the teams of the user.
+func MemberAvatar(c *webauth.Context) (*webauth.Response, error) {
+	id, err := strconv.ParseInt(c.Params["user_id"], 10, 64)
+	if err != nil {
+		return nil, webauth.Missing("User")
+	}
+	shared := id == c.User.ID
+	if !shared {
+		if err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM team_user a JOIN team_user b ON b.team_id=a.team_id WHERE a.user_id=$1 AND b.user_id=$2)`,
+			id, c.User.ID).Scan(&shared); err != nil {
+			return nil, err
+		}
+	}
+	if !shared {
+		return nil, webauth.Missing("User")
+	}
+	return webaction.Picture(c, "user", "avatar", id)
+}

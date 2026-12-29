@@ -4,7 +4,7 @@
     import NodeLayout from '@/components/cluster/NodeLayout.svelte';
     import type { NodeLayoutData } from '@/components/cluster/types';
     import { nodeAction } from '@/components/node/action';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Empty from '@/components/ui/Empty.svelte';

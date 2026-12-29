@@ -12,6 +12,8 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import { toast } from '@/lib/toast';
+    import { copyTextToClipboard } from '../../../clipboard.js';
+    import { sendJson } from '@/lib/http';
 
     let { count, noun = 'finding', withIds = true, exportUrl, query = {} }: {
         count: number;
@@ -37,22 +39,13 @@
         return `${exportUrl}${exportUrl.includes('?') ? '&' : '?'}${params.toString()}`;
     }
 
-    // window.copyTextToClipboard of the Blade menu: the clipboard write starts in the click, with the text later.
+    // The clipboard write starts in the click, with the text later.
     async function copy(close: () => void, format: 'markdown' | 'ids', done: string): Promise<void> {
         close();
-        if (!navigator.clipboard) {
-            toast('error', 'Error', 'The clipboard needs HTTPS or localhost.');
-            return;
-        }
-        const text = fetch(url(format), { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
-            .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
-            .then((body: { text: string }) => body.text);
+        const text = sendJson<{ text: string }>(url(format))
+            .then(({ ok, status, body }) => (ok && body ? body.text : Promise.reject(new Error(String(status)))));
         try {
-            if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
-                await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((value) => new Blob([value], { type: 'text/plain' })) })]);
-            } else {
-                await navigator.clipboard.writeText(await text);
-            }
+            await copyTextToClipboard(text);
             toast('success', 'Success', done);
         } catch {
             toast('error', 'Error', 'Could not copy the list.');

@@ -8,7 +8,7 @@
     import type { NodeLayoutData } from '@/components/cluster/types';
     import { nodeAction } from '@/components/node/action';
     import HostMetricCharts, { type HostMetrics } from '@/components/node/HostMetricCharts.svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import Button from '@/components/ui/Button.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Listbox from '@/components/ui/Listbox.svelte';

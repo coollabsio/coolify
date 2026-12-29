@@ -18,7 +18,7 @@
     import Listbox from '@/components/ui/Listbox.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
-    import { toast } from '@/lib/toast';
+    import { showAnswerToasts } from '@/lib/toast';
     import OnboardingDetails from './OnboardingDetails.svelte';
 
     let { review, installUrl }: { review: ReviewStep; installUrl: string } = $props();
@@ -50,7 +50,7 @@
         }
         installing = false;
         if (Object.keys(errors).length > 0) {
-            answer.body?.toasts?.forEach((item) => toast(item.type, item.title, item.description));
+            showAnswerToasts(answer.body);
         }
     }
 </script>

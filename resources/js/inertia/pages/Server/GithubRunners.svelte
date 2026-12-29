@@ -24,7 +24,7 @@
     import ActivityLog from '@/components/server/ActivityLog.svelte';
     import GithubRunnerExecutions, { type GithubRunnerExecutionPage } from '@/components/server/maintenance/GithubRunnerExecutions.svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import type { ServerLayoutData } from '@/components/server/types';
     import AppLink from '@/components/ui/AppLink.svelte';
     import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
@@ -38,10 +38,11 @@
     import ProcessDialog from '@/components/ui/ProcessDialog.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
-    import { toast, type ToastType } from '@/lib/toast';
+    import { showToasts, type ServerToast } from '@/lib/toast';
+    import { formState } from '@/lib/formState.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     type RunnerApp = { value: number; label: string; missing: string[]; links: { github: string; permissions: string } | null };
-    type JsonToast = { type: ToastType; title: string; description?: string };
 
     let {
         serverLayout, canUpdate, canBuild, isBuildServer, enabled, apps, form: serverForm, runnerImagePlaceholder, sysboxVersion,
@@ -61,10 +62,7 @@
         errors?: Partial<Record<keyof GithubRunnerForm, string>>;
     } = $props();
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<GithubRunnerForm>({ ...serverForm });
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<GithubRunnerForm>({ ...serverForm });
+    const { form, isDirty, isFormDirty, load, markSaved } = formState(() => serverForm);
     let saving = $state(false);
     let toggling = $state(false);
     let sysboxInstalled = $state<boolean | null>(null);
@@ -73,33 +71,23 @@
     let logsOpen = $state(false);
     let activityUrl = $state<string | null>(null);
 
-    $effect.pre(() => {
-        const next = serverForm;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
-    });
+    onPropReload('form', () => load());
 
-    const isDirty = (field: keyof GithubRunnerForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived((Object.keys(form) as (keyof GithubRunnerForm)[]).some(isDirty));
     const isTrue = (value: boolean | string | null): boolean => value === true || value === 'true' || value === '1';
     const selectedApp = $derived(apps.find((app) => String(app.value) === String(form.githubAppId)) ?? null);
     const appOptions = $derived<ListboxOption[]>(apps.map((app) => ({ value: app.value, label: app.label })));
 
     function save(): void {
-        snapshot = { ...form };
+        markSaved();
         saving = true;
         router.post(urls.save, { ...form }, { preserveScroll: true, preserveState: true, onFinish: () => (saving = false) });
     }
 
     async function toggleEnabled(): Promise<true> {
         toggling = true;
-        const body = await requestJson<{ toasts: JsonToast[] }>(urls.toggle, { method: 'POST' });
+        const body = await requestJson<{ toasts: ServerToast[] }>(urls.toggle, { method: 'POST' });
         toggling = false;
-        for (const item of body?.toasts ?? []) {
-            toast(item.type, item.title, item.description ?? '');
-        }
+        showToasts(body?.toasts);
         router.reload();
         return true;
     }
@@ -192,7 +180,7 @@
             </SettingsSection>
         {:else}
             <form onsubmit={(event) => { event.preventDefault(); save(); }} class="contents">
-                <UnsavedBar dirty={formDirty} {saving} onsave={save} />
+                <UnsavedBar dirty={isFormDirty()} {saving} onsave={save} />
                 <SettingsSection id="github-runners-section" title="GitHub Actions runners"
                     helper="Each workflow job runs in a new container that is deleted after the job. Use runs-on: [self-hosted, <your label>] in the workflow.">
                     {#snippet actions()}

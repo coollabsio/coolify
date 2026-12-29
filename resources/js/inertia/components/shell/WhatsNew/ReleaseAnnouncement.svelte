@@ -9,6 +9,7 @@
     // (Web\WhatsNewController::dismissAnnouncement()); "View full changelog" then opens the What's new modal.
     import Button from '@/components/ui/Button.svelte';
     import WhatsNewModal from './WhatsNewModal.svelte';
+    import { sendJson } from '@/lib/http';
 
     let { announcement, currentVersion }: { announcement: ReleaseAnnouncementData; currentVersion: string } = $props();
 
@@ -28,13 +29,8 @@
         }
         dismissed = true;
         dialog?.close();
-        const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
-        fetch('/shell/whats-new/announcement/dismiss', {
-            method: 'POST',
-            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': token },
-        }).catch(() => {
-            // Offline: the dialog shows again on the next page load, as after a failed Livewire call.
-        });
+        // Offline: the dialog shows again on the next page load, as after a failed Livewire call.
+        void sendJson('/shell/whats-new/announcement/dismiss', { method: 'POST' });
     }
 
     function openChangelog(): void {

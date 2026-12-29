@@ -1,13 +1,13 @@
 # Test a self-hosted Coolify upgrade
 
-Use `scripts/upgrade-test` from the repository root on Linux x86-64. The tool installs the current stable release in a disposable Ubuntu 24.04 VM. It runs the published [upgrade script](https://cdn.coollabs.io/coolify/upgrade.sh) inside that VM. It never mounts a host directory or the host Docker socket. It does not import a backup.
+Use `scripts/upgrade-test` from the repository root on Linux x86-64. The tool installs the current stable release in a disposable Ubuntu 24.04 VM. It runs the published [upgrade script](https://cdn.coollabs.io/coolify/upgrade.sh) inside that VM. It never mounts a host directory or the host Docker socket. It does not import a backup. For a manual test, use `scripts/test-vm`. Both use the VM functions in `scripts/test-vm-support/vm.sh`.
 
 ## Requirements
 
 - Access to KVM, QEMU with user networking, qemu-img, xorriso, OpenSSH, curl, jq, flock, Python 3 and Git.
 - Docker with BuildKit for a local build. Use a trusted checkout. The build uses the committed files from HEAD.
 - Node.js 22 or later. Install the existing browser dependencies with `(cd e2e && npm ci && npx playwright install chromium)`.
-- Two virtual CPUs and 3 GiB of guest RAM. Allow space for the Docker build and a sparse 32 GiB guest disk. The guest disk grows as the guest writes data. Check free space and memory if your temporary directory uses tmpfs.
+- Two virtual CPUs and 3 GiB of guest RAM. For the journeys and the suites of `e2e/`, use `UPGRADE_TEST_CPUS=4 UPGRADE_TEST_MEMORY=6144`. Allow space for the Docker build and a sparse 32 GiB guest disk. The guest disk grows as the guest writes data. Check free space and memory if your temporary directory uses tmpfs.
 
 The guest needs outbound internet access. QEMU forwards SSH and the Coolify web port to dynamically allocated loopback ports. This is a separate Docker host with network access. Use only synthetic data and trusted code. For an offline database migration test with a real backup, use `scripts/restore-backup-vm.sh` instead.
 
@@ -25,6 +25,30 @@ scripts/upgrade-test run local
 3. **Snapshot** shuts down the guest, saves the seeded disk state, then boots the VM again.
 4. **Run** builds or reuses the local production image tagged with the full Git SHA. It loads the image and helper into a registry on the guest loopback interface. The updater pulls them from there. The build uses the test version `4.99.0-test`. The check uses the Git revision label to identify the running build. Nothing is published externally.
 
+### Test the image without PHP
+
+The `go` target of `docker/production/Dockerfile` has no PHP and no Node. See [the guide of the image](../backend/README.md#the-image-without-php). After the seeded snapshot, use these commands.
+
+```bash
+scripts/upgrade-test run go            # upgrade from the stable release, while jobs wait in Horizon
+scripts/upgrade-test journeys
+scripts/upgrade-test e2e --project=api
+scripts/upgrade-test e2e --project=ui
+scripts/upgrade-test rollback          # the PHP image from the same revision
+scripts/upgrade-test forward           # the image without PHP again
+```
+
+- Before each change from PHP to another image, the journey `queue` pauses the worker and leaves jobs in the queue: the stop of a database, a Docker cleanup and two webhook messages, one of them delayed. The journey `queued` then checks on the server that the new image ran them.
+- `journeys [name...]` deploys Nginx, starts and stops a Compose service, starts a database, restores its backup after a data loss, runs a scheduled task, sends a signed GitHub push, calls an MCP tool, and changes a project. Each one checks the result on the server and deletes what it created. It needs access to `github.com`.
+- `e2e` starts an SSH server in the guest for the server tests. More arguments go to Playwright. `journeys` and `e2e` also run after `run local`, for a comparison with PHP.
+- `run` prints the time in which `/api/health` and `/login` gave no `200`. Compare it with `run local` after a `reset`.
+- Each verification fails when the container has a process or a program of PHP or Node, when a Go service does not run, or when the log has a `no php:` line. Chromium opens only the Svelte interface.
+- `rollback` starts the PHP image on the upgraded database. PHP does not run jobs that wait in the Go queues, so this step leaves none.
+
+To test a new installation in place of an upgrade, destroy the VM and run `scripts/upgrade-test create go`. It runs `scripts/install.sh` of the checkout with the image, and registers the root user in the browser. `e2e` works after that. The other steps need the seeded data, and the seed needs PHP.
+
+### Other targets and repeat runs
+
 To test a published PR build, use `scripts/upgrade-test run pr-12345` with the actual PR number. This checks the image tag. A PR tag can change when the PR is updated. Both modes call the shell updater directly. They do not test the update button, release discovery or the backup that the UI starts.
 
 ## Results and cleanup
@@ -34,6 +58,6 @@ The command exits with an error on a failed check. A successful run prints the v
 - `scripts/upgrade-test verify` repeats the checks and redeploys Nginx.
 - `scripts/upgrade-test restart` repeats the VM restart and the checks that follow it.
 - `scripts/upgrade-test reset` discards changes since the snapshot and verifies the stable installation. Reset before another run.
-- `scripts/upgrade-test destroy` shuts down the guest and deletes its local state, including the snapshot and test credentials. Docker retains its local build cache and image.
+- `scripts/upgrade-test destroy` stops the VM and deletes its local state, including the snapshot and test credentials. Docker retains its local build cache and image.
 
-VM files are private to the current user under `/tmp/jean/<checkout-name>/upgrade-test`. The directory contains generated credentials. Do not copy it to a report. Destroy the VM before moving the checkout or restarting the host.
+VM files are private to the current user under `/tmp/jean/<checkout-name>/upgrade-test`. Set `COOLIFY_UPGRADE_TEST_DIR` for each command to use another directory, for example when `/tmp` is tmpfs. Set `UPGRADE_TEST_REVISION` to test another commit than HEAD. Set `UPGRADE_TEST_CPUS` and `UPGRADE_TEST_MEMORY` (MiB) for a larger VM. The directory contains generated credentials. Do not copy it to a report. Destroy the VM before moving the checkout or restarting the host.

@@ -3,13 +3,9 @@
     // every database and storage schedule of a service, sorted on the server, with the execution dialog and the
     // download. Like the Livewire list it refreshes every 5 seconds on the first page and on BackupCreated
     // (ServiceBackupExecutions::index()).
-    import { page } from '@inertiajs/svelte';
-    import { onDestroy } from 'svelte';
-    import { listenTeamEvent, requestJson } from '@/components/server/api';
-    import { livePoll } from '@/lib/livePoll';
-    import CopyButton from '@/components/ui/CopyButton.svelte';
+    import { requestJson } from '@/lib/http';
+    import ExecutionDialog from '@/components/backups/ExecutionDialog.svelte';
     import Empty from '@/components/ui/Empty.svelte';
-    import ModalInput from '@/components/ui/ModalInput.svelte';
     import PageSizeSelect from '@/components/ui/PageSizeSelect.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
@@ -17,7 +13,8 @@
     import TablePagination from '@/components/ui/TablePagination.svelte';
     import TableLoading from '@/components/ui/table/Loading.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
-    import { download as startDownload } from './download';
+    import { refreshExecutions } from '@/components/backups/executions';
+    import { download as startDownload } from '@/components/backups/download';
     import type { ServiceExecutionRow, ServiceExecutionsPage } from './types';
 
     let { executions, urls, resourceKind = 'service' }: {
@@ -34,12 +31,11 @@
     let loading = $state(false);
     let selected = $state<ServiceExecutionRow | null>(null);
     let modalOpen = $state(false);
-    let destroyed = false;
 
-    async function load(pageNumber = data.page, perPage = data.perPage): Promise<void> {
+    async function load(pageNumber = data.page, perPage = data.perPage, quiet = false): Promise<void> {
         const query = new URLSearchParams({ page: String(pageNumber), perPage: String(perPage), sort: sortBy });
-        const body = await requestJson<ServiceExecutionsPage>(`${urls.list}?${query}`);
-        if (body && !destroyed) {
+        const body = await requestJson<ServiceExecutionsPage>(`${urls.list}?${query}`, { quiet });
+        if (body && !isDestroyed()) {
             data = body;
             if (selected) {
                 selected = body.executions.find((row) => row.id === selected?.id) ?? selected;
@@ -56,22 +52,10 @@
         }
     }
 
-    // wire:poll.5000ms (on the first page) and BackupCreated ($refresh). A running execution has no event for its
-    // running time or for a crashed job, so it keeps the 5 s poll.
-    const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
-    const stopPolling = livePoll({
-        refresh: () => {
-            if (data.page === 1) {
-                void load();
-            }
-        },
-        interval: 5000,
-        listen: (refresh) => [listenTeamEvent(teamId, 'BackupCreated', refresh)],
-        keepPolling: () => data.executions.some((execution) => execution.status === 'running'),
-    });
-    onDestroy(() => {
-        destroyed = true;
-        stopPolling();
+    const isDestroyed = refreshExecutions({
+        canRefresh: () => data.page === 1,
+        refresh: () => load(1, data.perPage, true),
+        statuses: () => data.executions,
     });
 
     function open(row: ServiceExecutionRow): void {
@@ -85,47 +69,14 @@
             url: urls.download,
             data: { uuid: row.uuid },
             statusUrl: urls.downloadStatus,
-            isDestroyed: () => destroyed,
+            isDestroyed,
         });
     }
 </script>
 
-{#snippet detail(label: string, value: string, title?: string)}
-    <div><p class="text-xs text-neutral-500 dark:text-fg-dim">{label}</p><p class="mt-1 text-sm font-medium" {title}>{value}</p></div>
-{/snippet}
-
 <div>
     {#if selected}
-        {@const execution = selected}
-        <ModalInput title="Backup execution" bind:open={modalOpen} isLarge onclose={() => (selected = null)}>
-            {#snippet content()}<span></span>{/snippet}
-            <div class="flex flex-col gap-5">
-                <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                    {@render detail('Target', execution.target)}
-                    {@render detail('Status', execution.statusLabel)}
-                    {@render detail('Started', execution.started, execution.startedAgo)}
-                    <div>
-                        <p class="text-xs text-neutral-500 dark:text-fg-dim">{execution.status === 'running' ? 'Running for' : 'Ended'}</p>
-                        <p class="mt-1 text-sm font-medium">
-                            {#if execution.status === 'running'}{execution.runningFor}{:else}{execution.finishedAt}<span class="block text-xs font-normal text-neutral-500 dark:text-fg-dim">Took {execution.duration}</span>{/if}
-                        </p>
-                    </div>
-                    {@render detail('Size', execution.size)}
-                </div>
-                {#if execution.filename}
-                    <div>
-                        <p class="text-xs text-neutral-500 dark:text-fg-dim">Backup path</p>
-                        <div class="mt-1 flex items-center gap-2 rounded-md bg-neutral-100 p-3 dark:bg-black/20">
-                            <code class="min-w-0 flex-1 overflow-x-auto text-xs">{execution.filename}</code>
-                            <CopyButton value={execution.filename} label="Copy backup path" />
-                        </div>
-                    </div>
-                {/if}
-                {#if execution.message}
-                    <div><p class="text-xs text-neutral-500 dark:text-fg-dim">Output</p><pre class="mt-1 max-h-80 overflow-auto rounded-md bg-neutral-100 p-3 font-mono text-xs whitespace-pre-wrap dark:bg-black/20">{execution.message}</pre></div>
-                {/if}
-            </div>
-        </ModalInput>
+        <ExecutionDialog execution={selected} label="Target" name={selected.target} started={selected.started} bind:open={modalOpen} onclose={() => (selected = null)} />
     {/if}
 
     {#snippet pageSize()}

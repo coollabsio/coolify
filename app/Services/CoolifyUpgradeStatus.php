@@ -109,6 +109,16 @@ class CoolifyUpgradeStatus
     }
 
     /**
+     * Removes the error of the last attempt, so the dialog of a new attempt does not show it. The status of a running
+     * upgrade script stays.
+     */
+    public static function clearError(Server $server): void
+    {
+        $script = 'if grep -q "^error|" "$1" 2>/dev/null; then rm -f "$1"; fi';
+        instant_remote_process(['sh -c '.escapeshellarg($script).' _ '.escapeshellarg(self::FILE)], $server, false);
+    }
+
+    /**
      * Shell command that writes $line to the status file only if the file still contains $expected.
      * It holds the lock that scripts/upgrade.sh takes for its status writes, if flock is available.
      */

@@ -3,6 +3,8 @@
     import AppLink from '@/components/ui/AppLink.svelte';
     import CreateForm, { type CreateStorageProps, type PrivateKeyOption } from '@/components/storage/CreateForm.svelte';
     import Empty from '@/components/ui/Empty.svelte';
+    import ListSearchControls from '@/components/ui/ListSearchControls.svelte';
+    import ListSearchEmpty from '@/components/ui/ListSearchEmpty.svelte';
     import Modal from '@/components/ui/Modal.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
@@ -20,31 +22,12 @@
     const viewModeKey = 'coolify-s3-storages-view';
     let viewMode = $state<ViewMode>(localStorage.getItem(viewModeKey) === 'grid' ? 'grid' : 'table');
     let search = $state('');
-    // Blade: x-model.debounce.150ms (livewire/shared/list-search-controls.blade.php). `search` follows the
-    // input 150 ms after the last keystroke; the clear button sets it at once.
-    let searchTimer: ReturnType<typeof setTimeout> | undefined;
-    function onSearchInput(event: Event & { currentTarget: HTMLInputElement }): void {
-        const value = event.currentTarget.value;
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => (search = value), 150);
-    }
-    $effect(() => () => clearTimeout(searchTimer));
 
     const status = (storage: Storage): string => (storage.isUsable ? 'Connected' : 'Not usable');
     const query = $derived(search.trim().toLowerCase());
     const filteredStorages = $derived(
         query ? storages.filter((storage) => [storage.name, storage.description, status(storage)].some((value) => value.toLowerCase().includes(query))) : storages,
     );
-
-    function setViewMode(mode: ViewMode): void {
-        viewMode = mode;
-        localStorage.setItem(viewModeKey, mode);
-    }
-
-    const views: [ViewMode, string, string][] = [
-        ['table', 'Table view', 'unordered-list'],
-        ['grid', 'Grid view', 'grid'],
-    ];
 </script>
 
 <div class="application-settings-form w-full">
@@ -77,39 +60,7 @@
             iconName="storages" />
     {:else}
         <div>
-            <!-- livewire/shared/list-search-controls.blade.php -->
-            <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div class="w-full sm:max-w-sm">
-                    <div class="table-search relative min-w-0 w-full">
-                        <input type="search" placeholder="Search storages" aria-label="Search storages" value={search} oninput={onSearchInput}
-                            class="input w-full pl-8! h-8! rounded-lg! border-neutral-200! bg-white! py-0! pr-8! text-[12px]! shadow-none! placeholder:text-neutral-400 focus:border-accent! focus:ring-0! dark:border-white/[0.08]! dark:bg-white/[0.035]! dark:text-fg! dark:placeholder:text-fg-faint" />
-                        <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5">
-                            <Reicon name="search" class="size-3.5 text-neutral-400 dark:text-fg-faint" />
-                        </div>
-                        {#if search}
-                            <button onclick={() => { clearTimeout(searchTimer); search = ''; }} type="button"
-                                class="absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg"
-                                aria-label="Clear search">
-                                <Reicon name="x" class="size-3" />
-                            </button>
-                        {/if}
-                    </div>
-                </div>
-                <!-- components/canvas-view-toggle.blade.php: an icon button that switches to the other view. -->
-                <div class="view-toggle">
-                    <span class="flex w-7.5 shrink-0">
-                        {#each views as [mode, label, icon] (mode)}
-                            {#if viewMode !== mode}
-                                <button type="button" onclick={() => setViewMode(mode)}
-                                    class="relative flex h-7.5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12px] font-medium transition-colors text-neutral-400 hover:bg-neutral-100 hover:text-black dark:hover:text-white w-7.5 justify-center px-0!"
-                                    title={label} aria-label={label}>
-                                    <Reicon name={icon} class="size-3.5" />
-                                </button>
-                            {/if}
-                        {/each}
-                    </span>
-                </div>
-            </div>
+            <ListSearchControls placeholder="Search storages" bind:search bind:viewMode {viewModeKey} />
             {#if viewMode === 'grid'}
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     {#each filteredStorages as storage (storage.uuid)}
@@ -149,12 +100,7 @@
                 </div>
             {/if}
             {#if filteredStorages.length === 0}
-                <!-- livewire/shared/list-search-empty.blade.php -->
-                <div class="flex min-h-52 flex-col items-center justify-center rounded-xl border border-neutral-200 bg-white px-6 text-center dark:border-white/[0.08] dark:bg-white/[0.05]">
-                    <Reicon name="search" class="mb-3 size-6 text-neutral-300 dark:text-fg-faint" />
-                    <p class="text-[13px] font-medium">No matching S3 storages</p>
-                    <p class="mt-1 text-[12px] text-neutral-500 dark:text-fg-dim">Try a different search.</p>
-                </div>
+                <ListSearchEmpty title="No matching S3 storages" />
             {/if}
         </div>
     {/if}

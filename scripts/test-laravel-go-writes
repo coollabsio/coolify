@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Compare the write routes of PHP and Go on disposable databases. Pass case file
+# stems from tests/Support/LaravelGoWrites, for example "tags", to run only these.
+# --shard=1/4        only the first of four parts of the case files
+# --show             show the values that differ (the fixtures have no real secrets)
+# --validator        check only the validator and the string functions of apiwrite
+# --update-metadata  write models.json and patterns.json of apiwrite from PHP
+set -euo pipefail
+cd "$(dirname "$0")/.."
+areas=()
+filter=()
+for argument in "$@"; do
+    case "$argument" in
+        --shard=*) export LARAVEL_GO_SHARD="${argument#*=}"; [[ $LARAVEL_GO_SHARD == 1/* ]] || filter=(--filter='changes the same state') ;;
+        --show) export LARAVEL_GO_SHOW=1 ;;
+        --validator) filter=(--filter='PHP validator') ;;
+        --update-metadata) export LARAVEL_GO_UPDATE_METADATA=1; filter=(--filter='current model and validation') ;;
+        -*) echo "Unknown option: $argument" >&2; exit 2 ;;
+        *) areas+=("$argument") ;;
+    esac
+done
+if (( ${#areas[@]} > 0 )); then
+    printf -v selected '%s,' "${areas[@]}"
+    export LARAVEL_GO_CASES="${selected%,}"
+fi
+source scripts/laravel-go-containers.sh
+export LARAVEL_GO_BEHAVIOR="$work/behavior.json"
+if [[ "${filter[*]-}" != *validat* ]]; then
+    export LARAVEL_GO_COOLIFY="$work/coolify"
+    go -C backend build -p 2 -o "$LARAVEL_GO_COOLIFY" ./cmd/coolify
+fi
+vendor/bin/pest -c phpunit.pgsql.xml --compact ${filter[@]+"${filter[@]}"} tests/Feature/LaravelGoWritesTest.php
+if (( ${#areas[@]} + ${#filter[@]} == 0 )); then
+    vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoDeployQueueTest.php
+fi
+if [[ -f "$LARAVEL_GO_BEHAVIOR" ]]; then
+    go -C backend test -p 2 -count=1 -run TestMatchesPHP ./internal/apiwrite
+fi

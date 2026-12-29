@@ -48,8 +48,10 @@
     let backupOpen = $state(backup !== null);
     // svelte-ignore state_referenced_locally
     let backupOpenedOnLoad = $state(backup !== null);
+    // A boolean: a reload of the rows must not open a dialog again that the user just closed.
+    const hasBackup = $derived(backup !== null);
     $effect(() => {
-        backupOpen = backup !== null;
+        backupOpen = hasBackup;
     });
 
     function urlWith(backupUuid: string | null): string {

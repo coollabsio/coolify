@@ -4,7 +4,6 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import { portal } from '@/lib/portal';
     import { sanitizeHTML } from '@/lib/sanitize';
-    import { toast } from '@/lib/toast';
     import { type ChangelogEntry, type WhatsNewData, fetchLatest, loadWhatsNew, markAllAsRead, markAsRead, unreadCount } from './whatsNew.svelte';
 
     let { open = $bindable(false) }: { open?: boolean } = $props();
@@ -88,11 +87,8 @@
 
     async function fetchLatestChangelog(): Promise<void> {
         fetching = true;
-        const result = await fetchLatest();
+        await fetchLatest();
         fetching = false;
-        if (result) {
-            toast(result.type, result.title, result.description);
-        }
     }
 
     const formatDate = (value: string): string =>

@@ -4,6 +4,7 @@
  * `changelogUnreadCount` prop (HandleInertiaRequests); a mark action sets the count that its response returns.
  */
 import { page } from '@inertiajs/svelte';
+import { requestJson, submitJson } from '@/lib/http';
 
 export type ChangelogEntry = {
     tag_name: string;
@@ -20,10 +21,6 @@ export type WhatsNewData = {
     currentVersion: string;
     canFetch: boolean;
 };
-
-export type ResponseToast = { type: 'success' | 'error'; title: string; description: string };
-
-const HEADERS = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
 
 /**
  * The count after a mark action. It holds while the prop still has the value it replaced: a partial reload
@@ -45,39 +42,20 @@ function setUnreadCount(count: number): void {
     override = { replaces: sharedCount(), count };
 }
 
-function post(url: string, body: Record<string, unknown> = {}): Promise<Response> {
-    const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
-
-    return fetch(url, {
-        method: 'POST',
-        headers: { ...HEADERS, 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
-        body: JSON.stringify(body),
-    });
-}
-
 export async function loadWhatsNew(): Promise<WhatsNewData | null> {
-    try {
-        const response = await fetch('/shell/whats-new', { headers: HEADERS });
-        if (!response.ok) {
-            return null;
-        }
-        const data = (await response.json()) as WhatsNewData;
+    const data = await requestJson<WhatsNewData>('/shell/whats-new');
+    if (data) {
         setUnreadCount(data.unreadCount);
-
-        return data;
-    } catch {
-        return null;
     }
+
+    return data;
 }
 
-async function markRead(url: string, body: Record<string, unknown> = {}): Promise<void> {
-    try {
-        const response = await post(url, body);
-        if (response.ok) {
-            setUnreadCount(((await response.json()) as { unreadCount: number }).unreadCount);
-        }
-    } catch {
-        // Offline: the entry stays marked on this page, as with a failed Livewire call.
+async function markRead(url: string, data: Record<string, unknown> = {}): Promise<void> {
+    // Offline: the entry stays marked on this page, as with a failed Livewire call.
+    const body = await requestJson<{ unreadCount: number }>(url, { method: 'POST', data, quiet: true });
+    if (body) {
+        setUnreadCount(body.unreadCount);
     }
 }
 
@@ -86,15 +64,4 @@ export const markAsRead = (identifier: string): Promise<void> => markRead('/shel
 export const markAllAsRead = (): Promise<void> => markRead('/shell/whats-new/read-all');
 
 /** Development instances only (Livewire: manualFetchChangelog). */
-export async function fetchLatest(): Promise<ResponseToast | null> {
-    try {
-        const response = await post('/shell/whats-new/fetch');
-        if (response.status === 204) {
-            return null;
-        }
-
-        return ((await response.json()) as { toast?: ResponseToast }).toast ?? null;
-    } catch {
-        return null;
-    }
-}
+export const fetchLatest = (): Promise<unknown> => submitJson('/shell/whats-new/fetch');

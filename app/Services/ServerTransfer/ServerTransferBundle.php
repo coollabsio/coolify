@@ -182,6 +182,7 @@ class ServerTransferBundle
         // Line breaks would add blocks to the generated proxy configuration. Older servers may have
         // any URL here, so the check is only for control characters.
         self::check($errors, 'server.proxy.redirect_url', data_get($bundle, 'server.proxy.redirect_url'), ['nullable', 'string', 'not_regex:/[\x00-\x1F\x7F]/']);
+        self::check($errors, 'server.detected_traefik_version', data_get($bundle, 'server.detected_traefik_version'), ['nullable', 'string', 'max:255', 'regex:/\A[A-Za-z0-9.+_-]+\z/']);
 
         foreach (self::items(data_get($bundle, 'destinations')) as $i => $destination) {
             self::check($errors, "destinations.{$i}.network", $destination['network'] ?? null, ['nullable', 'string', 'max:255', 'regex:'.ValidationPatterns::DOCKER_NETWORK_PATTERN]);

@@ -14,7 +14,7 @@
     import Input from '@/components/ui/Input.svelte';
     import ModalInput from '@/components/ui/ModalInput.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
-    import { postJson } from './api';
+    import { submitJson } from '@/lib/http';
     import FlagCell from './FlagCell.svelte';
     import type { EnvVarHardcodedRowData } from './types';
 
@@ -30,8 +30,8 @@
     const composeLabel = $derived(env.composeType === 'derived' ? 'Derived in Compose' : 'Defined in Compose');
 
     async function copyValue(): Promise<string | null> {
-        const result = await postJson<{ value: string | null }>(env.copyUrl, {}, { quiet: true });
-        return result.data?.value ?? null;
+        const result = await submitJson<{ value: string | null }>(env.copyUrl, {}, { quiet: true });
+        return result.body?.value ?? null;
     }
 
 </script>

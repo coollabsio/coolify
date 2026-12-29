@@ -2296,6 +2296,7 @@ YAML;
         'remote_secrets_cache' => [],
         'force_rebuild' => false,
         'docker_compose_location' => '/docker-compose.yaml',
+        'saved_outputs' => ['build_paths_location' => 'inside'],
     ]);
 
     invokeDeploymentJobMethod($job, $reflection, 'generate_build_env_variables');

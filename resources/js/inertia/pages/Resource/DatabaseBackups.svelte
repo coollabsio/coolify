@@ -44,8 +44,8 @@
     // ScheduledBackups listens to BackupCreated ($refresh).
     onTeamEvent('BackupCreated', ['schedules']);
 
-    // BackupNowButton::refreshStatus() on DatabaseStatusChanged (user channel), ServiceChecked, and ServiceStatusChanged:
-    // the open schedule dialog reloads the running state of "Back up now".
+    // BackupNowButton::refreshStatus() on DatabaseStatusChanged (user channel) and ServiceStatusChanged: the open schedule
+    // dialog reloads the running state of "Back up now". ResourceLayout reloads it on ServiceChecked.
     const auth = (page.props.auth ?? {}) as { user?: { id: number } | null; team?: { id: number } | null };
     const echo = getEcho();
     if (echo) {
@@ -57,11 +57,9 @@
         const userChannel = auth.user ? echo.private(`user.${auth.user.id}`) : null;
         const teamChannel = auth.team ? echo.private(`team.${auth.team.id}`) : null;
         userChannel?.listen('DatabaseStatusChanged', reloadRunning);
-        teamChannel?.listen('ServiceChecked', reloadRunning);
         teamChannel?.listen('ServiceStatusChanged', reloadRunning);
         onDestroy(() => {
             userChannel?.stopListening('DatabaseStatusChanged', reloadRunning);
-            teamChannel?.stopListening('ServiceChecked', reloadRunning);
             teamChannel?.stopListening('ServiceStatusChanged', reloadRunning);
         });
     }
@@ -115,7 +113,7 @@
     }
 </script>
 
-<ResourceLayout {layout} sectionClass="application-settings-workspace mt-4 w-full max-w-none min-w-0 lg:mt-0">
+<ResourceLayout {layout} statusProps={backup ? ['backup'] : []} sectionClass="application-settings-workspace mt-4 w-full max-w-none min-w-0 lg:mt-0">
     <div class="application-settings-form flex min-w-0 flex-col gap-6">
         <SettingsSection title="Database backups"
             description="Automate database backups and track the latest execution for each schedule."

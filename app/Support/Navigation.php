@@ -15,7 +15,7 @@ use Illuminate\Http\Request;
  * The main navigation of the authenticated shell: components/navbar.blade.php (Livewire pages) and the
  * Svelte shell (shared as the `nav` Inertia prop) both render it, so both stacks show the same items.
  *
- * @phpstan-type NavItem array{label: string, icon?: string, brandIcon?: string, href?: string|null, active?: bool, experimental?: bool, navigate?: bool, visible?: bool, warning?: bool, sectionStart?: bool, children?: list<array<string, mixed>>}
+ * @phpstan-type NavItem array{label: string, icon?: string, brandIcon?: string, href?: string|null, active?: bool, navigate?: bool, visible?: bool, warning?: bool, sectionStart?: bool, experimental?: bool, children?: list<array<string, mixed>>}
  */
 final class Navigation
 {
@@ -207,6 +207,7 @@ final class Navigation
             'warning' => (bool) ($item['warning'] ?? false),
             'experimental' => (bool) ($item['experimental'] ?? false),
             'sectionStart' => (bool) ($item['sectionStart'] ?? false),
+            'experimental' => (bool) ($item['experimental'] ?? false),
         ], fn ($value): bool => $value !== null);
 
         $sections = [];

@@ -63,26 +63,29 @@ class GithubApp extends BaseModel
     ];
 
     /**
-     * Installation token kept in memory, so one job does not request a new token for each GitHub call.
+     * Installation tokens kept in memory, so one job does not request a new token for each GitHub call.
+     * The key holds the credentials and the permissions of the token.
      *
-     * @var array{credentials: string, token: string, expires_at: int}|null
+     * @var array<string, array{token: string, expires_at: int}>
      */
-    private ?array $installationTokenInMemory = null;
+    private array $installationTokensInMemory = [];
 
-    public function installationToken(?int $timeout = null): string
+    /**
+     * @param  array<string, string>  $permissions  Permissions of the token. Empty gives every permission of the App.
+     */
+    public function installationToken(?int $timeout = null, array $permissions = []): string
     {
-        $credentials = implode('|', [$this->api_url, $this->app_id, $this->installation_id, $this->private_key_id]);
-        $cached = $this->installationTokenInMemory;
+        $key = implode('|', [$this->api_url, $this->app_id, $this->installation_id, $this->private_key_id, json_encode($permissions)]);
+        $cached = $this->installationTokensInMemory[$key] ?? null;
 
-        if ($cached && $cached['credentials'] === $credentials && $cached['expires_at'] > now()->getTimestamp()) {
+        if ($cached && $cached['expires_at'] > now()->getTimestamp()) {
             return $cached['token'];
         }
 
-        $token = generateGithubToken($this, 'installation', $timeout);
+        $token = generateGithubToken($this, 'installation', $timeout, $permissions);
 
         // GitHub installation tokens expire after one hour; renew them well before that.
-        $this->installationTokenInMemory = [
-            'credentials' => $credentials,
+        $this->installationTokensInMemory[$key] = [
             'token' => $token,
             'expires_at' => now()->addMinutes(50)->getTimestamp(),
         ];

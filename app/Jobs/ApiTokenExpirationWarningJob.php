@@ -34,7 +34,7 @@ class ApiTokenExpirationWarningJob implements ShouldBeEncrypted, ShouldQueue, Si
             ->where('tokenable_type', User::class)
             ->chunkById(100, function ($tokens) {
                 foreach ($tokens as $token) {
-                    if (! $token->team_id || ! $this->isDue($token)) {
+                    if (blank($token->team_id) || ! $this->isDue($token)) {
                         continue;
                     }
 
@@ -47,9 +47,14 @@ class ApiTokenExpirationWarningJob implements ShouldBeEncrypted, ShouldQueue, Si
                         continue;
                     }
 
+                    $notification = new ApiTokenExpiringNotification($token);
+                    if ($notification->via($team) === []) {
+                        continue;
+                    }
+
                     $warningSentAt = now();
 
-                    $team->notify(new ApiTokenExpiringNotification($token));
+                    $team->notify($notification);
 
                     $markedAsSent = PersonalAccessToken::query()
                         ->whereKey($token->getKey())

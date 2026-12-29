@@ -7,7 +7,7 @@
     import { router } from '@inertiajs/svelte';
     import { onMount } from 'svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import type { ServerLayoutData } from '@/components/server/types';
     import PrivateKeyRotate, { type PrivateKeyRotation } from '@/components/security/PrivateKeyRotate.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
@@ -19,7 +19,8 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
     import type { ConfirmationPayload, ConfirmationResult } from '@/lib/confirmation';
-    import { toast, type ToastType } from '@/lib/toast';
+    import { toast, showToast, type ServerToast } from '@/lib/toast';
+    import { submitConfirmation } from '@/lib/confirmation';
 
     type HostKey = {
         mode: 'warn' | 'enforce' | 'off' | string;
@@ -33,7 +34,6 @@
         details: string;
         modeLabel: string;
     };
-    type JsonToast = { type: ToastType; title: string; description?: string };
     type Algorithm = { name: string | null; badge: { label: string; type: string } | null };
     type PostQuantum = {
         software: string | null;
@@ -61,12 +61,10 @@
     async function checkPostQuantum(onlyWhenUnknown: boolean): Promise<void> {
         checking = true;
         try {
-            const body = await requestJson<{ postQuantum: PostQuantum; toast: JsonToast | null }>(urls.postQuantumCheck, { method: 'POST', data: { onlyWhenUnknown } });
+            const body = await requestJson<{ postQuantum: PostQuantum; toast: ServerToast | null }>(urls.postQuantumCheck, { method: 'POST', data: { onlyWhenUnknown } });
             if (body) {
                 postQuantum = body.postQuantum;
-                if (body.toast) {
-                    toast(body.toast.type, body.toast.title, body.toast.description ?? '');
-                }
+                showToast(body.toast);
             }
         } finally {
             checking = false;
@@ -80,7 +78,7 @@
         if (!rotate) {
             return;
         }
-        const body = await requestJson<{ rotation: PrivateKeyRotation | null }>(rotate.urls.editor);
+        const body = await requestJson<{ rotation: PrivateKeyRotation | null }>(rotate.urls.editor, { quiet: true });
         if (body?.rotation && postQuantum.rotate) {
             postQuantum.rotate.rotation = body.rotation;
             if (body.rotation.isRunning) {
@@ -105,40 +103,17 @@
         }
     });
 
-    /**
-     * The confirmation endpoint contract of lib/confirmation.ts, with the `changed` flag of the host key answer:
-     * a wrong password returns its message, a refused change shows its error toast and closes the dialog.
-     */
-    async function post(url: string, payload: ConfirmationPayload | null, data: Record<string, unknown>): Promise<ConfirmationResult> {
-        const response = await fetch(url, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {
-                Accept: 'application/json',
-                'Content-Type': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
+    /** submitConfirmation(), with the `changed` flag of the host key answer. */
+    function post(url: string, payload: ConfirmationPayload | null, data: Record<string, unknown>): Promise<ConfirmationResult> {
+        return submitConfirmation(url, payload ?? { password: '', selectedActions: [] }, {
+            data,
+            reload: ({ changed }) => {
+                router.reload({ only: ['hostKey', 'terminalEnabled'] });
+                if (changed) {
+                    waitForConnectionCheck();
+                }
             },
-            body: JSON.stringify({ ...data, password: payload?.password ?? '', selectedActions: payload?.selectedActions ?? [] }),
         });
-        const body = (await response.json().catch(() => ({}))) as { toast?: JsonToast; changed?: boolean; message?: string; errors?: Record<string, string[]> };
-        if (response.status === 422 && body.errors?.password?.[0]) {
-            return body.errors.password[0];
-        }
-        if (!response.ok) {
-            const firstError = body.errors ? Object.values(body.errors)[0]?.[0] : undefined;
-            toast('error', 'Error', firstError ?? body.message ?? 'Something went wrong.');
-            throw new Error(`Request failed with status ${response.status}.`);
-        }
-        if (body.toast) {
-            toast(body.toast.type, body.toast.title, body.toast.description ?? '');
-        }
-        router.reload({ only: ['hostKey', 'terminalEnabled'] });
-        if (body.changed) {
-            waitForConnectionCheck();
-        }
-
-        return true;
     }
 
     let connectionTimer: ReturnType<typeof setTimeout> | undefined;
@@ -146,13 +121,13 @@
     /** Index::waitForConnectionCheck() and pollConnectionCheck(): every 3 seconds, at most for one minute. */
     async function waitForConnectionCheck(): Promise<void> {
         clearTimeout(connectionTimer);
-        const before = await requestJson<{ functional: boolean }>(urls.connection, { method: 'POST' });
+        const before = await requestJson<{ functional: boolean }>(urls.connection, { method: 'POST', quiet: true });
         if (!before) {
             return;
         }
         const deadline = Date.now() + 60_000;
         const poll = async () => {
-            const now = await requestJson<{ functional: boolean }>(urls.connection, { method: 'POST' });
+            const now = await requestJson<{ functional: boolean }>(urls.connection, { method: 'POST', quiet: true });
             if (now && now.functional !== before.functional) {
                 // Load the page again: the top bar and the menu show the old status.
                 router.reload();

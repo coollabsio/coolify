@@ -269,7 +269,7 @@ class S3StoragesController extends Controller
         }
 
         $storage = S3Storage::ownedByCurrentTeamAPI($teamId)
-            ->whereUuid($request->uuid)
+            ->whereUuid($request->route('uuid'))
             ->first();
 
         if (is_null($storage)) {
@@ -579,11 +579,11 @@ class S3StoragesController extends Controller
             return invalidTokenResponse();
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 422);
         }
 
-        $storage = S3Storage::ownedByCurrentTeamAPI($teamId)->whereUuid($request->uuid)->first();
+        $storage = S3Storage::ownedByCurrentTeamAPI($teamId)->whereUuid($request->route('uuid'))->first();
 
         if (! $storage) {
             return response()->json(['message' => 'S3 storage not found.'], 404);
@@ -648,7 +648,7 @@ class S3StoragesController extends Controller
             return invalidTokenResponse();
         }
 
-        $storage = S3Storage::ownedByCurrentTeamAPI($teamId)->whereUuid($request->uuid)->first();
+        $storage = S3Storage::ownedByCurrentTeamAPI($teamId)->whereUuid($request->route('uuid'))->first();
 
         if (! $storage) {
             return response()->json(['message' => 'S3 storage not found.'], 404);

@@ -17,7 +17,7 @@
     import Input from '@/components/ui/Input.svelte';
     import Listbox from '@/components/ui/Listbox.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
-    import { toast } from '@/lib/toast';
+    import { showAnswerToasts } from '@/lib/toast';
     import OnboardingDetails from './OnboardingDetails.svelte';
 
     let { connection, privateKeysUrl, connectUrl }: { connection: ConnectionStep; privateKeysUrl: string; connectUrl: string } = $props();
@@ -46,7 +46,7 @@
         }
         connecting = false;
         if (firstError) {
-            answer.body?.toasts?.forEach((item) => toast(item.type, item.title, item.description));
+            showAnswerToasts(answer.body);
         }
     }
 </script>

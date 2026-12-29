@@ -56,8 +56,10 @@
     // livewire/server/resources.blade.php (Livewire\Server\Resources): the Coolify-managed resources of the server
     // and its other Docker containers. Sorting, search, and pages run in the browser with the rules of the
     // Livewire render(). The unmanaged containers load over SSH when the user opens that tab.
-    import { page, router } from '@inertiajs/svelte';
-    import { requestJson, listenTeamEvent } from '@/components/server/api';
+    import { router } from '@inertiajs/svelte';
+    import { listenTeamEvent } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
+    import { currentTeamId } from '@/lib/realtime';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
     import ImageScanMarker from '@/components/resource/ImageScanMarker.svelte';
@@ -195,7 +197,7 @@
         toast('success', 'Success', 'Resource statuses refreshed.');
     }
 
-    const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
+    const teamId = $derived(currentTeamId());
     $effect(() => listenTeamEvent(teamId, 'ApplicationStatusChanged', () => refreshStatus()));
 
     /** Livewire startUnmanaged(), stopUnmanaged(), restartUnmanaged(). */

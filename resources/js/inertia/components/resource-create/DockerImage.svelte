@@ -5,7 +5,8 @@
     import Button from '@/components/ui/Button.svelte';
     import Input from '@/components/ui/Input.svelte';
     import Listbox, { type ListboxOption } from '@/components/ui/Listbox.svelte';
-    import { firstErrors, openPage, post } from './api';
+    import { openPage, post } from './api';
+    import { firstErrors } from '@/lib/http';
 
     let { flow, urls }: {
         /** `deploymentTargets` is null with Nodes off: the target is the Docker server of the URL. */

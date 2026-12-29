@@ -43,8 +43,9 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import TablePagination from '@/components/ui/TablePagination.svelte';
-    import { toast, type ToastType } from '@/lib/toast';
-    import { requestJson } from '../api';
+    import { onPropReload } from '@/lib/propReload';
+    import { toast, showToast, type ServerToast } from '@/lib/toast';
+    import { requestJson } from '@/lib/http';
 
     let { executions: initialExecutions, canUpdate, urls }: {
         executions: GithubRunnerExecutionPage;
@@ -60,10 +61,7 @@
     // Answers of older requests (a slower search) do not replace the answer of a newer one.
     let requestNumber = 0;
 
-    $effect.pre(() => {
-        const next = initialExecutions;
-        untrack(() => (data = next));
-    });
+    onPropReload('executions', () => (data = initialExecutions));
 
     function query(page: number, perPage: number): Record<string, string | number> {
         return { search, status, page, perPage };
@@ -75,7 +73,7 @@
             loading = true;
         }
         try {
-            const body = await requestJson<{ executions: GithubRunnerExecutionPage }>(urls.executions, { method: 'POST', data: query(page, perPage) });
+            const body = await requestJson<{ executions: GithubRunnerExecutionPage }>(urls.executions, { method: 'POST', data: query(page, perPage), quiet: !showLoading });
             if (body && !destroyed && number === requestNumber) {
                 data = body.executions;
             }
@@ -112,14 +110,12 @@
     });
 
     async function cancel(id: number): Promise<true> {
-        const body = await requestJson<{ toast: { type: ToastType; title: string; description: string } | null; executions: GithubRunnerExecutionPage }>(urls.cancel, {
+        const body = await requestJson<{ toast: ServerToast | null; executions: GithubRunnerExecutionPage }>(urls.cancel, {
             method: 'POST',
             data: { execution: id, ...query(data.page, data.perPage) },
         });
         if (body) {
-            if (body.toast) {
-                toast(body.toast.type, body.toast.title, body.toast.description);
-            }
+            showToast(body.toast);
             data = body.executions;
         }
         return true;

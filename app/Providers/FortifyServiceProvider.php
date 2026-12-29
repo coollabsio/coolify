@@ -8,6 +8,7 @@ use App\Actions\Fortify\UpdateUserPassword;
 use App\Http\Middleware\ForgetStaleTwoFactorChallenge;
 use App\Models\OauthSetting;
 use App\Models\User;
+use App\Services\Auth\SingleUseTwoFactorProvider;
 use App\Support\PasskeyRelyingParty;
 use App\Support\RootSetupWindow;
 use App\Support\UiStack;
@@ -23,6 +24,7 @@ use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 use Laravel\Fortify\Contracts\FailedPasswordResetResponse as FailedPasswordResetResponseContract;
 use Laravel\Fortify\Contracts\RegisterResponse;
+use Laravel\Fortify\Contracts\TwoFactorAuthenticationProvider;
 use Laravel\Fortify\Events\TwoFactorAuthenticationChallenged;
 use Laravel\Fortify\Fortify;
 use Laravel\Fortify\Http\Responses\FailedPasswordResetResponse;
@@ -46,6 +48,8 @@ class FortifyServiceProvider extends ServiceProvider
                 return redirect(RouteServiceProvider::HOME);
             }
         });
+
+        $this->app->singleton(TwoFactorAuthenticationProvider::class, SingleUseTwoFactorProvider::class);
 
         // The broker reports an unknown address and a wrong token separately. Answer both alike,
         // so that the reset form does not reveal which addresses have an account.

@@ -166,6 +166,22 @@ class DatabasesController extends Controller
         }
     }
 
+    private const BACKUP_NOT_STARTED = ' The backup did not start, because the database is not running.';
+
+    /**
+     * Queues a backup now. DatabaseBackupJob skips a database that is not running, so this returns false for it. The
+     * database of Coolify, with the ID 0, always counts as running.
+     */
+    private function startBackup(Model $database, ScheduledDatabaseBackup $backup): bool
+    {
+        if ($database->id !== 0 && ! str($database->status)->startsWith('running')) {
+            return false;
+        }
+        dispatch(new DatabaseBackupJob($backup));
+
+        return true;
+    }
+
     /**
      * Resolves the S3 destinations of a backup request, primary first. `s3_storage_uuids` lists every destination;
      * `s3_storage_uuid` alone selects a single destination, and sent with `s3_storage_uuids` it must be in the list and
@@ -477,10 +493,10 @@ class DatabasesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -546,10 +562,10 @@ class DatabasesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -712,7 +728,7 @@ class DatabasesController extends Controller
                 'errors' => $validator->errors(),
             ], 422);
         }
-        $uuid = $request->uuid;
+        $uuid = $request->route('uuid');
         $instantDeploy = $request->boolean('instant_deploy');
         $redactAllEnvValuesInLogs = $request->has('redact_all_env_values_in_logs') ? $request->boolean('redact_all_env_values_in_logs') : null;
         $isLogDrainEnabled = $request->has('is_log_drain_enabled') ? $request->boolean('is_log_drain_enabled') : null;
@@ -760,8 +776,8 @@ class DatabasesController extends Controller
             ], 422);
         }
 
-        if ($request->is_public && $request->public_port) {
-            if (isPublicPortAlreadyUsed($database->destination->server, $request->public_port, $database->id)) {
+        if ($changesPublicAccess && $isPublic) {
+            if (isPublicPortAlreadyUsed($database->destination->server, (int) $publicPort, $database)) {
                 return response()->json(['message' => 'Public port already used by another database.'], 400);
             }
         }
@@ -1113,7 +1129,7 @@ class DatabasesController extends Controller
                         's3_storage_uuids' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'UUIDs of every S3 storage the backup is uploaded to. Replaces the current destinations. When s3_storage_uuid is also sent, it must be in this list and becomes the primary destination; otherwise the first entry is the primary destination.'],
                         'databases_to_backup' => ['type' => 'string', 'description' => 'Comma separated list of databases to backup'],
                         'dump_all' => ['type' => 'boolean', 'description' => 'Whether to dump all databases', 'default' => false],
-                        'backup_now' => ['type' => 'boolean', 'description' => 'Whether to trigger backup immediately after creation. Needs a token with the deploy permission.'],
+                        'backup_now' => ['type' => 'boolean', 'description' => 'Whether to trigger backup immediately after creation. The message of the answer tells when the backup did not start because the database is not running. Needs a token with the deploy permission.'],
                         'database_backup_retention_amount_locally' => ['type' => 'integer', 'description' => 'Number of backups to retain locally'],
                         'database_backup_retention_days_locally' => ['type' => 'integer', 'description' => 'Number of days to retain backups locally'],
                         'database_backup_retention_max_storage_locally' => ['type' => 'number', 'description' => 'Max storage (GB) for local backups'],
@@ -1203,11 +1219,11 @@ class DatabasesController extends Controller
             ], 422);
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
 
-        $uuid = $request->uuid;
+        $uuid = $request->route('uuid');
         $database = queryDatabaseByUuidWithinTeam($uuid, $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
@@ -1317,10 +1333,7 @@ class DatabasesController extends Controller
             $backupConfig->syncS3Storages($s3Storages->pluck('id')->all());
         }
 
-        // Trigger immediate backup if requested
-        if ($request->backup_now) {
-            dispatch(new DatabaseBackupJob($backupConfig));
-        }
+        $backupStarted = $request->backup_now && $this->startBackup($database, $backupConfig);
 
         auditLog('api.database.backup_created', [
             'team_id' => $teamId,
@@ -1328,12 +1341,12 @@ class DatabasesController extends Controller
             'backup_uuid' => $backupConfig->uuid,
             'frequency' => $backupConfig->frequency,
             'save_s3' => (bool) $backupConfig->save_s3,
-            'backup_now' => (bool) $request->backup_now,
+            'backup_now' => $backupStarted,
         ]);
 
         return response()->json([
             'uuid' => $backupConfig->uuid,
-            'message' => 'Backup configuration created successfully.',
+            'message' => 'Backup configuration created successfully.'.($request->backup_now && ! $backupStarted ? self::BACKUP_NOT_STARTED : ''),
         ], 201);
     }
 
@@ -1378,7 +1391,7 @@ class DatabasesController extends Controller
                         'disable_local_backup' => ['type' => 'boolean', 'description' => 'Delete the local backup file after the upload to S3. Only allowed when save_s3 is true. Turning save_s3 off also turns this off.'],
                         's3_storage_uuid' => ['type' => 'string', 'description' => 'Primary S3 storage UUID. Sent without s3_storage_uuids, it selects this storage as the only destination; when it is already a destination, it becomes the primary destination and the other destinations stay.'],
                         's3_storage_uuids' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'UUIDs of every S3 storage the backup is uploaded to. Replaces the current destinations. When s3_storage_uuid is also sent, it must be in this list and becomes the primary destination; otherwise the first entry is the primary destination.'],
-                        'backup_now' => ['type' => 'boolean', 'description' => 'Whether to take a backup now or not. Needs a token with the deploy permission.'],
+                        'backup_now' => ['type' => 'boolean', 'description' => 'Whether to take a backup now or not. The message of the answer tells when the backup did not start because the database is not running. Needs a token with the deploy permission.'],
                         'enabled' => ['type' => 'boolean', 'description' => 'Whether the backup is enabled or not'],
                         'databases_to_backup' => ['type' => 'string', 'description' => 'Comma separated list of databases to backup'],
                         'dump_all' => ['type' => 'boolean', 'description' => 'Whether all databases are dumped or not'],
@@ -1462,16 +1475,16 @@ class DatabasesController extends Controller
             ], 422);
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
 
         // Validate scheduled_backup_uuid is provided
-        if (! $request->scheduled_backup_uuid) {
+        if (! $request->route('scheduled_backup_uuid')) {
             return response()->json(['message' => 'Scheduled backup UUID is required.'], 400);
         }
 
-        $uuid = $request->uuid;
+        $uuid = $request->route('uuid');
         removeUnnecessaryFieldsFromRequest($request);
         $database = queryDatabaseByUuidWithinTeam($uuid, $teamId);
         if (! $database) {
@@ -1504,7 +1517,7 @@ class DatabasesController extends Controller
         }
 
         $backupConfig = ScheduledDatabaseBackup::ownedByCurrentTeamAPI($teamId)->where('database_id', $database->id)->where('database_type', $database->getMorphClass())
-            ->where('uuid', $request->scheduled_backup_uuid)
+            ->where('uuid', $request->route('scheduled_backup_uuid'))
             ->first();
         if (! $backupConfig) {
             return response()->json(['message' => 'Backup config not found.'], 404);
@@ -1573,20 +1586,18 @@ class DatabasesController extends Controller
             $backupConfig->syncS3Storages($storageIds->all());
         }
 
-        if ($request->backup_now) {
-            dispatch(new DatabaseBackupJob($backupConfig));
-        }
+        $backupStarted = $request->backup_now && $this->startBackup($database, $backupConfig);
 
         auditLog('api.database.backup_updated', [
             'team_id' => $teamId,
             'backup_uuid' => $backupConfig->uuid,
             'database_id' => $backupConfig->database_id,
             'changed_fields' => array_values(array_intersect($backupConfigFields, array_keys($request->all()))),
-            'backup_now' => (bool) $request->backup_now,
+            'backup_now' => $backupStarted,
         ]);
 
         return response()->json([
-            'message' => 'Database backup configuration updated',
+            'message' => 'Database backup configuration updated'.($request->backup_now && ! $backupStarted ? '.'.self::BACKUP_NOT_STARTED : ''),
         ]);
     }
 
@@ -3169,10 +3180,10 @@ class DatabasesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3271,11 +3282,11 @@ class DatabasesController extends Controller
         }
 
         // Validate scheduled_backup_uuid is provided
-        if (! $request->scheduled_backup_uuid) {
+        if (! $request->route('scheduled_backup_uuid')) {
             return response()->json(['message' => 'Scheduled backup UUID is required.'], 400);
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3284,7 +3295,7 @@ class DatabasesController extends Controller
 
         // Find the backup configuration by its UUID
         $backup = ScheduledDatabaseBackup::ownedByCurrentTeamAPI($teamId)->where('database_id', $database->id)->where('database_type', $database->getMorphClass())
-            ->where('uuid', $request->scheduled_backup_uuid)
+            ->where('uuid', $request->route('scheduled_backup_uuid'))
             ->first();
 
         if (! $backup) {
@@ -3320,7 +3331,7 @@ class DatabasesController extends Controller
             auditLog('api.database.backup_deleted', [
                 'team_id' => $teamId,
                 'database_uuid' => $database->uuid,
-                'backup_uuid' => $request->scheduled_backup_uuid,
+                'backup_uuid' => $request->route('scheduled_backup_uuid'),
                 'delete_s3' => $deleteS3,
                 'executions_deleted' => $executions->count(),
             ]);
@@ -3405,14 +3416,14 @@ class DatabasesController extends Controller
         }
 
         // Validate parameters
-        if (! $request->scheduled_backup_uuid) {
+        if (! $request->route('scheduled_backup_uuid')) {
             return response()->json(['message' => 'Scheduled backup UUID is required.'], 400);
         }
-        if (! $request->execution_uuid) {
+        if (! $request->route('execution_uuid')) {
             return response()->json(['message' => 'Execution UUID is required.'], 400);
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3421,7 +3432,7 @@ class DatabasesController extends Controller
 
         // Find the backup configuration by its UUID
         $backup = ScheduledDatabaseBackup::ownedByCurrentTeamAPI($teamId)->where('database_id', $database->id)->where('database_type', $database->getMorphClass())
-            ->where('uuid', $request->scheduled_backup_uuid)
+            ->where('uuid', $request->route('scheduled_backup_uuid'))
             ->first();
 
         if (! $backup) {
@@ -3429,7 +3440,7 @@ class DatabasesController extends Controller
         }
 
         // Find the specific execution
-        $execution = $backup->executions()->where('uuid', $request->execution_uuid)->first();
+        $execution = $backup->executions()->where('uuid', $request->route('execution_uuid'))->first();
         if (! $execution) {
             return response()->json(['message' => 'Backup execution not found.'], 404);
         }
@@ -3452,8 +3463,8 @@ class DatabasesController extends Controller
             auditLog('api.database.backup_execution_deleted', [
                 'team_id' => $teamId,
                 'database_uuid' => $database->uuid,
-                'backup_uuid' => $request->scheduled_backup_uuid,
-                'execution_uuid' => $request->execution_uuid,
+                'backup_uuid' => $request->route('scheduled_backup_uuid'),
+                'execution_uuid' => $request->route('execution_uuid'),
                 'delete_s3' => $deleteS3,
             ]);
 
@@ -3527,18 +3538,18 @@ class DatabasesController extends Controller
         }
 
         // Validate scheduled_backup_uuid is provided
-        if (! $request->scheduled_backup_uuid) {
+        if (! $request->route('scheduled_backup_uuid')) {
             return response()->json(['message' => 'Scheduled backup UUID is required.'], 400);
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
 
         // Find the backup configuration by its UUID
         $backup = ScheduledDatabaseBackup::ownedByCurrentTeamAPI($teamId)->where('database_id', $database->id)->where('database_type', $database->getMorphClass())
-            ->where('uuid', $request->scheduled_backup_uuid)
+            ->where('uuid', $request->route('scheduled_backup_uuid'))
             ->first();
 
         if (! $backup) {
@@ -3649,7 +3660,7 @@ class DatabasesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3697,7 +3708,7 @@ class DatabasesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3775,7 +3786,7 @@ class DatabasesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3879,7 +3890,7 @@ class DatabasesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3977,7 +3988,7 @@ class DatabasesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -4085,7 +4096,7 @@ class DatabasesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -4664,7 +4675,7 @@ class DatabasesController extends Controller
             return invalidTokenResponse();
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -4745,7 +4756,7 @@ class DatabasesController extends Controller
             return $return;
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -5224,7 +5235,7 @@ class DatabasesController extends Controller
             return invalidTokenResponse();
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }

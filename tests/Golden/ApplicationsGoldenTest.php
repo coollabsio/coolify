@@ -10,10 +10,11 @@
  * Format: the docblock of GoldenHarness.
  *
  * Accept an intended change: UPDATE_GOLDEN_SNAPSHOTS=1 php artisan test --compact tests/Golden, then review
- * the diff of tests/Fixtures/golden/. Before/after check of a code change: scripts/golden-snapshot-diff.
+ * the diff of tests/Fixtures/golden/. Before/after check of a code change: scripts/snapshot-diff golden.
  */
 
 use App\Models\Application;
+use App\Models\ApplicationDeploymentQueue;
 use App\Models\Server;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Golden\Support\GoldenHarness;
@@ -36,4 +37,20 @@ it('shows a healthy application after the new container passes its health check'
     GoldenHarness::run(GoldenHarness::load(GoldenHarness::fixtureDirectory('applications').'/dockerfile.yaml', null));
 
     expect(Application::sole()->status)->toBe('running:healthy');
+});
+
+it('releases the reserved build server when the deployment falls back to the deployment server', function () {
+    // The build server becomes unusable after the queue reserved it, and before the job starts.
+    ApplicationDeploymentQueue::creating(function (ApplicationDeploymentQueue $deployment): void {
+        $buildServer = Server::where('uuid', 'goldenbuildserver0000001')->sole();
+        $buildServer->settings->update(['is_usable' => false]);
+        $deployment->build_server_id = $buildServer->id;
+    });
+
+    GoldenHarness::run(GoldenHarness::load(GoldenHarness::fixtureDirectory('applications').'/build-server.yaml', null));
+
+    $deployment = ApplicationDeploymentQueue::sole();
+    expect($deployment->status)->toBe('finished')
+        ->and($deployment->logs)->toContain('No suitable build server found. Using the deployment server.')
+        ->and($deployment->build_server_id)->toBeNull();
 });

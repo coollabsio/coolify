@@ -25,9 +25,14 @@
     });
 
     // A page sends the status event (for example storage-status-changed) after a connection test.
+    // The status as text, because each partial reload of the page makes a new `switcher` object.
+    const statusKey = $derived(JSON.stringify([switcher.uuid, switcher.status]));
     $effect(() => {
-        const eventName = switcher.status?.event;
+        void statusKey;
         statusOverride = null;
+    });
+    const eventName = $derived(switcher.status?.event);
+    $effect(() => {
         if (!eventName) {
             return;
         }

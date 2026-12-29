@@ -7,7 +7,7 @@ import { registerInertiaRequestFailureHandler } from '../livewire-request-failur
 import { scrollToHashSettingsSection } from '../page-globals.js';
 import { getEcho } from '@/lib/echo';
 import { keepSvelteUiInHistory, keepSvelteUiOnForms, keepSvelteUiOnLinks } from '@/lib/shell.svelte';
-import { showFlashToast } from '@/lib/toast';
+import { showAnswerToasts } from '@/lib/toast';
 
 // A full load of a URL with #section-id scrolls to that settings section.
 document.addEventListener('DOMContentLoaded', scrollToHashSettingsSection);
@@ -76,7 +76,7 @@ router.on('before', (event) => {
     }
 });
 
-router.on('flash', (event) => showFlashToast(event.detail.flash));
+router.on('flash', (event) => showAnswerToasts(event.detail.flash));
 
 // Like Livewire pages (resources/js/app.js): a proxy error (502-504, 52x, 530) or a lost connection shows one toast
 // for each user gesture instead of the error dialog of Inertia, and nothing for background visits or during an upgrade.

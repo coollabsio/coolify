@@ -36,7 +36,6 @@
     // (submit()); a listbox with onChange="instantSave" posts it at once (instantSave()). The server answers
     // with the page, whose `form` prop is the form after the request, like the Livewire properties.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import SettingsLayout from '@/components/settings/SettingsLayout.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
@@ -52,6 +51,8 @@
     import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import InstanceCustomTheme, { type InstanceCustomThemeProps } from '@/components/settings/InstanceCustomTheme.svelte';
+    import { formState } from '@/lib/formState.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     let { form: serverForm, fieldErrors, canUpdate, storageOptions, isCloud, isDev, mcpUrl, baseUrl, apiTokensUrl, domainConnect, urls, customTheme, nodes, flux }: {
         form: Partial<AdvancedSettingsForm>;
@@ -70,25 +71,13 @@
         flux: { host: string | null; port: string | null; defaultPort: string; fluxUrl: string | null; fluxDefaultHost: string | null; fluxUrlFromEnvironment: boolean };
     } = $props();
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<AdvancedSettingsForm>({ ...(serverForm as AdvancedSettingsForm) });
-    // The form as the server last saw it (the Livewire snapshot that wire:dirty compares with).
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<AdvancedSettingsForm>({ ...(serverForm as AdvancedSettingsForm) });
+    const { form, snapshot, isDirty, isFormDirty, load, markSaved } = formState(() => serverForm as AdvancedSettingsForm);
     let saving = $state(false);
 
     // Each response carries the form after the request. A typed Domain Connect key is not sent back, so the
     // field keeps it until a save clears it.
-    $effect.pre(() => {
-        const next = serverForm;
-        untrack(() => {
-            form = { ...form, ...next };
-            snapshot = { ...snapshot, ...next };
-        });
-    });
+    onPropReload('form', () => load());
 
-    const isDirty = (field: keyof AdvancedSettingsForm): boolean => (form[field] ?? '') !== (snapshot[field] ?? '');
-    const formDirty = $derived(unsavedBarFields.some((field) => isDirty(field)));
 
     // The callouts follow the last request, like the Blade @if blocks that render on the server.
     const isOpenToEverySource = $derived(
@@ -105,7 +94,7 @@
 
     function post(url: string): Promise<void> {
         const sent = { ...form };
-        snapshot = sent;
+        markSaved();
         saving = true;
 
         return new Promise((resolve) => {
@@ -177,7 +166,7 @@
 
 <SettingsLayout>
     <form onsubmit={(event) => { event.preventDefault(); submit(); }} class="application-settings-form flex min-w-0 flex-col gap-6">
-        <UnsavedBar dirty={formDirty} {saving} onsave={submit} />
+        <UnsavedBar dirty={isFormDirty(unsavedBarFields)} {saving} onsave={submit} />
 
         <SettingsSection id="access-section" title="Access and API">
             <div class="grid gap-4 lg:grid-cols-2">

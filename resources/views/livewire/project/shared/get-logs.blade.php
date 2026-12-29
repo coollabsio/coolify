@@ -221,10 +221,6 @@
                                     <button type="button" role="menuitem" class="listbox-option"
                                         x-on:click="
                                             open = false;
-                                            if (!navigator.clipboard) {
-                                                Livewire.dispatch('error', ['Clipboard is not available. Please use HTTPS or localhost.']);
-                                                return;
-                                            }
                                             const logs = $wire.copyLogs(hideSecrets).then(logs => logs.replace(/^([^\t\n]+)\t/gm, '$1 | '));
                                             window.copyTextToClipboard(logs).then(() => {
                                                 Livewire.dispatch('success', ['Logs copied to clipboard.']);

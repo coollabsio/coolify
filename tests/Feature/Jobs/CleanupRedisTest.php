@@ -1,7 +1,10 @@
 <?php
 
 use App\Console\Commands\CleanupRedis;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Redis;
+
+uses(RefreshDatabase::class);
 
 beforeEach(function () {
     config(['horizon.prefix' => 'horizon:']);
@@ -127,4 +130,59 @@ it('uses lowercase option keys for scan', function () {
     // Run the command with restart flag
     $this->artisan(CleanupRedis::class, ['--dry-run' => true, '--restart' => true, '--skip-overlapping' => true])
         ->assertSuccessful();
+});
+
+it('deletes the overlap locks of stopped jobs when Redis has a key prefix', function (array $options, array $left) {
+    config(['database.redis.options.prefix' => 'coolify_database_']);
+    // phpredis returns the full names from KEYS, and adds the prefix to the key of each other command.
+    $expiries = [
+        'coolify_database_coolify_cache_laravel-queue-overlap:stale' => -1,
+        'coolify_database_coolify_cache_laravel-queue-overlap:running' => 600,
+        'coolify_database_other' => -1,
+    ];
+    $default = Mockery::mock();
+    $default->shouldReceive('keys')->andReturnUsing(fn () => array_keys($expiries));
+    $default->shouldReceive('ttl')->andReturnUsing(fn (string $key) => $expiries["coolify_database_$key"] ?? -2);
+    $default->shouldReceive('del')->andReturnUsing(function (string $key) use (&$expiries) {
+        unset($expiries["coolify_database_$key"]);
+    });
+    $horizon = Mockery::mock();
+    $horizon->shouldReceive('keys')->andReturn([]);
+    $horizon->shouldReceive('scan')->andReturn([0, []]);
+    Redis::shouldReceive('connection')->with('horizon')->andReturn($horizon);
+    Redis::shouldReceive('connection')->with('default')->andReturn($default);
+
+    $default->shouldReceive('zrange')->andReturn([]);
+
+    $this->artisan(CleanupRedis::class, ['--clear-locks' => true, ...$options])->assertSuccessful();
+
+    expect(array_keys($expiries))->toBe($left);
+})->with([
+    'while workers run, only locks without an expiry' => [[], ['coolify_database_coolify_cache_laravel-queue-overlap:running', 'coolify_database_other']],
+    'at a restart, when no worker runs, all of them' => [['--restart' => true], ['coolify_database_other']],
+]);
+
+it('gives a server transfer and a database backup that a restart stopped back to the queue', function () {
+    $this->freezeSecond();
+    $transfer = json_encode(['displayName' => 'App\\Jobs\\MigrateServerToInstanceJob']);
+    $deployment = json_encode(['displayName' => 'App\\Jobs\\ApplicationDeploymentJob']);
+    $backup = json_encode(['displayName' => 'App\\Jobs\\DatabaseBackupJob']);
+    $tomorrow = now()->addDay()->getTimestamp();
+    $reserved = [$transfer => $tomorrow, $backup => $tomorrow, $deployment => $tomorrow];
+    $queue = Mockery::mock();
+    $queue->shouldReceive('zrange')->with('queues:high:reserved', 0, -1)->andReturn([$transfer, $backup, $deployment]);
+    $queue->shouldReceive('zadd')->andReturnUsing(function (string $key, int $score, string $member) use (&$reserved) {
+        $reserved[$member] = $score;
+    });
+    $horizon = Mockery::mock();
+    $horizon->shouldReceive('keys')->andReturn([]);
+    $horizon->shouldReceive('scan')->andReturn([0, []]);
+    Redis::shouldReceive('connection')->with('horizon')->andReturn($horizon);
+    Redis::shouldReceive('connection')->with('default')->andReturn($queue);
+
+    $this->artisan(CleanupRedis::class, ['--dry-run' => true, '--restart' => true])->assertSuccessful();
+    expect($reserved)->toBe([$transfer => $tomorrow, $backup => $tomorrow, $deployment => $tomorrow]);
+
+    $this->artisan(CleanupRedis::class, ['--restart' => true])->assertSuccessful();
+    expect($reserved)->toBe([$transfer => now()->addSeconds(300)->getTimestamp(), $backup => now()->getTimestamp(), $deployment => $tomorrow]);
 });

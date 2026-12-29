@@ -7,7 +7,8 @@
     import ActivityLog from './ActivityLog.svelte';
     import HtmlSegments, { type HtmlSegment } from '@/components/ui/HtmlSegments.svelte';
     import CheckpointItem, { type CheckpointStatus } from './CheckpointItem.svelte';
-    import { requestJson, showToasts, type ServerToast } from './api';
+    import { requestJson } from '@/lib/http';
+    import { showToasts, type ServerToast } from '@/lib/toast';
 
     type StepAnswer = {
         step: string;

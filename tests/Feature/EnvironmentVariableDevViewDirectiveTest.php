@@ -126,7 +126,7 @@ it('applies the literal directive to team shared variables and rejects buildtime
         ->call('submit')
         ->assertNotDispatched('error');
 
-    expect($this->team->environment_variables()->pluck('is_literal', 'key')->all())->toBe(['A' => true, 'NEW' => true])
+    expect($this->team->environment_variables()->orderBy('key')->pluck('is_literal', 'key')->all())->toBe(['A' => true, 'NEW' => true])
         ->and($component->get('variables'))->toBe("# coolify: literal\nA=value\n# coolify: literal\nNEW=new");
 
     $component->set('variables', "# coolify: buildtime=false\nA=value")

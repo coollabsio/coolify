@@ -5,6 +5,7 @@
     import { untrack } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
+    import { currentTeamId } from '@/lib/realtime';
     import { clickOutside } from '@/lib/shell.svelte';
     import { alpineFade } from '@/lib/transitions';
     import { activeDeployments, subscribeToActiveDeployments, type ActiveDeployment } from './deployments.svelte';
@@ -26,7 +27,7 @@
         activeDeployments.list = initial ?? [];
     });
 
-    const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
+    const teamId = $derived(currentTeamId());
     $effect(() => {
         const id = teamId;
         return untrack(() => subscribeToActiveDeployments(id));

@@ -4,7 +4,7 @@
     // (livewire/destination/new/docker.blade.php with this server chosen).
     import { router } from '@inertiajs/svelte';
     import CreateForm, { type CreateDestinationProps } from '@/components/destination/CreateForm.svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
     import AppLink from '@/components/ui/AppLink.svelte';

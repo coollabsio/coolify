@@ -158,6 +158,7 @@ describe('GitHub Source Create Component', function () {
         $component->assertRedirect(route('source.github.show', [
             'github_app_uuid' => $githubApp->uuid,
             'previews' => 1,
+            'deployments' => 1,
             'runners' => 0,
         ]));
     });

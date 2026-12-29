@@ -16,6 +16,7 @@ class UpdateCloudflared
      *
      * Coolify usually reaches the server through this tunnel, so the recreate runs detached on the
      * server: the SSH session ends before the old connector stops, and the tunnel reconnects after it.
+     * The outer `sh -c` lets a non-root user run it with sudo on a server without bash (see isSingleSudoShellScript()).
      */
     public function handle(Server $server): Activity
     {
@@ -28,7 +29,7 @@ class UpdateCloudflared
             'echo Pulling Cloudflare Tunnel image.',
             'docker compose pull',
             'echo Recreating the Cloudflare Tunnel container in the background. SSH through the tunnel reconnects in a few seconds.',
-            "nohup setsid sh -c 'sleep 2; docker compose up -d --force-recreate --remove-orphans' > /dev/null 2>&1 < /dev/null &",
+            "sh -c 'nohup setsid sh -c \"sleep 2; docker compose up -d --force-recreate --remove-orphans\" > /dev/null 2>&1 < /dev/null &'",
         ], $server);
     }
 

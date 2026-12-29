@@ -98,6 +98,32 @@ it('redacts only locked environment values when the application allows it', func
     expect($output)->toBe('env visible-production-value '.REDACTED);
 });
 
+it('hides a value with a quote in the commands of a deployment log', function (array $flags) {
+    [$application, $deployment] = makeSafeDeploymentLogFixture();
+    createSafeDeploymentLogVariable($application, 'QUOTED_VALUE', "AAAA'canary", locked: true);
+    $application->environment_variables()->where('key', 'QUOTED_VALUE')->update($flags);
+    $command = 'nixpacks plan --env '.escapeshellarg("QUOTED_VALUE=AAAA'canary");
+
+    foreach (["value is AAAA'canary", $command, executeInDocker('helper', $command)] as $text) {
+        $deployment->addLogEntry($text);
+    }
+
+    expect($deployment->refresh()->getRawOriginal('logs'))->not->toContain('canary')->toContain(REDACTED);
+})->with([
+    'normal' => [[]],
+    'literal' => [['is_literal' => true]],
+    'multiline' => [['is_multiline' => true]],
+]);
+
+it('hides a remote secret with a quote in the commands of a deployment log', function () {
+    [, $deployment] = makeSafeDeploymentLogFixture();
+    $deployment->redactRemoteSecrets(['REMOTE' => "AAAA'canary"]);
+
+    $deployment->addLogEntry(executeInDocker('helper', 'nixpacks plan --env '.escapeshellarg("REMOTE=AAAA'canary")));
+
+    expect($deployment->refresh()->getRawOriginal('logs'))->not->toContain('canary')->toContain(REDACTED);
+});
+
 it('adds one hint to the deployment log when values that are not locked are hidden', function () {
     [$application, $deployment] = makeSafeDeploymentLogFixture();
     createSafeDeploymentLogVariable($application, 'APP_ENV_NAME', 'hidden-production-value', locked: false);

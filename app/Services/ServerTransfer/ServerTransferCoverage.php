@@ -230,7 +230,7 @@ final class ServerTransferCoverage
             'unreachable_count' => self::RUNTIME, 'high_disk_usage_notification_sent' => self::RUNTIME,
             'log_drain_notification_sent' => self::RUNTIME, 'validation_logs' => self::RUNTIME,
             'sentinel_updated_at' => self::RUNTIME, 'sentinel_waiting_since' => self::RUNTIME, 'ip_previous' => self::RUNTIME,
-            'is_validating' => self::RUNTIME, 'detected_traefik_version' => self::RUNTIME, 'traefik_outdated_info' => self::RUNTIME,
+            'is_validating' => self::RUNTIME, 'traefik_outdated_info' => self::RUNTIME,
             'hetzner_server_status' => self::RUNTIME, 'vultr_instance_status' => self::RUNTIME,
             'digitalocean_droplet_status' => self::RUNTIME, 'hostinger_virtual_machine_status' => self::RUNTIME,
             'server_metadata' => 'Facts about the host and the transfer state of the source; the target collects its own.',

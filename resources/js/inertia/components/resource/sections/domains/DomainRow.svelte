@@ -3,11 +3,11 @@
     // domain of the Domains table of an application or a service.
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
-    import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
+    import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import RowAction from '@/components/ui/table/RowAction.svelte';
     import RowActions from '@/components/ui/table/RowActions.svelte';
     import type { ConfirmationPayload } from '@/lib/confirmation';
-    import type { BaseDomainRow } from './types';
+    import { dnsBadge, redirectLabel, type BaseDomainRow } from './types';
 
     let { row, kind = 'application', canUpdate, labelsAreWritable = false, checking, oncheck, onedit, onremove, onopendnsrecords }: {
         row: BaseDomainRow & { endpointLabel?: string | null };
@@ -23,14 +23,7 @@
         onopendnsrecords: () => void;
     } = $props();
 
-    const dnsType = $derived<StatusBadgeType>(({ ok: 'success', failed: 'error', skipped: 'warning' } as Record<string, StatusBadgeType>)[row.dnsStatus] ?? 'neutral');
-    const dnsLabel = $derived(({
-        ok: 'DNS matches',
-        failed: 'DNS mismatch',
-        skipped: 'DNS skipped',
-        checking: 'Checking DNS...',
-        pending: 'Not checked',
-    } as Record<string, string>)[row.dnsStatus] ?? 'DNS unknown');
+    const badge = $derived(dnsBadge(row.dnsStatus));
     const isHttps = $derived(row.url.startsWith('https://'));
     const isForceHttpsEnabled = $derived(row.forceHttps);
 
@@ -72,7 +65,7 @@
         </div>
         <div class="service-domain-detail" title="Domain redirect">
             <span class="service-domain-detail-label">Domain redirect</span>
-            <span>{row.direction === 'www' ? 'non-www → www' : row.direction === 'non-www' ? 'www → non-www' : 'Disabled'}</span>
+            <span>{redirectLabel(row.direction)}</span>
         </div>
         <div class="service-domain-detail"
             title={row.hasPortOverride ? 'Custom internal port for this domain' : kind === 'service' ? 'Inherited from the Coolify service port' : 'Inherited from the application or Compose service port'}>
@@ -105,7 +98,7 @@
                 <span>HTTP → HTTPS</span>
             {/if}
             {#if row.direction === 'www' || row.direction === 'non-www'}
-                <span>{row.direction === 'www' ? 'non-www → www' : 'www → non-www'}</span>
+                <span>{redirectLabel(row.direction)}</span>
             {:else if !isHttps || !isForceHttpsEnabled}
                 <span>No redirects</span>
             {/if}
@@ -123,7 +116,7 @@
                     <span class="relative flex size-1.5 shrink-0">
                         <span class="relative inline-flex size-1.5 rounded-full bg-red-500"></span>
                     </span>
-                    <span class="truncate">{dnsLabel}</span>
+                    <span class="truncate">{badge.label}</span>
                 </button>
             {:else if row.dnsStatus === 'checking'}
                 <span class="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap text-[13px] text-neutral-700 dark:text-fg" title={row.dnsMessage}>
@@ -136,7 +129,7 @@
                     <span class="truncate">Checking DNS...</span>
                 </span>
             {:else}
-                <StatusBadge status={dnsLabel} type={dnsType} title={row.dnsStatus === 'ok' ? undefined : row.dnsMessage} />
+                <StatusBadge status={badge.label} type={badge.type} title={row.dnsStatus === 'ok' ? undefined : row.dnsMessage} />
             {/if}
         </div>
 

@@ -200,10 +200,6 @@
             }
         },
         copyLogs() {
-            if (!navigator.clipboard) {
-                Livewire.dispatch('error', ['Clipboard is not available. Please use HTTPS or localhost.']);
-                return;
-            }
             // No await before the copy: iOS accepts the write only during the click.
             const content = this.$wire.exportLogs(this.showTimestamps, this.searchQuery.trim());
             window.copyTextToClipboard(content).then(() => {

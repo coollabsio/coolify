@@ -30,7 +30,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
     import TableCheckbox from '@/components/ui/table/Checkbox.svelte';
-    import { postJson } from './api';
+    import { submitJson } from '@/lib/http';
     import EnvVarInput from './EnvVarInput.svelte';
     import EnvVarWarning from './EnvVarWarning.svelte';
     import FlagCell from './FlagCell.svelte';
@@ -148,27 +148,27 @@
             valuesLoaded = true;
             return;
         }
-        const result = await postJson<{ value: string | null; realValue: string | null; isShared: boolean; legacyEscapingChangesValue: boolean }>(env.urls.values);
-        if (result.ok && result.data) {
+        const result = await submitJson<{ value: string | null; realValue: string | null; isShared: boolean; legacyEscapingChangesValue: boolean }>(env.urls.values);
+        if (result.ok && result.body) {
             if (!env.isLocked) {
-                reset(result.data.value);
+                reset(result.body.value);
             }
-            resolvedValue = result.data.realValue;
-            referencesShared = result.data.isShared;
-            legacyEscaping = result.data.legacyEscapingChangesValue;
+            resolvedValue = result.body.realValue;
+            referencesShared = result.body.isShared;
+            legacyEscaping = result.body.legacyEscapingChangesValue;
         }
         valuesLoaded = true;
     }
 
     async function copyValue(): Promise<string | null> {
-        const result = await postJson<{ value: string | null }>(env.urls.copy, {}, { quiet: true });
-        return result.data?.value ?? null;
+        const result = await submitJson<{ value: string | null }>(env.urls.copy, {}, { quiet: true });
+        return result.body?.value ?? null;
     }
 
     async function submit(event?: SubmitEvent): Promise<void> {
         event?.preventDefault();
         busy = 'submit';
-        const result = await postJson<{ saved?: boolean; key?: string; value?: string | null }>(env.urls.update, {
+        const result = await submitJson<{ saved?: boolean; key?: string; value?: string | null }>(env.urls.update, {
             key: form.key,
             comment: form.comment === '' ? null : form.comment,
             value: env.isLocked ? null : form.value,
@@ -187,15 +187,15 @@
         });
         busy = null;
         errors = result.errors;
-        if (result.data?.saved) {
+        if (result.body?.saved) {
             open = false;
             onchanged?.();
-        } else if (result.data) {
-            if (typeof result.data.key === 'string') {
-                form.key = result.data.key;
+        } else if (result.body) {
+            if (typeof result.body.key === 'string') {
+                form.key = result.body.key;
             }
-            if (result.data.value !== undefined && !env.isLocked) {
-                form.value = result.data.value ?? '';
+            if (result.body.value !== undefined && !env.isLocked) {
+                form.value = result.body.value ?? '';
             }
         }
     }
@@ -206,7 +206,7 @@
             return true;
         }
         busy = name;
-        const result = await postJson<{ deleted?: boolean }>(url);
+        const result = await submitJson<{ deleted?: boolean }>(url);
         busy = null;
         if (result.ok) {
             if (name !== 'lock') {

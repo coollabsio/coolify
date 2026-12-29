@@ -87,7 +87,7 @@ class HorizonNodeDrainer
      */
     public function runningWork(): array
     {
-        $deployments = $this->runningDeployments()->map(fn (ApplicationDeploymentQueue $deployment) => $this->item(self::DEPLOYMENT, $deployment->application_name, $deployment->deployment_uuid));
+        $deployments = $this->runningDeployments()->map(fn (ApplicationDeploymentQueue $deployment) => $this->item(self::DEPLOYMENT, (string) $deployment->application_name, $deployment->deployment_uuid));
         $crons = $this->cronRuns()->map(fn (array $run) => $this->item($run['kind'], $run['resource'], $run['execution']->uuid));
 
         return $deployments->concat($crons)->values()->all();
@@ -135,7 +135,7 @@ class HorizonNodeDrainer
      */
     private function moveDeployment(ApplicationDeploymentQueue $old): array
     {
-        $item = fn (?string $newId, ?string $failure = null) => $this->item(self::DEPLOYMENT, $old->application_name, $old->deployment_uuid, $newId, $failure);
+        $item = fn (?string $newId, ?string $failure = null) => $this->item(self::DEPLOYMENT, (string) $old->application_name, $old->deployment_uuid, $newId, $failure);
 
         $application = Application::query()->find($old->application_id);
         if (! $application) {

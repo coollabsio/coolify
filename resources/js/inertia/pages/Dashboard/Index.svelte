@@ -2,7 +2,7 @@
     // livewire/dashboard.blade.php (Livewire\Dashboard), the Overview tab: the dashboard tabs, invitations, the
     // "Needs attention" list (livewire/dashboard/needs-attention.blade.php), starred resources, deployments, traffic
     // analytics, and the first servers of the team.
-    import { page, router } from '@inertiajs/svelte';
+    import { router } from '@inertiajs/svelte';
     import { onMount } from 'svelte';
     import { flip } from 'svelte/animate';
     import { cubicOut } from 'svelte/easing';
@@ -23,6 +23,10 @@
     import SectionHeading from '@/components/ui/SectionHeading.svelte';
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
+    import { onPropReload } from '@/lib/propReload';
+    import { currentTeamId } from '@/lib/realtime';
+    import { submitJson } from '@/lib/http';
+    import { saveListView } from '@/lib/listView';
 
     type ViewMode = 'table' | 'grid';
     type ServerView = ViewMode | 'map';
@@ -93,21 +97,11 @@
     const tableHead = 'border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint';
     const tableRow = 'min-h-14 items-center border-b border-neutral-200 px-4 py-2.5 text-[12px] transition-colors last:border-b-0 hover:bg-neutral-50 dark:border-white/[0.07] dark:hover:bg-white/[0.025]';
 
-    function postJson(url: string, method: 'POST' | 'DELETE', body?: unknown): Promise<Response> {
-        const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
-        return fetch(url, {
-            method,
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': token, 'X-Requested-With': 'XMLHttpRequest' },
-            body: body === undefined ? undefined : JSON.stringify(body),
-            credentials: 'same-origin',
-        });
-    }
-
     // ---- Deployments: wire:poll.3000ms of Livewire\Dashboard\ActiveDeployments, now on DeploymentQueueChanged of the
     // team, or every 3 s without Reverb. Livewire skips polls in a hidden tab.
     onMount(() => {
         let running = false;
-        const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
+        const teamId = currentTeamId();
         return livePoll({
             refresh: () => {
                 if (document.hidden || running) {
@@ -124,9 +118,7 @@
     // ---- Starred: drag and drop with pointer events, so the same code works for mouse, touch, and pen.
     // svelte-ignore state_referenced_locally
     let starOrder = $state<number[]>(starred.map((star) => star.starId));
-    $effect(() => {
-        starOrder = starred.map((star) => star.starId);
-    });
+    onPropReload('starred', () => (starOrder = starred.map((star) => star.starId)));
     const starsById = $derived(new Map(starred.map((star) => [star.starId, star])));
     const orderedStars = $derived(starOrder.map((id) => starsById.get(id)).filter((star): star is Starred => !!star));
     let draggedId = $state<number | null>(null);
@@ -168,23 +160,15 @@
             return;
         }
         draggedId = null;
-        postJson(urls.reorderStars, 'POST', { starIds: starOrder }).catch(() => {});
+        void submitJson(urls.reorderStars, { starIds: starOrder });
     }
 
     async function unstar(starId: number): Promise<void> {
-        try {
-            await postJson(urls.unstar.replace('__star__', String(starId)), 'DELETE');
-        } catch {
-            return;
-        }
+        await submitJson(urls.unstar.replace('__star__', String(starId)), {}, { method: 'DELETE' });
         router.reload({ only: ['starred'] });
     }
 
     // ---- Servers: table or grid (RemembersCanvasView::saveListView), sorted on the server.
-    function saveView(url: string, mode: ViewMode): void {
-        postJson(url, 'POST', { view: mode }).catch(() => {});
-    }
-
     // The browser remembers the map view; the server remembers table or grid.
     const mapStorageKey = 'coolify-dashboard-servers-view';
     // svelte-ignore state_referenced_locally
@@ -198,7 +182,7 @@
             localStorage.setItem(mapStorageKey, mode === 'map' ? 'map' : 'list');
         }
         if (mode !== 'map') {
-            saveView(urls.saveServerView, mode);
+            saveListView(urls.saveServerView, mode);
         }
     }
     let serverSort = $state('name-asc');

@@ -1,0 +1,234 @@
+{
+    "NAME_PATTERN": "/^[\\p{L}\\p{M}\\p{N}\\s\\-_.@\\/&()#,:+]+$/uD",
+    "INVALID_NAME_CHARACTERS_PATTERN": "/[^\\p{L}\\p{M}\\p{N}\\s\\-_.@\\/&()#,:+]/u",
+    "DESCRIPTION_PATTERN": "/^[\\p{L}\\p{M}\\p{N}\\s\\-_.,!?()'\\\"+=*@\\/&]+$/uD",
+    "FILE_PATH_PATTERN": "/^\\/[a-zA-Z0-9._\\-\\/~@+]+$/D",
+    "DIRECTORY_PATH_PATTERN": "/^\\/([a-zA-Z0-9._\\-\\/~@+]*)?$/D",
+    "DOCKER_TARGET_PATTERN": "/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/D",
+    "SERVER_USERNAME_PATTERN": "/^[a-zA-Z0-9_.][a-zA-Z0-9._-]*$/D",
+    "INVALID_SERVER_USERNAME_CHARACTERS_PATTERN": "/[^A-Za-z0-9.\\-_]/",
+    "SHELL_SAFE_COMMAND_PATTERN": "/^(?:[ \\t]+|&&|\\|\\||\"[^\"$`\\\\\\n\\r]*\"|'[^'\\n\\r]*'|[a-zA-Z0-9._\\-\\/=:@,+\\[\\]{}#%^~*?!]+)+$/D",
+    "VOLUME_NAME_PATTERN": "/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/D",
+    "CONTAINER_NAME_PATTERN": "/\\A[a-zA-Z0-9][a-zA-Z0-9._-]*\\z/",
+    "DOCKER_NETWORK_PATTERN": "/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/D",
+    "S3_BUCKET_NAME_PATTERN": "/\\A(?=.{3,63}\\z)[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]\\z/",
+    "ENVIRONMENT_VARIABLE_KEY_PATTERN": "/\\A[A-Za-z_][A-Za-z0-9_.]*\\z/u",
+    "SHELL_ENVIRONMENT_VARIABLE_KEY_PATTERN": "/\\A[A-Za-z_][A-Za-z0-9_]*\\z/u",
+    "APPLICATION_DOMAIN_FORBIDDEN_PATTERN": "/[`$;&|<>()\\\\\\r\\n]|\\{\\{|\\}\\}/",
+    "DB_IDENTIFIER_PATTERN": "/^[A-Za-z_][A-Za-z0-9_]{0,62}$/D",
+    "DB_PASSWORD_PATTERN": "/^[A-Za-z0-9!@#%^*()_+\\-=\\[\\]{}:,.?\\/~]+$/D",
+    "DOCKER_IMAGE_NAME_PATTERN": "/\\A(?=.{1,255}\\z)(?:(?:(?:[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?|\\[[0-9a-f:.]+\\])(?::[0-9]+)?\\/)?[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*)(?:@sha256)?\\z/",
+    "DOCKER_IMAGE_LITERAL_TAG_PATTERN": "/\\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\\z/",
+    "DOCKER_IMAGE_TAG_PATTERN": "/\\A(?=.{1,128}\\z)(?:[A-Za-z0-9_]|\\$(?:[A-Za-z_][A-Za-z0-9_]*+|\\{[A-Za-z_][A-Za-z0-9_]*+(?::?-[A-Za-z0-9_.-]*+)?\\}))(?:[A-Za-z0-9_.-]|\\$(?:[A-Za-z_][A-Za-z0-9_]*+|\\{[A-Za-z_][A-Za-z0-9_]*+(?::?-[A-Za-z0-9_.-]*+)?\\}))*\\z/",
+    "PORT_MAPPINGS_PATTERN": "/^\n        (?:(?:\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|\\[[\\da-fA-F:]+\\]):)?  # optional IP\n        (?:\\d+(?:-\\d+)?(?:\\/(?:tcp|udp|sctp))?)?                         # optional host port\n        :\n        (?:(?:\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|\\[[\\da-fA-F:]+\\]):)?  # optional IP\n        \\d+(?:-\\d+)?(?:\\/(?:tcp|udp|sctp))?                              # container port\n        (?:,\n            (?:(?:\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|\\[[\\da-fA-F:]+\\]):)?\n            (?:\\d+(?:-\\d+)?(?:\\/(?:tcp|udp|sctp))?)?\n            :\n            (?:(?:\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|\\[[\\da-fA-F:]+\\]):)?\n            \\d+(?:-\\d+)?(?:\\/(?:tcp|udp|sctp))?\n        )*\n    $/xD",
+    "applicationDomainRules()": [
+        "nullable",
+        "string",
+        "max:2048",
+        "closure:applicationDomainRules"
+    ],
+    "combinedMessages()": {
+        "name.regex": "The name may only contain letters (including Unicode), numbers, spaces, and these characters: - _ . / @ & ( ) # , : +",
+        "name.min": "The name must be at least :min characters.",
+        "name.max": "The name may not be greater than :max characters.",
+        "description.regex": "The description may only contain letters (including Unicode), numbers, spaces, and common punctuation: - _ . , ! ? ( ) ' \" + = * / @ &",
+        "description.max": "The description may not be greater than :max characters."
+    },
+    "containerNameRules()": [
+        "string",
+        "max:255",
+        "regex:/\\A[a-zA-Z0-9][a-zA-Z0-9._-]*\\z/"
+    ],
+    "cpuLimitRules()": [
+        "string",
+        "regex:/^\\d*\\.?\\d+$/"
+    ],
+    "cpusetRules()": [
+        "string",
+        "regex:/^\\d+([,-]\\d+)*$/"
+    ],
+    "databaseIdentifierRules()": [
+        "required",
+        "string",
+        "min:1",
+        "max:63",
+        "regex:/^[A-Za-z_][A-Za-z0-9_]{0,62}$/D"
+    ],
+    "databaseIdentifierRules(required: false)": [
+        "nullable",
+        "string",
+        "min:1",
+        "max:63",
+        "regex:/^[A-Za-z_][A-Za-z0-9_]{0,62}$/D"
+    ],
+    "databasePasswordRules()": [
+        "required",
+        "string",
+        "min:1",
+        "max:128",
+        "regex:/^[A-Za-z0-9!@#%^*()_+\\-=\\[\\]{}:,.?\\/~]+$/D"
+    ],
+    "databasePasswordRules(required: false)": [
+        "nullable",
+        "string",
+        "min:1",
+        "max:128",
+        "regex:/^[A-Za-z0-9!@#%^*()_+\\-=\\[\\]{}:,.?\\/~]+$/D"
+    ],
+    "descriptionRules()": [
+        "nullable",
+        "string",
+        "max:255",
+        "regex:/^[\\p{L}\\p{M}\\p{N}\\s\\-_.,!?()'\\\"+=*@\\/&]+$/uD"
+    ],
+    "directoryPathRules()": [
+        "nullable",
+        "string",
+        "max:255",
+        "regex:/^\\/([a-zA-Z0-9._\\-\\/~@+]*)?$/D"
+    ],
+    "dockerImageMessages()": {
+        "docker_registry_image_name.regex": "The Docker registry image name must be a valid image repository without a tag and may not contain shell metacharacters.",
+        "docker_registry_image_tag.regex": "The Docker registry image tag must be a valid Docker tag or a $VARIABLE reference and may not contain shell metacharacters."
+    },
+    "dockerImageNameRules()": [
+        "nullable",
+        "string",
+        "max:255",
+        "regex:/\\A(?=.{1,255}\\z)(?:(?:(?:[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?|\\[[0-9a-f:.]+\\])(?::[0-9]+)?\\/)?[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*)(?:@sha256)?\\z/"
+    ],
+    "dockerImageTagRules()": [
+        "nullable",
+        "string",
+        "max:128",
+        "regex:/\\A(?=.{1,128}\\z)(?:[A-Za-z0-9_]|\\$(?:[A-Za-z_][A-Za-z0-9_]*+|\\{[A-Za-z_][A-Za-z0-9_]*+(?::?-[A-Za-z0-9_.-]*+)?\\}))(?:[A-Za-z0-9_.-]|\\$(?:[A-Za-z_][A-Za-z0-9_]*+|\\{[A-Za-z_][A-Za-z0-9_]*+(?::?-[A-Za-z0-9_.-]*+)?\\}))*\\z/"
+    ],
+    "dockerNetworkMessages()": {
+        "network.regex": "The network name must start with an alphanumeric character and contain only alphanumeric characters, dots, hyphens, and underscores."
+    },
+    "dockerNetworkRules()": [
+        "required",
+        "string",
+        "max:255",
+        "regex:/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/D"
+    ],
+    "dockerTargetRules()": [
+        "nullable",
+        "string",
+        "max:128",
+        "regex:/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/D"
+    ],
+    "environmentVariableKeyMessages()": {
+        "key.regex": "The key must start with a letter or underscore and may only contain letters, numbers, underscores, and dots.",
+        "key.max": "The key may not be greater than :max characters."
+    },
+    "environmentVariableKeyRules()": [
+        "required",
+        "string",
+        "max:255",
+        "regex:/\\A[A-Za-z_][A-Za-z0-9_.]*\\z/u"
+    ],
+    "environmentVariableKeyRules(required: false)": [
+        "nullable",
+        "string",
+        "max:255",
+        "regex:/\\A[A-Za-z_][A-Za-z0-9_.]*\\z/u"
+    ],
+    "exposedPortsRules()": [
+        "string",
+        "regex:/^(\\d+)(,\\d+)*$/",
+        "closure:exposedPortsRules"
+    ],
+    "filePathMessages()": {
+        "dockerfileLocation.regex": "The Dockerfile location must be a valid path starting with / and containing only alphanumeric characters, dots, hyphens, underscores, slashes, @, ~, and +."
+    },
+    "filePathRules()": [
+        "nullable",
+        "string",
+        "max:255",
+        "regex:/^\\/[a-zA-Z0-9._\\-\\/~@+]+$/D"
+    ],
+    "nameMessages()": {
+        "name.regex": "The name may only contain letters (including Unicode), numbers, spaces, and these characters: - _ . / @ & ( ) # , : +",
+        "name.min": "The name must be at least :min characters.",
+        "name.max": "The name may not be greater than :max characters."
+    },
+    "nameRules()": [
+        "required",
+        "string",
+        "min:3",
+        "max:255",
+        "regex:/^[\\p{L}\\p{M}\\p{N}\\s\\-_.@\\/&()#,:+]+$/uD"
+    ],
+    "nameRules(required: false)": [
+        "nullable",
+        "string",
+        "min:3",
+        "max:255",
+        "regex:/^[\\p{L}\\p{M}\\p{N}\\s\\-_.@\\/&()#,:+]+$/uD"
+    ],
+    "nameRules(required: false, nullable: false)": [
+        "string",
+        "min:3",
+        "max:255",
+        "regex:/^[\\p{L}\\p{M}\\p{N}\\s\\-_.@\\/&()#,:+]+$/uD"
+    ],
+    "portMappingMessages()": {
+        "portsMappings.regex": "Port mappings must be a comma-separated list of port pairs or ranges with optional IP and protocol (e.g. 3000:3000, 8080:80/udp, 127.0.0.1:8080:80, [::1]::80)."
+    },
+    "portMappingRules()": [
+        "nullable",
+        "string",
+        "regex:/^\n        (?:(?:\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|\\[[\\da-fA-F:]+\\]):)?  # optional IP\n        (?:\\d+(?:-\\d+)?(?:\\/(?:tcp|udp|sctp))?)?                         # optional host port\n        :\n        (?:(?:\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|\\[[\\da-fA-F:]+\\]):)?  # optional IP\n        \\d+(?:-\\d+)?(?:\\/(?:tcp|udp|sctp))?                              # container port\n        (?:,\n            (?:(?:\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|\\[[\\da-fA-F:]+\\]):)?\n            (?:\\d+(?:-\\d+)?(?:\\/(?:tcp|udp|sctp))?)?\n            :\n            (?:(?:\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|\\[[\\da-fA-F:]+\\]):)?\n            \\d+(?:-\\d+)?(?:\\/(?:tcp|udp|sctp))?\n        )*\n    $/xD"
+    ],
+    "serverUsernameMessages()": {
+        "user.regex": "The User may only contain letters, numbers, dots, hyphens, and underscores."
+    },
+    "serverUsernameRules()": [
+        "required",
+        "string",
+        "regex:/^[a-zA-Z0-9_.][a-zA-Z0-9._-]*$/D"
+    ],
+    "serverUsernameRules(required: false)": [
+        "nullable",
+        "string",
+        "regex:/^[a-zA-Z0-9_.][a-zA-Z0-9._-]*$/D"
+    ],
+    "shellSafeCommandRules()": [
+        "nullable",
+        "string",
+        "max:1000",
+        "regex:/^(?:[ \\t]+|&&|\\|\\||\"[^\"$`\\\\\\n\\r]*\"|'[^'\\n\\r]*'|[a-zA-Z0-9._\\-\\/=:@,+\\[\\]{}#%^~*?!]+)+$/D"
+    ],
+    "shellSafeCommandRules(2000)": [
+        "nullable",
+        "string",
+        "max:2000",
+        "regex:/^(?:[ \\t]+|&&|\\|\\||\"[^\"$`\\\\\\n\\r]*\"|'[^'\\n\\r]*'|[a-zA-Z0-9._\\-\\/=:@,+\\[\\]{}#%^~*?!]+)+$/D"
+    ],
+    "volumeMountPathMessages()": {
+        "mount_path.regex": "The mount path must be an absolute path (start with /) and contain only letters, numbers, and . _ - / ~ @ +.",
+        "mount_path.not_regex": "The mount path must not contain '..' segments."
+    },
+    "volumeMountPathRules()": [
+        "string",
+        "max:255",
+        "regex:/^\\/([a-zA-Z0-9._\\-\\/~@+]*)?$/D",
+        "not_regex:#(^|/)\\.\\.(/|$)#"
+    ],
+    "volumeNameMessages()": {
+        "name.regex": "The volume name must start with an alphanumeric character and contain only alphanumeric characters, dots, hyphens, and underscores."
+    },
+    "volumeNameRules()": [
+        "required",
+        "string",
+        "max:255",
+        "regex:/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/D"
+    ],
+    "volumeNameRules(required: false)": [
+        "nullable",
+        "string",
+        "max:255",
+        "regex:/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/D"
+    ]
+}

@@ -116,12 +116,12 @@
     @script
         <script>
             window.copyPublicKeyToClipboard = publicKey => {
-                if (!publicKey || !navigator.clipboard?.writeText) {
+                if (!publicKey) {
                     Livewire.dispatch('error', ['Failed to copy public key to clipboard.']);
                     return;
                 }
 
-                navigator.clipboard.writeText(publicKey)
+                window.copyText(publicKey)
                     .then(() => Livewire.dispatch('success', ['Public key copied to clipboard.']))
                     .catch(() => Livewire.dispatch('error', ['Failed to copy public key to clipboard.']));
             };

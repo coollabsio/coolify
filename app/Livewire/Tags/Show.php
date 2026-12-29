@@ -139,10 +139,12 @@ class Show extends Component
     public function redeployAll()
     {
         try {
-            $failures = RedeployTagResources::run($this->applications, $this->services, $this->clusterApplications ?? collect(), $this->clusterStacks ?? collect());
-            $this->dispatch('success', 'Mass deployment started.');
-            if ($failures !== []) {
-                $this->dispatch('error', 'Some cluster resources did not deploy: '.implode(' ', $failures));
+            $result = RedeployTagResources::run($this->applications, $this->services, $this->clusterApplications ?? collect(), $this->clusterStacks ?? collect());
+            if ($result['started']) {
+                $this->dispatch('success', 'Mass deployment started.');
+            }
+            if ($result['refused'] !== []) {
+                $this->dispatch('error', 'Some applications were not deployed.', implode('<br>', $result['refused']));
             }
         } catch (\Exception $e) {
             return handleError($e, $this);

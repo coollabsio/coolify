@@ -27,6 +27,9 @@ use App\Models\SwarmDocker;
 use App\Notifications\Application\DeploymentFailed;
 use App\Notifications\Application\DeploymentSuccess;
 use App\Notifications\Application\PreviewApprovalRequired;
+use App\Services\Access\AccessResolver;
+use App\Services\Access\BuildServerAccess;
+use App\Services\ComposeBuildPaths;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
 use App\Services\ImageScan\DeploymentImageScan;
@@ -48,6 +51,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Arr;
@@ -61,6 +65,7 @@ use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use JsonException;
 use Spatie\Url\Url;
+use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
 use Throwable;
 
@@ -193,6 +198,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     private Server $build_server;
 
     private bool $use_build_server = false;
+
+    /** @var array<string, mixed>|null kept when a member without access to the whole team can change the build settings */
+    private ?array $configurationAtStart = null;
 
     private Server $mainServer;
 
@@ -424,7 +432,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         $this->configuration_dir = $this->application->deploymentWorkdir($this->pull_request_id);
         $this->is_debug_enabled = $this->application->settings->is_debug_enabled;
 
-        $this->container_name = generateApplicationContainerName($this->application, $this->pull_request_id);
+        $this->container_name = generateApplicationContainerName($this->application, $this->pull_request_id, $this->server->isSwarm());
 
         $this->saved_outputs = collect();
 
@@ -576,6 +584,10 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             ['repository' => $this->customRepository, 'port' => $this->customPort] = $this->application->customRepository();
 
             $this->selectBuildServer();
+            if (! $this->use_build_server && $this->application_deployment_queue->build_server_id !== null) {
+                // The reserved build server builds nothing, so this deployment must not use its build slot or approve build settings for it.
+                $this->application_deployment_queue->update(['build_server_id' => null]);
+            }
             $this->addHosts = $this->networkHostFlags();
             $this->detectBuildKitCapabilities();
             $this->decide_what_to_do();
@@ -677,6 +689,16 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             $this->application_deployment_queue->addLogEntry('No suitable build server found. Using the deployment server.');
 
             return;
+        }
+
+        // Before the check, so that a change between both does not count as deployed.
+        if (app(AccessResolver::class)->hasLimitedWriter($this->application)) {
+            $this->configurationAtStart = $this->application->deploymentConfigurationSnapshot();
+        }
+        // The build settings can change while the deployment waits in the queue.
+        $refusal = BuildServerAccess::buildRefusal($this->application, $this->application_deployment_queue);
+        if ($refusal !== null) {
+            throw new DeploymentException($refusal);
         }
 
         // Admission reserved a build server with a free build slot. A forced start reserved none, and
@@ -1282,6 +1304,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     private function build_docker_compose_images(mixed $composeFile, ?Collection $buildEnvironment): void
     {
         $this->ensure_compose_build_contexts_inside_repository($composeFile);
+        $this->ensureForkBuildPathsInsideRepository();
         // Modify Dockerfiles for ARGs and build secrets
         $this->modify_dockerfiles_for_compose($composeFile);
         // Build new container to limit downtime.
@@ -2646,11 +2669,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
      */
     private function ensureComposeFileReadsNoServiceFilesFromPullRequest(): void
     {
-        try {
-            $compose = Yaml::parse((string) $this->application->docker_compose_raw, Yaml::PARSE_CUSTOM_TAGS);
-        } catch (Throwable) {
-            return;
-        }
+        $compose = $this->loadedComposeFile();
         foreach (is_array($compose['services'] ?? null) ? $compose['services'] : [] as $name => $service) {
             $key = match (true) {
                 ! is_array($service) => null,
@@ -2662,6 +2681,64 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 $this->stopComposeDeployment("the service {$name} in the Docker Compose file of the {$this->application->git_branch} branch uses {$key}. Docker Compose would read that file from the pull request, which can come from a fork. Define the service and its labels in the Docker Compose file itself.");
             }
         }
+    }
+
+    /**
+     * The Compose file that this deployment loaded, as Docker Compose reads it. The fork checks read it, so a file
+     * that Coolify cannot read stops the deployment instead of passing the checks as an empty file.
+     *
+     * @return array<mixed>
+     *
+     * @throws DeploymentException
+     */
+    private function loadedComposeFile(): array
+    {
+        try {
+            $compose = withoutComposeTags(parseDockerComposeYaml((string) $this->application->docker_compose_raw, Yaml::PARSE_CUSTOM_TAGS));
+        } catch (ParseException $e) {
+            $this->stopComposeDeployment("Coolify cannot read the Docker Compose file, so it cannot check the files that a pull request from a fork supplies. {$e->getMessage()}", $e);
+        }
+        if (! is_array($compose)) {
+            $this->stopComposeDeployment('the Docker Compose file has no content that Coolify can check. A pull request that can come from a fork needs this check.');
+        }
+        $unreadablePart = ComposeIncludeFlattener::unreadablePart($compose);
+        if ($unreadablePart !== null) {
+            $this->stopComposeDeployment("the Docker Compose file has \"{$unreadablePart}\", which Coolify cannot check. A pull request that can come from a fork needs this check. Write the key as plain text.");
+        }
+
+        return $compose;
+    }
+
+    /**
+     * Stops a preview that can come from a fork when a path of a build leaves the checkout, for example through a
+     * symbolic link. The build would read files of the deployment helper or of another repository.
+     *
+     * @throws DeploymentException
+     */
+    private function ensureForkBuildPathsInsideRepository(): void
+    {
+        if (! $this->previewMayComeFromFork()) {
+            return;
+        }
+        $paths = ComposeBuildPaths::of($this->loadedComposeFile());
+        if ($paths === []) {
+            return;
+        }
+        $outside = collect($paths)->first(fn (string $path): bool => str_contains($path, '$'));
+        if ($outside === null) {
+            $this->execute_remote_command([
+                executeInDocker($this->deployment_uuid, ComposeBuildPaths::outsideScript($this->basedir, $this->workdir, $paths)),
+                'hidden' => true,
+                'ignore_errors' => true,
+                'save' => 'build_paths_location',
+            ]);
+            $location = trim((string) $this->saved_outputs->get('build_paths_location'));
+            if ($location === 'inside') {
+                return;
+            }
+            $outside = str($location)->after('outside ')->after("{$this->basedir}/")->value() ?: 'of a service';
+        }
+        $this->stopComposeDeployment("the build path {$outside} in the Docker Compose file leads to a place outside of the repository, or it cannot be resolved. A pull request that can come from a fork builds only from paths inside the repository.");
     }
 
     /**
@@ -8381,7 +8458,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         }
 
         try {
-            $this->application->markDeploymentConfigurationApplied($this->application_deployment_queue);
+            $this->application->markDeploymentConfigurationApplied($this->application_deployment_queue, $this->configurationAtStart);
         } catch (Exception $e) {
             \Log::warning('Failed to mark configuration as applied for deployment '.$this->deployment_uuid.': '.$e->getMessage());
         }
@@ -8501,6 +8578,12 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
 
     public function failed(Throwable $exception): void
     {
+        // The start of Coolify ended the deployment of a stopped worker, with the reason in its log.
+        $workerStopped = $exception instanceof MaxAttemptsExceededException && ! $exception instanceof TimeoutExceededException;
+        if ($workerStopped && ! in_array($this->application_deployment_queue->status, [ApplicationDeploymentStatus::QUEUED->value, ApplicationDeploymentStatus::IN_PROGRESS->value], true)) {
+            return;
+        }
+
         $this->failDeployment();
         // A failed remote command can store the failed status with a query update, which fires no model event.
         try {

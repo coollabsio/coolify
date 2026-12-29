@@ -60,7 +60,7 @@
     import EnvVarHardcodedRow from '@/components/env-vars/EnvVarHardcodedRow.svelte';
     import EnvVarRow from '@/components/env-vars/EnvVarRow.svelte';
     import SecretManagerLinks from '@/components/env-vars/SecretManagerLinks.svelte';
-    import { postJson } from '@/components/env-vars/api';
+    import { submitJson } from '@/lib/http';
     import type { EnvVarAddPayload } from '@/components/env-vars/types';
     import Button from '@/components/ui/Button.svelte';
     import Checkbox from '@/components/ui/Checkbox.svelte';
@@ -72,6 +72,7 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import TablePagination from '@/components/ui/TablePagination.svelte';
     import TableCheckbox from '@/components/ui/table/Checkbox.svelte';
+    import CheckMark from '@/components/ui/table/CheckMark.svelte';
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import TableFilter from '@/components/ui/table/Filter.svelte';
     import TableLoading from '@/components/ui/table/Loading.svelte';
@@ -80,6 +81,7 @@
     import TableSortHeader from '@/components/ui/table/SortHeader.svelte';
     import TableToolbar from '@/components/ui/table/Toolbar.svelte';
     import { configurationChangedReload, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
 
     let { sectionProps }: { resource?: SectionResource; sectionProps: EnvironmentVariablesProps } = $props();
 
@@ -99,18 +101,14 @@
     let searchText = $state(sectionProps.table.search);
     let loading = $state<string | null>(null);
     let addOpen = $state(false);
-    let sortBy = $state('default');
-    $effect.pre(() => {
-        sortBy = table.tableSort;
-    });
+    // svelte-ignore state_referenced_locally
+    let sortBy = $state(sectionProps.table.tableSort);
+    onPropReload('sectionProps', () => (sortBy = sectionProps.table.tableSort));
     let switching = $state(false);
     // All: the Alpine `selectedIds` of the "Mass update" (rows of the current page). A reload of the rows clears it
     // (All::clearEnvironmentVariableCaches() dispatches the selection reset).
     let selectedIds = $state<number[]>([]);
-    $effect.pre(() => {
-        void table.rows;
-        selectedIds = [];
-    });
+    onPropReload('sectionProps', () => (selectedIds = []));
     const canBulkEdit = $derived(sectionProps.canManage);
     const pageIds = $derived(table.rows.flatMap((row) => (
         row.kind === 'managed' && row.env.canUpdate && !row.env.isMagic && !row.env.isRedisCredential ? [row.env.id] : []
@@ -233,7 +231,7 @@
 
     /** All::instantSave() (which also goes back to page 1), saveCoolifyDefaultVariables(), saveLogRedactionSetting(). */
     async function saveSetting(setting: string, value: boolean): Promise<void> {
-        const result = await postJson(sectionProps.urls.settings, { setting, value });
+        const result = await submitJson(sectionProps.urls.settings, { setting, value });
         if (result.ok && (setting === 'is_env_sorting_enabled' || setting === 'use_build_secrets')) {
             await visit({ env_page: 1 }, 'settings', configurationChangedReload);
             return;
@@ -242,19 +240,19 @@
     }
 
     async function addVariable(payload: EnvVarAddPayload): Promise<{ ok: boolean; errors?: Record<string, string> }> {
-        const result = await postJson<{ saved?: boolean }>(sectionProps.urls.add, payload);
+        const result = await submitJson<{ saved?: boolean }>(sectionProps.urls.add, payload);
         if (result.ok) {
             reloadRows();
         }
-        return { ok: result.ok && !!result.data?.saved, errors: result.errors };
+        return { ok: result.ok && !!result.body?.saved, errors: result.errors };
     }
 
     async function saveBulk(data: { variables: string; variablesPreview: string | null }): Promise<boolean> {
-        const result = await postJson<{ saved?: boolean }>(sectionProps.urls.bulk, data);
+        const result = await submitJson<{ saved?: boolean }>(sectionProps.urls.bulk, data);
         if (result.ok) {
             reloadRows();
         }
-        return result.ok && !!result.data?.saved;
+        return result.ok && !!result.body?.saved;
     }
 
     function toggleSelected(id: number): void {
@@ -267,7 +265,7 @@
             return;
         }
         loading = 'filter';
-        const result = await postJson(sectionProps.urls.availability, { field, value, ids: selectedIds });
+        const result = await submitJson(sectionProps.urls.availability, { field, value, ids: selectedIds });
         loading = null;
         if (result.ok) {
             reloadRows();
@@ -294,21 +292,8 @@
         requestAnimationFrame(focus);
     }
 
-    const checkbox = (selected: boolean): string => selected
-        ? 'flex size-4 shrink-0 items-center justify-center rounded-[5px] border border-coollabs bg-coollabs text-white dark:border-brand dark:bg-brand dark:text-white'
-        : 'flex size-4 shrink-0 items-center justify-center rounded-[5px] border border-neutral-300 bg-white dark:border-white/[0.14] dark:bg-white/[0.045]';
     const tableLoading = $derived(loading === 'filter' || loading === 'page');
 </script>
-
-{#snippet check(selected: boolean)}
-    <span class={checkbox(selected)}>
-        {#if selected}
-            <svg class="size-3" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                <path d="m2.25 6.15 2.35 2.3 5.15-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-        {/if}
-    </span>
-{/snippet}
 
 <div class="flex flex-col gap-4">
     {#snippet switchViewActions()}
@@ -360,7 +345,7 @@
                 {/if}
             </div>
         {:else if sectionProps.devView}
-            <EnvVarBulkEditor production={sectionProps.devView.variables} preview={sectionProps.showPreview ? (sectionProps.devView.variablesPreview ?? '') : null}
+            <EnvVarBulkEditor reloadProp="sectionProps" production={sectionProps.devView.variables} preview={sectionProps.showPreview ? (sectionProps.devView.variablesPreview ?? '') : null}
                 canEdit={sectionProps.canManage} onsubmit={saveBulk} />
         {/if}
     </SettingsSection>
@@ -407,7 +392,7 @@
                     {#each Object.entries(filterLabels) as [value, label] (value)}
                         <button type="button" class="listbox-option" onclick={() => toggleVariableFilter(value)}>
                             <span>{label}</span>
-                            {@render check(table.variableFilters.includes(value))}
+                            <CheckMark selected={table.variableFilters.includes(value)} />
                         </button>
                     {/each}
                     {#if sectionProps.showPreview}
@@ -415,7 +400,7 @@
                         {#each [['all', 'All environments'], ['production', 'Production'], ['preview', 'Preview']] as [value, label] (value)}
                             <button type="button" class="listbox-option" onclick={() => { visit({ env_scope: value, env_page: 1 }, 'filter'); close(); }}>
                                 <span>{label}</span>
-                                {@render check(table.environmentFilter === value)}
+                                <CheckMark selected={table.environmentFilter === value} />
                             </button>
                         {/each}
                     {/if}
@@ -425,7 +410,7 @@
                         {#each table.serviceFilterOptions as serviceName (serviceName)}
                             <button type="button" class="listbox-option" onclick={() => toggleServiceFilter(serviceName)}>
                                 <span class="truncate">{serviceName}</span>
-                                {@render check(table.serviceFilters.includes(serviceName))}
+                                <CheckMark selected={table.serviceFilters.includes(serviceName)} />
                             </button>
                         {/each}
                     {/if}

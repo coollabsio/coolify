@@ -98,13 +98,13 @@ it('ends the sessions of the registrant when the owner of the email address link
         ->and(DB::table('sessions')->where('user_id', $user->id)->exists())->toBeTrue();
 
     startNewBrowser();
-    $oidcUser = (new OidcUser)->setRaw([
+    $oidcUser = (new OidcUser)->setIdTokenClaims($idToken = [
         'iss' => 'https://idp.example.com',
         'sub' => 'victim-subject',
         'email' => 'victim@example.com',
         'email_verified' => true,
         'name' => 'Victim',
-    ])->map(['id' => 'victim-subject', 'name' => 'Victim', 'email' => 'victim@example.com']);
+    ])->setRaw($idToken)->map(['id' => 'victim-subject', 'name' => 'Victim', 'email' => 'victim@example.com']);
     $provider = Mockery::mock();
     $provider->shouldReceive('setConfig')->andReturnSelf();
     $provider->shouldReceive('user')->andReturn($oidcUser);

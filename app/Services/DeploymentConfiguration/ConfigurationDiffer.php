@@ -98,7 +98,7 @@ class ConfigurationDiffer
                 'section_label' => data_get($item, 'section_label'),
                 'label' => data_get($item, 'label'),
                 'type' => $type,
-                'impact' => data_get($item, 'impact', 'redeploy'),
+                'impact' => $this->wasBuildTimeVariable($previous) ? 'build' : data_get($item, 'impact', 'redeploy'),
                 'sensitive' => $sensitive,
                 'display_summary' => $displaySummary,
                 'old_display_value' => $oldDisplay,
@@ -110,6 +110,18 @@ class ConfigurationDiffer
         }
 
         return ConfigurationDiff::fromChanges($changes);
+    }
+
+    /**
+     * Whether the deployed image was built with this variable, so a change needs a build also when the variable is for the
+     * runtime only now. The impact of a setting is fixed, and an older snapshot can have an outdated one.
+     *
+     * @param  array<string, mixed>|null  $previous
+     */
+    private function wasBuildTimeVariable(?array $previous): bool
+    {
+        return in_array(data_get($previous, 'section'), ['environment', 'shared_variables'], true)
+            && data_get($previous, 'impact') === 'build';
     }
 
     /**

@@ -22,7 +22,7 @@ class RedeployTagResources
     use AsAction;
 
     /**
-     * @return list<string> one message for each cluster resource that did not deploy
+     * @return array{started: bool, refused: list<string>} refused has one escaped message for each resource that did not deploy
      *
      * @throws AuthorizationException
      */
@@ -30,10 +30,23 @@ class RedeployTagResources
     {
         $applications->each(fn ($resource) => Gate::authorize('deploy', $resource));
         $services->each(fn ($resource) => Gate::authorize('deploy', $resource));
-        $applications->each(fn ($resource) => (new DeployController)->deploy_resource($resource));
-        $services->each(fn ($resource) => (new DeployController)->deploy_resource($resource));
 
-        return $this->deployClusterResources($clusterApplications, $clusterStacks);
+        $deploy = new DeployController;
+        $refused = [];
+        foreach ($applications as $application) {
+            $result = $deploy->deploy_resource($application);
+            if ($result['deployment_uuid'] === null) {
+                $refused[] = e("{$application->name}: {$result['message']}");
+            }
+        }
+        $services->each(fn ($service) => $deploy->deploy_resource($service));
+
+        $cluster = $this->deployClusterResources($clusterApplications, $clusterStacks);
+
+        return [
+            'started' => $services->isNotEmpty() || $applications->count() > count($refused) || $cluster['started'],
+            'refused' => [...$refused, ...$cluster['refused']],
+        ];
     }
 
     /**
@@ -42,7 +55,7 @@ class RedeployTagResources
      *
      * @param  Collection<int, NodeWorkload>  $clusterApplications
      * @param  Collection<int, NodeStack>  $clusterStacks
-     * @return list<string> one message for each resource that did not deploy
+     * @return array{started: bool, refused: list<string>}
      */
     private function deployClusterResources(Collection $clusterApplications, Collection $clusterStacks): array
     {
@@ -59,22 +72,22 @@ class RedeployTagResources
         $workloads->each(fn (NodeWorkload $workload) => Gate::authorize('deploy', $workload));
         $stacks->each(fn (NodeStack $stack) => Gate::authorize('deploy', $stack));
 
-        $failures = [];
+        $refused = [];
         foreach ($workloads as $workload) {
             try {
                 DeployNodeWorkload::run($workload, $user);
             } catch (Throwable $exception) {
-                $failures[] = "{$workload->name}: {$exception->getMessage()}";
+                $refused[] = e("{$workload->name}: {$exception->getMessage()}");
             }
         }
         foreach ($stacks as $stack) {
             try {
                 DeployNodeStack::run($stack, $user);
             } catch (Throwable $exception) {
-                $failures[] = "{$stack->name}: {$exception->getMessage()}";
+                $refused[] = e("{$stack->name}: {$exception->getMessage()}");
             }
         }
 
-        return $failures;
+        return ['started' => $workloads->count() + $stacks->count() > count($refused), 'refused' => $refused];
     }
 }

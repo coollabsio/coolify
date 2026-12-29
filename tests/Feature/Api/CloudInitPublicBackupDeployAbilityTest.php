@@ -229,6 +229,7 @@ test('service database is_public sent as a number or string starts or stops the 
 ]);
 
 test('backup_now needs the deploy permission when creating a database backup', function (array $abilities, int $status) {
+    $this->database->update(['status' => 'running:healthy']);
     $response = $this->withHeaders(deployAbilityHeaders($this->user, $this->team->id, $abilities))
         ->postJson("/api/v1/databases/{$this->database->uuid}/backups", ['frequency' => 'daily', 'backup_now' => true])
         ->assertStatus($status);
@@ -254,6 +255,7 @@ test('write-only token can create a database backup schedule without backup_now'
 });
 
 test('backup_now needs the deploy permission when updating a database backup', function (array $abilities, int $status) {
+    $this->database->update(['status' => 'running:healthy']);
     $backup = ScheduledDatabaseBackup::create([
         'frequency' => 'daily',
         'database_id' => $this->database->id,

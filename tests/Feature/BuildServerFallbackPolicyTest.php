@@ -41,6 +41,8 @@ function makeBuildServerSelectionJob(Team $team, Server $deploymentServer, array
 
     $deploymentQueue = Mockery::mock(ApplicationDeploymentQueue::class);
     $deploymentQueue->shouldReceive('getAttribute')->with('build_server_id')->andReturn($reservedBuildServerId)->byDefault();
+    $deploymentQueue->shouldReceive('getAttribute')->with('configuration_snapshot')->andReturn(null)->byDefault();
+    $deploymentQueue->shouldReceive('getAttribute')->with('is_webhook')->andReturn(false)->byDefault();
     $job = (new ReflectionClass(ApplicationDeploymentJob::class))->newInstanceWithoutConstructor();
 
     foreach ([

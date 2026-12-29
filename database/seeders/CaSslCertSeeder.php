@@ -10,6 +10,11 @@ class CaSslCertSeeder extends Seeder
 {
     public function run()
     {
+        // PHP has no queue with SQLite, so it cannot write the file on the server. Go creates the certificate and the file for the first database with SSL.
+        if (config('database.default') === 'sqlite') {
+            return;
+        }
+
         Server::chunk(200, function ($servers) {
             foreach ($servers as $server) {
                 $existingCaCert = $server->sslCertificates()->where('is_ca_certificate', true)->first();

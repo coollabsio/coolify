@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const { chromium } = createRequire(new URL('../../e2e/package.json', import.meta.url))('playwright');
-const [, , mode, dir, port] = process.argv;
+const [, , mode, dir, port, interfaces] = process.argv;
 const baseURL = 'http://127.0.0.1:' + Number(port);
 const file = dir + '/data.json';
 const data = JSON.parse(readFileSync(file, 'utf8'));
@@ -82,7 +82,7 @@ async function verify() {
         await page.locator('input[name=password]').fill(data.password);
         await page.getByRole('button', { name: 'Login', exact: true }).click();
         await page.waitForURL(url => url.pathname !== '/login');
-        for (const ui of ['verify', 'restart'].includes(mode) ? ['livewire', 'svelte', 'livewire'] : ['livewire']) {
+        for (const ui of interfaces.split(',')) {
             const response = await page.goto('/projects?ui=' + ui);
             assert.equal(response.status(), 200);
             await page.getByRole('main').getByText('Upgrade fixture', { exact: true }).first().waitFor();
@@ -94,6 +94,31 @@ async function verify() {
     }
 }
 
+// The first user of a new installation, and the check of the server that Coolify runs on.
+async function register() {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ baseURL });
+        page.setDefaultTimeout(15000);
+        await page.goto('/');
+        await page.waitForURL(url => url.pathname === '/register');
+        await page.locator('input[name=name]').fill('Owner');
+        await page.locator('input[name=email]').fill(data.email);
+        await page.locator('input[name=password]').fill(data.password);
+        await page.locator('input[name=password_confirmation]').fill(data.password);
+        await page.locator('button[type=submit]').click();
+        await page.waitForURL(url => url.pathname !== '/register');
+        assert.equal(new URL(page.url()).pathname, '/onboarding');
+        console.log('Root user registered');
+    } finally {
+        await browser.close();
+    }
+}
+
+if (mode === 'register') {
+    await register();
+    process.exit();
+}
 if (mode === 'seed') await seed();
 await verify();
 if (mode === 'verify') {

@@ -3,7 +3,7 @@
     // page shows (wire:init="load") and on Refresh; search, sort, and paging run in the browser on that list.
     import { onMount } from 'svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import type { ServerLayoutData } from '@/components/server/types';
     import Button from '@/components/ui/Button.svelte';
     import CopyButton from '@/components/ui/CopyButton.svelte';
@@ -16,7 +16,7 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import TablePagination from '@/components/ui/TablePagination.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
-    import { toast } from '@/lib/toast';
+    import { toast, showToast, type ServerToast } from '@/lib/toast';
 
     /** ListDockerImages::summarize(). */
     type DockerImage = {
@@ -104,12 +104,12 @@
     }
 
     async function deleteImage(reference: string): Promise<true> {
-        const body = await requestJson<ImageList & { toast: { type: 'success'; title: string; description: string } }>(urls.delete, {
+        const body = await requestJson<ImageList & { toast: ServerToast }>(urls.delete, {
             method: 'POST',
             data: { reference },
         });
         if (body) {
-            toast(body.toast.type, body.toast.title, body.toast.description);
+            showToast(body.toast);
             if (body.images) {
                 images = body.images;
                 usage = body.usage;

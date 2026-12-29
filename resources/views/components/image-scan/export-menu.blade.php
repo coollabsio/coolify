@@ -9,10 +9,6 @@
 @php
     $countText = number_format($count).' '.str($noun)->plural($count);
     $copy = fn (string $format, string $done) => "close();
-        if (! navigator.clipboard) {
-            Livewire.dispatch('error', ['The clipboard needs HTTPS or localhost.']);
-            return;
-        }
         window.copyTextToClipboard(\$wire.copyList('{$format}'))
             .then(() => Livewire.dispatch('success', [".\Illuminate\Support\Js::from($done)."]))
             .catch(() => Livewire.dispatch('error', ['Could not copy the list.']))";

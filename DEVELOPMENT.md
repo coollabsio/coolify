@@ -208,5 +208,25 @@ After completing these steps, you'll have a fresh development setup.
 ### Adding a New Service
 To add a new service to Coolify, please refer to our documentation: [Adding a New Service](https://coolify.io/docs/get-started/contribute/service)
 
+### Workarounds for Laravel Go
+Temporary code for bugs in `go.laravel.com`. Check this list when you update that module in `backend/go.mod`, and remove a workaround when the release fixes its bug.
+
+#### `CREATE INDEX CONCURRENTLY` hangs in a migration
+- **Issue:** [laravel/go-framework#1034](https://github.com/laravel/go-framework/issues/1034), reported for v0.7.0
+- **Bug:** `db.Migrator` holds its lock in a transaction that stays open for the whole run and keeps a snapshot. PostgreSQL finishes a concurrent index build only when no older snapshot is open, so the migrator and the index build wait for each other forever.
+- **Workarounds**, both in `backend/internal/schema/schema.go`:
+
+  | Code | Prevents | Remove it when |
+  | --- | --- | --- |
+  | `Open` sets `default_query_exec_mode=simple_protocol` | The hang of one `coolify migrate` | Laravel Go takes its lock without keeping a snapshot |
+  | `Migrator.lock` tries to get our own lock each second, before `db.Migrator` starts | The hang of two containers that migrate at the same time | A process that waits for the lock of Laravel Go also keeps no snapshot |
+
+- **Side effect:** The simple protocol writes `[]byte` as `bytea`, so a migration must pass JSON as a string.
+- **After a hang:** If you stop a migration that hangs, PostgreSQL can leave an invalid index. `CREATE INDEX CONCURRENTLY IF NOT EXISTS` skips an invalid index, so drop it before you migrate again. This query lists invalid indexes:
+  ```sql
+  SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;
+  ```
+- **After you remove a workaround:** Run `scripts/test-laravel-go-schema`. For `Migrator.lock`, also start two migrations of the same database at the same time.
+
 ### Development for Documentation
 To contribute to the Coolify documentation, please refer to this guide: [Contributing to the Coolify Documentation](https://coolify.io/docs/get-started/contribute/documentation)

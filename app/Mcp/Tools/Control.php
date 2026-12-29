@@ -195,13 +195,17 @@ class Control extends Tool
             return ['message' => 'Service is already running.'];
         }
 
+        if (ResourceStartActivity::latestRunning($service->uuid) !== null) {
+            throw new \RuntimeException('There is a deployment in progress.');
+        }
+
         if ($action === 'restart') {
             RestartService::dispatch($service, false);
 
             return ['message' => 'Service restart request queued.'];
         }
 
-        StartService::dispatch($service);
+        StartService::dispatch($service, true);
 
         return ['message' => 'Service starting request queued.'];
     }

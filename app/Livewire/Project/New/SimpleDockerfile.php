@@ -5,6 +5,7 @@ namespace App\Livewire\Project\New;
 use App\Actions\Project\NewResource\CreateDockerfileApplication;
 use App\Models\Application;
 use App\Models\Project;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
 
@@ -45,7 +46,11 @@ CMD ["nginx", "-g", "daemon off;"]
         $environment = $project->environments()->where('uuid', $this->parameters['environment_uuid'])->firstOrFail();
         $this->authorize('create', [Application::class, $environment]);
 
-        $application = CreateDockerfileApplication::run($this->dockerfile, $environment, $destination);
+        try {
+            $application = CreateDockerfileApplication::run($this->dockerfile, $environment, $destination);
+        } catch (AuthorizationException $e) {
+            return handleError($e, $this);
+        }
 
         return redirect()->route('project.application.configuration', [
             'application_uuid' => $application->uuid,

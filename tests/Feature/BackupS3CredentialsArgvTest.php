@@ -282,6 +282,7 @@ function s3ArgvTestAssertCurlUpload(Collection $processes, string $backupLocatio
         'url = "https://8.8.8.8/storage/v1/s3/bucket/'.ltrim($backupLocation, '/').'?X-Amz-Signature=presigned"',
         'silent',
         'show-error',
+        'connect-timeout = 10',
         'upload-file = "'.$backupLocation.'"',
         'fail-with-body',
         'output = "/dev/stderr"',

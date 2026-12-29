@@ -11517,7 +11517,7 @@ paths:
                   default: false
                 backup_now:
                   type: boolean
-                  description: 'Whether to trigger backup immediately after creation. Needs a token with the deploy permission.'
+                  description: 'Whether to trigger backup immediately after creation. The message of the answer tells when the backup did not start because the database is not running. Needs a token with the deploy permission.'
                 database_backup_retention_amount_locally:
                   type: integer
                   description: 'Number of backups to retain locally'
@@ -11980,7 +11980,7 @@ paths:
                   description: 'UUIDs of every S3 storage the backup is uploaded to. Replaces the current destinations. When s3_storage_uuid is also sent, it must be in this list and becomes the primary destination; otherwise the first entry is the primary destination.'
                 backup_now:
                   type: boolean
-                  description: 'Whether to take a backup now or not. Needs a token with the deploy permission.'
+                  description: 'Whether to take a backup now or not. The message of the answer tells when the backup did not start because the database is not running. Needs a token with the deploy permission.'
                 enabled:
                   type: boolean
                   description: 'Whether the backup is enabled or not'
@@ -26291,6 +26291,299 @@ paths:
           description: 'Vultr API rate limit exceeded.'
         '502':
           $ref: '#/components/responses/502'
+      security:
+        -
+          bearerAuth: []
+  /workers:
+    get:
+      tags:
+        - Settings
+      summary: 'List Go workers'
+      description: 'List the Go worker nodes of this Coolify instance with their pools and running jobs, the sizes of the Go queues, the next 50 queued and delayed jobs of each queue, and the recurring schedule of the Go scheduler. Without a Go worker, `nodes` is empty and Horizon runs all jobs. Experimental. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: list-workers
+      responses:
+        '200':
+          description: 'Go worker nodes and queues. All times are Unix seconds.'
+          content:
+            application/json:
+              schema:
+                required:
+                  - nodes
+                  - queues
+                  - queued_jobs
+                  - delayed_jobs
+                  - schedule
+                properties:
+                  nodes: { type: array, items: { required: [id, host, version, state, scheduler, started_at, seen_at, pools, jobs], properties: { id: { description: 'Random for each worker process.', type: string }, host: { type: string }, version: { type: string }, state: { type: string, enum: [running, paused, stopping] }, scheduler: { description: 'Whether this process has the scheduler.', type: boolean }, started_at: { type: integer }, seen_at: { description: 'Time of the last report. A node reports every second.', type: integer }, pools: { type: array, items: { required: [name, queues, slots, default_slots, busy], properties: { name: { type: string }, queues: { type: array, items: { type: string } }, slots: { description: 'How many jobs the pool runs at the same time. `busy` can be higher for a time after a change to a lower number.', type: integer }, default_slots: { description: 'The slots from the environment, which a pool without a saved number uses.', type: integer }, busy: { type: integer } }, type: object } }, jobs: { type: array, items: { required: [id, class, queue, attempt, started_at], properties: { id: { type: string }, class: { type: string }, queue: { type: string }, attempt: { type: integer }, started_at: { type: integer } }, type: object } } }, type: object } }
+                  queues: { type: array, items: { required: [name, waiting, delayed, running], properties: { name: { type: string }, waiting: { type: integer }, delayed: { type: integer }, running: { type: integer } }, type: object } }
+                  queued_jobs: { description: 'The next 50 jobs of each queue that wait for a worker, in the order in which the workers take them. `delayed_jobs` has the jobs that start later.', type: array, items: { required: [id, class, queue, queued_at], properties: { id: { type: string }, class: { type: string }, queue: { type: string }, queued_at: { description: 'Null when the job cannot be read.', type: [integer, 'null'] } }, type: object } }
+                  delayed_jobs: { description: 'The next 50 jobs of each queue that no worker can start yet, for example scheduled jobs with a delay and retries. The job that starts first is the first one.', type: array, items: { required: [id, class, queue, queued_at, available_at], properties: { id: { type: string }, class: { type: string }, queue: { type: string }, queued_at: { description: 'Null when the job cannot be read.', type: [integer, 'null'] }, available_at: { description: 'When a worker can start the job.', type: integer } }, type: object } }
+                  schedule: { description: 'The recurring events of the Go scheduler, the next one first. Empty when no Go scheduler runs.', type: array, items: { required: [name, cron, timezone, next_run_at], properties: { name: { description: 'The class of a job, or a command with its options.', type: string }, cron: { type: string }, timezone: { type: string }, next_run_at: { description: 'Null when the cron expression has no next run.', type: [integer, 'null'] } }, type: object } }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+      security:
+        -
+          bearerAuth: []
+  '/workers/{host}/pause':
+    post:
+      tags:
+        - Settings
+      summary: 'Pause a Go worker'
+      description: 'The workers of the host finish their running jobs and take no new one. The worker reports the state `paused` in a few seconds. It is safe to restart when it is paused and has no running jobs. The pause ends with `continue`, after a restart of the worker, or after 7 days. When no other worker runs, all jobs wait. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: pause-worker
+      parameters:
+        -
+          name: host
+          in: path
+          description: 'Host of the worker, as in `GET /workers`.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The worker pauses.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+  '/workers/{host}/continue':
+    post:
+      tags:
+        - Settings
+      summary: 'Continue a Go worker'
+      description: 'The workers of the host take new jobs again. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: continue-worker
+      parameters:
+        -
+          name: host
+          in: path
+          description: 'Host of the worker, as in `GET /workers`.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The worker continues.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+  '/workers/{host}/slots':
+    post:
+      tags:
+        - Settings
+      summary: 'Change the slots of a Go worker'
+      description: 'Change how many jobs a pool of a worker runs at the same time. The worker uses the new number in a few seconds without a restart, and keeps it after a restart. A lower number stops no running job. On a self-hosted instance, the number applies to the pool of each worker. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: set-worker-slots
+      parameters:
+        -
+          name: host
+          in: path
+          description: 'Host of the worker, as in `GET /workers`.'
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required:
+                - pool
+                - slots
+              properties:
+                pool:
+                  description: 'Name of the pool, as in `GET /workers`.'
+                  type: string
+                slots:
+                  description: 'The new number, or null for the number from the environment (`default_slots`).'
+                  type: [integer, 'null']
+                  maximum: 500
+                  minimum: 1
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: 'The number is saved.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          $ref: '#/components/responses/422'
+      security:
+        -
+          bearerAuth: []
+  /workers/failed-jobs:
+    get:
+      tags:
+        - Settings
+      summary: 'List failed jobs'
+      description: 'List the newest 100 background jobs that failed, newest first. Coolify deletes a failed job after one day. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: list-failed-jobs
+      responses:
+        '200':
+          description: 'The failed jobs.'
+          content:
+            application/json:
+              schema:
+                required:
+                  - failed_jobs
+                properties:
+                  failed_jobs: { type: array, items: { required: [uuid, class, error, failed_at], properties: { uuid: { type: string }, class: { type: string }, error: { description: 'The first line of the error.', type: string }, failed_at: { description: 'Unix seconds.', type: integer } }, type: object } }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+      security:
+        -
+          bearerAuth: []
+  '/workers/failed-jobs/{uuid}':
+    get:
+      tags:
+        - Settings
+      summary: 'Get a failed job'
+      description: 'Get one failed background job with its full error. The arguments of the job are not returned, because they can hold secrets. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: get-failed-job
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the failed job.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The failed job.'
+          content:
+            application/json:
+              schema:
+                required:
+                  - uuid
+                  - class
+                  - error
+                  - failed_at
+                  - queue
+                  - tags
+                properties:
+                  uuid: { type: string }
+                  class: { type: string }
+                  error: { description: 'The first line of the error.', type: string }
+                  failed_at: { description: 'Unix seconds.', type: integer }
+                  queue: { description: 'Null when the job did not record its queue.', type: [string, 'null'] }
+                  tags: { description: 'The records of the job, for example `App\Models\Server:0` or `teamId:0`.', type: array, items: { type: string } }
+                  exception: { description: 'The full error with its stack trace. Only with the `read:sensitive` ability.', type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+    delete:
+      tags:
+        - Settings
+      summary: 'Delete a failed job'
+      description: 'Remove a job from the list of failed jobs. It does not run again. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: delete-failed-job
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the failed job.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The job was deleted.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+  '/workers/failed-jobs/{uuid}/retry':
+    post:
+      tags:
+        - Settings
+      summary: 'Retry a failed job'
+      description: 'Queue a failed background job again and remove it from the list of failed jobs. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: retry-failed-job
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the failed job.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The job is in the queue again.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          description: 'The job cannot run again.'
       security:
         -
           bearerAuth: []

@@ -2,14 +2,19 @@
     // livewire/server/index.blade.php: the servers of the current team, as a table or a grid of cards.
     import ClusterGroups, { type ClusterGroupsData } from '@/components/servers/ClusterGroups.svelte';
     import ServerMetricsChart from '@/components/servers/ServerMetricsChart.svelte';
+    import CanvasViewToggle from '@/components/projects/CanvasViewToggle.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import CopyButton from '@/components/ui/CopyButton.svelte';
     import Empty from '@/components/ui/Empty.svelte';
+    import ListSearch from '@/components/ui/ListSearch.svelte';
+    import ListSearchEmpty from '@/components/ui/ListSearchEmpty.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SectionHeading from '@/components/ui/SectionHeading.svelte';
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
     import Dropdown from '@/components/ui/table/Dropdown.svelte';
     import { openPage } from '@/lib/shell.svelte';
+    import { saveListView } from '@/lib/listView';
+    import { requestJson } from '@/lib/http';
 
     type PatchBadge = { label: string; type: StatusBadgeType };
     type ServerRow = {
@@ -50,20 +55,7 @@
 
     // svelte-ignore state_referenced_locally
     let viewMode = $state<ViewMode>(initialViewMode);
-    // Blade: x-model.debounce.150ms. `search` follows the input 150 ms after the last keystroke.
-    let inputValue = $state('');
     let search = $state('');
-    let searchTimer: ReturnType<typeof setTimeout> | undefined;
-    function onSearchInput(): void {
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => (search = inputValue), 150);
-    }
-    function clearSearch(): void {
-        clearTimeout(searchTimer);
-        inputValue = '';
-        search = '';
-    }
-    $effect(() => () => clearTimeout(searchTimer));
 
     const query = $derived(search.trim().toLowerCase());
     const filteredServers = $derived(
@@ -77,16 +69,9 @@
     );
     const visibleUuids = $derived(new Set(filteredServers.map((server) => server.uuid)));
 
-    // Blade: $wire.saveListView('servers', mode) remembers the view in a cookie.
     function setViewMode(mode: ViewMode): void {
         viewMode = mode;
-        const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
-        fetch(urls.saveView, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': token, 'X-Requested-With': 'XMLHttpRequest' },
-            body: JSON.stringify({ view: mode }),
-            keepalive: true,
-        }).catch(() => {});
+        saveListView(urls.saveView, mode);
     }
 
     // Blade: revealedAddresses + $wire.loadServerAddress(uuid). An address is loaded only on reveal or copy, so the
@@ -94,12 +79,7 @@
     let revealedAddresses = $state<Record<string, string | null>>({});
     const isAddressRevealed = (uuid: string): boolean => uuid in revealedAddresses;
     async function loadServerAddress(server: ServerRow): Promise<string | null> {
-        try {
-            const response = await fetch(server.addressUrl, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
-            return response.ok ? ((await response.json()).address ?? null) : null;
-        } catch {
-            return null;
-        }
+        return (await requestJson<{ address?: string | null }>(server.addressUrl))?.address ?? null;
     }
     async function serverAddress(server: ServerRow): Promise<string | null> {
         return isAddressRevealed(server.uuid) ? revealedAddresses[server.uuid] : await loadServerAddress(server);
@@ -139,11 +119,6 @@
         openPatches(url);
     }
 
-    const views: [ViewMode, string, string][] = [
-        ['table', 'Table view', 'unordered-list'],
-        ['grid', 'Grid view', 'grid'],
-    ];
-    const viewItem = 'relative flex h-7.5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12px] font-medium transition-colors text-neutral-400 hover:bg-neutral-100 hover:text-black dark:hover:text-white';
     const dotClass = (type: string): string => (type === 'success' ? 'bg-emerald-500' : type === 'warning' ? 'bg-warning' : 'bg-red-500');
     const hidden = (shown: boolean): string | null => (shown ? null : 'none');
 </script>
@@ -235,40 +210,10 @@
                 iconName="servers" />
         {:else}
             <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div class="relative w-full sm:max-w-sm">
-                    <Reicon name="search"
-                        class="pointer-events-none absolute top-1/2 left-2.5 z-10 size-3.5 -translate-y-1/2 text-neutral-400 dark:text-fg-faint" />
-                    <input bind:value={inputValue} oninput={onSearchInput} type="search" placeholder="Search servers"
-                        class="h-8! w-full rounded-lg! border-neutral-200! bg-white! py-0! pr-8! pl-8! text-[12px]! shadow-none! placeholder:text-neutral-400 focus:border-accent! focus:ring-0! dark:border-white/[0.08]! dark:bg-white/[0.035]! dark:text-fg! dark:placeholder:text-fg-faint">
-                    <button style:display={hidden(!!search)} onclick={clearSearch} type="button"
-                        class="absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg"
-                        aria-label="Clear search">
-                        <Reicon name="x" class="size-3" />
-                    </button>
-                </div>
+                <ListSearch placeholder="Search servers" bind:search clearIcon />
 
                 <div class="flex flex-wrap items-center gap-3 sm:justify-end">
-                    <!-- components/canvas-view-toggle.blade.php -->
-                    <div class="view-toggle">
-                        <span class="flex w-7.5 shrink-0">
-                            {#each views as [mode, label, icon] (mode)}
-                                <button type="button" onclick={() => setViewMode(mode)} style:display={hidden(viewMode !== mode)}
-                                    class="{viewItem} w-7.5 justify-center px-0!"
-                                    title={label} aria-label={label}>
-                                    <Reicon name={icon} class="size-3.5" />
-                                </button>
-                            {/each}
-                        </span>
-                        <AppLink href={urls.canvas}
-                            class={viewItem} title="Canvas view (experimental): see everything and how it connects">
-                            <Reicon name="deploy-canvas" class="size-3.5" />
-                            Canvas
-                            <span
-                                class="ml-0.5 inline-flex items-center rounded-full bg-coollabs px-1.5 py-px text-[10px] leading-4 font-semibold text-white">
-                                Try it
-                            </span>
-                        </AppLink>
-                    </div>
+                    <CanvasViewToggle {viewMode} canvasUrl={urls.canvas} onchange={setViewMode} />
                 </div>
             </div>
 
@@ -396,12 +341,9 @@
                 {/each}
             </div>
 
-            <div style:display={hidden(filteredServers.length === 0)}
-                class="flex min-h-52 flex-col items-center justify-center rounded-xl border border-neutral-200 bg-white px-6 text-center dark:border-white/[0.08] dark:bg-white/[0.05]">
-                <Reicon name="search" class="mb-3 size-6 text-neutral-300 dark:text-fg-faint" />
-                <p class="text-[13px] font-medium">No matching servers</p>
-                <p class="mt-1 text-[12px] text-neutral-500 dark:text-fg-dim">Try a different search.</p>
-            </div>
+            {#if filteredServers.length === 0}
+                <ListSearchEmpty title="No matching servers" />
+            {/if}
         {/if}
     </div>
 </div>

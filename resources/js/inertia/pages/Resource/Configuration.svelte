@@ -8,7 +8,7 @@
     import ResourceLayout from '@/components/resource/ResourceLayout.svelte';
     import TemplateUpdateBanner from '@/components/resource/TemplateUpdateBanner.svelte';
     import type { SectionRefresh, SectionResource } from '@/components/resource/section';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import type { ResourceLayoutData } from '@/components/resource/types';
 
     type SectionComponent = Component<{ resource: SectionResource; sectionProps: never; refresh: SectionRefresh }>;
@@ -106,6 +106,9 @@
         return key ? modules[key] : undefined;
     }
 
+    // The sections that show the state of the containers.
+    const statusProps = $derived(['DatabaseGeneral', 'Servers', 'ServiceConfiguration'].includes(section.component ?? '') ? ['sectionProps'] : []);
+
     // The component of the current route. It renders only with the props of its own route.
     let loaded = $state<{ routeName: string; component: SectionComponent } | null>(null);
 
@@ -144,7 +147,7 @@
         </ClusterResourceLayout>
     {/key}
 {:else}
-    <ResourceLayout {layout} banner={layout.templateUpdate ? templateBanner : undefined}>
+    <ResourceLayout {layout} {statusProps} banner={layout.templateUpdate ? templateBanner : undefined}>
         <div class="min-w-0">
             {@render sectionContent()}
         </div>

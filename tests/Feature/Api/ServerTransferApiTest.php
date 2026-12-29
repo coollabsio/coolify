@@ -18,6 +18,7 @@ use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\ServerTransfer\ServerTransferClaimer;
 use App\Services\ServerTransfer\ServerTransferExporter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -450,6 +451,39 @@ describe('POST /api/v1/servers/import claim', function () {
             ->and($server->settings->sentinel_token)->not->toBeEmpty();
     });
 
+    test('a server that this instance cannot claim stays an archive, and the next import replaces it', function () {
+        $export = transferExportForApiTest($this->server);
+        data_set($export, 'source_instance.url', 'https://coolify-source.test');
+        $this->application->forceDelete();
+        $this->server->forceDelete();
+        $this->privateKey->delete();
+        $uuid = $export['server']['uuid'];
+
+        Process::fake(['*' => Process::result(errorOutput: 'Connection refused', exitCode: 255)]);
+        $this->withHeaders(transferHeaders($this->sensitiveToken))
+            ->postJson('/api/v1/servers/import', ['bundle' => $export])
+            ->assertCreated()
+            ->assertJsonPath('claimed', false);
+
+        $server = Server::where('uuid', $uuid)->first();
+        expect($server->settings->force_disabled)->toBeTrue()
+            ->and((bool) $server->settings->is_sentinel_enabled)->toBeFalse();
+        Queue::assertNotPushed(ValidateAndInstallServerJob::class);
+        $this->withHeaders(transferHeaders($this->sensitiveToken))
+            ->getJson("/api/v1/servers/{$uuid}/transfer")
+            ->assertOk()
+            ->assertJsonPath('transfer.status', 'transferred')
+            ->assertJsonPath('transfer.export_id', $export['export_id'])
+            ->assertJsonPath('transfer.target_instance_url', 'https://coolify-source.test');
+
+        Process::fake();
+        $this->withHeaders(transferHeaders($this->sensitiveToken))
+            ->postJson('/api/v1/servers/import', ['bundle' => $export])
+            ->assertCreated()
+            ->assertJsonPath('claimed', true);
+        expect(Server::where('uuid', $uuid)->sole()->settings->force_disabled)->toBeFalse();
+    });
+
     test('claim endpoint is removed', function () {
         $this->withHeaders(transferHeaders($this->sensitiveToken))
             ->postJson("/api/v1/servers/{$this->server->uuid}/claim")
@@ -480,6 +514,57 @@ describe('POST /api/v1/servers/{uuid}/transfer/complete', function () {
             ->and(data_get($server->server_metadata, 'transfer.status'))->toBe('transferred')
             ->and(data_get($server->server_metadata, 'transfer.export_id'))->toBe('exp-123')
             ->and(data_get($server->server_metadata, 'transfer.target_instance_url'))->toBe('https://8.8.8.8');
+    });
+});
+
+describe('POST /api/v1/servers/{uuid}/transfer/complete for a server that was transferred already', function () {
+    beforeEach(function () {
+        $this->complete = fn (array $body) => $this->withHeaders(transferHeaders($this->sensitiveToken))
+            ->postJson("/api/v1/servers/{$this->server->uuid}/transfer/complete", $body)
+            ->assertOk();
+        $this->transfer = fn (): array => $this->server->fresh()->server_metadata['transfer'];
+        $this->travelTo('2026-01-02 03:04:05');
+    });
+
+    test('keeps the saved values when the request has no address', function (array $body) {
+        ($this->complete)(['export_id' => 'exp-123', 'target_instance_url' => 'https://8.8.8.8']);
+        $this->travel(1)->hours();
+
+        ($this->complete)($body);
+
+        expect(($this->transfer)())->toMatchArray([
+            'status' => 'transferred',
+            'export_id' => 'exp-123',
+            'target_instance_url' => 'https://8.8.8.8',
+            'transferred_at' => '2026-01-02T03:04:05+00:00',
+        ]);
+    })->with(['empty body' => [[]], 'null' => [['target_instance_url' => null, 'export_id' => null]], 'empty text' => [['target_instance_url' => '']]]);
+
+    test('replaces the address with a new one', function () {
+        ($this->complete)(['export_id' => 'exp-123', 'target_instance_url' => 'https://8.8.8.8']);
+
+        ($this->complete)(['target_instance_url' => 'https://8.8.4.4']);
+
+        expect(($this->transfer)())->toMatchArray(['export_id' => 'exp-123', 'target_instance_url' => 'https://8.8.4.4']);
+    });
+
+    test('does not trust the address of an owner marker because of a request without an address', function () {
+        app(ServerTransferClaimer::class)->markTransferred($this->server, targetInstanceUrl: 'https://marker.example.com', fromOwnerMarker: true);
+
+        ($this->complete)([]);
+        expect(($this->transfer)())->toMatchArray(['target_instance_url' => 'https://marker.example.com', 'claimed_by_marker' => true]);
+
+        ($this->complete)(['target_instance_url' => 'https://8.8.8.8']);
+        expect(($this->transfer)())->toMatchArray(['target_instance_url' => 'https://8.8.8.8', 'claimed_by_marker' => false]);
+    });
+
+    test('does not use the address of an earlier transfer after this instance took the server back', function () {
+        ($this->complete)(['target_instance_url' => 'https://8.8.8.8']);
+        app(ServerTransferClaimer::class)->claim($this->server->fresh());
+
+        ($this->complete)([]);
+
+        expect(($this->transfer)()['target_instance_url'])->toBeNull();
     });
 });
 
@@ -772,4 +857,18 @@ test('the import check lists the system-wide git sources that this instance does
         ->assertJsonPath('missing_system_sources.gitlab', ['other-missing']);
 
     fclose($listener);
+});
+
+test('a database error during an import shows no query', function () {
+    $export = transferExportForApiTest($this->server);
+    $this->application->forceDelete();
+    $this->server->forceDelete();
+    $this->privateKey->delete();
+    Server::creating(fn () => Server::query()->from('missing_table')->where('name', 'private-value')->get());
+
+    $response = $this->withHeaders(transferHeaders($this->sensitiveToken))
+        ->postJson('/api/v1/servers/import', ['bundle' => $export, 'dry_run' => false, 'preserve_uuids' => true, 'adopt_mode' => true])
+        ->assertUnprocessable();
+
+    expect($response->getContent())->toContain('A database error occurred')->not->toContain('missing_table')->not->toContain('private-value');
 });

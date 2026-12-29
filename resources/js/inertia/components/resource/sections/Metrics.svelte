@@ -2,12 +2,12 @@
     // livewire/project/shared/metrics.blade.php (Sections\MetricsSection): the CPU and memory charts of an application
     // or a database. The series load from `urls.data` at once, on a new time range, and every 5 s (ranges up to one
     // hour) or 60 s while live refresh is on (Livewire Metrics::pollSeconds()).
-    import { untrack, type Snippet } from 'svelte';
+    import type { Snippet } from 'svelte';
     import LiveToggle from '@/components/analytics/LiveToggle.svelte';
     import MetricChartCard from '@/components/charts/MetricChartCard.svelte';
     import { formatPercent, type ValueFormatter } from '@/components/charts/format';
+    import { cpuColor, intervalOptions, metricsLoader, ramColor } from '@/components/charts/metricsLoader.svelte';
     import type { ChartSeries, MetricPoint } from '@/components/charts/types';
-    import { requestJson } from '@/components/server/api';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import ExternalLink from '@/components/ui/ExternalLink.svelte';
@@ -30,13 +30,8 @@
     } = $props();
 
     const chartId = 'metrics';
-    // layouts/base.blade.php cpuColor and ramColor.
-    const cpuColor = '#1e90ff';
-    const ramColor = '#00ced1';
     const formatMemory: ValueFormatter = (value) => (value >= 1024 ? `${Number((value / 1024).toFixed(1))} GB` : `${Math.round(value)} MB`);
 
-    let interval = $state(5);
-    let live = $state(true);
     let data = $state<{ cpu: MetricPoint[] | null; memory: MetricPoint[] | null } | null>(null);
     // Docker Compose applications (Livewire $containers, $containersLoaded, $container): the running containers.
     let containerOptions = $state<{ value: string; label: string }[]>([]);
@@ -44,7 +39,6 @@
     let container = $state<string | null>(null);
 
     const running = $derived(sectionProps.state === 'running');
-    const pollSeconds = $derived(live ? (interval <= 60 ? 5 : 60) : null);
 
     const series = $derived.by(() => {
         if (!data) {
@@ -56,80 +50,34 @@
         } satisfies Record<string, ChartSeries[]>;
     });
 
-    /**
-     * Livewire Metrics::loadData(). The server reads once per refresh period (Livewire pollData()): a throttled poll
-     * keeps the shown data, and a throttled first read or range change tries once more when the period ends.
-     */
-    async function loadData(retryWhenThrottled = true): Promise<void> {
-        const requested = interval;
-        const requestedContainer = container;
-        const search = new URLSearchParams({ ...query, interval: String(requested) });
-        if (requestedContainer !== null) {
-            search.set('container', requestedContainer);
-        }
-        type Series = { cpu?: MetricPoint[] | null; memory?: MetricPoint[] | null; containers?: { value: string; label: string }[]; container?: string | null };
-        const next = await requestJson<Series | { throttled: true; retryAfter: number }>(`${sectionProps.urls.data}?${search}`);
-        if (next && 'throttled' in next) {
-            if (retryWhenThrottled) {
-                setTimeout(() => requested === interval && requestedContainer === container && loadData(false), next.retryAfter * 1000);
+    type Series = { cpu?: MetricPoint[] | null; memory?: MetricPoint[] | null; containers?: { value: string; label: string }[]; container?: string | null };
+
+    const metrics = metricsLoader<Series>(
+        () => running,
+        (interval) => {
+            const search = new URLSearchParams({ ...query, interval: String(interval) });
+            if (container !== null) {
+                search.set('container', container);
             }
-            return;
-        }
-        if (!next) {
-            return;
-        }
-        if (next.containers !== undefined) {
-            containerOptions = next.containers;
-            containersLoaded = true;
-            container = next.container ?? container;
-        }
-        if (next.cpu !== undefined || next.memory !== undefined) {
-            data = { cpu: next.cpu ?? null, memory: next.memory ?? null };
-        }
-    }
+
+            return `${sectionProps.urls.data}?${search}`;
+        },
+        (next) => {
+            if (next.containers !== undefined) {
+                containerOptions = next.containers;
+                containersLoaded = true;
+                container = next.container ?? container;
+            }
+            if (next.cpu !== undefined || next.memory !== undefined) {
+                data = { cpu: next.cpu ?? null, memory: next.memory ?? null };
+            }
+        },
+    );
 
     function changeContainer(value: unknown): Promise<void> {
         container = String(value);
-        return loadData();
+        return metrics.load();
     }
-
-    // x-init="$wire.loadData()".
-    $effect(() => {
-        if (running) {
-            untrack(() => loadData());
-        }
-    });
-
-    // wire:poll.{pollSeconds}s="pollData".
-    $effect(() => {
-        const seconds = pollSeconds;
-        if (!running || seconds === null) {
-            return;
-        }
-        const timer = setInterval(() => {
-            if (document.visibilityState === 'visible') {
-                loadData(false);
-            }
-        }, seconds * 1000);
-        return () => clearInterval(timer);
-    });
-
-    /** Livewire updatedInterval() and setInterval(). */
-    function changeInterval(value: unknown): Promise<void> {
-        interval = Number(value);
-        live = interval <= 60;
-        return loadData();
-    }
-
-    const intervalOptions = [
-        { value: 5, label: 'Last 5 minutes' },
-        { value: 10, label: 'Last 10 minutes' },
-        { value: 30, label: 'Last 30 minutes' },
-        { value: 60, label: 'Last hour' },
-        { value: 720, label: 'Last 12 hours' },
-        { value: 10080, label: 'Last week' },
-        { value: 43200, label: 'Last 30 days' },
-    ];
 </script>
 
 <div class="flex flex-col gap-6">
@@ -153,13 +101,12 @@
     {:else}
         <SettingsSection id="metrics-overview-section" title="Metrics" {helper}>
             {#snippet actions()}
-                <!-- Livewire updatedLive(): turning live on refreshes at once. -->
-                <LiveToggle bind:live storageKey="resource-metrics-live" onchange={(value) => value && loadData()} />
+                <LiveToggle bind:live={metrics.live} storageKey="resource-metrics-live" onchange={metrics.onLiveChange} />
             {/snippet}
             {#if target}
                 <div class="grid max-w-2xl gap-4 sm:grid-cols-2">
                     {@render target()}
-                    <Listbox id="interval" label="Time range" value={interval} options={intervalOptions} onchange={changeInterval} />
+                    <Listbox id="interval" label="Time range" value={metrics.interval} options={intervalOptions} onchange={metrics.changeInterval} />
                 </div>
             {:else}
             <div class="flex flex-wrap gap-4">
@@ -169,7 +116,7 @@
                     </div>
                 {/if}
                 <div class="w-full max-w-xs">
-                    <Listbox id="interval" label="Time range" value={interval} options={intervalOptions} onchange={changeInterval} />
+                    <Listbox id="interval" label="Time range" value={metrics.interval} options={intervalOptions} onchange={metrics.changeInterval} />
                 </div>
             </div>
             {/if}

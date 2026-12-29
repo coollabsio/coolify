@@ -2,12 +2,13 @@
     // livewire/project/shared/resource-limits.blade.php (Sections\ResourceLimitsSection): the CPU and memory limits
     // of an application or database.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import Input from '@/components/ui/Input.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { formState } from '@/lib/formState.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     type LimitsForm = {
         limitsCpus: string | null;
@@ -24,22 +25,11 @@
         sectionProps: { canUpdate: boolean; form: LimitsForm; url: string };
     } = $props();
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<LimitsForm>({ ...sectionProps.form });
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<LimitsForm>({ ...sectionProps.form });
+    const { form, isDirty, isFormDirty, load } = formState(() => sectionProps.form);
     let saving = $state(false);
 
-    $effect.pre(() => {
-        const next = sectionProps.form;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
-    });
+    onPropReload('sectionProps', () => load());
 
-    const isDirty = (field: keyof LimitsForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived((Object.keys(form) as (keyof LimitsForm)[]).some(isDirty));
     const disabled = $derived(!sectionProps.canUpdate);
 
     async function save(): Promise<void> {
@@ -50,7 +40,7 @@
         const result = await sectionRequest<{ form?: LimitsForm }>(sectionProps.url, sent, { reload: [] });
         saving = false;
         if (result.body?.form) {
-            form = { ...result.body.form };
+            Object.assign(form, result.body.form);
         } else if (result.ok) {
             router.reload({ only: ['sectionProps'] });
         }
@@ -58,7 +48,7 @@
 </script>
 
 <form onsubmit={(event) => { event.preventDefault(); save(); }} class="application-settings-form flex flex-col gap-6">
-    <UnsavedBar dirty={formDirty} {saving} onsave={save} />
+    <UnsavedBar dirty={isFormDirty()} {saving} onsave={save} />
 
     <SettingsSection id="cpu-limits-section" title="CPU"
         helper="Limit CPU capacity, affinity, and scheduling priority for this container.">

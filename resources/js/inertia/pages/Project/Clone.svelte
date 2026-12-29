@@ -8,7 +8,7 @@
     import Input from '@/components/ui/Input.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
-    import { toast } from '@/lib/toast';
+    import { sendJson, showAnswer } from '@/lib/http';
 
     type CloneType = 'environment' | 'project';
 
@@ -38,28 +38,12 @@
     /** Livewire clone($type). */
     async function clone(type: CloneType): Promise<true> {
         cloning = type;
-        try {
-            const response = await fetch(props.cloneUrl, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    Accept: 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-                },
-                body: JSON.stringify({ type, newName, selectedDestination, cloneVolumeData }),
-            });
-            const body = (await response.json().catch(() => ({}))) as { redirect?: string; message?: string };
-            if (response.ok && body.redirect) {
-                router.visit(body.redirect);
-            } else {
-                toast('error', 'Error', body.message ?? 'Something went wrong.');
-            }
-        } catch {
-            toast('error', 'Error', 'Something went wrong.');
-        } finally {
-            cloning = null;
+        const answer = await sendJson<{ redirect?: string }>(props.cloneUrl, { method: 'POST', data: { type, newName, selectedDestination, cloneVolumeData } });
+        cloning = null;
+        if (answer.ok && answer.body?.redirect) {
+            router.visit(answer.body.redirect);
+        } else {
+            showAnswer(answer);
         }
         return true;
     }

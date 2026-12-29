@@ -2,7 +2,6 @@
     // livewire/project/database/health.blade.php (Sections\DatabaseHealthCheckSection): the Docker healthcheck of a
     // standalone database.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Input from '@/components/ui/Input.svelte';
@@ -10,6 +9,8 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { formState } from '@/lib/formState.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     type HealthForm = {
         healthCheckEnabled: boolean;
@@ -24,24 +25,13 @@
         sectionProps: { canUpdate: boolean; form: HealthForm; urls: { save: string; toggle: string } };
     } = $props();
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<HealthForm>({ ...sectionProps.form });
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<HealthForm>({ ...sectionProps.form });
+    const { form, snapshot, isDirty, isFormDirty, load } = formState(() => sectionProps.form);
     let saving = $state(false);
     let toggling = $state(false);
     let errors = $state<Partial<Record<keyof HealthForm, string>>>({});
 
-    $effect.pre(() => {
-        const next = sectionProps.form;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
-    });
+    onPropReload('sectionProps', () => load());
 
-    const isDirty = (field: keyof HealthForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived((Object.keys(form) as (keyof HealthForm)[]).some(isDirty));
     const disabled = $derived(!sectionProps.canUpdate);
 
     /** A failed validation answers `fieldErrors` and keeps the input; a save reloads the section and the checker. */
@@ -81,7 +71,7 @@
 {/snippet}
 
 <form onsubmit={(event) => { event.preventDefault(); save(); }} class="application-settings-form flex flex-col gap-6">
-    <UnsavedBar dirty={formDirty} {saving} onsave={save} />
+    <UnsavedBar dirty={isFormDirty()} {saving} onsave={save} />
 
     <SettingsSection title="Healthcheck" description="Define how Docker checks this database and reports its health." {actions}>
         {#if !snapshot.healthCheckEnabled}

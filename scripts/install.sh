@@ -10,6 +10,7 @@
 ## DOCKER_POOL_FORCE_OVERRIDE - Force override Docker address pool configuration, also when Docker must restart with running containers (default: false)
 ## AUTOUPDATE - Set to "false" to disable auto-updates
 ## REGISTRY_URL - Custom registry URL for Docker images (default: docker.io)
+## DB_CONNECTION - Database of a new installation: "pgsql", or "sqlite" for files without a PostgreSQL and a Redis container. SQLite needs a Coolify image without PHP (default: pgsql)
 
 ## Arguments that can be passed:
 ## --preview or --nightly - Install the newest version of the preview or nightly channel and switch the instance to that update channel
@@ -279,6 +280,15 @@ echo "Source code: https://github.com/coollabsio/coolify/blob/v4.x/scripts/insta
 ROOT_USERNAME=${ROOT_USERNAME:-}
 ROOT_USER_EMAIL=${ROOT_USER_EMAIL:-}
 ROOT_USER_PASSWORD=${ROOT_USER_PASSWORD:-}
+
+DB_CONNECTION=${DB_CONNECTION:-}
+case "$DB_CONNECTION" in
+"" | pgsql | sqlite) ;;
+*)
+    echo "ERROR: DB_CONNECTION must be pgsql or sqlite, not '$DB_CONNECTION'."
+    exit 1
+    ;;
+esac
 
 if [ -n "${REGISTRY_URL+x}" ]; then
     echo "Using registry URL from environment variable: $REGISTRY_URL"
@@ -939,6 +949,20 @@ step_done
 
 step_start "Setting up environment variables"
 
+# An installation keeps its database. Only a new one can select it.
+INSTALLED_DATABASE=""
+if [ -f /data/coolify/sqlite/coolify.sqlite ]; then
+    INSTALLED_DATABASE="sqlite"
+# Not "grep -q": it ends at the first match, and pipefail then reports a failure when docker still writes.
+elif [ -n "$(docker volume ls | grep coolify-db)" ]; then
+    INSTALLED_DATABASE="pgsql"
+fi
+if [ -n "$INSTALLED_DATABASE" ] && [ -n "$DB_CONNECTION" ] && [ "$DB_CONNECTION" != "$INSTALLED_DATABASE" ]; then
+    echo " - ERROR: This installation uses DB_CONNECTION=$INSTALLED_DATABASE, and Coolify cannot move its data to $DB_CONNECTION. Run the installer without DB_CONNECTION."
+    exit 1
+fi
+DB_CONNECTION="${INSTALLED_DATABASE:-$DB_CONNECTION}"
+
 if [ -f "$ENV_FILE" ]; then
     # If .env exists, create backup
     echo " - Creating backup of existing .env file to .env-$DATE"
@@ -1003,6 +1027,13 @@ quote_env_value() {
     esac
 }
 
+if [ "$DB_CONNECTION" = "sqlite" ]; then
+    set_env_var "DB_CONNECTION" "sqlite"
+    set_env_var "DB_DATABASE" "/var/www/html/storage/app/sqlite/coolify.sqlite"
+elif [ "$DB_CONNECTION" = "pgsql" ] && grep -q '^DB_CONNECTION=sqlite$' "$ENV_FILE"; then
+    # An earlier run with SQLite failed before it created a database
+    sed -i -e '/^DB_CONNECTION=/d' -e '/^DB_DATABASE=/d' "$ENV_FILE"
+fi
 update_env_var "APP_ID" "$(openssl rand -hex 16)"
 update_env_var "APP_KEY" "base64:$(openssl rand -base64 32)"
 # update_env_var "DB_USERNAME" "$(openssl rand -hex 16)" # Causes issues: database "random-user" does not exist
@@ -1064,11 +1095,11 @@ if [ ! -f ~/.ssh/authorized_keys ]; then
     chmod 600 ~/.ssh/authorized_keys
 fi
 
-set +e
-IS_COOLIFY_VOLUME_EXISTS=$(docker volume ls | grep coolify-db | wc -l)
-set -e
+if grep -q '^DB_CONNECTION=sqlite$' "$ENV_FILE"; then
+    create_data_directory /data/coolify/sqlite
+fi
 
-if [ "$IS_COOLIFY_VOLUME_EXISTS" -eq 0 ]; then
+if [ -z "$INSTALLED_DATABASE" ]; then
     echo " - Generating SSH key."
     SSH_KEY_DETAIL="generated new key"
     test -f /data/coolify/ssh/keys/id.$CURRENT_USER@host.docker.internal && rm -f /data/coolify/ssh/keys/id.$CURRENT_USER@host.docker.internal
@@ -1085,7 +1116,11 @@ set_coolify_directory_permissions
 log "SSH key check completed"
 step_done "$SSH_KEY_DETAIL"
 
-step_start "Pulling images" "coolify · postgres · redis · helper"
+IMAGE_NAMES="coolify · postgres · redis · helper"
+if grep -q '^DB_CONNECTION=sqlite$' "$ENV_FILE"; then
+    IMAGE_NAMES="coolify · helper"
+fi
+step_start "Pulling images" "$IMAGE_NAMES"
 # fd 3 is closed so the detached container restart in upgrade.sh does not hold the terminal open
 if [[ $- == *x* ]]; then
     bash -x /data/coolify/source/upgrade.sh "${LATEST_VERSION:-latest}" "${LATEST_HELPER_VERSION:-latest}" "${REGISTRY_URL:-docker.io}" "true" 3>&-
@@ -1240,7 +1275,7 @@ if [ -n "$ROOT_USER_ERRORS" ]; then
     printf '  %sRun the installer again with corrected ROOT_USER_* values. Registration in the browser stays closed while they are set.%s\n' "$C_YELLOW" "$C_RESET" >&3
     printf '  %sRequirements: https://coolify.io/docs/start-with-self-hosted#_1-root-user%s\n' "$C_YELLOW" "$C_RESET" >&3
 fi
-if [ "$IS_COOLIFY_VOLUME_EXISTS" -eq 0 ] && { [ -z "$ROOT_USER_EMAIL" ] || [ -z "$ROOT_USER_PASSWORD" ]; }; then
+if [ -z "$INSTALLED_DATABASE" ] && { [ -z "$ROOT_USER_EMAIL" ] || [ -z "$ROOT_USER_PASSWORD" ]; }; then
     printf '\n  %s! Create the root account within 10 minutes. If the time ends, run %sdocker restart coolify%s%s and try again.%s\n' "$C_YELLOW" "$C_BOLD" "$C_RESET" "$C_YELLOW" "$C_RESET" >&3
 fi
 printf '\n  %s! Back up %s/data/coolify/source/.env%s%s to a safe place outside this server (e.g. a password manager).%s\n' "$C_YELLOW" "$C_BOLD" "$C_RESET" "$C_YELLOW" "$C_RESET" >&3

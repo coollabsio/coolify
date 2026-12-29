@@ -4,6 +4,7 @@
     // keys", and the "Edit Private Key" dialog (components/security/PrivateKeyEditor.svelte).
     import { router } from '@inertiajs/svelte';
     import { postAction } from '@/components/security/api';
+    import NewKeyMenu, { type GeneratedKeyType } from '@/components/security/NewKeyMenu.svelte';
     import PrivateKeyCreateForm, { type PrivateKeyCreateProps } from '@/components/security/PrivateKeyCreateForm.svelte';
     import PrivateKeyEditor from '@/components/security/PrivateKeyEditor.svelte';
     import SecurityLayout, { type SecurityLayoutData } from '@/components/security/SecurityLayout.svelte';
@@ -14,8 +15,6 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import type { ConfirmationPayload } from '@/lib/confirmation';
-    import { clickOutside } from '@/lib/shell.svelte';
-    import { cubicBezier } from '@/lib/transitions';
 
     type PrivateKeyRow = { uuid: string; name: string; description: string | null; canView: boolean; isWeak: boolean; isOnlyGithubAppKey: boolean; isInUse: boolean; editorUrl: string };
 
@@ -25,19 +24,11 @@
         create: PrivateKeyCreateProps | null;
     } = $props();
 
-    let menuOpen = $state(false);
     let manualOpen = $state(false);
     let editing = $state<PrivateKeyRow | null>(null);
     let editorOpen = $state(false);
 
-    // x-transition.origin.top.right: scale 95% and fade, 150 ms in, 75 ms out.
-    const easing = cubicBezier(0.4, 0, 0.2, 1);
-    function menuTransition(_node: Element, { duration }: { duration: number }) {
-        return { duration, easing, css: (t: number) => `opacity: ${t}; transform: scale(${0.95 + 0.05 * t}); transform-origin: top right;` };
-    }
-
-    function generate(type: 'ed25519' | 'rsa' | 'mldsa44-ed25519'): void {
-        menuOpen = false;
+    function generate(type: GeneratedKeyType): void {
         if (create) {
             router.post(create.generateUrl, { type }, { preserveScroll: true, preserveState: true, only: ['privateKeys'] });
         }
@@ -74,44 +65,18 @@
                     {/snippet}
                 </ModalConfirmation>
 
-                <div class="relative" use:clickOutside={() => (menuOpen = false)}>
-                    <button type="button" onclick={() => (menuOpen = !menuOpen)}
-                        class="button whitespace-nowrap button-highlighted"
-                        aria-haspopup="menu" aria-expanded={menuOpen}>
-                        <Reicon name="plus" class="size-3.5" />
-                        <span class="max-sm:hidden">New private key</span>
-                        <span class="sm:hidden">New key</span>
-                        <Reicon name="chevron-down" class="size-3 opacity-55" />
-                    </button>
-
-                    {#if menuOpen}
-                        <div role="menu" in:menuTransition={{ duration: 150 }} out:menuTransition={{ duration: 75 }}
-                            class="listbox-panel left-auto! right-0! z-[90]! w-64! min-w-64!">
-                            <button type="button" class="listbox-option justify-start! gap-2.5!" onclick={() => generate('ed25519')} role="menuitem">
-                                <Reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
-                                Generate ED25519
-                            </button>
-                            <button type="button" class="listbox-option justify-start! gap-2.5!" onclick={() => generate('rsa')} role="menuitem">
-                                <Reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
-                                Generate RSA
-                            </button>
-                            <button type="button" class="listbox-option justify-start! gap-2.5!" onclick={() => generate('mldsa44-ed25519')} role="menuitem">
-                                <Reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
-                                Generate ML-DSA
-                                <span class="ml-auto text-xs text-neutral-500 dark:text-fg-dim">post quantum</span>
-                            </button>
-                            <div class="relative h-auto w-auto">
-                                <div>
-                                    <button type="button" onclick={() => { menuOpen = false; manualOpen = true; }}
-                                        class="listbox-option justify-start! gap-2.5!" role="menuitem">
-                                        <Reicon name="plus" class="size-3.5 shrink-0 opacity-70" />
-                                        Add manually
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    {/if}
-                </div>
+                <NewKeyMenu ongenerate={generate} onmanual={() => (manualOpen = true)}>
+                    {#snippet trigger(open, toggle)}
+                        <button type="button" onclick={toggle}
+                            class="button whitespace-nowrap button-highlighted"
+                            aria-haspopup="menu" aria-expanded={open}>
+                            <Reicon name="plus" class="size-3.5" />
+                            <span class="max-sm:hidden">New private key</span>
+                            <span class="sm:hidden">New key</span>
+                            <Reicon name="chevron-down" class="size-3 opacity-55" />
+                        </button>
+                    {/snippet}
+                </NewKeyMenu>
             {/if}
         {/snippet}
 

@@ -2,7 +2,8 @@
     // livewire/destination/show.blade.php (Livewire\Destination\Show): "General" (the name) and "Danger Zone".
     // DestinationShowController answers the save and the delete.
     import SettingsLayout, { type SettingsLayoutData } from '@/components/destination/SettingsLayout.svelte';
-    import { requestJson, showToasts, type ServerToast } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
+    import { showToasts, type ServerToast } from '@/lib/toast';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import DangerZone from '@/components/ui/DangerZone.svelte';

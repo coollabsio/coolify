@@ -13,13 +13,12 @@
 
 <script lang="ts">
     // livewire/server/new/by-ip.blade.php (Livewire\Server\New\ByIp): "Connect a server" with SSH details.
+    import NewKeyMenu, { type GeneratedKeyType } from '@/components/security/NewKeyMenu.svelte';
     import Collapsible from '@/components/ui/Collapsible.svelte';
     import Input from '@/components/ui/Input.svelte';
     import Listbox, { type ListboxValue } from '@/components/ui/Listbox.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
-    import { clickOutside } from '@/lib/shell.svelte';
-    import { cubicBezier } from '@/lib/transitions';
     import { requestCreate } from './api';
     import ImageScanningSection from './ImageScanningSection.svelte';
     import PrivateKeyCreateModal, { type PrivateKeysAnswer } from './PrivateKeyCreateModal.svelte';
@@ -46,14 +45,7 @@
     let scanImages = $state<ListboxValue>(manual.defaults.scanImages);
     let errors = $state<Record<string, string>>({});
     let submitting = $state(false);
-    let menuOpen = $state(false);
     let manualKeyOpen = $state(false);
-
-    // x-transition.origin.top.right: scale 95% and fade, 150 ms in, 75 ms out.
-    const easing = cubicBezier(0.4, 0, 0.2, 1);
-    function menuTransition(_node: Element, { duration }: { duration: number }) {
-        return { duration, easing, css: (t: number) => `opacity: ${t}; transform: scale(${0.95 + 0.05 * t}); transform-origin: top right;` };
-    }
 
     // handlePrivateKeyCreated(): the new list, the new key selected, and no private key error.
     function keyCreated(answer: PrivateKeysAnswer): void {
@@ -63,8 +55,7 @@
         errors = others;
     }
 
-    async function generate(type: 'ed25519' | 'rsa' | 'mldsa44-ed25519'): Promise<void> {
-        menuOpen = false;
+    async function generate(type: GeneratedKeyType): Promise<void> {
         const answer = await requestCreate<Partial<PrivateKeysAnswer>>(manual.urls.privateKeyGenerate, { data: { type } });
         if (answer?.privateKeys && answer.selectedId !== undefined) {
             keyCreated({ privateKeys: answer.privateKeys, selectedId: answer.selectedId });
@@ -123,40 +114,16 @@
                             placeholder="Select a private key" options={privateKeys} />
                     </div>
                     {#if manual.canCreatePrivateKey}
-                        <div class="relative shrink-0" use:clickOutside={() => (menuOpen = false)}>
-                            <button type="button" class="button" onclick={() => (menuOpen = !menuOpen)}
-                                aria-haspopup="menu" aria-expanded={menuOpen}>
-                                <Reicon name="plus" class="size-3.5" />
-                                New key
-                                <Reicon name="chevron-down" class="size-3 opacity-55" />
-                            </button>
-                            {#if menuOpen}
-                                <div role="menu" in:menuTransition={{ duration: 150 }} out:menuTransition={{ duration: 75 }}
-                                    class="listbox-panel left-auto! right-0! z-[90]! w-64! min-w-64!">
-                                    <button type="button" class="listbox-option justify-start! gap-2.5!"
-                                        onclick={() => generate('ed25519')} role="menuitem">
-                                        <Reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
-                                        Generate ED25519
-                                    </button>
-                                    <button type="button" class="listbox-option justify-start! gap-2.5!"
-                                        onclick={() => generate('rsa')} role="menuitem">
-                                        <Reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
-                                        Generate RSA
-                                    </button>
-                                    <button type="button" class="listbox-option justify-start! gap-2.5!"
-                                        onclick={() => generate('mldsa44-ed25519')} role="menuitem">
-                                        <Reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
-                                        Generate ML-DSA
-                                        <span class="ml-auto text-xs text-neutral-500 dark:text-fg-dim">post quantum</span>
-                                    </button>
-                                    <button type="button" onclick={() => { menuOpen = false; manualKeyOpen = true; }}
-                                        class="listbox-option justify-start! gap-2.5!" role="menuitem">
-                                        <Reicon name="plus" class="size-3.5 shrink-0 opacity-70" />
-                                        Add manually
-                                    </button>
-                                </div>
-                            {/if}
-                        </div>
+                        <NewKeyMenu class="shrink-0" ongenerate={generate} onmanual={() => (manualKeyOpen = true)}>
+                            {#snippet trigger(open, toggle)}
+                                <button type="button" class="button" onclick={toggle}
+                                    aria-haspopup="menu" aria-expanded={open}>
+                                    <Reicon name="plus" class="size-3.5" />
+                                    New key
+                                    <Reicon name="chevron-down" class="size-3 opacity-55" />
+                                </button>
+                            {/snippet}
+                        </NewKeyMenu>
                     {/if}
                 </div>
             </div>

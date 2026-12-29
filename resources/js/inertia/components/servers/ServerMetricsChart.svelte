@@ -11,6 +11,7 @@
     import { onMount } from 'svelte';
     import { chartTooltipTime } from '../../../charts.js';
     import { createChart, type ApexChart, type ApexTooltipContext } from '@/components/analytics/apex';
+    import { sendJson } from '@/lib/http';
 
     let {
         uuid,
@@ -96,25 +97,18 @@
         });
 
         const loadData = async (): Promise<void> => {
-            try {
-                const response = await fetch(url, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
-                // 204: the server is not functional or Sentinel did not answer; keep the data.
-                if (destroyed || response.status !== 200) {
-                    return;
-                }
-                const metrics = (await response.json()) as DashboardMetrics;
-                await ready;
-                if (destroyed) {
-                    return;
-                }
-                chart?.updateSeries([
-                    { name: 'CPU', data: metrics.cpu ?? [] },
-                    { name: 'Memory', data: metrics.memory ?? [] },
-                ]);
-                onData?.(metrics);
-            } catch {
-                // Like a failed Livewire request: the chart keeps its data until the next refresh.
+            // Like a failed Livewire request: the chart keeps its data until the next refresh. 204: the server is not
+            // functional or Sentinel did not answer.
+            const { status, body: metrics } = await sendJson<DashboardMetrics>(url);
+            await ready;
+            if (destroyed || status !== 200 || !metrics) {
+                return;
             }
+            chart?.updateSeries([
+                { name: 'CPU', data: metrics.cpu ?? [] },
+                { name: 'Memory', data: metrics.memory ?? [] },
+            ]);
+            onData?.(metrics);
         };
 
         let hiddenAt: number | null = null;

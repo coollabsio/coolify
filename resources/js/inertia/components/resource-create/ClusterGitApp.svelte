@@ -7,7 +7,8 @@
     import LoadingOnButton from '@/components/ui/LoadingOnButton.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import AddSourceModal, { type CreateSourceProps } from './AddSourceModal.svelte';
-    import { firstErrors, openPage, post } from './api';
+    import { openPage, post } from './api';
+    import { firstErrors } from '@/lib/http';
     import ClusterBuildFields from './ClusterBuildFields.svelte';
     import ClusterDeploymentTarget from './ClusterDeploymentTarget.svelte';
     import type { ClusterGitFlow } from './clusterForm';

@@ -54,7 +54,7 @@ ref
 # Multi-instance local Coolify env files (scripts/dev-instances)
 .dev-instances/
 
-# Service parser template snapshots: generated locally by scripts/parser-snapshot-diff, not committed
+# Service parser template snapshots: generated locally by scripts/snapshot-diff, not committed
 /tests/Fixtures/parser/expected/templates/
 
 # Marketing videos and build output make the repository large

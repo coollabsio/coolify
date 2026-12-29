@@ -2,7 +2,7 @@
 // $hasShell, $attachAvailable), the connection state, and the session start through the JSON endpoints
 // (Web\Terminal\*). The session registers its TerminalController here; the page and the toolbar call the bridge.
 import type { TerminalController } from '../../../terminal-core';
-import { requestJson } from '@/components/server/api';
+import { requestJson } from '@/lib/http';
 
 export type TerminalConfig = { protocol: string; host: string; port: string };
 

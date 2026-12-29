@@ -6,6 +6,7 @@ use App\Models\EnvironmentVariable;
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackupExecution;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\ServiceDatabase;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDocker;
@@ -22,6 +23,7 @@ use App\Models\SwarmDocker;
 use App\Services\Access\AccessResolver;
 use App\Support\DeletesEmptyDirectories;
 use App\Support\PostgresUser;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -665,15 +667,14 @@ function deleteOldBackupsFromS3($backup): Collection
     return $executions;
 }
 
-function isPublicPortAlreadyUsed(Server $server, int $port, ?string $id = null): bool
+function isPublicPortAlreadyUsed(Server $server, int $port, ?Model $except = null): bool
 {
     // A member limited to some projects must still see the ports of every database on the server.
-    $databases = app(AccessResolver::class)->withoutVisibilityScope(fn () => $server->databases());
+    $databases = app(AccessResolver::class)->withoutVisibilityScope(fn () => $server->databases()->concat(
+        ServiceDatabase::query()->whereIn('service_id', Service::query()->where('server_id', $server->id)->select('id'))->get()
+    ));
 
-    $query = $databases->where('public_port', $port)->where('is_public', true);
-    if ($id) {
-        $query = $query->where('id', '!=', $id);
-    }
-
-    return $query->isNotEmpty();
+    // Databases of different types can have the same ID.
+    return $databases->where('public_port', $port)->where('is_public', true)
+        ->contains(fn (Model $database): bool => $except === null || ! $database->is($except));
 }

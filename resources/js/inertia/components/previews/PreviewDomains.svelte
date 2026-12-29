@@ -10,25 +10,24 @@
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import ModalInput from '@/components/ui/ModalInput.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
-    import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
+    import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import RowAction from '@/components/ui/table/RowAction.svelte';
     import RowActions from '@/components/ui/table/RowActions.svelte';
+    import { pollDnsChecks } from '@/components/resource/sections/domains/client.svelte';
+    import { dnsBadge, emptyParts, redirectLabel } from '@/components/resource/sections/domains/types';
     import { configurationChangedReload, sectionRequest } from '@/components/resource/section';
     import { submitConfirmation, type ConfirmationPayload } from '@/lib/confirmation';
     import { trapFocus } from '@/lib/focusTrap';
+    import { submitJson } from '@/lib/http';
     import { portal } from '@/lib/portal';
     import type { Preview, PreviewDeploymentsProps, PreviewDomainRow } from './types';
+    import { onPropReload } from '@/lib/propReload';
 
     let { preview, sectionProps }: { preview: Preview; sectionProps: PreviewDeploymentsProps } = $props();
 
-    const emptyParts = (): DomainParts => ({ scheme: 'https', host: '', port: '', path: '' });
-
     // The rows of the last DNS poll; the props win again after each reload of sectionProps.
     let polledRows = $state<PreviewDomainRow[] | null>(null);
-    $effect(() => {
-        void preview.domains;
-        polledRows = null;
-    });
+    onPropReload('sectionProps', () => (polledRows = null));
     const rows = $derived(polledRows ?? preview.domains);
 
     let domainSearch = $state('');
@@ -64,16 +63,6 @@
     function matchesSearch(value: string): boolean {
         const search = domainSearch.trim().toLowerCase();
         return !search || value.toLowerCase().includes(search);
-    }
-
-    function dnsBadge(status: string): { label: string; type: StatusBadgeType } {
-        const type: StatusBadgeType = status === 'ok' ? 'success' : status === 'failed' ? 'error' : status === 'skipped' ? 'warning' : 'neutral';
-        const label = ({ ok: 'DNS matches', failed: 'DNS mismatch', skipped: 'DNS skipped', checking: 'Checking DNS...', pending: 'Not checked' } as Record<string, string>)[status] ?? 'DNS unknown';
-        return { label, type };
-    }
-
-    function redirectLabel(redirect: string): string {
-        return redirect === 'www' ? 'non-www → www' : redirect === 'non-www' ? 'www → non-www' : 'Disabled';
     }
 
     type DomainAnswer = { saved?: boolean; portWarning?: number | null; host?: string | null; rows?: PreviewDomainRow[] };
@@ -154,21 +143,16 @@
         });
     }
 
-    // wire:poll.2000ms="pollDnsChecks" while a row is checking.
-    const checkingKeys = $derived(rows.filter((row) => row.dnsStatus === 'checking').map((row) => row.key));
-    $effect(() => {
-        if (checkingKeys.length === 0) {
-            return;
-        }
-        const keys = checkingKeys;
-        const interval = setInterval(async () => {
-            const result = await request('poll', { checking: keys }, []);
+    pollDnsChecks(
+        () => rows.filter((row) => row.dnsStatus === 'checking').map((row) => row.key),
+        () => busy !== null,
+        async (checking) => {
+            const result = await submitJson<DomainAnswer>(sectionProps.urls.domains, { previewId: preview.id, action: 'poll', checking }, { quiet: true });
             if (result.body?.rows) {
                 polledRows = result.body.rows;
             }
-        }, 2000);
-        return () => clearInterval(interval);
-    });
+        },
+    );
 
     $effect(() => {
         if (!editRow || !editDialog) {
@@ -308,7 +292,7 @@
                                     <span>HTTP → HTTPS</span>
                                 {/if}
                                 {#if row.redirect === 'www' || row.redirect === 'non-www'}
-                                    <span>{row.redirect === 'www' ? 'non-www → www' : 'www → non-www'}</span>
+                                    <span>{redirectLabel(row.redirect)}</span>
                                 {:else if !httpsRedirect}
                                     <span>No redirects</span>
                                 {/if}

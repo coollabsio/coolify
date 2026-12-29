@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Compare the SSH, SCP and HTTP calls of Go (backend/internal/remote, backend/internal/outbound) with PHP.
+# Arguments go to Pest, for example --filter='same SSH'.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/laravel-go-containers.sh
+export LARAVEL_GO_PROBE="$work/probe"
+(cd backend && go build -race -o "$LARAVEL_GO_PROBE" ./internal/remote/probe)
+vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoOutsideTest.php "$@"

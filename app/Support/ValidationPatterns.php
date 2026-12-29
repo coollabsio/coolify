@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Enums\BuildPackTypes;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -865,6 +866,19 @@ class ValidationPatterns
     {
         return [
             "{$field}.regex" => 'Port mappings must be a comma-separated list of port pairs or ranges with optional IP and protocol (e.g. 3000:3000, 8080:80/udp, 127.0.0.1:8080:80, [::1]::80).',
+        ];
+    }
+
+    /**
+     * Get the rules for the build pack and the port of a new application from a Git repository.
+     *
+     * @return array{build_pack: string, port: string}
+     */
+    public static function newGitApplicationRules(): array
+    {
+        return [
+            'build_pack' => 'required|string|in:'.implode(',', array_column(BuildPackTypes::cases(), 'value')),
+            'port' => 'required|integer|between:1,65535',
         ];
     }
 

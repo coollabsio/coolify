@@ -41,7 +41,7 @@ export function pinBrowserState({ theme, now }: { theme: Theme; now: number }): 
         theme,
         pageWidth: 'centered',
         navStyle: 'default',
-        navItems: '3d',
+        uiStyle: 'flat',
         uiScale: '100',
         chartTimes: 'utc',
         sidebarCollapsed: 'false',

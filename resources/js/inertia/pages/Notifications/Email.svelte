@@ -20,7 +20,6 @@
         deploymentCommitDetailsEmailNotifications: boolean;
         [event: string]: string | boolean | null;
     };
-    type Preset = { value: string; label: string; host: string; port: string; encryption: string; username: string | null };
     type PageProps = { form: Form; isNewSmtpServer: boolean; failed: boolean };
 
     /** The text fields that the unsaved bar watches (wire:dirty of the Livewire component). */
@@ -39,13 +38,14 @@
     // with the page; its `form` prop is the form after the request, like the Livewire properties.
     import { router } from '@inertiajs/svelte';
     import type { Page } from '@inertiajs/core';
+    import SmtpServerFields from '@/components/email/SmtpServerFields.svelte';
+    import SmtpServerPicker, { type SmtpPreset } from '@/components/email/SmtpServerPicker.svelte';
     import EventMultiselect, { type NotificationEventGroup } from '@/components/notifications/EventMultiselect.svelte';
     import NotificationsLayout, { type SearchItem } from '@/components/notifications/NotificationsLayout.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Checkbox from '@/components/ui/Checkbox.svelte';
     import Input from '@/components/ui/Input.svelte';
     import Listbox, { type ListboxValue } from '@/components/ui/Listbox.svelte';
-    import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import ModalInput from '@/components/ui/ModalInput.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
@@ -75,7 +75,7 @@
         eventGroups: NotificationEventGroup[];
         activeSmtpServerName: string;
         smtpServerOptions: { value: string; label: string }[];
-        smtpPresets: Preset[];
+        smtpPresets: SmtpPreset[];
         sendTest: { enabled: boolean; disabledTitle: string };
         searchItems: SearchItem[];
         urls: {
@@ -98,35 +98,18 @@
     let synced = $state<Form>({ ...form });
     // svelte-ignore state_referenced_locally
     let isNewSmtpServer = $state(serverIsNewSmtpServer);
-    let selectedSmtpServer = $state<ListboxValue>('active');
     let saving = $state(false);
 
-    let renameOpen = $state(false);
-    let renamedSmtpServerName = $state('');
-    let addOpen = $state(false);
-    let newSmtpServerName = $state('');
-    let newSmtpServerTemplate = $state<ListboxValue>(null);
     let testOpen = $state(false);
 
     const isDirtyField = (key: TextField): boolean => (values[key] ?? '') !== (synced[key] ?? '');
     const isDirty = $derived(textFields.some((key) => isDirtyField(key)) || (values.testEmailAddress ?? '') !== (synced.testEmailAddress ?? ''));
-
-    // Same rule as SmtpPresets::requiresLogin(), so the required marks follow the fields while you type.
-    const providerHosts = $derived(smtpPresets.map((preset) => preset.host));
-    const isProviderHost = (host: string | null): boolean => providerHosts.includes(String(host ?? '').trim().toLowerCase());
-    const passwordRequired = $derived(isProviderHost(values.smtpHost) || !!values.smtpUsername);
-    const smtpServerOptionsHaveSaved = $derived(smtpServerOptions.length > 1);
 
     const providerOptions = $derived(Object.entries(providerLabels).map(([value, label]) => ({ value, label })));
     const serviceOptions = $derived([
         { value: 'true', label: isCloud ? 'Use hosted email service' : 'Use system-wide settings' },
         { value: 'false', label: 'Use team email settings' },
     ]);
-    const encryptionOptions = [
-        { value: 'starttls', label: 'StartTLS' },
-        { value: 'tls', label: 'TLS / SSL' },
-        { value: 'none', label: 'None' },
-    ];
 
     /**
      * Livewire hydrates a null property with its default value, so the next request turns an empty encryption into
@@ -187,43 +170,6 @@
 
     function toggleEvent(property: string): void {
         void post(urls.event, payload({ property }));
-    }
-
-    function switchSmtpServer(value: ListboxValue): Promise<void> | void {
-        if (value === 'active') {
-            return;
-        }
-
-        return post(urls.switchServer, payload({ id: value })).then(() => {
-            selectedSmtpServer = 'active';
-        });
-    }
-
-    async function renameSmtpServer(event: SubmitEvent): Promise<void> {
-        event.preventDefault();
-        renameOpen = false;
-        if (await post(urls.renameServer, payload({ name: renamedSmtpServerName }))) {
-            renamedSmtpServerName = '';
-        }
-    }
-
-    async function deleteSmtpServer(): Promise<true> {
-        await post(urls.deleteServer, payload());
-
-        return true;
-    }
-
-    /**
-     * addSmtpServer(): a new server with the fields of the selected template or empty fields. Nothing is saved yet.
-     * The server validates the name and the template and answers with the new fields; an error is a toast.
-     */
-    async function addSmtpServer(event: SubmitEvent): Promise<void> {
-        event.preventDefault();
-        if (await post(urls.addServer, payload({ name: newSmtpServerName, template: newSmtpServerTemplate }))) {
-            addOpen = false;
-            newSmtpServerName = '';
-            newSmtpServerTemplate = null;
-        }
     }
 
     /** cancelNewSmtpServer(): load the saved settings again. */
@@ -328,7 +274,24 @@
                         {/if}
 
                         {#if values.emailProvider === 'smtp'}
-                            {@render smtpServerPicker()}
+                            <SmtpServerPicker isNew={isNewSmtpServer} newName={values.smtpServerName} activeName={activeSmtpServerName}
+                                options={smtpServerOptions} presets={smtpPresets} {canUpdate}
+                                onswitch={(id) => post(urls.switchServer, payload({ id }))}
+                                onrename={(name) => post(urls.renameServer, payload({ name }))}
+                                onadd={(name, template) => post(urls.addServer, payload({ name, template }))}
+                                ondelete={() => post(urls.deleteServer, payload())} oncancel={cancelNewSmtpServer} />
+                            <SmtpServerFields bind:values presets={smtpPresets} {isDirtyField} {canUpdate}>
+                                {#snippet password(required: boolean)}
+                                    {#if canUpdate}
+                                        <Input id="smtpPassword" type="password" label="Password" autocomplete="new-password" {required}
+                                            bind:value={() => text('smtpPassword'), (next) => (values.smtpPassword = next === null ? null : String(next))}
+                                            dirty={isDirtyField('smtpPassword')}
+                                            helper="The SMTP password from your provider. It is required when you enter a username." />
+                                    {:else}
+                                        <Input disabled label="Password" value="Hidden (only admins can view)" />
+                                    {/if}
+                                {/snippet}
+                            </SmtpServerFields>
                         {:else if values.emailProvider === 'resend'}
                             <div>
                                 {#if canUpdate}
@@ -371,127 +334,4 @@
         helper={options.helper ?? null} placeholder={options.placeholder ?? null} disabled={!canUpdate}
         bind:value={() => text(key), (next) => (values[key] = next === null ? null : String(next))}
         dirty={isDirtyField(key)} />
-{/snippet}
-
-<!-- livewire/partials/smtp-server-picker.blade.php -->
-{#snippet smtpServerPicker()}
-    <div class="flex flex-col gap-3 lg:col-span-3">
-        {#if isNewSmtpServer}
-            <Callout type="info" title="New SMTP server: {values.smtpServerName}">
-                Enter the settings, then save. The server
-                {activeSmtpServerName} stays in the server list.
-                <div class="mt-2">
-                    <button type="button" class="button" onclick={cancelNewSmtpServer}>Cancel</button>
-                </div>
-            </Callout>
-        {:else}
-            <div class="flex flex-wrap items-end gap-2">
-                <div class="w-full sm:w-72">
-                    <Listbox id="selectedSmtpServer" label="SMTP server" disabled={!canUpdate} bind:value={selectedSmtpServer}
-                        options={smtpServerOptions} onchange={switchSmtpServer} />
-                </div>
-                {#if canUpdate}
-                    <ModalInput title="Rename SMTP server" bind:open={renameOpen}>
-                        {#snippet content()}
-                            <button type="button" class="icon-button mb-0.5" title="Rename server"
-                                aria-label="Rename SMTP server {activeSmtpServerName}"
-                                onclick={() => (renamedSmtpServerName = activeSmtpServerName)}>
-                                <Reicon name="edit" class="size-3.5" />
-                            </button>
-                        {/snippet}
-                        <form onsubmit={renameSmtpServer} class="application-settings-form flex flex-col gap-4">
-                            <Input id="renamedSmtpServerName" bind:value={renamedSmtpServerName} label="Name" required
-                                helper="Name to find this server in the SMTP server list." />
-                            <div class="flex justify-end border-t border-neutral-200 pt-4 dark:border-white/[0.08]">
-                                <button type="submit" class="button button-highlighted">
-                                    Save
-                                </button>
-                            </div>
-                        </form>
-                    </ModalInput>
-                    {#if smtpServerOptionsHaveSaved}
-                        {#key activeSmtpServerName}
-                            <ModalConfirmation title="Delete SMTP server?" onsubmit={deleteSmtpServer}
-                                actions={[`The SMTP server ${activeSmtpServerName} is deleted. Coolify then uses the next server in the list.`]}
-                                confirmWithText={false} confirmWithPassword={false}
-                                step2ButtonText="Delete server">
-                                {#snippet trigger()}
-                                    <button type="button"
-                                        class="icon-button mb-0.5 text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300"
-                                        title="Delete server" aria-label="Delete SMTP server {activeSmtpServerName}">
-                                        <Reicon name="trash" class="size-3.5" />
-                                    </button>
-                                {/snippet}
-                            </ModalConfirmation>
-                        {/key}
-                    {/if}
-                    <ModalInput title="Add SMTP server" bind:open={addOpen}>
-                        {#snippet content()}
-                            <button type="button" class="button ml-2">
-                                <Reicon name="plus" class="size-3.5" />
-                                Add server
-                            </button>
-                        {/snippet}
-                        <form onsubmit={addSmtpServer} class="application-settings-form flex flex-col gap-4">
-                            <Input id="newSmtpServerName" bind:value={newSmtpServerName} label="Name" placeholder="PostShiba production"
-                                helper="Name to find this server in the SMTP server list." required />
-                            <Listbox id="newSmtpServerTemplate" bind:value={newSmtpServerTemplate} label="Template"
-                                placeholder="None (enter the settings yourself)"
-                                helper="Fills in the host, port, and encryption of the provider. You then enter the username and password from the provider."
-                                options={smtpPresets.map(({ value, label }) => ({ value, label }))} />
-                            <div class="flex justify-end border-t border-neutral-200 pt-4 dark:border-white/[0.08]">
-                                <button type="submit" class="button button-highlighted">
-                                    Add server
-                                </button>
-                            </div>
-                        </form>
-                    </ModalInput>
-                {/if}
-            </div>
-        {/if}
-    </div>
-
-    <div class="flex flex-col gap-3 border-t border-neutral-200 pt-4 lg:col-span-3 dark:border-white/[0.08]">
-        <h4 class="text-sm font-semibold text-black dark:text-fg">Sender</h4>
-        <div class="grid gap-4 lg:grid-cols-2">
-            {@render textInput('smtpFromName', { required: true, label: 'From name', helper: 'Name shown in email from this server.' })}
-            {@render textInput('smtpFromAddress', { required: true, label: 'From address', helper: 'Address used in email from this server. It must be on a domain that this server can send from.' })}
-        </div>
-    </div>
-
-    <div class="flex flex-col gap-3 border-t border-neutral-200 pt-4 lg:col-span-3 dark:border-white/[0.08]">
-        <h4 class="text-sm font-semibold text-black dark:text-fg">Connection</h4>
-        <div class="grid gap-4 lg:grid-cols-3">
-            {@render textInput('smtpHost', { required: true, label: 'Host', placeholder: 'smtp.mailgun.org' })}
-            {@render textInput('smtpPort', { required: true, label: 'Port', placeholder: '587', type: 'number' })}
-            <Listbox required id="smtpEncryption" label="Encryption" disabled={!canUpdate} bind:value={values.smtpEncryption}
-                options={encryptionOptions} />
-        </div>
-    </div>
-
-    <div class="flex flex-col gap-3 border-t border-neutral-200 pt-4 lg:col-span-3 dark:border-white/[0.08]">
-        <h4 class="text-sm font-semibold text-black dark:text-fg">Authentication</h4>
-        <div class="grid gap-4 lg:grid-cols-2">
-            <Input id="smtpUsername" label="Username" disabled={!canUpdate} required={isProviderHost(values.smtpHost)}
-                bind:value={() => text('smtpUsername'), (next) => (values.smtpUsername = next === null ? null : String(next))}
-                dirty={isDirtyField('smtpUsername')}
-                helper="The SMTP username from your provider. Leave it empty only for a relay that does not need a login, for example a local mail server." />
-            {#if canUpdate}
-                <Input id="smtpPassword" type="password" label="Password" autocomplete="new-password" required={passwordRequired}
-                    bind:value={() => text('smtpPassword'), (next) => (values.smtpPassword = next === null ? null : String(next))}
-                    dirty={isDirtyField('smtpPassword')}
-                    helper="The SMTP password from your provider. It is required when you enter a username." />
-            {:else}
-                <Input disabled label="Password" value="Hidden (only admins can view)" />
-            {/if}
-        </div>
-    </div>
-
-    <div class="flex flex-col gap-3 border-t border-neutral-200 pt-4 lg:col-span-3 dark:border-white/[0.08]">
-        <h4 class="text-sm font-semibold text-black dark:text-fg">Advanced</h4>
-        <div class="grid gap-4 lg:grid-cols-2">
-            {@render textInput('smtpTimeout', { label: 'Timeout', helper: 'Maximum delivery time in seconds.', type: 'number' })}
-            {@render textInput('smtpEhloDomain', { label: 'EHLO domain', placeholder: 'coolify.example.com', helper: 'Fully qualified domain sent in the SMTP EHLO command. Uses the system default when empty.' })}
-        </div>
-    </div>
 {/snippet}

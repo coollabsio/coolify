@@ -182,7 +182,7 @@ class AuditEvent extends Model
         $resourceType = data_get($context, 'resource') ?? ($parts[1] ?? null);
         $action = data_get($context, 'action') ?? (end($parts) ?: 'event');
         $resourceUuid = self::firstContextValue($context, $resourceType ? "{$resourceType}_uuid" : null, '_uuid');
-        $resourceName = self::firstContextValue($context, $resourceType ? "{$resourceType}_name" : null, '_name');
+        $resourceName = self::redact(self::firstContextValue($context, $resourceType ? "{$resourceType}_name" : null, '_name'));
         $user = auth()->user();
         $token = $user?->currentAccessToken();
         $actorType = match (true) {
@@ -207,7 +207,7 @@ class AuditEvent extends Model
             'resource_type' => $resourceType,
             'resource_uuid' => $resourceUuid,
             'resource_name' => $resourceName,
-            'description' => data_get($context, 'audit_description')
+            'description' => self::redact(data_get($context, 'audit_description'))
                 ?? trim(($resourceName ?? Str::headline((string) $resourceType)).' '.Str::headline($action)),
             'metadata' => self::redact(Arr::except($context, ['audit_changes', 'actor_email', 'actor_ip', 'actor_user_agent'])),
             'changes' => $changes,

@@ -160,6 +160,7 @@ class Previews extends Component
     {
         try {
             $this->authorize('update', $this->application);
+            AddApplicationPreview::ensurePullRequestId($pull_request_id);
             AddApplicationPreview::validateInput($pull_request_html_url, $docker_registry_image_tag);
             $this->setDeploymentUuid();
             AddApplicationPreview::run($this->application, $pull_request_id, $pull_request_html_url, $docker_registry_image_tag);
@@ -203,6 +204,7 @@ class Previews extends Component
     {
         try {
             $this->authorize('deploy', $this->application);
+            AddApplicationPreview::ensurePullRequestId($pull_request_id);
             $result = DeployApplicationPreview::run($this->application, $pull_request_id, $pull_request_html_url, $force_rebuild, $docker_registry_image_tag);
             $this->deployment_uuid = $result['deployment_uuid'];
             $this->parameters['deployment_uuid'] = $this->deployment_uuid;
@@ -297,6 +299,7 @@ class Previews extends Component
     {
         try {
             $this->authorize('deploy', $this->application);
+            AddApplicationPreview::ensurePullRequestId($pull_request_id);
             StopApplicationPreviewDeployment::run($this->application, $pull_request_id);
             $this->dispatch('containerStatusUpdated');
             $this->dispatch('success', 'Preview Deployment stopped.');

@@ -24,7 +24,8 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import RowAction from '@/components/ui/table/RowAction.svelte';
     import RowActions from '@/components/ui/table/RowActions.svelte';
-    import { toast } from '@/lib/toast';
+    import { debouncedSearch } from '@/lib/debouncedSearch.svelte';
+    import { sendJson, showAnswer } from '@/lib/http';
 
     type EditValues = ApiTokenFormValues & { id: number; keepLabel: string };
     type TokenRow = {
@@ -91,21 +92,12 @@
 
     // Search and pagination (the Alpine data of the token list).
     let search = $state('');
-    let searchInput = $state('');
+    const searchInput = debouncedSearch((value) => (search = value));
     let page = $state(1);
     let perPage = $state(10);
-    let searchTimer: ReturnType<typeof setTimeout> | undefined;
-
-    function onSearchInput(): void {
-        page = 1;
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => (search = searchInput), 150);
-    }
 
     function clearSearch(): void {
-        clearTimeout(searchTimer);
-        searchInput = '';
-        search = '';
+        searchInput.clear();
         page = 1;
     }
 
@@ -115,6 +107,12 @@
         return query ? tokens.filter((token) => token.search.includes(query)) : tokens;
     });
     const lastPage = $derived(Math.max(1, Math.ceil(filteredTokens.length / perPage)));
+    // The last page can disappear, for example when its last row is deleted.
+    $effect(() => {
+        if (page > lastPage) {
+            page = lastPage;
+        }
+    });
     const firstVisibleRow = $derived(filteredTokens.length === 0 ? 0 : (page - 1) * perPage + 1);
     const lastVisibleRow = $derived(Math.min(page * perPage, filteredTokens.length));
     const visibleIds = $derived(new Set(filteredTokens.slice((page - 1) * perPage, page * perPage).map((token) => token.id)));
@@ -217,32 +215,10 @@
      * ("… (and 1 more error)") instead of field errors.
      */
     async function send(url: string, values: ApiTokenFormValues | PublisherFormValues): Promise<Record<string, unknown> | null> {
-        const response = await fetch(url, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {
-                Accept: 'application/json',
-                'Content-Type': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-            },
-            body: JSON.stringify(values),
-        });
-        const body = (await response.json().catch(() => ({}))) as Record<string, unknown> & {
-            message?: string;
-            failed?: boolean;
-            toast?: { type: 'success' | 'error'; title: string; description?: string };
-        };
-        if (!response.ok) {
-            toast('error', 'Error', body.message ?? 'Something went wrong.');
+        const answer = await sendJson(url, { method: 'POST', data: values });
+        showAnswer(answer);
 
-            return null;
-        }
-        if (body.toast) {
-            toast(body.toast.type, body.toast.title, body.toast.description);
-        }
-
-        return body.failed ? null : body;
+        return answer.ok && !answer.body?.failed ? (answer.body ?? {}) : null;
     }
 
     async function createToken(event: SubmitEvent): Promise<void> {
@@ -336,10 +312,10 @@
                         <div class="relative w-full max-w-sm">
                             <Reicon name="search"
                                 class="pointer-events-none absolute top-1/2 left-2.5 z-10 size-3.5 -translate-y-1/2 text-neutral-400 dark:text-fg-faint" />
-                            <input bind:value={searchInput} oninput={onSearchInput} type="search"
+                            <input bind:value={searchInput.text} oninput={() => (page = 1)} type="search"
                                 placeholder="Search tokens" aria-label="Search tokens"
                                 class="h-8! w-full rounded-lg! border-neutral-200! bg-white! py-0! pr-8! pl-8! text-[12px]! shadow-none! placeholder:text-neutral-400 focus:border-accent! focus:ring-0! dark:border-white/[0.08]! dark:bg-white/[0.035]! dark:text-fg! dark:placeholder:text-fg-faint">
-                            {#if searchInput}
+                            {#if searchInput.text}
                                 <button onclick={clearSearch} type="button"
                                     class="absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg"
                                     aria-label="Clear search">

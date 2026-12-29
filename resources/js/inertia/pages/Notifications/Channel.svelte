@@ -32,6 +32,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import { formState } from '@/lib/formState.svelte';
 
     let { channel, name, description, enabledProperty, fields, form, eventGroups, threadProperties, canUpdate, canSendTest, searchItems, urls }: {
         channel: string;
@@ -50,17 +51,13 @@
     } = $props();
 
     // The form fields (Livewire properties) and the values that the server last received (wire:dirty).
-    // svelte-ignore state_referenced_locally
-    let values = $state<Form>({ ...form });
-    // svelte-ignore state_referenced_locally
-    let synced = $state<Form>({ ...form });
+    const { form: values, snapshot, isDirty, isFormDirty, load } = formState(() => form);
     // The Enable/Disable label switches at once (the Alpine `enabled` of channel-actions.blade.php).
     // svelte-ignore state_referenced_locally
     let enabledLabel = $state(Boolean(form[enabledProperty]));
     let saving = $state(false);
 
-    const enabled = $derived(Boolean(synced[enabledProperty]));
-    const isDirty = $derived(Object.keys(values).some((key) => (values[key] ?? '') !== (synced[key] ?? '')));
+    const enabled = $derived(Boolean(snapshot[enabledProperty]));
     const isThreaded = $derived(Object.keys(threadProperties).length > 0);
     const threadGroups = $derived(eventGroups
         .map((group) => ({ ...group, events: group.events.filter((event) => event.enabled) }))
@@ -105,8 +102,7 @@
                 only: RESPONSE_PROPS,
                 onSuccess: (page: Page) => {
                     const next = (page.props as unknown as PageProps).form;
-                    values = { ...next };
-                    synced = { ...next };
+                    load(next);
                     enabledLabel = Boolean(next[enabledProperty]);
                 },
                 onFinish: () => resolve(),
@@ -161,7 +157,7 @@
 <NotificationsLayout {searchItems}>
     <div class="application-settings-form flex flex-col gap-6">
         <form onsubmit={submit} class={[channel === 'ntfy' && 'flex flex-col gap-6']}>
-            <UnsavedBar dirty={isDirty} {saving} onsave={() => submit()} />
+            <UnsavedBar dirty={isFormDirty()} {saving} onsave={() => submit()} />
             <SettingsSection title={name} {description}>
                 {#snippet actions()}
                     <div class="flex items-center gap-2">
@@ -185,7 +181,7 @@
                             <Input id="discordPingText" label="Mention text" placeholder="@here" helper={pingTextHelper}
                                 disabled={!canUpdate}
                                 bind:value={() => text('discordPingText'), (next) => (values.discordPingText = next)}
-                                dirty={(values.discordPingText ?? '') !== (synced.discordPingText ?? '')} />
+                                dirty={isDirty('discordPingText')} />
                         {/if}
                     {/if}
                     {#each fields as field (field.property)}
@@ -205,14 +201,14 @@
                                 <Input id="ntfyToken" type="password" autocomplete="new-password" label="Access token"
                                     helper="Create a token with ntfy token add, or in the ntfy web app."
                                     bind:value={() => text('ntfyToken'), (next) => (values.ntfyToken = next)}
-                                    dirty={(values.ntfyToken ?? '') !== (synced.ntfyToken ?? '')} />
+                                    dirty={isDirty('ntfyToken')} />
                             {:else if values.ntfyAuthMethod === 'basic'}
                                 <Input id="ntfyUsername" autocomplete="off" label="Username"
                                     bind:value={() => text('ntfyUsername'), (next) => (values.ntfyUsername = next)}
-                                    dirty={(values.ntfyUsername ?? '') !== (synced.ntfyUsername ?? '')} />
+                                    dirty={isDirty('ntfyUsername')} />
                                 <Input id="ntfyPassword" type="password" autocomplete="new-password" label="Password"
                                     bind:value={() => text('ntfyPassword'), (next) => (values.ntfyPassword = next)}
-                                    dirty={(values.ntfyPassword ?? '') !== (synced.ntfyPassword ?? '')} />
+                                    dirty={isDirty('ntfyPassword')} />
                             {/if}
                         {:else}
                             <Input disabled label="Credentials" value="Hidden (only admins can view)" />
@@ -275,7 +271,7 @@
                                                     </div>
                                                 </div>
                                                 <Input id={property} type="password" bind:value={() => text(property), (next) => (values[property] = next)}
-                                                    dirty={(values[property] ?? '') !== (synced[property] ?? '')} disabled={!canUpdate}
+                                                    dirty={isDirty(property)} disabled={!canUpdate}
                                                     placeholder="Optional" ariaLabel="{event.label} topic ID" />
                                             </div>
                                         {/each}
@@ -295,7 +291,7 @@
         <Input id={field.property} type={field.type} autocomplete={field.autocomplete ?? undefined}
             required={field.alwaysRequired || (field.required && enabled)} placeholder={field.placeholder}
             label={field.label} helper={field.helper} bind:value={() => text(field.property), (next) => (values[field.property] = next)}
-            dirty={(values[field.property] ?? '') !== (synced[field.property] ?? '')} />
+            dirty={isDirty(field.property)} />
     {:else}
         <Input disabled label={field.label} value="Hidden (only admins can view)" />
     {/if}

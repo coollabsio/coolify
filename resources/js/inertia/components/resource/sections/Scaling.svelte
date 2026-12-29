@@ -1,7 +1,6 @@
 <script lang="ts">
     // livewire/project/application/scaling.blade.php (Livewire Project\Application\Scaling, Sections\ScalingSection):
     // the replicas and the load balancer, then the servers (livewire/project/shared/destination.blade.php, Servers.svelte).
-    import { untrack } from 'svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
     import Input from '@/components/ui/Input.svelte';
@@ -10,6 +9,8 @@
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import Servers from './Servers.svelte';
     import { configurationChangedReload, sectionRequest, type SectionResource } from '../section';
+    import { formState } from '@/lib/formState.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     type ScalingForm = {
         replicas: number | string;
@@ -43,31 +44,19 @@
     } = $props();
 
     const scaling = $derived(sectionProps.scaling);
-    // svelte-ignore state_referenced_locally
-    let form = $state<ScalingForm>({ ...sectionProps.scaling.form });
-    // svelte-ignore state_referenced_locally
-    let synced = $state<ScalingForm>({ ...sectionProps.scaling.form });
+    const { form, snapshot, isFormDirty, load, markSaved } = formState(() => sectionProps.scaling.form);
     let errors = $state<Record<string, string>>({});
     let saving = $state(false);
 
     // The form follows the saved values after each reload (Livewire keeps its properties; they match after a save).
-    // svelte-ignore state_referenced_locally
-    let lastForm = sectionProps.scaling.form;
-    $effect.pre(() => {
-        const next = sectionProps.scaling.form;
-        if (next === lastForm) {
-            return;
+    onPropReload('sectionProps', () => {
+        if (isFormDirty()) {
+            markSaved(sectionProps.scaling.form);
+        } else {
+            load();
         }
-        lastForm = next;
-        untrack(() => {
-            if (!dirty) {
-                form = { ...next };
-            }
-            synced = { ...next };
-        });
     });
 
-    const dirty = $derived((Object.keys(form) as (keyof ScalingForm)[]).some((field) => String(form[field] ?? '') !== String(synced[field] ?? '')));
     const hasReplicas = $derived(Number(form.replicas) >= 2);
     const usesClientIp = $derived(form.loadBalancerStrategy === scaling.clientIpStrategy);
     const replicasDisabled = $derived(!scaling.canUpdate || (!!scaling.unavailableReason && scaling.replicas <= 1));
@@ -83,15 +72,15 @@
         saving = false;
         errors = result.errors;
         if (result.ok) {
-            form = { ...form, replicas: Number(form.replicas) };
-            synced = { ...form };
+            form.replicas = Number(form.replicas);
+            markSaved();
         }
     }
 </script>
 
 <div>
     <form class="application-settings-form mb-6 flex flex-col gap-6" onsubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <UnsavedBar dirty={dirty && scaling.canUpdate} {saving} onsave={() => void submit()} onreset={() => (form = { ...synced })} />
+        <UnsavedBar dirty={isFormDirty() && scaling.canUpdate} {saving} onsave={() => void submit()} onreset={() => load(snapshot)} />
 
         <SettingsSection id="replicas-section" title="Replicas"
             helper="Run more than one container of this application on one server. The proxy balances the traffic between them.">

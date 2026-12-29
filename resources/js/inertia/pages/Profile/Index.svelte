@@ -18,9 +18,11 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { submitConfirmation, type ConfirmationPayload, type ConfirmationResult } from '@/lib/confirmation';
+    import { formState } from '@/lib/formState.svelte';
     import { trapFocus } from '@/lib/focusTrap';
     import { portal } from '@/lib/portal';
     import { toast, type FlashToast } from '@/lib/toast';
+    import { sendJson, showAnswer } from '@/lib/http';
 
     type Passkey = { id: number; name: string; authenticator: string; added: string; lastUsed: string | null };
     type Props = {
@@ -45,18 +47,13 @@
     // The Livewire properties of the component. wire:dirty (the unsaved bar and the field markers) compares them
     // with the values of the last request, so every request of the page takes over the current values.
     const emptyFields = () => ({ current_password: '', new_password: '', new_password_confirmation: '', new_email: '', email_verification_code: '' });
-    // svelte-ignore state_referenced_locally
-    let form = $state({ ...emptyFields(), name: profile.name, new_email: emailChange?.showVerification ? (emailChange.pendingEmail ?? '') : '' });
-    let synced = $state({ ...form });
-    type Field = keyof typeof form;
-    const isDirty = (field: Field): boolean => form[field] !== synced[field];
-    const dirty = $derived((Object.keys(form) as Field[]).some(isDirty));
+    const { form, isDirty, isFormDirty, load, markSaved } = formState(() => ({ ...emptyFields(), name: profile.name, new_email: emailChange?.showVerification ? (emailChange.pendingEmail ?? '') : '' }));
     // wire:loading.attr="disabled" of x-forms.input: the fields are disabled while a request runs.
     let busy = $state(false);
 
     function send(method: 'post' | 'put' | 'patch' | 'delete', url: string, data: RequestPayload = {}, options: { onSuccess?: (page: Page) => void; forceFormData?: boolean; onFinish?: () => void } = {}): void {
         busy = true;
-        synced = { ...form };
+        markSaved();
         const visit = { preserveScroll: true, preserveState: true, forceFormData: options.forceFormData, onSuccess: options.onSuccess, onFinish: () => { busy = false; options.onFinish?.(); } };
         if (method === 'delete') {
             router.delete(url, { ...visit, data });
@@ -192,14 +189,10 @@
         const current = showVerification;
         if (current !== lastShowVerification) {
             if (!current) {
-                form.new_email = '';
-                form.email_verification_code = '';
-                synced.new_email = '';
-                synced.email_verification_code = '';
+                load({ new_email: '', email_verification_code: '' });
             } else {
                 // requestEmailChange() lowercases the address.
-                form.new_email = form.new_email.toLowerCase();
-                synced.new_email = form.new_email;
+                load({ new_email: form.new_email.toLowerCase() });
             }
             lastShowVerification = current;
         }
@@ -281,34 +274,26 @@
 
     // ---- Account deletion: a full page load of the login page after the logout, like $this->redirect(route('login')).
     async function deleteAccount(payload: ConfirmationPayload): Promise<ConfirmationResult> {
-        const response = await fetch('/profile', {
+        const answer = await sendJson<{ redirect?: string; errors?: Record<string, string[]> }>('/profile', {
             method: 'DELETE',
-            credentials: 'same-origin',
-            headers: {
-                Accept: 'application/json',
-                'Content-Type': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-            },
-            body: JSON.stringify({ password: payload.password, selectedActions: payload.selectedActions }),
+            data: { password: payload.password, selectedActions: payload.selectedActions },
         });
-        const body = (await response.json().catch(() => ({}))) as { redirect?: string; message?: string; errors?: Record<string, string[]> };
-        if (response.status === 422 && body.errors?.password?.[0]) {
-            return body.errors.password[0];
+        if (answer.status === 422 && answer.body?.errors?.password?.[0]) {
+            return answer.body.errors.password[0];
         }
-        if (!response.ok || !body.redirect) {
+        if (!answer.ok || !answer.body?.redirect) {
             // handleError(): an error toast, and the dialog opens again.
-            toast('error', 'Error', body.message ?? 'Something went wrong.');
-            throw new Error(`Account deletion failed with status ${response.status}.`);
+            showAnswer(answer);
+            throw new Error(`Account deletion failed with status ${answer.status}.`);
         }
-        window.location.assign(keepSvelteUi(body.redirect));
+        window.location.assign(keepSvelteUi(answer.body.redirect));
         return true;
     }
 </script>
 
 <div class="mt-8 flex w-full max-w-none flex-col gap-6 lg:mt-3">
     <form onsubmit={(event) => { event.preventDefault(); submit(); }}>
-        <UnsavedBar {dirty} saving={busy} onsave={submit} />
+        <UnsavedBar dirty={isFormDirty()} saving={busy} onsave={submit} />
         <section class="application-settings-section">
             <div class="application-settings-section-header">
                 <div>

@@ -40,15 +40,34 @@ export function toast(type: ToastType, title: string, description = ''): void {
     }
 }
 
-export function showFlashToast(flash: Record<string, unknown> | undefined): void {
-    const flashToast = flash?.toast as FlashToast | undefined;
-    if (flashToast?.title) {
-        toast(flashToast.type ?? 'success', flashToast.title, flashToast.description ?? '');
+/**
+ * A toast that the server sends: an object, or [type, title, description]. Without a title, the toast has the default
+ * title of its type, like a Livewire dispatch('success', $message).
+ */
+export type ServerToast = FlashToast | ['success' | 'error' | 'info' | 'warning', string | null, string];
+
+const defaultTitles: Record<ToastType, string> = { success: 'Success', error: 'Error', info: 'Info', warning: 'Warning', default: '' };
+
+export const toastType = (item: ServerToast): ToastType => (Array.isArray(item) ? item[0] : item.type) ?? 'success';
+
+export function showToast(item: ServerToast | null | undefined): void {
+    if (!item) {
+        return;
     }
-    // Several toasts of one action, in order (Inertia::flash('toasts', [...])).
-    for (const item of (flash?.toasts as FlashToast[] | undefined) ?? []) {
-        if (item?.title) {
-            toast(item.type ?? 'success', item.title, item.description ?? '');
-        }
+    const type = toastType(item);
+    const [title, description] = Array.isArray(item) ? item.slice(1) : [item.title, item.description];
+    if (title || description) {
+        toast(type, title || defaultTitles[type], description ?? '');
     }
+}
+
+export function showToasts(items: ServerToast[] | null | undefined): void {
+    items?.forEach(showToast);
+}
+
+/** Shows the `toast` and the `toasts` of a JSON answer or of Inertia::flash(). */
+export function showAnswerToasts(answer: object | null | undefined): void {
+    const { toast: item, toasts } = (answer ?? {}) as { toast?: ServerToast; toasts?: ServerToast[] };
+    showToast(item);
+    showToasts(toasts);
 }

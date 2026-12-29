@@ -13,6 +13,7 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import MoveToCluster, { type MoveToClusterProps } from '../MoveToCluster.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { saveFile } from '@/lib/saveFile';
 
     type Destination = { id: number; uuid: string; name: string };
     type Server = { id: number; name: string; ip: string; isFunctional: boolean; destinations: Destination[] };
@@ -132,14 +133,7 @@
         if (!result.ok || typeof result.body?.file !== 'string') {
             return;
         }
-        const url = URL.createObjectURL(new Blob([result.body.file], { type: 'application/json' }));
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'coolify.json';
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        URL.revokeObjectURL(url);
+        saveFile(result.body.file, 'coolify.json', 'application/json');
     }
 </script>
 

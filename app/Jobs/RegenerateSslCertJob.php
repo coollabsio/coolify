@@ -32,7 +32,7 @@ class RegenerateSslCertJob implements ShouldBeEncrypted, ShouldQueue
     {
         $query = SslCertificate::query();
 
-        if ($this->server_id) {
+        if ($this->server_id !== null) {
             $query->where('server_id', $this->server_id);
         }
 
@@ -45,7 +45,7 @@ class RegenerateSslCertJob implements ShouldBeEncrypted, ShouldQueue
 
         $regenerated = collect();
 
-        $query->cursor()->each(function ($certificate) use ($regenerated) {
+        $query->get()->each(function ($certificate) use ($regenerated) {
             try {
                 $caCert = $certificate->server?->sslCertificates()
                     ->where('is_ca_certificate', true)

@@ -5,7 +5,8 @@
     // App\Http\Controllers\Web\Resource\ClusterResourceLayout. `live` refreshes every 10 s, and with each poll of the
     // section (pages/Resource/Configuration.svelte passes it as `polledLive`).
     import { untrack, type Snippet } from 'svelte';
-    import { requestJson, teleport } from '@/components/server/api';
+    import { teleport } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
@@ -14,19 +15,18 @@
     import SplitAction from '@/components/ui/SplitAction.svelte';
     import StatusSummary from '@/components/ui/StatusSummary.svelte';
     import { openPage } from '@/lib/shell.svelte';
-    import { toast } from '@/lib/toast';
+    import { showAnswerToasts, type ServerToast } from '@/lib/toast';
     import ClusterLinksMenu from './ClusterLinksMenu.svelte';
     import ClusterMenu from './ClusterMenu.svelte';
     import ClusterMoveDialog from './ClusterMoveDialog.svelte';
     import type { ClusterLayoutData, ClusterLive } from './clusterTypes';
     import ConfigurationChecker from './ConfigurationChecker.svelte';
     import DeployingIndicator from './DeployingIndicator.svelte';
-    import type { SectionToast } from './section';
-    import StarButton from './StarButton.svelte';
+    import StarButton from '@/components/ui/StarButton.svelte';
 
     let { layout, polledLive = null, children }: { layout: ClusterLayoutData; polledLive?: ClusterLive | null; children: Snippet } = $props();
 
-    type ActionAnswer = { toasts?: SectionToast[]; live?: ClusterLive; redirect?: string };
+    type ActionAnswer = { toasts?: ServerToast[]; live?: ClusterLive; redirect?: string };
 
     // The newest state wins: the layout prop, a poll, or the answer of an action.
     let live = $state.raw(untrack(() => layout.live));
@@ -56,9 +56,7 @@
 
     async function runAction(action: string): Promise<true> {
         const body = await requestJson<ActionAnswer>(actionUrl(action), { method: 'POST' });
-        for (const item of body?.toasts ?? []) {
-            toast(item.type, item.title, item.description ?? '');
-        }
+        showAnswerToasts(body);
         if (body?.live) {
             live = body.live;
         }
@@ -74,13 +72,6 @@
         deploying = false;
     }
 
-    async function toggleStar(): Promise<void> {
-        const body = await requestJson<{ starred: boolean }>(layout.urls.star, { method: 'POST' });
-        if (body) {
-            live = { ...live, starred: body.starred };
-        }
-    }
-
     // wire:poll.10000ms of ClusterStatus and of the headings.
     $effect(() => {
         const url = layout.urls.status;
@@ -91,7 +82,7 @@
             }
             polling = true;
             const before = live;
-            const body = await requestJson<ClusterLive>(url);
+            const body = await requestJson<ClusterLive>(url, { quiet: true });
             polling = false;
             // A newer state (an action, a page visit) came in while the poll ran.
             if (body && live === before) {
@@ -155,7 +146,7 @@
                 </div>
             </div>
             {#if live.starred !== null}
-                <StarButton starred={live.starred} slotKey="desktop" onclick={toggleStar} />
+                <StarButton bind:starred={() => live.starred ?? false, (starred) => (live = { ...live, starred })} url={layout.urls.star} placement="desktop" />
             {/if}
         </div>
 

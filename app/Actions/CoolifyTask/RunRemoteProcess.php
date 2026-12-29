@@ -106,6 +106,18 @@ class RunRemoteProcess
             ->implode('');
     }
 
+    /**
+     * The message of a task that timed out or lost its worker, so it failed without an exit code. Null for any other task.
+     */
+    public static function failureWithoutExitCode(Activity $activity): ?string
+    {
+        if (data_get($activity, 'properties.exitCode') !== null || data_get($activity, 'properties.status') !== ProcessStatus::ERROR->value) {
+            return null;
+        }
+
+        return data_get($activity, 'properties.error') ?: 'The task failed.';
+    }
+
     public function __invoke(): ProcessResult
     {
         $this->time_start = hrtime(true);

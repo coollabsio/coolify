@@ -16,13 +16,14 @@
     // backup compression listbox posts it at once (instantSave()). The server answers with the page, whose `form`
     // prop is the form after the request, like the Livewire properties.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
     import Input from '@/components/ui/Input.svelte';
     import Listbox, { type ListboxOption } from '@/components/ui/Listbox.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import { formState } from '@/lib/formState.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     let { serverLayout, canUpdate, form: serverForm, url, errors = {} }: {
         serverLayout: ServerLayoutData;
@@ -32,27 +33,15 @@
         errors?: Partial<Record<keyof ServerAdvancedForm, string>>;
     } = $props();
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<ServerAdvancedForm>({ ...serverForm });
-    // The form as the server last saw it (the Livewire snapshot that wire:dirty compares with).
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<ServerAdvancedForm>({ ...serverForm });
+    const { form, isDirty, isFormDirty, load, markSaved } = formState(() => serverForm);
     let saving = $state(false);
 
-    $effect.pre(() => {
-        const next = serverForm;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
-    });
+    onPropReload('form', () => load());
 
-    const isDirty = (field: keyof ServerAdvancedForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived((Object.keys(form) as (keyof ServerAdvancedForm)[]).some(isDirty));
 
     function post(): Promise<void> {
         const sent = { ...form };
-        snapshot = sent;
+        markSaved();
         saving = true;
 
         return new Promise((resolve) => {
@@ -77,7 +66,7 @@
 
 <ServerLayout {serverLayout} activeMenu="advanced">
     <form onsubmit={(event) => { event.preventDefault(); post(); }} class="application-settings-form flex w-full flex-col gap-6">
-        <UnsavedBar dirty={formDirty} {saving} onsave={post} />
+        <UnsavedBar dirty={isFormDirty()} {saving} onsave={post} />
 
         <SettingsSection id="server-disk-usage-section" title="Disk usage"
             helper="Control when Coolify checks this server and when your team is notified.">

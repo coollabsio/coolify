@@ -38,7 +38,7 @@
     import Listbox, { type ListboxValue } from '@/components/ui/Listbox.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
-    import { postJson } from './api';
+    import { submitJson } from '@/lib/http';
 
     let { secretManager, onchanged }: { secretManager: SecretManagerProps; onchanged?: () => void } = $props();
 
@@ -54,8 +54,10 @@
     let keySearch = $state('');
     let busy = $state<string | null>(null);
 
+    // The saved settings as text: a reload of the variable list must not drop unsaved settings.
+    const savedSettings = $derived(JSON.stringify(secretManager.link?.settings ?? {}));
     $effect.pre(() => {
-        settings = { ...(secretManager.link?.settings ?? {}) };
+        settings = JSON.parse(savedSettings);
     });
 
     const filteredKeys = $derived(keySearch.trim() === '' ? keys : keys.filter((key) => key.toLowerCase().includes(keySearch.toLowerCase())));
@@ -72,7 +74,7 @@
     }
 
     async function selectToken(value: ListboxValue): Promise<void> {
-        const result = await postJson(secretManager.urls.token, { integration_token_uuid: value, settings });
+        const result = await submitJson(secretManager.urls.token, { integration_token_uuid: value, settings });
         errors = result.errors;
         if (result.ok) {
             resetKeys();
@@ -81,7 +83,7 @@
     }
 
     async function saveSettings(): Promise<void> {
-        const result = await postJson(secretManager.urls.settings, { settings });
+        const result = await submitJson(secretManager.urls.settings, { settings });
         errors = result.errors;
         if (result.ok) {
             resetKeys();
@@ -91,31 +93,31 @@
 
     async function loadKeys(): Promise<void> {
         busy = 'keys';
-        const result = await postJson<{ keys?: string[]; invalid?: string[] }>(secretManager.urls.keys);
+        const result = await submitJson<{ keys?: string[]; invalid?: string[] }>(secretManager.urls.keys);
         busy = null;
-        if (result.ok && result.data?.keys) {
-            keys = result.data.keys;
-            invalidKeys = result.data.invalid ?? [];
+        if (result.ok && result.body?.keys) {
+            keys = result.body.keys;
+            invalidKeys = result.body.invalid ?? [];
             keysLoaded = true;
         }
     }
 
     async function addReference(key: string): Promise<void> {
         busy = `add-${key}`;
-        await postJson(secretManager.urls.reference, { key });
+        await submitJson(secretManager.urls.reference, { key });
         busy = null;
         onchanged?.();
     }
 
     async function importAll(): Promise<void> {
         busy = 'import';
-        await postJson(secretManager.urls.import);
+        await submitJson(secretManager.urls.import);
         busy = null;
         onchanged?.();
     }
 
     async function removeSource(): Promise<true> {
-        const result = await postJson(secretManager.urls.remove);
+        const result = await submitJson(secretManager.urls.remove);
         if (result.ok) {
             resetKeys();
             reload();

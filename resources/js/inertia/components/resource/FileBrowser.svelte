@@ -30,7 +30,8 @@
     import Dropdown from '@/components/ui/table/Dropdown.svelte';
     import RowAction from '@/components/ui/table/RowAction.svelte';
     import RowActions from '@/components/ui/table/RowActions.svelte';
-    import { toast, type ToastType } from '@/lib/toast';
+    import { toast } from '@/lib/toast';
+    import { requestJson, sendJson, showAnswer } from '@/lib/http';
 
     type Entry = { name: string; type: string; size: number; mtime: number; perms: string; owner: string; group: string; sizeLabel: string; mtimeLabel: string };
     type State = {
@@ -232,8 +233,8 @@
             return;
         }
         const timer = setInterval(async () => {
-            const result = await sectionRequest<Answer>(urls.downloads, { ids: pendingDownloads }, { reload: [] });
-            for (const item of result.body?.finished ?? []) {
+            const answer = await requestJson<Answer>(urls.downloads, { method: 'POST', data: { ids: pendingDownloads }, quiet: true });
+            for (const item of answer?.finished ?? []) {
                 pendingDownloads = pendingDownloads.filter((id) => id !== item.id);
                 if (item.url) {
                     window.location.href = keepSvelteUi(item.url);
@@ -252,31 +253,11 @@
             body.append('container', view.container ?? '');
             body.append('path', view.path);
             body.append('useHelper', view.useHelper ? '1' : '0');
-            let response: Response;
-            try {
-                response = await fetch(urls.upload, {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    headers: {
-                        Accept: 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest',
-                        'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-                    },
-                    body,
-                });
-            } catch {
-                toast('error', 'Error', 'Something went wrong.');
-                return;
+            const answer = await sendJson<Answer>(urls.upload, { method: 'POST', data: body });
+            showAnswer(answer);
+            if (answer.ok) {
+                apply(answer.body);
             }
-            const answer = (await response.json().catch(() => null)) as (Answer & { toasts?: { type: ToastType; title: string; description?: string }[]; errors?: Record<string, string[]>; message?: string }) | null;
-            if (!response.ok) {
-                toast('error', 'Error', Object.values(answer?.errors ?? {})[0]?.[0] ?? answer?.message ?? 'Something went wrong.');
-                return;
-            }
-            for (const item of answer?.toasts ?? []) {
-                toast(item.type, item.title, item.description ?? '');
-            }
-            apply(answer);
         });
     }
 
