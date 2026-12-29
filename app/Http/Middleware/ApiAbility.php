@@ -51,10 +51,10 @@ class ApiAbility extends CheckForAnyAbility
     ];
 
     /**
-     * Team-level routes that a member with access to the whole team can also write to. ProjectConfigController
-     * authorizes each of them on the environment, or for a team admin.
+     * Team-level routes that a member with access to the whole team can also write to: the coolify.json links and
+     * templates. ProjectConfigController authorizes each of them on the environment, or for a team admin.
      */
-    public const MEMBER_WRITE_ROUTES = ['config'];
+    public const MEMBER_WRITE_ROUTES = ['api/v1/config/*', 'api/v1/environments/*/config/*'];
 
     public const SCOPED_ACCESS_DENIED_MESSAGE = 'This API token is limited to selected projects, environments, resources, or servers, so it cannot use this endpoint.';
 
@@ -85,7 +85,7 @@ class ApiAbility extends CheckForAnyAbility
             // Access grants cover projects and their resources. Team-level routes other than plain reads stay
             // for owners and admins, as in the UI, whatever abilities the token of a member has.
             if ($isTeamLevelRoute && ! $allowedByServerGrant && ! in_array('read', $abilities, true)
-                && ! in_array($request->segment(3), self::MEMBER_WRITE_ROUTES, true) && ! $user->isAdminOfTeam((int) $teamId)) {
+                && ! $request->is(...self::MEMBER_WRITE_ROUTES) && ! $user->isAdminOfTeam((int) $teamId)) {
                 auditLog('api.auth.team_level_denied', [
                     'token_id' => $user->currentAccessToken()?->id,
                     'path' => $request->path(),
