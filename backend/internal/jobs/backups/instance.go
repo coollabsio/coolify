@@ -15,6 +15,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/phptime"
+	"app/internal/remote"
 	"app/models"
 )
 
@@ -82,13 +83,21 @@ func deleteFileDownload(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 }
 
 func cleanupInstance(ctx context.Context, d *live.Deps, _ json.RawMessage) error {
-	for _, step := range []func(context.Context, *live.Deps) error{expireInvitations, expireEmailChanges, enforceRetention, deleteOrphanedThrottles, resendLostDeployments, failStoppedDeployments} {
-		if err := step(ctx, d); err != nil {
+	steps := []struct {
+		name string
+		run  func(context.Context, *live.Deps) error
+	}{
+		{"expire invitations", expireInvitations}, {"expire email changes", expireEmailChanges}, {"enforce backup retention", enforceRetention},
+		{"delete orphaned notification throttles", deleteOrphanedThrottles}, {"resend lost deployments", resendLostDeployments},
+		{"fail deployments of stopped workers", failStoppedDeployments},
+	}
+	for _, step := range steps {
+		if err := step.run(ctx, d); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			log.Print("backups: the cleanup of the instance failed")
-			return nil
+			// The steps do not depend on each other, so the next ones still run. The error can have values of a row.
+			log.Printf("backups: the instance cleanup step %q failed: %s", step.name, remote.Redact(err.Error(), nil, nil))
 		}
 	}
 	return nil
@@ -100,17 +109,16 @@ func expireInvitations(ctx context.Context, d *live.Deps) error {
 	if err != nil {
 		return err
 	}
+	var failed error // One invitation does not stop the others.
 	for _, email := range emails {
-		if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		failed = errors.Join(failed, d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 			if _, err := u.Tx.ExecContext(ctx, `DELETE FROM team_invitations WHERE email = $1 AND created_at < $2`, email, phptime.DateTime(d.Now().AddDate(0, 0, -invitationDays))); err != nil {
 				return err
 			}
 			return accounts.DeleteUnused(u, email)
-		}); err != nil {
-			return err
-		}
+		}))
 	}
-	return nil
+	return failed
 }
 
 func expireEmailChanges(ctx context.Context, d *live.Deps) error {
@@ -130,8 +138,7 @@ func claimed(ctx context.Context, d *live.Deps, key string, interval time.Durati
 		return err
 	}
 	if err := step(); err != nil {
-		log.Printf("backups: %s failed", key)
-		return d.Cache().Forget(context.WithoutCancel(ctx), key)
+		return errors.Join(err, d.Cache().Forget(context.WithoutCancel(ctx), key))
 	}
 	return nil
 }
@@ -187,16 +194,15 @@ func resendLostDeployments(ctx context.Context, d *live.Deps) error {
 	if err != nil {
 		return err
 	}
+	var failed error // One deployment does not stop the others.
 	for _, id := range ids {
 		deployment, err := models.Load[models.ApplicationDeploymentQueue](d.Write.Context(ctx), "id=$1", id)
 		if err == nil && deployment != nil {
 			err = d.Queue.Push(ctx, deployqueue.Job(deployment))
 		}
-		if err != nil {
-			return err
-		}
+		failed = errors.Join(failed, err)
 	}
-	return nil
+	return failed
 }
 
 // failStoppedDeployments is fail_deployments_of_stopped_workers().
@@ -207,26 +213,33 @@ func failStoppedDeployments(ctx context.Context, d *live.Deps) error {
 	if err != nil {
 		return err
 	}
+	var failures error // One deployment does not stop the others.
 	for _, id := range ids {
-		failed := false
-		if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-			failed, err = deployqueue.Fail(u, id, stoppedReason)
+		failures = errors.Join(failures, failStoppedDeployment(ctx, d, id))
+	}
+	return failures
+}
+
+func failStoppedDeployment(ctx context.Context, d *live.Deps, id int64) error {
+	failed := false
+	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
+		failed, err = deployqueue.Fail(u, id, stoppedReason)
+		return err
+	}); err != nil {
+		return err
+	}
+	if !failed {
+		return nil
+	}
+	// The helper container of the stopped worker can still run the build. PHP leaves out the server with the ID 0, the
+	// Coolify host, so its helper stays there.
+	servers, err := apiwrite.Column[int64](ctx, d.DB, `SELECT s.id FROM servers s JOIN application_deployment_queues q ON s.id IN (q.server_id, q.build_server_id) WHERE q.id = $1 AND s.deleted_at IS NULL ORDER BY s.id`, id)
+	if err != nil {
+		return err
+	}
+	for _, server := range servers {
+		if err := d.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\CleanupHelperContainersJob`, Args: handoff.Args{"server": handoff.Model("Server", server)}}); err != nil {
 			return err
-		}); err != nil {
-			return err
-		}
-		if !failed {
-			continue
-		}
-		// The helper container of the stopped worker can still run the build. PHP leaves out the server with the ID 0.
-		servers, err := apiwrite.Column[int64](ctx, d.DB, `SELECT s.id FROM servers s JOIN application_deployment_queues q ON s.id IN (q.server_id, q.build_server_id) WHERE q.id = $1 AND s.id <> 0 AND s.deleted_at IS NULL ORDER BY s.id`, id)
-		if err != nil {
-			return err
-		}
-		for _, server := range servers {
-			if err := d.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\CleanupHelperContainersJob`, Args: handoff.Args{"server": handoff.Model("Server", server)}}); err != nil {
-				return err
-			}
 		}
 	}
 	return nil

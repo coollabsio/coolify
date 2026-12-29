@@ -107,7 +107,10 @@ func stopPreview(ctx context.Context, d *live.Deps, t *target, pullRequest int64
 // removePreviewFiles removes the folder of the preview, the Compose file that older versions wrote to the folder of the
 // application, and the file mounts of the preview in that folder.
 func removePreviewFiles(ctx context.Context, d *live.Deps, t *target, pullRequest int64) error {
-	folder := "/data/coolify/applications/" + t.UUID
+	folder, err := t.configFolder("applications")
+	if err != nil {
+		return err
+	}
 	commands := []string{
 		"rm -rf " + remote.Quote(withPreview(folder, pullRequest)),
 		"rm -f " + remote.Quote(folder+"/"+withPreview("docker-compose", pullRequest)+".yaml"),

@@ -85,8 +85,9 @@ func cancelDeployments(ctx context.Context, d *live.Deps, t *target) error {
 			warn("helper container cleanup failed for deployment %d", id)
 		}
 	}
-	// Also for other servers of the team that wait for a build server. PHP skips the server with the id 0.
-	servers, err := apiwrite.Column[int64](ctx, d.DB, `SELECT id FROM servers WHERE team_id=$1 AND deleted_at IS NULL AND id<>0
+	// Also for other servers of the team that wait for a build server. PHP skips the server with the id 0, the Coolify
+	// host, so the deployments that wait there do not start.
+	servers, err := apiwrite.Column[int64](ctx, d.DB, `SELECT id FROM servers WHERE team_id=$1 AND deleted_at IS NULL
  AND id IN (SELECT server_id FROM application_deployment_queues WHERE id=ANY($2)) ORDER BY id`, *t.TeamID, ids)
 	if err != nil {
 		return err

@@ -28,6 +28,15 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 var safeUUID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
+// configFolder is the folder of the resource below /data/coolify/<kind>. An empty uuid or one such as ".." would point
+// at the folder of all resources or at its parent, so it is refused.
+func (t *target) configFolder(kind string) (string, error) {
+	if !safeUUID.MatchString(t.UUID) {
+		return "", errors.New("The configuration folder was not deleted, because the UUID of the resource is not valid.")
+	}
+	return "/data/coolify/" + kind + "/" + t.UUID, nil
+}
+
 // deletion has the options of DeleteResourceJob.
 type deletion struct {
 	DeleteVolumes           bool
@@ -193,7 +202,11 @@ func (t *target) cleanUp(ctx context.Context, d *live.Deps, o deletion) error {
 		return err
 	}
 	if o.DeleteConfigurations {
-		if _, err := run(ctx, d, t.Server, true, "rm -rf /data/coolify/databases/"+t.UUID); err != nil {
+		folder, err := t.configFolder("databases")
+		if err != nil {
+			return err
+		}
+		if _, err := run(ctx, d, t.Server, true, "rm -rf "+folder); err != nil {
 			return err
 		}
 	}
@@ -242,9 +255,11 @@ func (t *target) cleanUpApplication(ctx context.Context, d *live.Deps, stops sto
 		if slices.Contains(skip, s.ID) {
 			continue
 		}
-		// A uuid such as ".." would point the folder at its parent.
-		if o.DeleteConfigurations && safeUUID.MatchString(t.UUID) {
-			folder := "/data/coolify/applications/" + t.UUID
+		if o.DeleteConfigurations {
+			folder, err := t.configFolder("applications")
+			if err != nil {
+				return err
+			}
 			previews, err := models.Pluck[models.ApplicationPreview, int64](models.WithTrashed(d.Write.Context(ctx)), "pull_request_id", "pull_request_id DESC", "application_id=$1", t.ID)
 			if err != nil {
 				return err
@@ -389,7 +404,11 @@ func (t *target) cleanUpService(ctx context.Context, d *live.Deps, stops stoppin
 	}
 	// The directory has the .env file with secrets, so it goes also when a volume stays.
 	if o.DeleteConfigurations {
-		if _, err := run(ctx, d, t.Server, true, "rm -rf /data/coolify/services/"+t.UUID); err != nil {
+		folder, err := t.configFolder("services")
+		if err != nil {
+			return err
+		}
+		if _, err := run(ctx, d, t.Server, true, "rm -rf "+folder); err != nil {
 			return err
 		}
 	}

@@ -721,14 +721,18 @@ func (r *databaseRun) explain(code int) string {
 
 // store uploads a finished dump and ends its execution. A failed upload keeps the local file and is only a warning.
 func (r *databaseRun) store(ctx context.Context, database *string) (warned bool, err error) {
-	var failure string
+	var failure, warning string
 	uploaded, localDeleted := false, false
 	if r.saveS3 {
 		failure, err = r.upload(ctx)
 		if err == nil && failure == "" {
 			uploaded = true
 			if r.disableLocal {
-				if err = backupstorage.DeleteLocal(ctx, r.Deps, r.server, false, r.location); err == nil {
+				// The upload worked, so a file that stays is not an upload failure. Its execution keeps the file name, and
+				// the retention deletes it later. PHP ignores the failed removal and records the file as deleted.
+				if deleteErr := backupstorage.DeleteLocal(ctx, r.Deps, r.server, true, r.location); deleteErr != nil {
+					warning = "Warning: Storage upload succeeded, but the local backup file could not be deleted: " + r.hide(ctx, deleteErr.Error())
+				} else {
 					localDeleted = true
 				}
 			}
@@ -747,7 +751,9 @@ func (r *databaseRun) store(ctx context.Context, database *string) (warned bool,
 		message = text
 	}
 	if failure != "" {
-		warning := "Warning: Storage upload failed: " + failure
+		warning = "Warning: Storage upload failed: " + failure
+	}
+	if warning != "" {
 		if text != "" && text != "0" {
 			warning = text + "\n\n" + warning
 		}
