@@ -32,7 +32,8 @@ return [
 
         $call->outside($docker(''));
         $call('GET', "$path?since=yesterday", null, 400);
-        $call->outside($docker('{"ID":"one"}', 'not JSON'));
+        // An intended difference: Go finds the containers next to a line that is no JSON.
+        $call->outside($docker('not JSON'));
         $call('GET', $path, null, 400);
         $f->server->settings()->update(['is_swarm_manager' => true]);
         $call('GET', $path, null, 400);

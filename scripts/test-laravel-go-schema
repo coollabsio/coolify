@@ -25,29 +25,6 @@ query() { docker exec "$LARAVEL_GO_PG_CONTAINER" psql -XqAt -U postgres -d "$1" 
 create() { query postgres "DROP DATABASE IF EXISTS $1"; query postgres "CREATE DATABASE $1 TEMPLATE ${2:-template0}"; }
 php_migrate() { DB_DATABASE=$1 php artisan migrate --force "${@:2}" >"$work/php.log" 2>&1; }
 go_migrate() { DB_DATABASE=$1 "$work/coolify" migrate >"$work/go.log" 2>&1; }
-# The PHP file 2026_11_26_160000 saves a column that 2026_12_22_120000 adds, and then leaves the service domains behind.
-# Here it gets the column for its run, as the Go one does.
-php_finish() {
-    local last=2026_11_26_160000_import_service_endpoint_domains batch
-    if [[ $(query php "SELECT count(*) FROM migrations WHERE migration IN ('$last', '2026_12_22_120000_add_is_domain_removed_to_service_applications')") == 0 ]]; then
-        batch=$(query php 'SELECT max(batch) + 1 FROM migrations')
-        rm -rf "$work/until" && mkdir "$work/until"
-        find database/migrations -name '*.php' | while read -r file; do
-            [[ $(basename "$file" .php) > $last ]] || ln -s "$PWD/$file" "$work/until/"
-        done
-        # The first files before the import, then the import with the column, then the others.
-        mv "$work/until/$last.php" "$work/import.php"
-        php_migrate php --realpath --path="$work/until" || return 1
-        mv "$work/import.php" "$work/until/$last.php"
-        query php 'ALTER TABLE service_applications ADD COLUMN is_domain_removed boolean NOT NULL DEFAULT false'
-        php_migrate php --realpath --path="$work/until" || return 1
-        query php 'ALTER TABLE service_applications DROP COLUMN is_domain_removed'
-        php_migrate php || return 1
-        query php "UPDATE migrations SET batch = $batch WHERE batch > $batch"
-    else
-        php_migrate php
-    fi
-}
 # PHP writes the time of the migration as the default of some columns.
 schema() {
     docker exec "$LARAVEL_GO_PG_CONTAINER" pg_dump -U postgres --schema-only --restrict-key=x "$1" |
@@ -128,7 +105,9 @@ compare_filled() {
     fi
     finish || return 0
     go_jobs=$(queued_jobs)
-    php_finish || { tail -20 "$work/php.log"; fail 'PHP stopped'; return 0; }
+    # 2026_11_26_160000 runs before 2026_12_22_120000 adds "is_domain_removed", so PHP and Go leave the endpoint domains
+    # to 2026_12_25_120000, which generates no domains.
+    php_migrate php || { tail -20 "$work/php.log"; fail 'PHP stopped'; return 0; }
     php_jobs=$(queued_jobs)
     echo "  queued jobs: $php_jobs"
     [[ $go_jobs == "$php_jobs" ]] || fail "PHP queued $php_jobs jobs, Go $go_jobs"

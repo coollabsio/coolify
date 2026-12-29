@@ -85,9 +85,9 @@ return [
         'shows an answer that is not JSON' => $case([$import(status: 302, body: '<h1>Login</h1>')], $ends('failed', '(HTTP 302): <h1>Login</h1>')),
         'needs a target that supports transfers' => $case([$import(status: 404, body: ['message' => 'Not found.'])], $ends('failed', 'does not support server transfer. Upgrade it')),
         // The export ID is random, so the target knows only another export, and then rejects the token.
-        'asks again after a proxy timeout' => $case([$import(status: 504, body: 'Gateway'), $status(sequence: [['body' => ['transfer' => ['status' => 'claimed', 'export_id' => 'another']]], ['status' => 403]])], $ends('failed', 'Target import failed (HTTP 504): Gateway')),
-        'stops asking when the target rejects the token' => $case([$import(status: 502, body: 'Bad'), $status(status: 401)], $ends('failed', 'Target import failed (HTTP 502): Bad')),
-        'reports a target that it cannot reach' => $case([$import(error: 'connect'), $status(status: 403)], $ends('failed', 'Could not reach target instance at')),
+        'asks again after a proxy timeout' => $case([$import(status: 504, body: 'Gateway'), $status(sequence: [['body' => ['transfer' => ['status' => 'claimed', 'export_id' => 'another']]], ['status' => 403]])], $ends('unknown', 'Target import failed (HTTP 504). This instance could not ask https://93.184.216.34 whether it imported the server.')),
+        'stops asking when the target rejects the token' => $case([$import(status: 502, body: 'Bad'), $status(status: 401)], $ends('unknown', 'Target import failed (HTTP 502). This instance could not ask')),
+        'reports a target that it cannot reach' => $case([$import(error: 'connect'), $status(status: 403)], $ends('unknown', 'Could not reach target instance at https://93.184.216.34/api/v1/servers/import: ')),
         'does not move a transferred server' => $refused(fn () => DB::table('servers')->where('id', 1)->update(['server_metadata' => json_encode(['transfer' => ['status' => 'transferred']])]), 'was already transferred to another instance.'),
         'waits for a running deployment' => $refused(fn () => ApplicationDeploymentQueue::withoutEvents(fn () => ApplicationDeploymentQueue::forceCreate(['application_id' => '1', 'deployment_uuid' => 'running', 'pull_request_id' => 0, 'status' => 'queued', 'server_id' => 1,
             'server_name' => 'store', 'application_name' => 'app', 'destination_id' => '1', 'commit' => 'HEAD', 'logs' => '[]'])), '1 deployment(s) on this server are queued or running.'),

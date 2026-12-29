@@ -111,7 +111,9 @@ return [
         $call->outside(ssh: [['match' => 'docker compose', 'exit_code' => 15, 'stderr' => 'services.web.image must be a string']]);
         $call('POST', $url, $custom($web), 422);
         $call->outside(ssh: [['match' => 'docker compose', 'exit_code' => 255, 'stderr' => 'Connection refused']]);
+        $call->mayLog('SSH operation failed after all retries');
         $call('POST', $url, $custom($web), 201);
+        $call->mayLog();
         $call->outside();
         $call->random(['docker_compose'], sameLength: false); // It has the generated name in lower case.
         $call('POST', $url, ['docker_compose_raw' => base64_encode($web)] + $place, 201);

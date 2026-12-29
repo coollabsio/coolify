@@ -193,6 +193,7 @@ describe('tag pages', function () {
             stockShop();
             tagShop();
             DB::table('server_settings')->update(['is_reachable' => true, 'is_usable' => true]);
+            DB::table('applications')->update(['docker_registry_image_name' => 'registry.example.com/shop']); // An application on two servers needs it.
             DB::table('taggables')->where('taggable_type', Service::class)->delete();
             deploymentRow('more-app-3', ['status' => 'queued', 'commit' => 'HEAD']);
             $browser->random(['deployment_uuid']);

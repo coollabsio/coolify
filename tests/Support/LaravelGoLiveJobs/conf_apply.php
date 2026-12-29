@@ -216,13 +216,7 @@ return [
 
         // Fail, hold, and retry
         'fails in the middle and writes nothing' => $run($record(1, $json(['a' => $image, 'b' => ['type' => 'postgresql'] + $on]), [], $held, null, fn () => DB::statement("ALTER TABLE standalone_postgresqls ADD CONSTRAINT no_b CHECK (config_key IS DISTINCT FROM 'b')")), [
-            // PHP stores the SQL statement with its values in the reason. Go stores no values.
-            'normalize' => function (array $result) use ($normalize): array {
-                array_walk_recursive($result, fn (mixed &$value) => $value = is_string($value) ? preg_replace('/(SQLSTATE\[23514\]|The database rejected the change).*$/s', '<database error>', $value) : $value);
-
-                return $normalize($result);
-            },
-            'check' => $status('failed', '<database error>'),
+            'check' => $status('failed', 'A database error occurred. The Coolify log has the details.'),
         ]),
         'fails a file with errors' => $run($record(1, $json(['a' => ['server' => 'gone'] + $image]), ['status' => 'planned'], $held), ['check' => $status('failed')]),
         'fails for a file that is not valid' => $run($record(1, '{"version":2}', ['status' => 'planned'], $held), ['check' => $status('failed')]),

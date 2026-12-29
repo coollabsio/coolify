@@ -37,7 +37,9 @@ function outsideProbe(array $operations, array $environment = []): array
 {
     $result = Process::timeout(120)->env($environment + ['DATABASE_URL' => '', 'HTTP_PROXY' => ''])
         ->input(json_encode($operations, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION))->run([getenv('LARAVEL_GO_PROBE')]);
-    expect($result->errorOutput())->toBe('')->and($result->successful())->toBeTrue();
+    // The log of the process holds the lines that PHP writes to its log.
+    $errors = preg_replace('~^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d (INFO|WARN|ERROR) .*\R~m', '', $result->errorOutput());
+    expect($errors)->toBe('')->and($result->successful())->toBeTrue();
 
     return array_map(outsideSorted(...), json_decode($result->output(), true, flags: JSON_THROW_ON_ERROR));
 }

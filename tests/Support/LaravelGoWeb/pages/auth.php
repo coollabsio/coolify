@@ -330,6 +330,20 @@ describe('sign-in password reset', function () {
 });
 
 describe('sign-in password change', function () {
+    it('refuses a session from before a password change', function (string $page, array $headers = [], bool $changed = true) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($page, $headers, $changed) {
+            $browser->login();
+            $browser->visit('/projects');
+            // A slow request can write the session back after the change deleted it.
+            if ($changed) {
+                DB::table('users')->where('email', 'owner@coolify.test')->update(['password' => password_hash(LARAVEL_GO_WEB_NEW_PASSWORD, PASSWORD_BCRYPT, ['cost' => 4])]);
+            }
+            $reply = $browser->get($page, $headers);
+            expect($reply->status)->toBe($changed ? ($headers === [] ? 302 : 401) : 200);
+            $browser->get($page, $headers);
+        });
+    })->with(['page' => ['/projects?ui=svelte'], 'json' => ['/projects?ui=svelte', ['Accept' => 'application/json']], 'same password' => ['/projects?ui=svelte', [], false]]);
+
     it('needs the current password and ends every session', function (array $form, array $headers = [], array $http = LARAVEL_GO_WEB_SAFE_PASSWORD) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($form, $headers, $http) {
             resetToken('owner@coolify.test');

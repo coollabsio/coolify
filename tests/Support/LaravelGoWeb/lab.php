@@ -443,7 +443,7 @@ final class LaravelGoWebBrowser
             $options[($headers['Content-Type'] ?? '') === 'application/json' ? 'json' : 'form_params'] = $form;
         }
         $response = (new Client)->request($method, 'http://127.0.0.1:'.$this->lab->port($this->runtime).$path, $options);
-        $reply = new LaravelGoWebReply($this, $response);
+        $reply = new LaravelGoWebReply($this, $response, ! in_array($method, ['GET', 'HEAD'], true));
         foreach ($reply->setCookies as $name => $cookie) {
             if ($cookie['gone']) {
                 unset($this->cookies[$name]);
@@ -631,15 +631,16 @@ final class LaravelGoWebReply
     /** @var array<string, array{value: string, gone: bool, attributes: string}> */
     public array $setCookies = [];
 
-    public function __construct(LaravelGoWebBrowser $browser, private readonly ResponseInterface $response)
+    /** @param bool $form tells that the request was not a GET request */
+    public function __construct(LaravelGoWebBrowser $browser, private readonly ResponseInterface $response, private readonly bool $form = true)
     {
         $this->status = $response->getStatusCode();
         // A login changes the user, so the version of the avatar is the time of the login.
         $this->body = preg_replace_callback('/(?<=\?v=)\d+/', fn (array $match): string => abs(time() - (int) $match[0]) < 600 ? 'now' : $match[0], (string) $response->getBody());
         foreach ($response->getHeader('Set-Cookie') as $line) {
             [$pair, $attributes] = explode(';', $line, 2) + [1 => ''];
-            // PHP counts Max-Age from its own clock, so it can miss a second.
-            $attributes = preg_replace_callback('/max-age=(\d+)/i', fn (array $match): string => 'max-age='.round((int) $match[1], -1), $attributes);
+            // PHP counts Max-Age from its own clock, so it can miss some seconds.
+            $attributes = preg_replace_callback('/max-age=(\d+)/i', fn (array $match): string => 'max-age='.round((int) $match[1], (int) $match[1] > 1000 ? -2 : -1), $attributes);
             [$name, $value] = explode('=', $pair, 2);
             $age = (int) (preg_match('/max-age=(-?\d+)/i', $attributes, $match) ? $match[1] : -1);
             $this->setCookies[$name] = ['value' => $value, 'gone' => $age === 0, 'attributes' => $this->sorted(preg_replace('/expires=[^;]*;?/i', '', strtolower($attributes)), ';')];
@@ -689,6 +690,10 @@ final class LaravelGoWebReply
                 // The query has no order, so the database can return the teams of the user in any order.
                 usort($page->props->teams, fn (object $a, object $b): int => $a->id <=> $b->id);
             }
+            if ($this->form && isset($page->props->nav)) {
+                // An intended difference: after a form, only Go keeps the entry of the page active in the menu.
+                $page->props->nav = withoutActiveEntries($page->props->nav);
+            }
             if (getenv('COOLIFY_GO_ONLY') === 'true') {
                 // Without PHP there is no classic interface, and the pages do not mention it.
                 unset($page->props->uiAlphaBadge);
@@ -711,6 +716,19 @@ final class LaravelGoWebReply
         return ['status' => $this->status, 'headers' => array_filter($headers, fn (mixed $value): bool => $value !== null), 'body' => $body,
             'cookies' => Arr::sortRecursive(array_map(fn (array $cookie): array => Arr::except($cookie, 'value'), $this->setCookies))];
     }
+}
+
+/** The menu without its active entries. */
+function withoutActiveEntries(mixed $value): mixed
+{
+    if (is_object($value)) {
+        unset($value->active, $value->activeSubmenu);
+        foreach (get_object_vars($value) as $key => $item) {
+            $value->{$key} = withoutActiveEntries($item);
+        }
+    }
+
+    return is_array($value) ? array_map(withoutActiveEntries(...), $value) : $value;
 }
 
 /** Removes what only Go shows: the entries of Settings > Workers in the sidebar and in the search, and its path. */

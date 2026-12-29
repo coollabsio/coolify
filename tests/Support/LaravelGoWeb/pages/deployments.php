@@ -12,6 +12,8 @@ const WEB_JSON = ['Accept' => 'application/json'];
 function webDeployment(string $uuid, string $status, array $row = []): ApplicationDeploymentQueue
 {
     $app = Application::where('uuid', 'app-shop')->sole();
+    // It runs on two servers, and Go deploys it only with an image name.
+    DB::table('applications')->where('id', $app->id)->update(['docker_registry_image_name' => 'registry.example.com/shop']);
     $line = fn (int $order, string $output, array $more = []): array => ['command' => null, 'output' => $output, 'type' => 'stdout', 'timestamp' => "2026-05-01T10:00:0$order.123456Z", 'hidden' => false, 'batch' => 1, 'order' => $order, ...$more];
     $id = DB::table('application_deployment_queues')->insertGetId([
         'application_id' => (string) $app->id, 'deployment_uuid' => $uuid, 'status' => $status, 'commit' => str_repeat('ab', 20), 'commit_message' => 'Fix <b> the "shop"',
