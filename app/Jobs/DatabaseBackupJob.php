@@ -1478,6 +1478,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
         // Don't overwrite a finished execution: handle() already reported it, and a post-backup
         // error (e.g. notification failure) must not mark a successful backup as failed (#9088).
         $unfinished = $executions->whereNotIn('status', ['success', 'failed']);
+        $partialFiles = $unfinished->pluck('filename')->filter()->values()->all();
         foreach ($unfinished as $execution) {
             $execution->update([
                 'status' => 'failed',
@@ -1490,6 +1491,19 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
 
         if ($executions->isNotEmpty() && $unfinished->isEmpty()) {
             return;
+        }
+
+        // Retention never sees the partial files, because the executions have no file name now.
+        try {
+            $server = $this->backup->database_id === 0 ? Server::find(0) : $this->backup->server();
+            if ($server) {
+                deleteBackupsLocally($partialFiles, $server);
+            }
+        } catch (Throwable $e) {
+            Log::channel('scheduled-errors')->warning('Failed to delete a partial backup file', [
+                'backup_id' => $this->backup->uuid,
+                'error' => $e->getMessage(),
+            ]);
         }
 
         $output = $this->redact($this->backup_output ?? $exception?->getMessage() ?? 'Unknown error');

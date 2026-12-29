@@ -8,7 +8,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
 	"app/internal/activity"
 	"app/internal/apiwrite"
@@ -27,7 +29,8 @@ import (
 )
 
 func init() {
-	add(Command{Name: "app:init", Help: "Cleanup instance related stuffs", Run: boot})
+	add(Command{Name: "app:init", Input: "{--before= : The Unix time at which this start began, which also cleared the cache. Deployments, database starts and imports from after it are kept}",
+		Help: "Cleanup instance related stuffs", Run: boot})
 	add(Command{Name: "servers:close-data-directory", Input: "{--dry-run : List the servers without queuing jobs}",
 		Help: "Queue closing /data/coolify to other users on every server with the root SSH user", Run: closeDataDirectories})
 	add(Command{Name: "traefik:check-version", Help: "Check Traefik proxy versions on all servers and send notifications for outdated versions", Run: func(c *Console) error {
@@ -44,7 +47,16 @@ func init() {
 // boot prepares the installation at each start of the container, before the workers and the schedule run. A failed step does
 // not stop the next ones.
 func boot(c *Console) error {
-	c.try("Error in clearing the cache", c.clearCache)
+	before := c.Now().UTC().Add(time.Second)
+	if text := c.Text("before"); text != "" {
+		seconds, err := strconv.ParseInt(text, 10, 64)
+		if err != nil {
+			return c.Fail("The option --before needs a Unix time.")
+		}
+		before = time.Unix(seconds, 0).UTC()
+	} else {
+		c.try("Error in clearing the cache", c.clearCache) // The start of the container did it already.
+	}
 	c.try("Could not compress the old log file", c.compressOldLog)
 	c.try("Could not open the root setup window", func() error {
 		if users, err := models.Exists[models.User](c, "true"); err != nil || users {
@@ -79,12 +91,12 @@ func boot(c *Console) error {
 	c.try("Error in cleanup:redis command", func() error { return c.call(cleanupRedis, "restart", "clear-locks") })
 	c.try("Error in cleanup:names command", func() error { return c.call(cleanupNames) })
 	// cleanup:stucked-resources removes the helper containers of deployments that do not run, so it comes after this.
-	c.try("Could not cleanup inprogress deployments", c.failDeployments)
+	c.try("Could not cleanup inprogress deployments", func() error { return c.failDeployments(before.Format(time.DateTime)) })
 	c.try("Error in cleanup:stucked-resources command", func() error { return c.call(commandNamed("cleanup:stucked-resources").Run) })
 	c.try("Could not cleanup interrupted database/service starts and database imports", func() error {
 		count := 0
 		err := c.Write.InTx(c, func(u *apiwrite.Unit) (err error) {
-			count, err = databaseops.FailInterrupted(u)
+			count, err = databaseops.FailInterrupted(u, before.Format(time.DateTime))
 			return err
 		})
 		if err == nil && count > 0 {
@@ -291,10 +303,14 @@ func (c *Console) onlyProxyUses(server *serverstate.Server, network string) (boo
 	return container != nil && container.Get("Name") == "coolify-proxy", nil
 }
 
-// failDeployments ends the deployments that ran or waited before the restart.
-func (c *Console) failDeployments() error {
+// interruptedDeployment is the reason in the log of a deployment that the restart ended.
+const interruptedDeployment = "Coolify restarted before this deployment ended, so it was stopped. Deploy again to continue."
+
+// failDeployments ends the deployments that ran or waited before the restart. People can already add deployments while this
+// runs, and the ones that waited for an ended one start here.
+func (c *Console) failDeployments(before string) error {
 	return c.Write.InTx(c, func(u *apiwrite.Unit) error {
-		list, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "id", "status IN ('in_progress','queued')")
+		list, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "id", "status IN ('in_progress','queued') AND created_at < $1", before)
 		if err != nil || len(list) == 0 {
 			return err
 		}
@@ -311,8 +327,14 @@ func (c *Console) failDeployments() error {
 			if err := deployqueue.SyncGithub(u, deployment); err != nil {
 				return fmt.Errorf("the GitHub deployment sync: %w", err)
 			}
+			if err := deployqueue.LogOf(deployment).Add(u, deployqueue.Entry{Text: interruptedDeployment, Error: true}); err != nil {
+				return err
+			}
 		}
-		return nil
+		if err := u.Commit(); err != nil {
+			return err
+		}
+		return deployqueue.AdvanceAll(u)
 	})
 }
 

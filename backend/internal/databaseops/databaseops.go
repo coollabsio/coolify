@@ -231,10 +231,10 @@ func (a *activity) cleanup() handoff.Args {
 }
 
 // FailInterrupted is ResourceStartActivity::failInterrupted(): a restart of Coolify ended the starts and imports that did
-// not finish. It runs before any queue worker starts.
-func FailInterrupted(u *apiwrite.Unit) (int, error) {
+// not finish. It runs before any queue worker starts, and keeps the ones that people added since before.
+func FailInterrupted(u *apiwrite.Unit, before string) (int, error) {
 	interrupted, err := activities(u, `properties->>'status' IN ('queued','in_progress') AND (properties->>'operation' IN ($1,$2)
- OR EXISTS(SELECT 1 FROM services s WHERE s.uuid=properties->>'type_uuid' AND s.deleted_at IS NULL)) ORDER BY id`, Start, Import)
+ OR EXISTS(SELECT 1 FROM services s WHERE s.uuid=properties->>'type_uuid' AND s.deleted_at IS NULL)) AND created_at < $3 ORDER BY id`, Start, Import, before)
 	for _, a := range interrupted {
 		if err := a.fail(u, interruptedMessage); err != nil {
 			return 0, err

@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Server\StartCoolifyUpgrade;
 use App\Actions\Server\UpdateCoolify;
 use App\Livewire\Settings\Updates;
 use App\Models\InstanceSettings;
@@ -501,3 +502,13 @@ it('starts a manual update when a worker can take the job', function (array $sta
     'one of two workers is paused' => [['paused', 'running']],
     'no worker reported' => [[]],
 ]);
+
+it('removes the error of the last attempt before the update dialog asks for the status', function () {
+    updateCoolifyTestPrepareUpgrade();
+    fakeRemoteProcesses(['*' => '']);
+
+    StartCoolifyUpgrade::run('4.0.10');
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "sh -c 'if grep -q \"^error|\" \"$1\" 2>/dev/null; then rm -f \"$1\"; fi' _ '/data/coolify/source/.upgrade-status'"));
+    expect(Activity::query()->count())->toBe(0);
+});

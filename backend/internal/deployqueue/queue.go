@@ -428,6 +428,9 @@ func Advance(u *apiwrite.Unit, app *models.Application, server *int64) error {
  OR server_id IN (SELECT id FROM servers WHERE team_id=$3 AND deleted_at IS NULL)`, servers, apiwrite.String(app.ID), team)
 }
 
+// AdvanceAll starts the queued deployments of all servers that can run now.
+func AdvanceAll(u *apiwrite.Unit) error { return advance(u, "true") }
+
 func advance(u *apiwrite.Unit, where string, args ...any) error {
 	ids, err := models.Pluck[models.ApplicationDeploymentQueue, int64](u.Ctx, "id", "created_at,id", "status='queued' AND ("+where+")", args...)
 	if err != nil {

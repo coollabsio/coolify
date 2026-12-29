@@ -17,6 +17,15 @@ class StartCoolifyUpgrade
 
     public function handle(string $latestVersion): void
     {
+        // Before the response, because the dialog asks for the status right after it.
+        try {
+            if ($server = Server::find(0)) {
+                CoolifyUpgradeStatus::clearError($server);
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         dispatch(function () {
             try {
                 UpdateCoolify::run(manual_update: true);

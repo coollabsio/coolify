@@ -95,9 +95,10 @@ func (w *Worker) join(ctx context.Context) bool {
 }
 
 // leftover reports whether the job was due more than an hour before the Go workers started. A job that Go took from
-// Horizon did not wait in the Go queues.
+// Horizon did not wait in the Go queues. The stored time is in the future after a correction of the clock of the host.
 func (w *Worker) leftover(d *delivery) bool {
-	return w.since > 0 && !d.FromPHP && d.CreatedAt+d.Delay < w.since-int64(sinceFor.Seconds())
+	since := min(w.since, w.Now().Unix())
+	return since > 0 && !d.FromPHP && d.CreatedAt+d.Delay < since-int64(sinceFor.Seconds())
 }
 
 // Nodes returns the workers that reported in the last 45 seconds, by host and start.

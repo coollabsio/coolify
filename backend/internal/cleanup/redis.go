@@ -29,8 +29,9 @@ func Redis(ctx context.Context, d *live.Deps) error {
 	return err
 }
 
-// RedisOptions are the options of cleanup:redis. A dry run only counts.
-type RedisOptions struct{ DryRun, SkipOverlapping, ClearLocks bool }
+// RedisOptions are the options of cleanup:redis. A dry run only counts. Restart tells that no worker runs, so each lock
+// belongs to a job that a crash ended. Its schedule would skip all runs until the lock expires.
+type RedisOptions struct{ DryRun, SkipOverlapping, ClearLocks, Restart bool }
 
 // RedisWith returns the number of deleted keys.
 func RedisWith(ctx context.Context, d *live.Deps, o RedisOptions) (deleted int, err error) {
@@ -51,7 +52,7 @@ func RedisWith(ctx context.Context, d *live.Deps, o RedisOptions) (deleted int, 
 	}
 	if o.ClearLocks {
 		locks := &horizon{Client: d.Queue.Redis, dryRun: o.DryRun}
-		err = locks.deleteStale(ctx, d.Queue.Prefix)
+		err = locks.deleteStale(ctx, d.Queue.Prefix, o.Restart)
 		store.deleted += locks.deleted
 	}
 	return store.deleted, err
@@ -149,8 +150,8 @@ func (h *horizon) deleteRedundantQueues(ctx context.Context) error {
 	return nil
 }
 
-// deleteStale deletes locks without an end.
-func (h *horizon) deleteStale(ctx context.Context, prefix string) error {
+// deleteStale deletes locks without an end, or all locks.
+func (h *horizon) deleteStale(ctx context.Context, prefix string, all bool) error {
 	keys, err := h.Client.Keys(ctx, prefix+"*").Result()
 	if err != nil {
 		return err
@@ -161,7 +162,7 @@ func (h *horizon) deleteStale(ctx context.Context, prefix string) error {
 		}
 		if left, err := h.Client.TTL(ctx, key).Result(); err != nil {
 			return err
-		} else if left != -1 {
+		} else if left != -1 && !all {
 			continue
 		}
 		if err := h.delete(ctx, key); err != nil {

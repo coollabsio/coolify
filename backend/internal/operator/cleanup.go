@@ -68,7 +68,7 @@ func init() {
 func cleanupRedis(c *Console) error {
 	dryRun := c.Flag("dry-run")
 	// PHP also tries to mark the Horizon jobs of stopped workers as failed, but its scan of Redis finds no key.
-	n, err := cleanup.RedisWith(c, c.Deps, cleanup.RedisOptions{DryRun: dryRun, SkipOverlapping: c.Flag("skip-overlapping"), ClearLocks: c.Flag("clear-locks")})
+	n, err := cleanup.RedisWith(c, c.Deps, cleanup.RedisOptions{DryRun: dryRun, SkipOverlapping: c.Flag("skip-overlapping"), ClearLocks: c.Flag("clear-locks"), Restart: c.Flag("restart")})
 	if err != nil {
 		return err
 	}

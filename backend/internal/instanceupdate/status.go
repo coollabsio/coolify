@@ -131,6 +131,17 @@ func writeError(ctx context.Context, d *live.Deps, message string) error {
 	return err
 }
 
+// clearError is CoolifyUpgradeStatus::clearError(): the dialog of a new attempt does not show the error of the last one.
+func clearError(ctx context.Context, d *live.Deps) error {
+	server, err := host(ctx, d)
+	if err != nil || server == nil {
+		return err
+	}
+	script := `if grep -q "^error|" "$1" 2>/dev/null; then rm -f "$1"; fi`
+	_, err = d.Remote.Run(ctx, server, []string{"sh -c " + remote.Quote(script) + " _ " + remote.Quote(statusFile)}, remote.Opts{IgnoreErrors: true})
+	return err
+}
+
 func logged(err error, what string) {
 	if err != nil {
 		log.Print("instanceupdate: " + what)

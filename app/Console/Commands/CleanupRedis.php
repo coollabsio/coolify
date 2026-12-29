@@ -2,6 +2,8 @@
 
 namespace App\Console\Commands;
 
+use App\Jobs\MigrateServerToInstanceJob;
+use App\Services\ServerTransfer\ServerTransferMigrator;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
@@ -52,7 +54,7 @@ class CleanupRedis extends Command
 
         // Clean up stale cache locks (WithoutOverlapping middleware)
         if ($this->option('clear-locks')) {
-            $locksCleaned = $this->cleanupCacheLocks($dryRun);
+            $locksCleaned = $this->cleanupCacheLocks($dryRun, $this->option('restart'));
             $deletedCount += $locksCleaned;
         }
 
@@ -62,11 +64,29 @@ class CleanupRedis extends Command
             $jobsCleaned = $this->cleanupStuckJobs($redis, $prefix, $dryRun, $isRestart);
             $deletedCount += $jobsCleaned;
         }
+        if ($isRestart && ! $dryRun) {
+            $this->releaseStoppedTransfers();
+        }
 
         if ($dryRun) {
             $this->info("Redis cleanup: would delete {$deletedCount} items");
         } else {
             $this->info("Redis cleanup: deleted {$deletedCount} items");
+        }
+    }
+
+    /**
+     * The queue keeps a job of a stopped worker for a day. A server transfer cannot wait for that: the target can manage
+     * the server already, and this instance would manage it too. The job has one attempt, so the next worker calls its
+     * failed(), which asks the target for the result. Before the import timeout, the target can still be importing.
+     */
+    private function releaseStoppedTransfers(): void
+    {
+        $queue = Redis::connection(config('queue.connections.redis.connection'));
+        foreach ($queue->zrange('queues:high:reserved', 0, -1) ?: [] as $job) {
+            if (data_get(json_decode($job, true), 'displayName') === MigrateServerToInstanceJob::class) {
+                $queue->zadd('queues:high:reserved', now()->addSeconds(ServerTransferMigrator::IMPORT_TIMEOUT_SECONDS)->getTimestamp(), $job);
+            }
         }
     }
 
@@ -263,7 +283,7 @@ class CleanupRedis extends Command
         return $cleanedCount;
     }
 
-    private function cleanupCacheLocks(bool $dryRun): int
+    private function cleanupCacheLocks(bool $dryRun, bool $isRestart): int
     {
         $cleanedCount = 0;
 
@@ -292,10 +312,11 @@ class CleanupRedis extends Command
 
             // TTL = -1 means no expiration (stale lock!)
             // TTL = -2 means key doesn't exist
-            // TTL > 0 means lock is valid and will expire
-            if ($ttl === -1) {
+            // TTL > 0 means lock is valid and will expire. At a restart no worker runs, so a stopped job left it, and
+            // its schedule would skip all runs until then.
+            if ($ttl === -1 || ($isRestart && $ttl > 0)) {
                 if ($dryRun) {
-                    $this->warn("  Would delete STALE lock (no expiration): {$lockKey}");
+                    $this->warn("  Would delete STALE lock: {$lockKey}");
                 } else {
                     $redis->del($lockKey);
                 }

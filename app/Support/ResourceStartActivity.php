@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Enums\ProcessStatus;
 use App\Models\Service;
 use App\Support\DatabaseImport\DatabaseImportCleanup;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Spatie\Activitylog\Models\Activity;
 
@@ -210,12 +211,14 @@ class ResourceStartActivity
 
     /**
      * Fail database starts, database imports and service starts left queued or in progress
-     * by a restart. Runs during app:init, before any queue worker is started.
+     * by a restart. Runs during app:init, before any queue worker is started. The web server already
+     * answers then, so the ones that people add after $until are kept.
      */
-    public static function failInterrupted(): int
+    public static function failInterrupted(?CarbonInterface $until = null): int
     {
         $activities = Activity::query()
             ->whereIn('properties->status', self::ACTIVE_STATUSES)
+            ->when($until !== null, fn ($query) => $query->where('created_at', '<=', $until))
             ->get();
 
         $serviceUuids = self::existingServiceUuids($activities);

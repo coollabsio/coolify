@@ -197,6 +197,12 @@ func startScript(ctx context.Context, d *live.Deps, server *remote.Server, targe
 	})
 }
 
+// ClearError removes the error of the last attempt. It runs before the answer of the request, because the dialog asks for
+// the status right after it.
+func ClearError(ctx context.Context, d *live.Deps) {
+	logged(clearError(ctx, d), "cannot remove the error of the last update")
+}
+
 // Start is the update that an admin starts, after the answer of the request. A failure goes to the status file, which the
 // dialog reads.
 func Start(ctx context.Context, d *live.Deps) {

@@ -492,6 +492,35 @@ it('stops the backup command at the backup timeout, before the worker timeout', 
         ->and($job->timeout)->toBeGreaterThan(600);
 });
 
+it('deletes the partial backup file when the worker stops the job', function () {
+    $database = create_standalone_postgresql($this->environment->id, $this->destination, ['status' => 'running:healthy']);
+    $job = new DatabaseBackupJob(backupRunSafetySchedule($database, $this->team));
+    $queuedCopy = unserialize(serialize($job));
+    $partialFile = null;
+    $stopping = false;
+    $commandsAtStop = [];
+    Process::fake(function ($process) use ($queuedCopy, &$partialFile, &$stopping, &$commandsAtStop) {
+        $script = remoteProcessScript($process);
+        if ($stopping) {
+            $commandsAtStop[] = $script;
+        } elseif (str_contains($script, 'pg_dump')) {
+            $partialFile = ScheduledDatabaseBackupExecution::query()->sole()->filename;
+            $stopping = true;
+            $queuedCopy->failed(new TimeoutExceededException('App\Jobs\DatabaseBackupJob has timed out.'));
+            $stopping = false;
+
+            throw new RuntimeException('The worker stopped the job.');
+        }
+
+        return Process::result(output: '');
+    });
+
+    $job->handle();
+
+    expect($partialFile)->toEndWith('.dmp')
+        ->and(implode("\n", $commandsAtStop))->toContain('rm -f '.escapeshellarg($partialFile));
+});
+
 it('fails the running backup execution and notifies the team when the worker timeout stops the job', function () {
     $database = create_standalone_postgresql($this->environment->id, $this->destination, ['status' => 'running:healthy']);
     $backup = backupRunSafetySchedule($database, $this->team, ['timeout' => 600]);

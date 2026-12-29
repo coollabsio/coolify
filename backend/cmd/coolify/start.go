@@ -66,7 +66,7 @@ func worker() (service, bool) {
 // start prepares the installation and runs all services. "--services" only runs them, for a development instance, which has
 // its own seeders.
 func start(ctx context.Context, args []string) error {
-	prepare := !slices.Contains(args, "--services")
+	prepare, started := !slices.Contains(args, "--services"), time.Now()
 	// Each start of a service reads .env again.
 	container := os.Environ()
 	if err := config.Load(); err != nil {
@@ -90,17 +90,17 @@ func start(ctx context.Context, args []string) error {
 		return err
 	}
 	// A failed step does not stop the start, so that people can sign in and find the reason.
-	step := func(number int, title, name, command string) {
+	step := func(number int, title, name, command string, options ...string) {
 		if !prepare || ctx.Err() != nil {
 			return
 		}
 		say("start", "Step %d of 3: %s", number, title)
-		started := time.Now()
-		err := (service{name: name, argv: []string{program, command}}).run(ctx, container)
+		began := time.Now()
+		err := (service{name: name, argv: append([]string{program, command}, options...)}).run(ctx, container)
 		if ctx.Err() != nil {
 			return
 		}
-		took := time.Since(started).Round(time.Millisecond)
+		took := time.Since(began).Round(time.Millisecond)
 		if err != nil {
 			say("start", "ERROR  Step %d of 3 failed after %s: coolify %s: %v", number, took, command, err)
 			return
@@ -108,8 +108,14 @@ func start(ctx context.Context, args []string) error {
 		say("start", "Step %d of 3 is complete (%s)", number, took)
 	}
 	step(1, "Database migrations", "migrate", "migrate")
+	// Before the server answers, because the cache then also reserves the database starts that people request.
+	if prepare && ctx.Err() == nil {
+		if err := (service{name: "init", argv: []string{program, "cache:clear", "--quiet"}}).run(ctx, container); err != nil && ctx.Err() == nil {
+			say("start", "ERROR  Cannot clear the cache: %v", err)
+		}
+	}
 	// The next steps can wait for other hosts, so people can use Coolify as soon as it has its settings. The worker starts
-	// after all steps, because app:init ends the work of the last container.
+	// after all steps, because app:init ends the work of the last container. It keeps the work that people add from now on.
 	seeded := make(chan struct{})
 	go func() {
 		defer close(seeded)
@@ -118,7 +124,7 @@ func start(ctx context.Context, args []string) error {
 	awaitSettings(ctx, db, seeded)
 	running.Go(func() { server().supervise(ctx, container) })
 	<-seeded
-	step(3, "Cleanup and checks", "init", "app:init")
+	step(3, "Cleanup and checks", "init", "app:init", "--before="+strconv.FormatInt(started.Unix(), 10))
 	if s, ok := worker(); ok {
 		running.Go(func() { s.supervise(ctx, container) })
 	}

@@ -172,6 +172,17 @@ func (r *databaseRun) passwords() []string {
 // databaseModels are the databases that Coolify can back up.
 var databaseModels = []string{"StandalonePostgresql", "StandaloneMongodb", "StandaloneMysql", "StandaloneMariadb", "StandaloneClickhouse", "StandaloneInfluxdb", "StandaloneSqlite", "ServiceDatabase"}
 
+// server is the one that runs the database, or nil when it is gone.
+func (b *databaseSchedule) server(ctx context.Context, s *source) (*remote.Server, error) {
+	if b.instance() {
+		return loadServer(ctx, b.DB, 0) // coolify-db always runs on the Coolify host.
+	}
+	if s == nil || s.server == nil {
+		return nil, nil
+	}
+	return loadServer(ctx, b.DB, *s.server)
+}
+
 func (r *databaseRun) run(ctx context.Context) error {
 	team, err := findTeam(ctx, r.DB, r.databaseSchedule.team)
 	if err != nil {
@@ -191,14 +202,8 @@ func (r *databaseRun) run(ctx context.Context) error {
 	if !slices.Contains(databaseModels, r.model) {
 		return errors.New(`Cannot assign App\Models\` + r.model + ` to property App\Jobs\DatabaseBackupJob::$database of type App\Models\` + strings.Join(databaseModels, `|App\Models\`))
 	}
-	server := r.source.server
-	if r.instance() {
-		server = new(int64) // coolify-db always runs on the Coolify host.
-	}
-	if server != nil {
-		if r.server, err = loadServer(ctx, r.DB, *server); err != nil {
-			return err
-		}
+	if r.server, err = r.databaseSchedule.server(ctx, r.source); err != nil {
+		return err
 	}
 	if parent := r.source.parent; r.server == nil && (parent == nil || parent.network == nil && r.model != "ServiceDatabase") && !(r.model == "ServiceDatabase" && r.source.ofApplication()) {
 		return errors.New(`Attempt to read property "server" on null`)
@@ -915,7 +920,7 @@ func databaseBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMess
 		return err
 	}
 	message := reason(cause)
-	var names []string
+	var names, partial []string
 	count := 0
 	text := b.redact(ctx, source, fmt.Sprintf("Job permanently failed after %d attempts: %s", live.Attempt(ctx), message))
 	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
@@ -930,6 +935,9 @@ func databaseBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMess
 				name = *execution.DatabaseName
 			}
 			names = append(names, name)
+			if file := phpvalue.OrEmpty(execution.Filename); file != "" {
+				partial = append(partial, file)
+			}
 			if err := models.Update(u.Ctx, execution, apiwrite.M("status", "failed", "message", text, "size", int64(0), "filename", nil, "finished_at", phptime.DateTime(d.Now()))); err != nil {
 				return err
 			}
@@ -940,6 +948,10 @@ func databaseBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMess
 	}
 	if count > 0 && len(names) == 0 {
 		return nil
+	}
+	// Retention never sees the partial files, because the executions have no file name now.
+	if server, err := b.server(ctx, source); err != nil || server != nil && backupstorage.DeleteLocal(ctx, d, server, true, partial...) != nil {
+		log.Printf("backups: cannot delete the partial file of backup %s", b.uuid)
 	}
 	team, err := findTeam(ctx, d.DB, b.team)
 	if err != nil {
