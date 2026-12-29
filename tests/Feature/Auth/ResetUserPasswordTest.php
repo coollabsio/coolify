@@ -85,10 +85,10 @@ function accessPathsOf(User $user): array
     ];
 }
 
-function resetPasswordThroughEmail(User $user): void
+function resetPasswordThroughEmail(User $user, ?string $token = null): void
 {
     test()->post(route('password.update'), [
-        'token' => Password::createToken($user),
+        'token' => $token ?? Password::createToken($user),
         'email' => $user->email,
         'password' => 'Own-Passw0rd!',
         'password_confirmation' => 'Own-Passw0rd!',
@@ -178,6 +178,26 @@ it('leaves the personal team when another member took the owner role', function 
         ->and($ownTeam->members()->pluck('email')->all())->toBe(['owner@example.com']);
 });
 
+it('removes the earlier access when the account left its personal team and joined it again', function () {
+    $user = User::factory()->create(['email' => 'owner@example.com', 'email_verified_at' => null]);
+    setUpEveryAccessPathOf($user);
+    $personalTeam = $user->teams()->sole();
+    $secondMember = User::whereEmail('second@example.com')->sole();
+    $secondMember->teams()->updateExistingPivot($personalTeam->id, ['role' => 'owner']);
+    $user->teams()->detach($personalTeam->id);
+    $user->teams()->attach($personalTeam->id, ['role' => 'owner']);
+
+    resetPasswordThroughEmail($user);
+
+    expect(accessPathsOf($user))->toBe([
+        'passkeys' => 0,
+        'two_factor' => false,
+        'tokens' => 0,
+        'members' => ['owner@example.com'],
+        'invitations' => 0,
+    ])->and($user->teams()->sole()->is($personalTeam))->toBeTrue();
+});
+
 it('does not change the personal team of another user', function (string $role) {
     $colleague = User::factory()->create(['email' => 'colleague@example.com']);
     $colleagueTeam = $colleague->teams()->sole();
@@ -193,9 +213,11 @@ it('does not change the personal team of another user', function (string $role) 
     ])->and($colleague->tokens()->count())->toBe(1);
 })->with(['member', 'admin', 'owner']);
 
-it('removes the earlier access on the next password reset when the first one fails', function () {
+it('keeps the old password when the reset fails and removes the earlier access on a retry with the same link', function () {
     $user = User::factory()->create(['email' => 'owner@example.com', 'email_verified_at' => null]);
     setUpEveryAccessPathOf($user);
+    $originalPasswordHash = $user->refresh()->password;
+    $token = Password::createToken($user);
     $fails = true;
     TeamInvitation::getConnectionResolver()->connection()->beforeExecuting(function (string $query) use (&$fails): void {
         if ($fails && str_starts_with($query, 'delete from "team_invitations"')) {
@@ -204,13 +226,14 @@ it('removes the earlier access on the next password reset when the first one fai
     });
 
     $this->post(route('password.update'), [
-        'token' => Password::createToken($user),
+        'token' => $token,
         'email' => $user->email,
         'password' => 'Own-Passw0rd!',
         'password_confirmation' => 'Own-Passw0rd!',
     ])->assertServerError();
+    expect($user->refresh()->password)->toBe($originalPasswordHash);
     $fails = false;
-    resetPasswordThroughEmail($user->refresh());
+    resetPasswordThroughEmail($user, $token);
 
     expect(accessPathsOf($user))->toBe([
         'passkeys' => 0,
@@ -218,5 +241,5 @@ it('removes the earlier access on the next password reset when the first one fai
         'tokens' => 0,
         'members' => ['owner@example.com'],
         'invitations' => 0,
-    ]);
+    ])->and(Hash::check('Own-Passw0rd!', $user->password))->toBeTrue();
 });
