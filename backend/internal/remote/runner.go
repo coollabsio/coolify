@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"strings"
 	"sync"
@@ -33,7 +32,7 @@ type Options struct {
 	OnHostKeyMismatch func(ctx context.Context, serverID int64)
 	// Config is ConfigFromEnv() when nil.
 	Config *Config
-	Log    *slog.Logger
+	Log    *slog.Logger // The log of the process when nil.
 	// Sleep waits between retries. Tests replace it.
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Now gives the times that are stored, time.Now when nil.
@@ -59,7 +58,7 @@ func New(o Options) *Runner {
 		r.Cache = NewMemoryCache()
 	}
 	if o.Log == nil {
-		r.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+		r.Log = slog.Default()
 	}
 	if o.Now == nil {
 		r.Now = time.Now

@@ -58,7 +58,7 @@ func (r *Runner) ensureMaster(ctx context.Context, s *Server, key privateKey) bo
 		return err
 	})
 	if err != nil {
-		r.Log.WarnContext(ctx, "SSH multiplexing failed, falling back to non-multiplexed connection", "server", s.UUID, "error", err.Error())
+		r.Log.WarnContext(ctx, "SSH multiplexing failed, falling back to non-multiplexed connection", "server", s.UUID, "error", Redact(err.Error(), nil, nil))
 		return false
 	}
 	return ok
