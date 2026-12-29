@@ -8,10 +8,12 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 
+	"app/internal/apiwrite"
 	"app/internal/websession"
 	"app/models"
 
@@ -212,6 +214,30 @@ func (c *Context) authenticate() error {
 	return nil
 }
 
+// authenticateSession is the AuthenticateSession middleware. It refuses a session from before a password change, which a
+// request that was open during the change can write back.
+func (c *Context) authenticateSession() (*Response, error) {
+	if c.User == nil || c.User.password == "" {
+		return nil, nil
+	}
+	current := c.App.cookieHash(c.User.password)
+	if !c.Session.Has(passwordKey) {
+		c.Session.Put(passwordKey, current)
+	}
+	if stored := c.Session.String(passwordKey); Same(current, stored) || Same(c.User.password, stored) {
+		return nil, nil
+	}
+	if c.Cookies.Get(rememberKey) != "" {
+		c.Cookies.Forget(rememberKey)
+	}
+	c.User, c.Team, c.left = nil, nil, true
+	c.Session.Flush()
+	if c.expectsJSON() {
+		return c.JSON(http.StatusUnauthorized, map[string]string{"message": "Unauthenticated."})
+	}
+	return c.Guest(c.Path("login")), nil
+}
+
 // Login signs a user in. It replaces the session id, so that an id from before the login gives no access.
 func (c *Context) Login(user *User, remember bool) error {
 	c.Session.Put(loginKey, user.ID)
@@ -268,11 +294,12 @@ func (c *Context) Leave() error {
 }
 
 // SignOutEverywhere deletes all sessions of a user. Call it after each password change, as App\Traits\DeletesUserSessions
-// does. Remember-me cookies stop to work by themselves, because they contain a hash of the password.
+// does. Remember-me cookies stop to work by themselves, because they contain a hash of the password. When Redis fails,
+// the change stays saved and a job tries again.
 func (c *Context) SignOutEverywhere(user int64) error {
 	if c.User != nil && c.User.ID == user {
 		c.Session.Invalidate()
 		c.User, c.Team = nil, nil
 	}
-	return c.App.Sessions.DestroyUser(c, user)
+	return c.App.Write.InTx(c, func(u *apiwrite.Unit) error { return u.EndSessions(`SELECT $1::bigint`, user) })
 }

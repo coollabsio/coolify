@@ -63,7 +63,12 @@ func (c *Context) ChangePassword(password, reason string) error {
 		context.Set("reason", reason)
 	}
 	c.Audit("ui.user.password_changed", "info", context)
-	return c.SignOutEverywhere(c.User.ID)
+	if err := c.SignOutEverywhere(c.User.ID); err != nil {
+		return err
+	}
+	// PHP still has the user at the end of the request, so AuthenticateSession writes the hash into the new session.
+	c.Session.Put(passwordKey, c.App.cookieHash(hashed))
+	return nil
 }
 
 // CurrentPasswordWait is currentUserPasswordThrottleMessage(): it does not count an attempt.

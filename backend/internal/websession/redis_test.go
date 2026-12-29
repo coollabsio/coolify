@@ -92,7 +92,7 @@ func TestRedisSignsOutOnlyTheUser(t *testing.T) {
 	st.Redis.Client.Set(t.Context(), number, 5, time.Minute)
 	st.Redis.Client.RPush(t.Context(), list, "x")
 	t.Cleanup(func() { st.Redis.Client.Del(t.Context(), number, list) })
-	if err := st.DestroyUser(t.Context(), 1); err != nil {
+	if err := st.Redis.DestroyUsers(t.Context(), st.Crypt, 1); err != nil {
 		t.Fatal(err)
 	}
 	if signedIn(t, st, first.ID()) || signedIn(t, st, second.ID()) || !signedIn(t, st, other.ID()) {

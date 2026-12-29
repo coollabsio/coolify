@@ -56,7 +56,7 @@ func signInWith(c *webauth.Context, p *oauthProvider, profile *oauthProfile) (*w
 		if err := finishHandover(c, done.handover); err != nil {
 			return nil, err
 		}
-		if err := c.App.Sessions.DestroyUser(c, user.ID); err != nil {
+		if err := c.SignOutEverywhere(user.ID); err != nil {
 			return nil, err
 		}
 	}

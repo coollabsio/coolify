@@ -173,15 +173,6 @@ func (st *Store) Save(ctx context.Context, s *Session, v Visitor) error {
 	return nil
 }
 
-// DestroyUser signs a user out everywhere. PHP does this after each password change.
-func (st *Store) DestroyUser(ctx context.Context, user int64) error {
-	if st.Redis != nil {
-		return st.Redis.DestroyUsers(ctx, st.Crypt, user)
-	}
-	_, err := st.DB.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=$1`, user)
-	return err
-}
-
 // Collect deletes expired rows in 2 of 100 calls, as the PHP session lottery does.
 func (st *Store) Collect(ctx context.Context) error {
 	if st.Redis != nil || rand.IntN(100) >= 2 {
