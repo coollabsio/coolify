@@ -162,6 +162,12 @@ go run ./cmd/coolify api --port 8081
 - Go changes a project and writes its audit event in one transaction. In PHP, the change stays when the audit event fails.
 - Go does not repeat the order of a server at DigitalOcean or Vultr after a timeout or a server error, because the first order can have worked.
 - Go sends the job of a deployment again when no worker took it for 5 minutes. In PHP, a deployment whose job is lost stays in progress.
+- After a deployment lost its worker or its application, Go also removes the helper container on the Coolify host and starts the deployments that wait there. PHP leaves out the server with the ID 0.
+- Go ignores a line in the container list of a server that is no container, for example a warning. PHP then finds no containers, so a stop leaves them.
+- When the import of a database backup cannot start, Go keeps the upload for the next try.
+- When the upload of a backup to S3 works and the delete of the local file fails, the execution says so and keeps the file name. PHP records the file as deleted.
+- Go refuses an answer of a provider with more than 8 MiB or 500 000 JSON values.
+- The post-quantum check runs at most 30 `openssl` processes at the same time, and ends after 40 seconds. A domain that does not answer in time shows this, and the others keep their result. In PHP, the page fails.
 - Go answers `503` when all large requests together need more than 256 MiB. In PHP, each request has its own limit.
 - When the database refuses a value, Go shows and stores the reason without the SQL statement.
 - Go keeps the SSH host key that it saw during a failed claim of a server.
