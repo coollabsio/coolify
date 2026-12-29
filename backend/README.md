@@ -166,7 +166,9 @@ go run ./cmd/coolify api --port 8081
 - Go ignores a line in the container list of a server that is no container, for example a warning. PHP then finds no containers, so a stop leaves them.
 - When the import of a database backup cannot start, Go keeps the upload for the next try.
 - When the upload of a backup to S3 works and the delete of the local file fails, the execution says so and keeps the file name. PHP records the file as deleted.
-- Go refuses an answer of a provider with more than 8 MiB or 500 000 JSON values.
+- Go refuses an answer of a provider with more than 8 MiB or 500 000 JSON values. The API and the pages then answer `502` with the reason.
+- When the partial file of a failed backup cannot be deleted, the execution says so and keeps the file name. The deletion of the execution deletes the file. PHP drops the name.
+- A cleanup of helper containers that waits after a failed deployment does not stop another cleanup of the same server.
 - The post-quantum check runs at most 30 `openssl` processes at the same time, and ends after 40 seconds. A domain that does not answer in time shows this, and the others keep their result. In PHP, the page fails.
 - Go answers `503` when all large requests together need more than 256 MiB. In PHP, each request has its own limit.
 - When the database refuses a value, Go shows and stores the reason without the SQL statement.
