@@ -186,6 +186,7 @@ func TestAForkCannotSupplyServiceFiles(t *testing.T) {
 		"x-web:\n  &web\n  label_file: x\nservices:\n  web:\n    <<: *web\n": true, "x-web:\n  &web\n  image: x\nservices:\n  web:\n    <<: *web\n": false,
 		"\uFEFF" + service("label_file: x"): true, manyAliases: false, manyAliases + "  web: {label_file: x}\n": true,
 		// The checks cannot read these.
+		service("image: nginx\n    &a label_file: x"): true, service("image: nginx\n    &a extends: {file: x.yml}"): true,
 		"services: [": true, "": true, "text": true,
 	} {
 		d := &deployment{application: unit.New("application")}

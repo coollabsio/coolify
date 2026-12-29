@@ -102,3 +102,50 @@ func TestTagsDoNotHideFilesOutsideTheRepository(t *testing.T) {
 		}
 	}
 }
+
+// flattenOne flattens compose.yml. Each file that it includes or extends is empty.
+func flattenOne(t *testing.T, source string) (string, error) {
+	return Flatten(t.Context(), func(_ context.Context, _ bool, commands ...string) (string, error) {
+		switch {
+		case strings.Contains(commands[0], "version"):
+			return "9.9.9", nil
+		case strings.Contains(commands[0], "compose.yml") && strings.Contains(commands[0], "git show"):
+			return source, nil
+		}
+		return "services: {}\n", nil
+	}, "/checkout", "/flat", "compose.yml", "")
+}
+
+// Docker Compose reads these keys without the YAML markup, so it would read files that Coolify did not check.
+func TestKeysWithMarkupAreRefused(t *testing.T) {
+	for name, source := range map[string]string{
+		"section":                        "include: [a.yml]\n&a services:\n  web: {image: nginx}\n",
+		"service key":                    "services:\n  web:\n    &a extends: {file: b.yml}\n",
+		"service key in a flow map":      "services: {web: {&a extends: {file: b.yml}}}\n",
+		"service key with an empty tag":  "services:\n  web:\n    ! extends: {file: b.yml}\n",
+		"service name with an empty tag": "services:\n  ! web: {extends: {file: b.yml}}\n",
+		"extends key with an empty tag":  "services:\n  web:\n    extends:\n      ! file: b.yml\n",
+		"include key with an empty tag":  "include:\n  - ! path: b.yml\n",
+		"service key from an alias":      "x-k: &k extends\nservices: {web: {*k : {file: b.yml}}}\n",
+		"explicit service key":           "services: {web: {? extends : {file: b.yml}}}\n",
+		"merge key":                      "x-web: &web {extends: {file: b.yml}}\nservices:\n  web:\n    &a <<: *web\n",
+		"key of a merged map":            "x-web: &web\n  &a extends: {file: b.yml}\nservices:\n  web:\n    <<: *web\n",
+		"extends key":                    "services:\n  web:\n    extends:\n      &a file: b.yml\n      service: web\n",
+		"include key":                    "include:\n  - path: a.yml\n    &a project_directory: b\n",
+		"build key":                      "services:\n  web:\n    build:\n      &a context: ../b\n",
+		"secret key":                     "services: {}\nsecrets:\n  key:\n    &a file: ../b\n",
+	} {
+		_, err := flattenOne(t, source)
+		if refused := (*Refused)(nil); !errors.As(err, &refused) || !strings.Contains(refused.Message, "which Coolify cannot check") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestKeyNamesOfDockerComposeAreAccepted(t *testing.T) {
+	source := "include: [a.yml]\nx-any name: {'? q': 1}\nservices:\n  web_1.a-b: {extends: base, build: ./a, labels: {'*.x': a, '&k v': b}}\n" +
+		"  1:\n    build: {context: ., x-any name: 1}\n  empty:\n"
+	if merged, err := flattenOne(t, source); err != nil || !strings.Contains(merged, "services") {
+		t.Errorf("got %q, %v", merged, err)
+	}
+}
