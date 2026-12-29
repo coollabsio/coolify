@@ -3,8 +3,10 @@
 use App\Jobs\CheckRestoredServerIpJob;
 use App\Jobs\ServerConnectionCheckJob;
 use App\Livewire\Server\Show;
+use App\Models\AuditEvent;
 use App\Models\InstanceSettings;
 use App\Models\NotificationThrottle;
+use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\Subscription;
 use App\Models\Team;
@@ -12,6 +14,10 @@ use App\Models\User;
 use App\Notifications\Server\Unreachable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -86,6 +92,18 @@ it('does not restore an IP that another server now uses on the same SSH port', f
     expect($this->server->fresh()->ip)->toBe(Server::PLACEHOLDER_IP);
 });
 
+it('keeps an IP that was saved after the server was loaded', function () {
+    parkServerAfterSubscriptionEnded($this->team, $this->subscription, $this->server);
+    $stale = Server::query()->findOrFail($this->server->id);
+    Server::query()->whereKey($this->server->id)->update(['ip' => '198.51.100.20', 'validation_logs' => 'new log']);
+
+    expect($stale->restorePreviousIp())->toBeFalse();
+
+    $server = $this->server->fresh();
+    expect($server->ip)->toBe('198.51.100.20')
+        ->and($server->validation_logs)->toBe('new log');
+});
+
 it('tells the user how to fix a skipped placeholder server', function () {
     parkServerAfterSubscriptionEnded($this->team, $this->subscription, $this->server);
 
@@ -110,9 +128,12 @@ it('restores the previous IP from the server page', function () {
         ->assertSee('IP address replaced')
         ->call('restorePreviousIp')
         ->assertSet('ip', '203.0.113.10')
-        ->assertDispatched('init');
+        ->assertDispatched('init')
+        ->assertDispatched('server-validation-started');
 
-    expect($this->server->fresh()->ip)->toBe('203.0.113.10');
+    expect($this->server->fresh()->ip)->toBe('203.0.113.10')
+        ->and(AuditEvent::query()->where('event', 'ui.server.updated')->get()->pluck('changes.ip')->filter()->last())
+        ->toBe(['old' => Server::PLACEHOLDER_IP, 'new' => '203.0.113.10']);
 });
 
 it('checks the server after an automatic restore', function () {
@@ -122,6 +143,25 @@ it('checks the server after an automatic restore', function () {
     $this->subscription->fresh()->update(['stripe_invoice_paid' => true]);
 
     Bus::assertDispatched(CheckRestoredServerIpJob::class, fn ($job) => $job->server->is($this->server));
+});
+
+it('restores the other servers when the restore of one server fails', function () {
+    $otherServer = Server::factory()->create(['team_id' => $this->team->id, 'ip' => '203.0.113.11']);
+    parkServerAfterSubscriptionEnded($this->team, $this->subscription, $this->server);
+    $otherServer->newQuery()->whereKey($otherServer->id)->update(['ip' => Server::PLACEHOLDER_IP, 'ip_previous' => '203.0.113.11']);
+    Exceptions::fake();
+    DB::beforeExecuting(function (string $query, array $bindings) {
+        if (str_starts_with($query, 'update "servers"') && in_array('203.0.113.10', $bindings)) {
+            throw new RuntimeException('restore failed');
+        }
+    });
+
+    $this->subscription->fresh()->update(['stripe_invoice_paid' => true]);
+
+    expect($this->server->fresh()->ip)->toBe(Server::PLACEHOLDER_IP)
+        ->and($otherServer->fresh()->ip)->toBe('203.0.113.11');
+    Bus::assertDispatchedTimes(CheckRestoredServerIpJob::class, 1);
+    Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'restore failed');
 });
 
 it('shows a hint when the restored IP does not connect', function () {
@@ -148,4 +188,35 @@ it('leaves no hint when the restored IP connects', function () {
     (new CheckRestoredServerIpJob($this->server))->handle();
 
     expect($this->server->fresh()->validation_logs)->toBeNull();
+});
+
+it('leaves no hint when the restored server is disabled', function () {
+    parkServerAfterSubscriptionEnded($this->team, $this->subscription, $this->server);
+    $this->server->restorePreviousIp();
+    $this->server->settings->update(['force_disabled' => true]);
+
+    (new CheckRestoredServerIpJob($this->server))->handle();
+
+    expect($this->server->fresh()->validation_logs)->toBeNull();
+});
+
+it('resets the stale unreachable count when the restored IP connects', function () {
+    Storage::fake('ssh-keys');
+    $this->server->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $this->team->id])->id]);
+    parkServerAfterSubscriptionEnded($this->team, $this->subscription, $this->server);
+    $this->server->restorePreviousIp();
+    $this->server->settings->update(['is_reachable' => false, 'force_disabled' => false]);
+    $this->server->unreachable_count = 3;
+    $this->server->save();
+    fakeRemoteProcesses([
+        '*docker version --format json*' => Process::result('{"Server":{"Version":"29.4.3"}}'),
+        '*docker compose version --short*' => Process::result('2.32.4'),
+    ]);
+
+    (new CheckRestoredServerIpJob($this->server->fresh()))->handle();
+
+    $server = $this->server->fresh();
+    expect($server->unreachable_count)->toBe(0)
+        ->and((bool) $server->settings->is_reachable)->toBeTrue()
+        ->and($server->validation_logs)->toBeNull();
 });

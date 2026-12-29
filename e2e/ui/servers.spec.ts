@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { expect, test } from '../fixtures.js';
 import { sshTarget } from '../lib/env.js';
 import { chooseResourceType, serverChoice } from './pages/new-resource.js';
@@ -8,6 +9,8 @@ import {
     openAddPrivateKey,
     openNewServer,
     privateKeyPicker,
+    restorePreviousIp,
+    restorePreviousIpButton,
     revalidateButton,
     submitNewServer,
     validateServer,
@@ -18,6 +21,15 @@ type PrivateKey = { uuid: string; name: string };
 
 const target = sshTarget();
 const NEEDS_TARGET = 'needs an SSH target: set SSH_TARGET_HOST and SSH_TARGET_KEY_FILE (e2e/ssh-target.sh)';
+
+/** Every step of the validation ends with success. */
+async function expectValidated(dialog: Locator): Promise<void> {
+    // A server without the prerequisites or Docker gets them installed first, which takes minutes.
+    for (const step of ['Server is reachable', 'Supported OS type', 'Prerequisites are installed', 'Docker is installed', 'Docker Compose is installed', 'Minimum Docker version']) {
+        await expect(checkpointResult(dialog, step), step).toBeVisible({ timeout: 8 * 60_000 });
+        await expect(checkpointResult(dialog, step), step).toHaveAccessibleName('Done');
+    }
+}
 
 /**
  * Each test deletes its server and then its private key through the API. The tests of this file run one
@@ -104,11 +116,7 @@ serverTest.describe('servers', () => {
         removeAfterTest.server(uuid);
 
         const dialog = await validateServer(page);
-        // A server without the prerequisites or Docker gets them installed first, which takes minutes.
-        for (const step of ['Server is reachable', 'Supported OS type', 'Prerequisites are installed', 'Docker is installed', 'Docker Compose is installed', 'Minimum Docker version']) {
-            await expect(checkpointResult(dialog, step), step).toBeVisible({ timeout: 8 * 60_000 });
-            await expect(checkpointResult(dialog, step), step).toHaveAccessibleName('Done');
-        }
+        await expectValidated(dialog);
         await dialog.getByRole('button', { name: 'Close', exact: true }).first().click();
         await expect(revalidateButton(page)).toBeVisible();
 
@@ -132,5 +140,37 @@ serverTest.describe('servers', () => {
                 await expect(page.getByRole('main').getByLabel('Image name', { exact: true })).toBeVisible();
             }
         });
+    });
+
+    serverTest('restoring the previous IP of a server with a placeholder IP shows the validation and connects again', async ({ page, api, name, removeAfterTest }) => {
+        serverTest.skip(!target, NEEDS_TARGET);
+        serverTest.setTimeout(10 * 60_000);
+        const root = await api.root();
+        const keyName = name('restore-key');
+        removeAfterTest.key(keyName);
+        const key = await root.post<{ uuid: string }>('security/keys', { data: { name: keyName, private_key: target!.privateKey } });
+        expect(key.status, JSON.stringify(key.body)).toBe(201);
+        const created = await root.post<{ uuid: string }>('servers', {
+            data: { name: name('restore-ip'), ip: target!.host, port: target!.port, user: target!.user, private_key_uuid: key.body.uuid },
+        });
+        expect(created.status, JSON.stringify(created.body)).toBe(201);
+        const uuid = created.body.uuid;
+        removeAfterTest.server(uuid);
+
+        // The cleanup of Coolify Cloud sets this placeholder on a server that stays unreachable.
+        const parked = await root.patch(`servers/${uuid}`, { data: { ip: '1.2.3.4' } });
+        expect(parked.status, JSON.stringify(parked.body)).toBe(201);
+        expect((await root.get<Server>(`servers/${uuid}`)).body.ip).toBe('1.2.3.4');
+
+        await page.goto(`/server/${uuid}`);
+        const dialog = await restorePreviousIp(page);
+        await expect(dialog).toBeVisible();
+        await expectValidated(dialog);
+        await dialog.getByRole('button', { name: 'Close', exact: true }).first().click();
+        await expect(restorePreviousIpButton(page)).toBeHidden();
+
+        const server = await root.get<Server>(`servers/${uuid}`);
+        expect(server.body.ip).toBe(target!.host);
+        expect(server.body.settings).toMatchObject({ is_reachable: true, is_usable: true });
     });
 });

@@ -449,11 +449,19 @@ class Server extends BaseModel
      */
     public function restorePreviousIp(): bool
     {
-        $ip = $this->restorablePreviousIp();
-        if ($ip === null) {
+        $restored = DB::transaction(function (): bool {
+            self::lockSshEndpoint($this->ip_previous, $this->port);
+            $ip = $this->restorablePreviousIp();
+
+            return $ip !== null && $this->replacePlaceholderIp($ip, ['validation_logs' => null]);
+        });
+        if (! $restored) {
             return false;
         }
-        $this->update(['ip' => $ip, 'validation_logs' => null]);
+        // The query update skips the model events, which write the audit log, forget the old host key and close the old connection.
+        $this->fireModelEvent('updated', false);
+        $this->fireModelEvent('saved', false);
+        $this->syncOriginalAttributes(['ip', 'validation_logs']);
 
         return true;
     }
@@ -473,6 +481,27 @@ class Server extends BaseModel
             return false;
         }
 
+        if (! $this->replacePlaceholderIp($ip)) {
+            return false;
+        }
+
+        $this->syncOriginalAttribute('ip');
+        static::flushIdentityMap();
+        // The query update skips the saved hook, which forgets the host key of the old address.
+        $this->settings?->forgetSshHostKey('address_changed');
+
+        return true;
+    }
+
+    /**
+     * Writes the IP only while the stored IP is still a placeholder, so a stale model
+     * never overwrites an address that was saved in the meantime. The caller syncs the original values.
+     *
+     * @param  array<string, mixed>  $extra
+     */
+    private function replacePlaceholderIp(string $ip, array $extra = []): bool
+    {
+        $updates = ['ip' => $ip, ...$extra];
         $updated = static::query()
             ->whereKey($this->getKey())
             ->where(function (Builder $query): void {
@@ -480,17 +509,14 @@ class Server extends BaseModel
                     ->orWhere('ip', '')
                     ->orWhereIn('ip', self::PLACEHOLDER_IPS);
             })
-            ->update(['ip' => $ip]);
+            ->update($updates);
 
         if ($updated === 0) {
             return false;
         }
 
-        $this->forceFill(['ip' => $ip]);
-        $this->syncOriginalAttribute('ip');
-        static::flushIdentityMap();
-        // The query update skips the saved hook, which forgets the host key of the old address.
-        $this->settings?->forgetSshHostKey('address_changed');
+        $this->forceFill($updates);
+        $this->syncChanges();
 
         return true;
     }
@@ -2221,6 +2247,20 @@ $siteAddress {
                 return $this->ip;
             }
         );
+    }
+
+    /**
+     * Makes restores of one SSH endpoint wait for each other until the current transaction ends. No unique
+     * index protects the endpoint, and there is no row to lock while no server uses it.
+     */
+    private static function lockSshEndpoint(?string $ip, int|string|null $port): void
+    {
+        $connection = self::query()->getConnection();
+        if ($connection->getDriverName() === 'pgsql') {
+            $connection->select('select pg_advisory_xact_lock(hashtextextended(?, 0))', [
+                'server_ssh_endpoint:'.self::normalizeIp($ip).':'.(int) ($port ?? 22),
+            ]);
+        }
     }
 
     public function previews()

@@ -153,6 +153,7 @@
 
                             @if ($server->canBeValidated())
                                 <x-process-dialog closeWithX mobileFullscreen size="xl" :open="$isValidating"
+                                    x-on:server-validation-started.window="processDialogOpen = true"
                                     x-on:background-validation-finished.window="processDialogOpen = false">
                                     <x-slot:title>Validate and configure</x-slot:title>
                                     <x-slot:content>

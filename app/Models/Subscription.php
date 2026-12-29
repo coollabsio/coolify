@@ -54,8 +54,12 @@ class Subscription extends Model
         static::saved(function (Subscription $subscription): void {
             if ($subscription->isPaying() && ($subscription->wasRecentlyCreated || $subscription->wasChanged(['stripe_invoice_paid', 'stripe_past_due']))) {
                 foreach ($subscription->team?->servers ?? [] as $server) {
-                    if ($server->restorePreviousIp()) {
-                        CheckRestoredServerIpJob::dispatch($server);
+                    try {
+                        if ($server->restorePreviousIp()) {
+                            CheckRestoredServerIpJob::dispatch($server);
+                        }
+                    } catch (\Throwable $e) {
+                        report($e);
                     }
                 }
             }

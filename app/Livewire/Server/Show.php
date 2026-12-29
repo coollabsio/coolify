@@ -411,6 +411,7 @@ class Show extends Component
             $this->validationLogs = $this->server->validation_logs = null;
             $this->server->save();
             $this->dispatch('init', $install);
+            $this->dispatch('server-validation-started');
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -925,7 +926,7 @@ class Show extends Component
         }
     }
 
-    public function restorePreviousIp()
+    public function restorePreviousIp(): void
     {
         try {
             $this->authorize('update', $this->server);
@@ -937,7 +938,7 @@ class Show extends Component
             $this->dispatch('success', 'Previous IP address restored. If the validation fails, the server may have a new IP address: enter it and validate again.');
             $this->validateServer(false);
         } catch (\Throwable $e) {
-            return handleError($e, $this);
+            handleError($e, $this);
         }
     }
 

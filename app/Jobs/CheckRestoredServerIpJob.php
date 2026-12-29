@@ -31,6 +31,10 @@ class CheckRestoredServerIpJob implements ShouldBeEncrypted, ShouldQueue
         // The check also resets unreachable_count, so the cleanup does not replace a working IP again.
         ServerConnectionCheckJob::dispatchSync($this->server);
         $this->server->refresh();
+        // The check does not connect to a disabled server, so its state says nothing about the IP.
+        if ($this->server->settings->force_disabled) {
+            return;
+        }
         if (! $this->server->settings->is_reachable || $this->server->unreachable_count > 0) {
             $this->server->update(['validation_logs' => self::FAILED_HINT]);
         }
