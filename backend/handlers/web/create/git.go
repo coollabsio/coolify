@@ -358,16 +358,17 @@ func gitAppProps(c *webauth.Context, u *apiwrite.Unit, name string) (inertia.Pro
 	if provider == "" {
 		provider = name
 	}
-	// Without access to team credentials the list is empty, as for deploy keys.
-	var sources []*apiwrite.Record
-	err := application.UseTeamCredentials(newresource.Call(c, u))
-	if err == nil {
-		sources, err = appSources(c, u, provider, "")
-	}
-	if err != nil && !apiwrite.IsDenied(err) {
+	// Without access to team credentials the list is empty, as for deploy keys, and there is no form.
+	apps := []inertia.Props{}
+	if err := application.UseTeamCredentials(newresource.Call(c, u)); apiwrite.IsDenied(err) {
+		return inertia.P("apps", apps, "sourcesUrl", c.Path("source.all")), nil
+	} else if err != nil {
 		return nil, err
 	}
-	apps := []inertia.Props{}
+	sources, err := appSources(c, u, provider, "")
+	if err != nil {
+		return nil, err
+	}
 	for _, source := range sources {
 		app := inertia.P("id", source.ID(), "name", source.Get("name"), "htmlUrl", source.Get("html_url"))
 		if provider == "github" {

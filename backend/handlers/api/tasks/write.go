@@ -26,17 +26,7 @@ func find(c *apiwrite.Call, kind, ability string) (*target, error) {
 	if err != nil {
 		return nil, err
 	}
-	// PHP reads $request->task_uuid. The task must belong to the resource, so another uuid in the body is no way around
-	// the grants.
-	in, err := c.All()
-	if err != nil {
-		return nil, err
-	}
-	task := c.Param("task_uuid")
-	if in.Has("task_uuid") {
-		task = in.Text("task_uuid")
-	}
-	return &target{resource, c, kind, task}, c.Authorize(ability, resource)
+	return &target{resource, c, kind, c.Param("task_uuid")}, c.Authorize(ability, resource)
 }
 
 func (t *target) load() (*apiwrite.Record, error) {
