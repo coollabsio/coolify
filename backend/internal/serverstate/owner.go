@@ -14,10 +14,13 @@ import (
 const OwnerMarkerPath = "/data/coolify/transfer/owner.json"
 
 // ClaimedElsewhere is the check of ServerTransferClaimer::releaseIfClaimedElsewhere(). It saves a marker that is not
-// trusted as a conflict. An address means that this other instance owns the server now and this one must release it.
+// trusted as a conflict. An address means that this other instance owns the server now and this one must release it. An
+// instance that sent the server to another one, but does not know the result, has no claim of its own.
 func (e *Env) ClaimedElsewhere(ctx context.Context, s *Server, markerJSON string) (address string, err error) {
-	transfer := s.Metadata.Child("transfer")
-	if s.ID == 0 || transfer.Get("status") != "claimed" {
+	transfer, migration := s.Metadata.Child("transfer"), s.Metadata.Child("migration")
+	claimed := transfer.Get("status") == "claimed"
+	sent := !claimed && transfer.Get("status") != "transferred" && migration.Get("export_id") != nil
+	if s.ID == 0 || !claimed && !sent {
 		return "", nil
 	}
 	marker := object([]byte(markerJSON))
@@ -36,6 +39,9 @@ func (e *Env) ClaimedElsewhere(ctx context.Context, s *Server, markerJSON string
 	if scheme, _, _ := strings.Cut(address, "://"); php.ValidURL(address) && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")) {
 		theirs, isText := marker.Get("claimed_at").(string)
 		ours, isOwnText := own.Get("claimed_at").(string)
+		if sent {
+			ours, isOwnText = migration.Get("started_at").(string)
+		}
 		if isText && isOwnText {
 			a, errA := time.Parse(time.RFC3339, theirs)
 			b, errB := time.Parse(time.RFC3339, ours)
@@ -44,7 +50,7 @@ func (e *Env) ClaimedElsewhere(ctx context.Context, s *Server, markerJSON string
 			}
 		}
 	}
-	if transfer.Child("owner_marker_conflict").Get("claim_id") == claim {
+	if sent || transfer.Child("owner_marker_conflict").Get("claim_id") == claim {
 		return "", nil
 	}
 	var shown any

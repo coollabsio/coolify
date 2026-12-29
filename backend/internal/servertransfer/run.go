@@ -42,6 +42,16 @@ type Transfer struct {
 	target, serverUUID string
 }
 
+// unconfirmed is the reason of a transfer whose result the target did not tell. Both instances could manage the server.
+type unconfirmed string
+
+func (u unconfirmed) Error() string { return string(u) }
+
+func (t *Transfer) unconfirmed(reason string) unconfirmed {
+	return unconfirmed(reason + " This instance could not confirm whether " + t.target + " manages the server. Check the server on the target. If the target manages it, call POST /api/v1/servers/" +
+		t.serverUUID + "/transfer/complete on this instance. If not, transfer again.")
+}
+
 func reasonOf(err error) string {
 	if problem, ok := errors.AsType[Problem](err); ok {
 		return string(problem)
@@ -60,6 +70,9 @@ func (t *Transfer) Run(ctx context.Context) error {
 	details, err := t.migrate(ctx)
 	if ctx.Err() != nil {
 		return ctx.Err() // The worker stops the job, and then calls Stopped.
+	}
+	if reason, ok := errors.AsType[unconfirmed](err); ok {
+		return t.record(ctx, "unknown", apiwrite.M("error", string(reason)))
 	}
 	if err != nil {
 		return t.record(ctx, "failed", apiwrite.M("error", reasonOf(err)))
@@ -299,25 +312,27 @@ func (t *Transfer) send(ctx context.Context, bundle *apiwrite.Map, export string
 	return reply, nil
 }
 
-// askForResult is resultFromTargetStatus(). The reply is nil when the target does not know the export.
+// askForResult is resultFromTargetStatus(). The reply is nil when the target does not know the export. The error is
+// unconfirmed when the target did not tell the result.
 func (t *Transfer) askForResult(ctx context.Context, export, reason string) (*apiwrite.Map, error) {
 	if err := t.log(ctx, "warning", "The import request did not finish ("+reason+"). The target can still finish the import, so this instance asks the target for the result."); err != nil {
 		return nil, err
 	}
-	for attempt := 1; attempt <= statusAttempts; attempt++ {
+	status := ""
+	for attempt := 1; attempt <= statusAttempts && status != "rejected"; attempt++ { // A rejected token stays rejected.
 		if err := t.Sleep(ctx, statusInterval); err != nil {
 			return nil, err
 		}
 		if err := t.log(ctx, "info", fmt.Sprintf("Asking the target for the import result (attempt %d of %d).", attempt, statusAttempts)); err != nil {
 			return nil, err
 		}
-		switch status := t.targetStatus(ctx, export); status {
-		case "rejected": // The token stays rejected, so more attempts cannot confirm the import.
-			return nil, nil
-		case "claimed", "imported":
+		if status = t.targetStatus(ctx, export); status == "claimed" || status == "imported" {
 			return apiwrite.M("server_uuid", t.serverUUID, "export_id", export, "claimed", status == "claimed",
 				"warnings", []any{"The import request to the target timed out. The target status confirms the import."}), nil
 		}
+	}
+	if status != "absent" {
+		return nil, t.unconfirmed(phpvalue.UCFirst(reason) + ".")
 	}
 	return nil, nil
 }
@@ -342,7 +357,7 @@ func (t *Transfer) targetStatus(ctx context.Context, export string) string {
 	switch status := phpvalue.At(reply, "transfer", "status"); {
 	case status == "claimed" || status == "imported":
 		return status.(string)
-	case status == "transferred" && phpvalue.At(reply, "transfer", "claimed_at") == nil:
+	case status == "transferred" && phpvalue.At(reply, "transfer", "claimed_at") == nil && phpvalue.At(reply, "transfer", "transferred_at") != nil:
 		return "imported" // The target could not claim the server and keeps an archive of it.
 	}
 	return "unknown"
@@ -350,10 +365,11 @@ func (t *Transfer) targetStatus(ctx context.Context, export string) string {
 
 // Stopped is recordStoppedMigration(): the worker stopped the job. The target can have the server already, so it is asked first.
 func (t *Transfer) Stopped(ctx context.Context, cause error) error {
-	reason := cause.Error()
-	if reason == "" {
-		reason = "The transfer job stopped before it finished."
+	reason, _, _ := strings.Cut(cause.Error(), "\n")
+	if reason = phpvalue.UCFirst(strings.TrimRight(reason, ".")); reason == "" {
+		reason = "The transfer job stopped before it finished"
 	}
+	reason += "."
 	var export any
 	if err := t.InTx(ctx, func(u *apiwrite.Unit) error {
 		server, err := models.Find[models.Server](u.Ctx, t.Server)
@@ -384,6 +400,5 @@ func (t *Transfer) Stopped(ctx context.Context, cause error) error {
 	case "imported", "absent":
 		return t.record(ctx, "failed", apiwrite.M("error", reason))
 	}
-	return t.record(ctx, "unknown", apiwrite.M("error", reason+" This instance could not ask "+t.target+" whether it imported the server. Check the server on the target. If the target manages it, call POST /api/v1/servers/"+
-		t.serverUUID+"/transfer/complete on this instance. If not, transfer again."))
+	return t.record(ctx, "unknown", apiwrite.M("error", string(t.unconfirmed(reason))))
 }

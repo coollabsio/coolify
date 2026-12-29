@@ -146,6 +146,9 @@ class ServerTransferClaimer
                 'transferred_at' => $saved['transferred_at'] ?? now()->toIso8601String(),
             ]);
             unset($metadata['transfer']['finish'], $metadata['transfer']['taken_back_at'], $metadata['transfer']['owner_marker_conflict']);
+            if (data_get($metadata, 'migration.status') === 'unknown') {
+                $metadata['migration']['status'] = 'succeeded'; // Another instance has the server.
+            }
             $server->server_metadata = $metadata;
             $server->save();
 
@@ -259,7 +262,8 @@ class ServerTransferClaimer
     /**
      * Stop managing a claimed server when its owner marker names a newer claim of another instance.
      * A server that was added here without a claim ignores the marker: a marker can be left over on a
-     * host that an old instance deleted, and the next claim overwrites it.
+     * host that an old instance deleted, and the next claim overwrites it. The exception is a server that this
+     * instance sent to a target without a known result: a claim after the start of that transfer releases it.
      *
      * Anyone who can write files on the host can write the marker, so it is not proof of a claim. A marker that is
      * not newer than the claim of this instance, or that names a URL that this instance would not send credentials
@@ -271,9 +275,12 @@ class ServerTransferClaimer
      */
     public function releaseIfClaimedElsewhere(Server $server, ?string $markerJson): bool
     {
-        if ($server->id === 0 || data_get($server->server_metadata, 'transfer.status') !== 'claimed') {
+        $isClaimed = data_get($server->server_metadata, 'transfer.status') === 'claimed';
+        $isSent = ! $isClaimed && ! $server->isTransferredAway() && data_get($server->server_metadata, 'migration.export_id') !== null;
+        if ($server->id === 0 || (! $isClaimed && ! $isSent)) {
             return false;
         }
+        $ownTime = data_get($server->server_metadata, $isSent ? 'migration.started_at' : 'transfer.claim.claimed_at');
 
         $marker = json_decode((string) $markerJson, true);
         $markerClaimId = data_get($marker, 'claim_id');
@@ -294,7 +301,10 @@ class ServerTransferClaimer
         $owner = data_get($marker, 'instance_url');
         $owner = is_string($owner) && filter_var($owner, FILTER_VALIDATE_URL) && in_array(strtolower((string) parse_url($owner, PHP_URL_SCHEME)), ['http', 'https'], true)
             ? rtrim(trim($owner), '/') : null;
-        if ($owner === null || ! $this->isNewerThanOwnClaim($server, data_get($marker, 'claimed_at'))) {
+        if ($owner === null || ! $this->isNewer(data_get($marker, 'claimed_at'), $ownTime)) {
+            if ($isSent) {
+                return false;
+            }
             $this->recordOwnerMarkerConflict($server, $markerClaimId, data_get($marker, 'instance_url'));
 
             return false;
@@ -314,15 +324,14 @@ class ServerTransferClaimer
         return true;
     }
 
-    private function isNewerThanOwnClaim(Server $server, mixed $markerClaimedAt): bool
+    private function isNewer(mixed $markerClaimedAt, mixed $ownTime): bool
     {
-        $ownClaimedAt = data_get($server->server_metadata, 'transfer.claim.claimed_at');
-        if (! is_string($markerClaimedAt) || ! is_string($ownClaimedAt)) {
+        if (! is_string($markerClaimedAt) || ! is_string($ownTime)) {
             return false;
         }
 
         try {
-            return Carbon::parse($markerClaimedAt)->isAfter(Carbon::parse($ownClaimedAt));
+            return Carbon::parse($markerClaimedAt)->isAfter(Carbon::parse($ownTime));
         } catch (Throwable) {
             return false;
         }

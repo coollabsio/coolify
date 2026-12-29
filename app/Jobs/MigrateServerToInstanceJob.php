@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Exceptions\UnconfirmedTransferException;
 use App\Models\Server;
 use App\Services\ServerTransfer\ServerTransferMigrator;
 use Illuminate\Bus\Queueable;
@@ -10,6 +11,7 @@ use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Queue\SerializesModels;
 use Throwable;
 
@@ -48,6 +50,8 @@ class MigrateServerToInstanceJob implements ShouldBeEncrypted, ShouldBeUnique, S
                 'checklist' => $result['checklist'],
                 'target_server_url' => $result['target_server_url'] ?? null,
             ]);
+        } catch (UnconfirmedTransferException $e) {
+            $migrator->recordMigration($this->server, 'unknown', ['error' => $e->getMessage()]);
         } catch (Throwable $e) {
             $migrator->recordMigration($this->server, 'failed', ['error' => $e->getMessage()]);
         }
@@ -63,7 +67,8 @@ class MigrateServerToInstanceJob implements ShouldBeEncrypted, ShouldBeUnique, S
             $this->server,
             $this->targetUrl,
             $this->targetToken,
-            $exception?->getMessage() ?: 'The transfer job stopped before it finished.',
+            // The message of MaxAttemptsExceededException is about the queue: a restart stopped the only attempt.
+            ($exception instanceof MaxAttemptsExceededException ? null : $exception?->getMessage()) ?: 'The transfer job stopped before it finished.',
         );
     }
 }

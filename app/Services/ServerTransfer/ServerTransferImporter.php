@@ -447,8 +447,10 @@ class ServerTransferImporter
             $warnings = array_merge($warnings, $this->importWarnings);
 
             $metadata = $server->server_metadata ?? [];
+            // An archive until the claim, so a stop before it leaves no second manager of the server. Without
+            // transferred_at, the source waits for the claim.
             $metadata['transfer'] = [
-                'status' => 'imported',
+                'status' => 'transferred',
                 'export_id' => data_get($bundle, 'export_id'),
                 'source_instance_url' => data_get($bundle, 'source_instance.url'),
                 'imported_at' => now()->toIso8601String(),
@@ -779,7 +781,7 @@ class ServerTransferImporter
             // Imported servers start not validated; claim will rebind sentinel.
             $server->settings->is_reachable = false;
             $server->settings->is_usable = false;
-            $server->settings->force_disabled = false;
+            $server->settings->force_disabled = true; // Until the claim.
             $server->settings->is_sentinel_enabled = false;
             $server->settings->save();
         }

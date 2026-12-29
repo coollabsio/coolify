@@ -22,6 +22,7 @@ use App\Services\ServerTransfer\ServerTransferExporter;
 use App\Services\ServerTransfer\ServerTransferMigrator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
@@ -275,7 +276,7 @@ test('migrate stops asking a target that keeps only an archive of the server, be
             return Http::response('Gateway Timeout', 504);
         }
 
-        return Http::response(['transfer' => ['status' => 'transferred', 'export_id' => $sentExportId, 'claimed_at' => null]]);
+        return Http::response(['transfer' => ['status' => 'transferred', 'export_id' => $sentExportId, 'claimed_at' => null, 'transferred_at' => now()->toIso8601String()]]);
     });
 
     expect(fn () => app(ServerTransferMigrator::class)->migrate($this->server, 'https://8.8.8.8', 'token'))
@@ -297,6 +298,56 @@ test('migrate keeps the server here when the target never confirms a timed out i
         ->toThrow(RuntimeException::class, 'Target import failed (HTTP 504)');
 
     expect($this->server->fresh()->isTransferredAway())->toBeFalse();
+});
+
+test('the migrate job records an unknown result when the target never tells whether it took the server', function (Closure $answerToImport, Closure $answerToStatus) {
+    Http::fake(fn ($request) => str_ends_with($request->url(), '/api/v1/servers/import') ? $answerToImport() : $answerToStatus());
+
+    (new MigrateServerToInstanceJob($this->server, 'https://8.8.8.8', 'token'))
+        ->handle(app(ServerTransferMigrator::class));
+
+    $server = $this->server->fresh();
+    expect(data_get($server->server_metadata, 'migration.status'))->toBe('unknown')
+        ->and(data_get($server->server_metadata, 'migration.error'))->toContain("/api/v1/servers/{$server->uuid}/transfer/complete")
+        ->and($server->isTransferredAway())->toBeFalse();
+})->with([
+    'the connection stays lost' => [fn () => throw new ConnectionException('Connection timed out'), fn () => throw new ConnectionException('Connection timed out')],
+    'the target rejects the token' => [fn () => Http::response('Gateway Timeout', 504), fn () => Http::response(['message' => 'Unauthenticated.'], 401)],
+]);
+
+test('the migrate job records a finished transfer when the owner marker released the server during the questions', function () {
+    Http::fake(function ($request) {
+        if (! str_ends_with($request->url(), '/api/v1/servers/import')) {
+            app(ServerTransferClaimer::class)->markTransferred($this->server, targetInstanceUrl: 'https://8.8.8.8', fromOwnerMarker: true);
+        }
+        throw new ConnectionException('Connection timed out');
+    });
+
+    (new MigrateServerToInstanceJob($this->server, 'https://8.8.8.8', 'token'))
+        ->handle(app(ServerTransferMigrator::class));
+
+    $migration = data_get($this->server->fresh()->server_metadata, 'migration');
+    expect($migration['status'])->toBe('succeeded')
+        ->and($migration)->not->toHaveKey('error');
+});
+
+test('migrate waits while the target imported the server but did not claim it yet', function () {
+    $sentExportId = null;
+    $answers = 0;
+    Http::fake(function ($request) use (&$sentExportId, &$answers) {
+        if (str_ends_with($request->url(), '/api/v1/servers/import')) {
+            $sentExportId = data_get($request->data(), 'bundle.export_id');
+
+            return Http::response('Gateway Timeout', 504);
+        }
+
+        return Http::response(['transfer' => ['export_id' => $sentExportId, ...(++$answers === 1 ? ['status' => 'transferred'] : ['status' => 'claimed', 'claimed_at' => now()->toIso8601String()])]]);
+    });
+
+    app(ServerTransferMigrator::class)->migrate($this->server, 'https://8.8.8.8', 'token');
+
+    expect($answers)->toBe(2)
+        ->and($this->server->fresh()->isTransferredAway())->toBeTrue();
 });
 
 test('start records the running transfer and queues the job once', function () {
@@ -652,6 +703,13 @@ test('a migrate job stopped before the export records a failure without asking t
 
     expect(data_get($this->server->fresh()->server_metadata, 'migration.status'))->toBe('failed');
     Http::assertNothingSent();
+});
+
+test('a migrate job that a restart stopped says so', function () {
+    (new MigrateServerToInstanceJob($this->server, 'https://8.8.8.8', 'token'))
+        ->failed(new MaxAttemptsExceededException('App\Jobs\MigrateServerToInstanceJob has been attempted too many times.'));
+
+    expect(data_get($this->server->fresh()->server_metadata, 'migration.error'))->toBe('The transfer job stopped before it finished.');
 });
 
 test('migrate saves the export ID before it sends the bundle', function () {

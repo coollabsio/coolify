@@ -249,8 +249,10 @@ func (i *importer) write(bundle *apiwrite.Map, archive *models.Server) *apiwrite
 	i.scanIgnores(phpvalue.ArrayItems(bundle.Get("image_scan_ignores")))
 	i.volumeBackups(phpvalue.ArrayItems(bundle.Get("volume_backups")))
 
+	// An archive until the claim, so a stop before it leaves no second manager of the server. Without transferred_at, the
+	// source waits for the claim.
 	metadata := Metadata(i.server)
-	metadata.Set("transfer", apiwrite.M("status", "imported", "export_id", bundle.Get("export_id"), "source_instance_url", phpvalue.At(bundle, "source_instance", "url"),
+	metadata.Set("transfer", apiwrite.M("status", "transferred", "export_id", bundle.Get("export_id"), "source_instance_url", phpvalue.At(bundle, "source_instance", "url"),
 		"imported_at", i.Now().Format(isoTime), "adopt_mode", i.Adopt, "git_source_applications", distinct(i.gitSources)))
 	check1(saveMetadata(i.Unit, i.server, metadata))
 	return key
@@ -313,7 +315,7 @@ func decodeBase64(text string) ([]byte, bool) {
 // import stays as an archive: it runs nothing on the host, its deletion keeps the containers and volumes, and the next
 // transfer replaces it.
 func (i *importer) claim(result *apiwrite.Map) {
-	check1(i.Commit())
+	check1(i.Detach()) // The source can lose the connection. It asks for the result then.
 	id, name := i.server.ID, i.server.Name
 	claim, err := Claim(i.Unit, id)
 	if err == nil {

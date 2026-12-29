@@ -578,6 +578,24 @@ test('a transfer back replaces the archive of the same team in the import transa
     Process::assertDidntRun(fn ($process) => str_contains($process->command, 'docker rm') || str_contains($process->command, 'docker stop'));
 });
 
+test('an imported server is an archive until this instance claims it', function () {
+    Queue::fake();
+    $bundle = $this->exporter->export($this->server);
+    app(ServerTransferClaimer::class)->markTransferred($this->server, targetInstanceUrl: 'https://coolify-b.test');
+    $atClaim = null;
+    $this->partialMock(ServerTransferClaimer::class)->shouldReceive('claim')->once()->andReturnUsing(function (Server $server) use (&$atClaim) {
+        $atClaim = $server->fresh();
+
+        return [];
+    });
+
+    app(ServerTransferImporter::class)->import($bundle, teamId: $this->team->id);
+
+    expect($atClaim->isTransferredAway())->toBeTrue()
+        ->and($atClaim->settings->force_disabled)->toBeTruthy()
+        ->and(data_get($atClaim->server_metadata, 'transfer.transferred_at'))->toBeNull();
+});
+
 test('a transfer back keeps the previews of the archived application', function () {
     Queue::fake();
     $preview = new ApplicationPreview;

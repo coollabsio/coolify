@@ -110,6 +110,9 @@ func markTransferred(u *apiwrite.Unit, server *models.Server, actor *access.Prin
 			transfer.Delete(key)
 		}
 		metadata.Set("transfer", transfer)
+		if migration := section(metadata, "migration"); migration.Get("status") == "unknown" {
+			migration.Set("status", "succeeded") // Another instance has the server.
+		}
 		if err := saveMetadata(u, server, metadata); err != nil {
 			return err
 		}

@@ -26,7 +26,7 @@ func Claim(u *apiwrite.Unit, id int64) (result *apiwrite.Map, err error) {
 	// the other writers of the database. The first connection also pins the host key over its own database connection,
 	// which would wait forever for the lock.
 	host := must(remote.LoadServer(u.Ctx, u.Tx, id))
-	host.Enabling = true
+	host.Enabling, host.Settings.ForceDisabled = true, false // An archive is disabled until this claim.
 	check1(u.Remote.LearnHostKey(u.Ctx, host, false))
 	must(u.Remote.Run(u.Ctx, host, []string{"mkdir -p " + path.Dir(serverstate.OwnerMarkerPath)}, remote.Opts{}))
 	server := must(lock(u, id))

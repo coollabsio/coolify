@@ -83,7 +83,7 @@ func (i *importer) importSettings(settings *apiwrite.Record, payload *apiwrite.M
 		check1(settings.Set("is_ssh_host_key_check_enforced", flag(values, "is_ssh_host_key_check_enforced", false)))
 		check1(settings.Set("cloudflare_tunnel_integration_token_id", i.tokenID(values.Get("cloudflare_tunnel_integration_token_uuid"),
 			"The Cloudflare tunnel of this server: its Cloudflare API token was not found on this instance; select it again in the Cloudflare tunnel settings.")))
-		check1(settings.Set("force_disabled", false))
+		check1(settings.Set("force_disabled", true)) // Until the claim.
 		check1(settings.Set("is_sentinel_enabled", false))
 	} else if !i.Adopt {
 		return
