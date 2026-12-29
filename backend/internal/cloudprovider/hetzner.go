@@ -21,10 +21,7 @@ func NewHetzner(http *outbound.Client, token string) *Hetzner {
 }
 
 func (h *Hetzner) request(ctx context.Context, method, path string, query url.Values, body *apiwrite.Map) (any, error) {
-	response, value, err := h.send(ctx, method, path, query, body, outbound.Retry{Times: 3, Delay: untilReset, When: func(err error) bool {
-		status := statusOf(err)
-		return status == http.StatusTooManyRequests || (status == 0 || status >= 500) && method != http.MethodPost
-	}})
+	response, value, err := h.send(ctx, method, path, query, body, outbound.Retry{Times: 3, Delay: untilReset, When: knownOutcome(method)})
 	if err != nil {
 		return nil, err
 	}

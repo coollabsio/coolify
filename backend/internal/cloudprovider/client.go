@@ -187,13 +187,14 @@ func untilReset(attempt int, err error) time.Duration {
 	return outbound.Backoff(100*time.Millisecond)(attempt, err)
 }
 
-// knownOutcome stops the repetition of a POST that the provider can already
-// have executed: after a 5xx, a timeout or a lost connection. A second try
-// could create and bill a second server.
+// knownOutcome repeats every request after a 429, but after a 5xx, a timeout or
+// a lost connection only a GET or DELETE: the provider can already have executed
+// a POST, and a second try could create and bill a second server. Other client
+// errors do not change with another try.
 func knownOutcome(method string) func(error) bool {
 	return func(err error) bool {
 		status := statusOf(err)
-		return method != http.MethodPost || status >= 400 && status < 500
+		return status == http.StatusTooManyRequests || (status == 0 || status >= 500) && (method == http.MethodGet || method == http.MethodDelete)
 	}
 }
 
