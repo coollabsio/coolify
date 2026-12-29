@@ -27717,6 +27717,17 @@
                                 "description": "SQLite: the database file to restore into. Must be one of the database files. Defaults to the file named in the backup file name, else the first file.",
                                 "type": "string",
                                 "example": "app.db"
+                            },
+                            "postgres_database": {
+                                "description": "PostgreSQL backups containing one database: the database to restore into. Letters, numbers, dots, dashes, and underscores, at most 63 characters. Defaults to POSTGRES_DB of the container. The import fails when the database does not exist, unless create_database is true.",
+                                "type": "string",
+                                "example": "app",
+                                "maxLength": 63
+                            },
+                            "create_database": {
+                                "description": "PostgreSQL: create postgres_database when it does not exist. Needs postgres_database.",
+                                "type": "boolean",
+                                "default": false
                             }
                         },
                         "type": "object",
@@ -27764,6 +27775,17 @@
                                 "description": "SQLite: the database file to restore into. Must be one of the database files. Defaults to the file named in the backup file name, else the first file.",
                                 "type": "string",
                                 "example": "app.db"
+                            },
+                            "postgres_database": {
+                                "description": "PostgreSQL backups containing one database: the database to restore into. Letters, numbers, dots, dashes, and underscores, at most 63 characters. Defaults to POSTGRES_DB of the container. The import fails when the database does not exist, unless create_database is true.",
+                                "type": "string",
+                                "example": "app",
+                                "maxLength": 63
+                            },
+                            "create_database": {
+                                "description": "PostgreSQL: create postgres_database when it does not exist. Needs postgres_database.",
+                                "type": "boolean",
+                                "default": false
                             }
                         },
                         "type": "object",
@@ -27808,6 +27830,17 @@
                                 "description": "SQLite: the database file to restore into. Must be one of the database files. Defaults to the file named in the backup file name, else the first file.",
                                 "type": "string",
                                 "example": "app.db"
+                            },
+                            "postgres_database": {
+                                "description": "PostgreSQL backups containing one database: the database to restore into. Letters, numbers, dots, dashes, and underscores, at most 63 characters. Defaults to POSTGRES_DB of the container. The import fails when the database does not exist, unless create_database is true.",
+                                "type": "string",
+                                "example": "app",
+                                "maxLength": 63
+                            },
+                            "create_database": {
+                                "description": "PostgreSQL: create postgres_database when it does not exist. Needs postgres_database.",
+                                "type": "boolean",
+                                "default": false
                             }
                         },
                         "type": "object",
