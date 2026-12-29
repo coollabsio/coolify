@@ -11,7 +11,6 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/dns"
-	_ "app/internal/envvars" // the model events of a variable
 	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/remote"
