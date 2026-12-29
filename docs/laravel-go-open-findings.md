@@ -1,9 +1,9 @@
 # Open findings in the Go backend
 
-These are known problems, copied code and missing proof in `backend/` and in the Svelte interface. They come from a code review on 2026-12-28 and from the open points of all earlier work sessions on this branch. When you fix one, delete its row in the same commit, and delete this file with the last row.
+These are known problems, copied code and missing proof in `backend/` and in the Svelte interface. They come from code reviews on 2026-12-28 and 2026-12-29 and from the open points of all earlier work sessions on this branch. When you fix one, delete its row in the same commit, and delete this file with the last row.
 
 - **Confirmed** means that a test showed the problem, or that the code at the location was read again for this list. **Reported** means that the review found it in the code and nobody checked it again. Check a reported finding before you fix it.
-- Paths without a root are in `backend/`. `api/` and `web/` stand for `handlers/api/` and `handlers/web/`. Line numbers are from about commit `0d7571d059` and can move.
+- Paths without a root are in `backend/`. `api/` and `web/` stand for `handlers/api/` and `handlers/web/`. Line numbers are from about commit `0d7571d059`, or `2f3ca6d010` for the IDs that start with R, and can move.
 - The IDs are names for commits and discussions. They are not in order of priority.
 - This file is public. Describe a security problem without the steps to use it.
 
@@ -12,8 +12,7 @@ These are known problems, copied code and missing proof in `backend/` and in the
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
 | P1 | 9 page comparison cases fail: 5 in `deployments_sections` and 4 in `gaps_images`. Since `4d8ccff1e6`, Go refuses a deployment to several servers without a Docker image name, and PHP accepts it. | `tests/Support/LaravelGoWeb/pages/` | Give the applications of the cases an image name. Check the refusal in a case for Go, and add the difference to [Intended differences](../backend/README.md#intended-differences) if it is not there. | Confirmed |
-| M1 | `main` has 11 commits that this branch does not have, with security fixes of [#13051](https://github.com/coollabsio/coolify/pull/13051), [#13058](https://github.com/coollabsio/coolify/pull/13058) and [#13059](https://github.com/coollabsio/coolify/pull/13059). A trial merge gives 20 conflicts. | `origin/main` | Merge `main`. Then do the steps in [After the merge of `main`](#after-the-merge-of-main). | Confirmed |
-| M2 | The comparisons have never run on GitHub. The workflow runs them each night on `next` or by hand, and GitHub knows both only when the file is on the default branch. A pull request checks only Go. | `.github/workflows/laravel-go.yaml` | Move the workflow to `main`, or run the scripts on a developer computer before a Go release. Fix P1 and P2 first, because they fail the nightly run. | Confirmed |
+| M2 | The comparisons have never run on GitHub. The workflow runs them each night on `next` or by hand, and GitHub knows both only when the file is on the default branch. A pull request checks only Go. | `.github/workflows/laravel-go.yaml` | Move the workflow to `main`, or run the scripts on a developer computer before a Go release. Fix P1 first, because it fails the nightly run. | Confirmed |
 | B1 | No workflow runs the Svelte type check. The JavaScript tests run only for `main` and `next`, and the paths of `laravel-go.yaml` do not include `resources/js/**`. | `.github/workflows/`, `package.json:9` | Add a job for `check:svelte` and `test:js`. The type check gave 0 errors and 16 warnings. | Confirmed |
 | B2 | About 200 places queue a job with a class name and arguments without types. In Go, a wrong argument name becomes an empty value without an error. Some handlers have no JSON tags, so a new field name breaks the job. | `internal/handoff`; `internal/jobs/misc/runners.go:165`, `delete_resource.go:33` | Add a test that compares the class and the names of each `handoff.Job` literal with `ALLOWED` and the PHP constructor. Then add constructors for the jobs with many callers. Keep the format of the queue. | Reported |
 
@@ -22,9 +21,7 @@ These are known problems, copied code and missing proof in `backend/` and in the
 | ID | Work | Location | State |
 | --- | --- | --- | --- |
 | M5 | Restore the comparison cases that `8cd251350b` changed. Check each row of [Intended differences](../backend/README.md#intended-differences), because PHP now also has some of these fixes. | `tests/Support/`, `README.md` | Reported |
-| M6 | Add `traefik_certificate_resolver` to the text of the MCP tool `manage_application`. | `internal/mcp/server.json` | Reported |
-| M7 | Write the migration `2026_12_25_120000_import_missed_service_endpoint_domains` in Go, after [#13055](https://github.com/coollabsio/coolify/pull/13055) is merged. | `database/migrations/` | Confirmed |
-| M8 | Compare Go with the fixes of the other open pull requests when they are merged: [#13060](https://github.com/coollabsio/coolify/pull/13060), [#13067](https://github.com/coollabsio/coolify/pull/13067) and [#13075](https://github.com/coollabsio/coolify/pull/13075). | GitHub | Confirmed |
+| M8 | Compare Go with the fixes of [#13060](https://github.com/coollabsio/coolify/pull/13060), [#13067](https://github.com/coollabsio/coolify/pull/13067) and [#13075](https://github.com/coollabsio/coolify/pull/13075). They are merged, and this branch has their PHP code. | `backend/` | Confirmed |
 
 ## Security
 
@@ -80,13 +77,31 @@ First decide which rule is correct. Then move it into one package that both use,
 | F12 | Settings in `.env` accept incorrect values: an unknown word counts as on, and an invalid `WORKER_GRACE` becomes 5 seconds. | `internal/config/settings.go:443`, `cmd/coolify/start.go:53` | Write a line to the log. | Confirmed |
 | F13 | A save of a variable with the same value can show `Changes pending`. | `web/variables/` | Reproduce it first. | Reported |
 | F14 | The page `Workers` shows IDs for failed jobs, and has no button to move the jobs of a node. | `resources/js/inertia/pages/Settings/Workers.svelte` | Decide if users need this. | Reported |
+| F15 | A local backup file that Coolify could not delete stays forever when the schedule has no local retention limit. PHP and volume backups have the same problem. | `internal/jobs/backups/retention.go` | Decide if the cleanup deletes such a file without a limit. | Confirmed |
+
+## Speed
+
+| ID | Finding | Location | Fix | State |
+| --- | --- | --- | --- | --- |
+| R25 | Each refresh of a deployment log redacts all lines again. | `web/deployments/logs.go:173` | Prepare the secrets once, then send only new lines. | Confirmed |
+| R26 | Each open page of a resource loads the full log of the last deployment every 10 seconds. | `internal/application/snapshot.go:571` | Read only the necessary columns. | Confirmed |
+| R27 | The deployment history loads the full logs of its rows. | `web/deployments/history.go:198` | Select the columns. | Confirmed |
+| R28 | The API list of applications runs several queries for each application. | `internal/apiview/application.go:106` | Apply the limit first, then group the queries. | Confirmed |
+| R29 | The template bundle of 1.5 MB comes from Redis on each use. | `internal/composestore/templates.go:99` | Read a small version key first. | Reported |
+| R30 | An environment page loads the security data of the full team. | `internal/vulnerabilities/markers.go:30` | Filter in SQL. | Reported |
+| R31 | The dispatcher joins all resources for each 100 schedules. | `internal/jobs/backups/manager_schedules.go:64` | Select the schedules first. | Confirmed |
+| R32 | Each Sentinel report writes the rows of all running applications, also without a change. | `internal/containerstatus/report.go:365` | Write only the differences. | Confirmed |
+| R33 | The API lists of backup and task executions have no default limit. | `api/databases/backup_executions.go`, `api/tasks/show.go:124` | Decide on a limit, because it changes the API. | Confirmed |
+| R34 | The tasks page loads the full output of the last run of each task. | `web/tasks/tasks.go:91` | Select the columns. | Confirmed |
+| R35 | The search for the last run of a cron expression goes back minute by minute: 2 ms for a monthly one, 70 ms for 29 February. | `internal/schedule/cron.go:278` | Low priority. Go back by day or month. | Confirmed |
 
 ## Risks without a fix or proof
 
 | ID | Finding | Location | Next step | State |
 | --- | --- | --- | --- | --- |
-| N5 | The upload of a backup to S3 is not proven on a real server. The development VM could not reach the MinIO of the development stack. | Development environment | Let the VM reach MinIO, then run a backup with S3 on. | Confirmed |
+| N5 | A database on the default Docker network of the development VM cannot reach the MinIO of the development stack. Probably both networks use the same address range. On a network of its own, a backup to S3 works. | `app/Actions/Development/StartDevelopmentQemuVm.php` | Give Docker in the VM another address range. | Confirmed |
 | N7 | The main deployment reads the additional servers, and then queues one deployment for each of them. When a user removes a server between these steps, its deployment can still start. Nobody saw this happen. | `internal/deploy/servers.go:265` | Read the server again in the transaction that queues the deployment. | Confirmed in the code |
+| N8 | The shared limit of 256 MiB for large requests covers the webhooks and the pages, but not API requests with a token. | `internal/memorybudget`, `internal/apiwrite` | Use the limit there too. | Confirmed |
 | T1 | No upgrade test in a VM is known since Go has one program and new migrations (`eb122b3b1d`). | `scripts/upgrade-test` | Run `run go`, `rollback` and the restart checks on the commit that you want to release. | Confirmed |
 | T2 | The packages with shared rules have no Go tests of their own. Comparisons cover parts of them. | `internal/{lifecycle,additionalservers,createapplication,backupschedules,destinations,databases}` | Test the refusals before the comparisons go away. | Confirmed |
 | T3 | The SQL check skips statements that the code builds at run time, 434 on 2026-12-28. | `internal/sqlcheck` | Find the statements with a variable table or column first. | Confirmed |
@@ -96,6 +111,8 @@ First decide which rule is correct. Then move it into one package that both use,
 | T7 | The Go tests are slow. With the race detector, `TestNodesTakeTheJobsOfAKilledNode` takes 63 of about 80 seconds. | `internal/live` | Make the time limits of the test shorter. | Reported |
 | T8 | The load test did not cover Git clones, Railpack and remote servers. | Test VM | Repeat it with these cases. | Reported |
 | T9 | One case of `deployments_source` failed because of a different `updated_at`. | `tests/Support/LaravelGoWeb/pages/` | Run it again together with P1. | Reported |
+| T10 | The comparisons with PHP did not run for the commits `4be020ee57` to `2f3ca6d010` (metrics, imports, backups, locks, limits). | `scripts/test-laravel-go*` | Run them together with P1. | Confirmed |
+| T11 | The reliability fixes of 2026-12-29 were tested by hand on a development instance, but have no regression tests. | `internal/{live,stopping,databaseops,outbound,realtime}` | Add tests before the next release. | Confirmed |
 
 ## Before the PHP code goes
 
@@ -113,6 +130,17 @@ First decide which rule is correct. Then move it into one package that both use,
 | --- | --- | --- | --- | --- |
 | B3 | Go page data and the Svelte types have no contract. A new name in Go passes both compilers. | `internal/inertia/page.go:23` | Start with Go structs and generated TypeScript for the shared data: toasts, `auth` and layouts. Keep the order of the keys and the partial reloads. | Reported |
 | C7 | Three long functions each do several tasks. | `web/domains/domains.go:608`, `internal/containerstatus/report.go:93`, `web/dashboard/backups.go:353` | Split each one at its next change. | Reported |
+| R36 | The mode that gives work back to PHP exists only for the comparisons, with 20 checks and several flags. | `internal/nophp` | Remove it when the comparisons go away. | Reported |
+| R37 | About 20 functions select the error text for users, so a new error type can become a `500`. | `internal/webaction/errors.go:48`, `web/resourcepage/answers.go` | Use one method on the errors. | Reported |
+| R38 | Many loops over rows do the work of existing helpers. | `internal/lifecycle/lifecycle.go:195` | Use `apiwrite.Column` and the models. | Reported |
+| R39 | Some small helpers have 2 to 4 copies, for example `csvCell`, `formatBytes` and `auditURL`. | `handlers/`, `internal/` | Keep one copy of each. | Reported |
+| R40 | The number and boolean rules of PHP have several copies, and some differ. | `internal/sentinelreport/usage.go:61` | Use one function for each rule. | Reported |
+| R41 | The API finds the place of a new resource in three copies, with different errors. | `api/{applications,databases,services}` | Share the search. | Reported |
+| R42 | `Service.Cache()` hides the type of the cache, so callers convert it, and some ignore a failure. | `internal/apiwrite/lock.go:17` | Return the real type. | Reported |
+| R43 | Two `Toast` functions look the same, but only one escapes HTML in Go. The browser cleans the text of both. | `web/resourcepage/answers.go:53`, `internal/webshell/toast.go:41` | Escape by default. | Confirmed |
+| R44 | The push part of the manual webhooks has three copies. | `handlers/webhooks/{github,gitea,gitlab}.go` | Use one method. | Reported |
+| R45 | Small cleanup: exported wrappers around one function, two forms of `errors.As`, and date formats. | `internal/compose/keys.go:11` | Mostly automatic. | Reported |
+| R46 | Old text in a README, which says that the Go worker is off by default, and about 3 unused functions. | `internal/live/README.md:3` | Correct and delete them. | Reported |
 
 ## Structure of the Svelte interface
 

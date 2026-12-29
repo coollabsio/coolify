@@ -49,7 +49,7 @@ if err == nil {
 
 - Set `Rule` for each URL that a user can change. It is `SafeWebhookUrl`: it checks the host when the request starts, and the connection goes only to the checked addresses. Use `client.GitSource()` and `client.SMTPHost()` for these two variants. `client.Validate` returns the message for a form.
 - `Redirects` is `FollowRedirects` by default. Use `NoRedirects` or `SameOriginRedirects` where the PHP code does.
-- The timeout is 30 seconds and the body limit is 64 MiB. Change them with `Timeout` and `MaxBytes`.
+- The timeout is 30 seconds and the body limit is 8 MiB, with at most 500 000 JSON values. Change the time and the size with `Timeout` and `MaxBytes`.
 - The text of `ConnectionError` has no path and no query. The text of `StatusError` has the start of the response body, as in PHP. Do not show it if the provider can return a secret.
 - `LoadStorage`, `TestStorage` and `S3` work with S3 storages. SFTP, FTPS and WebDAV storages, multipart uploads and streamed bodies are not ported.
 
