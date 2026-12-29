@@ -563,6 +563,10 @@ class Application extends BaseModel
                 'application_id' => $application->id,
                 'use_build_secrets' => true,
             ]);
+            // A check before the save can have read the settings that did not exist yet. A clone keeps those of its source.
+            if ($application->relationLoaded('settings') && $application->getRelation('settings') === null) {
+                $application->unsetRelation('settings');
+            }
 
             // Add default NIXPACKS_NODE_VERSION environment variable for Nixpacks applications
             if ($application->build_pack === 'nixpacks') {
