@@ -3,6 +3,7 @@
 namespace App\Actions\Server;
 
 use App\Enums\ApplicationDeploymentStatus;
+use App\Enums\GithubRunnerDockerMode;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Server;
 use App\Services\RcloneTransfer;
@@ -186,7 +187,8 @@ class CleanupDocker implements ShouldBeUnique
         // We pass the version strings so all registry variants are protected (ghcr.io, docker.io, no prefix)
         $imagePruneCmd = $this->buildImagePruneCommand(
             $applicationImageRepos,
-            $helperImageVersion
+            $helperImageVersion,
+            $this->enabledFeatureImages($server)
         );
 
         $commands = [
@@ -294,18 +296,45 @@ class CleanupDocker implements ShouldBeUnique
     }
 
     /**
+     * Images that the enabled features of a server run only for a short time (image scans and GitHub runners).
+     * The cleanup keeps them, so the next run does not pull them again.
+     *
+     * @return array<int, string>
+     */
+    private function enabledFeatureImages(Server $server): array
+    {
+        $images = [];
+
+        if ($server->settings->is_image_scan_enabled) {
+            foreach (config('constants.image_scan.images') as $image) {
+                $images[] = "{$image['repo']}@{$image['digest']}";
+            }
+        }
+
+        $runnerConfig = $server->githubRunnerConfig()->where('is_enabled', true)->first();
+        if ($runnerConfig) {
+            $images[] = $runnerConfig->runnerImage();
+            if ($runnerConfig->docker_mode !== GithubRunnerDockerMode::None) {
+                $images[] = config('constants.github_runner.dind_image');
+            }
+        }
+
+        return $images;
+    }
+
+    /**
      * Build a docker image prune command that excludes application image repositories.
      *
      * Since docker image prune doesn't support excluding by repository name directly,
      * we use a shell script approach to delete unused images while preserving application images.
+     *
+     * @param  array<int, string>  $featureImages  images of enabled features to keep
      */
     private function buildImagePruneCommand(
         $applicationImageRepos,
-        string $helperImageVersion
+        string $helperImageVersion,
+        array $featureImages = []
     ): string {
-        // Step 1: Always prune dangling images (untagged)
-        $commands = ['docker image prune -f'];
-
         // Build grep pattern to exclude application image repositories (matches repo:tag and repo_service:tag)
         $appExcludePatterns = $applicationImageRepos->map(function ($repo) {
             // Escape special characters for grep extended regex (ERE)
@@ -325,26 +354,35 @@ class CleanupDocker implements ShouldBeUnique
         // Keep the current rclone image of storage transfers (SFTP backups), so each backup does not pull it again.
         $infraExcludePattern = "({$infraExcludePattern})|(".self::imageListPattern(RcloneTransfer::image()).')';
 
+        foreach ($featureImages as $image) {
+            $infraExcludePattern .= '|('.self::imageListPattern($image).')';
+        }
+
         // Delete unused images that:
         // - Are not application images (don't match app repos)
         // - Are not current Coolify helper image (any registry)
         // - Don't have coolify.managed=true label
         // Images in use by containers will fail silently with docker rmi
         // Pattern matches both uuid:tag and uuid_servicename:tag (Docker Compose with build)
-        // Images pulled by digest have no tag and are not dangling, so they are listed as repo@digest
-        $grepCommands = "grep -v '<none>'";
+        // Images pulled by digest have no tag, so they are listed as repo@digest
+        $excludeCommands = 'grep -v -E '.escapeshellarg($infraExcludePattern);
 
         // Add application repo exclusion if there are applications
         if ($applicationImageRepos->isNotEmpty()) {
             // The repository names come from application data, so quote the pattern for the shell.
-            $grepCommands .= ' | grep -v -E '.escapeshellarg("^({$appExcludePatterns})[_:@].+");
+            $excludeCommands .= ' | grep -v -E '.escapeshellarg("^({$appExcludePatterns})[_:@].+");
         }
 
-        // Add infrastructure image exclusion (matches any registry prefix)
-        $grepCommands .= ' | grep -v -E '.escapeshellarg($infraExcludePattern);
+        // Step 1: Remove dangling images. With the overlay2 image store, an image pulled by digest is dangling too,
+        // and docker image prune cannot exclude it by name, so list the images and remove them one by one.
+        $commands = [
+            "docker images --digests --filter dangling=true --format '{{if eq .Repository \"<none>\"}}{{.ID}}{{else}}{{.Repository}}@{{.Digest}}{{end}}' | ".
+            $excludeCommands.' | xargs -r docker rmi 2>/dev/null || true',
+        ];
 
+        // Step 2: Remove the other unused images
         $commands[] = "docker images --digests --format '{{if eq .Tag \"<none>\"}}{{.Repository}}@{{.Digest}}{{else}}{{.Repository}}:{{.Tag}}{{end}}' | ".
-            $grepCommands.' | '.
+            "grep -v '<none>' | ".$excludeCommands.' | '.
             "xargs -r -I {} sh -c 'docker inspect --format \"{{index .Config.Labels \\\"coolify.managed\\\"}}\" \"{}\" 2>/dev/null | grep -q true || docker rmi \"{}\" 2>/dev/null' || true";
 
         return implode(' && ', $commands);
@@ -378,7 +416,8 @@ class CleanupDocker implements ShouldBeUnique
         // An image pulled by digest has no tag, so it is listed and removed as repo@digest.
         // docker ps can show the image of a container as its short image ID (for example an image
         // pulled by digest with the containerd image store), so the ID also marks an image in use.
-        $serverImages = collect(explode("\n", $this->runRemoteCommand("docker images --format '{{.Repository}}#{{.Tag}}#{{.CreatedAt}}#{{.Digest}}#{{.ID}}' --digests 2>/dev/null || true", $server) ?? ''))
+        // Without -a, Docker 29 does not list images that have no tag (overlay2 image store).
+        $serverImages = collect(explode("\n", $this->runRemoteCommand("docker images -a --format '{{.Repository}}#{{.Tag}}#{{.CreatedAt}}#{{.Digest}}#{{.ID}}' --digests 2>/dev/null || true", $server) ?? ''))
             ->filter()
             ->map(function (string $line) {
                 [$repository, $tag, $createdAt, $digest, $id] = array_pad(explode('#', $line, 5), 5, '');
