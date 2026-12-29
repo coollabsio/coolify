@@ -85,9 +85,9 @@ vm_destroy() {
 
 healthy() {
     for _ in {1..100}; do
-        # The guest shell expands the container names.
+        # The guest shell expands the container names. An installation with SQLite has no database and Redis containers.
         # shellcheck disable=SC2016
-        if guest 'for name in coolify coolify-db coolify-redis; do
+        if guest 'for name in coolify $(docker ps -a --format "{{.Names}}" | grep -xE "coolify-(db|redis)"); do
             test "$(docker inspect -f "{{.State.Health.Status}}" "$name" 2>/dev/null)" = healthy || exit 1
         done'; then return; fi
         sleep 3
