@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"app/internal/apiwrite"
+	"app/internal/contain"
 )
 
 const (
@@ -35,8 +36,11 @@ func Prefetch(ctx context.Context, clients []*Client) error {
 	var wait sync.WaitGroup
 	for i, c := range clients {
 		wait.Go(func() {
-			c.setWindow()
-			_, errs[i] = c.serverBundle(ctx)
+			errs[i] = contain.Panic(func() error {
+				c.setWindow()
+				_, err := c.serverBundle(ctx)
+				return err
+			})
 		})
 	}
 	wait.Wait()

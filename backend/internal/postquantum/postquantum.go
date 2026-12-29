@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"app/internal/access"
+	"app/internal/contain"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 )
@@ -115,9 +116,13 @@ func Check(ctx context.Context, domains []string, proxy string) (map[string][]Ho
 	results := make([]result, len(domains))
 	var wait sync.WaitGroup
 	for i, domain := range domains {
-		wait.Go(func() { results[i].visitors, results[i].errs[0] = connect(ctx, domain, domain) })
+		wait.Go(func() {
+			results[i].errs[0] = contain.Panic(func() (err error) { results[i].visitors, err = connect(ctx, domain, domain); return err })
+		})
 		if proxy != "" {
-			wait.Go(func() { results[i].proxy, results[i].errs[1] = connect(ctx, domain, proxy) })
+			wait.Go(func() {
+				results[i].errs[1] = contain.Panic(func() (err error) { results[i].proxy, err = connect(ctx, domain, proxy); return err })
+			})
 		}
 	}
 	wait.Wait()
@@ -164,7 +169,12 @@ func connect(ctx context.Context, domain, address string) (Hop, error) {
 	var errs [3]error
 	var wait sync.WaitGroup
 	for i, more := range [][]string{nil, {"-max_protocol", "TLSv1.1", "-cipher", "DEFAULT:@SECLEVEL=0"}, {"-tls1_2", "-cipher", "kRSA:@SECLEVEL=0"}} {
-		wait.Go(func() { outputs[i], notes[i], errs[i] = openssl(ctx, append(base[:len(base):len(base)], more...)) })
+		wait.Go(func() {
+			errs[i] = contain.Panic(func() (err error) {
+				outputs[i], notes[i], err = openssl(ctx, append(base[:len(base):len(base)], more...))
+				return err
+			})
+		})
 	}
 	wait.Wait()
 	if err := errors.Join(errs[:]...); errors.Is(err, errLate) {

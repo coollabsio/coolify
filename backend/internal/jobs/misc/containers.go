@@ -20,7 +20,7 @@ import (
 )
 
 func init() {
-	live.Register("CleanupHelperContainersJob", cleanupHelperContainersJob, live.Options{Unique: &live.Unique{ID: cleanupServerUUID, For: time.Hour}})
+	live.Register("CleanupHelperContainersJob", cleanupHelperContainersJob, live.Options{Unique: &live.Unique{ID: cleanupServerUUID, For: time.Hour, DelayedApart: true}})
 	live.Register("CleanupOrphanedPreviewContainersJob", cleanupOrphanedPreviewContainersJob, live.Options{
 		Timeout: 10 * time.Minute, Unique: &live.Unique{For: 10 * time.Minute},
 		Overlap: &live.Overlap{ExpireAfter: 10 * time.Minute, Key: func(context.Context, *live.Deps, json.RawMessage) (string, error) {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/contain"
 	"app/internal/phpvalue"
 	"app/internal/remote"
 )
@@ -27,7 +28,7 @@ func Prefetch(ctx context.Context, hosts []*Host, containers bool, metrics ...st
 		for _, metric := range metrics {
 			urls = append(urls, h.historyURL(metric))
 		}
-		work.Go(func() { errs[i] = h.prefetch(ctx, urls) })
+		work.Go(func() { errs[i] = contain.Panic(func() error { return h.prefetch(ctx, urls) }) })
 	}
 	work.Wait()
 	for _, err := range errs {

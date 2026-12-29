@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"app/internal/config"
+	"app/internal/contain"
 	"app/internal/downtime"
 	"app/internal/handoff"
 	"app/internal/nophp"
@@ -323,6 +324,9 @@ func (w *Worker) admit(ctx context.Context, driver queue.Driver, r queue.Reserve
 			return
 		}
 		key := "laravel_unique_job:" + d.Class + ":" + id
+		if d.Unique.DelayedApart && d.Delay > 0 && !d.FromPHP {
+			key += ":delayed"
+		}
 		if d.FromPHP {
 			// The job holds this lock with the owner that PHP made up.
 			err = w.Queue.Redis.SetArgs(ctx, w.CachePrefix+key, d.ID, redis.SetArgs{Mode: "XX", KeepTTL: true}).Err()
@@ -458,14 +462,7 @@ func (d *delivery) context(ctx context.Context) context.Context {
 }
 
 // caught turns a panic into an error. A panic that ends the process would come back with the job after each restart.
-func caught(run func() error) (err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			err = fmt.Errorf("panic: %v", p)
-		}
-	}()
-	return run()
-}
+func caught(run func() error) error { return contain.Panic(run) }
 
 // handle applies the middleware of the job.
 func (w *Worker) handle(ctx context.Context, d *delivery) error {

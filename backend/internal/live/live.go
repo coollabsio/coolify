@@ -75,6 +75,8 @@ type Unique struct {
 	ID              KeyFunc       // uniqueId(). Nil means an empty ID.
 	For             time.Duration // $uniqueFor. 0 means no expiry.
 	UntilProcessing bool          // ShouldBeUniqueUntilProcessing
+	// DelayedApart gives a job with a delay its own lock, so while it waits it does not drop a job that can run now.
+	DelayedApart bool
 }
 
 // Overlap uses the lock of the WithoutOverlapping middleware.

@@ -14,6 +14,7 @@ import (
 
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
+	"app/internal/contain"
 	"app/internal/remote"
 )
 
@@ -120,8 +121,13 @@ func (p *Proxy) conflicts(ports []hostPort) ([]bool, error) {
 		var group sync.WaitGroup
 		for i := start; i < min(start+parallelPortChecks, len(ports)); i++ {
 			group.Go(func() {
-				out, err := p.U.Remote.Run(p.U.Ctx, p.State.Server, []string{portCheck(ports[i])}, remote.Opts{NoSudo: true, Timeout: portCheckTimeout, MaxAttempts: 1})
-				conflicts[i] = err == nil && strings.HasPrefix(out.Text, "port_conflict|")
+				if err := contain.Panic(func() error {
+					out, err := p.U.Remote.Run(p.U.Ctx, p.State.Server, []string{portCheck(ports[i])}, remote.Opts{NoSudo: true, Timeout: portCheckTimeout, MaxAttempts: 1})
+					conflicts[i] = err == nil && strings.HasPrefix(out.Text, "port_conflict|")
+					return nil
+				}); err != nil {
+					log.Printf("proxy: a port check failed: %v", err)
+				}
 			})
 		}
 		group.Wait()
