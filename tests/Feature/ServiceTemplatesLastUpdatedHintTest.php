@@ -24,7 +24,7 @@ it('returns the service templates bundle last updated timestamp', function () {
 it('returns local, CDN, and default logo fallbacks for every service', function () {
     $services = (new Select)->loadServices()['services'];
 
-    expect($services['opnform']['logo'])->toBe(asset('svgs/opnform.svg'))
+    expect($services['opnform']['logo'])->toBe(versioned_logo_url('svgs/opnform.svg'))
         ->and($services['pydio-cells']['logo'])->toBe(asset('svgs/cells.svg'))
         ->and($services['pydio-cells']['logo_cdn_url'])
         ->toBe('https://raw.githubusercontent.com/coollabsio/coolify/refs/heads/main/public/svgs/cells.svg')
@@ -37,6 +37,8 @@ it('uses resource tile icons for databases', function () {
     foreach (['keydb', 'dragonfly', 'clickhouse'] as $database) {
         expect($databases[$database]['logo'])->toBe(resource_logo_url($database));
     }
+
+    expect($databases['sqlite']['logoDark'])->toBe(resource_logo_url('sqlite-dark'));
 });
 
 it('prefers embedded service template git timestamps from the templates bundle', function () {

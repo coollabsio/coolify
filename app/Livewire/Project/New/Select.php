@@ -278,6 +278,7 @@ class Select extends Component
                 'name' => 'SQLite',
                 'description' => 'A lightweight relational database stored in a single file.',
                 'logo' => resource_logo_url('sqlite'),
+                'logoDark' => resource_logo_url('sqlite-dark'),
                 'experimental' => true,
             ],
 

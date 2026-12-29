@@ -341,8 +341,11 @@
                                         <div
                                             class="flex shrink-0 items-center justify-center overflow-hidden border border-neutral-200 bg-neutral-50 dark:border-white/[0.08] dark:bg-white/[0.04]"
                                         :class="viewClasses.logo">
-                                            <img class="h-full w-full object-contain p-2" :src="service.logo"
+                                            <img class="h-full w-full object-contain p-2" :class="service.logo_dark && 'dark:hidden'" :src="service.logo" alt=""
                                                 x-on:error="if (!$el.dataset.cdnTried) { $el.dataset.cdnTried = 'true'; $el.src = service.logo_cdn_url; } else if (!$el.dataset.defaultTried) { $el.dataset.defaultTried = 'true'; $el.src = service.logo_default_url; }" />
+                                            <template x-if="service.logo_dark">
+                                                <img class="hidden h-full w-full object-contain p-2 dark:block" :src="service.logo_dark" alt="" />
+                                            </template>
                                         </div>
                                         <div class="min-w-0 flex-1">
                                             <h3 class="truncate text-[13px] font-semibold text-black dark:text-fg"

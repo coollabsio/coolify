@@ -1,5 +1,11 @@
 <?php
 
+/**
+ * The URLs of a service template logo. A logo that is hard to see on the dark theme has a second
+ * file for it, with "-dark" at the end of its name: ghost.svg and ghost-dark.svg.
+ *
+ * @return array{logo: string, logo_dark: ?string, logo_cdn_url: string, logo_default_url: string}
+ */
 function service_logo_urls(mixed $logo): array
 {
     $defaultLogo = 'svgs/default.webp';
@@ -7,6 +13,7 @@ function service_logo_urls(mixed $logo): array
     if (! is_string($logo) || $logo === '' || basename($logo) === basename($defaultLogo)) {
         return [
             'logo' => asset($defaultLogo),
+            'logo_dark' => null,
             'logo_cdn_url' => asset($defaultLogo),
             'logo_default_url' => asset($defaultLogo),
         ];
@@ -17,9 +24,11 @@ function service_logo_urls(mixed $logo): array
     }
 
     $logo = ltrim($logo, '/');
+    $darkLogo = preg_replace('/(\.\w+)$/', '-dark$1', $logo);
 
     return [
-        'logo' => asset($logo),
+        'logo' => versioned_logo_url($logo),
+        'logo_dark' => $darkLogo !== $logo && is_file(public_path($darkLogo)) ? versioned_logo_url($darkLogo) : null,
         'logo_cdn_url' => 'https://raw.githubusercontent.com/coollabsio/coolify/refs/heads/main/public/'.$logo,
         'logo_default_url' => asset($defaultLogo),
     ];
@@ -44,15 +53,20 @@ use Spatie\Url\Url;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * The URL of a logo in public/svgs/resources. The file's modification time is the version, so
+ * The URL of a logo in the public folder. The file's modification time is the version, so
  * browsers load a changed logo instead of their cached copy.
  */
-function resource_logo_url(string $name): string
+function versioned_logo_url(string $path): string
 {
-    $path = "svgs/resources/{$name}.svg";
     $modifiedAt = is_file(public_path($path)) ? filemtime(public_path($path)) : false;
 
     return asset($path).($modifiedAt ? "?v={$modifiedAt}" : '');
+}
+
+/** The URL of a logo in public/svgs/resources. */
+function resource_logo_url(string $name): string
+{
+    return versioned_logo_url("svgs/resources/{$name}.svg");
 }
 
 /**
@@ -86,7 +100,7 @@ function resource_logo(Model $resource): ?array
         }
         $urls = service_logo_urls($logo);
 
-        return ['src' => $urls['logo'], 'dark' => null, 'fallback' => $urls['logo_cdn_url'], 'padded' => true, 'favicon' => null];
+        return ['src' => $urls['logo'], 'dark' => $urls['logo_dark'], 'fallback' => $urls['logo_cdn_url'], 'padded' => true, 'favicon' => null];
     }
 
     if ($resource instanceof Application) {
@@ -117,7 +131,7 @@ function resource_logo(Model $resource): ?array
         'keydb' => $resourceLogo('keydb', true),
         'dragonfly' => $resourceLogo('dragonfly', true),
         'clickhouse' => $resourceLogo('clickhouse'),
-        'sqlite' => $resourceLogo('sqlite'),
+        'sqlite' => $resourceLogo('sqlite', true),
         default => null,
     };
 }
