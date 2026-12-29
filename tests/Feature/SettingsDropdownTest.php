@@ -3,10 +3,13 @@
 use App\Livewire\SettingsDropdown;
 use App\Models\User;
 use App\Services\ChangelogService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Livewire;
+
+uses(RefreshDatabase::class);
 
 it('opens the changelog modal with its entries from the sidebar trigger', function () {
     $user = new User(['email' => 'test@example.com']);
