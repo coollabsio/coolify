@@ -1488,14 +1488,15 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
                 'finished_at' => Carbon::now(),
             ]);
         }
-
-        if ($executions->isNotEmpty() && $unfinished->isEmpty()) {
-            return;
+        // The start of Coolify ended the executions of a stopped worker, but it does not delete their files.
+        foreach ($executions->where('status', 'failed')->whereNotNull('filename') as $execution) {
+            $partialFiles[] = $execution->filename;
+            $execution->update(['filename' => null]);
         }
 
         // Retention never sees the partial files, because the executions have no file name now.
         try {
-            $server = $this->backup->database_id === 0 ? Server::find(0) : $this->backup->server();
+            $server = $partialFiles === [] ? null : ($this->backup->database_id === 0 ? Server::find(0) : $this->backup->server());
             if ($server) {
                 deleteBackupsLocally($partialFiles, $server);
             }
@@ -1504,6 +1505,10 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
                 'backup_id' => $this->backup->uuid,
                 'error' => $e->getMessage(),
             ]);
+        }
+
+        if ($executions->isNotEmpty() && $unfinished->isEmpty()) {
+            return;
         }
 
         $output = $this->redact($this->backup_output ?? $exception?->getMessage() ?? 'Unknown error');

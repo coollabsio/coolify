@@ -26,6 +26,7 @@ use App\Support\DatabaseOperationReservation;
 use App\Support\ResourceStartActivity;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -519,6 +520,33 @@ it('deletes the partial backup file when the worker stops the job', function () 
 
     expect($partialFile)->toEndWith('.dmp')
         ->and(implode("\n", $commandsAtStop))->toContain('rm -f '.escapeshellarg($partialFile));
+});
+
+it('deletes the partial backup file of a run that the start of Coolify already marked failed', function () {
+    $database = create_standalone_postgresql($this->environment->id, $this->destination, ['status' => 'running:healthy']);
+    $backup = backupRunSafetySchedule($database, $this->team);
+    $job = new DatabaseBackupJob($backup);
+    $partialFile = '/data/coolify/backups/databases/team/db/pg-dump-coolify-1.dmp';
+    $execution = ScheduledDatabaseBackupExecution::create([
+        'uuid' => $job->executionUuidPrefix.'00000000',
+        'scheduled_database_backup_id' => $backup->id,
+        'database_name' => 'coolify',
+        'status' => 'failed',
+        'message' => 'Marked as failed during Coolify startup - job was interrupted',
+        'filename' => $partialFile,
+    ]);
+    $commands = [];
+    Process::fake(function ($process) use (&$commands) {
+        $commands[] = remoteProcessScript($process);
+
+        return Process::result(output: '');
+    });
+
+    $job->failed(new MaxAttemptsExceededException('App\Jobs\DatabaseBackupJob has been attempted too many times.'));
+
+    expect(implode("\n", $commands))->toContain('rm -f '.escapeshellarg($partialFile))
+        ->and($execution->refresh()->filename)->toBeNull()
+        ->and($execution->message)->toBe('Marked as failed during Coolify startup - job was interrupted');
 });
 
 it('fails the running backup execution and notifies the team when the worker timeout stops the job', function () {

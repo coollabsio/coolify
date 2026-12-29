@@ -159,14 +159,15 @@ it('deletes the overlap locks of stopped jobs when Redis has a key prefix', func
     'at a restart, when no worker runs, all of them' => [['--restart' => true], ['coolify_database_other']],
 ]);
 
-it('gives a server transfer that a restart stopped back to the queue when its import on the target has ended', function () {
+it('gives a server transfer and a database backup that a restart stopped back to the queue', function () {
     $this->freezeSecond();
     $transfer = json_encode(['displayName' => 'App\\Jobs\\MigrateServerToInstanceJob']);
     $deployment = json_encode(['displayName' => 'App\\Jobs\\ApplicationDeploymentJob']);
+    $backup = json_encode(['displayName' => 'App\\Jobs\\DatabaseBackupJob']);
     $tomorrow = now()->addDay()->getTimestamp();
-    $reserved = [$transfer => $tomorrow, $deployment => $tomorrow];
+    $reserved = [$transfer => $tomorrow, $backup => $tomorrow, $deployment => $tomorrow];
     $queue = Mockery::mock();
-    $queue->shouldReceive('zrange')->with('queues:high:reserved', 0, -1)->andReturn([$transfer, $deployment]);
+    $queue->shouldReceive('zrange')->with('queues:high:reserved', 0, -1)->andReturn([$transfer, $backup, $deployment]);
     $queue->shouldReceive('zadd')->andReturnUsing(function (string $key, int $score, string $member) use (&$reserved) {
         $reserved[$member] = $score;
     });
@@ -177,8 +178,8 @@ it('gives a server transfer that a restart stopped back to the queue when its im
     Redis::shouldReceive('connection')->with('default')->andReturn($queue);
 
     $this->artisan(CleanupRedis::class, ['--dry-run' => true, '--restart' => true])->assertSuccessful();
-    expect($reserved)->toBe([$transfer => $tomorrow, $deployment => $tomorrow]);
+    expect($reserved)->toBe([$transfer => $tomorrow, $backup => $tomorrow, $deployment => $tomorrow]);
 
     $this->artisan(CleanupRedis::class, ['--restart' => true])->assertSuccessful();
-    expect($reserved)->toBe([$transfer => now()->addSeconds(300)->getTimestamp(), $deployment => $tomorrow]);
+    expect($reserved)->toBe([$transfer => now()->addSeconds(300)->getTimestamp(), $backup => now()->getTimestamp(), $deployment => $tomorrow]);
 });

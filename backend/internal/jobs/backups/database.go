@@ -927,6 +927,14 @@ func databaseBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMess
 		executions, err := models.List[models.ScheduledDatabaseBackupExecution](u.Ctx, "id", "scheduled_database_backup_id = $1 AND uuid LIKE $2", b.id, executionID(ctx, 16)+"%")
 		count = len(executions)
 		for _, execution := range executions {
+			file := phpvalue.OrEmpty(execution.Filename)
+			if execution.Status == "failed" && file != "" {
+				// The start of Coolify ended the execution of the stopped worker, but it does not delete the file.
+				partial = append(partial, file)
+				if err := models.Update(u.Ctx, execution, apiwrite.M("filename", nil)); err != nil {
+					return err
+				}
+			}
 			if execution.Status == "success" || execution.Status == "failed" {
 				continue
 			}
@@ -935,7 +943,7 @@ func databaseBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMess
 				name = *execution.DatabaseName
 			}
 			names = append(names, name)
-			if file := phpvalue.OrEmpty(execution.Filename); file != "" {
+			if file != "" {
 				partial = append(partial, file)
 			}
 			if err := models.Update(u.Ctx, execution, apiwrite.M("status", "failed", "message", text, "size", int64(0), "filename", nil, "finished_at", phptime.DateTime(d.Now()))); err != nil {
@@ -946,12 +954,14 @@ func databaseBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMess
 	}); err != nil {
 		return err
 	}
+	// Retention never sees the partial files, because the executions have no file name now.
+	if len(partial) > 0 {
+		if server, err := b.server(ctx, source); err != nil || server != nil && backupstorage.DeleteLocal(ctx, d, server, true, partial...) != nil {
+			log.Printf("backups: cannot delete the partial file of backup %s", b.uuid)
+		}
+	}
 	if count > 0 && len(names) == 0 {
 		return nil
-	}
-	// Retention never sees the partial files, because the executions have no file name now.
-	if server, err := b.server(ctx, source); err != nil || server != nil && backupstorage.DeleteLocal(ctx, d, server, true, partial...) != nil {
-		log.Printf("backups: cannot delete the partial file of backup %s", b.uuid)
 	}
 	team, err := findTeam(ctx, d.DB, b.team)
 	if err != nil {

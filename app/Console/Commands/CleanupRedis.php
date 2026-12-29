@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Jobs\DatabaseBackupJob;
 use App\Jobs\MigrateServerToInstanceJob;
 use App\Services\ServerTransfer\ServerTransferMigrator;
 use Illuminate\Console\Command;
@@ -65,7 +66,7 @@ class CleanupRedis extends Command
             $deletedCount += $jobsCleaned;
         }
         if ($isRestart && ! $dryRun) {
-            $this->releaseStoppedTransfers();
+            $this->releaseStoppedJobs();
         }
 
         if ($dryRun) {
@@ -76,16 +77,22 @@ class CleanupRedis extends Command
     }
 
     /**
-     * The queue keeps a job of a stopped worker for a day. A server transfer cannot wait for that: the target can manage
-     * the server already, and this instance would manage it too. The job has one attempt, so the next worker calls its
-     * failed(), which asks the target for the result. Before the import timeout, the target can still be importing.
+     * The queue keeps a job of a stopped worker for a day. These jobs have one attempt, so the next worker calls their
+     * failed(), and that cannot wait. A server transfer asks the target for the result, because the target can manage the
+     * server already, and this instance would manage it too. Before the import timeout, the target can still be importing.
+     * A database backup deletes its partial file.
      */
-    private function releaseStoppedTransfers(): void
+    private function releaseStoppedJobs(): void
     {
+        $delays = [
+            MigrateServerToInstanceJob::class => ServerTransferMigrator::IMPORT_TIMEOUT_SECONDS,
+            DatabaseBackupJob::class => 0,
+        ];
         $queue = Redis::connection(config('queue.connections.redis.connection'));
         foreach ($queue->zrange('queues:high:reserved', 0, -1) ?: [] as $job) {
-            if (data_get(json_decode($job, true), 'displayName') === MigrateServerToInstanceJob::class) {
-                $queue->zadd('queues:high:reserved', now()->addSeconds(ServerTransferMigrator::IMPORT_TIMEOUT_SECONDS)->getTimestamp(), $job);
+            $delay = $delays[data_get(json_decode($job, true), 'displayName')] ?? null;
+            if ($delay !== null) {
+                $queue->zadd('queues:high:reserved', now()->addSeconds($delay)->getTimestamp(), $job);
             }
         }
     }

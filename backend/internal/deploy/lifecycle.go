@@ -503,6 +503,9 @@ func Died(ctx context.Context, deps *live.Deps, id int64, cause error) error {
 	d := newDeployment(ctx, deps, id)
 	return attemptRun(func() {
 		d.construct()
+		if live.Attempt(ctx) > 1 && d.row.Status != deployqueue.InProgress && d.row.Status != deployqueue.Queued {
+			return // The start of Coolify ended the deployment of the stopped worker, with the reason in its log.
+		}
 		if name, found, err := d.env.Cache.Get(ctx, "go-deployment-container:"+d.uuid); err == nil && found {
 			d.containerName = name
 		}

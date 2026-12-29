@@ -50,6 +50,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Arr;
@@ -8628,6 +8629,12 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
 
     public function failed(Throwable $exception): void
     {
+        // The start of Coolify ended the deployment of a stopped worker, with the reason in its log.
+        $workerStopped = $exception instanceof MaxAttemptsExceededException && ! $exception instanceof TimeoutExceededException;
+        if ($workerStopped && ! in_array($this->application_deployment_queue->status, [ApplicationDeploymentStatus::QUEUED->value, ApplicationDeploymentStatus::IN_PROGRESS->value], true)) {
+            return;
+        }
+
         $this->failDeployment();
         // A failed remote command can store the failed status with a query update, which fires no model event.
         try {
