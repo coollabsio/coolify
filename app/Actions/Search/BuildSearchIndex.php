@@ -761,7 +761,7 @@ class BuildSearchIndex
                     'type' => 'navigation',
                     'description' => 'Configure Coolify auto updates',
                     'link' => route('settings.updates'),
-                    'search_text' => 'settings updates auto update upgrade version frequency',
+                    'search_text' => 'settings updates auto update upgrade version frequency postgresql postgres database',
                 ],
                 [
                     'name' => 'Image Scanning Settings',

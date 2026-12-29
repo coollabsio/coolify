@@ -50,6 +50,12 @@ class ApiAbility extends CheckForAnyAbility
         'exec',
     ];
 
+    /**
+     * Team-level routes that a member with access to the whole team can also write to. ProjectConfigController
+     * authorizes each of them on the environment, or for a team admin.
+     */
+    public const MEMBER_WRITE_ROUTES = ['config'];
+
     public const SCOPED_ACCESS_DENIED_MESSAGE = 'This API token is limited to selected projects, environments, resources, or servers, so it cannot use this endpoint.';
 
     public const TEAM_LEVEL_ADMIN_MESSAGE = 'Only team owners and admins can change team-level settings and infrastructure.';
@@ -78,7 +84,8 @@ class ApiAbility extends CheckForAnyAbility
 
             // Access grants cover projects and their resources. Team-level routes other than plain reads stay
             // for owners and admins, as in the UI, whatever abilities the token of a member has.
-            if ($isTeamLevelRoute && ! $allowedByServerGrant && ! in_array('read', $abilities, true) && ! $user->isAdminOfTeam((int) $teamId)) {
+            if ($isTeamLevelRoute && ! $allowedByServerGrant && ! in_array('read', $abilities, true)
+                && ! in_array($request->segment(3), self::MEMBER_WRITE_ROUTES, true) && ! $user->isAdminOfTeam((int) $teamId)) {
                 auditLog('api.auth.team_level_denied', [
                     'token_id' => $user->currentAccessToken()?->id,
                     'path' => $request->path(),

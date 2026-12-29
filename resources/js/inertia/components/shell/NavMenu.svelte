@@ -3,6 +3,7 @@
     // The items come from App\Support\Navigation (the `nav` prop).
     import { page } from '@inertiajs/svelte';
     import { tick, untrack } from 'svelte';
+    import AttentionMark from '@/components/ui/AttentionMark.svelte';
     import ExperimentalIcon from '@/components/ui/ExperimentalIcon.svelte';
     import Icon from '@/components/ui/Reicon.svelte';
     import UserMenu from './UserMenu.svelte';
@@ -232,7 +233,7 @@
                                     {/if}
                                     <span class={['menu-item-label', collapsedHidden]}>{child.label}</span>
                                     {#if child.warning}
-                                        <Icon name="alert-triangle" class={['ml-auto size-3.5 shrink-0 text-orange-500 dark:text-warning', collapsedHidden]} />
+                                        <AttentionMark class={[collapsedHidden]} />
                                     {/if}
                                 </a>
                             </li>
@@ -271,7 +272,7 @@
                                         <Icon name={item.icon ?? ''} class="menu-item-icon" />
                                         <span class={['menu-item-label flex-1 text-left', collapsedHidden]}>{item.label}</span>
                                         {#if item.warning}
-                                            <Icon name="alert-triangle" class={['size-3.5 shrink-0 text-orange-500 dark:text-warning', collapsedHidden]} />
+                                            <AttentionMark class={[collapsedHidden]} />
                                         {/if}
                                         <Icon name="chevron-down" class={['nav-chevron size-3 -rotate-90 text-coollabs dark:text-fg-faint', collapsedHidden]} />
                                     </button>

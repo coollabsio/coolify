@@ -73,8 +73,8 @@ export type ResourceLive = {
     isDeployable?: boolean;
 };
 
-/** ConfigLinkProps::of(): where the settings of a resource that coolify.json manages come from. */
-export type ConfigLink = { isGit: boolean; filePath: string | null; repository: string | null; branch: string | null; commit: string | null; url: string };
+/** ConfigLinkProps::of(): where the settings of a resource that coolify.json manages come from. The details and the URL are null for a user who cannot open "Config as code". */
+export type ConfigLink = { isGit: boolean; filePath: string | null; repository: string | null; branch: string | null; commit: string | null; url: string | null };
 
 export type ResourceLayoutData = {
     type: ResourceType;

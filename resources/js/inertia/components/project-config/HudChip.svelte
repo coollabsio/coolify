@@ -30,7 +30,9 @@
                 <div class="min-w-0 flex-1">
                     <p class="text-[13px] font-semibold leading-4 text-neutral-950 dark:text-fg">Managed by coolify.json</p>
                     <p class="mt-1 text-[12px] leading-4 text-neutral-600 dark:text-fg-dim">
-                        {#if configLink.isGit}
+                        {#if !configLink.url}
+                            Settings come from a coolify.json file.
+                        {:else if configLink.isGit}
                             Settings come from <code>{configLink.filePath}</code> in <span class="break-all">{configLink.repository}</span>
                             on {configLink.branch}{#if configLink.commit}, commit <code>{configLink.commit}</code>{/if}.
                             Change the file and push to update them.
@@ -39,11 +41,13 @@
                         {/if}
                         Deploys, logs, and the terminal work as usual.
                     </p>
-                    <AppLink href={configLink.url}
-                        class="mt-2 inline-flex items-center gap-0.5 text-[12px] font-semibold text-coollabs transition-colors hover:text-coollabs-100 dark:text-brand-light dark:hover:text-brand-light/80">
-                        Open Config as code
-                        <Reicon name="arrow-right" class="size-2.5" />
-                    </AppLink>
+                    {#if configLink.url}
+                        <AppLink href={configLink.url}
+                            class="mt-2 inline-flex items-center gap-0.5 text-[12px] font-semibold text-coollabs transition-colors hover:text-coollabs-100 dark:text-brand-light dark:hover:text-brand-light/80">
+                            Open Config as code
+                            <Reicon name="arrow-right" class="size-2.5" />
+                        </AppLink>
+                    {/if}
                 </div>
             </div>
         </div>

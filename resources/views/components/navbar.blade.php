@@ -183,7 +183,7 @@
                                     @endisset
                                     <span class="menu-item-label" :class="collapsed && 'lg:hidden'">{{ $child['label'] }}</span>
                                     @if ($child['warning'] ?? false)
-                                        <x-reicon name="alert-triangle" class="ml-auto size-3.5 shrink-0 text-orange-500 dark:text-warning" ::class="collapsed && 'lg:hidden'" />
+                                        <x-attention-mark ::class="collapsed && 'lg:hidden'" />
                                     @endif
                                 </a>
                             </li>
@@ -228,7 +228,7 @@
                                 <x-reicon :name="$item['icon']" class="menu-item-icon" />
                                 <span class="menu-item-label flex-1 text-left" :class="collapsed && 'lg:hidden'">{{ $item['label'] }}</span>
                                 @if ($item['warning'] ?? false)
-                                    <x-reicon name="alert-triangle" class="size-3.5 shrink-0 text-orange-500 dark:text-warning" ::class="collapsed && 'lg:hidden'" />
+                                    <x-attention-mark ::class="collapsed && 'lg:hidden'" />
                                 @endif
                                 <x-reicon name="chevron-down" class="nav-chevron size-3 -rotate-90 text-coollabs dark:text-fg-faint" ::class="collapsed && 'lg:hidden'" />
                             </button>

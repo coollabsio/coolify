@@ -45,7 +45,7 @@ class ProjectShowController extends Controller
     public function storeEnvironment(Request $request, string $project_uuid): RedirectResponse|Response
     {
         $project = Project::query()
-            ->whereIn('team_id', $request->user()->teams()->pluck('teams.id'))
+            ->whereIn('team_id', $request->user()->teams->pluck('id'))
             ->where('uuid', $project_uuid)
             ->firstOrFail();
 

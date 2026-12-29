@@ -89,6 +89,17 @@ wait_for_postgres() {
     return 1
 }
 
+# Connects through the network address: the image always trusts the Unix socket and the loopback address.
+verify_network_authentication() {
+    # shellcheck disable=SC2016
+    docker exec coolify-db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -w -h coolify-db -U "$1" -d "$2" -Atc "SELECT 1;"' sh "$DB_USERNAME" "$DB_DATABASE" >>"$LOGFILE" 2>&1 ||
+        fail "PostgreSQL does not accept the DB_PASSWORD of ${ENV_FILE}. To go back, run: ${SOURCE_DIR}/upgrade-postgres.sh rollback"
+
+    if docker exec coolify-db psql -w -h coolify-db -U "$DB_USERNAME" -d "$DB_DATABASE" -Atc 'SELECT 1;' >>"$LOGFILE" 2>&1; then
+        fail "PostgreSQL accepts network connections without a password. To go back, run: ${SOURCE_DIR}/upgrade-postgres.sh rollback"
+    fi
+}
+
 compose_files() {
     printf -- '-f %s/docker-compose.yml -f %s/docker-compose.prod.yml ' "$SOURCE_DIR" "$SOURCE_DIR"
 
@@ -220,6 +231,7 @@ validate_common_requirements() {
     [ -f "$ENV_FILE" ] || fail "Missing ${ENV_FILE}. Run this on a self-hosted Coolify server."
     command -v docker >/dev/null 2>&1 || fail "Docker is required."
     docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable."
+    docker compose version >/dev/null 2>&1 || fail "The Docker Compose plugin is required."
 }
 
 rollback_postgres() {
@@ -284,6 +296,8 @@ upgrade_postgres() {
 
     DB_USERNAME=$(get_env_var DB_USERNAME coolify)
     DB_DATABASE=$(get_env_var DB_DATABASE coolify)
+    DB_PASSWORD=$(get_env_var DB_PASSWORD)
+    [ -n "$DB_PASSWORD" ] || fail "DB_PASSWORD is missing in ${ENV_FILE}."
 
     if ! docker ps -a --format '{{.Names}}' | grep -qx 'coolify-db'; then
         fail "Container 'coolify-db' was not found. Start Coolify before running this script."
@@ -350,10 +364,11 @@ upgrade_postgres() {
     docker pull "$TARGET_IMAGE" >>"$LOGFILE" 2>&1
 
     log "Starting temporary PostgreSQL ${TARGET_MAJOR} container."
-    docker run -d \
+    # The image saves the authentication method in the volume, so never use "trust" here.
+    POSTGRES_PASSWORD="$DB_PASSWORD" docker run -d \
         --name "$TEMP_CONTAINER" \
         --network coolify \
-        -e POSTGRES_HOST_AUTH_METHOD=trust \
+        -e POSTGRES_PASSWORD \
         -v "${TARGET_VOLUME}:${TARGET_MOUNT_PATH}" \
         "$TARGET_IMAGE" >>"$LOGFILE" 2>&1
 
@@ -379,6 +394,9 @@ upgrade_postgres() {
 
     log "Starting Coolify stack with PostgreSQL ${TARGET_MAJOR}."
     start_stack "$CURRENT_COOLIFY_IMAGE_TAG" >>"$LOGFILE" 2>&1 || fail "Could not start Coolify stack with upgraded PostgreSQL. See ${LOGFILE}."
+
+    log "Checking that PostgreSQL requires a password."
+    verify_network_authentication
 
     log "Coolify internal PostgreSQL upgrade completed successfully."
     print_rollback_instructions

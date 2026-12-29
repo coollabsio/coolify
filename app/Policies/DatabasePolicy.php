@@ -45,7 +45,7 @@ class DatabasePolicy
     public function update(User $user, $database): Response
     {
         if (ManagedResources::isManaged($database)) {
-            return Response::deny(ManagedResources::denyReason($database));
+            return Response::deny(ManagedResources::denyReason($database, $user));
         }
         if ($this->allows($user, AccessLevel::Write, $database)) {
             return Response::allow();

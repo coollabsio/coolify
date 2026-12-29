@@ -6,6 +6,7 @@ use App\Actions\Project\ListEnvironmentResources;
 use App\Models\Environment;
 use App\Models\Project;
 use App\Services\ImageScan\VulnerabilityMarkers;
+use App\Services\ProjectConfig\EnvironmentConfigurationPage;
 use App\Support\RemembersCanvasView;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Blade;
@@ -140,7 +141,7 @@ class Index extends Component
             'sqlites' => $this->sqlites,
             'services' => $this->services,
             'configStatus' => $this->configStatus(),
-            'configUrl' => route('project.environment.configuration', ['project_uuid' => $this->project->uuid, 'environment_uuid' => $this->environment->uuid]),
+            'configUrl' => EnvironmentConfigurationPage::url($this->environment),
             'applicationsJs' => $this->toSearchableArray($this->applications, 'application', 'Application'),
             'nodeWorkloadsJs' => ListEnvironmentResources::clusterRows($this->environment, $this->project->uuid, fn ($item): array => [
                 'logoHtml' => Blade::render('<x-resource-logo :resource="$resource" />', ['resource' => $item]),

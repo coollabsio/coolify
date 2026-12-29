@@ -105,7 +105,7 @@ final class ConfigurationResource
      */
     public static function fromUuid(string $type, string $uuid, User $user): self
     {
-        $teamIds = $user->teams()->pluck('teams.id');
+        $teamIds = $user->teams->pluck('id');
         $inTeams = fn ($query) => $query->whereHas('environment.project', fn ($project) => $project->whereIn('team_id', $teamIds));
 
         abort_if(self::isClusterType($type) && ! nodesInUse(), 404);

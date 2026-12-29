@@ -136,6 +136,8 @@ Same-repository pull requests of a GitHub app get a plan comment. Forks get noth
 
 - Linking, pausing, resuming, disconnecting, and approving need a team admin. Approving destructive changes asks for the password.
 - Export needs a team admin, or an API token with `read:sensitive`, because commands and Compose files can hold credentials. Without it, plans and history show which settings change, but not their values.
+- A user who plans, applies, or uses a file as a template can only add references to shared variables that they can read. References that a resource already has stay allowed.
+- An API token needs the `deploy` ability to create a link with `auto_apply`, which is the default, or to turn `auto_apply` on. Without it, send `auto_apply=false` to approve each change.
 - Anyone who can push to the linked branch can change the resources of the environment and use the shared variables of the team. Protect the branch.
 
 ## API
@@ -145,7 +147,7 @@ Same-repository pull requests of a GitHub app get a plan comment. Forks get noth
 | `GET /environments/{uuid}/config/export` | `read` + `read:sensitive` |
 | `POST /environments/{uuid}/config/plan` | `read` |
 | `POST /environments/{uuid}/config/template/plan`, `POST /environments/{uuid}/config/template` | `write` |
-| `POST /config/links`, `PATCH /config/links/{uuid}` | `write` (`server_uuid` in `PATCH` also needs `deploy`) |
+| `POST /config/links`, `PATCH /config/links/{uuid}` | `write` (`auto_apply`, the default for a new link, and `server_uuid` in `PATCH` also need `deploy`) |
 | `GET /config/links/{uuid}`, `GET /config/links/{uuid}/revisions` | `read` |
 | `DELETE /config/links/{uuid}` | `write` + `delete` |
 | `POST /config/links/{uuid}/apply` | `write` + `deploy` |

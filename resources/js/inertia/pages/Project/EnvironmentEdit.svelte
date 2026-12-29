@@ -28,7 +28,8 @@
         urls: { update: string; destroy: string };
         /** ConfigSyncStatus::forEnvironment(): null when no coolify.json is connected. */
         configStatus: ConfigSyncStatus | null;
-        configUrl: string;
+        /** null without read access on the environment. */
+        configUrl: string | null;
     } = $props();
 
     const fieldsOf = (source: Fields): Fields => ({ name: source.name, description: source.description });
@@ -113,7 +114,9 @@
             helper="Manage the resources of this environment with a coolify.json file in a git repository.">
             {#snippet badges()}<ExperimentalBadge />{/snippet}
             {#snippet actions()}
-                <AppLink href={configUrl} class="button">{configStatus ? 'Open' : 'Set Up'}</AppLink>
+                {#if configUrl}
+                    <AppLink href={configUrl} class="button">{configStatus ? 'Open' : 'Set Up'}</AppLink>
+                {/if}
             {/snippet}
             <div class="flex items-center gap-3 text-[13px]">
                 {#if configStatus}

@@ -13,6 +13,7 @@ use App\Http\Controllers\Web\Resource\SectionResponse;
 use App\Http\Controllers\Web\Resource\StaticArchiveVersionController;
 use App\Models\Application;
 use App\Models\Server;
+use App\Services\ProjectConfig\EnvironmentConfigurationPage;
 use App\Services\ProjectConfig\ManagedResources;
 use App\Services\ProjectConfig\UnlinkedConfigFileHint;
 use App\Services\UploadStorageService;
@@ -350,11 +351,12 @@ class ApplicationGeneralSection extends Controller implements ResourceSection, S
     private static function configFile(Application $application): array
     {
         $link = ManagedResources::link($application);
+        $configUrl = $link ? EnvironmentConfigurationPage::url($link->environment, absolute: false) : null;
 
         return [
             'readonly' => $link !== null,
-            'readonlyBranch' => $link?->isGit() ? $link->branch : null,
-            'configUrl' => $link ? route('project.environment.configuration', ['project_uuid' => $link->environment->project->uuid, 'environment_uuid' => $link->environment->uuid], absolute: false) : null,
+            'readonlyBranch' => $configUrl !== null && $link->isGit() ? $link->branch : null,
+            'configUrl' => $configUrl,
             'unlinkedHint' => app(UnlinkedConfigFileHint::class)->shows($application),
         ];
     }

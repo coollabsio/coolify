@@ -88,6 +88,9 @@ class AppServiceProvider extends ServiceProvider
      * an earlier component of the same update can switch the session team. A component also keeps
      * the team of the session it was created in (`team` in the snapshot memo) and is checked for
      * that team too: a page that stayed open works on its team after the session moved to another one.
+     *
+     * The memberships are read again before each component too, because an earlier component of the same
+     * update can remove the user from a team or change the role.
      */
     private function configureLivewire(): void
     {
@@ -99,9 +102,13 @@ class AppServiceProvider extends ServiceProvider
         on('snapshot-verified', function (array $snapshot): void {
             $user = auth()->user();
             $teamIds = [data_get(session('currentTeam'), 'id'), data_get($snapshot, 'memo.team')];
-            if ($user && RequireTeamTwoFactor::blocks($user, $teamIds)) {
+            if (! $user) {
+                return;
+            }
+            if (RequireTeamTwoFactor::blocks($user, $teamIds)) {
                 abort(403, RequireTeamTwoFactor::MESSAGE);
             }
+            RequireTeamTwoFactor::refreshTeams($user);
         });
         on('mount', function (Component $component): void {
             store($component)->set('team', data_get(session('currentTeam'), 'id'));

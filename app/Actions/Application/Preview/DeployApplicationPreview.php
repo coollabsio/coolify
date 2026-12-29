@@ -23,6 +23,7 @@ class DeployApplicationPreview
      */
     public function handle(Application $application, int $pullRequestId, ?string $pullRequestHtmlUrl = null, bool $forceRebuild = false, ?string $dockerRegistryImageTag = null): array
     {
+        AddApplicationPreview::ensurePullRequestId($pullRequestId);
         AddApplicationPreview::validateInput($pullRequestHtmlUrl, $dockerRegistryImageTag);
         $deploymentUuid = new_public_id();
         $found = ApplicationPreview::where('application_id', $application->id)->where('pull_request_id', $pullRequestId)->first();

@@ -133,3 +133,46 @@ it('gives the file mount of a database its own file when the database is cloned 
 
     expect($clone->fileStorages()->sole()->fs_path)->toBe($clone->workdir().'/conf/site.conf');
 });
+
+it('clones a database of a coolify.json through the API as a database that the file does not manage', function () {
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
+    $token = $this->user->createToken('clone-test', ['*'], null, $this->team->id)->plainTextToken;
+    $source = cloneFileStorageSource('database', $this->environment, $this->destination);
+    $source->forceFill(['config_key' => 'main-db'])->save();
+    $this->app['auth']->forgetGuards();
+
+    $this->withToken($token)
+        ->postJson("/api/v1/databases/{$source->uuid}/clone", ['destination_uuid' => $this->destination->uuid])
+        ->assertCreated();
+
+    expect(StandalonePostgresql::query()->whereKeyNot($source->id)->sole()->config_key)->toBeNull()
+        ->and($source->fresh()->config_key)->toBe('main-db');
+});
+
+it('exports the replaced variable of a database cloned through the API without the reference of the source', function () {
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
+    $token = $this->user->createToken('clone-test', ['*'], null, $this->team->id)->plainTextToken;
+    $source = cloneFileStorageSource('database', $this->environment, $this->destination);
+    $source->forceFill(['config_key' => 'main-db'])->save();
+    $source->environment_variables()->create([
+        'key' => 'UPSTREAM_URL',
+        'value' => 'postgres://db:5432/app',
+        'config_meta' => ['form' => 'ref', 'ref' => 'resource.db.internal_url'],
+    ]);
+    $this->app['auth']->forgetGuards();
+
+    $cloneUuid = $this->withToken($token)
+        ->postJson("/api/v1/databases/{$source->uuid}/clone", ['destination_uuid' => $this->destination->uuid, 'name' => 'copied-db'])
+        ->assertCreated()
+        ->json('uuid');
+    $this->withToken($token)
+        ->patchJson("/api/v1/databases/{$cloneUuid}/envs", ['key' => 'UPSTREAM_URL', 'value' => 'postgres://other:5432/app'])
+        ->assertSuccessful();
+    $resources = $this->withToken($token)
+        ->getJson("/api/v1/environments/{$this->environment->uuid}/config/export")
+        ->assertOk()
+        ->json('resources');
+
+    expect($resources['copied-db']['env']['UPSTREAM_URL'])->toBe(['required' => true])
+        ->and($resources['main-db']['env']['UPSTREAM_URL'])->toBe(['ref' => 'resource.db.internal_url']);
+});

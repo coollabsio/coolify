@@ -8,6 +8,7 @@ use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\SectionResponse;
 use App\Models\Service;
 use App\Models\ServiceTemplateRevision;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Services\TemplateUpdateChecker;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
@@ -44,6 +45,8 @@ class ServiceTemplateSection extends Controller implements ResourceSection, Sect
         $parameters = $request->route()->parameters();
         $url = fn (string $name): string => route("project.service.template.{$name}", $parameters, absolute: false);
         $hasTemplate = ServiceTemplateUpdate::template($resource) !== null;
+        // The Compose files can contain secrets, so a user who can only read the service gets none of them.
+        $showsCompose = ManagedResources::canUpdateIgnoringFile($request->user(), $resource);
 
         return [
             'canUpdate' => Gate::allows('update', $resource),
@@ -51,11 +54,12 @@ class ServiceTemplateSection extends Controller implements ResourceSection, Sect
             'updateAvailable' => TemplateUpdateChecker::updateAvailable($resource),
             'latestUpdatedAt' => ServiceTemplateUpdate::latestUpdatedAt($resource),
             'reviewedHash' => TemplateUpdateChecker::currentHash($resource->service_type),
-            'currentCompose' => (string) $resource->docker_compose_raw,
-            'latestCompose' => (string) ServiceTemplateUpdate::latestCompose($resource),
-            'hunks' => $hasTemplate ? ServiceTemplateUpdate::hunks($resource) : [],
+            'composeHidden' => ! $showsCompose,
+            'currentCompose' => $showsCompose ? (string) $resource->docker_compose_raw : '',
+            'latestCompose' => $showsCompose ? (string) ServiceTemplateUpdate::latestCompose($resource) : '',
+            'hunks' => $hasTemplate && $showsCompose ? ServiceTemplateUpdate::hunks($resource) : [],
             'keep' => ServiceTemplateRevision::KEEP,
-            'revisions' => $hasTemplate ? ServiceTemplateUpdate::revisions($resource)->map(fn (ServiceTemplateRevision $revision): array => [
+            'revisions' => $hasTemplate && $showsCompose ? ServiceTemplateUpdate::revisions($resource)->map(fn (ServiceTemplateRevision $revision): array => [
                 'id' => $revision->id,
                 'createdAt' => (string) $revision->created_at,
                 'createdAtHuman' => $revision->created_at->diffForHumans(),
@@ -103,7 +107,7 @@ class ServiceTemplateSection extends Controller implements ResourceSection, Sect
     public function seed(Request $request): JsonResponse
     {
         $service = $this->service($request);
-        $this->authorize('view', $service);
+        abort_unless(ManagedResources::canUpdateIgnoringFile($request->user(), $service), 403);
         $data = $request->validate(['accepted' => ['array'], 'accepted.*' => ['integer', 'min:0']]);
 
         return response()->json(['content' => ServiceTemplateUpdate::editorSeed($service, array_values($data['accepted'] ?? []))]);

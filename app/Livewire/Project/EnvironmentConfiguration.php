@@ -74,7 +74,7 @@ class EnvironmentConfiguration extends Component
     {
         $this->project = Project::ownedByCurrentTeam()->where('uuid', $project_uuid)->firstOrFail();
         $environment = $this->project->environments()->where('uuid', $environment_uuid)->firstOrFail();
-        $this->authorize('view', $environment);
+        $this->authorize('viewConfiguration', $environment);
         $this->environmentId = $environment->id;
         $this->autoApply = (bool) ($this->link()?->auto_apply ?? true);
     }
@@ -318,6 +318,7 @@ class EnvironmentConfiguration extends Component
     public function render()
     {
         $environment = $this->environment();
+        $this->authorize('viewConfiguration', $environment);
         $state = EnvironmentConfigurationPage::state($environment, auth()->user());
         if ($this->awaitingPlanAfter !== null && ($state['revisions']->first()?->id ?? 0) > $this->awaitingPlanAfter) {
             $this->awaitingPlanAfter = null;

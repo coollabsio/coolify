@@ -13,6 +13,7 @@ use App\Traits\ReleasesManagedDnsRecords;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Schema;
 use Symfony\Component\Yaml\Exception\ParseException;
 
 class ServiceApplication extends BaseModel
@@ -430,16 +431,22 @@ class ServiceApplication extends BaseModel
     /**
      * Takes over the endpoint URLs from their environment variables once, generating the empty ones.
      * The fqdn is replaced because only the environment variables were routed before.
+     * An upgrade does not generate URLs, because an existing service without a domain had it cleared.
      */
-    public function importServiceEndpoints(): void
+    public function importServiceEndpoints(bool $generateMissing = true): void
     {
         $endpoints = $this->serviceEndpoints();
         $server = $this->service?->server;
         if ($endpoints === [] || $this->domain_endpoints !== null || $server === null) {
             return;
         }
+        // An upgrade runs the first import before the migration that adds the column. A failed save would abort the
+        // transaction of that import on PostgreSQL, so a later migration imports the domains.
+        if (! Schema::hasColumn('service_applications', 'is_domain_removed')) {
+            return;
+        }
         if (ServiceEndpoints::for($this) === []) {
-            $this->importComposeEndpoints($endpoints, $server);
+            $this->importComposeEndpoints($endpoints, $server, $generateMissing);
 
             return;
         }
@@ -452,7 +459,7 @@ class ServiceApplication extends BaseModel
         $map = [];
         foreach ($endpoints as $endpoint) {
             $variable = $variables->get($endpoint->envKey);
-            if ($variable === null) {
+            if ($variable === null || (blank($variable->value) && ! $generateMissing)) {
                 continue;
             }
 
@@ -473,12 +480,12 @@ class ServiceApplication extends BaseModel
 
     /**
      * The domains routed the port of the container before, so they stay on the endpoint of their port, or of the
-     * required port without one. Each endpoint without a domain gets a generated one. A domain with a port of no
-     * endpoint keeps its route, so the application stays without endpoints.
+     * required port without one. Each endpoint without a domain gets a generated one, except in an upgrade. A domain
+     * with a port of no endpoint keeps its route, so the application stays without endpoints.
      *
      * @param  list<ServiceEndpoint>  $endpoints
      */
-    protected function importComposeEndpoints(array $endpoints, Server $server): void
+    protected function importComposeEndpoints(array $endpoints, Server $server, bool $generateMissing): void
     {
         $byPort = collect($endpoints)->keyBy('port');
         $primary = $byPort->get($this->getRequiredPort() ?? 0) ?? $endpoints[0];
@@ -497,14 +504,18 @@ class ServiceApplication extends BaseModel
             $map[$withoutPort] = (filled($port) ? $byPort->get((int) $port) : $primary)->key;
         }
         foreach ($endpoints as $endpoint) {
-            if (! in_array($endpoint->key, $map, true)) {
+            if ($generateMissing && ! in_array($endpoint->key, $map, true)) {
                 $map[generateUrl(server: $server, random: $endpoint->urlPrefix.$this->service->uuid).$endpoint->path] ??= $endpoint->key;
             }
         }
 
-        $this->fqdn = implode(',', array_keys($map));
+        $this->fqdn = $map === [] ? null : implode(',', array_keys($map));
         $this->domain_port_overrides = null;
         $this->domain_endpoints = $map;
+        if ($map === []) {
+            // The parser generates a domain for an application without one, unless it was removed.
+            $this->is_domain_removed = true;
+        }
         $this->save();
     }
 
