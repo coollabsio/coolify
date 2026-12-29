@@ -364,6 +364,7 @@ func (c Container) ComposeService() string {
 
 // ApplicationContainers is getCurrentApplicationContainerStatus(). all includes the containers of every pull request.
 // Without it, pullRequest 0 means the application itself. PHP throws when the server does not answer.
+// Lines that are not JSON are skipped. A JSON line that cannot be read is an error.
 func (d Deps) ApplicationContainers(ctx context.Context, s *Server, uuid string, pullRequest int64, all bool) ([]Container, error) {
 	if s.IsSwarm() {
 		return nil, nil
@@ -372,17 +373,27 @@ func (d Deps) ApplicationContainers(ctx context.Context, s *Server, uuid string,
 	if err != nil {
 		return nil, err
 	}
+	containers, err := parseContainers(out.Text, pullRequest, all)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the container list of %s: %w", uuid, err)
+	}
+	return containers, nil
+}
+
+func parseContainers(text string, pullRequest int64, all bool) ([]Container, error) {
 	var containers []Container
 	seen := map[string]bool{}
-	for line := range strings.SplitSeq(out.Text, "\n") {
-		if line == "" || line == "0" {
+	for line := range strings.SplitSeq(text, "\n") {
+		// A warning or a login banner is no container. PHP drops the whole list for such a line, so a stop leaves the containers.
+		if line = strings.TrimSpace(line); !strings.HasPrefix(line, "{") {
 			continue
 		}
 		var c Container
-		if json.Unmarshal([]byte(line), &c) != nil {
-			return nil, nil // PHP drops the whole list when one line is not JSON.
+		if err := json.Unmarshal([]byte(line), &c); err != nil {
+			// A cut line hides a container, and "nothing runs" is the wrong answer for the callers that stop or replace containers.
+			return nil, err
 		}
-		if seen[c.ID] {
+		if c.ID == "" || seen[c.ID] {
 			continue
 		}
 		seen[c.ID] = true

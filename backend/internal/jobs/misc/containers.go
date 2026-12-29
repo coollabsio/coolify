@@ -30,7 +30,9 @@ func init() {
 }
 
 // dockerContainer is a line of docker ps.
-type dockerContainer struct{ ID, Names, Labels, CreatedAt string }
+type dockerContainer struct{ ID, Names, Labels, CreatedAt, Image string }
+
+var helperImageName = regexp.MustCompile(`(^|/)coollabsio/coolify-helper(:|@)`)
 
 // The job that starts an rclone container creates its execution before it, except a database import, which creates its
 // activity right after it.
@@ -75,17 +77,18 @@ func cleanupHelperContainers(ctx context.Context, d *live.Deps, s *stopping.Serv
 		return err
 	}
 
-	out, err := short(`docker container ps --format '{{json .}}' | jq -s 'map(select(.Image|test("(^|/)coollabsio/coolify-helper(:|@)")))'`)
+	out, err := short("docker container ps --format '{{json .}}'")
 	if err != nil {
 		return err
 	}
 	var helpers []dockerContainer
-	if json.Unmarshal([]byte(out), &helpers) != nil {
-		helpers = nil
+	for line := range strings.SplitSeq(out, "\n") {
+		var c dockerContainer
+		// A line that is no container, for example a warning, does not hide the others.
+		if json.Unmarshal([]byte(line), &c) == nil && helperImageName.MatchString(c.Image) && strings.TrimSpace(c.ID) != "" && strings.TrimSpace(c.Names) != "" {
+			helpers = append(helpers, c)
+		}
 	}
-	helpers = slices.DeleteFunc(helpers, func(c dockerContainer) bool {
-		return strings.TrimSpace(c.ID) == "" || strings.TrimSpace(c.Names) == ""
-	})
 	if len(helpers) > 0 {
 		var names []string
 		for _, c := range helpers {
@@ -168,12 +171,12 @@ func cleanupOrphanedPreviews(ctx context.Context, d *live.Deps, id int64) error 
 	}
 	var containers []dockerContainer
 	for line := range strings.SplitSeq(out, "\n") {
-		if line == "" || line == "0" {
+		if !strings.HasPrefix(line, "{") { // A warning of the server is no container.
 			continue
 		}
 		var c dockerContainer
 		if err := json.Unmarshal([]byte(line), &c); err != nil {
-			return err // PHP also skips every container when one line is not JSON.
+			return err
 		}
 		containers = append(containers, c)
 	}

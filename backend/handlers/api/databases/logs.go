@@ -54,12 +54,11 @@ func Logs(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.JSON(200, apiwrite.M("logs", logs))
 }
 
-// firstContainer reads the ID in the first line of docker ps. PHP drops the
-// whole list when one line is not JSON.
+// firstContainer reads the ID in the first line of docker ps that is a container.
 func firstContainer(output string) string {
 	first := ""
 	for line := range strings.SplitSeq(output, "\n") {
-		if line == "" || line == "0" {
+		if !strings.HasPrefix(line, "{") { // A warning of the server is no container.
 			continue
 		}
 		var container struct{ ID string }

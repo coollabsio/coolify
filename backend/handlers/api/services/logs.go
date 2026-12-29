@@ -61,12 +61,12 @@ func Logs(c *apiwrite.Call) (*apiwrite.Response, error) {
 func containerNamed(output, name string) string {
 	id := ""
 	for line := range strings.SplitSeq(output, "\n") {
-		if line == "" || line == "0" {
+		if !strings.HasPrefix(line, "{") { // A warning of the server is no container.
 			continue
 		}
 		var container struct{ ID, Labels string }
 		if json.Unmarshal([]byte(line), &container) != nil {
-			return "" // PHP drops the whole list.
+			return "" // The list is cut.
 		}
 		label := ""
 		for pair := range strings.SplitSeq(container.Labels, ",") {

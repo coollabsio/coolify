@@ -54,10 +54,10 @@ func (s *Server) RunningContainers(c *webauth.Context) ([]string, error) {
 		return nil, err
 	}
 	names := []string{}
-	for _, line := range slices.DeleteFunc(strings.Split(listed.Text, "\n"), func(line string) bool { return line == "" || line == "0" }) {
+	for _, line := range slices.DeleteFunc(strings.Split(listed.Text, "\n"), func(line string) bool { return !strings.HasPrefix(line, "{") }) {
 		value, err := apiwrite.Decode([]byte(line))
 		if err != nil {
-			return nil, nil // PHP drops the whole list when one line is not JSON.
+			return nil, nil // The list is cut.
 		}
 		if container, _ := value.(*apiwrite.Map); container != nil && strings.Contains(strings.ToLower(apiwrite.String(container.Get("State"))), "running") {
 			names = append(names, apiwrite.String(container.Get("Names")))

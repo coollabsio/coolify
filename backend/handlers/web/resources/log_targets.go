@@ -27,12 +27,12 @@ func parseLogContainers(output string) []logContainer {
 	var out []logContainer
 	seen := map[string]bool{}
 	for line := range strings.SplitSeq(output, "\n") {
-		if line == "" || line == "0" {
+		if !strings.HasPrefix(line, "{") { // A warning of the server is no container.
 			continue
 		}
 		var c struct{ ID, Names, State, Labels string }
 		if json.Unmarshal([]byte(line), &c) != nil {
-			return nil // PHP drops the whole list when one line is not JSON.
+			return nil // The list is cut.
 		}
 		if seen[c.ID] {
 			continue
