@@ -1,0 +1,46 @@
+{
+    "source": "tests/Feature/NodeClusterTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it cleans an applied Node network before detaching it and reconciles survivors"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.cluster.leave",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0",
+                        "owner_node_ip": "10.240.0.2",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it keeps membership when remote Node cleanup fails"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.cluster.leave",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0",
+                        "owner_node_ip": "10.240.0.2",
+                        "workload_cidrs": [
+                            "198.18.0.0/24"
+                        ]
+                    }
+                }
+            ]
+        }
+    ]
+}

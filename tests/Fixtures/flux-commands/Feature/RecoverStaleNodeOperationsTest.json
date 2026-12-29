@@ -1,0 +1,28 @@
+{
+    "source": "tests/Feature/RecoverStaleNodeOperationsTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it marks a stale deployment as succeeded when Sentinel acknowledged the running container",
+                "it replays a stale deployment with the same operation when inventory cannot prove it ran with dataset \"the revision already runs\"",
+                "it replays a stale deployment with the same operation when inventory cannot prove it ran with dataset \"the revision does not run\"",
+                "it replays a stale uncertain restart with the same operation",
+                "it closes a stale deployment after the replay limit",
+                "it verifies a stale uncertain lifecycle operation instead of replaying it",
+                "it confirms an uncertain deployment before the stale limit when Sentinel acknowledged it",
+                "it keeps an unacknowledged uncertain deployment open until the stale limit even when the revision runs",
+                "it keeps an uncertain deployment open until the stale limit when the revision does not run yet",
+                "it closes a stale workload operation when the Node cannot be reached"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        }
+    ]
+}

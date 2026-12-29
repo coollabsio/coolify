@@ -1,0 +1,113 @@
+{
+    "source": "tests/Feature/NodeClusterLifecycleTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it rejoins a removed Node without retaining its old network identity"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.cluster.leave",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0",
+                        "owner_node_ip": "10.240.0.2",
+                        "workload_cidrs": [
+                            "198.18.0.0/24"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it detects healthy network state without requesting repair"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0",
+                        "expected_revision": 2,
+                        "expected_hash": "wg-hash"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:3>",
+                        "expected_revision": 2,
+                        "expected_hash": "firewall-hash"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:4>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it queues a Node-scoped reconciliation of the same revision when inspection detects drift"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0",
+                        "expected_revision": 2,
+                        "expected_hash": "expected"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it cleans every unused Node before deleting a cluster"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.cluster.leave",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0",
+                        "owner_node_ip": "10.240.0.2",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.cluster.leave",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:4>",
+                        "interface": "coolify0",
+                        "owner_node_ip": "10.240.0.3",
+                        "workload_cidrs": [
+                            "198.18.1.0/24"
+                        ]
+                    }
+                }
+            ]
+        }
+    ]
+}

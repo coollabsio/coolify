@@ -1,0 +1,19 @@
+{
+    "source": "tests/Feature/NodeWorkloadReconciliationTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it reconciles desired state after the scheduled inventory refresh"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        }
+    ]
+}

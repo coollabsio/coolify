@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Psr\Http\Message\RequestInterface;
+use Tests\Support\FluxCommandRecorder;
 use Tests\Support\NoRealSshProcessFactory;
 
 abstract class TestCase extends BaseTestCase
@@ -38,6 +39,13 @@ abstract class TestCase extends BaseTestCase
             default => ['93.184.216.34'],
         });
         Http::preventStrayRequests();
+        if (getenv('RECORD_FLUX_COMMANDS') === '1') {
+            Http::globalMiddleware(fn (callable $handler) => function (RequestInterface $request, array $options) use ($handler) {
+                FluxCommandRecorder::record($this, $request);
+
+                return $handler($request, $options);
+            });
+        }
         Http::globalMiddleware(fn (callable $handler) => function (RequestInterface $request, array $options) use ($handler) {
             try {
                 return $handler($request, $options);

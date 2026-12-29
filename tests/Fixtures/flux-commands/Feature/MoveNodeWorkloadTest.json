@@ -1,0 +1,101 @@
+{
+    "source": "tests/Feature/MoveNodeWorkloadTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it publishes a ready target before it removes and withdraws the source workload"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "image": "<image:1>:latest",
+                        "command": [],
+                        "environment": {},
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "instance-test",
+                            "coolify.workload": "<id:3>",
+                            "coolify.revision": "<id:4>",
+                            "coolify.component": "main"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "missing",
+                        "network_name": "coolify-<id:1>",
+                        "network_subnet": "198.18.1.0/24",
+                        "container_ip": "198.18.1.2",
+                        "dns_server": "10.240.0.3",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:5>",
+                        "command_id": "<id:6>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                }
+            ]
+        }
+    ]
+}

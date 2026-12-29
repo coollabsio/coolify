@@ -1,0 +1,24 @@
+{
+    "source": "tests/Feature/NodeTokenRevocationTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it rejects the previous token after rotation and pushes the new one to the host",
+                "it keeps the image of the last successful Sentinel upgrade when rotating the token",
+                "it deletes a standalone node and rejects its token",
+                "it revokes the Flux credentials of the previous token after a rotation",
+                "it revokes the Flux credentials of a deleted node",
+                "it still rotates the token when Flux cannot revoke the credentials"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/servers/revoke",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        }
+    ]
+}

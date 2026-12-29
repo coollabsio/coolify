@@ -1,0 +1,289 @@
+{
+    "source": "tests/Feature/NodeWorkloadLifecycleTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it converges each workload lifecycle command with dataset \"start\"",
+                "it leaves discovery to Sentinel after a converged lifecycle action in a cluster with dataset \"start\""
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "start"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it converges each workload lifecycle command with dataset \"stop\"",
+                "it leaves discovery to Sentinel after a converged lifecycle action in a cluster with dataset \"stop\""
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "stop"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it converges each workload lifecycle command with dataset \"restart\"",
+                "it leaves discovery to Sentinel after a converged lifecycle action in a cluster with dataset \"restart\""
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "restart"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it converges each workload lifecycle command with dataset \"remove\"",
+                "it leaves discovery to Sentinel after a converged lifecycle action in a cluster with dataset \"remove\""
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it waits for a transitional container state to converge"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "stop"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it fails when the requested lifecycle state is not reached"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "start"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it records the reason when Flux rejects a lifecycle command"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "start"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it recovers from observed lifecycle state without replaying the command"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        }
+    ]
+}

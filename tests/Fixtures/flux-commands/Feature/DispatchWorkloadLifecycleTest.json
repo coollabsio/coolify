@@ -1,0 +1,80 @@
+{
+    "source": "tests/Feature/DispatchWorkloadLifecycleTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it sends the requested lifecycle action for the managed container with (App\\Enums\\NodeWorkloadAction Enum (START, 'start'))"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "start"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it sends the requested lifecycle action for the managed container with (App\\Enums\\NodeWorkloadAction Enum (STOP, 'stop'))"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "stop"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it sends the requested lifecycle action for the managed container with (App\\Enums\\NodeWorkloadAction Enum (RESTART, 'restart'))",
+                "it leaves the operation state to the caller",
+                "it surfaces Flux errors",
+                "it rejects a result that does not match the command with dataset \"other command\"",
+                "it rejects a result that does not match the command with dataset \"other container\"",
+                "it rejects a result that does not match the command with dataset \"other action\"",
+                "it rejects a result that does not match the command with dataset \"missing observation time\"",
+                "it rejects a result that does not match the command with dataset \"zero observation time\""
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "restart"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it sends the requested lifecycle action for the managed container with (App\\Enums\\NodeWorkloadAction Enum (REMOVE, 'remove'))"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "remove"
+                    }
+                }
+            ]
+        }
+    ]
+}

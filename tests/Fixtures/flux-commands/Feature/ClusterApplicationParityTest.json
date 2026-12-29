@@ -1,0 +1,166 @@
+{
+    "source": "tests/Feature/ClusterApplicationParityTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "`danger zone` → it removes the container on every server and deletes the application",
+                "`danger zone` → it bumps the cluster network revision only when routes, an internal name, or firewall rules referenced the application",
+                "`danger zone` → it bumps the cluster network revision when the deleted application had an internal name"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:4>",
+                        "command_id": "<id:5>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:4>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`danger zone` → it keeps the application and notifies the team when a server cannot remove the container"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:4>",
+                        "command_id": "<id:5>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "remove"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`logs` → it reads container logs from Sentinel through Flux without creating operations",
+                "`logs` → it explains Flux errors with dataset \"capability not granted\"",
+                "`logs` → it explains Flux errors with dataset \"server not connected\"",
+                "`logs` → it explains Flux errors with dataset \"invalid request\"",
+                "`logs` → it explains Flux errors with dataset \"sentinel error\"",
+                "`logs` → it explains Flux errors with dataset \"invalid response\""
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.logs",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<uuid:1>",
+                        "name": "coolify-<id:2>-main",
+                        "lines": 100
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`logs` → it reads only new lines while streaming"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.logs",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<uuid:1>",
+                        "name": "coolify-<id:2>-main",
+                        "lines": 100,
+                        "since_unix_seconds": 1791273601
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`logs` → it removes timestamps from copied logs and caps the line count at the Sentinel limit"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.logs",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<uuid:1>",
+                        "name": "coolify-<id:2>-main",
+                        "lines": 10000
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.logs",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<uuid:2>",
+                        "name": "coolify-<id:2>-main",
+                        "lines": 10000
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`logs` → it downloads all logs through the same data source"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.logs",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<uuid:1>",
+                        "name": "coolify-<id:2>-main",
+                        "lines": 10000
+                    }
+                }
+            ]
+        }
+    ]
+}

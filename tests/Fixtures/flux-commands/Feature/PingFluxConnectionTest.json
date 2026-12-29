@@ -1,0 +1,19 @@
+{
+    "source": "tests/Feature/PingFluxConnectionTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it sends an authenticated ping to the internal Flux API"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/system.ping",
+                    "body": {
+                        "server_id": "server-1"
+                    }
+                }
+            ]
+        }
+    ]
+}
