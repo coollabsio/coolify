@@ -31,7 +31,13 @@ import (
 	"app/internal/phpvalue"
 )
 
-const defaultMaxBytes = 64 << 20
+const (
+	// defaultMaxBytes is enough for each JSON answer of a provider: a page of 100 repositories has about 1 MiB.
+	defaultMaxBytes = 8 << 20
+	// maxValues limits a JSON answer as phpvalue.JSONSize counts it, because a decoded value needs up to 200 bytes: 8 MiB of
+	// "{}," keep 265 MiB. The largest known answers have about 10 000 values.
+	maxValues = 500_000
+)
 
 // Client is safe for concurrent use.
 type Client struct {
@@ -103,13 +109,14 @@ type Request struct {
 	Timeout, ConnectTimeout time.Duration
 	Retry                   Retry
 	SkipTLSVerify           bool
-	// MaxBytes limits the response body, 64 MiB when 0.
+	// MaxBytes limits the response body, 8 MiB when 0. A JSON body can also have at most 500 000 values.
 	MaxBytes int64
 	// Sink takes the body of a successful answer in place of Response.Body. It gets at most MaxBytes. The request then has
 	// no total time limit: it fails when the server sends nothing for Timeout.
 	Sink io.Writer
 
-	// raw turns off the second try of RetryHttpConnectionFailures, which only the Http facade has.
+	// raw is a request of the S3 client. It turns off the second try of RetryHttpConnectionFailures, which only the Http facade
+	// has, and the limit of JSON values, because the body can be a part of a file.
 	raw bool
 }
 
@@ -490,8 +497,17 @@ func send(ctx context.Context, client *http.Client, req Request, m *message) (*R
 	if int64(len(body)) > limit {
 		return nil, fmt.Errorf("the response of %s is larger than %d bytes", RedactURL(m.url.String()), limit)
 	}
+	if !req.raw && tooManyValues(body) {
+		return nil, fmt.Errorf("the response of %s has more than %d JSON values", RedactURL(m.url.String()), maxValues)
+	}
 	_, reason, _ := strings.Cut(response.Status, " ")
 	return &Response{response.StatusCode, response.Header, body, cmp.Or(reason, http.StatusText(response.StatusCode))}, nil
+}
+
+// tooManyValues is for a JSON array or object only. Other text needs no more memory after its decoding.
+func tooManyValues(body []byte) bool {
+	text := bytes.TrimLeft(body, " \t\r\n")
+	return len(text) > 0 && (text[0] == '[' || text[0] == '{') && phpvalue.JSONSize(text) > maxValues
 }
 
 // connectionError uses the words of cURL, which callers search for ("timed out", "connection refused").

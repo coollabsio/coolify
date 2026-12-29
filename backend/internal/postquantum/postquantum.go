@@ -31,6 +31,20 @@ var (
 	cipher     = regexp.MustCompile(`(?m)^New, \S+, Cipher is (.*)$`)
 )
 
+const (
+	// processes is the limit of openssl processes of all requests together. One request wants up to 60.
+	processes = 30
+	// checkTime is the limit of one Check, with the wait for free processes. The web server ends an answer after 60 seconds.
+	checkTime = 40 * time.Second
+	// maxOutput is the limit of the kept output of one command. A server can send data after the handshake.
+	maxOutput = 1 << 20
+)
+
+var slots = make(chan struct{}, processes)
+
+// errLate is the result of one connection, so the other domains still show theirs.
+var errLate = errors.New("The check did not finish in time")
+
 var curves = map[string]string{"prime256v1": "P-256", "secp384r1": "P-384", "secp521r1": "P-521"}
 
 // Kinds of algorithms.
@@ -96,6 +110,8 @@ func Check(ctx context.Context, domains []string, proxy string) (map[string][]Ho
 		visitors, proxy Hop
 		errs            [2]error
 	}
+	ctx, cancel := context.WithTimeout(ctx, checkTime)
+	defer cancel()
 	results := make([]result, len(domains))
 	var wait sync.WaitGroup
 	for i, domain := range domains {
@@ -151,25 +167,44 @@ func connect(ctx context.Context, domain, address string) (Hop, error) {
 		wait.Go(func() { outputs[i], notes[i], errs[i] = openssl(ctx, append(base[:len(base):len(base)], more...)) })
 	}
 	wait.Wait()
-	return parse(outputs[0], notes[0], outputs[1], outputs[2]), errors.Join(errs[:]...)
+	if err := errors.Join(errs[:]...); errors.Is(err, errLate) {
+		return Hop{Error: errLate.Error()}, nil
+	} else if err != nil {
+		return Hop{}, err
+	}
+	return parse(outputs[0], notes[0], outputs[1], outputs[2]), nil
 }
 
-// openssl runs one command with a limit of 10 seconds. A refused connection is not an error.
+// openssl runs one command with a limit of 10 seconds, which starts when a process is free. A refused connection is not an error.
 func openssl(ctx context.Context, arguments []string) (stdout, stderr string, err error) {
+	select {
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
+	case <-ctx.Done():
+		return "", "", errLate
+	}
 	limited, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	command := exec.CommandContext(limited, "openssl", arguments...)
 	command.WaitDelay = time.Second
-	var out, notes bytes.Buffer
+	var out, notes capped
 	command.Stdout, command.Stderr = &out, &notes
 	err = command.Run()
 	if limited.Err() != nil {
-		return "", "", errors.New("openssl exceeded the timeout of 10 seconds")
+		return "", "", errLate
 	}
 	if _, exited := errors.AsType[*exec.ExitError](err); exited {
 		err = nil
 	}
-	return out.String(), notes.String(), err
+	return out.kept.String(), notes.kept.String(), err
+}
+
+// capped keeps the first maxOutput bytes and drops the rest, so the command does not stop on a full pipe.
+type capped struct{ kept bytes.Buffer }
+
+func (c *capped) Write(p []byte) (int, error) {
+	c.kept.Write(p[:min(len(p), maxOutput-c.kept.Len())])
+	return len(p), nil
 }
 
 func parse(output, notes, old, rsa string) Hop {

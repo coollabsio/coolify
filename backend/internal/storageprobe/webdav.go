@@ -15,6 +15,10 @@ import (
 	"app/internal/outbound"
 )
 
+// maxListing is the limit of an answer. The listing of a directory with many backups is long, and it is XML, which needs
+// no more memory after its decoding.
+const maxListing = 64 << 20
+
 const propfind = `<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/></d:prop></d:propfind>`
 
 // webdavDisk is WebdavFilesystemAdapter. The base URL is the root.
@@ -27,7 +31,7 @@ type webdavDisk struct {
 func (d *webdavDisk) close() {}
 
 func (d *webdavDisk) request(method, name string, timeout time.Duration, header map[string]string, body string) (*outbound.Response, error) {
-	return d.send(method, name, header, outbound.Request{Body: []byte(body), Timeout: timeout})
+	return d.send(method, name, header, outbound.Request{Body: []byte(body), Timeout: timeout, MaxBytes: maxListing})
 }
 
 func (d *webdavDisk) send(method, name string, header map[string]string, r outbound.Request) (*outbound.Response, error) {

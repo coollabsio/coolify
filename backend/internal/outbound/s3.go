@@ -61,6 +61,9 @@ func (s Storage) trustedHosts() []string {
 	return nil
 }
 
+// s3MaxBytes is the limit of an S3 answer: a listing of 1000 keys, a picture, or a part of 8 MiB of an archive.
+const s3MaxBytes = 16 << 20
+
 var bucketName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{1,61}[a-zA-Z0-9]$`)
 
 // ValidBucketName is ValidationPatterns::isValidS3BucketName().
@@ -236,7 +239,7 @@ func (c *Client) S3WithHeader(ctx context.Context, s Storage, operation, key str
 		}
 		maps.Copy(header, more)
 		response, err := c.Do(ctx, Request{Method: method, URL: address, Header: header, Body: body, Rule: rule, Redirects: NoRedirects,
-			Timeout: 15 * time.Second, ConnectTimeout: 15 * time.Second, SkipTLSVerify: s.SkipTLSVerify, raw: true})
+			Timeout: 15 * time.Second, ConnectTimeout: 15 * time.Second, SkipTLSVerify: s.SkipTLSVerify, MaxBytes: s3MaxBytes, raw: true})
 		retry := false
 		if err != nil {
 			_, retry = errors.AsType[*ConnectionError](err)
