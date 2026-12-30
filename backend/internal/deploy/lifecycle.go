@@ -103,6 +103,7 @@ func (d *deployment) handle(fresh core) {
 		d.validateEnvironmentVariableKeys(false)
 		d.warnAboutPreviewVariablesNotPassed()
 		d.ensureRegistryImageForMultipleServers()
+		d.ensureImageForBuildServer()
 		d.ensureRegistryImageIsNotShared()
 		d.warnAboutVolumesOnMultipleServers()
 		d.warnAboutMixedProxiesOnMultipleServers()

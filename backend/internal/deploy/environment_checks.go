@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/compose/php"
+	"app/internal/deployqueue"
 	"app/internal/envvars"
 	"app/models"
 )
@@ -110,6 +111,18 @@ func (d *deployment) warnAboutMixedProxiesOnMultipleServers() {
 func (d *deployment) ensureRegistryImageForMultipleServers() {
 	if d.pullRequest == 0 && d.buildPack != "dockercompose" && d.registryImage() == "" && d.hasAdditionalServers() {
 		throw(failure("Before deploying to multiple servers, you must set a Docker image in the General tab. More information: https://coolify.io/docs/knowledge-base/server/multiple-servers"))
+	}
+}
+
+// ensureImageForBuildServer repeats the check of the queue, because the image name can go while the deployment waits.
+func (d *deployment) ensureImageForBuildServer() {
+	var missing *deployqueue.MissingImage
+	d.tx(func(u *apiwrite.Unit) (err error) {
+		missing, err = deployqueue.CheckImage(u, d.applicationModel(), d.server.ID, d.pullRequest)
+		return err
+	})
+	if missing != nil {
+		throw(failure("%s", missing.Message))
 	}
 }
 

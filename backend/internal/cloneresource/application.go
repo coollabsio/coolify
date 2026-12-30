@@ -2,6 +2,7 @@ package cloneresource
 
 import (
 	"encoding/base64"
+	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -9,6 +10,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/envvars"
 	"app/internal/phpvalue"
+	"app/internal/resourcestatus"
 	"app/models"
 )
 
@@ -19,6 +21,9 @@ func Application(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 		return nil, err
 	}
 	source, target := r.Source, r.Destination
+	if err := refuseUnrestartableSource(u, r); err != nil {
+		return nil, err
+	}
 	if !r.VolumesChecked {
 		volumes, err := Volumes(u, source)
 		if err != nil {
@@ -109,6 +114,42 @@ func Application(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 		return c.clone, err
 	}
 	return c.clone, c.dnsRecords()
+}
+
+// refuseUnrestartableSource refuses a clone before it writes rows when the copy stops a running application and its
+// restart after the copy would be refused.
+func refuseUnrestartableSource(u *apiwrite.Unit, r Request) error {
+	if !r.CopyData || r.From == nil {
+		return nil
+	}
+	volumes, err := Volumes(u, r.Source)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(volumes, func(v *models.LocalPersistentVolume) bool { return !v.IsExternal }) {
+		return nil
+	}
+	var status string
+	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT coalesce(status,'') FROM applications WHERE id=$1", r.Source.ID()).Scan(&status); err != nil {
+		return err
+	}
+	others, err := apiwrite.Column[string](u.Ctx, u.Tx, "SELECT coalesce(status,'') FROM additional_destinations WHERE application_id=$1 ORDER BY id", r.Source.ID())
+	if err != nil {
+		return err
+	}
+	status = resourcestatus.DestinationStatus(status, others)
+	if status == "" || strings.HasPrefix(status, "exited") {
+		return nil
+	}
+	app, err := models.Of[models.Application](r.Source)
+	if err != nil {
+		return err
+	}
+	missing, err := deployqueue.CheckImage(u, app, r.From.ID, 0)
+	if err != nil || missing == nil {
+		return err
+	}
+	return missing
 }
 
 // settings replaces the settings that the clone got from its created event.

@@ -116,7 +116,7 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 		return Result{}, err
 	}
 	refusal := "" // Of a webhook.
-	if missing, err := missingImage(u, app, place.server, r.PullRequest); err != nil {
+	if missing, err := CheckImage(u, app, place.server, r.PullRequest); err != nil {
 		return Result{}, err
 	} else if missing != nil {
 		if !r.Webhook {
