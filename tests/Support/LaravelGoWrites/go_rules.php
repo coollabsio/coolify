@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\ApplicationDeploymentQueue;
+use App\Models\EnvironmentConfigLink;
 use App\Models\PrivateKey;
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
@@ -26,6 +27,7 @@ return [
             S3Storage::forceCreate(['uuid' => "store-$name", 'name' => $name, 'type' => 's3', 'region' => 'eu', 'key' => 'login', 'secret' => 'store-secret', 'bucket' => 'bucket', 'endpoint' => 'http://s3.example.com', 'team_id' => $f->team->id, 'is_usable' => $usable]);
         }
         ScheduledDatabaseBackup::forceCreate(['uuid' => 'store-schedule', 'team_id' => $f->team->id, 'frequency' => 'daily', 'database_id' => $f->database->id, 'database_type' => $f->database->getMorphClass()]);
+        EnvironmentConfigLink::forceCreate(['uuid' => 'store-link', 'environment_id' => $f->environment->id, 'mode' => 'api', 'auto_apply' => false, 'read_server_id' => $f->server->id]);
     },
     'run' => function (object $f, Calls $call): void {
         $xml = ['Content-Type' => 'application/xml'];
@@ -64,6 +66,13 @@ return [
         $call->outside();
         $call('PATCH', '/api/v1/servers/server-second', ['private_key_uuid' => 'store-second-key'], 201);
         expect($key())->toBe('store-second-key');
+
+        // A refused server also cancels the change of auto_apply.
+        $applies = fn (): bool => (bool) DB::table('environment_config_links')->where('uuid', 'store-link')->value('auto_apply');
+        $call('PATCH', '/api/v1/config/links/store-link', ['auto_apply' => true, 'server_uuid' => 'no-such-server'], 422);
+        expect($applies())->toBeFalse();
+        $call('PATCH', '/api/v1/config/links/store-link', ['auto_apply' => true]);
+        expect($applies())->toBeTrue();
 
         // A cancelled deployment has one audit event.
         $deployment = function (string $uuid, StandaloneDocker $destination) use ($f): string {

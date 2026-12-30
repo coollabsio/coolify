@@ -163,10 +163,6 @@ var UpdateLink = links(func(r *linkRequest) (*apiwrite.Response, error) {
 		if err := models.Update(r.Ctx, r.link.EnvironmentConfigLink, apiwrite.M("auto_apply", in.Boolean("auto_apply", false))); err != nil {
 			return nil, err
 		}
-		// A wrong server does not undo this change.
-		if err := r.Commit(); err != nil {
-			return nil, err
-		}
 	}
 	if changesServer {
 		if err := configlinks.ChangeServer(r.Call, r.link, in); err != nil {

@@ -265,7 +265,8 @@ return [
         foreach (['anonymous' => 401, 'read' => 403, 'member' => 403, 'granted' => 403, 'foreign' => 404] as $role => $status) {
             $call('PATCH', $link, ['auto_apply' => false], $status, $role);
         }
-        foreach ([[], ['auto_apply' => 'x'], ['server_uuid' => null], ['server_uuid' => 5], ['server_uuid' => 'store-server', 'destination_uuid' => 5], ['server_uuid' => 'other-server', 'auto_apply' => false], ['server_uuid' => 'store-away'], ['server_uuid' => 'store-server', 'destination_uuid' => 'store-second-a']] as $body) {
+        // An intended difference: a refused server also cancels the change of auto_apply in Go. The case go_rules checks it.
+        foreach ([[], ['auto_apply' => 'x'], ['server_uuid' => null], ['server_uuid' => 5], ['server_uuid' => 'store-server', 'destination_uuid' => 5], ['server_uuid' => 'other-server', 'auto_apply' => true], ['server_uuid' => 'store-away'], ['server_uuid' => 'store-server', 'destination_uuid' => 'store-second-a']] as $body) {
             $call('PATCH', $link, $body, 422);
         }
         $call('PATCH', $link, ['server_uuid' => 'store-second-server'], 403, 'write');
