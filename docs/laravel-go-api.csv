@@ -273,6 +273,7 @@ DELETE,/api/v1/servers/{uuid}/envs/{env_id},SharedEnvironmentVariablesController
 PATCH,/api/v1/servers/{uuid}/envs/{env_id},SharedEnvironmentVariablesController::server_update_env,188,yes,PHP,domain review,write
 POST,/api/v1/servers/{uuid}/exec,ServersController::execute_command,223,yes,PHP,domain review,terminal
 POST,/api/v1/servers/{uuid}/host-key/reset,ServersController::reset_host_key,222,yes,PHP,domain review,write
+POST,/api/v1/servers/{uuid}/previous-ip/restore,ServersController::restore_previous_ip,390,yes,PHP,domain review,write
 GET,/api/v1/servers/{uuid}/image-scanning,ServerImageScanningController::show,204,yes,PHP,domain review,read
 PATCH,/api/v1/servers/{uuid}/image-scanning,ServerImageScanningController::update,205,yes,PHP,domain review,write
 GET,/api/v1/servers/{uuid}/log-drains,ServerLogDrainsController::show,197,yes,PHP,domain review,read

@@ -281,7 +281,7 @@ var ShowValidate = ownAction(func(c *webauth.Context, s *Server) (*webauth.Respo
 	if c.Form().Boolean("restorePreviousIp", false) {
 		var restoredIP string
 		err := c.Write(func(u *apiwrite.Unit) error {
-			row, err := u.Load("server", "id=$1 AND team_id=$2", s.ID, s.TeamID)
+			row, err := models.LoadOwnedRecord[models.Server](u, s.TeamID, "id=$2", s.ID)
 			if err != nil {
 				return err
 			}
