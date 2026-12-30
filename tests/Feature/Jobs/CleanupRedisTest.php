@@ -1,130 +1,129 @@
 <?php
 
-use App\Console\Commands\CleanupRedis;
 use Illuminate\Support\Facades\Redis;
 
-beforeEach(function () {
+/**
+ * In-memory Horizon connection. scan() answers like Laravel with PhpRedis 6.1 and later:
+ * null starts a scan, 0 is a finished scan and returns false.
+ */
+function fakeHorizonRedis(array $scanPages, array $jobs): object
+{
     config(['horizon.prefix' => 'horizon:']);
-});
 
-it('handles Redis scan returning false gracefully', function () {
-    // Mock Redis connection
-    $redisMock = Mockery::mock();
+    $redis = new class($scanPages, $jobs)
+    {
+        public function __construct(private array $scanPages, public array $jobs) {}
 
-    // Mock scan() returning false (error case)
-    $redisMock->shouldReceive('scan')
-        ->once()
-        ->with(0, ['match' => '*', 'count' => 100])
-        ->andReturn(false);
+        public function keys(string $pattern): array
+        {
+            return array_map(fn (string $id): string => "horizon:{$id}", array_keys($this->jobs));
+        }
 
-    // Mock keys() for initial scan and overlapping queues cleanup
-    $redisMock->shouldReceive('keys')
-        ->with('*')
-        ->andReturn([]);
+        public function scan(mixed $cursor, array $options = []): array|false
+        {
+            if ($cursor === 0) {
+                return false;
+            }
 
-    Redis::shouldReceive('connection')
-        ->with('horizon')
-        ->andReturn($redisMock);
+            $page = (int) $cursor;
+            $next = $page + 1 < count($this->scanPages) ? $page + 1 : 0;
+            $keys = array_map(fn (string $id): string => "horizon:{$id}", $this->scanPages[$page]);
 
-    // Run the command in dry-run mode with restart flag to trigger cleanupStuckJobs
-    // Use skip-overlapping to avoid additional keys() calls
-    $this->artisan(CleanupRedis::class, ['--dry-run' => true, '--restart' => true, '--skip-overlapping' => true])
-        ->expectsOutputToContain('Redis cleanup: would delete')
-        ->expectsOutputToContain('Redis scan failed, stopping key retrieval')
+            return $next === 0 && $keys === [] ? false : [$next, $keys];
+        }
+
+        public function command(string $method, array $parameters): mixed
+        {
+            $id = $parameters[0];
+
+            switch ($method) {
+                case 'type':
+                    return isset($this->jobs[$id]) ? 5 : 0;
+                case 'hgetall':
+                    return $this->jobs[$id] ?? [];
+                case 'hset':
+                    $this->jobs[$id][$parameters[1]] = $parameters[2];
+
+                    return 0;
+                case 'del':
+                    unset($this->jobs[$id]);
+
+                    return 1;
+            }
+
+            throw new BadMethodCallException($method);
+        }
+    };
+
+    Redis::shouldReceive('connection')->with('horizon')->andReturn($redis);
+    Redis::shouldReceive('connection')->with('default')->andReturn(new class
+    {
+        public function keys(string $pattern): array
+        {
+            return [];
+        }
+    });
+
+    return $redis;
+}
+
+function horizonJob(string $status, int $hoursAgo = 0, string $class = 'App\Jobs\ExampleJob'): array
+{
+    return [
+        'status' => $status,
+        'reserved_at' => (string) (time() - $hoursAgo * 3600),
+        'payload' => json_encode(['displayName' => $class]),
+    ];
+}
+
+it('marks the interrupted jobs of every scan page as failed on a restart', function (array $scanPages) {
+    $redis = fakeHorizonRedis($scanPages, [
+        'job-a' => horizonJob('reserved'),
+        'job-b' => horizonJob('processing'),
+        'job-c' => horizonJob('pending'),
+    ]);
+
+    $this->artisan('cleanup:redis', ['--restart' => true])
+        ->expectsOutputToContain('Redis cleanup: deleted 2 items')
         ->assertSuccessful();
+
+    expect(array_map(fn (array $job): string => $job['status'], $redis->jobs))
+        ->toBe(['job-a' => 'failed', 'job-b' => 'failed', 'job-c' => 'pending']);
+})->with([
+    'one page' => [[['job-a', 'job-b', 'job-c']]],
+    'several pages' => [[['job-a'], ['job-b', 'job-c']]],
+    'empty page in the middle' => [[['job-a'], [], ['job-b', 'job-c']]],
+    'empty last page' => [[['job-a', 'job-b', 'job-c'], []]],
+]);
+
+it('marks only the jobs that run for more than 12 hours as failed in the daily cleanup', function () {
+    $redis = fakeHorizonRedis([['stuck', 'recent', 'deployment', 'backup']], [
+        'stuck' => horizonJob('reserved', 13),
+        'recent' => horizonJob('reserved', 11),
+        'deployment' => horizonJob('reserved', 13, 'App\Jobs\ApplicationDeploymentJob'),
+        'backup' => horizonJob('reserved', 13, 'App\Jobs\DatabaseBackupJob'),
+    ]);
+
+    $this->artisan('cleanup:redis', ['--clear-locks' => true])->assertSuccessful();
+
+    expect(array_map(fn (array $job): string => $job['status'], $redis->jobs))
+        ->toBe(['stuck' => 'failed', 'recent' => 'reserved', 'deployment' => 'reserved', 'backup' => 'reserved']);
 });
 
-it('successfully scans Redis keys when scan returns valid results', function () {
-    // Mock Redis connection
-    $redisMock = Mockery::mock();
+it('changes no job in a dry run', function () {
+    $redis = fakeHorizonRedis([['job-a']], ['job-a' => horizonJob('reserved')]);
 
-    // Mock successful scan() that returns keys
-    // First iteration returns cursor 1 and some keys
-    $redisMock->shouldReceive('scan')
-        ->once()
-        ->with(0, ['match' => '*', 'count' => 100])
-        ->andReturn([1, ['horizon:job:1', 'horizon:job:2']]);
-
-    // Second iteration returns cursor 0 (end of scan) and more keys
-    $redisMock->shouldReceive('scan')
-        ->once()
-        ->with(1, ['match' => '*', 'count' => 100])
-        ->andReturn([0, ['horizon:job:3']]);
-
-    // Mock keys() for initial scan
-    $redisMock->shouldReceive('keys')
-        ->with('*')
-        ->andReturn([]);
-
-    // Mock command() for type checking on each key
-    $redisMock->shouldReceive('command')
-        ->with('type', Mockery::any())
-        ->andReturn(5); // Hash type
-
-    // Mock command() for hgetall to get job data
-    $redisMock->shouldReceive('command')
-        ->with('hgetall', Mockery::any())
-        ->andReturn([
-            'status' => 'processing',
-            'reserved_at' => time() - 60, // Started 1 minute ago
-            'payload' => json_encode(['displayName' => 'TestJob']),
-        ]);
-
-    Redis::shouldReceive('connection')
-        ->with('horizon')
-        ->andReturn($redisMock);
-
-    // Run the command with restart flag to trigger cleanupStuckJobs
-    $this->artisan(CleanupRedis::class, ['--dry-run' => true, '--restart' => true, '--skip-overlapping' => true])
-        ->expectsOutputToContain('Redis cleanup: would delete')
+    $this->artisan('cleanup:redis', ['--restart' => true, '--dry-run' => true])
+        ->expectsOutputToContain('Redis cleanup: would delete 1 items')
         ->assertSuccessful();
+
+    expect($redis->jobs['job-a']['status'])->toBe('reserved');
 });
 
-it('handles empty scan results gracefully', function () {
-    // Mock Redis connection
-    $redisMock = Mockery::mock();
+it('succeeds when Redis has no keys', function () {
+    fakeHorizonRedis([[]], []);
 
-    // Mock scan() returning empty results
-    $redisMock->shouldReceive('scan')
-        ->once()
-        ->with(0, ['match' => '*', 'count' => 100])
-        ->andReturn([0, []]); // Cursor 0 and no keys
-
-    // Mock keys() for initial scan
-    $redisMock->shouldReceive('keys')
-        ->with('*')
-        ->andReturn([]);
-
-    Redis::shouldReceive('connection')
-        ->with('horizon')
-        ->andReturn($redisMock);
-
-    // Run the command with restart flag
-    $this->artisan(CleanupRedis::class, ['--dry-run' => true, '--restart' => true, '--skip-overlapping' => true])
-        ->expectsOutputToContain('Redis cleanup: would delete')
-        ->assertSuccessful();
-});
-
-it('uses lowercase option keys for scan', function () {
-    // Mock Redis connection
-    $redisMock = Mockery::mock();
-
-    // Verify that scan is called with lowercase keys: 'match' and 'count'
-    $redisMock->shouldReceive('scan')
-        ->once()
-        ->with(0, ['match' => '*', 'count' => 100])
-        ->andReturn([0, []]);
-
-    // Mock keys() for initial scan
-    $redisMock->shouldReceive('keys')
-        ->with('*')
-        ->andReturn([]);
-
-    Redis::shouldReceive('connection')
-        ->with('horizon')
-        ->andReturn($redisMock);
-
-    // Run the command with restart flag
-    $this->artisan(CleanupRedis::class, ['--dry-run' => true, '--restart' => true, '--skip-overlapping' => true])
+    $this->artisan('cleanup:redis', ['--restart' => true])
+        ->expectsOutputToContain('Redis cleanup: deleted 0 items')
         ->assertSuccessful();
 });

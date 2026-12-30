@@ -21,6 +21,11 @@ class Index extends Component
             return;
         }
 
+        $this->loadServers();
+    }
+
+    public function loadServers(): void
+    {
         $this->servers = Server::ownedByCurrentTeamCached();
     }
 

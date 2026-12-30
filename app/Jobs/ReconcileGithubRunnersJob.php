@@ -151,6 +151,12 @@ class ReconcileGithubRunnersJob implements ShouldBeUnique, ShouldQueue
             }
             instant_remote_process(GithubRunnerContainer::cleanupCommands($uuid), $server, false, timeout: $remaining, maxAttempts: 1);
         }
+
+        // Servers validated before Coolify collected server details have no architecture, so their runners
+        // would refuse each job that asks for one. Last, so a slow answer does not delay the cleanup.
+        if ($server->architecture() === null) {
+            $server->gatherServerMetadata();
+        }
     }
 
     /**

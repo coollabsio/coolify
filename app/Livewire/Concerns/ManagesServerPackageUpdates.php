@@ -8,7 +8,7 @@ use App\Actions\Server\UpdatePackage;
 
 /**
  * Package updates and the reboot of a server, from the saved result of the last patch check.
- * The component must have a public `$server` and authorize `update` before it calls these methods.
+ * The component must have a public `$server` and a `loadResult()` method, and authorize `update` before it calls these methods.
  */
 trait ManagesServerPackageUpdates
 {
@@ -23,6 +23,8 @@ trait ManagesServerPackageUpdates
                 $this->auditPatchAction('reboot_requested', ['result' => 'failed', 'error' => class_basename($e)], 'error');
 
                 throw $e;
+            } finally {
+                $this->loadResult();
             }
             $this->auditPatchAction('reboot_requested', ['result' => 'started']);
             $this->dispatch('success', 'Reboot started. The server is back in a few minutes, and Coolify then checks it again.');
