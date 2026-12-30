@@ -87,6 +87,9 @@ func (r *Runner) HostKeyMode(s *Server) string {
 }
 
 func (r *Runner) hostKeyOptions(ctx context.Context, s *Server) ([]string, error) {
+	if s.IsNode {
+		return []string{"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"}, nil
+	}
 	// A job that loaded the server before an admin changed the host key must not connect with the old settings.
 	var key sql.NullString
 	var disabled, enforced bool

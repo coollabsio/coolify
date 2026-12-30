@@ -19,6 +19,7 @@ type connection struct {
 	node         string
 	capabilities []string
 	outgoing     chan *controlv1.ControlMessage
+	events       chan event
 	ended        chan struct{}
 	end          func() // Ends the stream. It is safe to call it more than once.
 
@@ -28,7 +29,7 @@ type connection struct {
 
 func newConnection(node string, capabilities []string) *connection {
 	ended := make(chan struct{})
-	return &connection{node: node, capabilities: capabilities, outgoing: make(chan *controlv1.ControlMessage, 32),
+	return &connection{node: node, capabilities: capabilities, outgoing: make(chan *controlv1.ControlMessage, 32), events: make(chan event, 256),
 		ended: ended, end: sync.OnceFunc(func() { close(ended) }), calls: map[string]*call{}}
 }
 

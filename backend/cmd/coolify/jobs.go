@@ -14,6 +14,7 @@ import (
 	_ "app/internal/jobs/hooks"
 	_ "app/internal/jobs/messages"
 	_ "app/internal/jobs/misc"
+	_ "app/internal/jobs/nodes"
 	_ "app/internal/jobs/ops"
 	_ "app/internal/jobs/servers"
 	_ "app/internal/jobs/team"

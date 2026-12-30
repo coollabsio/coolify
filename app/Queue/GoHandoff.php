@@ -106,8 +106,10 @@ use App\Jobs\PullTemplatesFromCDN;
 use App\Jobs\PushServerUpdateJob;
 use App\Jobs\ReconcileGithubRunnersJob;
 use App\Jobs\RefreshCandidatesJob;
+use App\Jobs\RefreshConnectedNodesJob;
 use App\Jobs\RefreshDefaultRedirectJob;
 use App\Jobs\RefreshImageScanSummariesJob;
+use App\Jobs\RefreshNodeInformationJob;
 use App\Jobs\RegenerateSslCertJob;
 use App\Jobs\ReleaseManagedDnsRecordsJob;
 use App\Jobs\ReleaseRemovedDnsHostnamesJob;
@@ -292,6 +294,8 @@ final class GoHandoff
         ProvisionGithubRunnerJob::class,
         RegenerateSslCertJob::class,
         ReconcileGithubRunnersJob::class,
+        RefreshNodeInformationJob::class,
+        RefreshConnectedNodesJob::class,
         ReleaseManagedDnsRecordsJob::class,
         ReleaseRemovedDnsHostnamesJob::class,
         DnsRecordConfigurationFinished::class,

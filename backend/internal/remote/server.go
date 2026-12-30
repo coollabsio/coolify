@@ -34,6 +34,8 @@ type Server struct {
 	Settings     Settings
 	// Enabling is for a caller whose open transaction enables the server. The connection that checks the saved flag cannot see it.
 	Enabling bool
+	// IsNode is for a server of a cluster. It has no server_settings row, so no disabled flag and no pinned host key.
+	IsNode bool
 
 	transferredAway bool
 }

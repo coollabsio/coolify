@@ -42,14 +42,14 @@ type event struct {
 
 type settings struct {
 	updateCheck, autoUpdate string
-	automatic               bool
+	automatic, nodes        bool
 	zone                    *time.Location
 }
 
 func loadSettings(ctx context.Context, d *live.Deps) (s settings, err error) {
 	var zone string
-	err = d.DB.QueryRowContext(ctx, `SELECT COALESCE(update_check_frequency, ''), COALESCE(auto_update_frequency, ''), is_auto_update_enabled, COALESCE(instance_timezone, '') FROM instance_settings WHERE id = 0`).
-		Scan(&s.updateCheck, &s.autoUpdate, &s.automatic, &zone)
+	err = d.DB.QueryRowContext(ctx, `SELECT COALESCE(update_check_frequency, ''), COALESCE(auto_update_frequency, ''), is_auto_update_enabled, COALESCE(instance_timezone, ''), is_nodes_enabled OR EXISTS (SELECT 1 FROM nodes) FROM instance_settings WHERE id = 0`).
+		Scan(&s.updateCheck, &s.autoUpdate, &s.automatic, &zone, &s.nodes)
 	s.updateCheck = cmp.Or(s.updateCheck, hourly)
 	if s.zone = apiwrite.Timezone(zone); s.zone == nil {
 		s.zone = time.UTC
@@ -90,6 +90,9 @@ func events(d *live.Deps, s settings) []event {
 	if d.Instance.Cloud {
 		// Each node has its own versions.json.
 		list = append(list, event{name: "versions:refresh-local", cron: hourly, run: instanceupdate.RefreshLocal})
+	}
+	if s.nodes {
+		list = append(list, job("RefreshConnectedNodesJob", everyMinute))
 	}
 	list = append(list,
 		command("cleanup:redis --clear-locks", daily, false, cleanup.Redis),

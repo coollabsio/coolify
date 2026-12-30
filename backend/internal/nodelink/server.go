@@ -40,14 +40,14 @@ const (
 	reconnectAfter = 5
 )
 
-// supported are the capabilities that Coolify accepts. These three are missing until Coolify can answer Sentinel: the status events of
-// "workload.reconcile.v1", the output of "workload.terminal.v1", and the file downloads of the imports.
+// supported are the capabilities that Coolify accepts. These are missing until Coolify can answer Sentinel: the output of
+// "workload.terminal.v1", and the file downloads of the imports.
 var supported = slices.DeleteFunc(slices.Concat(
 	[]string{
 		protocol.CapabilitySystemPing, protocol.CapabilitySystemInfo, protocol.CapabilityContainerList, protocol.CapabilityWorkloadDeploy,
 		protocol.CapabilityWorkloadResources, protocol.CapabilityWorkloadLifecycle, protocol.CapabilityWorkloadHealthcheck,
 		protocol.CapabilityWorkloadSecrets, protocol.CapabilityWorkloadSecretsOwner, protocol.CapabilityWorkloadRollingDeploy,
-		protocol.CapabilityWorkloadInstances, protocol.CapabilityLogsRead, protocol.CapabilityContainerLogs, protocol.CapabilityTrustBundleUpdate,
+		protocol.CapabilityWorkloadInstances, protocol.CapabilityWorkloadReconcile, protocol.CapabilityLogsRead, protocol.CapabilityContainerLogs, protocol.CapabilityTrustBundleUpdate,
 	},
 	protocol.NetworkCapabilities[:], protocol.BuildCapabilities[:], protocol.VolumeCapabilities[:], protocol.DatabaseCapabilities[:],
 	protocol.StackCapabilities[:], protocol.ExecCapabilities[:],
@@ -59,14 +59,15 @@ var supported = slices.DeleteFunc(slices.Concat(
 type Server struct {
 	controlv1.UnimplementedAgentServer
 	service     *apiwrite.Service
+	events      Events
 	connections connections
 	certificate atomic.Pointer[tls.Certificate]
 	stopping    context.Context
 	background  sync.WaitGroup
 }
 
-func NewServer(service *apiwrite.Service) *Server {
-	return &Server{service: service, connections: connections{nodes: map[string]*connection{}}}
+func NewServer(service *apiwrite.Service, events Events) *Server {
+	return &Server{service: service, events: events, connections: connections{nodes: map[string]*connection{}}}
 }
 
 func (s *Server) Do(ctx context.Context, node string, command *controlv1.Command) (*controlv1.CommandResult, error) {
@@ -214,6 +215,8 @@ func (s *Server) Stream(stream grpc.BidiStreamingServer[controlv1.AgentMessage, 
 		}
 	}()
 	go s.watch(ctx, c, sender)
+	s.background.Go(func() { s.handleEvents(c) })
+	c.tell(event{connected: true, set: Set{hello.GetWorkloadGeneration(), hello.GetWorkloadSetHash()}})
 	if s.receive(ctx, c, id, received, closed) {
 		c.end()
 		select {
@@ -250,12 +253,17 @@ func (s *Server) receive(ctx context.Context, c *connection, id string, received
 				if content.Heartbeat.GetConnectionId() != id {
 					return false
 				}
+				c.tell(event{set: Set{content.Heartbeat.GetWorkloadGeneration(), content.Heartbeat.GetWorkloadSetHash()}})
+			case *controlv1.AgentMessage_WorkloadStatus:
+				c.tell(event{status: content.WorkloadStatus})
+			case *controlv1.AgentMessage_RuntimeChanged:
+				c.tell(event{runtime: true})
 			case *controlv1.AgentMessage_CommandResult:
 				c.finish(content.CommandResult.GetCommandId(), content.CommandResult)
 			case *controlv1.AgentMessage_Hello:
 				return false
 			}
-			// RuntimeChanged has no use before Coolify stores the containers of Nodes in Go. A newer Sentinel can send unknown messages.
+			// A newer Sentinel can send unknown messages.
 		}
 	}
 }

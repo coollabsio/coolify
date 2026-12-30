@@ -25,9 +25,7 @@ ProcessNodeBuildQueueJob
 PurgeMovedV4ResourcesJob
 ReconcileNodeClusterNetworkJob
 RecoverStaleNodeOperationsJob
-RefreshConnectedNodesJob
 RefreshNodeContainersJob
-RefreshNodeInformationJob
 RemoveClosedNodePreviewsJob
 RemoveNodeWorkloadReplicaJob
 RenewNodeDatabaseSslCertificatesJob

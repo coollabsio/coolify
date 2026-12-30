@@ -50,6 +50,8 @@ FROM (
     UNION ALL SELECT environment_id, uuid FROM standalone_clickhouses WHERE deleted_at IS NULL
     UNION ALL SELECT environment_id, uuid FROM standalone_influxdbs WHERE deleted_at IS NULL
     UNION ALL SELECT environment_id, uuid FROM standalone_sqlites WHERE deleted_at IS NULL
+    UNION ALL SELECT environment_id, uuid FROM node_workloads WHERE preview_of_id IS NULL AND node_stack_id IS NULL
+    UNION ALL SELECT environment_id, uuid FROM node_stacks
 ) r
 JOIN environments e ON e.id = r.environment_id
 JOIN projects p ON p.id = e.project_id
