@@ -208,6 +208,10 @@ go run ./cmd/coolify api --port 8081
 - The realtime server does not start in production when `PUSHER_APP_SECRET` is empty or `coolify`. The installer and the upgrade script set a random value.
 - Git uses the SSH port of a repository only for the host of the repository, and each submodule on another host uses its own port. PHP uses the port of the repository for all hosts.
 - A `PATCH` of a `coolify.json` link that answers `422` for the server changes nothing. PHP keeps the new `auto_apply`.
+- A deployment gives its build slot back when the build is finished, before it replaces the containers. PHP keeps the slot until the end of the deployment.
+- A deployment that waited in the queue checks the Docker image name again at its start, with the message of the queue. PHP finds a missing name for a build server later.
+- A clone with volume data is refused when Coolify could not start the source again without a Docker image name. PHP stops the source and leaves it stopped.
+- A partial reload of a page uses the team of its record for this request only. PHP changes the team of the session, also for the other tabs.
 - The words `off`, `no` and `f` turn a setting in the `.env` of Coolify off. PHP reads them as on. Go writes a line to the log for a word that is not true or false.
 - An application with a deploy key stores the SSH address of an `https://` URL, also through the API and when the repository or the key changes, and keeps the subgroups of a GitLab project. A `git://` URL is refused.
 - `POST /applications/public` answers `422` for a `git://` URL. PHP answers `500`.

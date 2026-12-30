@@ -62,16 +62,10 @@ First decide which rule is correct. Then move it into one package that both use,
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
 | F1 | A self-hosted installation has one pool of 4 slots for all queues, as in PHP. Four builds block all other jobs: in a test, a stop waited 32 seconds. | `internal/live/pools.go:33` | Decide if deployments get their own slots. | Confirmed |
-| F3 | A deployment usually fails when its SSH connection stops during a command (6 of 8 tests). | `internal/deploy/execute.go` | Connect again and read the result of the command. | Reported |
-| F4 | A deployment keeps its build slot while it waits for the proxy and stops the old container. | `internal/deploy/rolling.go:128` | Release the slot after the build. | Reported |
-| F7 | The warning about an API token that expires counts as sent when the team has no notification channel. | `internal/jobs/messages/account.go:90` | Mark it only after a channel accepted it. | Reported |
-| F9 | A page that reloads its status can change the team of the session, also for other tabs. | `resources/js/inertia/components/resource/ResourceLayout.svelte:190`, `internal/webauth/team.go:69` | Do not switch the team for partial reloads. | Confirmed |
-| F10 | When a user removes the image name while a deployment waits, the deployment fails late. | `internal/deployqueue/image.go` | Check again at the start of the deployment. | Reported |
-| F11 | The internal hostname stays empty after the first deployment until the page is loaded again. | `resources/js/inertia/components/resource/sections/ApplicationGeneral.svelte:181` | Load it again when the status changes. | Reported |
+| F3 | A deployment fails when its SSH connection stops during a command. Only some error texts of SSH start the command again, as in PHP, and then also a command that already ran in part. | `internal/deploy/execute.go`, `internal/remote/runner.go` (`Retryable`) | Decide on the design: run long commands on the server under a wrapper that stores the exit code, and read it after a new connection. This changes the commands that the comparisons check. | Confirmed |
 | F13 | A save of a variable with the same value can show `Changes pending`. | `web/variables/` | Reproduce it first. | Reported |
 | F14 | The page `Workers` shows IDs for failed jobs, and has no button to move the jobs of a node. | `resources/js/inertia/pages/Settings/Workers.svelte` | Decide if users need this. | Reported |
 | F15 | A local backup file that Coolify could not delete stays forever when the schedule has no local retention limit. PHP and volume backups have the same problem. | `internal/jobs/backups/retention.go` | Decide if the cleanup deletes such a file without a limit. | Confirmed |
-| F17 | A clone of an application with its volume data stops the source. When the source runs on several servers and has no Docker image name, Coolify refuses to start it again. | `internal/cloneresource`, `internal/deployqueue/image.go` | Check the image name before the stop. | Reported |
 
 ## Speed
 
@@ -133,14 +127,6 @@ First decide which rule is correct. Then move it into one package that both use,
 | R44 | The push part of the manual webhooks has three copies. | `handlers/webhooks/{github,gitea,gitlab}.go` | Use one method. | Reported |
 | R45 | Small cleanup: exported wrappers around one function, two forms of `errors.As`, and date formats. | `internal/compose/keys.go:11` | Mostly automatic. | Reported |
 | R46 | Old text in a README, which says that the Go worker is off by default, and about 3 unused functions. | `internal/live/README.md:3` | Correct and delete them. | Reported |
-
-## Structure of the Svelte interface
-
-Paths are in `resources/js/inertia/`.
-
-| ID | Finding | Location | Fix | State |
-| --- | --- | --- | --- | --- |
-| C6 | `running:unhealthy` is green in the resource table and a warning on the canvas. | `pages/Project/Resources.svelte:128`, `../environment-canvas.js:576` | Send the label and the tone from Go. | Confirmed |
 
 ## Leave these alone
 
