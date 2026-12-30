@@ -84,6 +84,7 @@ class StartDatabaseImport
             throw new DatabaseImportException('The database must be running before an import can start.');
         }
         $sqliteDatabase = $this->sqliteRestoreTarget($resource, $source);
+        $this->assertPostgresRestoreTarget($resource, $source);
 
         [$server, $container, $network] = $this->target($resource);
         $destination = $resource instanceof ServiceDatabase ? $resource->service?->destination : $resource->destination;
@@ -214,7 +215,7 @@ class StartDatabaseImport
         if ($safety = $this->commands->buildPostgresSafetyCommand($resource, $container, $containerPath)) {
             $commandList[] = $safety;
         }
-        $restore = base64_encode($this->commands->buildRestoreCommand($resource, $containerPath, $source->dumpAll, $source->replaceExisting, $source->keepOwners, $sqliteDatabase, $source->restoreMysqlUsers));
+        $restore = base64_encode($this->commands->buildRestoreCommand($resource, $containerPath, $source->dumpAll, $source->replaceExisting, $source->keepOwners, $sqliteDatabase, $source->restoreMysqlUsers, $source->postgresDatabase, $source->createDatabase));
         $commandList[] = 'echo '.escapeshellarg($restore).' | base64 -d > '.escapeshellarg($scriptPath);
         $commandList[] = 'chmod +x '.escapeshellarg($scriptPath);
         $commandList[] = 'docker cp '.escapeshellarg($scriptPath).' '.escapeshellarg("{$container}:{$scriptPath}");
@@ -293,6 +294,26 @@ class StartDatabaseImport
         }
 
         return $file;
+    }
+
+    /**
+     * Only a PostgreSQL backup of one database can be restored into a selected database.
+     */
+    private function assertPostgresRestoreTarget(Model $resource, DatabaseImportSource $source): void
+    {
+        if ($source->postgresDatabase === null) {
+            if ($source->createDatabase) {
+                throw new DatabaseImportException('Select the PostgreSQL database to create.');
+            }
+
+            return;
+        }
+        if ($source->dumpAll || $this->commands->databaseType($resource) !== 'postgresql') {
+            throw new DatabaseImportException('Only a PostgreSQL backup of one database can be restored into a selected database.');
+        }
+        if (! ValidationPatterns::isValidPostgresRestoreDatabase($source->postgresDatabase)) {
+            throw new DatabaseImportException('The PostgreSQL database name is invalid. Use letters, numbers, dots, dashes, and underscores (at most 63 characters). Template databases are not allowed.');
+        }
     }
 
     /**

@@ -140,3 +140,104 @@ it('reuses the image after an upgrade from a deployment that recorded no shared 
 
     expect(redeploySharedVariableTestApplication($application))->toContain('Build step skipped.');
 });
+
+it('builds a Railpack image with the new start command when only the start command changed', function () {
+    $application = sharedVariableTestApplication('railpack');
+    $application->update(['start_command' => 'node other.js']);
+
+    expect(redeploySharedVariableTestApplication($application))
+        ->toContain('Build configuration changed. Rebuilding image.')
+        ->not->toContain('Build step skipped.');
+    Process::assertRan(fn (PendingProcess $process): bool => str_contains(remoteProcessScript($process), 'railpack prepare')
+        && str_contains(remoteProcessScript($process), 'node other.js'));
+});
+
+/**
+ * A deployment of an application of sharedVariableTestApplication() that did not reach the end.
+ */
+function unfinishedSharedVariableTestDeployment(Application $application, ApplicationDeploymentStatus $status, string $commit, int $pullRequestId = 0): void
+{
+    ApplicationDeploymentQueue::create([
+        'application_id' => $application->id,
+        'deployment_uuid' => 'sharedvariableunfinished',
+        'server_id' => test()->server->id,
+        'destination_id' => test()->destination->id,
+        'commit' => $commit,
+        'pull_request_id' => $pullRequestId,
+        'status' => $status->value,
+    ]);
+}
+
+it('builds the image again after a later deployment of the same commit did not finish', function (ApplicationDeploymentStatus $status) {
+    $application = sharedVariableTestApplication('railpack');
+    unfinishedSharedVariableTestDeployment($application, $status, str_repeat('a', 40));
+
+    expect(redeploySharedVariableTestApplication($application))
+        ->toContain('A later deployment of this commit did not finish. Rebuilding image.')
+        ->not->toContain('Build step skipped.');
+
+    // The deployment above finished, so its image has the current settings.
+    ApplicationDeploymentQueue::where('deployment_uuid', 'sharedvariableredeploy01')->update(['deployment_uuid' => 'sharedvariablerebuilt001']);
+    expect(redeploySharedVariableTestApplication($application))->toContain('Build step skipped.');
+})->with([
+    'failed' => ApplicationDeploymentStatus::FAILED,
+    'cancelled' => ApplicationDeploymentStatus::CANCELLED_BY_USER,
+]);
+
+it('reuses the image when the unfinished deployment could not replace it', function (string $commit, int $pullRequestId) {
+    $application = sharedVariableTestApplication('railpack');
+    unfinishedSharedVariableTestDeployment($application, ApplicationDeploymentStatus::FAILED, $commit, $pullRequestId);
+
+    expect(redeploySharedVariableTestApplication($application))->toContain('Build step skipped.');
+})->with([
+    'other commit' => [str_repeat('b', 40), 0],
+    'preview' => [str_repeat('a', 40), 7],
+]);
+
+/**
+ * Deploys a new start command of a Railpack application as the versions before the fix of #13052 did: they counted the
+ * change as "redeploy", kept the image, and recorded the command as deployed.
+ */
+function deployStartCommandWithoutBuild(Application $application, string $commit): void
+{
+    $application->update(['start_command' => 'node other.js']);
+    $deployment = ApplicationDeploymentQueue::create([
+        'application_id' => $application->id,
+        'deployment_uuid' => 'sharedvariableoldversion',
+        'server_id' => test()->server->id,
+        'destination_id' => test()->destination->id,
+        'commit' => $commit,
+        'pull_request_id' => 0,
+        'status' => ApplicationDeploymentStatus::FINISHED->value,
+    ]);
+    $application->markDeploymentConfigurationApplied($deployment);
+
+    $snapshot = $deployment->refresh()->configuration_snapshot;
+    $diff = $deployment->configuration_diff;
+    foreach ($snapshot['sections']['runtime']['items'] as &$item) {
+        $item['impact'] = 'redeploy';
+    }
+    foreach ($diff['changes'] as &$change) {
+        $change['impact'] = 'redeploy';
+    }
+    $deployment->update(['configuration_snapshot' => $snapshot, 'configuration_diff' => $diff]);
+}
+
+it('builds the image one time when an older version deployed a new start command without a build', function () {
+    $application = sharedVariableTestApplication('railpack');
+    deployStartCommandWithoutBuild($application, str_repeat('a', 40));
+
+    expect(redeploySharedVariableTestApplication($application))
+        ->toContain('The image can have an outdated Start command. Rebuilding image.')
+        ->not->toContain('Build step skipped.');
+
+    ApplicationDeploymentQueue::where('deployment_uuid', 'sharedvariableredeploy01')->update(['deployment_uuid' => 'sharedvariablerebuilt001']);
+    expect(redeploySharedVariableTestApplication($application))->toContain('Build step skipped.');
+});
+
+it('reuses the image when an older version deployed the new start command with another commit', function () {
+    $application = sharedVariableTestApplication('railpack');
+    deployStartCommandWithoutBuild($application, str_repeat('b', 40));
+
+    expect(redeploySharedVariableTestApplication($application))->toContain('Build step skipped.');
+});

@@ -8,6 +8,8 @@ use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\DockerCleanupExecution;
 use App\Models\Environment;
+use App\Models\GithubApp;
+use App\Models\GithubRunnerConfig;
 use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
 use App\Models\Project;
@@ -403,7 +405,7 @@ it('gives remote cleanup commands a local timeout and fails once the cleanup dea
     expect(fn () => CleanupDocker::run($server))
         ->toThrow(RuntimeException::class, 'Docker cleanup did not finish within '.CleanupDocker::REMOTE_COMMANDS_DEADLINE.' seconds');
 
-    $sshCommands = $commands->filter(fn (string $command) => str_contains($command, 'label=coolify.managed=true') || str_contains($command, 'docker image prune'))->values();
+    $sshCommands = $commands->filter(fn (string $command) => str_contains($command, 'label=coolify.managed=true') || str_contains($command, '--filter dangling=true'))->values();
 
     expect(CleanupDocker::REMOTE_COMMANDS_DEADLINE)->toBeLessThan(CleanupDocker::JOB_TIMEOUT)
         ->and($sshCommands)->toHaveCount(2)
@@ -505,7 +507,7 @@ it('scans application images with a fixed number of remote commands and keeps th
 
         return match (true) {
             str_contains($command, 'docker ps -a --format') => Process::result(output: $containers),
-            str_contains($command, "docker images --format '{{.Repository}}#") => Process::result(output: $images),
+            str_contains($command, "docker images -a --format '{{.Repository}}#") => Process::result(output: $images),
             default => Process::result(output: ''),
         };
     });
@@ -513,7 +515,7 @@ it('scans application images with a fixed number of remote commands and keeps th
     CleanupDocker::run($server);
 
     $applicationScanCommands = $commands->filter(fn (string $command) => str_contains($command, 'docker ps -a --format')
-        || str_contains($command, "docker images --format '{{.Repository}}#")
+        || str_contains($command, "docker images -a --format '{{.Repository}}#")
         || str_contains($command, 'docker inspect --format=')
         || str_contains($command, "--filter reference='"));
     $removals = $commands->filter(fn (string $command) => str_contains($command, 'docker rmi \''))->values();
@@ -587,14 +589,24 @@ it('broadcasts DockerCleanupDone without the cleanup log so large logs fit the R
 
 /**
  * Runs a cleanup command with a fake docker on PATH: `docker images` prints $images, `docker rmi`
- * prints what it is asked to remove, other docker commands print nothing.
+ * prints what it is asked to remove, other docker commands print nothing. $dangling are the images that
+ * `docker images --filter dangling=true` lists and `docker image prune` removes.
  */
-function dockerCleanupRunImageCommand(string $command, array $images): string
+function dockerCleanupRunImageCommand(string $command, array $images, array $dangling = []): string
 {
     $bin = sys_get_temp_dir().'/docker-cleanup-'.bin2hex(random_bytes(4));
     mkdir($bin);
     file_put_contents("$bin/images", implode("\n", $images)."\n");
-    file_put_contents("$bin/docker", "#!/bin/sh\nif [ \"\$1\" = images ]; then cat $bin/images; elif [ \"\$1\" = rmi ]; then echo \"\$@\"; fi\n");
+    file_put_contents("$bin/dangling", $dangling === [] ? '' : implode("\n", $dangling)."\n");
+    file_put_contents("$bin/docker", <<<SH
+        #!/bin/sh
+        case "\$*" in
+            images*dangling=true*) cat $bin/dangling ;;
+            images*) cat $bin/images ;;
+            'image prune'*) sed 's/^/pruned /' $bin/dangling ;;
+            rmi*) echo "\$@" ;;
+        esac
+        SH);
     chmod("$bin/docker", 0755);
     file_put_contents("$bin/sudo", "#!/bin/sh\nexec \"\$@\"\n");
     chmod("$bin/sudo", 0755);
@@ -690,7 +702,7 @@ function dockerCleanupPrunedBuildCache(Collection $commands): bool
  */
 function dockerCleanupPrunedImagesAndContainers(Collection $commands): bool
 {
-    return $commands->contains(fn (string $command) => str_contains($command, 'docker image prune -f'))
+    return $commands->contains(fn (string $command) => str_contains($command, 'docker images --digests --filter dangling=true'))
         && $commands->contains(fn (string $command) => str_contains($command, 'xargs -r docker rm'));
 }
 
@@ -798,7 +810,7 @@ function dockerCleanupImageRemovals(Server $server, array $containers, array $im
 
         return match (true) {
             str_contains($command, 'docker ps -a --format') => Process::result(output: implode("\n", $containers)),
-            str_contains($command, "docker images --format '{{.Repository}}#") => Process::result(output: implode("\n", $images)),
+            str_contains($command, "docker images -a --format '{{.Repository}}#") => Process::result(output: implode("\n", $images)),
             default => Process::result(output: ''),
         };
     });
@@ -1022,4 +1034,101 @@ it('keeps the current rclone image of storage transfers, so each SFTP backup doe
     'default image from Docker Hub' => ['docker.io/rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5', 'rclone/rclone@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5'],
     'default image from GitHub Container Registry' => ['ghcr.io/rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5', 'ghcr.io/rclone/rclone@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5'],
     'custom image by tag' => ['registry.example.com/mirror/rclone:1.75.2', 'registry.example.com/mirror/rclone:1.75.2'],
+]);
+
+it('keeps the current rclone image and application images pulled by digest when it removes dangling images', function (string $user) {
+    $rcloneDigest = 'sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5';
+    config(['constants.coolify.rclone_image' => "docker.io/rclone/rclone:1.75.2@{$rcloneDigest}"]);
+    $server = dockerCleanupReachableServer();
+    $server->update(['user' => $user]);
+    dockerCleanupApplication($server)->update(['build_pack' => 'dockerimage', 'docker_registry_image_name' => 'ghcr.io/acme/web']);
+
+    $commands = dockerCleanupFakeProcesses();
+
+    CleanupDocker::run($server->fresh());
+
+    $pruneCommand = $commands->first(fn (string $command) => str_contains($command, 'docker images --digests'));
+    $output = dockerCleanupRunImageCommand(str($pruneCommand)->after("\n")->toString(), ['postgres:16'], [
+        'ef7ec536ce0e',
+        "rclone/rclone@{$rcloneDigest}",
+        'rclone/rclone@sha256:000',
+        'ghcr.io/acme/web@sha256:aaa',
+        'coollabsio/sentinel@sha256:bbb',
+    ]);
+
+    expect(explode("\n", $output))->toBe([
+        'rmi ef7ec536ce0e rclone/rclone@sha256:000 coollabsio/sentinel@sha256:bbb',
+        'rmi postgres:16',
+    ]);
+})->with(['root user' => 'root', 'non-root user' => 'deploy']);
+
+it('keeps the current scanner images only on a server with image scanning', function (bool $scanningEnabled, array $removed) {
+    $current = 'sha256:'.str_repeat('a', 64);
+    config(['constants.image_scan.images' => ['syft' => ['repo' => 'anchore/syft', 'version' => '1.0.0', 'digest' => $current]]]);
+    $server = dockerCleanupReachableServer();
+    $server->settings()->update(['is_image_scan_enabled' => $scanningEnabled]);
+    $commands = dockerCleanupFakeProcesses();
+
+    CleanupDocker::run($server->fresh());
+
+    $pruneCommand = $commands->first(fn (string $command) => str_contains($command, 'docker images --digests'));
+    $images = ["anchore/syft@{$current}", 'anchore/syft@sha256:000'];
+    $output = dockerCleanupRunImageCommand(str($pruneCommand)->after("\n")->toString(), $images, $images);
+
+    expect(explode("\n", $output))->toBe($removed);
+})->with([
+    'scanning on' => [true, ['rmi anchore/syft@sha256:000', 'rmi anchore/syft@sha256:000']],
+    'scanning off' => [false, [
+        'rmi anchore/syft@sha256:'.str_repeat('a', 64).' anchore/syft@sha256:000',
+        'rmi anchore/syft@sha256:'.str_repeat('a', 64),
+        'rmi anchore/syft@sha256:000',
+    ]],
+]);
+
+it('keeps the GitHub runner images only while a runner is enabled on the server', function (array $config, array $removed) {
+    config([
+        'constants.github_runner.image' => 'ghcr.io/actions/actions-runner:latest',
+        'constants.github_runner.dind_image' => 'docker:29.8-dind',
+    ]);
+    $server = dockerCleanupReachableServer();
+    $githubApp = GithubApp::create([
+        'name' => 'runner-app',
+        'api_url' => 'https://api.github.com',
+        'html_url' => 'https://github.com',
+        'team_id' => $server->team_id,
+        'private_key_id' => $server->private_key_id,
+    ]);
+    GithubRunnerConfig::create([
+        'server_id' => $server->id,
+        'github_app_id' => $githubApp->id,
+        'labels' => ['coolify'],
+        'max_runners' => 1,
+        ...$config,
+    ]);
+    $commands = dockerCleanupFakeProcesses();
+
+    CleanupDocker::run($server->fresh());
+
+    $pruneCommand = $commands->first(fn (string $command) => str_contains($command, 'docker images --digests'));
+    $output = dockerCleanupRunImageCommand(str($pruneCommand)->after("\n")->toString(), [
+        'ghcr.io/actions/actions-runner:latest',
+        'ghcr.io/acme/runner:v1',
+        'docker:29.8-dind',
+        'docker:28-dind',
+    ]);
+
+    expect(explode("\n", $output))->toBe($removed);
+})->with([
+    'enabled with Docker' => [
+        ['is_enabled' => true, 'docker_mode' => 'dind'],
+        ['rmi ghcr.io/acme/runner:v1', 'rmi docker:28-dind'],
+    ],
+    'enabled without Docker and with a custom image' => [
+        ['is_enabled' => true, 'docker_mode' => 'none', 'runner_image' => 'ghcr.io/acme/runner:v1'],
+        ['rmi ghcr.io/actions/actions-runner:latest', 'rmi docker:29.8-dind', 'rmi docker:28-dind'],
+    ],
+    'disabled' => [
+        ['is_enabled' => false, 'docker_mode' => 'dind'],
+        ['rmi ghcr.io/actions/actions-runner:latest', 'rmi ghcr.io/acme/runner:v1', 'rmi docker:29.8-dind', 'rmi docker:28-dind'],
+    ],
 ]);
