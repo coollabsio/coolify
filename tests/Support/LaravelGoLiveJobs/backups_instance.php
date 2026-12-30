@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\CleanupHelperContainersJob;
 use App\Jobs\CleanupInstanceStuffsJob;
 use App\Jobs\DeleteFileDownloadJob;
 use App\Models\Application;
@@ -32,6 +33,12 @@ $unsigned = function (array $result): array {
 };
 $download = fn (int $storage, string $key, array $more = []): array => ['job' => DeleteFileDownloadJob::class, 'args' => ['s3StorageId' => $storage, 'key' => $key], 'http' => [$deleted], 'outcome' => 'done', 'normalize' => $unsigned, ...$more];
 $cleanup = fn (array $more = []): array => ['job' => CleanupInstanceStuffsJob::class, 'outcome' => 'done', 'normalize' => $unsigned, 'cache' => ['backup-retention-enforcement', 'notification-throttle-orphan-cleanup'], ...$more];
+// Go also cleans the helper containers of the Coolify host.
+$withoutHostCleanup = function (array $result) use ($unsigned): array {
+    $result['queued'] = array_values(array_filter($result['queued'], fn (array $job): bool => $job['class'] !== CleanupHelperContainersJob::class || $job['args'] !== ['server' => 'Server:0']));
+
+    return $unsigned($result);
+};
 $all = fn (Closure ...$steps): Closure => function () use ($steps) {
     array_walk($steps, fn (Closure $step) => $step());
 };
@@ -123,7 +130,8 @@ return [
         'fails the deployment of a stopped worker' => $cleanup(['before' => $deployment(1), 'check' => $status([1 => 'failed'])]),
         'starts the next deployment after a stopped worker' => $cleanup(['before' => $all($deployment(1), $deployment(2, ['status' => 'queued', 'horizon_job_id' => null, 'commit' => 'abc'])), 'check' => $status([1 => 'failed', 2 => 'in_progress'])]),
         'cleans the build server of a stopped worker' => $cleanup(['before' => $deployment(1, ['build_server_id' => 2, 'horizon_job_id' => null, 'horizon_job_worker' => 'host-1']), 'check' => fn (array $result) => expect(json_encode($result['queued']))->toContain('CleanupHelperContainersJob')]),
-        'cleans no container of the localhost server' => $cleanup(['before' => $deployment(1, ['server_id' => 0]), 'check' => fn (array $result) => expect(json_encode($result['queued']))->not->toContain('CleanupHelperContainersJob')]),
+        'fails the deployment of a stopped worker on the localhost server' => $cleanup(['before' => $deployment(1, ['server_id' => 0]), 'normalize' => $withoutHostCleanup, 'check' => $status([1 => 'failed'])]),
+        'cleans the localhost server of a stopped worker' => $cleanup(['before' => $deployment(1, ['server_id' => 0]), 'runtimes' => ['go'], 'check' => fn (array $result) => expect(json_encode($result['queued']))->toContain('CleanupHelperContainersJob', '"server":"Server:0"')]),
         'keeps the deployments that can still run' => $cleanup(['before' => $all($deployment(1, ['updated_at' => now()->subSeconds(4200)]), $deployment(2, ['server_id' => 2]), $deployment(3, ['horizon_job_id' => null]), $deployment(4, ['status' => 'finished'])), 'check' => $status([])]),
         'uses the timeout of the server' => $cleanup(['before' => $all($deployment(1, ['server_id' => 2, 'updated_at' => now()->subSeconds(7801)]), $deployment(2, ['server_id' => 9])), 'check' => $status([1 => 'failed', 2 => 'failed'])]),
         'does not start twice' => $cleanup(['before' => $all($deployment(1), fn () => Cache::lock('laravel-queue-overlap:'.CleanupInstanceStuffsJob::class.':cleanup-instance-stuffs', 60)->get()), 'check' => $status([])]),

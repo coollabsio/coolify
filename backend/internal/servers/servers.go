@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -76,7 +77,84 @@ func ChangeProxyWith(u *apiwrite.Unit, server *models.Server, settings *models.S
 
 // EndpointInUse is Server::sshEndpointInUse(). It checks the servers of all teams.
 func EndpointInUse(u *apiwrite.Unit, ip string, port int64, except *int64) (bool, error) {
+	if _, err := u.Tx.ExecContext(u.Ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", fmt.Sprintf("server_ssh_endpoint:%s:%d", remote.NormalizeIP(ip), port)); err != nil {
+		return false, err
+	}
 	return models.Exists[models.Server](u.Ctx, "ip=$1 AND port=$2 AND ($3::bigint IS NULL OR id<>$3)", remote.NormalizeIP(ip), port, except)
+}
+
+func init() {
+	apiwrite.RegisterHook("subscription", "created", restoreTeamIPs)
+	apiwrite.RegisterHook("subscription", "updated", func(u *apiwrite.Unit, subscription *apiwrite.Record) error {
+		if slices.Contains(subscription.Changed, "stripe_invoice_paid") || slices.Contains(subscription.Changed, "stripe_past_due") {
+			return restoreTeamIPs(u, subscription)
+		}
+		return nil
+	})
+}
+
+// One unavailable address must not prevent a payment or the recovery of another server.
+func restoreTeamIPs(u *apiwrite.Unit, subscription *apiwrite.Record) error {
+	if !apiwrite.Paying(subscription) {
+		return nil
+	}
+	team := apiwrite.Int(subscription.Raw("team_id"))
+	rows, err := u.List("server", "id", `team_id=$1 AND ip_previous IS NOT NULL AND btrim(coalesce(ip,'')) IN `+remote.PlaceholderIPs, team)
+	if err != nil {
+		return err
+	}
+	for _, candidate := range rows {
+		err = u.AsSavepoint(func() error {
+			row, err := u.Load("server", "id=$1 AND team_id=$2", candidate.ID(), team)
+			if err != nil || row == nil {
+				return err
+			}
+			restored, _, err := restorePreviousIP(u, row, false)
+			if err == nil && restored {
+				u.Dispatch(handoff.Job{Class: `App\Jobs\CheckRestoredServerIpJob`, Args: handoff.Args{"server": handoff.Model("Server", row.ID())}})
+			}
+			return err
+		})
+		if err != nil {
+			log.Printf("could not restore the previous address of server %d", candidate.ID())
+		}
+	}
+	return nil
+}
+
+const CannotRestoreIP = "The previous IP address cannot be restored. Set the IP address manually."
+
+// RestorePreviousIP runs on the authorized, locked row. The same endpoint lock protects creation and edits.
+func RestorePreviousIP(u *apiwrite.Unit, row *apiwrite.Record, throttle bool) (*apiwrite.Response, error) {
+	restored, reply, err := restorePreviousIP(u, row, throttle)
+	if !restored && reply == nil && err == nil {
+		return nil, apiwrite.FailMessage(422, CannotRestoreIP)
+	}
+	return reply, err
+}
+
+func restorePreviousIP(u *apiwrite.Unit, row *apiwrite.Record, throttle bool) (bool, *apiwrite.Response, error) {
+	previous := remote.NormalizeIP(row.Text("ip_previous"))
+	if apiwrite.TransferredAway(row) || !(&remote.Server{IP: apiwrite.ServerIP(row)}).HasPlaceholderIP() || (&remote.Server{IP: previous}).HasPlaceholderIP() {
+		return false, nil, nil
+	}
+	id := row.ID()
+	used, err := EndpointInUse(u, previous, apiwrite.ServerPort(row), &id)
+	if err != nil {
+		return false, nil, err
+	}
+	if used {
+		return false, nil, nil
+	}
+	if throttle {
+		if reply, err := ThrottleValidation(u, apiwrite.Int(row.Raw("team_id")), previous); reply != nil || err != nil {
+			return false, reply, err
+		}
+	}
+	if err := row.Fill(apiwrite.M("ip", previous, "validation_logs", nil)); err != nil {
+		return false, nil, err
+	}
+	return true, nil, u.Save(row)
 }
 
 // ThrottleValidation is Server::throttleValidation(): on Coolify Cloud it limits

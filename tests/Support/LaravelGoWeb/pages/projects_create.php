@@ -18,6 +18,8 @@ function networkOf(string $server): string
 function openShop(LaravelGoWebLab $lab): void
 {
     DB::table('server_settings')->update(['is_reachable' => true, 'is_usable' => true]);
+    // It runs on two servers, and Go deploys it only with an image name.
+    DB::table('applications')->where('uuid', 'app-shop')->update(['docker_registry_image_name' => 'registry.example.com/shop']);
     $template = Server::where('name', 'Node 10')->first();
     foreach (['builder' => ['is_build_server' => true, 'server_role' => 'build'], 'swarm' => ['is_swarm_manager' => true], 'gone' => ['is_usable' => false]] as $name => $settings) {
         $server = Server::factory()->create(['uuid' => "create-$name", 'name' => $name, 'ip' => '10.0.9.'.strlen($name), 'description' => null, 'team_id' => $template->team_id, 'private_key_id' => $template->private_key_id]);

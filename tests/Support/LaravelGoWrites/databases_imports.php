@@ -263,6 +263,7 @@ return [
         $call->outside([['match' => 'df -Pk', 'stdout' => "x\n/dev/a 1 1 5"]]);
         $import($f->database, $body, 507);
         $call->outside([['match' => 'scp', 'exit_code' => 1, 'stderr' => 'lost'], ...$room]);
+        $call->differs('ssh'); // An intended difference: Go also deletes the part of the file that can be on the server.
         $import($f->database, $body, 500);
         $call->files(null);
 

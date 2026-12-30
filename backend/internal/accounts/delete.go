@@ -2,7 +2,6 @@ package accounts
 
 import (
 	"errors"
-	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -178,32 +177,24 @@ func leaveAfter(u *apiwrite.Unit, teams []membership, step teamStep, user int64)
 }
 
 // DeleteOwn deletes the user of the session (DeleteUserAccount) and writes the audit event of the page. PHP writes all events
-// after the transaction, with the user as it was. teamPurged tells that the session no longer has its team. PHP keeps a team
-// that it only deleted, because the team of the session is in the cache.
-func DeleteOwn(u *apiwrite.Unit, id, sessionTeam, cancelled int64) (teamPurged bool, err error) {
+// after the transaction, with the user as it was, but without a team, because the user has none anymore.
+func DeleteOwn(u *apiwrite.Unit, id, cancelled int64) error {
 	var name, email string
 	var last int64
 	if err := u.Tx.QueryRowContext(u.Ctx, `SELECT name,email,(SELECT COALESCE(MAX(id),0) FROM audit_events) FROM users WHERE id=$1`, id).Scan(&name, &email, &last); err != nil {
-		return false, err
+		return err
 	}
-	teams, err := memberships(u, id)
-	if err != nil {
-		return false, err
-	}
-	teamPurged = slices.ContainsFunc(teams, func(m membership) bool { return m.team == sessionTeam && m.alone && m.role == "owner" })
 	if err := u.InTransaction(func() error { return deleteOwn(u, id, cancelled) }); err != nil {
-		return false, err
+		return err
 	}
 	if err := u.Audit("ui.user.account_deleted", apiwrite.M("resource", "user")); err != nil {
-		return false, err
+		return err
 	}
-	if teamPurged {
-		if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE audit_events SET team_id=NULL WHERE id>$1 AND event='ui.user.account_deleted'`, last); err != nil {
-			return false, err
-		}
+	if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE audit_events SET team_id=NULL WHERE id>$1 AND event='ui.user.account_deleted'`, last); err != nil {
+		return err
 	}
-	_, err = u.Tx.ExecContext(u.Ctx, `UPDATE audit_events SET actor_id=$1,actor_name=$2,actor_email=$3 WHERE id>$4 AND actor_type IN ('user','system') AND actor_id IS NULL`, id, name, email, last)
-	return teamPurged, err
+	_, err := u.Tx.ExecContext(u.Ctx, `UPDATE audit_events SET actor_id=$1,actor_name=$2,actor_email=$3 WHERE id>$4 AND actor_type IN ('user','system') AND actor_id IS NULL`, id, name, email, last)
+	return err
 }
 
 func deleteOwn(u *apiwrite.Unit, id, cancelled int64) error {

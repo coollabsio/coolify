@@ -1052,6 +1052,8 @@ class LocalFileVolume extends BaseModel
                         // Like the parser: the value of the variable, or the saved default path (keepSavedComposeBindSource()).
                         $sources = [$parsedVolume['source']?->value()];
                         if (str_contains($volume, '${')) {
+                            // A `${VAR}` without a default is no saved path: a storage with that name is from an unresolved long-syntax bind.
+                            $sources = array_filter($sources, fn (?string $source): bool => $source !== null && sourceIsLocal(str($source)));
                             foreach ($previewModes as $isPreview) {
                                 $variables[(int) $isPreview] ??= composeVolumeSourceVariables($composeResource, $isPreview);
                                 $sources[] = resolveComposeVolumeSourceVariables($parsedVolume['source']->value(), $variables[(int) $isPreview]);

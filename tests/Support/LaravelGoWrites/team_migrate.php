@@ -97,7 +97,7 @@ return [
 
         // With a copy of the data, the last job of the chain moves the resource.
         $here = ['match' => 'docker volume inspect', 'stdout' => '__COOLIFY_VOLUME_PRESENT__'];
-        $call->outside(ssh: [$here, ['match' => 'docker ps', 'stdout' => json_encode(['Names' => 'store-application-1', 'Labels' => 'coolify.applicationId=1', 'State' => 'running'])]]);
+        $call->outside(ssh: [$here, ['match' => 'docker ps', 'stdout' => json_encode(['ID' => 'one', 'Names' => 'store-application-1', 'Labels' => 'coolify.applicationId=1', 'State' => 'running'])]]);
         $call('POST', $url('application'), $there, 200);
         $call('POST', $url('service'), $there, 200);
         $call('POST', $url('database', 'store-redis'), $there, 200, 'write');

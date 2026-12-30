@@ -34,6 +34,16 @@
     let keepOwners = $state(false);
     let restoreMysqlUsers = $state(false);
     let sqliteDatabase = $state<string | null>(untrack(() => form.sqliteDatabase));
+    let postgresDatabase = $state('');
+    let createDatabase = $state(false);
+    const target = $derived(!dumpAll && ['standalone-postgresql', 'postgresql'].includes(dbType) ? postgresDatabase.trim() || null : null);
+    const restoreActions = $derived(dumpAll
+        ? ['The backup replaces all databases on this database server.']
+        : [
+            'The backup is restored into ' + (target || sqliteDatabase || 'the configured database') + '.',
+            ...(target && createDatabase ? ['Coolify creates the database if it does not exist.'] : []),
+            ...(replaceExisting ? ['The backup replaces existing data.'] : []),
+        ]);
     let command = $state(untrack(() => form.command));
     let showCommand = $state(false);
 
@@ -71,7 +81,7 @@
     })));
 
     function options(): DatabaseImportOptions {
-        return { dumpAll, replaceExisting, keepOwners, restoreMysqlUsers, sqliteDatabase };
+        return { dumpAll, replaceExisting, keepOwners, restoreMysqlUsers, sqliteDatabase, postgresDatabase: target, createDatabase: !!target && createDatabase };
     }
 
     // ImportForm::refreshRestoreCommandText() after each option change.
@@ -343,6 +353,14 @@
                 {/if}
                 {#if ['standalone-postgresql', 'postgresql'].includes(dbType) && !dumpAll}
                     <div class="max-w-sm">
+                        <Input id="postgresDatabase" label="Restore into database" placeholder="POSTGRES_DB"
+                            bind:value={postgresDatabase} disabled={!canUpdate} onchange={() => void refreshCommand()} />
+                    </div>
+                    {#if target}
+                        <Checkbox id="createDatabase" label="Create the database if it does not exist" checked={createDatabase} disabled={!canUpdate}
+                            onchange={(checked) => { createDatabase = checked; void refreshCommand(); }} />
+                    {/if}
+                    <div class="max-w-sm">
                         <Checkbox id="replaceExisting" label="Replace objects that already exist" checked={replaceExisting} disabled={!canUpdate}
                             helper="Archive backups: drops matching tables, functions, types, and other PostgreSQL objects before restoring them. SQL backups: recreates the database before the restore."
                             onchange={(checked) => { replaceExisting = checked; void refreshCommand(); }} />
@@ -375,6 +393,14 @@
                     </div>
                 {/if}
                 {#if dbType === 'standalone-mongodb'}
+                    <div class="max-w-sm">
+                        <Input id="postgresDatabase" label="Restore into database" placeholder="POSTGRES_DB"
+                            bind:value={postgresDatabase} disabled={!canUpdate} onchange={() => void refreshCommand()} />
+                    </div>
+                    {#if target}
+                        <Checkbox id="createDatabase" label="Create the database if it does not exist" checked={createDatabase} disabled={!canUpdate}
+                            onchange={(checked) => { createDatabase = checked; void refreshCommand(); }} />
+                    {/if}
                     <div class="max-w-sm">
                         <Checkbox id="replaceExisting" label="Replace collections that already exist" checked={replaceExisting} disabled={!canUpdate}
                             helper="Drops each collection from the backup before restoring it. Without this option, documents that already exist are skipped."
@@ -473,7 +499,7 @@
                                 {/if}
                             </div>
                             <div class="shrink-0">
-                                <ModalConfirmation title="Restore Database from File?" buttonTitle="Restore from file" isErrorButton
+                                <ModalConfirmation title="Restore Database from File?" buttonTitle="Restore from file" isErrorButton actions={restoreActions}
                                     onsubmit={(payload) => run('file', payload)} />
                             </div>
                         </div>
@@ -507,7 +533,7 @@
                                 <p class="mt-0.5 text-[11px] text-neutral-500 dark:text-fg-faint">{s3SizeText}</p>
                             </div>
                             <div class="shrink-0">
-                                <ModalConfirmation title="Restore Database from Storage?" buttonTitle="Restore from storage" isErrorButton
+                                <ModalConfirmation title="Restore Database from Storage?" buttonTitle="Restore from storage" isErrorButton actions={restoreActions}
                                     onsubmit={(payload) => run('s3', payload)} />
                             </div>
                         </div>

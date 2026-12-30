@@ -234,6 +234,18 @@ func restartApplication(p *Page) (outcome, error) {
 	if err := p.Authorize("deploy"); err != nil {
 		return outcome{}, err
 	}
+	host, err := p.Host()
+	if err != nil {
+		return outcome{}, err
+	}
+	if host == nil {
+		destination, err := cloneresource.DestinationOf(p.Unit, p.Record)
+		text := noServer
+		if destination != nil {
+			text = `Attempt to read property "id" on null`
+		}
+		return outcome{toasts: []Toast{{"error", "Error", phpvalue.EscapeHTML(text)}}}, err
+	}
 	return p.queueDeployment(deployqueue.Request{RestartOnly: true}, "success")
 }
 
@@ -411,6 +423,7 @@ func restartPlan(p *Page) (outcome, error) {
 		return outcome{}, err
 	}
 	builds, reasons := false, []any{}
+	var outdated any
 	if p.Record.Text("build_pack") != "dockerimage" {
 		change, err := application.PendingChange(p.Unit, p.Record)
 		if err != nil {
@@ -420,8 +433,38 @@ func restartPlan(p *Page) (outcome, error) {
 			reasons = found
 		}
 		builds = change.RequiresBuild()
+		if !builds {
+			app, err := models.Of[models.Application](p.Record)
+			if err != nil {
+				return outcome{}, err
+			}
+			commit, err := deployqueue.RestartCommit(p.Unit, app)
+			if err != nil {
+				return outcome{}, err
+			}
+			if commit == "" {
+				commit = app.GitCommitSha
+			}
+			if commit == "" {
+				commit = "HEAD"
+			}
+			host, err := p.destinationHost()
+			if err != nil {
+				return outcome{}, err
+			}
+			if host != nil {
+				reason, err := application.OutdatedImageReason(p.Unit, p.Record, commit, host.ID)
+				if err != nil {
+					return outcome{}, err
+				}
+				if reason != "" {
+					builds = true
+					outdated = reason
+				}
+			}
+		}
 	}
-	return answer("restartPlan", inertia.P("builds", builds, "reasons", reasons))
+	return answer("restartPlan", inertia.P("builds", builds, "reasons", reasons, "outdatedImageReason", outdated))
 }
 
 func reopen(p *Page) (outcome, error) {

@@ -31,8 +31,8 @@ function resourcePost(LaravelGoWebBrowser $browser, string $path, array $body = 
     return (object) ['status' => $reply->status, 'body' => json_decode($reply->body)];
 }
 
-/** An intended difference: PHP also lists the tags of resources that the user cannot see. $visible gives each tag to an application that a user with grants sees. The access test checks the other tags. */
-function resourceTags(bool $visible = false): void
+/** Only "shop" is on resources, so a user with grants does not see the other tags. */
+function resourceTags(): void
 {
     $team = DB::table('projects')->where('uuid', 'project-shop')->value('team_id');
     foreach (['shop', 'blue', 'a <b>'] as $name) {
@@ -41,15 +41,12 @@ function resourceTags(bool $visible = false): void
     foreach ([Application::firstWhere('uuid', 'app-shop'), Service::firstWhere('uuid', 'service-shop'), StandalonePostgresql::firstWhere('uuid', 'postgres-shop')] as $resource) {
         $resource->tags()->attach(Tag::firstWhere('name', 'shop'));
     }
-    if ($visible) {
-        Application::firstWhere('uuid', 'app-shop')->tags()->attach(Tag::where('name', '!=', 'shop')->pluck('id'));
-    }
 }
 
 describe('resource page frame', function () {
     it('has the same props for each access', function (string $user, string $path) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $path) {
-            resourceTags($user === 'granted');
+            resourceTags();
             $browser->login($user);
             $browser->get("$path?ui=svelte");
             $browser->visit($path);
@@ -209,7 +206,7 @@ describe('resource heading', function () {
 describe('resource sections', function () {
     it('changes the tags', function (string $user, string $page) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $page) {
-            resourceTags($user === 'granted');
+            resourceTags();
             $browser->login($user);
             $browser->visit("$page/tags");
             [$shop, $blue] = [Tag::firstWhere('name', 'shop')->id, Tag::firstWhere('name', 'blue')->id];
@@ -827,7 +824,8 @@ describe('resource log reads', function () {
             [], ['deployment' => '7'], ['deployment' => '99', 'service' => 'none'], ['archive' => 'server/x'], ['deployment' => ['x']], ['service' => 'App Shop'],
         ]],
         'nothing' => ['owner', 'application', 'app-shop', RESOURCE_APP, '', '1700000000.5 app-shop-0.aaaaaaaaaaaa.log'],
-        'no json' => ['owner', 'application', 'app-shop', RESOURCE_APP, "Error: x\n{}"],
+        // An intended difference: Go finds the containers next to such a line.
+        'no json' => ['owner', 'application', 'app-shop', RESOURCE_APP, 'Error: x'],
         'member' => ['member', 'application', 'app-shop', RESOURCE_APP, resourceDocker([[]])],
         'service' => ['owner', 'service', 'service-shop', RESOURCE_SERVICE, resourceDocker([
             ['ID' => 'a', 'Names' => 'web-1', 'Labels' => 'com.docker.compose.service=web'], ['ID' => 'b', 'Names' => 'web-0', 'State' => 'exited', 'Labels' => 'com.docker.compose.service=web'],

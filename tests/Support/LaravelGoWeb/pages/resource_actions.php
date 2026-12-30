@@ -351,13 +351,12 @@ describe('clone of a resource with its data', function () {
             // This user can change the resource and cannot read the variables of the team.
             DB::table('team_user')->where('user_id', $lab->ids['users']['granted'])->where('team_id', $lab->ids['teams']['bakery'])->update(['access' => json_encode([['scope' => 'project', 'uuid' => 'project-shop', 'levels' => ['write']]])]);
             $browser->random([...ACTIONS_WEBHOOKS, 'uuid', 'redirect', 'custom_labels', 'fqdn', 'config_hash', 'container_name'], false)->login('granted');
-            $browser->onlyRefusals($type !== 'application');
+            $browser->onlyRefusals();
             $answer = actionsPost($browser, "$page/resource-operations/clone", ['destinationUuid' => 'network-ten']);
 
             return [$answer, DB::table((new $class)->getTable())->where('name', 'like', '%clone%')->count()];
         });
-        // The clone of an application copies the variables without the check of their references.
-        expect(actionsToast($answer))->toBe($type === 'application' ? null : ['error', 'Error', 'You cannot reference the shared variable team.LOCKED, because you cannot read its value.'])->and($left)->toBe(1);
+        expect(actionsToast($answer))->toBe(['error', 'Error', 'You cannot reference the shared variable team.LOCKED, because you cannot read its value.'])->and($left)->toBe($type === 'application' ? 0 : 1);
     })->with(ACTIONS_PAGES);
 
     it('refuses a clone into another project whose variables the user cannot read', function (string $type, string $uuid, string $page) {
@@ -452,6 +451,7 @@ describe('start of a resource', function () {
             } else {
                 DB::table('servers')->where('name', 'Node 10')->update(['deleted_at' => now()]);
             }
+            $type === 'application' && actionsState($table, $uuid, ['docker_registry_image_name' => 'registry.example.com/shop']); // It runs on two servers.
             $browser->login();
             $browser->onlyRefusals();
 

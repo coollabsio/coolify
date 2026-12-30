@@ -95,7 +95,7 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 	commit := r.Commit
 	if r.RestartOnly && apiwrite.Blank(commit) && r.PullRequest == 0 {
 		var err error
-		if commit, err = restartCommit(u, app); err != nil {
+		if commit, err = RestartCommit(u, app); err != nil {
 			return Result{}, err
 		}
 	}

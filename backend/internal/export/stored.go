@@ -73,6 +73,9 @@ func (r Reader) Resources(environment int64) ([]Stored, error) {
 	return all, nil
 }
 
+// Storages includes the default volumes omitted from an export.
+func (r Reader) Storages(s Stored) (*phpvalue.Map, error) { return r.x.storages(s.r, s.Class(), true) }
+
 // Read is the read() of the adapter, with values as json_decode() gives them.
 func (r Reader) Read(s Stored) (*phpvalue.Map, error) {
 	value, err := r.x.read(s.r)

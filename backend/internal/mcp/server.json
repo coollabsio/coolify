@@ -2062,7 +2062,7 @@
                             "path": "databases/{uuid}/imports",
                             "ability": "deploy",
                             "confirm": true,
-                            "description": "import a backup into the database, can overwrite data (data: source s3 | server, s3_storage_uuid, path, dump_all, replace_existing, keep_owners, restore_mysql_users, sqlite_database); check progress with get_database_import"
+                            "description": "import a backup into the database, can overwrite data (data: source s3 | server, s3_storage_uuid, path, dump_all, replace_existing, keep_owners, restore_mysql_users, sqlite_database, postgres_database, create_database); check progress with get_database_import"
                         }
                     ]
                 ],
@@ -2266,7 +2266,7 @@
                             "path": "services/{uuid}/databases/{database_uuid}/imports",
                             "ability": "deploy",
                             "confirm": true,
-                            "description": "import a backup into a service database, can overwrite data (data: source s3 | server, s3_storage_uuid, path, dump_all, replace_existing, keep_owners, restore_mysql_users); check progress with get_database_import"
+                            "description": "import a backup into a service database, can overwrite data (data: source s3 | server, s3_storage_uuid, path, dump_all, replace_existing, keep_owners, restore_mysql_users, postgres_database, create_database); check progress with get_database_import"
                         }
                     ]
                 ],
@@ -3364,7 +3364,7 @@
             "definition": {
                 "name": "manage_server",
                 "title": "Manage Server",
-                "description": "Add, update, delete, or validate a server of the authenticated team, and read or change its Sentinel settings. Requires write ability, and delete ability for delete; changing proxy_type, deleting with force or delete_from_provider, validating with install, and update_sentinel also need deploy. get_sentinel needs read. Same validation and permissions as the REST API.",
+                "description": "Add, update, delete, or validate a server of the authenticated team, restore its previous IP, and read or change its Sentinel settings. Requires write ability, and delete ability for delete; changing proxy_type, deleting with force or delete_from_provider, validating with install, and update_sentinel also need deploy. get_sentinel needs read. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Server",
                     "readOnlyHint": false,
@@ -3428,6 +3428,15 @@
                             "path": "servers/{uuid}/sentinel",
                             "ability": "write",
                             "description": "change Sentinel settings, needs deploy ability too (data: is_build_server_sentinel_enabled turns Sentinel on or off on a build server, is_metrics_enabled, is_sentinel_debug_enabled, sentinel_metrics_refresh_rate_seconds, sentinel_metrics_history_days, sentinel_push_interval_seconds, sentinel_custom_url, traffic_*, is_geoip_enabled, geoip_refresh_days, traffic_ip_mode)"
+                        }
+                    ],
+                    [
+                        "restore_previous_ip",
+                        {
+                            "method": "POST",
+                            "path": "servers/{uuid}/previous-ip/restore",
+                            "ability": "write",
+                            "description": "put back the IP that Coolify replaced with a placeholder because the server stayed unreachable, then start a server validation"
                         }
                     ]
                 ],

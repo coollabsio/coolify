@@ -105,6 +105,8 @@ function authzMatrixBuildRecord(string $name, array $record, array $world): mixe
                 'status' => $record['status'],
             ]);
             foreach ($record['additional_destinations'] ?? [] as $additional) {
+                // Go deploys an application on several servers only with an image name.
+                $application->forceFill(['docker_registry_image_name' => 'registry.example.com/shop'])->saveQuietly();
                 $application->additional_servers()->attach($world[$additional]->server_id, ['standalone_docker_id' => $world[$additional]->id]);
             }
             if (isset($record['successful_deployment_commit'])) {

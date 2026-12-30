@@ -80,6 +80,10 @@ it('gives the results of the authorization matrix', function () {
             LaravelGoWorkers::report($matrix['fixture']['records']['worker_host']['value']);
             [$actor, $target, $isApi] = [$actors[$name], authzMatrixPath($path, $world), str_starts_with($path, '/api/')];
             $body = authzMatrixBody($operation['body'] ?? [], $actor, $world);
+            if ($method === 'GET' && $body !== []) {
+                // A browser sends the fields of a GET request in the address. Laravel also reads them from a JSON body.
+                [$target, $body] = ["$target?".http_build_query($body), []];
+            }
             $reply = $isApi ? $instance->api($actor['token'], $method, $target, $body) : $instance->web($actor['user'] === null ? null : $name, $method, $target, $body);
             $actual = authzMatrixOutcome($reply->getStatusCode(), $reply->getHeaderLine('Location') ?: null, (string) $reply->getBody(), $operation, $isApi ? 'api' : 'page');
             if ($actual !== (string) $expected) {

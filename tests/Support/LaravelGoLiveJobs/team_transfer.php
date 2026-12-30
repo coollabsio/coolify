@@ -28,6 +28,8 @@ return (function (): array {
             // In its own scope, because the file has variables with the same names.
             (fn (): Closure => (require __DIR__.'/team.php')['seed'])()();
             Team::findOrFail(0)->webhookNotificationSettings->update(['webhook_enabled' => true, 'webhook_url' => 'https://hooks.example.com/root']);
+            // The application has an additional server. Go deploys it there only with an image name.
+            DB::table('applications')->update(['docker_registry_image_name' => 'registry.example.com/acme/app']);
         },
         'cases' => [
             'move: copies each volume and then moves an application' => $transfer('Application', [$volume(1), $path], [

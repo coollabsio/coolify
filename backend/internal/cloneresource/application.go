@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/deployqueue"
+	"app/internal/envvars"
 	"app/internal/phpvalue"
 	"app/models"
 )
@@ -59,7 +60,17 @@ func Application(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 	}
 	c := &copier{Unit: u, Request: r, clone: u.Replicate(source, "docker_compose", "config_key",
 		"manual_webhook_secret_github", "manual_webhook_secret_gitlab", "manual_webhook_secret_bitbucket", "manual_webhook_secret_gitea")}
-	if err := c.save(c.clone, c.place(values)); err != nil {
+	if err := c.clone.Fill(c.place(values)); err != nil {
+		return nil, err
+	}
+	variables, err := c.children("environment_variable", "resourceable", source, "id")
+	if err != nil {
+		return nil, err
+	}
+	if err := c.authorizeReferences(variables); err != nil {
+		return nil, err
+	}
+	if err := c.Save(c.clone); err != nil {
 		return nil, err
 	}
 	if labels {
@@ -94,7 +105,7 @@ func Application(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 	if err := c.files(source, c.clone); err != nil {
 		return c.clone, err
 	}
-	if err := c.applicationVariables(); err != nil {
+	if err := c.applicationVariables(variables); err != nil {
 		return c.clone, err
 	}
 	return c.clone, c.dnsRecords()
@@ -122,16 +133,35 @@ func (c *copier) settings(source []*apiwrite.Record) error {
 	return c.save(c.Replicate(source[0]), values)
 }
 
-// applicationVariables copies the variables without their model events, which would copy each one to the previews. So it
-// does not check their shared variables: a request that clones into an existing other environment calls AuthorizeMove first.
-func (c *copier) applicationVariables() error {
+// authorizeReferences checks the shared variables of the source against the place of the clone, before anything is saved.
+// applicationVariables copies the variables without their model events, so it cannot check them.
+func (c *copier) authorizeReferences(variables []*apiwrite.Record) error {
+	owner, err := envvars.OwnerOf(c.Unit, c.clone)
+	if err != nil {
+		return err
+	}
+	for _, preview := range []bool{false, true} {
+		for _, variable := range variables {
+			if apiwrite.Bool(variable.Raw("is_preview")) != preview {
+				continue
+			}
+			value, err := envvars.RecordValue(c.Unit, variable)
+			if err != nil {
+				return err
+			}
+			if err := owner.AuthorizeReferences("", phpvalue.OrEmpty(value), "value", envvars.AllowWithoutUser); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// applicationVariables copies the variables without their model events, which would copy each one to the previews.
+func (c *copier) applicationVariables(list []*apiwrite.Record) error {
 	class := c.clone.Model.Class
 	if _, err := c.Tx.ExecContext(c.Ctx, `DELETE FROM environment_variables WHERE resourceable_type=$1 AND resourceable_id=$2
  AND key IN (SELECT key FROM environment_variables WHERE resourceable_type=$1 AND resourceable_id=$3)`, class, c.clone.ID(), c.Source.ID()); err != nil {
-		return err
-	}
-	list, err := c.children("environment_variable", "resourceable", c.Source, "id")
-	if err != nil {
 		return err
 	}
 	for _, preview := range []bool{false, true} {

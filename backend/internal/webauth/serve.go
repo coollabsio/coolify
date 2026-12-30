@@ -240,6 +240,9 @@ func (c *Context) stateful(handler Handler) (*Response, error) {
 		}
 		limits = header
 	}
+	if refused, err := c.authenticateSession(); refused != nil || err != nil {
+		return refused, err
+	}
 	response, err := c.page(handler)
 	if err != nil {
 		if response, err = c.fail(err); err != nil {

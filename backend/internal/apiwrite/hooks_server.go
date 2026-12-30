@@ -168,6 +168,9 @@ func serverSaving(_ *Unit, rec *Record) error {
 	if err := rec.Set("ip", phpvalue.StrTrim(ip)); err != nil || !changed {
 		return err
 	}
+	if (&remote.Server{IP: previous}).HasPlaceholderIP() {
+		return nil
+	}
 	return rec.Set("ip_previous", previous)
 }
 

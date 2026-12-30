@@ -55,7 +55,7 @@ func (c *cleanupRun) removeApplicationImages(ctx context.Context, applications [
 			used = append(used, image)
 		}
 	}
-	if out, err = c.run(ctx, "docker images --format '{{.Repository}}#{{.Tag}}#{{.CreatedAt}}#{{.Digest}}#{{.ID}}' --digests 2>/dev/null || true"); err != nil {
+	if out, err = c.run(ctx, "docker images -a --format '{{.Repository}}#{{.Tag}}#{{.CreatedAt}}#{{.Digest}}#{{.ID}}' --digests 2>/dev/null || true"); err != nil {
 		return nil, err
 	}
 	images := readImages(out.Text)

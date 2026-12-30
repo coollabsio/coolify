@@ -73,9 +73,7 @@ return [
         $call('POST', $path, [...$valid, 'html_url' => 'https://api.example.ghe.com', 'api_url' => 'https://api.example.com/v3/'], 201, 'writeSensitive');
 
         $call('PATCH', "$path/$f->otherGithub", ['name' => 'x'], 404);
-        $call->mayLog('/github-apps');
-        $call('PATCH', "$path/abc", ['name' => 'x'], 500);
-        $call->mayLog();
+        $call('PATCH', "$path/abc", ['name' => 'x'], 404);
         $call('PATCH', "$path/$f->shared", ['name' => 'x'], 403);
         $call('PATCH', "$path/$f->rootGithub", ['name' => 'x'], 200, 'instance');
         $call('PATCH', "$path/$f->github", null);

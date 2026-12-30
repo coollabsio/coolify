@@ -2,11 +2,13 @@
 package access
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -50,7 +52,10 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 		apipage.Write(w, code, body)
 		return Principal{}, false
 	}
-	const unavailable = "Service unavailable."
+	failed := func(err error) (Principal, bool) {
+		logFailure(err)
+		return deny(503, unavailable)
+	}
 	unauthenticated := func() (Principal, bool) {
 		if r.URL.Path != mcpPath {
 			effects.audit(r, db, cloud, nil, "unauthenticated", "Auth Unauthenticated", map[string]any{
@@ -93,7 +98,7 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 		return unauthenticated()
 	}
 	if err != nil {
-		return deny(503, unavailable)
+		return failed(err)
 	}
 	if touch && effects != nil && effects.Writer != nil {
 		// Sanctum touches the token before throttling. Avoid repeat writes in the same second.
@@ -104,7 +109,7 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
  WHERE id=$1 AND token=$2
  AND (last_used_at IS NULL OR last_used_at < date_trunc('second', CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))`, p.TokenID, digest)
 		if err != nil {
-			return deny(503, unavailable)
+			return failed(err)
 		}
 	}
 	// PHP throttles authenticated requests before checking membership and abilities.
@@ -127,7 +132,7 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 	var allowed bool
 	p.Layers, allowed, err = p.visibility(r.Context(), db, role.String, levels, tokenScopes, memberAccess)
 	if err != nil {
-		return deny(503, unavailable)
+		return failed(err)
 	}
 	if !allowed {
 		effects.audit(r, db, cloud, &p, "token_exceeds_access", "Auth Token Exceeds Access", map[string]any{
@@ -179,6 +184,15 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 	return p, true
 }
 
+const unavailable = "Service unavailable."
+
+// logFailure tells the administrator why requests get a 503. A caller that went away is no failure.
+func logFailure(err error) {
+	if !errors.Is(err, context.Canceled) {
+		log.Printf("api: the access check failed: %v", err)
+	}
+}
+
 func instanceDenial(r *http.Request, db *sql.DB, requireEnabled bool) (int, string) {
 	var enabled bool
 	var ips, trusted string
@@ -186,7 +200,8 @@ func instanceDenial(r *http.Request, db *sql.DB, requireEnabled bool) (int, stri
  SELECT is_api_enabled, COALESCE(allowed_ips,''), COALESCE(trusted_proxies,'')
  FROM instance_settings WHERE id = 0`).Scan(&enabled, &ips, &trusted)
 	if err != nil {
-		return 503, "Service unavailable."
+		logFailure(err)
+		return 503, unavailable
 	}
 	if requireEnabled && !enabled {
 		return 403, disabledMessage

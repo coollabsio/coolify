@@ -61,6 +61,21 @@ $maintained = fn (string $proxy): Closure => function () use ($proxy): void {
     DB::table('applications')->update(['is_maintenance_enabled' => true]);
     DB::table('services')->update(['is_maintenance_enabled' => true]);
 };
+// An intended difference: after Go cancelled the deployments of a deleted application, it also starts the deployment of
+// another application that waits on the Coolify host. PHP leaves out the server with the ID 0. So no other application
+// waits there in the cases for both runtimes, and 'starts the deployment that waits on the Coolify host' shows the difference.
+$alone = fn (int $application, ?Closure $before = null): Closure => function () use ($application, $before): void {
+    DB::table('application_deployment_queues')->where('status', 'queued')->where('server_id', 0)->where('application_id', '<>', (string) $application)->delete();
+    if ($before) {
+        $before();
+    }
+};
+// An intended difference: Go tells the team that the configuration folder stays, because the UUID is not valid. PHP tells nobody.
+$untold = function (array $result) use ($unsigned): array {
+    $result['queued'] = array_values(array_filter($result['queued'], fn (array $job): bool => ! str_contains(json_encode($job), 'The configuration folder was not deleted, because the UUID of the resource is not valid.')));
+
+    return $unsigned($result);
+};
 $trashed = fn (int $id): Closure => fn () => DB::table('servers')->where('id', $id)->update(['deleted_at' => now()]);
 $databases = [
     'StandalonePostgresql' => ['standalone_postgresqls', ['postgres_password' => 'a']],
@@ -299,7 +314,7 @@ return [
 
         ...array_map(fn (array $case): array => ['job' => DeleteResourceJob::class, 'outcome' => 'done', ...$case], [
             'removes the maintenance route of a service' => ['args' => $delete('Service', 1), 'before' => $maintained('TRAEFIK')],
-            'removes the maintenance route of an application on two servers' => ['args' => $delete('Application', 3), 'before' => $maintained('CADDY')],
+            'removes the maintenance route of an application on two servers' => ['args' => $delete('Application', 3), 'before' => $alone(3, $maintained('CADDY'))],
             'deletes a service whose maintenance route stays' => ['args' => $delete('Service', 2), 'before' => $maintained('CADDY'), 'ssh' => [['match' => 'error-pages', ...$refused]]],
             'keeps the maintenance route of a service that is deleted only from Coolify' => ['args' => $delete('Service', 1, $fromCoolifyOnly), 'before' => $maintained('TRAEFIK'), 'check' => fn (array $result) => expect($result['outside']['ssh'])->toBe([])],
         ]),
@@ -339,6 +354,7 @@ return [
         'deletes an application with its builds, previews and backups' => [
             'job' => DeleteResourceJob::class,
             'args' => $delete('Application', 1, $everything),
+            'before' => $alone(1),
             'ssh' => [$containers, ['match' => 'name=deployment-1-in_progress', 'stdout' => "deployment-1-in_progress-0\n"]],
             'outcome' => 'done',
             'check' => function (array $result) use ($ssh) {
@@ -351,6 +367,7 @@ return [
         'deletes an application on two servers' => [
             'job' => DeleteResourceJob::class,
             'args' => $delete('Application', 3),
+            'before' => $alone(3),
             'ssh' => [$containers, ['match' => 'name=deployment-3-in_progress', 'stdout' => "deployment-3-in_progress-0\n"]],
             'outcome' => 'done',
             'check' => fn (array $result) => expect($ssh($result))->toContain('192.0.2.10', '192.0.2.11'),
@@ -358,18 +375,19 @@ return [
         'skips the additional server where the stop failed' => [
             'job' => DeleteResourceJob::class,
             'args' => $delete('Application', 3),
+            'before' => $alone(3),
             'ssh' => [['match' => 'docker ps', 'host' => '192.0.2.11', ...$refused], $containers],
             'outcome' => 'done',
             'check' => fn (array $result) => expect(json_encode($result['queued']))->toContain('could not be stopped on server'),
         ],
         'deletes an application on a server that is not usable' => ['job' => DeleteResourceJob::class, 'args' => $delete('Application', 4, $everything), 'outcome' => 'done', 'check' => $gone('applications', 4)],
         'deletes an application on a swarm' => ['job' => DeleteResourceJob::class, 'args' => $delete('Application', 5), 'outcome' => 'done', 'check' => $gone('applications', 5)],
-        'keeps the volumes, networks and files of an application' => ['job' => DeleteResourceJob::class, 'args' => $delete('Application', 1, $nothing), 'ssh' => [$containers], 'outcome' => 'done', 'check' => fn (array $result) => expect($ssh($result))->not->toContain('volume rm')->not->toContain('rm -rf')],
+        'keeps the volumes, networks and files of an application' => ['job' => DeleteResourceJob::class, 'args' => $delete('Application', 1, $nothing), 'before' => $alone(1), 'ssh' => [$containers], 'outcome' => 'done', 'check' => fn (array $result) => expect($ssh($result))->not->toContain('volume rm')->not->toContain('rm -rf')],
         'deletes an application only from Coolify' => ['job' => DeleteResourceJob::class, 'args' => $delete('Application', 1, $fromCoolifyOnly), 'outcome' => 'done', 'check' => $gone('applications', 1)],
         'deletes an application in the trash when a command in the middle fails' => [
             'job' => DeleteResourceJob::class,
             'args' => $delete('Application', 1),
-            'before' => fn () => DB::table('applications')->where('id', 1)->update(['deleted_at' => now()]),
+            'before' => $alone(1, fn () => DB::table('applications')->where('id', 1)->update(['deleted_at' => now()])),
             'ssh' => [$containers, ['match' => 'docker stop', ...$refused]],
             'outcome' => 'done',
             'check' => $gone('applications', 1),
@@ -377,9 +395,28 @@ return [
         'never deletes a parent folder for an application with an unsafe uuid' => [
             'job' => DeleteResourceJob::class,
             'args' => $delete('Application', 1),
-            'before' => fn () => DB::table('applications')->where('id', 1)->update(['uuid' => '..']),
+            'before' => $alone(1, fn () => DB::table('applications')->where('id', 1)->update(['uuid' => '..'])),
+            'normalize' => $untold,
             'outcome' => 'done',
             'check' => fn (array $result) => expect($ssh($result))->not->toContain('rm -rf'),
+        ],
+        'tells the team about a configuration folder that stays' => [
+            'job' => DeleteResourceJob::class,
+            'args' => $delete('Application', 1),
+            'before' => $alone(1, fn () => DB::table('applications')->where('id', 1)->update(['uuid' => '..'])),
+            'outcome' => 'done',
+            'runtimes' => ['go'],
+            'check' => fn (array $result) => expect($ssh($result))->toContain("volume rm -f 'application-1-data'")->not->toContain('rm -rf')
+                ->and(json_encode($result['queued']))->toContain('The configuration folder was not deleted, because the UUID of the resource is not valid.'),
+        ],
+        'starts the deployment that waits on the Coolify host' => [
+            'job' => DeleteResourceJob::class,
+            'args' => $delete('Application', 1),
+            'ssh' => [$containers],
+            'outcome' => 'done',
+            'runtimes' => ['go'],
+            'check' => fn (array $result) => expect($result['rows']['application_deployment_queues']['changed'][9]['status'])->toBe(['queued', 'in_progress'])
+                ->and(json_encode($result['queued']))->toContain('"class":"App\\\\Jobs\\\\ApplicationDeploymentJob"', '"application_deployment_queue_id":9'),
         ],
 
         'deletes a preview with its volumes, files and builds' => [

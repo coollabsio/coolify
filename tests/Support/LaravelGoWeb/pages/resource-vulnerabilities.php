@@ -87,9 +87,10 @@ function vulnerabilityCases(): array
         vulnerableScan('application', $ref, $findings, $values);
     };
     $built = fn (string $pack, array $findings, array $values = [], array $app = [], array $deployment = []): Closure => function () use ($pack, $findings, $values, $app, $deployment): void {
-        vulnerableApp(['build_pack' => $pack, 'docker_registry_image_name' => null, ...$app]);
+        // Without an image name, Go refuses to rebuild the application, because it runs on two servers.
+        vulnerableApp(['build_pack' => $pack, 'docker_registry_image_name' => 'registry.example.com/shop', ...$app]);
         $id = vulnerableDeployment($deployment);
-        vulnerableScan('application', 'app-shop:'.($deployment['commit'] ?? str_repeat('ab12', 10)), $findings, ['builds_image' => true, 'deployment_queue_id' => $id, ...$values]);
+        vulnerableScan('application', 'registry.example.com/shop:'.($deployment['commit'] ?? str_repeat('ab12', 10)), $findings, ['builds_image' => true, 'deployment_queue_id' => $id, ...$values]);
     };
     $exploited = vulnerability('GHSA-aaaa-bbbb-cccc', ['kev' => true, 'severity' => 'critical', 'aliases' => ['CVE-2026-1', 'GHSA-aaaa-bbbb-cccc', 'ALAS-1', '<x>'], 'displayId' => 'CVE-2026-1', 'cvssScore' => 9.8]);
     $noFix = ['fixedIn' => null, 'fixState' => 'not-fixed'];

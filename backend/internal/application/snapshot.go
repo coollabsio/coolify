@@ -207,6 +207,10 @@ func (a *Application) settingItem(key, label, impact string, ofSettings bool) (i
 	}
 	value := a.Get(key)
 	switch key {
+	case "start_command":
+		if a.generatedPlan() {
+			impact = forBuild
+		}
 	case "custom_docker_run_options":
 		return newItem(key, label, value, forRedeploy)
 	case "dockerfile", "docker_compose_raw":
@@ -305,6 +309,10 @@ func decodedLabels(value string) string {
 	return string(decoded)
 }
 
+func (a *Application) generatedPlan() bool {
+	return a.Text("build_pack") == "nixpacks" || a.Text("build_pack") == "railpack"
+}
+
 func (a *Application) environmentItems() (environment, shared []any, err error) {
 	owner, err := envvars.OwnerOf(a.unit, a.Record)
 	if err != nil {
@@ -323,6 +331,9 @@ func (a *Application) environmentItems() (environment, shared []any, err error) 
 		one, err := variableItem(variable, value)
 		if err != nil {
 			return nil, nil, err
+		}
+		if a.generatedPlan() && strings.HasPrefix(one.key, strings.ToUpper(a.Text("build_pack"))+"_") {
+			one.impact = forBuild
 		}
 		entry := one.entry()
 		entry.Set("variable_uuid", variable.UUID)
@@ -596,6 +607,69 @@ func PendingChange(u *apiwrite.Unit, app *apiwrite.Record) (Change, error) {
 		return legacy, err
 	}
 	return compareSnapshots(previous, current, app.UUID())
+}
+
+// OutdatedImageReason checks builds that can replace the tag of a successful deployment
+// without changing the saved configuration of that deployment.
+func OutdatedImageReason(u *apiwrite.Unit, app *apiwrite.Record, commit string, server int64) (string, error) {
+	if app.Text("build_pack") == "dockercompose" {
+		return "", nil
+	}
+	last, err := lastFinished(u, app.ID(), 0, "")
+	if err != nil || last == nil {
+		return "", err
+	}
+	const where = `application_id=$1 AND server_id=$2 AND pull_request_id=0 AND "commit"=$3`
+	id := apiwrite.String(app.ID())
+	replaced, err := models.Exists[models.ApplicationDeploymentQueue](u.Ctx, where+" AND id>$4 AND status IN ('failed','cancelled-by-user')", id, server, commit, last.ID)
+	if err != nil {
+		return "", err
+	}
+	if replaced {
+		return "a later deployment of this commit did not finish", nil
+	}
+
+	// Older releases stored generated start commands and build pack variables as runtime settings.
+	pack := app.Text("build_pack")
+	if pack != "railpack" && pack != "nixpacks" {
+		return "", nil
+	}
+	keys := map[string]bool{}
+	eachItem(StoredSnapshot(u, last), func(section string, _, item *apiwrite.Map) {
+		key := apiwrite.String(item.Get("key"))
+		if item.Get("impact") == forRedeploy && (section == "runtime" && key == "start_command" || (section == "environment" || section == "shared_variables") && strings.HasPrefix(strings.TrimPrefix(key, "shared:"), strings.ToUpper(pack)+"_")) {
+			keys[section+"."+key] = true
+		}
+	})
+	if len(keys) == 0 {
+		return "", nil
+	}
+	var after int64
+	for {
+		rows, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "id LIMIT 50", where+" AND id>$4 AND status='finished' AND configuration_diff IS NOT NULL", id, server, commit, after)
+		if err != nil {
+			return "", err
+		}
+		for _, row := range rows {
+			after = row.ID
+			raw, err := row.ConfigurationDiff.Open(u.Crypt)
+			if err != nil {
+				raw = string(*row.ConfigurationDiff)
+			}
+			value, _ := apiwrite.Decode([]byte(raw))
+			diff, _ := value.(*apiwrite.Map)
+			changes, _ := diff.Get("changes").([]any)
+			for _, v := range changes {
+				change, _ := v.(*apiwrite.Map)
+				if change.Get("impact") == forRedeploy && keys[apiwrite.String(change.Get("key"))] {
+					return "the image can have an outdated " + apiwrite.String(change.Get("label")), nil
+				}
+			}
+		}
+		if len(rows) < 50 {
+			return "", nil
+		}
+	}
 }
 
 // startVariables are the variables that a deployment adds itself. Only the start command of the image reads them.

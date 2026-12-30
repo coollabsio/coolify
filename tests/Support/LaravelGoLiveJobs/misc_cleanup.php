@@ -45,6 +45,17 @@ $helpers = ['match' => 'jq -s \'map(', 'stdout' => json_encode([
     $helper('h1', 'deployment-finished'), $helper('h2', 'deployment-active'), $helper('h3', 'deployment-unknown'), $helper('h4', 'backup-of-database-running'), $helper('h5', 'backup-of-gone'),
     $helper("h6'; reboot", 'backup-of-database-done'), $helper('h7', 'backup-of-import-running'), $helper('', 'backup-of-gone'), ['ID' => 'h9', 'Names' => ''],
 ])];
+// Go filters the list itself. Its list also has a warning of the server and a container of another image.
+$helperLines = ['match' => "docker container ps --format '{{json .}}'", 'optional' => true, 'stdout' => implode("\n", ['WARNING: bad plugin', json_encode(['ID' => 'x1', 'Names' => 'backup-of-gone', 'Image' => 'postgres:16']), ...array_map(json_encode(...), json_decode($helpers['stdout'], true))])];
+$withoutJq = function (array $result): array {
+    foreach ($result['outside']['ssh'] as &$call) {
+        if (is_string($call['stdin'] ?? null)) {
+            $call['stdin'] = preg_replace('/ \| (sudo )?jq -s \'map\(select\(\.Image\|test\("[^"]*"\)\)\)\'/', '', $call['stdin']);
+        }
+    }
+
+    return $result;
+};
 $rclones = ['match' => 'label=coolify.type=rclone', 'stdout' => implode("\n", [
     $rclone('r1', 'volume-backup-volume-running', '2026-03-04 04:00:00 +0000 UTC'), $rclone('r2', 'volume-backup-gone', '2026-03-04 04:00:00 +0000 UTC'), $rclone('r3', 's3-restore-gone', '2026-03-04 05:00:00 +0000 UTC'),
     $rclone('r4', 'something', '2026-03-04 06:00:00 +0200 CEST'), 'not json', $rclone('r5', 's3-restore-import-running', '2026-03-01 04:00:00 +0000 UTC'),
@@ -168,7 +179,8 @@ return [
         'removes the helper containers that nothing uses' => [
             'job' => CleanupHelperContainersJob::class,
             'args' => $server(0),
-            'ssh' => [$helpers, $rclones],
+            'ssh' => [$helpers, $rclones, $helperLines],
+            'normalize' => $withoutJq,
             'outcome' => 'done',
             'check' => function (array $result) use ($ssh) {
                 expect($ssh($result))->toContain("rm -f 'h1'", "rm -f 'h5'", 'h6', "rm -f 'r2'", "rm -f 'r4'");
@@ -177,9 +189,9 @@ return [
                 }
             },
         ],
-        'removes helper containers with sudo' => ['job' => CleanupHelperContainersJob::class, 'args' => $server(1), 'ssh' => [$helpers, $rclones], 'outcome' => 'done'],
-        'keeps helper containers when the list is not known' => ['job' => CleanupHelperContainersJob::class, 'args' => $server(0), 'ssh' => [['match' => 'docker container ps', 'stderr' => 'down', 'exit_code' => 1]], 'outcome' => 'done', 'check' => fn (array $result) => expect($ssh($result))->not->toContain('rm -f')],
-        'reports an rclone container without a time' => ['job' => CleanupHelperContainersJob::class, 'args' => $server(0), 'ssh' => [['match' => 'label=coolify.type=rclone', 'stdout' => $rclone('r1', 'volume-backup-gone', '')]], 'outcome' => 'done', 'check' => fn (array $result) => expect(json_encode($result['queued']))->toContain('CleanupHelperContainersJob failed with error')],
+        'removes helper containers with sudo' => ['job' => CleanupHelperContainersJob::class, 'args' => $server(1), 'ssh' => [$helpers, $rclones, $helperLines], 'normalize' => $withoutJq, 'outcome' => 'done'],
+        'keeps helper containers when the list is not known' => ['job' => CleanupHelperContainersJob::class, 'args' => $server(0), 'ssh' => [['match' => 'docker container ps', 'stderr' => 'down', 'exit_code' => 1]], 'normalize' => $withoutJq, 'outcome' => 'done', 'check' => fn (array $result) => expect($ssh($result))->not->toContain('rm -f')],
+        'reports an rclone container without a time' => ['job' => CleanupHelperContainersJob::class, 'args' => $server(0), 'ssh' => [['match' => 'label=coolify.type=rclone', 'stdout' => $rclone('r1', 'volume-backup-gone', '')]], 'normalize' => $withoutJq, 'outcome' => 'done', 'check' => fn (array $result) => expect(json_encode($result['queued']))->toContain('CleanupHelperContainersJob failed with error')],
         'drops the cleanup of a deleted server' => ['job' => CleanupHelperContainersJob::class, 'args' => $server(404), 'outcome' => 'failed', 'runtimes' => ['go'], 'check' => fn (array $result) => expect($result['outside']['ssh'])->toBe([])],
 
         'removes the containers of previews that do not exist' => [
@@ -201,7 +213,9 @@ return [
             'outcome' => 'done',
             'check' => fn (array $result) => expect($ssh($result))->toContain('remove-9', 'remove-additional', 'remove-legacy', 'remove-double', '192.0.2.11')->not->toContain("rm -f 'keep")->not->toContain('192.0.2.12'),
         ],
-        'keeps every container when the list is broken' => ['job' => CleanupOrphanedPreviewContainersJob::class, 'ssh' => [['match' => 'docker ps', 'stdout' => $container('3', 'web', ['coolify.applicationUuid' => 'application-1', 'coolify.pullRequestId' => 9])."\nbroken"]], 'outcome' => 'done', 'check' => fn (array $result) => expect($ssh($result))->not->toContain('rm -f')],
+        'keeps every container when the list is broken' => ['job' => CleanupOrphanedPreviewContainersJob::class, 'ssh' => [['match' => 'docker ps', 'stdout' => $container('3', 'web', ['coolify.applicationUuid' => 'application-1', 'coolify.pullRequestId' => 9])."\n{broken"]], 'outcome' => 'done', 'check' => fn (array $result) => expect($ssh($result))->not->toContain('rm -f')],
+        // In PHP, a line that is no container hides every container.
+        'removes a container beside a warning of the server' => ['job' => CleanupOrphanedPreviewContainersJob::class, 'ssh' => [['match' => 'docker ps', 'stdout' => $container('3', 'web', ['coolify.applicationUuid' => 'application-1', 'coolify.pullRequestId' => 9])."\nWARNING: bad plugin"]], 'outcome' => 'done', 'runtimes' => ['go'], 'check' => fn (array $result) => expect($ssh($result))->toContain("docker rm -f 'web'")],
         'goes on when a container cannot be removed' => ['job' => CleanupOrphanedPreviewContainersJob::class, 'ssh' => [['match' => 'docker rm', 'stderr' => 'busy', 'exit_code' => 1], ['match' => 'docker ps', 'stdout' => $container('3', 'web', ['coolify.applicationUuid' => 'application-2', 'coolify.pullRequestId' => 9])]], 'outcome' => 'done'],
     ],
 ];

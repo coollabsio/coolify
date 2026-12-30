@@ -172,7 +172,7 @@ return [
         ]),
         'closes a preview' => $pull('closed', ['pullRequestId' => 60], [
             'http' => [...$token, ['match' => '/comments/', 'status' => 204]], 'before' => fn () => DB::table('application_previews')->where('id', 1)->update(['pull_request_issue_comment_id' => 9001]),
-            'ssh' => [['match' => 'docker ps', 'stdout' => json_encode(['Names' => 'app-pr-60', 'Labels' => 'coolify.pullRequestId=60'])]],
+            'ssh' => [['match' => 'docker ps', 'stdout' => json_encode(['ID' => 'c60', 'Names' => 'app-pr-60', 'Labels' => 'coolify.pullRequestId=60'])]],
             'check' => fn (array $result) => expect($requests($result))->toContain('issues/comments/9001')->and(json_encode($result['queued']))->toContain('DeleteResourceJob')->and(json_encode($result['outside']['ssh']))->toContain('sudo docker rm -f'),
         ]),
         'closes a preview when GitHub is down' => $pull('close', ['pullRequestId' => 60], [

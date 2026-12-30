@@ -11,8 +11,7 @@ import (
 	"app/internal/outbound"
 )
 
-// A provider bills each order, so an order with an unknown outcome is sent once. PHP repeats it for DigitalOcean
-// and Vultr, so the PHP comparison cannot cover this.
+// A provider bills each order, so an order with an unknown outcome is sent once.
 func TestOrderIsRepeatedOnlyAfterARejection(t *testing.T) {
 	providers := map[string]func(*outbound.Client) error{
 		"hetzner": func(c *outbound.Client) error {
@@ -29,7 +28,7 @@ func TestOrderIsRepeatedOnlyAfterARejection(t *testing.T) {
 		},
 	}
 	for name, create := range providers {
-		for _, status := range []int{0, 500, 502, 504, 409} {
+		for _, status := range []int{0, 500, 502, 504, 429, 409} {
 			t.Run(name+" "+strconv.Itoa(status), func(t *testing.T) {
 				var count atomic.Int32
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +45,7 @@ func TestOrderIsRepeatedOnlyAfterARejection(t *testing.T) {
 					t.Fatal("the failure is not reported")
 				}
 				want := 1
-				if status == 409 && name != "hetzner" {
+				if status == 429 {
 					want = 3
 				}
 				if orders := int(count.Load()); orders != want {

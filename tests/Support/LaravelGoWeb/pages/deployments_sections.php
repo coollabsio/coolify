@@ -8,6 +8,9 @@ use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
+/** Without a name, Go refuses a deployment of "app-shop", because it runs on two servers. */
+const WEB_IMAGE = ['docker_registry_image_name' => 'registry.example.com/shop'];
+
 /** Another application next to "app-shop"; its id. */
 function webOtherApp(array $values = []): int
 {
@@ -61,10 +64,11 @@ function webServersWork(array $server = []): void
 function webImages(string $tag = 'aaaaaaa'): array
 {
     $line = fn (string $name, string $created): string => "$name#$created +0000 UTC";
+    $image = webApp()->docker_registry_image_name ?: 'app-shop';
 
     return [
-        ['match' => 'docker images', 'stdout' => implode("\n", [$line("app-shop#$tag", '2026-05-01 10:00:00'), $line('app-shop#bbbbbbb', '2026-04-01 10:00:00'), $line('app-shop#pr-7', '2026-04-01 10:00:00'), $line('app-shop#<b>', '2026-03-01 10:00:00'), 'other#x#y'])],
-        ['match' => 'docker ps', 'stdout' => json_encode(['ID' => 'c1', 'Names' => 'app-shop-1', 'Image' => "app-shop:$tag", 'State' => 'running', 'Labels' => 'coolify.managed=true,coolify.applicationId='.webApp()->id.',coolify.pullRequestId=0'])],
+        ['match' => 'docker images', 'stdout' => implode("\n", [$line("$image#$tag", '2026-05-01 10:00:00'), $line("$image#bbbbbbb", '2026-04-01 10:00:00'), $line("$image#pr-7", '2026-04-01 10:00:00'), $line("$image#<b>", '2026-03-01 10:00:00'), 'other#x#y'])],
+        ['match' => 'docker ps', 'stdout' => json_encode(['ID' => 'c1', 'Names' => 'app-shop-1', 'Image' => "$image:$tag", 'State' => 'running', 'Labels' => 'coolify.managed=true,coolify.applicationId='.webApp()->id.',coolify.pullRequestId=0'])],
     ];
 }
 
@@ -93,7 +97,7 @@ describe('rollback section', function () {
 
     it('lists the images of the registry', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) {
-            webApp(['docker_registry_image_name' => 'registry.example.com/shop']);
+            webApp(WEB_IMAGE);
             webDeployment('done-1', 'finished');
             $browser->login();
             $browser->post(WEB_APP.'/rollback/images', [], WEB_JSON);
@@ -110,6 +114,7 @@ describe('rollback section', function () {
     it('deploys an image', function (string $user, ?string $commit, array $deployments = []) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $commit, $deployments) {
             webServersWork();
+            webApp(WEB_IMAGE);
             foreach ($deployments as $uuid => $row) {
                 webDeployment($uuid, 'finished', $row);
             }
@@ -124,10 +129,22 @@ describe('rollback section', function () {
     it('refuses a full queue', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) {
             webServersWork();
+            webApp(WEB_IMAGE);
             DB::table('server_settings')->update(['deployment_queue_limit' => 1]);
             webDeployment('queued-1', 'queued');
             $browser->outside(webImages())->login();
             $browser->post(WEB_APP.'/rollback/deploy', ['commit' => 'bbbbbbb'], WEB_JSON);
+        });
+    });
+
+    it('refuses an application on two servers without a Docker image name', function () {
+        // An intended difference: PHP queues the deployment.
+        inGo(function (LaravelGoWebBrowser $browser) {
+            webServersWork();
+            $browser->outside(webImages())->login();
+            $reply = $browser->post(WEB_APP.'/rollback/deploy', ['commit' => 'bbbbbbb'], WEB_JSON);
+            expect($reply->body)->toContain('Before deploying to multiple servers, you must first set a Docker image in the General tab.')
+                ->and(DB::table('application_deployment_queues')->count())->toBe(0);
         });
     });
 });
@@ -216,7 +233,7 @@ describe('site archive', function () {
         expect($files)->toBe($user === 'owner' && $staged && ! $full && $upload === '5f0c1a52-3f0f-4d5e-8a0e-0123456789ab' && $app !== [] ? 1 : 0);
     })->with(function () {
         $id = '5f0c1a52-3f0f-4d5e-8a0e-0123456789ab';
-        $site = ['is_archive_source' => true, 'build_pack' => 'static'];
+        $site = ['is_archive_source' => true, 'build_pack' => 'static', ...WEB_IMAGE];
 
         return ['owner' => ['owner', $site, $id], 'member' => ['member', $site, $id], 'granted' => ['granted', $site, $id], 'expired' => ['owner', $site, $id, false], 'not an ID' => ['owner', $site, '../x'],
             'empty' => ['owner', $site, null], 'another kind' => ['owner', [], $id], 'full queue' => ['owner', $site, $id, true, true]];
@@ -337,16 +354,15 @@ describe('servers and scaling sections', function () {
         $internal = fn (): array => webPlace('Internal');
         $foreign = fn (): array => webPlace('Foreign');
         $own = fn (): array => webPlace('Node 10');
-        $image = ['docker_registry_image_name' => 'registry.example.com/shop'];
         $off = fn () => DB::table('server_settings')->update(['is_reachable' => false]);
 
         return [
             'stop additional' => ['stop', 'owner', $two], 'stop primary' => ['stop', 'owner', $own], 'stop as other user' => ['stop', 'owner', $two, [], ['user' => 'ubuntu']], 'stop elsewhere' => ['stop', 'owner', $internal],
             'stop foreign' => ['stop', 'owner', $foreign], 'stop as member' => ['stop', 'member', $two], 'stop as granted' => ['stop', 'granted', $two], 'stop offline' => ['stop', 'owner', $two, [], [], $off], 'stop nothing' => ['stop', 'owner', fn () => []],
             'stop fails' => ['stop', 'owner', $two, [], [], null, [['match' => 'docker ps', 'exit_code' => 1, 'stderr' => 'no <docker>']]],
-            'redeploy without an image' => ['redeploy', 'owner', $two], 'redeploy' => ['redeploy', 'owner', $two, $image], 'redeploy primary' => ['redeploy', 'owner', $own, $image], 'redeploy elsewhere' => ['redeploy', 'owner', $internal, $image],
-            'redeploy wrong network' => ['redeploy', 'owner', fn () => webPlace('node 2', 'Node 10'), $image], 'redeploy foreign' => ['redeploy', 'owner', $foreign, $image], 'redeploy offline' => ['redeploy', 'owner', $two, $image, [], $off],
-            'redeploy as member' => ['redeploy', 'member', $two, $image], 'redeploy twice' => ['redeploy', 'owner', $own, $image, [], fn () => webDeployment('queued-1', 'queued', ['commit' => 'HEAD', 'only_this_server' => true])],
+            'redeploy without an image' => ['redeploy', 'owner', $two], 'redeploy' => ['redeploy', 'owner', $two, WEB_IMAGE], 'redeploy primary' => ['redeploy', 'owner', $own, WEB_IMAGE], 'redeploy elsewhere' => ['redeploy', 'owner', $internal, WEB_IMAGE],
+            'redeploy wrong network' => ['redeploy', 'owner', fn () => webPlace('node 2', 'Node 10'), WEB_IMAGE], 'redeploy foreign' => ['redeploy', 'owner', $foreign, WEB_IMAGE], 'redeploy offline' => ['redeploy', 'owner', $two, WEB_IMAGE, [], $off],
+            'redeploy as member' => ['redeploy', 'member', $two, WEB_IMAGE], 'redeploy twice' => ['redeploy', 'owner', $own, WEB_IMAGE, [], fn () => webDeployment('queued-1', 'queued', ['commit' => 'HEAD', 'only_this_server' => true])],
             'promote' => ['promote', 'owner', $two], 'promote elsewhere' => ['promote', 'owner', $internal], 'promote wrong network' => ['promote', 'owner', fn () => webPlace('node 2', 'Node 10')], 'promote as member' => ['promote', 'member', $two],
             'add' => ['add', 'owner', $internal], 'add again' => ['add', 'owner', $two], 'add foreign' => ['add', 'owner', $foreign], 'add build server' => ['add', 'owner', $internal, [], [], fn () => DB::table('server_settings')->update(['server_role' => 'build'])],
             'add to replicas' => ['add', 'owner', $internal, ['replicas' => 2]], 'add as granted' => ['add', 'granted', $internal],

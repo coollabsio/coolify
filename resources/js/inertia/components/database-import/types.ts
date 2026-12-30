@@ -38,5 +38,7 @@ export type DatabaseImportOptions = {
     replaceExisting: boolean;
     keepOwners: boolean;
     restoreMysqlUsers: boolean;
+    postgresDatabase: string | null;
+    createDatabase: boolean;
     sqliteDatabase: string | null;
 };

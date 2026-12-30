@@ -151,7 +151,7 @@ describe('terminal pages', function () {
         'transferred' => [['server_metadata' => '{"transfer":{"status":"transferred"}}'], []],
         'placeholder address' => [['ip' => '1.2.3.4'], []],
         'no answer' => [[], [], [['match' => 'docker', 'exit_code' => 1, 'stderr' => 'Cannot connect to <docker>']]],
-        'broken list' => [[], [], [['match' => 'docker', 'stdout' => "{\"Names\":\"zeta\",\"State\":\"running\"}\nnot json"]]],
+        'broken list' => [[], [], [['match' => 'docker', 'stdout' => "{\"Names\":\"zeta\",\"State\":\"running\"}\n{broken"]]],
         'Swarm' => [[], ['is_swarm_manager' => true], [['match' => 'service ls', 'stdout' => '{"Replicas":"1/1"}'], ['match' => 'docker ps', 'stdout' => TERMINAL_PS], ['match' => 'docker', 'stdout' => 'false']]],
     ]);
 });

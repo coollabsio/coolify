@@ -73,11 +73,10 @@ describe('service template section', function () {
     })->with(['owner', 'writer', 'root', 'undecided']);
 
     it('shows the Compose files only with write access', function (string $user, bool $readable) {
-        // An intended difference: Go does not send the files to a user who can only read the service.
-        inGo(function (LaravelGoWebBrowser $browser) use ($user, $readable) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $readable) {
             $service = webTemplate(WEB_KUMA.'# current-secret');
             DB::table('service_template_revisions')->insert(['service_id' => $service->id, 'docker_compose_raw' => WEB_KUMA.'# old-secret', 'created_at' => '2026-01-01', 'updated_at' => '2026-01-01']);
-            $browser->login(webServiceUser($user));
+            $browser->onlyRefusals(! $readable)->login(webServiceUser($user));
             $page = $browser->get(WEB_SERVICE.'/template?ui=svelte');
             $seed = $browser->post(WEB_SERVICE.'/template/seed', ['accepted' => [0]], WEB_JSON);
             expect($page->status)->toBe(200)->and($page->body)->toContain('ServiceTemplate')

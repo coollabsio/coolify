@@ -319,6 +319,7 @@ func serverRoutes(r *api.Router) {
 	r.Write("PATCH /servers/{uuid}", servers.Update)
 	r.Write("DELETE /servers/{uuid}", servers.Delete)
 	r.Write("POST /servers/{uuid}/validate", servers.Validate)
+	r.Write("POST /servers/{uuid}/previous-ip/restore", servers.RestorePreviousIP)
 	r.Write("POST /servers/{uuid}/host-key/reset", servers.ResetHostKey)
 	r.Write("GET /servers/import/check", servers.CheckImport)
 	r.Write("POST /servers/import", servers.Import)

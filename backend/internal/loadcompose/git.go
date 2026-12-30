@@ -63,7 +63,8 @@ func newRepository(ctx context.Context, d *Deps, app *apiwrite.Record, id string
 		if a.Repository != app.Text("git_repository") {
 			clonePort = a.Port
 		}
-		if a.Key == nil {
+		// A source without a key that it can use gets no SSH command, as in a deployment.
+		if a.Key == nil && a.Source == nil {
 			r.probeSSH = gitclone.SSH(id, a.Port, gitclone.OwnKey) + " "
 			r.ssh = gitclone.SSH(id, clonePort, gitclone.OwnKey) + " "
 		}
@@ -110,9 +111,10 @@ func (r *repository) clone(directory string, shallow, submodules, withContents b
 	command := "export GIT_LFS_SKIP_SMUDGE=1 && " + r.gitCommand() + " clone" + flags + " --no-checkout -b " + remote.Quote(r.app.Text("git_branch")) + " -- " +
 		remote.Quote(r.location) + " " + remote.Quote(directory)
 	if commit := r.app.Text("git_commit_sha"); php.Truthy(commit) && commit != "HEAD" {
-		ssh := strings.TrimSuffix(r.ssh, " ")
-		if ssh == "" {
-			ssh = gitclone.SSH(r.id, "", "")
+		// Only the clone uses the key of root.
+		ssh := gitclone.SSH(r.id, "", "")
+		if r.keySetup != "" {
+			ssh = strings.TrimSuffix(r.ssh, " ")
 		}
 		command += " && cd " + remote.Quote(directory) + " && " + gitclone.SelectCommit(commit, ssh, r.git, "", shallow)
 	}

@@ -119,6 +119,8 @@ function laravelGoWebFixtures(): array
 
     // Older than each request, so that a write of updated_at is visible.
     DB::table('users')->update(['updated_at' => '2026-02-01 00:00:00']);
+    // The first case can write it in the second of the creation, and then only the second runtime shows a change.
+    DB::table('applications')->update(['updated_at' => '2026-02-01 00:00:00']);
 
     return ['users' => array_map(fn (User $user): int => $user->id, $users), 'teams' => ['bakery' => $bakery->id, 'garage' => $garage->id, 'strict' => $strict->id, 'new' => $new->id]];
 }

@@ -186,6 +186,10 @@ func hostState(c *webauth.Context, s *servers.Server, started bool) (inertia.Pro
 	if err != nil {
 		return nil, err
 	}
+	_, rebooting, err := env.Cache.Get(c, "server-rebooting:"+s.UUID)
+	if err != nil {
+		return nil, err
+	}
 	_, running, err := env.Cache.Get(c, imagescan.HostScanKey(s.ID))
 	if err != nil {
 		return nil, err
@@ -238,7 +242,7 @@ func hostState(c *webauth.Context, s *servers.Server, started bool) (inertia.Pro
 		"state", inertia.P("search", l.search, "sortBy", l.sortBy, "showOtherKernels", l.otherKernels, "page", page, "perPage", perPage),
 		"canUpdate", s.Admin(c), "hostScanRunning", started || running, "hostScanAvailable", canScan(s), "hasHostScan", scan.found, "summary", summary,
 		"scanError", scan.message(s.Name), "scanErrorDetail", detail, "scannedAt", scannedAt, "findingsTruncated", scan.truncated,
-		"hasResult", l.result.Len() > 0, "rebootRequired", l.result.Get("reboot_required") == true, "fixedAfterRebootCount", fixedAfterReboot,
+		"hasResult", l.result.Len() > 0, "rebooting", rebooting, "rebootRequired", l.result.Get("reboot_required") == true, "fixedAfterRebootCount", fixedAfterReboot,
 		"runningKernel", phpvalue.OrNil(l.running), "bootKernel", l.kernels.Boot.Get("release"), "otherKernelCount", otherKernels, "hasOldKernels", l.kernels.HasOlder(),
 		"removeUnusedSupported", serverupdates.CleanupCommands(l.result.Get("package_manager")) != nil, "eol", eol,
 		"hostFindingsCount", len(l.listed()), "shownCount", total,

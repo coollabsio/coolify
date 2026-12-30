@@ -99,4 +99,4 @@ func CleanupCommands(manager any) []string {
 
 // RebootCommand reboots a few seconds later, so the SSH command returns before the connection drops. systemd-run runs the
 // reboot outside of the SSH session.
-const RebootCommand = `sh -c 'if command -v systemd-run >/dev/null 2>&1; then systemd-run --on-active=5 --timer-property=AccuracySec=1s systemctl reboot >/dev/null 2>&1; else nohup sh -c "sleep 5; reboot" >/dev/null 2>&1 </dev/null & fi; echo REBOOT_SCHEDULED'`
+const RebootCommand = `sh -c 'if command -v systemd-run >/dev/null 2>&1; then systemd-run --on-active=5 --timer-property=AccuracySec=1s systemctl reboot >/dev/null 2>&1; else nohup sh -c "sleep 5; reboot" >/dev/null 2>&1 </dev/null & fi; echo "REBOOT_SCHEDULED $(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"'`

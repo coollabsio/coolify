@@ -244,6 +244,9 @@ func (s *Session) Regenerate() {
 	s.RegenerateToken()
 }
 
+// Flush removes all data and keeps the session id.
+func (s *Session) Flush() { s.data = List() }
+
 // Invalidate removes all data and regenerates the session.
 func (s *Session) Invalidate() {
 	s.data = List()

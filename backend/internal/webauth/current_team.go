@@ -17,9 +17,17 @@ func (c *Context) SwitchTeam(id int64) (bool, error) {
 	return true, c.OpenTeam(team)
 }
 
-// RefreshTeam is refreshSession(): the session team has its current name. The list of teams keeps the names from the start
-// of the request, as in PHP.
+// RefreshTeam is refreshSession(): the session team and the list of teams have their current names and pictures.
 func (c *Context) RefreshTeam() error {
+	current, err := LoadUser(c, c.App.DB, "id=$1", c.User.ID)
+	if err != nil {
+		return err
+	}
+	for _, team := range c.User.teams {
+		if now := current.Membership(team.ID); now != nil {
+			team.Name, team.Avatar = now.Name, now.Avatar
+		}
+	}
 	name, err := models.Value[models.Team, string](c, "name", "id=$1", c.Team.ID)
 	if err != nil {
 		return err

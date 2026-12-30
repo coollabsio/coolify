@@ -19,6 +19,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/remote"
+	"app/internal/serversetup"
 	"app/internal/stopping"
 	"app/models"
 )
@@ -108,7 +109,7 @@ func loadExecution(ctx context.Context, d *live.Deps, id int64) (*runnerExecutio
 }
 
 func loadRunnerConfigs(ctx context.Context, db apiwrite.Querier, where string, args ...any) ([]*runnerConfig, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id, server_id, labels, allow_pull_requests, max_runners, docker_mode, coalesce(runner_image, ''), coalesce(cpu_limit, ''), coalesce(memory_limit, '')
+	rows, err := db.QueryContext(ctx, `SELECT id, server_id, labels, allow_pull_requests, max_runners, docker_mode, coalesce(runner_image, ''), coalesce(cpu_limit, ''), coalesce(memory_limit, ''), (SELECT server_metadata FROM servers WHERE servers.id=github_runner_configs.server_id AND deleted_at IS NULL)
  FROM github_runner_configs WHERE `+where, args...)
 	if err != nil {
 		return nil, err
@@ -117,10 +118,12 @@ func loadRunnerConfigs(ctx context.Context, db apiwrite.Querier, where string, a
 	var out []*runnerConfig
 	for rows.Next() {
 		c := &runnerConfig{}
-		var labels []byte
-		if err := rows.Scan(&c.id, &c.server, &labels, &c.allowPullRequests, &c.maxRunners, &c.dockerMode, &c.image, &c.cpu, &c.memory); err != nil {
+		var labels, metadata []byte
+		if err := rows.Scan(&c.id, &c.server, &labels, &c.allowPullRequests, &c.maxRunners, &c.dockerMode, &c.image, &c.cpu, &c.memory, &metadata); err != nil {
 			return nil, err
 		}
+		saved := models.JSON(metadata)
+		c.architecture = models.RunnerArchitecture(&saved)
 		c.labels = texts(labels)
 		if strings.TrimSpace(c.image) == "" {
 			c.image = cmp.Or(config.Get().Images.Runner, "ghcr.io/actions/actions-runner:latest")
@@ -556,6 +559,14 @@ func reconcileServer(ctx context.Context, d *live.Deps, s *stopping.Server) erro
 		if _, err := d.Remote.Run(ctx, s.Server.Server, runnerCleanup(uuid), remote.Opts{IgnoreErrors: true, Timeout: left, MaxAttempts: 1}); err != nil {
 			return err
 		}
+	}
+	row, err := models.Find[models.Server](d.Write.Context(ctx), s.ID)
+	if err != nil || row == nil {
+		return err
+	}
+	metadata, _ := row.ServerMetadata.Decode().(*apiwrite.Map)
+	if arch := apiwrite.String(metadata.Get("arch")); arch == "" || arch == "Unknown" {
+		return (serversetup.Setup{Env: d.ServerEnv(), Server: s.Server}).SaveMetadata(ctx)
 	}
 	return nil
 }

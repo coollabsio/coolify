@@ -28,7 +28,7 @@ const (
 	managedElsewhere = "This server is managed by another Coolify instance."
 	notReady         = "Server is not reachable or not ready."
 	patchCheckMark   = "server-patch-check-running:"
-	rebootDelay      = 5 * time.Minute
+	rebootDelay      = 30 * time.Second
 )
 
 // jsonColumn decodes a JSON column of the settings. It returns nil for anything but an object.
@@ -101,6 +101,10 @@ func patchState(c *webauth.Context, s *servers.Server) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
+	_, rebooting, err := env.Cache.Get(c, "server-rebooting:"+s.UUID)
+	if err != nil {
+		return nil, err
+	}
 	var checked any
 	if at := s.Settings.Get("patch_checked_at"); at != nil {
 		moment := servers.Time(at)
@@ -140,7 +144,7 @@ func patchState(c *webauth.Context, s *servers.Server) (inertia.Props, error) {
 		packages, _ := run.Get("packages").([]any)
 		last = inertia.P("startedAt", text(run, "started_at"), "failed", apiwrite.Bool(run.Get("failed")), "packages", len(packages))
 	}
-	return inertia.P("checking", checking, "error", s.Settings.Get("patch_check_error"), "checkedAt", checked, "updates", rows, "heldUpdates", held,
+	return inertia.P("rebooting", rebooting, "checking", checking, "error", s.Settings.Get("patch_check_error"), "checkedAt", checked, "updates", rows, "heldUpdates", held,
 		"packageManager", manager, "securityUpdates", result.Get("security_updates"), "rebootRequired", result.Get("reboot_required") == true,
 		"newerRelease", filledText(result.Get("newer_release")), "fullUpgradeOnly", serverupdates.FullUpgradeOnly(manager),
 		"autoUpdatesSupported", serverupdates.Automatic(manager), "removeUnusedSupported", serverupdates.CleanupCommands(manager) != nil,
@@ -523,6 +527,20 @@ func reboot(c *webauth.Context, s *servers.Server) error {
 	if !env.Functional(s.Server) {
 		return webauth.Refusal(notReady)
 	}
+	key := "server-rebooting:" + s.UUID
+	added, err := env.Cache.Add(c, key, "starting", 5*time.Minute)
+	if err != nil {
+		return err
+	}
+	if !added {
+		return webauth.Refusal("The server is already rebooting.")
+	}
+	queued := false
+	defer func() {
+		if !queued {
+			_ = env.Cache.Forget(c, key)
+		}
+	}()
 	output, err := run(c, s, remote.Opts{}, serverupdates.RebootCommand)
 	if err != nil {
 		return err
@@ -530,7 +548,14 @@ func reboot(c *webauth.Context, s *servers.Server) error {
 	if !strings.Contains(output, "REBOOT_SCHEDULED") {
 		return webauth.Refusal("The reboot could not be started.")
 	}
-	return env.Queue.Push(c, handoff.Job{Class: `App\Jobs\ServerPatchCheckJob`, Args: handoff.Args{"server": handoff.Model("Server", s.ID), "manual": true}, Delay: rebootDelay})
+	_, boot, _ := strings.Cut(output, "REBOOT_SCHEDULED")
+	boot = strings.TrimSpace(boot)
+	if err := env.Cache.Put(c, key, boot, 35*time.Minute); err != nil {
+		return err
+	}
+	err = env.Queue.Push(c, handoff.Job{Class: `App\Jobs\CheckServerAfterRebootJob`, Args: handoff.Args{"server": handoff.Model("Server", s.ID), "bootId": boot, "deadline": env.Now().Add(20 * time.Minute).Unix()}, Delay: rebootDelay})
+	queued = err == nil
+	return err
 }
 
 // PatchesTestEmail is ServerSecurityPatchesController::testEmail().

@@ -187,7 +187,7 @@ func AcceptMagicLink(c *webauth.Context) (*webauth.Response, error) {
 	} else {
 		c.Session.Invalidate()
 	}
-	if err := c.App.Sessions.DestroyUser(c, user.ID); err != nil {
+	if err := c.SignOutEverywhere(user.ID); err != nil {
 		return nil, err
 	}
 	if user, err = webauth.LoadUser(c, c.App.DB, "id=$1", user.ID); err != nil {

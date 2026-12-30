@@ -160,16 +160,18 @@ go run ./cmd/coolify api --port 8081
 - Go returns `503` when it does not know the result of a commit. Read the record before you send the request again.
 - For a route with a UUID in the path, Go uses this UUID. In some PHP routes a `uuid` in the body wins.
 - Go changes a project and writes its audit event in one transaction. In PHP, the change stays when the audit event fails.
-- Go does not repeat the order of a server at DigitalOcean or Vultr after a timeout or a server error, because the first order can have worked.
-- Go sends the job of a deployment again when no worker took it for 5 minutes. In PHP, a deployment whose job is lost stays in progress.
+- When the Go worker runs the deployments, Go sends the job of a deployment again when no worker took it for 5 minutes. In PHP, a deployment whose job is lost stays in progress.
 - After a deployment lost its worker or its application, Go also removes the helper container on the Coolify host and starts the deployments that wait there. PHP leaves out the server with the ID 0.
 - Go ignores a line in the container list of a server that is no container, for example a warning. PHP then finds no containers, so a stop leaves them.
-- When the import of a database backup cannot start, Go keeps the upload for the next try.
+- Go selects the helper containers in the container list itself. PHP uses `jq` on the server.
+- Go does not delete the configuration folder of a deleted resource whose UUID is not valid, and tells the team. PHP checks only the UUID of an application and tells nobody.
+- When the import of a database backup cannot start, Go keeps the upload for the next try and deletes a part of the file on the server.
 - When the upload of a backup to S3 works and the delete of the local file fails, the execution says so and keeps the file name. PHP records the file as deleted.
 - Go refuses an answer of a provider with more than 8 MiB or 500 000 JSON values. The API and the pages then answer `502` with the reason.
 - When the partial file of a failed backup cannot be deleted, the execution says so and keeps the file name. The deletion of the execution deletes the file. PHP drops the name.
 - A cleanup of helper containers that waits after a failed deployment does not stop another cleanup of the same server.
 - The post-quantum check runs at most 30 `openssl` processes at the same time, and ends after 40 seconds. A domain that does not answer in time shows this, and the others keep their result. In PHP, the page fails.
+- When a form answers with its page again, Go keeps the entry of this page active in the menu. PHP shows no active entry until the next page.
 - Go answers `503` when all large requests together need more than 256 MiB. In PHP, each request has its own limit.
 - When the database refuses a value, Go shows and stores the reason without the SQL statement.
 - Go keeps the SSH host key that it saw during a failed claim of a server.
@@ -180,14 +182,12 @@ go run ./cmd/coolify api --port 8081
 - The MCP server refuses to stop a database or service that is stopped already, as the API and the pages do. PHP queues the stop.
 - Go refuses to send an email when the settings select `starttls` and the SMTP server does not offer STARTTLS. PHP sends it without encryption.
 - The pages of a database refuse a public port that another database on the server has, also while that database is stopped. PHP refuses it only when the proxy cannot open the port.
-- The template page of a service shows the Compose files only to users with write access to the service.
 - A refused Compose file of a service is never stored, also when the service has no configuration hash yet.
 - A team that requires two-factor authentication is closed for a user without it, also while the session of the user has another team open. PHP checks only the team of the session.
 - An application can only be removed from a server that it uses.
 - A page that refuses a user with only a project grant does not list the storages, destinations or Git sources of the team.
 - A user without a verified email address can only accept an invitation with its link, which has a token. The dashboard does not list it.
 - A password reset through email verifies the address of an account that an invitation created, and writes the audit event of the verification.
-- A `coolify.json` can add only references to shared variables that the user who applies it can read. The references in the saved values of a resource stay allowed. Production and preview values are compared separately.
 - The MCP server shows the address of a Git repository without its credentials, and the configuration changes hide the address.
 - The checks of a Compose file read a value with a YAML tag, for example `!override`, like the value without the tag.
 - A preview that can come from a fork builds a Compose file only from paths inside the repository, also through symbolic links.
@@ -195,6 +195,7 @@ go run ./cmd/coolify api --port 8081
 - An OAuth callback with an old state does not end the sign-in that started last.
 - The userinfo of an OIDC provider verifies an email address only for the same user and the same address.
 - Go hides the value of a variable in logs also in the forms that shell quotes give it.
+- Go refuses to deploy, restart or roll back an application without a Docker image name when it runs on several servers or uses a build server. A webhook stores the deployment as failed with the reason. PHP checks this only for some of the buttons.
 - A user without write access on the whole team cannot deploy, restart or roll back an application that builds on a build server of the team.
 - A user without write access on the whole team cannot make an application need a build server of the team, also when another setting causes it: the build pack, the image name, a second server, another main server, a new application or a copy.
 - When a member can change an application but has no write access on the whole team, a webhook deploys it on a build server only with build settings that a finished deployment used there before. Otherwise the deployment fails with the reason in its log, until a user with write access on the whole team deploys the application. Build settings include the image name and tag, and the variables that a build reads, also those of previews. Without an earlier deployment on a build server that stored them, the webhook deployment fails also.
@@ -204,10 +205,7 @@ go run ./cmd/coolify api --port 8081
 - A deployment that falls back to the deployment server clears its reserved `build_server_id`.
 - The preview of a fork stops when Coolify cannot read the Compose file for its checks.
 - `Redeploy all` of a tag shows the applications that were not deployed.
-- An API token needs the `deploy` ability to create a `coolify.json` link with `auto_apply`, which is the default, or to turn `auto_apply` on.
 - The realtime server does not start in production when `PUSHER_APP_SECRET` is empty or `coolify`. The installer and the upgrade script set a random value.
-- Go answers `422` with the errors when a `coolify.json` link with an invalid stored file is resumed. PHP answers `500`.
-- The scan settings of a team and a server open only for a user with access to the whole team.
 - An application with a deploy key stores the SSH address of an `https://` URL, also through the API and when the repository or the key changes, and keeps the subgroups of a GitLab project. A `git://` URL is refused.
 - `POST /applications/public` answers `422` for a `git://` URL. PHP answers `500`.
 - The pages ask the Git App for the path and the ID of the repository of a new application, as the API does. PHP takes both from the form.
@@ -224,8 +222,6 @@ go run ./cmd/coolify api --port 8081
 - The backup pages refuse a submitted S3 storage that the schedule cannot use, as the API does. PHP leaves it out and reports a successful save. With S3 turned off, the form can still be saved.
 - The deletion of a backup schedule deletes the files of all its backups with one command for each server.
 - The retention of a database backup on the pages cannot be negative.
-- The import page of a database lists the S3 storages only for a user who can use the credentials of the team.
-- The tags page of a resource offers a user without access to the whole team only the tags of resources that the user can see.
 - The `Config as code` page of an environment opens only for a user who can read the whole environment. Other users do not get the link or the message of the sync status.
 - The form for a new application lists the Git Apps only for a user who can use the credentials of the team.
 - The status and the star of a server in the page layout need access to the whole team of the server, also while the session has another team open.

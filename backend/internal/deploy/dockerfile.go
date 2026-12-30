@@ -97,10 +97,53 @@ func instructionLines(instructions []dockerInstruction, keyword string) (lines [
 	return lines
 }
 
+var directive = regexp.MustCompile(`(?i)^#\s*(syntax|escape|check)\s*=\s*`)
+var strictCheck = regexp.MustCompile(`(?i)(^|;)\s*error=(1|true|t)\b`)
+
+// Docker stops reading parser directives at the first other line.
+func directiveIndex(lines []string, name string) int {
+	for i, line := range lines {
+		match := directive.FindStringSubmatch(line)
+		if match == nil {
+			break
+		}
+		if strings.EqualFold(match[1], name) {
+			return i
+		}
+	}
+	return -1
+}
+
+func allowInjectedArgs(line string) string {
+	prefix := directive.FindString(line)
+	settings := strings.Split(line[len(prefix):], ";")
+	if !strictCheck.MatchString(line[len(prefix):]) {
+		return line
+	}
+	const check = "SecretsUsedInArgOrEnv"
+	found := false
+	for i, setting := range settings {
+		if list, ok := strings.CutPrefix(strings.TrimSpace(setting), "skip="); ok {
+			found = true
+			if list != "all" && !slices.Contains(strings.Split(list, ","), check) {
+				settings[i] = "skip=" + check + "," + list
+			}
+		}
+	}
+	if !found {
+		settings = append([]string{"skip=" + check}, settings...)
+	}
+	return prefix + strings.Join(settings, ";")
+}
+
 // afterStages adds lines after each FROM instruction.
 func afterStages(dockerfile []string, stages []int, added []string) []string {
 	var out []string
+	check := directiveIndex(dockerfile, "check")
 	for i, line := range dockerfile {
+		if i == check && len(added) > 0 && len(stages) > 0 {
+			line = allowInjectedArgs(line)
+		}
 		if out = append(out, line); slices.Contains(stages, i) {
 			out = append(out, added...)
 		}
@@ -202,7 +245,7 @@ func (d *deployment) modifyDockerfileForSecrets(path, service string) {
 	}
 	d.run(command{text: d.inHelper("cat " + path), hidden: true, save: "dockerfile_content"})
 	dockerfile := strings.Split(phpvalue.StrTrim(d.saved["dockerfile_content"]), "\n")
-	if !strings.HasPrefix(dockerfile[0], "# syntax=") {
+	if directiveIndex(dockerfile, "syntax") < 0 {
 		dockerfile = slices.Insert(dockerfile, 0, "# syntax=docker/dockerfile:1")
 	}
 	d.ensureEnvironment()

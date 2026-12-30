@@ -67,6 +67,9 @@ type Scanner struct {
 	cpus                string
 }
 
+// PinnedImages are the scanner images to keep during Docker cleanup.
+func PinnedImages() []string { return []string{images["syft"], images["grype"], images["regctl"]} }
+
 // Enabled reads is_image_scan_enabled.
 func Enabled(ctx context.Context, db remote.Querier, server int64) (enabled bool, err error) {
 	err = db.QueryRowContext(ctx, `SELECT coalesce(bool_or(is_image_scan_enabled), false) FROM server_settings WHERE server_id=$1`, server).Scan(&enabled)

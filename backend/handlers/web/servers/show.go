@@ -128,7 +128,7 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 		"title", phpvalue.Limit(s.Name, 24)+" | Server | Coolify", "canUpdate", update, "form", s.generalForm(), "serverRole", s.Role, "isSwarmWorker", s.SwarmWorker,
 		"isValidating", apiwrite.Bool(s.Row.Get("is_validating")), "dockerMinimumVersion", minimumDocker, "timezones", zones,
 		"server", inertia.P("uuid", s.UUID, "name", s.Name, "isLocalhost", local, "isFunctional", s.Functional(), "isTransferredAway", s.IsTransferredAway(),
-			"canBeValidated", !s.IsTransferredAway(), "forceDisabledCloud", s.Server.Settings.ForceDisabled && cloud,
+			"canRestoreIp", update && !s.IsTransferredAway() && s.HasPlaceholderIP() && apiwrite.Filled(s.Row.Get("ip_previous")), "canBeValidated", !s.IsTransferredAway(), "forceDisabledCloud", s.Server.Settings.ForceDisabled && cloud,
 			"canBeReEnabled", s.Server.Settings.ForceDisabled && !cloud && !s.IsTransferredAway(), "teamId", s.TeamID,
 			"hostKeyPending", apiwrite.Filled(s.PendingHostKey.String), "hasMetadata", details != nil, "details", details, "gpus", gpus,
 			"nvidiaContainerToolkit", toolkit, "validationLogs", logs, "transfer", transfer, "provider", provider, "limaStartCommand", lima),

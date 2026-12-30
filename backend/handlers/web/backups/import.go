@@ -207,6 +207,7 @@ var importOptions = []apiwrite.FieldRules{
 	apiwrite.F("dumpAll", "nullable|boolean"),
 	apiwrite.F("replaceExisting", "nullable|boolean"),
 	apiwrite.F("keepOwners", "nullable|boolean"),
+	apiwrite.F("postgresDatabase", "nullable|string|max:63"), apiwrite.F("createDatabase", "nullable|boolean"),
 	apiwrite.F("restoreMysqlUsers", "nullable|boolean"),
 	apiwrite.F("sqliteDatabase", "nullable|string|max:1024"),
 }
@@ -217,7 +218,7 @@ func (p *importPage) options() (databaseimport.Options, error) {
 		return databaseimport.Options{}, webauth.Errors(errs)
 	}
 	options := databaseimport.Options{Kind: "upload", AnyFile: resourcepage.UsesTeamCredentials(p.Page), DumpAll: form.Boolean("dumpAll", false), ReplaceExisting: form.Boolean("replaceExisting", false),
-		KeepOwners: form.Boolean("keepOwners", false), RestoreMySQLUsers: form.Boolean("restoreMysqlUsers", false)}
+		PostgresDatabase: form.Text("postgresDatabase"), CreateDatabase: form.Boolean("createDatabase", false), KeepOwners: form.Boolean("keepOwners", false), RestoreMySQLUsers: form.Boolean("restoreMysqlUsers", false)}
 	if p.isSQLite() {
 		files, file := databaseimport.SQLiteFiles(p.Database), form.Text("sqliteDatabase")
 		if !slices.Contains(files, file) && len(files) > 0 {

@@ -151,7 +151,9 @@ return [
             $call('POST', $storages, ['mount_path' => '/link', 'fs_path' => './link', 'is_directory' => true] + $file, 422);
             $call('POST', $storages, ['mount_path' => '/link', 'fs_path' => '/srv/link.conf'] + $file, 422);
             $call->outside(ssh: [['match' => 'sh', 'exit_code' => 255, 'stderr' => 'Connection refused']]);
+            $call->mayLog('SSH operation failed after all retries');
             $call('POST', $storages, ['mount_path' => '/link', 'fs_path' => './link', 'is_directory' => true] + $file, 422);
+            $call->mayLog();
             $call->outside(ssh: [$noLink]);
             $call('POST', $storages, ['mount_path' => '/out', 'fs_path' => '/srv/out/', 'is_directory' => true] + $file, 201);
             $call('POST', $storages, ['mount_path' => '/out.conf', 'fs_path' => '/srv/out.conf'] + $file, 201);

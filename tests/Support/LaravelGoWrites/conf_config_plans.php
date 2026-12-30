@@ -88,6 +88,8 @@ return [
         $revision = fn (EnvironmentConfigLink $link, string $uuid, ?string $raw, array $attributes = []) => EnvironmentConfigRevision::forceCreate($attributes + [
             'uuid' => $uuid, 'link_id' => $link->id, 'trigger' => 'push', 'commit_sha' => str_repeat('a', 40), 'status' => 'applied', 'file_contents' => $raw,
         ]);
+        $broken = EnvironmentConfigLink::forceCreate(['uuid' => 'store-broken-link', 'environment_id' => $f->elsewhere->environments()->create(['name' => 'broken'])->id, 'mode' => 'api', 'suspended_at' => now()]);
+        $revision($broken, 'store-broken-file', '{', ['status' => 'failed']);
         $f->exported = json_encode(app(ConfigExporter::class)->export($f->environment->fresh()));
         $held = [['application_uuid' => 'store-web', 'commit_sha' => str_repeat('b', 40)]];
         $revision($f->link, 'store-exported', $f->exported);
@@ -255,6 +257,8 @@ return [
         $call('POST', '/api/v1/config/links/store-link/resume', ['confirm' => 'on'], 200);
         $call('POST', '/api/v1/config/links/store-empty-link/resume', null, 200);
         $call('POST', '/api/v1/config/links/store-empty-link/resume', ['confirm' => 1], 200);
+        $call('POST', '/api/v1/config/links/store-broken-link/resume', null, 422);
+        $call('POST', '/api/v1/config/links/store-broken-link/resume', ['confirm' => 1], 200);
 
         // Update
         $link = '/api/v1/config/links/store-link';
@@ -265,8 +269,11 @@ return [
             $call('PATCH', $link, $body, 422);
         }
         $call('PATCH', $link, ['server_uuid' => 'store-second-server'], 403, 'write');
-        // An intended difference: in Go, auto_apply needs the deploy ability. LaravelGoAccessTest checks it.
+        // The link applies changes automatically already, so auto_apply needs the deploy ability only after it was off.
+        $call('PATCH', $link, ['auto_apply' => '1'], 200);
+        $call('PATCH', $link, ['auto_apply' => '1'], 200, 'write');
         $call('PATCH', $link, ['auto_apply' => '0'], 200, 'write');
+        $call('PATCH', $link, ['auto_apply' => '1'], 403, 'write');
         $call('PATCH', $link, ['auto_apply' => '1'], 200);
         $call('PATCH', $link, ['server_uuid' => 'store-second-server', 'destination_uuid' => 'store-second-a', 'auto_apply' => 0], 200);
         $call('PATCH', '/api/v1/config/links/store-git', ['server_uuid' => 'store-second-server'], 200);

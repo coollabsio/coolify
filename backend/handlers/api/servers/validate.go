@@ -48,6 +48,24 @@ func Validate(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.Message(201, message)
 }
 
+func RestorePreviousIP(c *apiwrite.Call) (*apiwrite.Response, error) {
+	server, err := c.FindRouted("server")
+	if err != nil {
+		return nil, err
+	}
+	if err = c.Authorize("update", server); err != nil {
+		return nil, err
+	}
+	if reply, err := servers.RestorePreviousIP(c.Unit, server.Record, true); reply != nil || err != nil {
+		return reply, err
+	}
+	startValidation(c, server.ID())
+	if err := c.Audit("api.server.previous_ip_restored", apiwrite.M("team_id", c.P.TeamID, "server_uuid", server.UUID(), "server_name", server.Get("name"))); err != nil {
+		return nil, err
+	}
+	return apiwrite.Message(200, "Previous IP address restored. Validation started.")
+}
+
 func ResetHostKey(c *apiwrite.Call) (*apiwrite.Response, error) {
 	in, err := c.All()
 	if err != nil {

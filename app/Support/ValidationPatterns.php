@@ -138,6 +138,14 @@ class ValidationPatterns
     public const DB_IDENTIFIER_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]{0,62}$/D';
 
     /**
+     * Pattern for a PostgreSQL database that a backup is restored into. Applications choose these
+     * names, so dots, dashes and a leading digit are allowed. "=" and "://" are not, because the
+     * PostgreSQL clients read such a name as a connection string. The template databases are
+     * excluded: their contents are copied into every new database.
+     */
+    public const POSTGRES_RESTORE_DATABASE_PATTERN = '/\A(?!template[01]\z)[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}\z/';
+
+    /**
      * Pattern for database passwords.
      * Excludes shell-dangerous characters: backtick, $, ;, |, &, <, >, \, ', ", space, newline, CR, tab, null.
      * Allows a broad set of printable characters so passwords remain strong.
@@ -507,6 +515,14 @@ class ValidationPatterns
     public static function isValidDatabaseIdentifier(string $value): bool
     {
         return preg_match(self::DB_IDENTIFIER_PATTERN, $value) === 1;
+    }
+
+    /**
+     * Check if a string is the name of a PostgreSQL database that a backup can be restored into.
+     */
+    public static function isValidPostgresRestoreDatabase(string $value): bool
+    {
+        return preg_match(self::POSTGRES_RESTORE_DATABASE_PATTERN, $value) === 1;
     }
 
     /**

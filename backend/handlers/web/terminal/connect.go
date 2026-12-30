@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -224,6 +225,9 @@ func enabled(s *webservers.Server) int {
 
 func applicationContainers(c *webauth.Context, s *webservers.Server, uuid string) ([]string, error) {
 	listed, err := stopping.Deps{Env: &serverstate.Env{Remote: c.App.Write.Remote}}.ApplicationContainers(c, &stopping.Server{Server: s.Server}, uuid, 0, true)
+	if _, damaged := errors.AsType[*json.SyntaxError](err); damaged {
+		return nil, nil // The page then shows no containers, as PHP.
+	}
 	var names []string
 	for _, container := range listed {
 		if container.State == "running" {

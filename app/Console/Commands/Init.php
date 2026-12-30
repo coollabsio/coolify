@@ -119,7 +119,7 @@ class Init extends Command
             $stuckDeployments = ApplicationDeploymentQueue::whereIn('status', [
                 ApplicationDeploymentStatus::IN_PROGRESS->value,
                 ApplicationDeploymentStatus::QUEUED->value,
-            ])->where('created_at', '<=', $startedAt)->get(['id', 'application_id', 'parent_deployment_uuid']);
+            ])->where('created_at', '<=', $startedAt)->get(['id', 'application_id', 'deployment_uuid', 'parent_deployment_uuid']);
             $updatedCount = ApplicationDeploymentQueue::whereKey($stuckDeployments->modelKeys())->update([
                 'status' => ApplicationDeploymentStatus::FAILED->value,
                 'finished_at' => Carbon::now(),

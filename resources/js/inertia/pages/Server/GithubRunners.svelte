@@ -241,7 +241,7 @@
                             value={form.githubAppId === null ? null : Number(form.githubAppId)} onchange={choose('githubAppId')}
                             helper="Organization GitHub App that receives the Workflow job webhook events." error={errors.githubAppId} />
                         <Input id="labels" label="Labels" required disabled={!canUpdate} placeholder="coolify"
-                            helper="Comma-separated custom labels. Coolify also registers self-hosted and linux. Jobs must ask for at least one custom label."
+                            helper="Comma-separated custom labels. Coolify also registers self-hosted, linux, and the server architecture (x64 or arm64) when known. Jobs must ask for at least one custom label."
                             bind:value={form.labels} dirty={isDirty('labels')} error={errors.labels} />
                         {#if isBuildServer}
                             <Listbox id="isDedicated" label="Application builds" disabled={!canUpdate}

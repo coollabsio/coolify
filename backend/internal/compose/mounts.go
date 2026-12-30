@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 
@@ -88,6 +89,24 @@ func (p *parser) readShortVolume(owner mountOwner, volume string) *mount {
 	return m
 }
 
+var simpleBind = regexp.MustCompile(`^\$(?:\{([a-zA-Z_]\w*)\}|([a-zA-Z_]\w*))(/[^$]*)?$`)
+
+func (p *parser) longBindSource(source string, preview bool) string {
+	match := simpleBind.FindStringSubmatch(source)
+	if match == nil {
+		p.checkBindVariables(source)
+		return source
+	}
+	value := p.volumeValues(preview)[match[1]+match[2]]
+	if !(hasAnyPrefix(value, "/", "./", "../") || value == "." || value == "..") || try(func() { checkShellSafe(value, "volume source") }) != nil {
+		return source
+	}
+	if match[3] != "" {
+		return strings.TrimRight(value, "/") + match[3]
+	}
+	return value
+}
+
 func (p *parser) readLongVolume(owner mountOwner, volume *php.Array) *mount {
 	m := &mount{kind: getText(volume, "type"), source: getText(volume, "source"), long: volume}
 	m.written = m.source
@@ -95,7 +114,7 @@ func (p *parser) readLongVolume(owner mountOwner, volume *php.Array) *mount {
 	if php.Truthy(m.source) {
 		checkBindSource(m.source)
 		if m.kind == "bind" {
-			p.checkBindVariables(m.source)
+			m.source = p.longBindSource(m.source, p.pullRequest != 0)
 		}
 	}
 	checkContentSource(volume)
@@ -230,8 +249,29 @@ func (p *parser) mountBind(owner mountOwner, m *mount) any {
 		return m.withSource(m.source)
 	}
 	var renamed *File
-	if m.saved == nil && !p.keepsRows {
-		if renamed = p.findRenamedFile(owner, m.target); renamed != nil {
+	sameSource := true
+	if p.pullRequest != 0 && strings.HasPrefix(m.written, "$") {
+		if m.long != nil {
+			sameSource = p.longBindSource(m.written, false) == m.source
+		} else if path, ok := variablePath(m.written, p.volumeValues(false)); ok {
+			sameSource = path == m.source
+		} else {
+			sameSource = m.source == m.written
+		}
+	}
+	if m.saved == nil && !p.keepsRows && sameSource {
+		if strings.HasPrefix(m.written, "$") && !strings.Contains(m.source, "$") {
+			for _, file := range owner.Files {
+				if file.FsPath == m.written && file.MountPath == m.target && !file.IsHostFile {
+					renamed = file
+					break
+				}
+			}
+		}
+		if renamed == nil {
+			renamed = p.findRenamedFile(owner, m.target)
+		}
+		if renamed != nil {
 			m.saved, m.content, m.isDirectory = renamed, renamed.Content, renamed.IsDirectory
 		}
 	}
@@ -241,6 +281,9 @@ func (p *parser) mountBind(owner mountOwner, m *mount) any {
 	}
 	source, variableSource := p.keepBindSource(bindPath(m.source, p.directory(), savedPath), m)
 	stored := source
+	if p.pullRequest != 0 && m.long != nil && blank(m.content) && simpleBind.MatchString(m.written) {
+		source = legacyLocalPath(m.written, p.directory())
+	}
 	if m.saved == nil || m.saved.PreviewSuffix {
 		source = previewName(source, p.pullRequest)
 	}
@@ -252,6 +295,9 @@ func (p *parser) mountBind(owner mountOwner, m *mount) any {
 				renamed.FsPath = stored
 			}
 			p.saveFile(owner, stored, variableSource, m)
+			if p.pullRequest == 0 && strings.HasPrefix(m.written, "$") && m.written != stored {
+				owner.forgetBind(m.written, m.target)
+			}
 		}
 	}
 	return m.withSource(strings.ReplaceAll(source, p.directory(), p.Server.hostPath(p.directory())))

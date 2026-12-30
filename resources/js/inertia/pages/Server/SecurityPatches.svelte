@@ -43,6 +43,7 @@
         heldUpdates: HeldUpdate[];
         packageManager: string | null;
         securityUpdates: number | null;
+        rebooting: boolean;
         rebootRequired: boolean;
         newerRelease: string | null;
         fullUpgradeOnly: boolean;
@@ -139,7 +140,7 @@
     // listener below handles also while no check runs, so the poll subscribes no event of its own. A package update
     // (ServerPackagesUpdateFinished, not broadcast) starts a new check, which ends with the same event.
     $effect(() => {
-        if (!patch.checking) {
+        if (!patch.checking && !patch.rebooting) {
             return;
         }
         return untrack(() => livePoll({ refresh: reloadState, interval: 10_000 }));
@@ -264,7 +265,9 @@
                             {:else}
                                 <StatusBadge status={`${totalUpdates} ${plural('update', totalUpdates)}`} type="warning" />
                             {/if}
-                            {#if patch.rebootRequired}
+                            {#if patch.rebooting}
+                                <StatusBadge status="Rebooting…" type="warning" />
+                            {:else if patch.rebootRequired}
                                 <StatusBadge status="Reboot required" type="warning" />
                             {/if}
                         {:else}
@@ -292,7 +295,7 @@
                                             Remove unused packages
                                         </button>
                                     {/if}
-                                    {#if patch.rebootRequired}
+                                    {#if patch.rebootRequired && !patch.rebooting}
                                         <button type="button" class="listbox-option justify-start! gap-2.5! text-red-500!" role="menuitem"
                                             onclick={() => { close(); rebootOpen = true; }}>
                                             <Reicon name="restart" class="size-3.5 opacity-70" />
@@ -323,7 +326,7 @@
                                         {/snippet}
                                     </ModalConfirmation>
                                 {/if}
-                                {#if patch.rebootRequired}
+                                {#if patch.rebootRequired && !patch.rebooting}
                                     <ModalConfirmation title="Reboot server?" buttonTitle="Reboot server" bind:open={rebootOpen}
                                         warningMessage="The containers on this server stop until the server is back."
                                         actions={[
@@ -333,7 +336,7 @@
                                         ]}
                                         confirmationText={serverName} confirmationLabel="Enter the server name to confirm"
                                         shortConfirmationLabel="Server name" confirmWithPassword={false} step2ButtonText="Reboot server"
-                                        onsubmit={async () => { await postWithToast(urls.reboot); return true; }}>
+                                        onsubmit={async () => { await postWithToast(urls.reboot); await reloadState(); return true; }}>
                                         {#snippet trigger()}
                                             <button id="server-patching-reboot-trigger" type="button">Reboot server</button>
                                         {/snippet}

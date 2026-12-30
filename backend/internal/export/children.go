@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/phpvalue"
 )
@@ -30,7 +31,7 @@ func (x Exporter) children(r resource, result *phpvalue.Map) error {
 		execute func() (any, error)
 	}{
 		{"env", false, func() (any, error) { return x.variables(r, model) }},
-		{"storages", r.kind.name == "service" || text(r.row, "build_pack") == "dockercompose", func() (any, error) { return x.storages(r, model) }},
+		{"storages", r.kind.name == "service" || text(r.row, "build_pack") == "dockercompose", func() (any, error) { return x.storages(r, model, false) }},
 		{"files", r.kind.name == "service" || text(r.row, "build_pack") == "dockercompose", func() (any, error) { return x.files(r, model) }},
 		{"scheduled_tasks", database, func() (any, error) { return x.tasks(r) }},
 		{"backups", !database, func() (any, error) { return x.backups(r, model) }},
@@ -224,7 +225,7 @@ func volumeKey(uuid, name string) string {
 
 const persistentVolumes = `SELECT row_to_json(v) FROM local_persistent_volumes v WHERE resource_type=$1 AND resource_id=$2 ORDER BY id`
 
-func (x Exporter) storages(r resource, model string) (any, error) {
+func (x Exporter) storages(r resource, model string, includeDefaults bool) (*phpvalue.Map, error) {
 	rows, err := x.rows(persistentVolumes, model, r.id)
 	if err != nil {
 		return nil, err
@@ -233,9 +234,6 @@ func (x Exporter) storages(r resource, model string) (any, error) {
 	for _, row := range rows {
 		name := text(row, "name")
 		key := volumeKey(r.uuid, name)
-		if slices.Contains(r.kind.volumes, key) {
-			continue
-		}
 		entry := phpvalue.New("mount", row.Get("mount_path"))
 		if filled(row.Get("host_path")) {
 			entry.Set("host_path", row.Get("host_path"))
@@ -248,6 +246,9 @@ func (x Exporter) storages(r resource, model string) (any, error) {
 		}
 		if key == name {
 			entry.Set("volume_name", name)
+		}
+		if !includeDefaults && entry.Len() == 1 && slices.Contains(r.kind.volumes, key) && entry.Get("mount") == apiwrite.DatabaseMount("standalone_"+r.kind.name, key, text(r.row, "image")) {
+			continue
 		}
 		result.Set(key, entry.Sort())
 	}
