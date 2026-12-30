@@ -18,7 +18,7 @@ var Tags = Section{Component: "Tags", Props: tagsProps}
 
 // tags uses the join of the relation. It has no order, so both runtimes show the order that PostgreSQL gives.
 func (p *Page) tags() ([]*models.Tag, error) {
-	return models.Select[models.Tag](p.Unit.Ctx, "SELECT tags.* FROM tags JOIN taggables ON tags.id=taggables.tag_id WHERE taggables.taggable_id=$1 AND taggables.taggable_type=$2",
+	return models.Select[models.Tag](p.Unit.Ctx, "SELECT tags.* FROM tags JOIN taggables ON tags.id=taggables.tag_id WHERE taggables.taggable_id=$1 AND taggables.taggable_type=$2 ORDER BY tags.name",
 		p.Record.ID(), p.Record.Model.Class)
 }
 
