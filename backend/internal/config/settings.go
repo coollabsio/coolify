@@ -49,6 +49,7 @@ type Settings struct {
 	Audit        Audit
 	Pusher       Pusher
 	Terminal     Terminal
+	Nodes        Nodes
 	Images       Images
 	Downloads    Downloads
 	Billing      Billing
@@ -156,6 +157,14 @@ type Terminal struct {
 	Protocol, Host, Port string // The address for browsers.
 	AuthHost             string // TERMINAL_AUTH_HOST
 	Debug                bool   // TERMINAL_DEBUG
+}
+
+// Nodes has the addresses for the connections of the Sentinels (the package nodelink).
+type Nodes struct {
+	PublicURL string // FLUX_PUBLIC_URL. Empty when the instance settings decide.
+	Port      int    // FLUX_PORT: the public port. The program always listens on Listen, which the compose file publishes.
+	Listen    string
+	Socket    string // COOLIFY_NODES_SOCKET: the Unix socket of "coolify server" for the other programs.
 }
 
 // Images are the container images that an installation can replace. Empty means the image of the release.
@@ -317,6 +326,8 @@ func read(variables []string) *Settings {
 	}
 	s.Terminal = Terminal{Protocol: e.text("TERMINAL_PROTOCOL", ""), Host: e.text("TERMINAL_HOST", ""), Port: e.text("TERMINAL_PORT", ""),
 		AuthHost: e.filled("TERMINAL_AUTH_HOST", "127.0.0.1"), Debug: e.is("TERMINAL_DEBUG", false)}
+	s.Nodes = Nodes{PublicURL: e.text("FLUX_PUBLIC_URL", ""), Port: int(e.number("FLUX_PORT", 7443)), Listen: "0.0.0.0:7443",
+		Socket: e.filled("COOLIFY_NODES_SOCKET", "/run/coolify/nodes.sock")}
 	s.Images = Images{Registry: e.filled("REGISTRY_URL", "docker.io"), Helper: e.text("HELPER_IMAGE", ""), Rclone: e.text("RCLONE_IMAGE", ""),
 		Runner: e.text("GITHUB_RUNNER_IMAGE", ""), RunnerDind: e.text("GITHUB_RUNNER_DIND_IMAGE", "")}
 	cdn := e.text("CDN_URL", "https://cdn.coollabs.io")

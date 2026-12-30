@@ -244,6 +244,7 @@ POST,/api/v1/security/keys,SecurityController::create_key,142,yes,PHP,domain rev
 DELETE,/api/v1/security/keys/{uuid},SecurityController::delete_key,146,yes,PHP,domain review,delete
 GET,/api/v1/security/keys/{uuid},SecurityController::key_by_uuid,144,yes,PHP,domain review,read
 PATCH,/api/v1/security/keys/{uuid},SecurityController::update_key,145,yes,PHP,domain review,write
+POST,/api/v1/sentinel/control/assignment,SentinelController::assignment,27,no,PHP,special ingress,
 POST,/api/v1/sentinel/push,SentinelController::push,103,no,PHP,special ingress,
 GET,/api/v1/servers,ServersController::servers,182,yes,PHP,domain review,read
 POST,/api/v1/servers,ServersController::create_server,235,yes,PHP,domain review,write

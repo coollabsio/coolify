@@ -19,6 +19,7 @@ var requestPackages = []string{"handlers/", "internal/mcp/", "internal/webaction
 var acrossTeams = map[string]string{
 	"handlers/api/credentials/oidc.go trusted_publishers":       "the caller has no team yet. The signed ID token must match the issuer, audience and claims of the publisher",
 	"handlers/api/databases/backups.go s3_storages":             "the 422 answer of PHP. backupschedules.Requested then reads the storage in the team",
+	"handlers/api/nodes/assignment.go nodes":                    "the UUID comes from the encrypted token of the Node",
 	"handlers/api/servers/sentinel.go servers":                  "the UUID comes from the encrypted token of the server",
 	"handlers/web/backups/import.go service_databases":          "only selects the kind of page. openImport then checks the team",
 	"handlers/web/dashboard/vulnerabilities.go servers":         "a resource of the team can be on a server of another team",

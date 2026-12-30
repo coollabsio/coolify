@@ -1,10 +1,11 @@
 module app
 
-go 1.27
+go 1.27.3
 
 toolchain go1.27.5
 
 require (
+	github.com/coollabsio/sentinel v1.2.8-0.20261230135040-8f9fd59a5370
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/gorilla/websocket v1.5.3
 	github.com/jackc/pgx/v5 v5.12.0
@@ -15,7 +16,9 @@ require (
 	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
-	modernc.org/sqlite v1.62.0
+	google.golang.org/grpc v1.86.0
+	google.golang.org/protobuf v1.36.12
+	modernc.org/sqlite v1.64.0
 )
 
 require (
@@ -42,6 +45,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.uber.org/atomic v1.12.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect

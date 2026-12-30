@@ -13,6 +13,7 @@ import (
 	"app/handlers/api/dns"
 	"app/handlers/api/export"
 	"app/handlers/api/metrics"
+	"app/handlers/api/nodes"
 	"app/handlers/api/projects"
 	"app/handlers/api/resources"
 	"app/handlers/api/secrets"
@@ -328,6 +329,7 @@ func serverRoutes(r *api.Router) {
 	r.Terminal("POST /servers/{uuid}/exec", servers.Exec)
 	// Sentinel signs in with its own token, so only the limit of the api group applies.
 	r.Limited("POST /sentinel/push", servers.PushSentinel)
+	r.Limited("POST /sentinel/control/assignment", nodes.Assignment)
 
 	r.Write("PATCH /servers/{uuid}/docker-cleanup", servers.UpdateDockerCleanup)
 	r.Write("POST /servers/{uuid}/docker-cleanup/run", servers.RunDockerCleanup)

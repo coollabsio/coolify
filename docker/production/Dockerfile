@@ -306,6 +306,7 @@ RUN echo "@v3.25 https://dl-cdn.alpinelinux.org/alpine/v3.25/main" >> /etc/apk/r
     addgroup -g $GROUP_ID www-data && \
     adduser -D -u $USER_ID -G www-data -h /home/www-data www-data && \
     chown -R www-data:www-data /var/lib/nginx /run/nginx && \
+    install -d -o www-data -g www-data -m 700 /run/coolify && \
     printf "alias ll='ls -al'\nalias a=coolify\n" > /etc/profile.d/coolify.sh
 
 WORKDIR /var/www/html
@@ -348,7 +349,7 @@ LABEL org.opencontainers.image.title="Coolify" \
     io.coolify.image.package-manager="apk"
 
 USER www-data
-EXPOSE 8080 6001 6002
+EXPOSE 8080 6001 6002 7443
 HEALTHCHECK --interval=10s --timeout=3s --start-period=1m CMD curl -fsS http://127.0.0.1:8080/api/health
 # tini removes the ended SSH connections, which have no other parent.
 ENTRYPOINT ["tini", "--"]

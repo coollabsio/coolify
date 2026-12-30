@@ -35,8 +35,8 @@ func runServer(ctx context.Context, _ []string) error {
 	var others sync.WaitGroup
 	defer others.Wait()
 	defer stop()
-	// These two have their own ports. A problem of one, such as a missing secret, does not stop the pages and the API.
-	for name, serve := range map[string]func(context.Context, []string) error{"realtime": serveRealtime, "terminal": serveTerminal} {
+	// These have their own ports. A problem of one, such as a missing secret, does not stop the pages and the API.
+	for name, serve := range map[string]func(context.Context, []string) error{"realtime": serveRealtime, "terminal": serveTerminal, "nodes": serveNodes} {
 		others.Go(func() {
 			repeat(ctx, func() error { return serve(ctx, nil) }, func(err error) { log.Printf("WARN  %s ended (%v). It starts again.", name, err) })
 		})

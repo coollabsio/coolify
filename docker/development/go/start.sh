@@ -10,6 +10,7 @@ work=/tmp/coolify-go
 stamp=$work/stamp
 mkdir -p "$work" /run/nginx
 chown www-data:www-data /run/nginx
+install -d -o www-data -g www-data -m 700 /run/coolify
 cp docker/production/go/nginx.conf /etc/nginx/nginx.conf
 
 changed() {

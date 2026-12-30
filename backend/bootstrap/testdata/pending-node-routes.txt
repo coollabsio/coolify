@@ -146,5 +146,4 @@ POST /api/v1/databases/{uuid}/move-to-cluster
 POST /api/v1/internal/sentinel/control/events
 POST /api/v1/nodes/{uuid}/image-cleanup
 POST /api/v1/nodes/{uuid}/sentinel/upgrade
-POST /api/v1/sentinel/control/assignment
 POST /api/v1/services/{uuid}/move-to-cluster
