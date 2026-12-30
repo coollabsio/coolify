@@ -124,6 +124,7 @@ describe('server pages', function () {
             $app = DB::table('applications')->where('uuid', 'app-shop');
             $app->update(['status' => 'exited:unhealthy', 'container_present' => true, 'restart_limit_reached' => true, 'restart_count' => 3, 'max_restart_count' => 10, 'fqdn' => 'https://shop.example.com']);
             DB::table('additional_destinations')->insert(['application_id' => $app->value('id'), 'server_id' => Server::where('name', 'node 2')->value('id'), 'standalone_docker_id' => 1, 'status' => 'running:healthy', 'created_at' => now(), 'updated_at' => now()]);
+            DB::table('standalone_postgresqls')->where('uuid', 'postgres-shop')->update(['status' => 'running:unhealthy']);
             $browser->login($user);
             $browser->visit("/server/$uuid/resources");
             $browser->visit('/server/'.webServerUuid('node 2').'/resources?view=grid');

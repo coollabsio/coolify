@@ -85,9 +85,9 @@ func statusText(status string) string {
 
 func statusType(status string) string {
 	switch {
-	case strings.Contains(status, "running") && !strings.Contains(status, "starting"):
+	case strings.Contains(status, "running") && !strings.Contains(status, "starting") && !strings.Contains(status, "unhealthy"):
 		return "success"
-	case strings.Contains(status, "starting"), strings.Contains(status, "degraded"):
+	case strings.Contains(status, "running"), strings.Contains(status, "starting"), strings.Contains(status, "degraded"):
 		return "warning"
 	}
 	return "error"

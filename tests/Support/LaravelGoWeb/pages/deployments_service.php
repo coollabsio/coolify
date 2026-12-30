@@ -170,6 +170,7 @@ describe('service configuration section', function () {
             $browser->visit(WEB_SERVICE);
         });
     })->with([
+        'unhealthy' => [['status' => 'running:unhealthy'], ['status' => 'running:unhealthy:excluded']],
         'stopped after the limit' => [['status' => 'exited:unhealthy', 'restart_limit_reached' => true, 'restart_count' => 7, 'max_restart_count' => 5], ['status' => 'starting:unknown']],
         'excluded' => [['status' => 'running:healthy:excluded', 'human_name' => 'my_grafana-app', 'description' => '<b>'], ['status' => 'exited:excluded', 'is_removed_from_compose' => true]],
         'ports' => [['fqdn' => 'https://a.example.com,https://b.example.com/x', 'domain_port_overrides' => ['https://a.example.com' => 3000], 'traefik_certificate_resolver' => 'dns']],

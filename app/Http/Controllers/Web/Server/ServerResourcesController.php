@@ -137,7 +137,7 @@ class ServerResourcesController extends Controller
                 'typeLabel' => Str::headline($resource->type()),
                 'status' => $status,
                 'statusLabel' => Str::headline($status),
-                'statusType' => str($status)->contains('running') ? 'success' : (str($status)->contains(['failed', 'exited']) ? 'error' : 'neutral'),
+                'statusType' => str($status)->contains('running') ? (str($status)->contains('unhealthy') ? 'warning' : 'success') : (str($status)->contains(['failed', 'exited']) ? 'error' : 'neutral'),
                 'restartLimitCount' => $restartLimit,
                 'logo' => resource_logo($resource),
                 'icon' => match (true) {
