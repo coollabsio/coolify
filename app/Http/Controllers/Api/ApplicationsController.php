@@ -4699,7 +4699,7 @@ class ApplicationsController extends Controller
             if ($application->wasChanged('dockerfile')) {
                 $application->parseHealthcheckFromDockerfile($application->dockerfile);
             }
-            $composePathChanged = $application->docker_compose_location !== $oldComposeLocation
+            $composePathChanged = ($application->docker_compose_location ?: '/docker-compose.yaml') !== ($oldComposeLocation ?: '/docker-compose.yaml')
                 || rtrim((string) $application->base_directory, '/') !== rtrim((string) $oldBaseDirectory, '/');
             if ($composePathChanged && $application->build_pack === 'dockercompose' && $application->git_based()) {
                 try {
