@@ -233,6 +233,37 @@ test('a member with read access can read the source but not list keys or remove 
     Http::assertNothingSent();
 });
 
+test('a member with read access sees the provider but not the tokens and settings of the source', function () {
+    $token = secretManagerApiDopplerToken($this);
+    $settings = ['project' => 'web', 'config' => 'prd'];
+    $this->application->secretManagerLinks()->create(['name' => 'default', 'integration_token_id' => $token->id, 'settings' => $settings]);
+    $member = User::factory()->create();
+    $this->team->members()->attach($member, ['role' => 'member']);
+    $base = "/api/v1/applications/{$this->application->uuid}/secret-manager";
+
+    $response = $this->withHeaders(secretManagerApiHeaders($member->createToken('member-read', ['read'])->plainTextToken))
+        ->getJson($base)
+        ->assertOk()
+        ->assertJson([
+            'linked' => true,
+            'provider' => 'doppler',
+            'integration_token_uuid' => null,
+            'settings' => null,
+            'available_tokens' => [],
+            'sources' => [['name' => 'default', 'provider' => 'doppler', 'integration_token_uuid' => null, 'settings' => null]],
+        ]);
+    expect($response->json('available_tokens'))->toBe([])
+        ->and($response->getContent())->not->toContain($token->uuid);
+
+    app('auth')->forgetGuards();
+    $this->withHeaders(secretManagerApiHeaders($this->user->createToken('owner-read', ['read'])->plainTextToken))
+        ->getJson($base)
+        ->assertOk()
+        ->assertJsonPath('integration_token_uuid', $token->uuid)
+        ->assertJsonPath('settings', $settings)
+        ->assertJsonPath('available_tokens.0.uuid', $token->uuid);
+});
+
 test('a token or resource of another team cannot be used', function () {
     $otherTeam = Team::factory()->create();
     $foreignToken = IntegrationToken::query()->create([

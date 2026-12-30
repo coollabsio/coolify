@@ -15985,7 +15985,7 @@
                     "Settings"
                 ],
                 "summary": "Update instance email settings",
-                "description": "Update instance-wide SMTP and Resend settings. Requires `write:sensitive` and a root-team token belonging to a root-team admin or owner.",
+                "description": "Update instance-wide SMTP and Resend settings. Only one provider can be enabled: enabling one disables the other. An enabled provider needs its required fields (SMTP: `smtp_host`, `smtp_port`, `smtp_encryption`, `smtp_from_address`, and `smtp_from_name`; Resend: `resend_api_key`, `resend_from_address`, and `resend_from_name`), in the request or saved before. Requires `write:sensitive` and a root-team token belonging to a root-team admin or owner.",
                 "operationId": "update-instance-email-settings",
                 "responses": {
                     "200": {
@@ -20319,7 +20319,7 @@
                     "Secret Managers"
                 ],
                 "summary": "Get Secret Manager Source",
-                "description": "The secret manager source of an application, service, or database, and the secret manager tokens of its team that can be linked.",
+                "description": "The secret manager source of an application, service, or database, and the secret manager tokens of its team that can be linked. For users who cannot update the resource, `integration_token_uuid` and `settings` are null and `available_tokens` is empty.",
                 "operationId": "get-secret-manager-source",
                 "parameters": [
                     {
@@ -32938,7 +32938,10 @@
                                     "type": "string"
                                 },
                                 "integration_token_uuid": {
-                                    "type": "string"
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
                                 },
                                 "provider": {
                                     "type": "string"
