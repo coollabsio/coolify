@@ -31,7 +31,7 @@ DEFAULT_SCENARIOS=(preflight coolify-down-dns ingress reboot-recovery stop-marke
 declare -A DESCRIPTIONS=(
   [preflight]='stack up, both Nodes connected, cluster active, workload running, DNS on both Nodes'
   [coolify-down-dns]='Coolify down for 150 s: DNS keeps resolving and endpoint expiry keeps moving'
-  [ingress]='HTTP ingress on both Nodes: domain served, stop gives 502, start serves, Coolify down 150 s still serves'
+  [ingress]='HTTP ingress on both Nodes: domain served, stop gives 503, start serves, Coolify down 150 s still serves'
   [reboot-recovery]='Coolify down, reboot both VMs: network, Corrosion, DNS, and workload come back'
   [stop-marker]='a stopped workload stays stopped across a reboot; a started one comes back'
   [flux-restart]='restart Flux during a deployment: no operation stays active, workload runs'
@@ -396,7 +396,7 @@ ingress_serves() {
 
 ingress_serves_everywhere() { ingress_serves a && ingress_serves b; }
 
-ingress_no_upstream_everywhere() { [[ "$(ingress_code a)" == 502 && "$(ingress_code b)" == 502 ]]; }
+ingress_no_upstream_everywhere() { [[ "$(ingress_code a)" == 503 && "$(ingress_code b)" == 503 ]]; }
 
 caddy_active_everywhere() {
   node_ssh a 'systemctl is-active --quiet coolify-ingress' && node_ssh b 'systemctl is-active --quiet coolify-ingress'
@@ -434,8 +434,8 @@ scenario_ingress() {
   result="$(artisan lifecycle stop)" || fail "stop failed: $result"
   [[ "$(jq -r .status <<<"$result")" == succeeded ]] || fail "stop operation: $result"
   started=$SECONDS
-  wait_until 60 'both Nodes answer 502 after the stop' ingress_no_upstream_everywhere
-  note "502 on both Nodes $((SECONDS - started))s after the stop"
+  wait_until 60 'both Nodes answer 503 after the stop' ingress_no_upstream_everywhere
+  note "503 on both Nodes $((SECONDS - started))s after the stop"
   result="$(artisan lifecycle start)" || fail "start failed: $result"
   [[ "$(jq -r .status <<<"$result")" == succeeded ]] || fail "start operation: $result"
   started=$SECONDS
