@@ -3,6 +3,7 @@
 namespace App\Livewire\Server\Security;
 
 use App\Actions\Server\CheckUpdates;
+use App\Actions\Server\RebootServer;
 use App\Jobs\ImageRescanJob;
 use App\Jobs\ScanHostPackagesJob;
 use App\Livewire\Concerns\ManagesServerPackageUpdates;
@@ -36,6 +37,9 @@ class HostVulnerabilities extends Component
 
     #[Locked]
     public bool $hostScanRunning = false;
+
+    #[Locked]
+    public bool $rebooting = false;
 
     private const SORT_COLUMNS = ['vulnerability', 'package', 'fixed', 'severity'];
 
@@ -124,6 +128,7 @@ class HostVulnerabilities extends Component
     {
         $this->server->settings->refresh();
         $this->hostScanRunning = Cache::has(ScanHostPackagesJob::runningCacheKey($this->server));
+        $this->rebooting = RebootServer::isRebooting($this->server);
     }
 
     public function scanFinished(array $event = []): void

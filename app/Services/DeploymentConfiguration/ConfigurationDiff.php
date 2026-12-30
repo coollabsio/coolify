@@ -57,9 +57,9 @@ class ConfigurationDiff
     }
 
     /**
-     * Whether a change can have an effect on the server that builds. It covers more than requiresBuild(): Nixpacks and
-     * Railpack also read the start command, and their variables that are not build-time variables. The server that builds
-     * also tags the image and pushes it to the registry.
+     * Whether a change can have an effect on the server that builds. It covers more than requiresBuild(): the server that
+     * builds also tags the image and pushes it to the registry. The start command and the variables of Nixpacks and Railpack
+     * always count, because an older snapshot can have an outdated impact for them.
      */
     public function reachesBuilder(): bool
     {

@@ -190,8 +190,8 @@ class Server extends BaseModel
             if ($server->ip) {
                 $payload['ip'] = trim($server->ip);
 
-                // Update ip_previous when ip is being changed
-                if ($server->isDirty('ip') && $server->getOriginal('ip')) {
+                // ip_previous keeps the last real address, so a placeholder never replaces it.
+                if ($server->isDirty('ip') && ! self::isPlaceholderIp((string) $server->getOriginal('ip'))) {
                     $payload['ip_previous'] = $server->getOriginal('ip');
                 }
             }
@@ -429,6 +429,44 @@ class Server extends BaseModel
     }
 
     /**
+     * The real address that the cloud cleanup replaced with the placeholder, when it can be put back.
+     */
+    public function restorablePreviousIp(): ?string
+    {
+        if (! $this->hasPlaceholderIp() || $this->isTransferredAway()) {
+            return null;
+        }
+        $previous = self::normalizeIp($this->ip_previous);
+        if (self::isPlaceholderIp($previous) || self::sshEndpointInUse($previous, $this->port, $this->id)) {
+            return null;
+        }
+
+        return $previous;
+    }
+
+    /**
+     * Returns true when the previous IP was put back.
+     */
+    public function restorePreviousIp(): bool
+    {
+        $restored = DB::transaction(function (): bool {
+            self::lockSshEndpoint($this->ip_previous, $this->port);
+            $ip = $this->restorablePreviousIp();
+
+            return $ip !== null && $this->replacePlaceholderIp($ip, ['validation_logs' => null]);
+        });
+        if (! $restored) {
+            return false;
+        }
+        // The query update skips the model events, which write the audit log, forget the old host key and close the old connection.
+        $this->fireModelEvent('updated', false);
+        $this->fireModelEvent('saved', false);
+        $this->syncOriginalAttributes(['ip', 'validation_logs']);
+
+        return true;
+    }
+
+    /**
      * Replace a placeholder IP with the real address once the cloud
      * provider reports one. Returns true when the IP was updated.
      */
@@ -443,6 +481,27 @@ class Server extends BaseModel
             return false;
         }
 
+        if (! $this->replacePlaceholderIp($ip)) {
+            return false;
+        }
+
+        $this->syncOriginalAttribute('ip');
+        static::flushIdentityMap();
+        // The query update skips the saved hook, which forgets the host key of the old address.
+        $this->settings?->forgetSshHostKey('address_changed');
+
+        return true;
+    }
+
+    /**
+     * Writes the IP only while the stored IP is still a placeholder, so a stale model
+     * never overwrites an address that was saved in the meantime. The caller syncs the original values.
+     *
+     * @param  array<string, mixed>  $extra
+     */
+    private function replacePlaceholderIp(string $ip, array $extra = []): bool
+    {
+        $updates = ['ip' => $ip, ...$extra];
         $updated = static::query()
             ->whereKey($this->getKey())
             ->where(function (Builder $query): void {
@@ -450,17 +509,14 @@ class Server extends BaseModel
                     ->orWhere('ip', '')
                     ->orWhereIn('ip', self::PLACEHOLDER_IPS);
             })
-            ->update(['ip' => $ip]);
+            ->update($updates);
 
         if ($updated === 0) {
             return false;
         }
 
-        $this->forceFill(['ip' => $ip]);
-        $this->syncOriginalAttribute('ip');
-        static::flushIdentityMap();
-        // The query update skips the saved hook, which forgets the host key of the old address.
-        $this->settings?->forgetSshHostKey('address_changed');
+        $this->forceFill($updates);
+        $this->syncChanges();
 
         return true;
     }
@@ -2193,6 +2249,20 @@ $siteAddress {
         );
     }
 
+    /**
+     * Makes restores of one SSH endpoint wait for each other until the current transaction ends. No unique
+     * index protects the endpoint, and there is no row to lock while no server uses it.
+     */
+    private static function lockSshEndpoint(?string $ip, int|string|null $port): void
+    {
+        $connection = self::query()->getConnection();
+        if ($connection->getDriverName() === 'pgsql') {
+            $connection->select('select pg_advisory_xact_lock(hashtextextended(?, 0))', [
+                'server_ssh_endpoint:'.self::normalizeIp($ip).':'.(int) ($port ?? 22),
+            ]);
+        }
+    }
+
     public function previews()
     {
         return $this->destinations()->map(function ($standaloneDocker) {
@@ -2430,6 +2500,16 @@ $siteAddress {
         return false;
     }
 
+    /**
+     * The `uname -m` value of the server, or null when it was not collected yet.
+     */
+    public function architecture(): ?string
+    {
+        $architecture = data_get($this->server_metadata, 'arch');
+
+        return filled($architecture) && $architecture !== 'Unknown' ? $architecture : null;
+    }
+
     public function gatherServerMetadata(): ?array
     {
         if (! $this->isFunctional()) {
@@ -2663,7 +2743,9 @@ $siteAddress {
             $this->forceEnableServer();
         }
         if ($this->skipServer()) {
-            return ['uptime' => false, 'error' => 'Server skipped.'];
+            return ['uptime' => false, 'error' => $this->hasPlaceholderIp()
+                ? 'Server skipped: its IP address is a placeholder. Coolify replaces the IP of a cloud server that stays unreachable, for example after a subscription ends. Set the real IP address'.($this->restorablePreviousIp() ? ' or click Restore previous IP' : '').', then validate again.'
+                : 'Server skipped.'];
         }
         try {
             // Enforce mode cannot connect without the key, so it reads the key first. Warn mode learns it after the connection.
