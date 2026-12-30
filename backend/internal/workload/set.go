@@ -179,6 +179,7 @@ func (e *entry) replaces() string {
 // setChange tells Sentinel what one caller changed. The rest of the set stays as Sentinel has it.
 type setChange struct {
 	puts     []string
+	removes  []string // Lose their containers, also when the set does not have them.
 	releases []string // Leave the set and keep their containers.
 }
 
@@ -328,6 +329,11 @@ func (set *desiredSet) request(generation int64, part *setChange, foreign []stri
 	request := &controlv1.WorkloadReconcileRequest{Generation: uint64(generation), SetHash: set.hash, Full: part == nil, Removes: set.removed}
 	if part != nil {
 		request.Releases = part.releases
+		for _, id := range part.removes {
+			if !slices.Contains(request.Removes, id) {
+				request.Removes = append(slices.Clone(request.Removes), id)
+			}
+		}
 	}
 	for _, e := range set.entries {
 		if part != nil && !slices.Contains(part.puts, e.id) {

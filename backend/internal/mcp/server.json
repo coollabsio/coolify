@@ -4635,6 +4635,203 @@
                 ],
                 "data": "Request body: is_image_scan_enabled (update_server), scan_images_on_new_servers (update_team)."
             }
+        },
+        {
+            "definition": {
+                "name": "list_clusters",
+                "title": "List Clusters",
+                "description": "List the clusters of the authenticated team with their servers (Nodes). Requires read ability. Same data and permissions as the REST API.",
+                "annotations": {
+                    "title": "List Clusters",
+                    "readOnlyHint": true
+                }
+            },
+            "team_level": true,
+            "server_scope": false,
+            "rest": {
+                "actions": [
+                    [
+                        "list",
+                        {
+                            "method": "GET",
+                            "path": "clusters",
+                            "ability": "read",
+                            "description": "the clusters of the team with their servers"
+                        }
+                    ]
+                ],
+                "params": [],
+                "data": ""
+            }
+        },
+        {
+            "definition": {
+                "name": "list_nodes",
+                "title": "List Nodes",
+                "description": "List the servers (Nodes) of the clusters of the authenticated team. Requires read ability. Same data and permissions as the REST API.",
+                "annotations": {
+                    "title": "List Nodes",
+                    "readOnlyHint": true
+                }
+            },
+            "team_level": true,
+            "server_scope": false,
+            "rest": {
+                "actions": [
+                    [
+                        "list",
+                        {
+                            "method": "GET",
+                            "path": "nodes",
+                            "ability": "read",
+                            "description": "the servers of the clusters of the team"
+                        }
+                    ]
+                ],
+                "params": [],
+                "data": ""
+            }
+        },
+        {
+            "definition": {
+                "name": "manage_node",
+                "title": "Manage Node",
+                "description": "Turn the ingress (public HTTP and HTTPS) of a server (Node) of a cluster on or off. Requires write ability and the role admin or owner. Same validation and permissions as the REST API.",
+                "annotations": {
+                    "title": "Manage Node",
+                    "readOnlyHint": false,
+                    "destructiveHint": true
+                }
+            },
+            "team_level": true,
+            "server_scope": false,
+            "rest": {
+                "actions": [
+                    [
+                        "update_roles",
+                        {
+                            "method": "PATCH",
+                            "path": "nodes/{uuid}/roles",
+                            "ability": "write",
+                            "description": "change the roles of a server (data: is_ingress)"
+                        }
+                    ]
+                ],
+                "params": [
+                    [
+                        "uuid",
+                        "Server (Node) UUID."
+                    ]
+                ],
+                "data": "Request body, same fields as the REST API: is_ingress."
+            }
+        },
+        {
+            "definition": {
+                "name": "manage_cluster_application",
+                "title": "Manage Cluster Application",
+                "description": "List or show cluster applications of the authenticated team, create one from a Docker image, change its domains and proxy options, deploy, stop, restart or delete one, or read its logs. Requires read ability for list and get, write ability for create_docker_image (instant_deploy also needs deploy) and update_domains, deploy ability for deploy, stop and restart, delete ability for delete, and read:sensitive ability for logs. Logs are redacted. Same validation and permissions as the REST API.",
+                "annotations": {
+                    "title": "Manage Cluster Application",
+                    "readOnlyHint": false,
+                    "destructiveHint": true
+                }
+            },
+            "team_level": false,
+            "server_scope": false,
+            "rest": {
+                "actions": [
+                    [
+                        "list",
+                        {
+                            "method": "GET",
+                            "path": "cluster-applications",
+                            "ability": "read",
+                            "description": "the cluster applications of the team with their status, image, project, environment, and servers"
+                        }
+                    ],
+                    [
+                        "get",
+                        {
+                            "method": "GET",
+                            "path": "cluster-applications/{uuid}",
+                            "ability": "read",
+                            "description": "one cluster application and its settings"
+                        }
+                    ],
+                    [
+                        "create_docker_image",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/docker-image",
+                            "ability": "write",
+                            "description": "create an application from a Docker image (data: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, docker_registry_image_name, docker_registry_image_tag, name, description, instant_deploy; instant_deploy needs deploy ability)"
+                        }
+                    ],
+                    [
+                        "deploy",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/{uuid}/deploy",
+                            "ability": "deploy",
+                            "description": "deploy the current configuration on every server of the application"
+                        }
+                    ],
+                    [
+                        "update_domains",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-applications/{uuid}/domains",
+                            "ability": "write",
+                            "description": "change the domains, the redirects and the proxy options; fields that are not in data stay"
+                        }
+                    ],
+                    [
+                        "stop",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/{uuid}/stop",
+                            "ability": "deploy",
+                            "description": "stop the application on every server; deploy starts it again"
+                        }
+                    ],
+                    [
+                        "restart",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/{uuid}/restart",
+                            "ability": "deploy",
+                            "description": "restart the application with the image that runs now"
+                        }
+                    ],
+                    [
+                        "delete",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-applications/{uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete the application and remove its container from every server"
+                        }
+                    ],
+                    [
+                        "logs",
+                        {
+                            "method": "GET",
+                            "path": "cluster-applications/{uuid}/logs",
+                            "ability": "read:sensitive",
+                            "description": "the latest log lines of the container on one server, redacted (data: lines 1 to 10000 default 100, server_uuid, instance default 1)"
+                        }
+                    ]
+                ],
+                "params": [
+                    [
+                        "uuid",
+                        "Cluster application UUID (all actions except list and create_docker_image)."
+                    ]
+                ],
+                "data": "Request body for create_docker_image, same fields as the REST API: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, instant_deploy, docker_registry_image_name, docker_registry_image_tag. Request body for update_domains: domains (a list of URLs, which replaces the old list), force_https, www_redirect (both | www | non-www), permanent_redirect, and the options is_http_basic_auth_enabled, http_basic_auth_username, http_basic_auth_password, ingress_allowed_ips, ingress_request_headers, ingress_response_headers, is_gzip_enabled, is_stripprefix_enabled, is_sticky_session_enabled, sticky_session_cookie_name, sticky_session_max_age, is_maintenance_enabled, maintenance_page. Query parameters for logs: lines, server_uuid, instance."
+            }
         }
     ]
 }

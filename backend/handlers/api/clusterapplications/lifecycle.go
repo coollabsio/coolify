@@ -1,0 +1,57 @@
+package clusterapplications
+
+import (
+	"context"
+
+	"app/internal/apiwrite"
+	"app/internal/clusternode"
+	"app/internal/workload"
+)
+
+var (
+	Stop    = changing("Stop", "stop", workload.Stop)
+	Restart = changing("Restart", "restart", workload.Restart)
+)
+
+func changing(title, action string, run func(context.Context, *apiwrite.Service, int64, *int64) (*workload.Changed, error)) func(*apiwrite.Call) (*apiwrite.Response, error) {
+	return func(c *apiwrite.Call) (*apiwrite.Response, error) {
+		found, err := find(c, clusternode.Deploy, isApplication)
+		if err != nil {
+			return nil, err
+		}
+		if err := c.Commit(); err != nil {
+			return nil, err
+		}
+		changed, err := run(c.Ctx, c.Acting(), found.ID, &c.P.UserID)
+		if err != nil {
+			return nil, answer(err)
+		}
+		operations, failures := []string{}, append([]string{}, changed.Failures...)
+		for _, operation := range changed.Operations {
+			operations = append(operations, operation.UUID)
+		}
+		status, message := 200, title+" of "+found.Name+" queued."
+		switch {
+		case len(operations) == 0:
+			status, message = 400, "No server accepted the "+action+"."
+		case len(failures) > 0:
+			message += " Some servers refused it."
+		}
+		return apiwrite.JSON(status, apiwrite.M("message", message, "deployment_uuids", operations, "failures", failures))
+	}
+}
+
+// Delete removes the containers from each server and then deletes the application, in the background.
+func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
+	found, err := find(c, clusternode.Delete, isApplication)
+	if err != nil {
+		return nil, err
+	}
+	if err := workload.QueueDelete(c.Unit, found, c.P.UserID, false); err != nil {
+		return nil, answer(err)
+	}
+	if err := c.Audit("api.cluster.workload_deleted", apiwrite.M("team_id", found.TeamID, "workload_uuid", found.UUID, "workload_name", found.Name)); err != nil {
+		return nil, err
+	}
+	return apiwrite.JSON(200, apiwrite.M("message", "Cluster application deletion request queued."))
+}

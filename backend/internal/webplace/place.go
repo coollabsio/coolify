@@ -156,6 +156,14 @@ func First(u *apiwrite.Unit, kind, order, where string, args ...any) (*apiwrite.
 
 // Allows checks an access level (read, read:sensitive, deploy, write, delete) on the resource.
 func (p *Place) Allows(level string) bool {
+	// PHP DatabasePolicy lets a member read the instance database only with a team-wide read grant, and
+	// change it only as an admin of the root team. It has no environment grant that grants that access.
+	if p.Type == "database" && p.Resource.ID() == 0 {
+		if level != "read" && (p.c == nil || p.c.User == nil || p.c.User.TeamByID(0) == nil || !p.c.User.TeamByID(0).Admin()) {
+			return false
+		}
+		return p.Access.Allows(level, "", "", "")
+	}
 	return p.Access.Allows(level, p.Project.UUID, p.Environment.UUID, p.Resource.UUID())
 }
 

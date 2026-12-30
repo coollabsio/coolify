@@ -83,6 +83,7 @@ use App\Jobs\CoolifyTask;
 use App\Jobs\DatabaseBackupJob;
 use App\Jobs\DatabaseStartJob;
 use App\Jobs\DeleteFileDownloadJob;
+use App\Jobs\DeleteNodeWorkloadJob;
 use App\Jobs\DeleteResourceJob;
 use App\Jobs\DeployNodeWorkloadJob;
 use App\Jobs\DeregisterGithubRunnerJob;
@@ -95,6 +96,7 @@ use App\Jobs\ImageRescanJob;
 use App\Jobs\ImageScanAlertCheckJob;
 use App\Jobs\ImageScanDigestJob;
 use App\Jobs\InspectNodeClusterNetworksJob;
+use App\Jobs\ManageNodeWorkloadJob;
 use App\Jobs\MigrateServerToInstanceJob;
 use App\Jobs\NotifyResourceStoppedJob;
 use App\Jobs\OnboardNodeJob;
@@ -305,6 +307,8 @@ final class GoHandoff
         RefreshNodeContainersJob::class,
         SyncNodeWorkloadSetJob::class,
         DeployNodeWorkloadJob::class,
+        ManageNodeWorkloadJob::class,
+        DeleteNodeWorkloadJob::class,
         InspectNodeClusterNetworksJob::class,
         ReconcileNodeClusterNetworkJob::class,
         OnboardNodeJob::class,

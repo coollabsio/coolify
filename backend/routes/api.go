@@ -144,6 +144,10 @@ func clusterRoutes(r *api.Router) {
 	r.Write("GET /cluster-applications/{uuid}/logs", nodes.InUse(clusterapplications.Logs))
 	r.Write("POST /cluster-applications/docker-image", nodes.Enabled(clusterapplications.CreateDockerImage))
 	r.Write("POST /cluster-applications/{uuid}/deploy", nodes.InUse(clusterapplications.Deploy))
+	r.Write("POST /cluster-applications/{uuid}/start", nodes.InUse(clusterapplications.Deploy))
+	r.Write("POST /cluster-applications/{uuid}/stop", nodes.InUse(clusterapplications.Stop))
+	r.Write("POST /cluster-applications/{uuid}/restart", nodes.InUse(clusterapplications.Restart))
+	r.Write("DELETE /cluster-applications/{uuid}", nodes.InUse(clusterapplications.Delete))
 }
 
 func configRoutes(r *api.Router) {

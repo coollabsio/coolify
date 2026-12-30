@@ -1,6 +1,7 @@
 package clusterapps
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -82,8 +83,21 @@ func poll(p *page) (*webauth.Response, error) {
 	return p.JSON(http.StatusOK, inertia.P("sectionProps", props, "live", live))
 }
 
+// changes are the actions of the header next to "deploy", with the message after they started.
+var changes = map[string]struct {
+	run  func(context.Context, *apiwrite.Service, int64, *int64) (*workload.Changed, error)
+	done resources.Toast
+}{
+	"stop":             {workload.Stop, resources.Toast{Type: "info", Title: "Info", Text: "Gracefully stopping application.<br/>It could take a while depending on the application."}},
+	"start":            {workload.Start, resources.Toast{Type: "success", Title: "Success", Text: "Start command queued."}},
+	"restart":          {workload.Restart, resources.Toast{Type: "success", Title: "Success", Text: "Restart command queued."}},
+	"remove-container": {workload.RemoveContainer, resources.Toast{Type: "info", Title: "Info", Text: "Removing the application container."}},
+}
+
 func action(c *webauth.Context) (*webauth.Response, error) {
-	if c.Params["action"] != "deploy" {
+	change, known := changes[c.Params["action"]]
+	deploys := c.Params["action"] == "deploy"
+	if !known && !deploys {
 		return nil, webauth.NotFound
 	}
 	var id int64
@@ -99,8 +113,14 @@ func action(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Deploy asks the registry and the server, so it runs outside the transaction above.
-	deployment, err := workload.Deploy(c, acting, clusternode.Link(), id, &c.User.ID)
+	// An action asks the registry or changes each server on its own, so it runs outside the transaction above.
+	var deployment *workload.Deployment
+	var changed *workload.Changed
+	if deploys {
+		deployment, err = workload.Deploy(c, acting, clusternode.Link(), id, &c.User.ID)
+	} else {
+		changed, err = change.run(c, acting, id, &c.User.ID)
+	}
 	var refusal *workload.Refusal
 	if err != nil && !errors.As(err, &refusal) {
 		return nil, err
@@ -111,15 +131,25 @@ func action(c *webauth.Context) (*webauth.Response, error) {
 			return nil, err
 		}
 		data := inertia.P("live", live)
+		var toasts []resources.Toast
 		switch {
 		case refusal != nil:
-			return resources.Toasts(c, data, resources.Toast{Type: "error", Title: "Error", Text: phpvalue.EscapeHTML(refusal.Message)})
+			toasts = append(toasts, resources.Toast{Type: "error", Title: "Error", Text: phpvalue.EscapeHTML(refusal.Message)})
+		case !deploys:
+			if len(changed.Operations) > 0 {
+				toasts = append(toasts, change.done)
+			}
+			for _, failure := range changed.Failures {
+				toasts = append(toasts, resources.Toast{Type: "error", Title: "Error", Text: phpvalue.EscapeHTML(failure)})
+			}
 		case deployment.Created:
-			return resources.Toasts(c, data.With("redirect", p.link(deploymentRoute, "deployment_uuid", deployment.Operation.UUID)))
+			data = data.With("redirect", p.link(deploymentRoute, "deployment_uuid", deployment.Operation.UUID))
 		case deployment.Queued:
-			return resources.Toasts(c, data, resources.Toast{Type: "info", Title: "Info", Text: "Deployment queued. It starts after the running operation."})
+			toasts = append(toasts, resources.Toast{Type: "info", Title: "Info", Text: "Deployment queued. It starts after the running operation."})
+		default:
+			toasts = append(toasts, resources.Toast{Type: "info", Title: "Info", Text: "This application already has an active operation."})
 		}
-		return resources.Toasts(c, data, resources.Toast{Type: "info", Title: "Info", Text: "This application already has an active operation."})
+		return resources.Toasts(c, data, toasts...)
 	})
 }
 
@@ -159,10 +189,14 @@ func (p *page) menu() (groups, search []inertia.Props) {
 		inertia.P("group", settings, "items", []inertia.Props{
 			item(settings, showRoute, "General", "settings", p.route == showRoute,
 				card("details", "Application details"), card("access", "Access"), card("build", "Build & deploy"), card("container", "Container")),
+			item(settings, domainsRoute, "Domains", "globe", p.route == domainsRoute),
 		}),
 		inertia.P("group", observe, "items", []inertia.Props{
 			item(observe, logsRoute, "Runtime Logs", "unordered-list", p.route == logsRoute),
 			item(observe, deploymentsRoute, "Deployment Logs", "time-back", p.route == deploymentsRoute || p.route == deploymentRoute),
+		}),
+		inertia.P("group", "Danger Zone", "items", []inertia.Props{
+			item("Danger Zone", dangerRoute, "Danger Zone", "danger", p.route == dangerRoute),
 		}),
 	}
 	return groups, search
@@ -175,6 +209,10 @@ func (p *page) live() (inertia.Props, error) {
 		return nil, err
 	}
 	starred, err := resources.Starred(p.unit, p.User.ID, class, p.workload.ID)
+	if err != nil {
+		return nil, err
+	}
+	present, err := models.Exists[models.NodeContainer](p.unit.Ctx, "node_workload_id=$1 AND is_managed", p.workload.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -197,8 +235,7 @@ func (p *page) live() (inertia.Props, error) {
 	}
 	return inertia.P(
 		"status", status,
-		// The header shows Restart, Stop and Remove only for these two, and Go cannot do these actions yet.
-		"isRunning", false, "containerPresent", false,
+		"isRunning", strings.HasPrefix(status, "running"), "containerPresent", present,
 		"barStatus", status, "starred", starred, "deployingUrl", deploying, "links", []inertia.Props{mesh},
 		"checker", inertia.P("missingVariables", []string{}, "show", pending && p.workload.DesiredState == "running", "hash", phpvalue.OrNil(hash), "diff", []any{}, "canRestart", false),
 		"callouts", inertia.P("socketServers", nil, "architecture", nil, "preview", nil)), nil
@@ -206,7 +243,7 @@ func (p *page) live() (inertia.Props, error) {
 
 func (p *page) hostname() string {
 	if name := phpvalue.OrEmpty(p.workload.InternalDNSName); name != "" {
-		return name + ".default.coolify.internal"
+		return name + workload.DNSSuffix
 	}
 	return ""
 }

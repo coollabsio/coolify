@@ -36,10 +36,25 @@ type Principal struct {
 }
 
 const (
-	exceedsMessage  = "This API token has more access than you have in this team. Revoke it and create a new token."
-	disabledMessage = "API is disabled."
-	ipDeniedMessage = "You are not allowed to access the API."
+	exceedsMessage        = "This API token has more access than you have in this team. Revoke it and create a new token."
+	disabledMessage       = "API is disabled."
+	ipDeniedMessage       = "You are not allowed to access the API."
+	teamLevelAdminMessage = "Only team owners and admins can change team-level settings and infrastructure."
 )
+
+// scopedAccessRoutes are the first path segments after /api/v1/ of the routes that
+// work on projects and their resources. Other routes are team-level.
+var scopedAccessRoutes = []string{
+	"applications", "cluster-applications", "cluster-databases", "cluster-stacks", "services",
+	"databases", "projects", "deploy", "deployments", "resources", "version", "vulnerabilities",
+}
+
+// serverScopeSections are the path segments after /api/v1/servers/{uuid}/ that a
+// token with a server grant can use on that server.
+var serverScopeSections = []string{
+	"domains", "resources", "metrics", "docker-cleanup", "log-drains", "sentinel", "image-scanning",
+	"cloudflare-tunnel", "proxy", "validate", "host-key", "destinations", "exec",
+}
 
 // Authenticate applies the Sanctum, membership, instance and ability checks in PHP order.
 // Pass nil effects to keep the pilot read-only.
@@ -172,6 +187,12 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 	if len(required) == 0 {
 		required = routeAbilities(r)
 	}
+	if group := teamLevelDenied(r, p, required); group != "" {
+		effects.audit(r, db, cloud, &p, "team_level_denied", "Auth Team Level Denied", map[string]any{
+			"token_id": p.TokenID, "path": strings.Trim(r.URL.Path, "/"), "required_abilities": strings.Split(group, ","),
+		})
+		return deny(http.StatusForbidden, teamLevelAdminMessage)
+	}
 	for _, group := range required {
 		abilities := strings.Split(group, ",")
 		if !slices.ContainsFunc(abilities, p.HasAbility) {
@@ -218,14 +239,10 @@ func (p Principal) allowsRoute(r *http.Request) bool {
 		return true
 	}
 	section, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/v1/"), "/")
-	switch section {
-	case "applications", "cluster-applications", "services", "databases", "projects", "deploy", "deployments", "resources", "version", "vulnerabilities":
+	if slices.Contains(scopedAccessRoutes, section) {
 		return true
-	case "servers":
-		if len(p.servers) == 0 {
-			return false
-		}
-	default:
+	}
+	if section != "servers" || len(p.servers) == 0 {
 		return false
 	}
 
@@ -256,6 +273,76 @@ func (p Principal) allowsRoute(r *http.Request) bool {
 		return false
 	}
 	return true
+}
+
+// teamLevelDenied returns the ability group that needs a team admin, or "".
+// Write abilities on team-level routes, except the coolify.json routes and the
+// server endpoints of a server grant, belong to team owners and admins only.
+func teamLevelDenied(r *http.Request, p Principal, required []string) string {
+	if !teamLevelRoute(r) {
+		return ""
+	}
+	if p.Admin || allowedByServerGrant(r, p) || memberWriteRoute(r.URL.Path) {
+		return ""
+	}
+	for _, group := range required {
+		if !slices.Contains(strings.Split(group, ","), "read") {
+			return group
+		}
+	}
+	return ""
+}
+
+// teamLevelRoute tells whether the first path segment after /api/v1/ is not a
+// resource route that access grants and token scopes can limit.
+func teamLevelRoute(r *http.Request) bool {
+	path, ok := strings.CutPrefix(r.URL.Path, "/api/v1/")
+	if !ok {
+		return false
+	}
+	section, _, _ := strings.Cut(path, "/")
+	return !slices.Contains(scopedAccessRoutes, section)
+}
+
+// allowedByServerGrant mirrors ApiAbility::allowedByServerGrant: a token with
+// server grants can list its servers and use GET or PATCH of a server and the
+// sections of that server that are in serverScopeSections.
+func allowedByServerGrant(r *http.Request, p Principal) bool {
+	path, ok := strings.CutPrefix(strings.Trim(r.URL.Path, "/"), "api/v1/")
+	if !ok {
+		return false
+	}
+	parts := strings.Split(path, "/")
+	if len(parts) == 0 || parts[0] != "servers" {
+		return false
+	}
+	get := r.Method == http.MethodGet || r.Method == http.MethodHead
+	if len(parts) == 1 {
+		return get && len(p.servers) != 0
+	}
+	allowed := len(parts) == 2 && (get || r.Method == http.MethodPatch)
+	if len(parts) > 2 {
+		allowed = slices.Contains(serverScopeSections, parts[2])
+	}
+	return allowed && slices.Contains(p.servers, parts[1])
+}
+
+// memberWriteRoute mirrors ApiAbility::MEMBER_WRITE_ROUTES: the paths whose
+// controller checks the environment itself instead of a team admin.
+func memberWriteRoute(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/api/v1/")
+	if !ok {
+		return false
+	}
+	if strings.HasPrefix(rest, "config/") {
+		return true
+	}
+	after, ok := strings.CutPrefix(rest, "environments/")
+	if !ok {
+		return false
+	}
+	before, _, found := strings.Cut(after, "/config/")
+	return found && before != ""
 }
 
 // Bearer returns the digest and optional ID. Sanctum accepts a token alone or an ID and token separated by a pipe.

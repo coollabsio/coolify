@@ -66,7 +66,15 @@ func storeStatus(u *apiwrite.Unit, nodeID int64, status *controlv1.WorkloadStatu
 		return err
 	}
 	var operation *models.NodeOperation
-	if status.OperationId != "" {
+	if value == removed {
+		// This status has no operation ID, because the entry is gone.
+		if operation, err = activeOperation(u.Ctx, node.ID, workload.ID, instance); err != nil {
+			return err
+		}
+		if operation != nil && operationAction(operation) != actionRemove {
+			operation = nil
+		}
+	} else if status.OperationId != "" {
 		if operation, err = models.Load[models.NodeOperation](u.Ctx, "uuid=$1 AND node_id=$2 AND node_workload_id=$3", status.OperationId, node.ID, workload.ID); err != nil {
 			return err
 		}
@@ -85,8 +93,8 @@ func storeStatus(u *apiwrite.Unit, nodeID int64, status *controlv1.WorkloadStatu
 		}
 	}
 	moved := false
-	if operation != nil && operation.CommandType == deployCommand {
-		if moved, err = followDeployment(u, operation, value, reason, clusternode.Limit(status.RuntimeId, 128), at); err != nil {
+	if operation != nil && (operation.CommandType == deployCommand || operation.CommandType == lifecycleCommand) {
+		if moved, err = follow(u, operation, value, reason, clusternode.Limit(status.RuntimeId, 128), at); err != nil {
 			return err
 		}
 	}
@@ -119,8 +127,8 @@ func storeEvent(ctx context.Context, node, workload, revision int64, id, value, 
 	return err
 }
 
-// followDeployment adds a line to the deployment log and moves the operation. The caller holds the lock of the Node.
-func followDeployment(u *apiwrite.Unit, operation *models.NodeOperation, value, reason, runtime string, at time.Time) (moved bool, err error) {
+// follow adds a line to the log of the operation and moves the operation. The caller holds the lock of the Node.
+func follow(u *apiwrite.Unit, operation *models.NodeOperation, value, reason, runtime string, at time.Time) (moved bool, err error) {
 	if clusternode.Final(operation.Status) || operation.Status == clusternode.Queued {
 		return false, nil
 	}
@@ -139,8 +147,15 @@ func followDeployment(u *apiwrite.Unit, operation *models.NodeOperation, value, 
 		result.Set("runtime_id", runtime)
 	}
 
+	done := statusHealthy
+	switch operationAction(operation) {
+	case actionStop:
+		done = stopped
+	case actionRemove:
+		done = removed
+	}
 	switch value {
-	case statusHealthy:
+	case done:
 		if operation.Status == clusternode.Running {
 			if _, err := clusternode.Transition(u, operation.ID, clusternode.Verifying, nil); err != nil {
 				return false, err

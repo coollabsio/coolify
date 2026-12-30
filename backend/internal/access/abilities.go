@@ -70,7 +70,8 @@ func routeAbilities(r *http.Request) []string {
 			is("applications/*/previews/*/approve"), is("*/*/storages/*/backups/run"):
 			return []string{"write", "deploy"}
 		case uri == "deploy", is("deployments/*/cancel"), is("servers/*/proxy/restart"),
-			is("applications/*/rollback"), is("cluster-applications/*/deploy"), is("applications/*/destinations/*/deploy"),
+			is("applications/*/rollback"), is("cluster-applications/*/deploy"), is("cluster-applications/*/start"),
+			is("cluster-applications/*/stop"), is("cluster-applications/*/restart"), is("applications/*/destinations/*/deploy"),
 			is("applications/*/previews"), is("*/*/scheduled-tasks/*/execute"), deploymentControl(uri):
 			return []string{"deploy"}
 		}

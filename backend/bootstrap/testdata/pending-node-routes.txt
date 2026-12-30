@@ -1,4 +1,3 @@
-DELETE /api/v1/cluster-applications/{uuid}
 DELETE /api/v1/cluster-applications/{uuid}/envs/{env_uuid}
 DELETE /api/v1/cluster-applications/{uuid}/ports/{port_uuid}
 DELETE /api/v1/cluster-applications/{uuid}/scheduled-tasks/{task_uuid}
@@ -89,12 +88,9 @@ POST /api/v1/cluster-applications/{uuid}/envs
 POST /api/v1/cluster-applications/{uuid}/move
 POST /api/v1/cluster-applications/{uuid}/ports
 POST /api/v1/cluster-applications/{uuid}/previews
-POST /api/v1/cluster-applications/{uuid}/restart
 POST /api/v1/cluster-applications/{uuid}/rollback
 POST /api/v1/cluster-applications/{uuid}/scheduled-tasks
 POST /api/v1/cluster-applications/{uuid}/scheduled-tasks/{task_uuid}/execute
-POST /api/v1/cluster-applications/{uuid}/start
-POST /api/v1/cluster-applications/{uuid}/stop
 POST /api/v1/cluster-applications/{uuid}/volume-backups
 POST /api/v1/cluster-applications/{uuid}/volume-backups/{backup_uuid}/run
 POST /api/v1/cluster-applications/{uuid}/volumes

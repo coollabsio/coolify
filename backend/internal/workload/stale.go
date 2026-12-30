@@ -15,10 +15,10 @@ import (
 // staleAfter is longer than the pull of a large image and the wait for its health check.
 const staleAfter = 20 * time.Minute
 
-// RecoverStale ends the deployments that got no news for a long time. It first asks Sentinel for the last status of each one, so a
-// deployment whose event got lost gets its real end.
+// RecoverStale ends the deployments and the other actions that got no news for a long time. It first asks Sentinel for the last status
+// of each one, so an operation whose event got lost gets its real end.
 func RecoverStale(ctx context.Context, s *apiwrite.Service, link nodelink.Link) error {
-	operations, err := staleDeployments(ctx, s)
+	operations, err := staleOperations(ctx, s)
 	if err != nil {
 		return err
 	}
@@ -26,7 +26,7 @@ func RecoverStale(ctx context.Context, s *apiwrite.Service, link nodelink.Link) 
 	var failed []error
 	for _, operation := range operations {
 		if operation.Status == clusternode.Queued {
-			failed = append(failed, end(ctx, s, link, operation.NodeID, operation.ID, clusternode.Cancelled, "The deployment did not start in time. Deploy the application again."))
+			failed = append(failed, end(ctx, s, link, operation.NodeID, operation.ID, clusternode.Cancelled, "The operation did not start in time. Try again."))
 			continue
 		}
 		if !asked[operation.NodeID] {
@@ -39,26 +39,26 @@ func RecoverStale(ctx context.Context, s *apiwrite.Service, link nodelink.Link) 
 	if len(asked) == 0 {
 		return errors.Join(failed...)
 	}
-	if operations, err = staleDeployments(ctx, s); err != nil {
+	if operations, err = staleOperations(ctx, s); err != nil {
 		return errors.Join(append(failed, err)...)
 	}
 	for _, operation := range operations {
 		if operation.Status == clusternode.Queued || !asked[operation.NodeID] {
 			continue
 		}
-		reason := "The deployment did not finish in 20 minutes, and Sentinel reported no end. Check the server and the logs of the container, then deploy again."
+		reason := "The operation did not finish in 20 minutes, and Sentinel reported no end. Check the server and the logs of the container, then try again."
 		if operation.Status == clusternode.Uncertain || operation.Status == clusternode.Dispatched {
-			reason = "The deployment did not start on the server in 20 minutes. Check that the server is online and deploy again."
+			reason = "The operation did not start on the server in 20 minutes. Check that the server is online and try again."
 		}
 		failed = append(failed, end(ctx, s, link, operation.NodeID, operation.ID, clusternode.TimedOut, reason))
 	}
 	return errors.Join(failed...)
 }
 
-func staleDeployments(ctx context.Context, s *apiwrite.Service) (operations []*models.NodeOperation, err error) {
+func staleOperations(ctx context.Context, s *apiwrite.Service) (operations []*models.NodeOperation, err error) {
 	err = s.InTx(ctx, func(u *apiwrite.Unit) error {
-		operations, err = models.List[models.NodeOperation](u.Ctx, "id", "command_type=$1 AND status IN ('queued','dispatched','running','verifying','uncertain') AND updated_at<$2",
-			deployCommand, u.Now().Add(-staleAfter))
+		operations, err = models.List[models.NodeOperation](u.Ctx, "id", "command_type IN ($1,$2) AND status IN ('queued','dispatched','running','verifying','uncertain') AND updated_at<$3",
+			deployCommand, lifecycleCommand, u.Now().Add(-staleAfter))
 		return err
 	})
 	return operations, err

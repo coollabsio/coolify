@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/inertia"
+	"app/internal/nodenetwork"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/workload"
@@ -28,9 +29,12 @@ func (p *page) general() (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
+	hosts, primary := nodenetwork.Hosts(p.workload), any(nil)
+	if len(hosts) > 0 {
+		primary = hosts[0]
+	}
 	return inertia.P("pollInterval", 10000, "canUpdate", update, "details", details,
-		// Null hides the card: the page of the domains does not exist here.
-		"domains", nil,
+		"domains", inertia.P("primary", primary, "additional", max(0, len(hosts)-1), "href", p.link(domainsRoute)),
 		"internalHostname", phpvalue.OrNil(p.hostname()), "source", "image", "hasWatchPaths", false, "configuration", configuration,
 		"buildPackOptions", []any{}, "registryCredentialOptions", []any{}, "runtimeOptions", nil,
 		"urls", inertia.P("details", p.link("project.cluster-application.general.details"),

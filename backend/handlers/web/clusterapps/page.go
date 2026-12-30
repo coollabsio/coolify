@@ -22,6 +22,8 @@ const (
 	deploymentsRoute = "project.cluster-application.deployments"
 	deploymentRoute  = "project.cluster-application.deployment.show"
 	logsRoute        = "project.cluster-application.logs"
+	dangerRoute      = "project.cluster-application.danger"
+	domainsRoute     = "project.cluster-application.domains"
 )
 
 // page is one request for an application, in the transaction that loaded it.
@@ -143,6 +145,8 @@ var sections = map[string]section{
 	deploymentsRoute: {"Deployment Logs", "ClusterDeployments", (*page).deployments},
 	deploymentRoute:  {"Deployment", "ClusterDeployments", (*page).deployments},
 	logsRoute:        {"Runtime Logs", "ClusterLogs", (*page).logs},
+	domainsRoute:     {"Domains", "ClusterDomains", (*page).domains},
+	dangerRoute:      {"Danger Zone", "ClusterDanger", (*page).danger},
 }
 
 // Show is the handler of every page.

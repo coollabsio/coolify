@@ -30,7 +30,7 @@ export type ClusterLayoutData = PageMenuData & {
 export type NodeLayoutData = PageMenuData & {
     uuid: string;
     name: string;
-    cluster: { name: string; href: string } | null;
+    cluster: { name: string; href: string | null } | null;
     status: { status: string; type: StatusBadgeType };
 };
 

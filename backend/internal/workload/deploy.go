@@ -108,7 +108,7 @@ func queueDeployment(u *apiwrite.Unit, key *crypt.Encrypter, r request) (*Deploy
 	if err != nil {
 		return nil, err
 	}
-	if node == nil || workload == nil || node.TeamID != workload.TeamID || workload.DesiredState == removed {
+	if node == nil || workload == nil || node.TeamID != workload.TeamID {
 		return nil, refuse("The application is not placed on a server.")
 	}
 	if err := unsupported(u.Ctx, key, workload); err != nil {
@@ -250,7 +250,7 @@ func finish(u *apiwrite.Unit, id int64, to string, columns *apiwrite.Map) error 
 var errNothingToDo = errors.New("the operation is not waiting for this job")
 
 const (
-	offlineText = "Sentinel is not connected. It deploys the revision when it connects again."
+	offlineText = "Sentinel is not connected. It applies the change when it connects again."
 	stoppedText = "The deployment worker stopped before dispatch."
 )
 
@@ -287,25 +287,30 @@ func Run(ctx context.Context, s *apiwrite.Service, link nodelink.Link, id int64)
 	result, err := changeSet(ctx, s, link, node.ID, func(u *apiwrite.Unit, cluster *models.NodeCluster, node *models.Node) (setChange, error) {
 		return prepare(u, s.Crypt, cluster, node, id)
 	})
+	return sent(ctx, s, link, node.ID, id, result, err)
+}
+
+// sent moves the operation after its set went to Sentinel.
+func sent(ctx context.Context, s *apiwrite.Service, link nodelink.Link, node, id int64, result setResult, err error) error {
 	var failure *nodelink.Failure
 	refusal, isRefusal := refused(err)
 	switch {
 	case errors.Is(err, errNothingToDo):
 		return nil
 	case isRefusal:
-		return fail(ctx, s, link, node.ID, id, refusal.Message)
+		return fail(ctx, s, link, node, id, refusal.Message)
 	case errors.As(err, &failure):
-		return fail(ctx, s, link, node.ID, id, "Sentinel refused the deployment: "+failure.Message)
+		return fail(ctx, s, link, node, id, "Sentinel refused the change: "+failure.Message)
 	case errors.Is(err, nodelink.ErrUnsupported):
-		return fail(ctx, s, link, node.ID, id, "Upgrade Sentinel on this server to deploy applications.")
+		return fail(ctx, s, link, node, id, "Upgrade Sentinel on this server to deploy applications.")
 	case err != nil:
 		return err
 	case !result.sent:
-		return whileDispatched(ctx, s, node.ID, id, clusternode.Uncertain, apiwrite.M("error", offlineText))
+		return whileDispatched(ctx, s, node, id, clusternode.Uncertain, apiwrite.M("error", offlineText))
 	case !result.accepted:
-		return fail(ctx, s, link, node.ID, id, "Sentinel did not accept the workloads of this server. It lost workloads that this version of Coolify cannot send again.")
+		return fail(ctx, s, link, node, id, "Sentinel did not accept the workloads of this server. It lost workloads that this version of Coolify cannot send again.")
 	}
-	return whileDispatched(ctx, s, node.ID, id, clusternode.Running, nil)
+	return whileDispatched(ctx, s, node, id, clusternode.Running, nil)
 }
 
 func applyNetwork(ctx context.Context, s *apiwrite.Service, link nodelink.Link, cluster, node int64) error {
@@ -386,8 +391,9 @@ func prepare(u *apiwrite.Unit, key *crypt.Encrypter, cluster *models.NodeCluster
 		if networkRevision, err = nodenetwork.Queue(u, cluster.ID); err != nil {
 			return setChange{}, err
 		}
-		if workload.IsOutboundEnabled || !address {
-			networkRevision = 0 // Only a blocked address must be in the firewall before the container starts.
+		if !address || workload.IsOutboundEnabled && len(nodenetwork.Routes(workload)) == 0 {
+			// Only the firewall must know a new address before the container starts: to block it, or to let the ingress reach it.
+			networkRevision = 0
 		}
 	}
 

@@ -6,14 +6,12 @@ CompleteNodeClusterLeaveJob
 DeleteExpiredNodeVolumeCopiesJob
 DeleteNodePreviewCommentJob
 DeleteNodeStackJob
-DeleteNodeWorkloadJob
 DeployDockerfileWorkloadJob
 DeployNodeStackJob
 DeployRailpackWorkloadJob
 DistributeFluxTrustBundleJob
 FailOverNodeJob
 ImportNodeDatabaseJob
-ManageNodeWorkloadJob
 MoveNodeWorkloadJob
 MoveV4ResourceToClusterJob
 NotifyNodeHealthJob
