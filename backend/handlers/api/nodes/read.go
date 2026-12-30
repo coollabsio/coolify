@@ -2,14 +2,12 @@ package nodes
 
 import (
 	"math"
-	"net/netip"
-	"net/url"
 	"slices"
-	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
-	"app/internal/remote"
+	"app/internal/nodenetwork"
+	"app/internal/phpvalue"
 	"app/models"
 )
 
@@ -142,6 +140,7 @@ func clusterFields(cluster *models.NodeCluster, nodes []*models.Node, credential
 		servers = append(servers, apiwrite.M("uuid", node.UUID, "name", node.Name, "role", node.Role,
 			"is_ingress", node.IsIngress, "is_builder", node.IsBuilder, "is_usable", node.IsUsable))
 	}
+	_, base := nodenetwork.GeneratedDomain(cluster, nodes)
 	return apiwrite.M(
 		"uuid", cluster.UUID, "name", cluster.Name, "description", cluster.Description, "cidr", cluster.CIDR,
 		"network_status", cluster.NetworkStatus, "last_reconciled_at", models.JSONTime(cluster.LastReconciledAt),
@@ -149,43 +148,7 @@ func clusterFields(cluster *models.NodeCluster, nodes []*models.Node, credential
 		"cpu_pressure_threshold", cluster.CPUPressureThreshold, "memory_pressure_threshold", cluster.MemoryPressureThreshold,
 		"disk_pressure_threshold", cluster.DiskPressureThreshold, "resource_stale_after_minutes", cluster.ResourceStaleAfterMinutes,
 		"image_storage", cluster.ImageStorage, "image_repository", cluster.ImageRepository, "image_registry_credential_uuid", credential,
-		"generated_domain_base", domainBase(nodes), "servers", servers,
+		"generated_domain_base", phpvalue.OrNil(base), "servers", servers,
 		"created_at", models.JSONTime(cluster.CreatedAt), "updated_at", models.JSONTime(cluster.UpdatedAt),
 	)
-}
-
-// domainBase is the host below which the cluster gets generated domains: the wildcard domain of its first ingress server, or the
-// sslip.io name of the address of that server. It is null without one.
-func domainBase(nodes []*models.Node) any {
-	var ingress *models.Node
-	for _, node := range nodes {
-		if node.IsIngress && (ingress == nil || node.Name < ingress.Name) {
-			ingress = node
-		}
-	}
-	if ingress == nil {
-		return nil
-	}
-	if settings, ok := ingress.Settings.Decode().(*apiwrite.Map); ok && settings != nil && !apiwrite.Blank(settings.Get("wildcard_domain")) {
-		if address, err := url.Parse(apiwrite.String(settings.Get("wildcard_domain"))); err == nil && address.Hostname() != "" {
-			return address.Hostname()
-		}
-		return nil
-	}
-	ip := remote.NormalizeIP(ingress.IP)
-	address, err := netip.ParseAddr(ip)
-	if err != nil {
-		return nil
-	}
-	if address.Is6() {
-		// A label cannot start or end with a hyphen.
-		if strings.HasPrefix(ip, "::") {
-			ip = "0" + ip
-		}
-		if strings.HasSuffix(ip, "::") {
-			ip += "0"
-		}
-		ip = strings.ReplaceAll(ip, ":", "-")
-	}
-	return ip + ".sslip.io"
 }

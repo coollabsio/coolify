@@ -32,6 +32,9 @@ const (
 var required = []string{
 	protocol.CapabilityWireguardKeyEnsure, protocol.CapabilityWireguardReconcile, protocol.CapabilityFirewallReconcile,
 	protocol.CapabilityCorrosionInspect, protocol.CapabilityCorrosionReconcile, protocol.CapabilityIngressReconcile,
+	// An older Sentinel would serve a route without its protection, so every Node must know all parts of a route.
+	protocol.CapabilityFirewallIngressProcess, protocol.CapabilityIngressTLS, protocol.CapabilityIngressTLSRotation, protocol.CapabilityIngressRoutesV2,
+	protocol.CapabilityIngressRouteOptions, protocol.CapabilityIngressStickySessions, protocol.CapabilityIngressMaintenance,
 }
 
 var errUnsafe = errors.New("Sentinel returned unsafe or incomplete network state.")
@@ -43,7 +46,10 @@ type plan struct {
 	probe   string // The host where the Sentinels connect. The firewall change is rolled back when a Node cannot reach it.
 	names   []*controlv1.WorkloadName
 	blocked []string // Container addresses that cannot connect outside the cluster.
-	refused error    // The cluster uses something that this package cannot apply yet.
+	routes  []*controlv1.IngressRoute
+	allows  []allow // Connections from Caddy to the containers of the routes.
+	tls     *tls    // Nil without HTTPS.
+	refused error   // The cluster uses something that this package cannot apply yet.
 }
 
 // plan is nil when the cluster is gone.
@@ -67,13 +73,21 @@ func (r *reconciler) plan(ctx context.Context) (p *plan, err error) {
 		if p.names, err = names(u.Ctx, cluster.ID); err != nil {
 			return err
 		}
-		if len(p.names) > maxNames && p.refused == nil {
-			p.refused = errors.New("The cluster has more than 10,000 internal DNS names. Remove applications to apply the network.")
+		if len(p.names) > maxNames {
+			p.refuse("The cluster has more than 10,000 internal DNS names. Remove applications to apply the network.")
 		}
-		p.blocked, err = blocked(u.Ctx, cluster.ID)
-		return err
+		if p.blocked, err = blocked(u.Ctx, cluster.ID); err != nil {
+			return err
+		}
+		return p.loadIngress(u)
 	})
 	return p, err
+}
+
+func (p *plan) refuse(text string) {
+	if p.refused == nil {
+		p.refused = errors.New(text)
+	}
 }
 
 const placed = "id IN (SELECT p.node_workload_id FROM node_workload_nodes p JOIN nodes n ON n.id=p.node_id WHERE n.node_cluster_id=$1)"
@@ -93,8 +107,8 @@ func unsupported(ctx context.Context, cluster int64) (refused, err error) {
 	check("published ports", exists, failed)
 	exists, failed = models.Exists[models.NodeStack](ctx, "node_cluster_id=$1", cluster)
 	check("stacks", exists, failed)
-	exists, failed = models.Exists[models.NodeWorkload](ctx, "domain_routes IS NOT NULL AND CAST(domain_routes AS TEXT) NOT IN ('[]', '{}', 'null') AND "+placed, cluster)
-	check("domains", exists, failed)
+	exists, failed = models.Exists[models.ClusterMove](ctx, "node_cluster_id=$1 AND forward_started_at IS NOT NULL AND forward_ended_at IS NULL", cluster)
+	check("servers that forward moved domains", exists, failed)
 	if err == nil && len(found) > 0 {
 		refused = errors.New("The cluster has " + strings.Join(found, ", ") + ". This version of Coolify cannot apply them to a cluster network yet.")
 	}
@@ -145,6 +159,7 @@ WHERE n.node_cluster_id=$1 AND (NOT w.is_outbound_enabled OR NOT o.is_outbound_e
 type step struct {
 	command *controlv1.Command
 	request any // The message in the command.
+	stored  any // The message for the operation when the request has secrets. Nil stores the request.
 	time    time.Duration
 	// check validates the result. It returns the message to store, and the metadata and columns of the Node.
 	check func(*controlv1.CommandResult) (result any, values, columns *apiwrite.Map, err error)
@@ -221,6 +236,7 @@ func (p *plan) firewall(node *models.Node) step {
 			request.WorkloadCidrs = append(request.WorkloadCidrs, *member.WorkloadCIDR)
 		}
 	}
+	request.Rules, request.IngressProcessRules = p.firewallRules(node)
 	if supported, _ := clusternode.Supports(node, protocol.CapabilityFirewallOutbound); supported {
 		request.OutboundBlockedIps = p.blocked
 	}
@@ -279,28 +295,6 @@ func joined(state *controlv1.CorrosionInspectResult, peers int) bool {
 		return state.GetMemberState() == converged
 	}
 	return (state.GetMemberState() == "joining" || state.GetMemberState() == converged) && state.GetAliveMemberCount() >= uint64(peers)
-}
-
-// ingress gives every Node the internal names, because Sentinel writes them to Corrosion from any Node. Caddy runs only on an ingress
-// Node. There are no routes and no HTTPS yet: plan refuses a cluster with domains, so no certificate is in use.
-func (p *plan) ingress(node *models.Node) step {
-	request := &controlv1.IngressReconcileRequest{
-		Enabled: node.IsIngress, CaddyVersion: caddyVersion, Revision: uint64(p.cluster.DesiredRevision), Names: p.names,
-	}
-	return step{
-		command: &controlv1.Command{CommandType: protocol.CapabilityIngressReconcile, Payload: &controlv1.Command_IngressReconcile{IngressReconcile: request}},
-		request: request, time: commandTime,
-		check: func(r *controlv1.CommandResult) (any, *apiwrite.Map, *apiwrite.Map, error) {
-			result := r.GetIngressReconcile()
-			if result == nil || result.GetEnabled() != request.GetEnabled() || result.GetRevision() != request.GetRevision() || result.GetRouteCount() != 0 ||
-				result.GetNameCount() != uint64(len(request.GetNames())) || result.GetTlsEnabled() || request.GetEnabled() && !result.GetActive() {
-				return nil, nil, nil, errUnsafe
-			}
-			return result, apiwrite.M("ingress_enabled", result.GetEnabled(), "ingress_active", result.GetActive(),
-				"ingress_applied_revision", int64(result.GetRevision()), "ingress_route_count", int64(0), "ingress_name_count", int64(result.GetNameCount()),
-				"ingress_caddy_version", clusternode.Limit(result.GetCaddyVersion(), 100), "ingress_tls_enabled", false), nil, nil
-		},
-	}
 }
 
 // peers are the other Nodes that have a key and addresses, also when they are offline.

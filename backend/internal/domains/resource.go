@@ -66,7 +66,14 @@ func ResourceConflicts(u *apiwrite.Unit, wanted []string, except *apiwrite.Recor
 		conflicts = append(conflicts, apiwrite.M("domain", domain, "resource_name", "Coolify Instance", "resource_link", "#", "resource_type", "instance",
 			"message", "Domain "+domain+" is already in use by this Coolify instance"))
 	}
-	return conflicts, nil
+	clusters, err := clusterConflicts(u.Ctx, team, wanted, func(user ClusterUser) (*apiwrite.Map, error) {
+		if shown, err := viewer.Sees(user.Place); err != nil || !shown {
+			return hidden(user.Host, clusterApplication), err
+		}
+		return apiwrite.M("domain", user.Host, "resource_name", user.Name, "resource_link", viewer.Link(clusterApplication, user.Place),
+			"resource_uuid", user.Place.Resource, "resource_type", clusterApplication, "message", user.message()), nil
+	})
+	return append(conflicts, clusters...), err
 }
 
 // Of are the domains of an application, also of the services of its Compose file, for ResourceConflicts.

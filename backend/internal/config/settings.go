@@ -165,7 +165,15 @@ type Nodes struct {
 	Port      int    // FLUX_PORT: the public port. The program always listens on Listen, which the compose file publishes.
 	Listen    string
 	Socket    string // COOLIFY_NODES_SOCKET: the Unix socket of "coolify server" for the other programs.
+	// ACMEDirectory gives the certificates of the ingress servers: ACME_DIRECTORY_URL. Without it, clusters serve only HTTP. A
+	// development instance has none by default.
+	ACMEDirectory string
+	ACMECAFile    string // ACME_CA_FILE: the only root CA that the issuer trusts for the directory, for a test CA. Empty for the system roots.
+	// IngressIP is where DNS sends the domains of a development instance, because its ingress servers have private addresses: DEV_SEED_IP.
+	IngressIP string
 }
+
+const letsEncrypt = "https://acme-v02.api.letsencrypt.org/directory"
 
 // Images are the container images that an installation can replace. Empty means the image of the release.
 type Images struct {
@@ -327,7 +335,10 @@ func read(variables []string) *Settings {
 	s.Terminal = Terminal{Protocol: e.text("TERMINAL_PROTOCOL", ""), Host: e.text("TERMINAL_HOST", ""), Port: e.text("TERMINAL_PORT", ""),
 		AuthHost: e.filled("TERMINAL_AUTH_HOST", "127.0.0.1"), Debug: e.is("TERMINAL_DEBUG", false)}
 	s.Nodes = Nodes{PublicURL: e.text("FLUX_PUBLIC_URL", ""), Port: int(e.number("FLUX_PORT", 7443)), Listen: "0.0.0.0:7443",
-		Socket: e.filled("COOLIFY_NODES_SOCKET", "/run/coolify/nodes.sock")}
+		Socket: e.filled("COOLIFY_NODES_SOCKET", "/run/coolify/nodes.sock"), ACMEDirectory: e.text("ACME_DIRECTORY_URL", letsEncrypt), ACMECAFile: e.text("ACME_CA_FILE", "")}
+	if s.Local() {
+		s.Nodes.ACMEDirectory, s.Nodes.IngressIP = e.text("ACME_DIRECTORY_URL", ""), e.filled("DEV_SEED_IP", "127.0.0.1")
+	}
 	s.Images = Images{Registry: e.filled("REGISTRY_URL", "docker.io"), Helper: e.text("HELPER_IMAGE", ""), Rclone: e.text("RCLONE_IMAGE", ""),
 		Runner: e.text("GITHUB_RUNNER_IMAGE", ""), RunnerDind: e.text("GITHUB_RUNNER_DIND_IMAGE", "")}
 	cdn := e.text("CDN_URL", "https://cdn.coollabs.io")

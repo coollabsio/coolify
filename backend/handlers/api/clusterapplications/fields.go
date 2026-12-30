@@ -146,7 +146,7 @@ func fields(c *apiwrite.Call, w *models.NodeWorkload, link *related, placed []*r
 
 	var hostname, cluster any
 	if name := w.InternalDNSName; name != nil && *name != "" {
-		hostname = *name + ".default.coolify.internal"
+		hostname = *name + workload.DNSSuffix
 	}
 	servers, counts := []any{}, map[string]*apiwrite.Map{}
 	for i, p := range placed {
@@ -181,7 +181,7 @@ func fields(c *apiwrite.Call, w *models.NodeWorkload, link *related, placed []*r
 		"registry_credential_uuid", link.Credential, "git_commit_sha", w.GitCommitSha, "git_source", gitSource(w),
 		"github_app_uuid", link.GitHub, "gitlab_app_uuid", link.GitLab, "gitea_app_uuid", link.Gitea, "private_key_uuid", link.PrivateKey,
 		"start_command", secret(items(configuration.Get("command"))), "dockerfile", secret(w.Dockerfile),
-		"domains", domains(w), "force_https", w.ForceHTTPS, "www_redirect", w.WwwRedirect, "permanent_redirect", w.PermanentRedirect,
+		"domains", urlsOf(w), "force_https", w.ForceHTTPS, "www_redirect", w.WwwRedirect, "permanent_redirect", w.PermanentRedirect,
 		"is_http_basic_auth_enabled", w.IsHTTPBasicAuthEnabled, "http_basic_auth_username", w.HTTPBasicAuthUsername, "http_basic_auth_password", password,
 		"ingress_allowed_ips", items(w.IngressAllowedIPs.Decode()), "ingress_request_headers", secret(items(w.IngressRequestHeaders.Decode())),
 		"ingress_response_headers", items(w.IngressResponseHeaders.Decode()),
@@ -219,7 +219,7 @@ func gitSource(w *models.NodeWorkload) any {
 	return "public"
 }
 
-func domains(w *models.NodeWorkload) []any {
+func urlsOf(w *models.NodeWorkload) []any {
 	list := []any{}
 	for _, item := range items(w.DomainRoutes.Decode()) {
 		route, ok := item.(*apiwrite.Map)

@@ -112,7 +112,14 @@ func Conflicts(c *apiwrite.Call, wanted []string, except string) ([]any, error) 
 		conflicts = append(conflicts, apiwrite.M("domain", domain, "resource_name", "Coolify Instance", "resource_uuid", nil, "resource_type", "instance",
 			"message", "Domain "+domain+" is already in use by this Coolify instance"))
 	}
-	return conflicts, nil
+	clusters, err := clusterConflicts(c.Ctx, c.P.TeamID, wanted, func(user ClusterUser) (*apiwrite.Map, error) {
+		if c.R != nil && !c.P.Allows("read", user.Place.Project, user.Place.Environment, user.Place.Resource) {
+			return hidden(user.Host, clusterApplication), nil
+		}
+		return apiwrite.M("domain", user.Host, "resource_name", user.Name, "resource_uuid", user.Place.Resource, "resource_type", clusterApplication,
+			"message", user.message()), nil
+	})
+	return append(conflicts, clusters...), err
 }
 
 func hidden(domain, kind string) *apiwrite.Map {

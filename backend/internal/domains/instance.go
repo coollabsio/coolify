@@ -74,10 +74,8 @@ func InstanceConflicts(u *apiwrite.Unit, domain string, viewer Viewer) ([]any, e
 }
 
 func describe(u *apiwrite.Unit, viewer Viewer, name, uuid string, environmentID int64, kind, domain, part string) (*apiwrite.Map, error) {
-	place := Place{Resource: uuid}
-	err := u.Tx.QueryRowContext(u.Ctx, "SELECT p.team_id,p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", environmentID).
-		Scan(&place.Team, &place.Project, &place.Environment)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	place, err := placeOf(u, uuid, environmentID)
+	if err != nil {
 		return nil, err
 	}
 	shown, err := viewer.Sees(place)
@@ -96,4 +94,24 @@ func describe(u *apiwrite.Unit, viewer Viewer, name, uuid string, environmentID 
 		conflict.Set("service_name", part)
 	}
 	return conflict, nil
+}
+
+// placeOf has no project for an environment that is gone.
+func placeOf(u *apiwrite.Unit, uuid string, environmentID int64) (Place, error) {
+	place := Place{Resource: uuid}
+	err := u.Tx.QueryRowContext(u.Ctx, "SELECT p.team_id,p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", environmentID).
+		Scan(&place.Team, &place.Project, &place.Environment)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return place, err
+}
+
+// Route is the page of a resource, with its parameters.
+func (p Place) Route(kind string) (name string, params []string) {
+	name, parameter := "project."+kind+".configuration", kind+"_uuid"
+	if kind == clusterApplication {
+		name, parameter = "project.cluster-application.show", "workload_uuid"
+	}
+	return name, []string{"project_uuid", p.Project, "environment_uuid", p.Environment, parameter, p.Resource}
 }

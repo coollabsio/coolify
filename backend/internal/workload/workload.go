@@ -71,6 +71,8 @@ func setID(uuid string, instance int64) string {
 	return uuid
 }
 
+var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
 var replicaID = regexp.MustCompile(`^([^-]+)-([1-9]\d{0,3})$`)
 
 func splitSetID(id string) (uuid string, instance int64) {

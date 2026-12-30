@@ -54,7 +54,6 @@ GET /api/v1/cluster-stacks/{uuid}/volume-backups/{backup_uuid}/executions
 GET /api/v1/cluster-stacks/{uuid}/volumes
 GET /api/v1/clusters/{uuid}/firewall-rules
 PATCH /api/v1/cluster-applications/{uuid}
-PATCH /api/v1/cluster-applications/{uuid}/domains
 PATCH /api/v1/cluster-applications/{uuid}/envs
 PATCH /api/v1/cluster-applications/{uuid}/envs/bulk
 PATCH /api/v1/cluster-applications/{uuid}/files
@@ -79,7 +78,6 @@ PATCH /api/v1/cluster-stacks/{uuid}/volume-backups/{backup_uuid}
 PATCH /api/v1/cluster-stacks/{uuid}/volumes/{volume_uuid}
 PATCH /api/v1/clusters/{uuid}
 PATCH /api/v1/nodes/{uuid}/builds
-PATCH /api/v1/nodes/{uuid}/roles
 POST /api/v1/applications/{uuid}/move-to-cluster
 POST /api/v1/cluster-applications/dockerfile
 POST /api/v1/cluster-applications/private-deploy-key

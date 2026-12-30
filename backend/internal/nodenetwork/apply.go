@@ -130,7 +130,10 @@ func (r *reconciler) do(ctx context.Context, node *models.Node, attempt string, 
 	}
 	sum := sha256.Sum256(content)
 	key := fmt.Sprintf("cluster-network:%d:%d:%s:%s:%s", r.Cluster, revision, attempt, next.command.CommandType, hex.EncodeToString(sum[:8]))
-	request, _ := document(next.request).(*apiwrite.Map)
+	if next.stored == nil {
+		next.stored = next.request
+	}
+	request, _ := document(next.stored).(*apiwrite.Map)
 	var operation *models.NodeOperation
 	err = r.onNode(ctx, node, func(u *apiwrite.Unit, node *models.Node) (err error) {
 		operation, _, err = clusternode.CreateOperation(u.Ctx, clusternode.Operation{Node: node.ID, Command: next.command.CommandType, Key: key, Request: request})

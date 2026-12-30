@@ -136,9 +136,11 @@ func clusterRoutes(r *api.Router) {
 	r.Write("GET /clusters/{uuid}", nodes.InUse(nodes.ShowCluster))
 	r.Write("GET /nodes", nodes.InUse(nodes.Index))
 	r.Write("GET /nodes/{uuid}", nodes.InUse(nodes.Show))
+	r.Write("PATCH /nodes/{uuid}/roles", nodes.InUse(nodes.Roles))
 
 	r.Write("GET /cluster-applications", nodes.InUse(clusterapplications.Index))
 	r.Write("GET /cluster-applications/{uuid}", nodes.InUse(clusterapplications.Show))
+	r.Write("PATCH /cluster-applications/{uuid}/domains", nodes.InUse(clusterapplications.Domains))
 	r.Write("GET /cluster-applications/{uuid}/logs", nodes.InUse(clusterapplications.Logs))
 	r.Write("POST /cluster-applications/docker-image", nodes.Enabled(clusterapplications.CreateDockerImage))
 	r.Write("POST /cluster-applications/{uuid}/deploy", nodes.InUse(clusterapplications.Deploy))

@@ -149,5 +149,6 @@ func (v ConflictViewer) Sees(place domains.Place) (bool, error) {
 }
 
 func (v ConflictViewer) Link(kind string, place domains.Place) string {
-	return v.Context.RouteURL("project."+kind+".configuration", "project_uuid", place.Project, "environment_uuid", place.Environment, kind+"_uuid", place.Resource)
+	name, params := place.Route(kind)
+	return v.Context.RouteURL(name, params...)
 }

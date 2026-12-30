@@ -3,6 +3,7 @@ package nodenetwork
 import (
 	"context"
 	"errors"
+	"log"
 	"slices"
 	"time"
 
@@ -138,7 +139,19 @@ func raise(u *apiwrite.Unit, id int64) (int64, error) {
 	if cluster == nil {
 		return 0, errors.New("the cluster no longer exists")
 	}
-	err = models.UpdateQuietly(u.Ctx, cluster, apiwrite.M("desired_revision", cluster.DesiredRevision+1))
+	members, err := clusterNodes(u.Ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	changes := apiwrite.M("desired_revision", cluster.DesiredRevision+1, "ingress_tls_issuer_node_id", issuer(cluster, members))
+	done, err := rotated(cluster, members, u.Crypt)
+	if err != nil {
+		return 0, err
+	}
+	if done {
+		changes.Set("ingress_tls_previous_key", nil)
+	}
+	err = models.UpdateQuietly(u.Ctx, cluster, changes)
 	return cluster.DesiredRevision, err
 }
 
@@ -168,22 +181,34 @@ func Request(u *apiwrite.Unit, id int64) (bool, error) {
 }
 
 // QueueDue starts a job for each cluster that has connected Nodes without the desired revision whose next try is due. A cluster whose
-// run for all Nodes got lost gets a new one.
+// run for all Nodes got lost gets a new one. A cluster gets a new revision when another Node must order its certificates, for example
+// because the current one is offline, and when the rotation of its HTTPS key is done.
 func QueueDue(ctx context.Context, s *apiwrite.Service) error {
 	return s.InTx(ctx, func(u *apiwrite.Unit) error {
 		clusters, err := models.List[models.NodeCluster](u.Ctx, "id", "true")
 		if err != nil || len(clusters) == 0 {
 			return err
 		}
-		nodes, err := models.List[models.Node](u.Ctx, "id", "node_cluster_id IS NOT NULL AND is_usable AND is_reachable")
+		nodes, err := models.List[models.Node](u.Ctx, "id", "node_cluster_id IS NOT NULL")
 		if err != nil {
 			return err
 		}
 		now := u.Now()
 		for _, cluster := range clusters {
+			members := slices.DeleteFunc(slices.Clone(nodes), func(node *models.Node) bool { return *node.NodeClusterID != cluster.ID })
+			done, err := rotated(cluster, members, u.Crypt)
+			if err != nil {
+				log.Printf("WARN  nodes: cannot read the HTTPS key of cluster %d: %v", cluster.ID, err)
+			}
+			if done || !same(issuer(cluster, members), cluster.IngressTLSIssuerNodeID) {
+				if _, err := Queue(u, cluster.ID); err != nil {
+					return err
+				}
+				continue
+			}
 			var ids []int64
-			for _, node := range nodes {
-				if *node.NodeClusterID == cluster.ID && due(cluster, node, now) {
+			for _, node := range members {
+				if Connected(node) && due(cluster, node, now) {
 					ids = append(ids, node.ID)
 				}
 			}

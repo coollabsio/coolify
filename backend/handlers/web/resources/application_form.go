@@ -673,7 +673,8 @@ func (v viewer) Sees(place domains.Place) (bool, error) {
 }
 
 func (v viewer) Link(kind string, place domains.Place) string {
-	return v.RouteURL("project."+kind+".configuration", "project_uuid", place.Project, "environment_uuid", place.Environment, kind+"_uuid", place.Resource)
+	name, params := place.Route(kind)
+	return v.RouteURL(name, params...)
 }
 
 func (e *applicationEditor) instantSave(confirmed bool) error {

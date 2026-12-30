@@ -177,7 +177,8 @@ func (v viewer) Sees(p domains.Place) (bool, error) {
 }
 
 func (v viewer) Link(kind string, p domains.Place) string {
-	return v.c.RouteURL("project."+kind+".configuration", "project_uuid", p.Project, "environment_uuid", p.Environment, kind+"_uuid", p.Resource)
+	name, params := p.Route(kind)
+	return v.c.RouteURL(name, params...)
 }
 
 // applyDashboardAddress commits and writes the proxy routes of the dashboard to the localhost server. The saved settings stay

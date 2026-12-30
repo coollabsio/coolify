@@ -70,6 +70,17 @@ func information(info *controlv1.SystemInfoResult, observed, now time.Time) *api
 	default:
 		values.Set("runtime_events", "watching")
 	}
+	// Only the server that orders the certificates of the cluster reports them. An empty list keeps the last report.
+	if reports := info.GetIngressCertificates(); len(reports) > 0 {
+		certificates := []any{}
+		for _, report := range reports[:min(len(reports), 10_000)] {
+			certificates = append(certificates, apiwrite.M("host", Limit(report.GetHost(), 253), "status", Limit(report.GetStatus(), 32), "not_after", report.GetNotAfter(),
+				"error", Limit(report.GetError(), 500), "next_attempt_at", report.GetNextAttemptAt()))
+		}
+		values.Set("ingress_certificates", certificates)
+		values.Set("ingress_certificates_at", observed.Unix())
+	}
+	values.Set("ingress_tls_key_id", Limit(info.GetIngressTlsKeyId(), 64))
 	values.Set("collected_at", phptime.ISO(observed))
 	// The clock of Coolify. Checks for old data compare with it, because the clock of the Node can be wrong.
 	values.Set("received_at", phptime.ISO(now))
