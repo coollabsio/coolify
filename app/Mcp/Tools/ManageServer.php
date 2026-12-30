@@ -11,7 +11,7 @@ class ManageServer extends RestActionTool
 {
     protected string $name = 'manage_server';
 
-    protected string $description = 'Add, update, delete, or validate a server of the authenticated team, and read or change its Sentinel settings. Requires write ability, and delete ability for delete; changing proxy_type, deleting with force or delete_from_provider, validating with install, and update_sentinel also need deploy. get_sentinel needs read. Same validation and permissions as the REST API.';
+    protected string $description = 'Add, update, delete, or validate a server of the authenticated team, restore its previous IP, and read or change its Sentinel settings. Requires write ability, and delete ability for delete; changing proxy_type, deleting with force or delete_from_provider, validating with install, and update_sentinel also need deploy. get_sentinel needs read. Same validation and permissions as the REST API.';
 
     protected function actions(): array
     {
@@ -22,6 +22,7 @@ class ManageServer extends RestActionTool
             'validate' => ['method' => 'POST', 'path' => 'servers/{uuid}/validate', 'ability' => 'write', 'description' => 'start a server validation (data: install=true also installs Docker and needs deploy ability)'],
             'get_sentinel' => ['method' => 'GET', 'path' => 'servers/{uuid}/sentinel', 'ability' => 'read', 'description' => 'Sentinel and metrics settings of a server'],
             'update_sentinel' => ['method' => 'PATCH', 'path' => 'servers/{uuid}/sentinel', 'ability' => 'write', 'description' => 'change Sentinel settings, needs deploy ability too (data: is_build_server_sentinel_enabled turns Sentinel on or off on a build server, is_metrics_enabled, is_sentinel_debug_enabled, sentinel_metrics_refresh_rate_seconds, sentinel_metrics_history_days, sentinel_push_interval_seconds, sentinel_custom_url, traffic_*, is_geoip_enabled, geoip_refresh_days, traffic_ip_mode)'],
+            'restore_previous_ip' => ['method' => 'POST', 'path' => 'servers/{uuid}/previous-ip/restore', 'ability' => 'write', 'description' => 'put back the IP that Coolify replaced with a placeholder because the server stayed unreachable, then start a server validation'],
         ];
     }
 

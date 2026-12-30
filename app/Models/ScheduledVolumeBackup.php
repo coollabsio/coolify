@@ -203,13 +203,16 @@ class ScheduledVolumeBackup extends BaseModel
         }
 
         $path = str($target->fs_path);
-        if ($path->startsWith('.')) {
+        if ($path->startsWith('$')) {
+            throw new \RuntimeException("Coolify cannot resolve the host path {$path} of this directory. Set its variable to an absolute path and redeploy the resource.");
+        }
+        if (! $path->startsWith(['/', '~'])) {
             $resource = $this->targetResource();
             if (! $resource || ! method_exists($resource, 'workdir')) {
                 throw new \RuntimeException('The directory backup workdir is unavailable.');
             }
 
-            return $resource->workdir().$path->after('.')->toString();
+            return $target->resolvedFsPath($resource->workdir())->toString();
         }
 
         return $path->toString();

@@ -263,3 +263,90 @@ test('the API rejects a SQLite target that is not a database file', function () 
 
     Queue::assertNothingPushed();
 });
+
+test('the import form restores a PostgreSQL backup into the selected database', function () {
+    $activity = Activity::create(['log_name' => 'default', 'description' => 'queued', 'properties' => ['status' => 'queued']]);
+    StartDatabaseImport::shouldRun()->once()->withArgs(fn ($resource, DatabaseImportSource $source) => $source->postgresDatabase === 'app1' && $source->createDatabase === true)->andReturn($activity);
+
+    $form = restoreOptionsForm($this->postgres)->set('postgresDatabase', ' app1 ')->set('createDatabase', true)->assertHasNoErrors();
+    expect($form->get('restoreCommandText'))->toContain("db='app1'");
+
+    $form->set('customLocation', '/backups/app1.dump')->call('checkFile')->call('runImport');
+});
+
+test('the restore confirmation names the database that the backup is restored into', function () {
+    $form = restoreOptionsForm($this->postgres);
+    expect($form->instance()->restoreActions())->toBe(['The backup is restored into the database "db".']);
+
+    $form->set('postgresDatabase', 'app1');
+    expect($form->instance()->restoreActions())->toBe(['The backup is restored into the database "app1".']);
+
+    $form->set('dumpAll', true);
+    expect($form->instance()->restoreActions())->toBe(['All databases on this database server are dropped and replaced by the backup.']);
+});
+
+test('the import form ignores the selected database for a backup of all databases', function () {
+    $activity = Activity::create(['log_name' => 'default', 'description' => 'queued', 'properties' => ['status' => 'queued']]);
+    StartDatabaseImport::shouldRun()->once()->withArgs(fn ($resource, DatabaseImportSource $source) => $source->dumpAll && $source->postgresDatabase === null && $source->createDatabase === false)->andReturn($activity);
+
+    restoreOptionsForm($this->postgres)
+        ->set('postgresDatabase', 'app1')->set('createDatabase', true)->set('dumpAll', true)
+        ->set('customLocation', '/backups/all.sql')->call('checkFile')->call('runImport');
+});
+
+dataset('invalid PostgreSQL restore databases', [
+    'shell command' => ['app; id'],
+    'command substitution' => ['$(id)'],
+    'quote' => ["app'"],
+    'connection string' => ['host=192.0.2.1 dbname=app'],
+    'connection URI' => ['postgresql://192.0.2.1/app'],
+    'client option' => ['--help'],
+    'line break' => ["app\n"],
+    'too long' => [str_repeat('a', 64)],
+    'template database' => ['template1'],
+]);
+
+test('an import refuses an invalid PostgreSQL restore database', function (string $name) {
+    Process::fake();
+
+    expect(fn () => app(StartDatabaseImport::class)->handle(
+        $this->postgres,
+        new DatabaseImportSource('server', path: '/backups/app.dump', postgresDatabase: $name),
+        $this->team->id,
+    ))->toThrow(DatabaseImportException::class, 'database name is invalid');
+
+    Queue::assertNothingPushed();
+})->with('invalid PostgreSQL restore databases');
+
+test('the API passes the PostgreSQL restore database to the import', function () {
+    app('auth')->forgetGuards();
+    $headers = ['Authorization' => 'Bearer '.$this->user->createToken('imports', ['*'])->plainTextToken];
+    $activity = Activity::create(['log_name' => 'default', 'description' => 'queued', 'properties' => ['status' => 'queued']]);
+    $action = Mockery::mock(StartDatabaseImport::class);
+    $action->shouldReceive('handle')->once()->withArgs(fn ($resource, DatabaseImportSource $source) => $source->postgresDatabase === 'app1' && $source->createDatabase === true)->andReturn($activity);
+    app()->instance(StartDatabaseImport::class, $action);
+
+    $this->withHeaders($headers)
+        ->postJson("/api/v1/databases/{$this->postgres->uuid}/imports", ['source' => 'server', 'path' => '/tmp/app1.dump', 'postgres_database' => 'app1', 'create_database' => true])
+        ->assertAccepted();
+    $this->withHeaders($headers)
+        ->postJson("/api/v1/databases/{$this->postgres->uuid}/imports", ['source' => 'server', 'path' => '/tmp/app1.dump', 'postgres_database' => 'host=192.0.2.1 dbname=app'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('postgres_database');
+});
+
+test('the API refuses a PostgreSQL restore database that does not apply', function (string $database, array $options) {
+    Process::fake();
+    app('auth')->forgetGuards();
+    $headers = ['Authorization' => 'Bearer '.$this->user->createToken('imports', ['*'])->plainTextToken];
+
+    $this->withHeaders($headers)
+        ->postJson("/api/v1/databases/{$this->{$database}->uuid}/imports", ['source' => 'server', 'path' => '/tmp/backup.sql', ...$options])
+        ->assertUnprocessable();
+
+    Queue::assertNothingPushed();
+})->with([
+    'all databases' => ['postgres', ['postgres_database' => 'app1', 'dump_all' => true]],
+    'not PostgreSQL' => ['mariadb', ['postgres_database' => 'app1']],
+    'create without a name' => ['postgres', ['create_database' => true]],
+]);

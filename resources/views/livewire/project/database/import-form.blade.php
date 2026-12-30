@@ -109,6 +109,17 @@
                     @endif
                     @if (in_array($resourceDbType, ['standalone-postgresql', 'postgresql'], true) && ! $dumpAll)
                         <div class="max-w-sm">
+                            <x-forms.input label="Restore into database" id="postgresDatabase" x-on:change="$wire.$commit()"
+                                :placeholder="$this->defaultPostgresDatabase"
+                                helper="The PostgreSQL database that receives the backup. Leave it empty to use the default database."
+                                canGate="update" :canResource="$this->resource" />
+                        </div>
+                        <div class="max-w-sm" x-cloak x-show="$wire.postgresDatabase">
+                            <x-forms.checkbox id="createDatabase" live label="Create the database if it does not exist"
+                                helper="Without this option, the import stops when the database does not exist."
+                                canGate="update" :canResource="$this->resource" />
+                        </div>
+                        <div class="max-w-sm">
                             <x-forms.checkbox id="replaceExisting" live label="Replace objects that already exist"
                                 helper="Archive backups: drops matching tables, functions, types, and other PostgreSQL objects before restoring them. SQL backups: recreates the database before the restore."
                                 canGate="update" :canResource="$this->resource" />
@@ -245,16 +256,10 @@
                         </div>
                         <div class="shrink-0">
                             <x-modal-confirmation title="Restore Database from File?" buttonTitle="Restore from File"
-                                submitAction="runImport" isErrorButton>
+                                submitAction="runImport" isErrorButton :actions="$this->restoreActions()" :ignoreWire="false">
                                 <x-slot:button-title>
                                     Restore from file
                                 </x-slot:button-title>
-                                This will:
-                                <ul class="list-disc list-inside pt-2">
-                                    <li>Copy backup file to database container</li>
-                                    <li>Execute restore command</li>
-                                </ul>
-                                <p class="pt-2 font-semibold text-error">Existing objects can cause the import to fail unless replacement is enabled.</p>
                             </x-modal-confirmation>
                         </div>
                     </div>
@@ -304,17 +309,10 @@
                                 </div>
                                 <div class="shrink-0">
                                         <x-modal-confirmation title="Restore Database from Storage?" buttonTitle="Restore from storage"
-                                            submitAction="restoreFromS3" isErrorButton>
+                                            submitAction="restoreFromS3" isErrorButton :actions="$this->restoreActions()" :ignoreWire="false">
                                             <x-slot:button-title>
                                             Restore from storage
                                             </x-slot:button-title>
-                                        This will:
-                                            <ul class="list-disc list-inside pt-2">
-                                                <li>Download backup from the storage</li>
-                                                <li>Copy file into database container</li>
-                                                <li>Execute restore command</li>
-                                            </ul>
-                                        <p class="pt-2 font-semibold text-error">Existing objects can cause the import to fail unless replacement is enabled.</p>
                                         </x-modal-confirmation>
                                 </div>
                             </div>

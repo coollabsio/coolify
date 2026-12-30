@@ -123,6 +123,21 @@ class ApplicationConfigurationSnapshot
     }
 
     /**
+     * The impact of each setting, with the keys of the changes of a ConfigurationDiff.
+     *
+     * @param  array<string, mixed>  $snapshot
+     * @return array<string, string>
+     */
+    public static function impacts(array $snapshot): array
+    {
+        return collect(self::comparableSnapshot($snapshot)['sections'])
+            ->flatMap(fn (array $items, string $section): array => collect($items)
+                ->mapWithKeys(fn (array $item, string $key): array => ["{$section}.{$key}" => $item['impact']])
+                ->all())
+            ->all();
+    }
+
+    /**
      * Removes the volumes of Docker Compose preview deployments from a snapshot. Older snapshots
      * can contain them, because the parser stores preview volumes on the application.
      *
@@ -213,7 +228,7 @@ class ApplicationConfigurationSnapshot
         return [
             $this->item('docker_registry_image_name', 'Docker image', $this->application->docker_registry_image_name, 'redeploy'),
             $this->item('docker_registry_image_tag', 'Docker image tag or hash', $this->application->docker_registry_image_tag, 'redeploy'),
-            $this->item('start_command', 'Start command', $this->application->start_command, 'redeploy'),
+            $this->item('start_command', 'Start command', $this->application->start_command, $this->usesGeneratedBuildPlan() ? 'build' : 'redeploy'),
             $this->item('pre_deployment_command', 'Pre-deployment command', $this->application->pre_deployment_command, 'redeploy'),
             $this->item('pre_deployment_command_container', 'Pre-deployment command container', $this->application->pre_deployment_command_container, 'redeploy'),
             $this->item('post_deployment_command', 'Post-deployment command', $this->application->post_deployment_command, 'redeploy'),
@@ -308,7 +323,7 @@ class ApplicationConfigurationSnapshot
                 key: "shared:{$environmentVariable->key}",
                 label: (string) $environmentVariable->key,
                 value: $environmentVariable->getResolvedValueWithServer(),
-                impact: $environmentVariable->is_buildtime ? 'build' : 'redeploy',
+                impact: $this->environmentVariableImpact($environmentVariable),
                 sensitive: true,
                 displayValue: 'Hidden',
             ))
@@ -394,11 +409,31 @@ class ApplicationConfigurationSnapshot
     }
 
     /**
+     * Nixpacks and Railpack write the start command into the image.
+     */
+    private function usesGeneratedBuildPlan(): bool
+    {
+        return in_array($this->application->build_pack, ['nixpacks', 'railpack'], true);
+    }
+
+    /**
+     * Nixpacks reads every NIXPACKS_* variable during the build, and Railpack every RAILPACK_* variable, also when the
+     * variable is not a build-time variable.
+     */
+    private function environmentVariableImpact(EnvironmentVariable $environmentVariable): string
+    {
+        $isReadByBuildPack = $this->usesGeneratedBuildPlan()
+            && str_starts_with((string) $environmentVariable->key, strtoupper($this->application->build_pack).'_');
+
+        return $environmentVariable->is_buildtime || $isReadByBuildPack ? 'build' : 'redeploy';
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function environmentItem(EnvironmentVariable $environmentVariable): array
     {
-        $impact = $environmentVariable->is_buildtime ? 'build' : 'redeploy';
+        $impact = $this->environmentVariableImpact($environmentVariable);
         $locked = (bool) $environmentVariable->is_shown_once;
         $compareValue = [
             'value_hash' => $this->sensitiveHash($environmentVariable->value),

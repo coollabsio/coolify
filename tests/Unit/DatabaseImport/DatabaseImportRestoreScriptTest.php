@@ -247,7 +247,7 @@ function restoreScriptResource(string $engine): object
 /**
  * @return array{exit: int, stdout: string, stderr: string, calls: list<array{name: string, args: string, header: string, stdin: string}>, dir: string, backup: string, leftovers: list<string>}
  */
-function restoreScriptRun(string $engine, string $contents, bool $dumpAll = false, bool $replaceExisting = false, bool $keepOwners = false, bool $restoreMysqlUsers = false, array $env = []): array
+function restoreScriptRun(string $engine, string $contents, bool $dumpAll = false, bool $replaceExisting = false, bool $keepOwners = false, bool $restoreMysqlUsers = false, array $env = [], ?string $postgresDatabase = null, bool $createDatabase = false): array
 {
     $dir = restoreScriptTempDir();
 
@@ -274,6 +274,7 @@ if [ -n "\${STUB_FAIL_MATCH:-}" ]; then
     case "\$*" in *"\$STUB_FAIL_MATCH"*) exit 1 ;; esac
 fi
 case "\$*" in *"SELECT datname FROM pg_database"*) printf '%s\\n' "\${STUB_DATABASES:-}" ;; esac
+case "\$(cat {$escapedStdin}/\$call 2>/dev/null | head -n 1)" in "SELECT 1 FROM pg_database WHERE datname = :'db';") printf '%s' "\${STUB_EXISTING:-}" ;; esac
 case "\$*" in *rolsuper*) printf '%s\\n' "\${STUB_ROLSUPER-t}" ;; esac
 case "\$*" in "bucket list "*) printf '%s\\tbucket\\n' "\${STUB_BUCKET_ID-0abc}" ;; esac
 exit 0
@@ -284,7 +285,7 @@ SH);
         $backup = $dir.'/backup file';
         file_put_contents($backup, $contents);
 
-        $script = (new DatabaseImportCommandBuilder)->buildRestoreCommand(restoreScriptResource($engine), $backup, $dumpAll, $replaceExisting, $keepOwners, restoreMysqlUsers: $restoreMysqlUsers);
+        $script = (new DatabaseImportCommandBuilder)->buildRestoreCommand(restoreScriptResource($engine), $backup, $dumpAll, $replaceExisting, $keepOwners, restoreMysqlUsers: $restoreMysqlUsers, postgresDatabase: $postgresDatabase, createDatabase: $createDatabase);
 
         $environment = array_merge([
             'PATH' => $dir.'/bin'.PATH_SEPARATOR.(getenv('PATH') ?: '/usr/bin:/bin'),
@@ -560,6 +561,46 @@ test('keeps PostgreSQL owners and privileges only when requested', function (str
     restoreScriptExpectCalls($run['calls'], [['psql', '', ['SELECT 1']], ['pg_restore', 'PGDMP', ['--exit-on-error --single-transaction -U postgres -d app']]]);
     expect($run['calls'][1]['args'])->not->toContain('--no-owner')->not->toContain('--no-acl');
 })->with(['custom archive' => ['pg-custom'], 'gzip custom archive' => ['pg-custom-gz']]);
+
+test('restores a PostgreSQL backup of one database into the selected database', function (string $fixture, string $header, string $client) {
+    $run = restoreScriptRun('postgresql', restoreScriptFixture($fixture), env: ['STUB_EXISTING' => '1'], postgresDatabase: 'shop-1.live');
+
+    expect($run['exit'])->toBe(0, $run['stderr']);
+    restoreScriptExpectCalls($run['calls'], [
+        ['psql', '', ['SELECT 1']],
+        ['psql', 'SELEC', ['-v db=shop-1.live']],
+        [$client, $header, ['-U postgres -d shop-1.live']],
+    ]);
+})->with(['archive' => ['pg-custom', 'PGDMP', 'pg_restore'], 'SQL' => ['pg-sql', '-- Po', 'psql']]);
+
+test('stops before any change when the selected PostgreSQL database does not exist', function (bool $replaceExisting) {
+    $run = restoreScriptRun('postgresql', restoreScriptFixture('pg-sql'), replaceExisting: $replaceExisting, postgresDatabase: 'shop');
+
+    expect($run['exit'])->toBe(1)
+        ->and($run['stderr'])->toContain('The database "shop" does not exist.')
+        ->and($run['calls'])->toHaveCount(2);
+})->with(['keep objects' => [false], 'replace objects' => [true]]);
+
+test('SQL replacement gives the new PostgreSQL database the owner of the current one before the swap', function () {
+    $run = restoreScriptRun('postgresql', restoreScriptFixture('pg-sql'), replaceExisting: true, env: ['STUB_EXISTING' => '1'], postgresDatabase: 'shop');
+    $swap = collect($run['calls'])->firstOrFail(fn (array $call): bool => str_contains($call['stdin'], 'RENAME TO'));
+
+    expect($run['exit'])->toBe(0, $run['stderr'])
+        ->and($swap['args'])->toContain('-v db=shop')
+        ->and(strpos($swap['stdin'], 'OWNER TO'))->toBeInt()->toBeLessThan(strpos($swap['stdin'], 'RENAME TO'));
+});
+
+test('creates the selected PostgreSQL database only when it is missing', function (string $existing, array $createCalls) {
+    $run = restoreScriptRun('postgresql', restoreScriptFixture('pg-custom'), env: ['STUB_EXISTING' => $existing], postgresDatabase: 'shop', createDatabase: true);
+
+    expect($run['exit'])->toBe(0, $run['stderr']);
+    restoreScriptExpectCalls($run['calls'], [
+        ['psql', '', ['SELECT 1']],
+        ['psql', 'SELEC', ['-v db=shop']],
+        ...$createCalls,
+        ['pg_restore', 'PGDMP', ['-U postgres -d shop']],
+    ]);
+})->with(['missing' => ['', [['createdb', '', ['-U postgres shop']]]], 'existing' => ['1', []]]);
 
 test('rejects unsupported single PostgreSQL backups before calling any client', function (string $fixture, string $message) {
     $run = restoreScriptRun('postgresql', restoreScriptFixture($fixture));

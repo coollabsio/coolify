@@ -10,6 +10,8 @@ use App\Actions\Database\Import\ListDatabaseImportS3Storages;
 use App\Actions\Database\Import\ResolveDatabaseImportTarget;
 use App\Actions\Database\Import\RunDatabaseImport;
 use App\Models\Server;
+use App\Models\StandalonePostgresql;
+use App\Support\ValidationPatterns;
 use App\Models\StandaloneSqlite;
 use App\Services\UploadStorageService;
 use App\Support\DatabaseImport\DatabaseImportCommandBuilder;
@@ -77,6 +79,16 @@ class ImportForm extends Component
      * MySQL and MariaDB all-databases backups: also restore the system databases (users, passwords and privileges).
      */
     public bool $restoreMysqlUsers = false;
+
+    /**
+     * PostgreSQL backups of one database: the database to restore into. Empty restores into POSTGRES_DB.
+     */
+    public string $postgresDatabase = '';
+
+    /**
+     * PostgreSQL: create the selected database when it does not exist.
+     */
+    public bool $createDatabase = false;
 
     /**
      * SQLite: the database file to restore into. Always one of the database's own files.
@@ -197,6 +209,22 @@ class ImportForm extends Component
         $this->refreshRestoreCommandText();
     }
 
+    public function updatedPostgresDatabase(): void
+    {
+        $this->postgresDatabase = trim($this->postgresDatabase);
+        $this->refreshRestoreCommandText();
+        $this->validateOnly('postgresDatabase', [
+            'postgresDatabase' => ['nullable', 'string', 'regex:'.ValidationPatterns::POSTGRES_RESTORE_DATABASE_PATTERN],
+        ], [
+            'postgresDatabase.regex' => 'Use letters, numbers, dots, dashes, and underscores (at most 63 characters). Template databases are not allowed.',
+        ]);
+    }
+
+    public function updatedCreateDatabase(): void
+    {
+        $this->refreshRestoreCommandText();
+    }
+
     public function updatedRestoreMysqlUsers(): void
     {
         $this->refreshRestoreCommandText();
@@ -235,7 +263,21 @@ class ImportForm extends Component
      */
     private function restoreOptions(string $type, ?string $path = null, ?string $s3StorageUuid = null, ?string $uploadId = null): DatabaseImportSource
     {
-        return new DatabaseImportSource($type, uploadId: $uploadId, path: $path, s3StorageUuid: $s3StorageUuid, dumpAll: $this->dumpAll, replaceExisting: $this->replaceExisting, keepOwners: $this->keepOwners, sqliteDatabase: $this->sqliteDatabase, restoreMysqlUsers: $this->restoreMysqlUsers);
+        $postgresDatabase = $this->selectedPostgresDatabase();
+
+        return new DatabaseImportSource(
+            $type,
+            uploadId: $uploadId,
+            path: $path,
+            s3StorageUuid: $s3StorageUuid,
+            dumpAll: $this->dumpAll,
+            replaceExisting: $this->replaceExisting,
+            keepOwners: $this->keepOwners,
+            sqliteDatabase: $this->sqliteDatabase,
+            restoreMysqlUsers: $this->restoreMysqlUsers,
+            postgresDatabase: $postgresDatabase,
+            createDatabase: $postgresDatabase !== null && $this->createDatabase,
+        );
     }
 
     private function loadResource(Model $resource): void
@@ -557,8 +599,53 @@ class ImportForm extends Component
         return true;
     }
 
+    /**
+     * The database field shows only for a backup of one database, so its value does not apply to a full restore.
+     */
+    private function selectedPostgresDatabase(): ?string
+    {
+        return $this->dumpAll || $this->postgresDatabase === '' ? null : $this->postgresDatabase;
+    }
+
+    /**
+     * The database that a PostgreSQL backup of one database is restored into when none is selected.
+     */
+    #[Computed]
+    public function defaultPostgresDatabase(): string
+    {
+        $resource = $this->resource;
+
+        return $resource instanceof StandalonePostgresql
+            ? ($resource->postgres_db ?: $resource->postgres_user ?: 'POSTGRES_DB')
+            : 'POSTGRES_DB';
+    }
+
+    /**
+     * What the restore does with the current options, for the confirmation dialog.
+     *
+     * @return list<string>
+     */
+    public function restoreActions(): array
+    {
+        if ($this->dumpAll) {
+            return ['All databases on this database server are dropped and replaced by the backup.'];
+        }
+
+        $target = match ($this->resourceDbType) {
+            'standalone-postgresql', 'postgresql' => $this->selectedPostgresDatabase() ?? $this->defaultPostgresDatabase,
+            'standalone-sqlite' => $this->sqliteDatabase,
+            default => null,
+        };
+
+        return array_values(array_filter([
+            $target === null ? 'The backup is restored into this database.' : "The backup is restored into the database \"{$target}\".",
+            $this->selectedPostgresDatabase() !== null && $this->createDatabase ? 'The database is created if it does not exist.' : null,
+            $this->replaceExisting ? 'Data that already exists in the database is replaced by the backup.' : null,
+        ]));
+    }
+
     public function buildRestoreCommand(string $tmpPath): string
     {
-        return app(DatabaseImportCommandBuilder::class)->buildRestoreCommand($this->resource, $tmpPath, $this->dumpAll, $this->replaceExisting, $this->keepOwners, $this->sqliteDatabase, $this->restoreMysqlUsers);
+        return app(DatabaseImportCommandBuilder::class)->buildRestoreCommand($this->resource, $tmpPath, $this->dumpAll, $this->replaceExisting, $this->keepOwners, $this->sqliteDatabase, $this->restoreMysqlUsers, $this->selectedPostgresDatabase(), $this->createDatabase);
     }
 }
