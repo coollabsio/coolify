@@ -112,9 +112,8 @@ type Access struct {
 	// Repository and Port are customRepository(). The port is empty without one.
 	Repository, Port string
 
-	// Key is the private key for SSH, and KeyPort its port.
-	Key     *string
-	KeyPort string
+	// Key is the private key for SSH.
+	Key *string
 	// Public is a public GitHub repository.
 	Public bool
 	// Token reads the repositories of the source over HTTPS, as User.
@@ -157,7 +156,6 @@ func (c *Credentials) Access(ctx context.Context, app *apiwrite.Record) (Access,
 	}
 	switch {
 	case a.DeployKey:
-		a.KeyPort = a.Port
 		if a.Key, err = c.ApplicationKey(ctx, app); err == nil && a.Key == nil {
 			err = errors.New("Private key not found. Please add a private key to the application and try again.")
 		}
@@ -244,7 +242,7 @@ func (c *Credentials) useOAuth(ctx context.Context, a *Access) (err error) {
 		}
 	}
 	if c.sourceKey != nil && php.Truthy(*c.sourceKey) {
-		a.Key, a.KeyPort = c.sourceKey, number(a.Source.Port, "22")
+		a.Key = c.sourceKey
 	}
 	return nil
 }

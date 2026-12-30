@@ -47,15 +47,15 @@ func (d *deployment) checkGitSource(err error) {
 }
 
 // gitURL is the customRepository() of the application (convertGitUrl()).
-func (d *deployment) gitURL() (repository, port string) {
+func (d *deployment) gitURL() string {
 	place, err := d.gitCredentials().Locate(d.ctx, d.application)
 	d.check(err)
 	if place.Port == "" {
 		throw(runtimeError("The Git source has no SSH port."))
 	}
-	number, err := strconv.Atoi(place.Port)
+	_, err = strconv.Atoi(place.Port)
 	d.check(err)
-	return place.Repository, strconv.Itoa(number)
+	return place.Repository
 }
 
 // importPlan is generate_git_import_commands().
@@ -152,14 +152,14 @@ func (d *deployment) listRemote(key *string) []command {
 		return command{text: d.inHelper(ssh + " " + git + " ls-remote -- " + remote.Quote(d.fullRepoURL) + " " + remote.Quote(d.remoteRef())), hidden: true, save: "git_commit_sha"}
 	}
 	if key == nil || !php.Truthy(*key) {
-		return []command{list(gitclone.SSH(d.uuid, d.customPort, ""))}
+		return []command{list(gitclone.SSH(d.uuid, ""))}
 	}
 	file := gitclone.KeyFile(d.uuid)
 	return []command{
 		{text: d.inHelper("mkdir -p /root/.ssh")},
 		{text: d.inHelper(gitclone.Write(*key, file)), hidden: true, skipLog: true},
 		{text: d.inHelper("chmod 600 " + file)},
-		list(gitclone.SSHWithKey(d.uuid, d.customPort)),
+		list(gitclone.SSHWithKey(d.uuid)),
 	}
 }
 

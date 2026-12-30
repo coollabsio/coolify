@@ -147,9 +147,11 @@ func (d *deployment) prepareBuilder(first bool) {
 	}
 	provider, err := gitclone.ProviderHostKeys(d.ctx, d.env.Cache)
 	d.check(err)
+	place, err := d.gitCredentials().Locate(d.ctx, d.application)
+	d.check(err)
 	commands = append(commands,
 		command{text: d.inHelper("mkdir -p " + d.basedir)},
-		command{text: d.inHelper(gitclone.SetupHelper(d.uuid, provider, d.savedKnownHosts())), hidden: true})
+		command{text: d.inHelper(gitclone.SetupHelper(d.uuid, place.SSHHost(), provider, d.savedKnownHosts())), hidden: true})
 	d.run(commands...)
 	// A new helper with the commit of the branch must not run the pre-deployment command again.
 	if first {

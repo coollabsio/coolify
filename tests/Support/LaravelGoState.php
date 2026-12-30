@@ -101,7 +101,7 @@ final class LaravelGoState
         $now = Carbon::createFromTimestamp(microtime(true));
 
         return self::walk(self::sorted($value), function (string $text) use (&$ids, $known, $now, $replace): string {
-            $text = $replace === [] ? $text : strtr($text, $replace);
+            $text = self::withoutGitPort($replace === [] ? $text : strtr($text, $replace));
             $text = preg_replace_callback('/(?<![A-Za-z0-9])(?:[a-z0-9]{24}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?![A-Za-z0-9])/', function (array $match) use (&$ids, $known): string {
                 if (in_array($match[0], $known, true)) {
                     return $match[0];
@@ -113,6 +113,22 @@ final class LaravelGoState
 
             return preg_replace_callback('/\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?Z?/', fn (array $match): string => abs(Carbon::parse($match[0], 'UTC')->diffInSeconds($now)) < 3600 ? '<real now>' : $match[0], $text);
         });
+    }
+
+    /**
+     * An intended difference: PHP gives the SSH port of a repository to the command of git, and Go writes it into the SSH
+     * configuration, only for the host of the repository. The Go tests of gitclone check the port.
+     */
+    private static function withoutGitPort(string $text): string
+    {
+        $text = preg_replace('/ -p \d+ -o Port=\d+(?= -o LogLevel=ERROR)/', '', $text);
+        $text = preg_replace_callback('#[A-Za-z0-9+/]{60,}={0,2}#', function (array $match): string {
+            $decoded = (string) base64_decode($match[0]);
+
+            return str_contains($decoded, '/root/.ssh/coolify_git_') ? $decoded : $match[0];
+        }, $text);
+
+        return preg_replace('/Host \S+\n    Port \d+\n(?=Host )/', '', $text);
     }
 
     /**

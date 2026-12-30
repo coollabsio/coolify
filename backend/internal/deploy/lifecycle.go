@@ -131,7 +131,7 @@ func (d *deployment) handle(fresh core) {
 			}
 			d.buildTarget = " --target " + target + " "
 		}
-		d.customRepository, d.customPort = d.gitURL()
+		d.customRepository = d.gitURL()
 		d.selectBuildServer()
 		if !d.useBuildServer && d.buildServerID() != nil {
 			// The reserved build server builds nothing, so this deployment must not use its build slot or approve build settings.
@@ -618,7 +618,7 @@ func idOr(id *int64, other int64) int64 {
 func newDeployment(ctx context.Context, deps *live.Deps, id int64) *deployment {
 	return &deployment{
 		Deps: deps, ctx: ctx, id: id, saved: map[string]string{}, buildArgs: php.NewArray(), nixpacksPlanJSON: php.NewArray(),
-		serverUser: "root", serverUserHome: "/root", customPort: "22",
+		serverUser: "root", serverUserHome: "/root",
 		env: deps.ServerEnv(),
 	}
 }

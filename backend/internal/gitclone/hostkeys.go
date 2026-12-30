@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"app/internal/phpvalue"
@@ -94,25 +95,34 @@ func Write(content, file string) string {
 	return "echo '" + phpvalue.Base64(content) + "' | base64 -d | tee " + file + " > /dev/null"
 }
 
-func setup(id string, provider, saved []string) (files, config string) {
+// setup writes the port only for the host of the repository. The command of git also connects to the submodules, which can
+// be on other hosts.
+func setup(id string, host *SSHHost, provider, saved []string) (files, config string) {
 	knownHosts := KnownHostsFile(id)
-	trust := "Host " + strings.Join(hostsOf(pinnedHostKeys), " ") + "\n    StrictHostKeyChecking yes\nHost *\n    StrictHostKeyChecking accept-new\n" +
+	trust := portOf(host) + "Host " + strings.Join(hostsOf(pinnedHostKeys), " ") + "\n    StrictHostKeyChecking yes\nHost *\n    StrictHostKeyChecking accept-new\n" +
 		"    UserKnownHostsFile " + knownHosts + "\n    HashKnownHosts no\n    Include ~/.ssh/config /etc/ssh/ssh_config\n"
 	return "mkdir -p /root/.ssh && " + Write(strings.Join(slices.Concat(provider, saved), "\n")+"\n", knownHosts) + " && ", Write(trust, ConfigFile(id))
 }
 
+func portOf(host *SSHHost) string {
+	if host == nil {
+		return ""
+	}
+	return "Host " + host.Host + "\n    Port " + strconv.Itoa(host.Port) + "\n"
+}
+
 // SetupHelper is gitSshSetupCommand() for a helper container: it writes the SSH configuration and the known hosts of
 // one checkout.
-func SetupHelper(id string, provider, saved []string) string {
-	files, config := setup(id, provider, saved)
+func SetupHelper(id string, host *SSHHost, provider, saved []string) string {
+	files, config := setup(id, host, provider, saved)
 	return files + config
 }
 
 // SetupServer is gitSshSetupCommand() for the server itself. An SSH client before 7.6 cannot trust a new host on first
 // use, so it gets a configuration without that.
-func SetupServer(id string, provider, saved []string) string {
-	files, config := setup(id, provider, saved)
-	strict := "Host *\n    StrictHostKeyChecking yes\n    UserKnownHostsFile " + KnownHostsFile(id) + "\n    HashKnownHosts no\n"
+func SetupServer(id string, host *SSHHost, provider, saved []string) string {
+	files, config := setup(id, host, provider, saved)
+	strict := portOf(host) + "Host *\n    StrictHostKeyChecking yes\n    UserKnownHostsFile " + KnownHostsFile(id) + "\n    HashKnownHosts no\n"
 	return files + "if ssh -F /dev/null -G -o StrictHostKeyChecking=accept-new localhost > /dev/null 2>&1; then " + config +
 		"; else { echo '" + phpvalue.Base64(strict) + "' | base64 -d; cat /root/.ssh/config /etc/ssh/ssh_config 2> /dev/null; } | tee " + ConfigFile(id) + " > /dev/null; fi"
 }
@@ -122,18 +132,15 @@ func ConfigFile(id string) string     { return "/root/.ssh/coolify_git_" + id + 
 func KnownHostsFile(id string) string { return "/root/.ssh/coolify_git_" + id + ".known_hosts" }
 func KeyFile(id string) string        { return "/root/.ssh/id_rsa_coolify_" + id }
 
-// SSH is gitSshCommand() with the variable that git reads it from. extra are more options.
-func SSH(id, port, extra string) string {
-	command := `GIT_SSH_COMMAND="ssh -F ` + ConfigFile(id) + " -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
-	if port != "" {
-		command += " -p " + port + " -o Port=" + port
-	}
-	return command + " -o LogLevel=ERROR" + extra + `"`
+// SSH is gitSshCommand() with the variable that git reads it from. extra are more options. The port of the repository is in
+// the SSH configuration.
+func SSH(id, extra string) string {
+	return `GIT_SSH_COMMAND="ssh -F ` + ConfigFile(id) + " -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR" + extra + `"`
 }
 
 // SSHWithKey is SSH with the private key of the checkout.
-func SSHWithKey(id, port string) string {
-	return SSH(id, port, " -i "+KeyFile(id)+" -o IdentitiesOnly=yes")
+func SSHWithKey(id string) string {
+	return SSH(id, " -i "+KeyFile(id)+" -o IdentitiesOnly=yes")
 }
 
 // OwnKey are the options for the key of root in the place where git runs.
