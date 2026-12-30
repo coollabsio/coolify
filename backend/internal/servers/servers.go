@@ -99,13 +99,13 @@ func restoreTeamIPs(u *apiwrite.Unit, subscription *apiwrite.Record) error {
 		return nil
 	}
 	team := apiwrite.Int(subscription.Raw("team_id"))
-	rows, err := u.List("server", "id", `team_id=$1 AND ip_previous IS NOT NULL AND btrim(coalesce(ip,'')) IN `+remote.PlaceholderIPs, team)
+	rows, err := models.ListOwnedRecords[models.Server](u, team, "id", `ip_previous IS NOT NULL AND btrim(coalesce(ip,'')) IN `+remote.PlaceholderIPs)
 	if err != nil {
 		return err
 	}
 	for _, candidate := range rows {
 		err = u.AsSavepoint(func() error {
-			row, err := u.Load("server", "id=$1 AND team_id=$2", candidate.ID(), team)
+			row, err := models.LoadOwnedRecord[models.Server](u, team, "id=$2", candidate.ID())
 			if err != nil || row == nil {
 				return err
 			}
