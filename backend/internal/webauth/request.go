@@ -35,9 +35,12 @@ type Context struct {
 	Files   map[string]websession.File
 	Session *websession.Session
 	Cookies *websession.Jar
-	// User is nil for a guest. Team is nil until DecideWhatToDoWithUser found the current team.
+	// User is nil for a guest. Team is nil until SwitchToResourceTeam or DecideWhatToDoWithUser found the team.
 	User *User
 	Team *Team
+	// partialTeam is the team of the resource of a direct link for an Inertia partial reload. It applies to this
+	// request only and is not written to the session, the cache or the user.
+	partialTeam *Team
 	// Token is set only for the routes of the canvas, see actAsToken. Its team comes before Team.
 	Token     *access.Principal
 	tokenTeam *Team
