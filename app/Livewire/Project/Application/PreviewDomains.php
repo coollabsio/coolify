@@ -135,6 +135,8 @@ class PreviewDomains extends Component
     {
         $this->authorize('update', $this->preview->application);
         $this->preview->refresh();
+        $dnsCleanup = app(ManagedDnsRecordCleanup::class);
+        $previousDnsHostnames = $dnsCleanup->hostnamesOf($this->preview);
         if ($this->preview->application->build_pack === 'dockercompose') {
             if ($this->newDomainService === null && $this->domainRows === []) {
                 $this->preview->generate_preview_fqdn_compose(generateWithoutApplicationDomain: true);
@@ -157,6 +159,7 @@ class PreviewDomains extends Component
         } else {
             $this->preview->generate_preview_fqdn(generateWithoutApplicationDomain: true);
         }
+        $dnsCleanup->queueReleaseOfRemovedHostnames($this->preview, $previousDnsHostnames, $this->preview->application->team()->id);
         $this->refreshDomains();
         $this->dispatch('success', 'Domain generated.');
     }

@@ -29,6 +29,7 @@ use App\Services\Access\BuildServerAccess;
 use App\Services\ComposeBuildPaths;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Services\ImageScan\DeploymentImageScan;
 use App\Services\ImageScan\ResourceScans;
 use App\Support\RemoteSecretReferences;
@@ -546,6 +547,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
             return;
         }
+        $this->configurePreviewDns();
         try {
             // Make sure the private key is stored in the filesystem
             $this->server->privateKey->storeInFileSystem();
@@ -611,6 +613,25 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 // Log but don't fail - event dispatch errors shouldn't prevent status updates
                 \Log::warning('Failed to dispatch ServiceStatusChanged for deployment '.$this->deployment_uuid.': '.$e->getMessage());
             }
+        }
+    }
+
+    /**
+     * Queues the DNS records of the preview domains. A DNS problem never stops the deployment.
+     */
+    private function configurePreviewDns(): void
+    {
+        if ($this->pull_request_id === 0 || ! $this->preview) {
+            return;
+        }
+
+        try {
+            foreach (app(ResourceDnsRecords::class)->queuePreviewRecords($this->preview) as $hostname) {
+                $this->application_deployment_queue->addLogEntry("Adding DNS record for {$hostname}.");
+            }
+        } catch (Throwable $e) {
+            $this->application_deployment_queue->addLogEntry('Warning: The DNS records of the preview could not be configured.', 'stderr');
+            \Log::warning('Could not configure the DNS records of preview deployment '.$this->deployment_uuid.': '.$e->getMessage());
         }
     }
 

@@ -57,6 +57,11 @@ class ConfigureDnsRecordJob implements ShouldQueue
         }
 
         $resource = $this->resource();
+        if ($resource === null && $this->resourceType !== null) {
+            // The resource was deleted while the job waited, for example the preview of a closed pull request.
+            return;
+        }
+
         try {
             try {
                 $provider->createRecord($zone, $this->hostname, $this->content, $resource, onlyUnusedHostname: $this->onlyUnusedHostname);

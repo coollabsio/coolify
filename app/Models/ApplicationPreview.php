@@ -201,6 +201,11 @@ class ApplicationPreview extends BaseModel
         return $this->belongsTo(Application::class);
     }
 
+    public function team(): ?Team
+    {
+        return $this->application?->team();
+    }
+
     public function restartLimitMaximum(): int
     {
         return $this->application->max_restart_count ?? $this->max_restart_count ?? 0;
