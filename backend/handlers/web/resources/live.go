@@ -226,7 +226,7 @@ func (p *Page) stopProgress() (any, error) {
 const ownStar = "user_id=$1 AND starrable_type=$2 AND starrable_id=$3"
 
 func (p *Page) starred() (bool, error) {
-	return models.Exists[models.Star](p.Unit.Ctx, ownStar, p.User.ID, p.Record.Model.Class, p.Record.ID())
+	return Starred(p.Unit, p.User.ID, p.Record.Model.Class, p.Record.ID())
 }
 
 // Keys of changes that a member without viewSensitive does not see: Application::COMMAND_AND_CONFIGURATION_ATTRIBUTES and

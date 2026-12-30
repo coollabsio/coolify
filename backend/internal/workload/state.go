@@ -35,90 +35,135 @@ const (
 // Status is the status of an application on the pages and in the API, for example "running:healthy". The caller loads the workload
 // with the team of the user.
 func Status(u *apiwrite.Unit, workload *models.NodeWorkload) (string, error) {
-	placed, err := placements(u.Ctx, "node_workload_id=$1", workload.ID)
-	if err != nil {
-		return "", err
+	statuses, err := Statuses(u, workload)
+	return statuses[workload.ID], err
+}
+
+// Statuses gives the Status of each application by its ID. The number of queries does not depend on the length of the list.
+func Statuses(u *apiwrite.Unit, workloads ...*models.NodeWorkload) (map[int64]string, error) {
+	out := map[int64]string{}
+	if len(workloads) == 0 {
+		return out, nil
 	}
-	containers, err := models.List[models.NodeContainer](u.Ctx, "id", "node_workload_id=$1 AND is_managed AND node_id IN (SELECT node_id FROM node_workload_nodes WHERE node_workload_id=$1)", workload.ID)
-	if err != nil {
-		return "", err
+	ids := make([]int64, len(workloads))
+	for i, workload := range workloads {
+		ids[i] = workload.ID
 	}
-	if len(containers) == 0 {
-		deployed, err := models.Exists[models.NodeOperation](u.Ctx, "node_workload_id=$1 AND command_type=$2 AND status='succeeded'", workload.ID, deployCommand)
-		switch {
-		case err != nil:
-			return "", err
-		case !deployed:
-			return NotDeployed, nil
-		case workload.DesiredState != running:
-			return Exited, nil
+	all, err := placements(u.Ctx, "node_workload_id=ANY($1)", ids)
+	if err != nil {
+		return nil, err
+	}
+	placed := map[int64][]*placement{}
+	for _, p := range all {
+		placed[p.Workload] = append(placed[p.Workload], p)
+	}
+	list, err := models.List[models.NodeContainer](u.Ctx, "id", `node_workload_id=ANY($1) AND is_managed AND EXISTS (SELECT 1 FROM node_workload_nodes p
+ WHERE p.node_workload_id=node_containers.node_workload_id AND p.node_id=node_containers.node_id)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	containers := map[int64][]*models.NodeContainer{}
+	for _, c := range list {
+		containers[*c.NodeWorkloadID] = append(containers[*c.NodeWorkloadID], c)
+	}
+	members, err := models.List[models.Node](u.Ctx, "id", "id IN (SELECT node_id FROM node_workload_nodes WHERE node_workload_id=ANY($1))", ids)
+	if err != nil {
+		return nil, err
+	}
+	nodes := map[int64]*models.Node{}
+	for _, node := range members {
+		nodes[node.ID] = node
+	}
+	succeeded, err := models.Select[int64](u.Ctx, "SELECT DISTINCT node_workload_id FROM node_operations WHERE node_workload_id=ANY($1) AND command_type=$2 AND status='succeeded'", ids, deployCommand)
+	if err != nil {
+		return nil, err
+	}
+	deployed := map[int64]bool{}
+	for _, id := range succeeded {
+		deployed[*id] = true
+	}
+	revisions, err := currentRevisions(u.Ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, workload := range workloads {
+		own := containers[workload.ID]
+		if len(own) == 0 && !deployed[workload.ID] {
+			out[workload.ID] = NotDeployed
+			continue
 		}
-	}
-	revision, err := latestRevision(u.Ctx, workload.ID)
-	if err != nil {
-		return "", err
-	}
-	summary := Unknown
-	for i, p := range placed {
-		node, err := models.First[models.Node](u.Ctx, "", "id=$1", p.Node)
-		if err != nil {
-			return "", err
+		if len(own) == 0 && workload.DesiredState != running {
+			out[workload.ID] = Exited
+			continue
 		}
+		out[workload.ID] = summary(workload, placed[workload.ID], nodes, revisions[workload.ID], own, u.Now())
+	}
+	return out, nil
+}
+
+// currentRevisions gives the latest revision of each workload, and the older ones with the same configuration. A container of one of
+// them needs no deployment, for example after a value went back.
+func currentRevisions(ctx context.Context, workloads []int64) (map[int64][]int64, error) {
+	list, err := models.Select[struct {
+		ID       int64 `db:"id"`
+		Workload int64 `db:"node_workload_id"`
+	}](ctx, `SELECT same.id, same.node_workload_id FROM node_workload_revisions latest
+ JOIN node_workload_revisions same ON same.node_workload_id=latest.node_workload_id AND same.configuration_hash=latest.configuration_hash
+ WHERE latest.id IN (SELECT max(id) FROM node_workload_revisions WHERE node_workload_id=ANY($1) GROUP BY node_workload_id)`, workloads)
+	out := map[int64][]int64{}
+	for _, revision := range list {
+		out[revision.Workload] = append(out[revision.Workload], revision.ID)
+	}
+	return out, err
+}
+
+// summary is the state of the first placement that does not run, or "running" with the health.
+func summary(workload *models.NodeWorkload, placed []*placement, nodes map[int64]*models.Node, revisions []int64, containers []*models.NodeContainer, now time.Time) string {
+	state := Unknown
+	for _, p := range placed {
+		node := nodes[p.Node]
 		if node == nil {
 			continue
 		}
 		own := slices.DeleteFunc(slices.Clone(containers), func(c *models.NodeContainer) bool {
 			return c.NodeID != p.Node || c.Name != containerName(setID(workload.UUID, p.Instance), mainSlot) && c.Name != containerName(setID(workload.UUID, p.Instance), nextSlot)
 		})
-		state, err := placementState(u.Ctx, node, revision, own, workload.DesiredState == running, u.Now())
-		if err != nil {
-			return "", err
-		}
-		if i == 0 || state != Running {
-			summary = state
-		}
-		if state != Running {
-			break
+		if state = placementState(node, revisions, own, workload.DesiredState == running, now); state != Running {
+			return state
 		}
 	}
-	if summary == Running {
-		if health := observedHealth(containers); health != "" {
-			return summary + ":" + health, nil
-		}
+	if health := observedHealth(containers); state == Running && health != "" {
+		return state + ":" + health
 	}
-	return summary, nil
+	return state
 }
 
-func placementState(ctx context.Context, node *models.Node, revision *models.NodeWorkloadRevision, containers []*models.NodeContainer, shouldRun bool, now time.Time) (string, error) {
+func placementState(node *models.Node, revisions []int64, containers []*models.NodeContainer, shouldRun bool, now time.Time) string {
 	if !nodenetwork.Connected(node) && node.UnreachableNotifiedAt != nil {
-		return ServerOffline, nil
+		return ServerOffline
 	}
 	observed, ok := phptime.Parse(apiwrite.String(clusternode.Metadata(node).Get("container_inventory_observed_at")))
 	switch {
 	case !ok:
-		return Unknown, nil
+		return Unknown
 	case observed.Before(now.Add(-inventoryAge)):
-		return Stale, nil
-	case revision == nil || len(containers) == 0:
-		return Missing, nil
-	}
-	// A revision with the same configuration as the running one needs no deployment, for example after a value went back.
-	same, err := models.Pluck[models.NodeWorkloadRevision, int64](ctx, "id", "id", "node_workload_id=$1 AND configuration_hash=$2", revision.NodeWorkloadID, revision.ConfigurationHash)
-	if err != nil {
-		return "", err
+		return Stale
+	case len(revisions) == 0 || len(containers) == 0:
+		return Missing
 	}
 	current := slices.DeleteFunc(slices.Clone(containers), func(c *models.NodeContainer) bool {
-		return c.NodeWorkloadRevisionID == nil || !slices.Contains(same, *c.NodeWorkloadRevisionID)
+		return c.NodeWorkloadRevisionID == nil || !slices.Contains(revisions, *c.NodeWorkloadRevisionID)
 	})
 	switch {
 	case len(current) == 0:
-		return Outdated, nil
+		return Outdated
 	case shouldRun && slices.ContainsFunc(current, func(c *models.NodeContainer) bool { return isRestarting(c, now) }):
-		return Restarting, nil
+		return Restarting
 	case slices.ContainsFunc(current, func(c *models.NodeContainer) bool { return c.State == running }):
-		return Running, nil
+		return Running
 	}
-	return Stopped, nil
+	return Stopped
 }
 
 func isRestarting(c *models.NodeContainer, now time.Time) bool {

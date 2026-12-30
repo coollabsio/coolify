@@ -12,6 +12,8 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/vulnerabilities"
+	"app/internal/webauth"
+	"app/internal/webplace"
 	"app/models"
 )
 
@@ -372,32 +374,49 @@ func (p *Page) searchItems(menu []inertia.Props) []inertia.Props {
 
 // Breadcrumbs is ResourceLayout::breadcrumbs(): the switchers for the project, the environment and the resource.
 func Breadcrumbs(p *Page) (inertia.Props, error) {
-	projects, err := models.ListOwned[models.Project](p.Unit.Ctx, p.Context.Team.ID, "id", "true")
+	return Trail{Team: p.Context.Team.ID, Access: p.Place.Access, Project: p.Project, Environment: p.Environment, Name: p.Record.Text("name"),
+		UUID: p.Record.UUID()}.Props(p.Context, p.Unit)
+}
+
+// Trail is the place of the breadcrumbs of a resource. Team owns the project.
+type Trail struct {
+	Team                 int64
+	Access               *webauth.Access
+	Project, Environment webplace.Parent
+	Name, UUID           string
+}
+
+func (t Trail) Props(c *webauth.Context, u *apiwrite.Unit) (inertia.Props, error) {
+	projects, err := models.ListOwned[models.Project](u.Ctx, t.Team, "id", "true")
 	if err != nil {
 		return nil, err
 	}
-	environments, err := models.List[models.Environment](p.Unit.Ctx, "ctid", "project_id=$1", p.Project.ID)
+	environments, err := models.List[models.Environment](u.Ctx, "ctid", "project_id=$1", t.Project.ID)
 	if err != nil {
 		return nil, err
 	}
 	crumb := func(label any, uuid, href string, active bool) inertia.Props {
 		return inertia.P("label", label, "uuid", uuid, "href", href, "active", active)
 	}
-	access := p.Place.Access
 	projectItems, environmentItems, resources := []inertia.Props{}, []inertia.Props{}, []inertia.Props{}
 	for _, project := range projects {
-		if access.OpensProject(project.UUID) {
-			projectItems = append(projectItems, crumb(project.Name, project.UUID, p.Path("project.show", "project_uuid", project.UUID), project.ID == p.Project.ID))
+		if t.Access.OpensProject(project.UUID) {
+			projectItems = append(projectItems, crumb(project.Name, project.UUID, c.Path("project.show", "project_uuid", project.UUID), project.ID == t.Project.ID))
 		}
 	}
 	for _, environment := range environments {
-		if access.OpensEnvironment(p.Project.UUID, environment.UUID) {
+		if t.Access.OpensEnvironment(t.Project.UUID, environment.UUID) {
 			environmentItems = append(environmentItems, crumb(environment.Name, environment.UUID,
-				p.Path("project.resource.index", "project_uuid", p.Project.UUID, "environment_uuid", environment.UUID), environment.ID == p.Environment.ID))
+				c.Path("project.resource.index", "project_uuid", t.Project.UUID, "environment_uuid", environment.UUID), environment.ID == t.Environment.ID))
+		}
+	}
+	resource := func(route, parameter, name, uuid string) {
+		if t.Access.Allows("read", t.Project.UUID, t.Environment.UUID, uuid) {
+			resources = append(resources, crumb(name, uuid, c.Path(route, "project_uuid", t.Project.UUID, "environment_uuid", t.Environment.UUID, parameter, uuid), uuid == t.UUID))
 		}
 	}
 	for _, kind := range slices.Concat([]string{"application"}, apiwrite.Databases, []string{"service"}) {
-		rows, err := p.Unit.List(kind, "ctid", "environment_id=$1", p.Environment.ID)
+		rows, err := u.List(kind, "ctid", "environment_id=$1", t.Environment.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -406,18 +425,26 @@ func Breadcrumbs(p *Page) (inertia.Props, error) {
 			shown = "database"
 		}
 		for _, rec := range rows {
-			if access.Allows("read", p.Project.UUID, p.Environment.UUID, rec.UUID()) {
-				resources = append(resources, crumb(rec.Text("name"), rec.UUID(), p.Path("project."+shown+".configuration", "project_uuid", p.Project.UUID,
-					"environment_uuid", p.Environment.UUID, shown+"_uuid", rec.UUID()), rec.UUID() == p.Record.UUID()))
-			}
+			resource("project."+shown+".configuration", shown+"_uuid", rec.Text("name"), rec.UUID())
 		}
+	}
+	// Only those that have pages here: handlers/web/clusterapps.
+	clustered, err := models.ListOwned[models.NodeWorkload](u.Ctx, t.Team, "id", "environment_id=$2 AND "+ClusterApplication, t.Environment.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, workload := range clustered {
+		resource("project.cluster-application.show", "workload_uuid", workload.Name, workload.UUID)
 	}
 	slices.SortStableFunc(resources, func(a, b inertia.Props) int {
 		return php.Compare(phpvalue.ASCIILower(a.Get("label").(string)), phpvalue.ASCIILower(b.Get("label").(string)))
 	})
 	return inertia.P("context", nil, "switchers", []inertia.Props{
-		inertia.P("title", "Projects", "label", p.Project.Name, "uuid", p.Project.UUID, "items", projectItems, "status", nil),
-		inertia.P("title", "Environments", "label", p.Environment.Name, "uuid", p.Environment.UUID, "items", environmentItems, "status", nil, "variant", "plain"),
-		inertia.P("title", "Resources", "label", p.Record.Text("name"), "uuid", p.Record.UUID(), "items", resources, "status", nil, "metaSlot", "resource-breadcrumb-meta"),
+		inertia.P("title", "Projects", "label", t.Project.Name, "uuid", t.Project.UUID, "items", projectItems, "status", nil),
+		inertia.P("title", "Environments", "label", t.Environment.Name, "uuid", t.Environment.UUID, "items", environmentItems, "status", nil, "variant", "plain"),
+		inertia.P("title", "Resources", "label", t.Name, "uuid", t.UUID, "items", resources, "status", nil, "metaSlot", "resource-breadcrumb-meta"),
 	}), nil
 }
+
+// ClusterApplication is the condition for the workloads that have pages: applications from a Docker image.
+const ClusterApplication = "node_stack_id IS NULL AND database_type IS NULL AND preview_of_id IS NULL AND source_type='image'"

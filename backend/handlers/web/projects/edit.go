@@ -243,8 +243,13 @@ func Destroy(c *webauth.Context) (*webauth.Response, error) {
 		err = webauth.Forbidden
 	} else {
 		err = c.Write(func(u *apiwrite.Unit) error {
+			// The database keeps the records of clusters without their environment, so they count also when no list shows them.
+			sources := []string{"node_workloads WHERE ", "node_stacks WHERE "}
 			for _, table := range places.ResourceTables {
-				found, err := u.Exists(table+" WHERE deleted_at IS NULL AND "+where, id)
+				sources = append(sources, table+" WHERE deleted_at IS NULL AND ")
+			}
+			for _, source := range sources {
+				found, err := u.Exists(source+where, id)
 				if err != nil {
 					return err
 				}

@@ -107,16 +107,27 @@ func (p *Page) partStatuses() (string, error) {
 }
 
 func toggleStar(p *Page) (*webauth.Response, error) {
-	count, err := models.DeleteWhere[models.Star](p.Unit.Ctx, ownStar, p.User.ID, p.Record.Model.Class, p.Record.ID())
-	if err == nil && count == 0 {
-		_, err = p.Unit.Tx.ExecContext(p.Unit.Ctx, `INSERT INTO stars(user_id,starrable_type,starrable_id,position,created_at,updated_at)
- SELECT $1,$2,$3,COALESCE(MAX(position),-1)+1,$4,$4 FROM stars WHERE user_id=$1 ON CONFLICT DO NOTHING`,
-			p.User.ID, p.Record.Model.Class, p.Record.ID(), p.Unit.Now().UTC().Format(time.DateTime))
-	}
+	starred, err := SwitchStar(p.Unit, p.User.ID, p.Record.Model.Class, p.Record.ID())
 	if err != nil {
 		return nil, err
 	}
-	return p.JSON(http.StatusOK, inertia.P("starred", count == 0))
+	return p.JSON(http.StatusOK, inertia.P("starred", starred))
+}
+
+// SwitchStar sets or removes the star of the user on a record. class is the PHP class of its model.
+func SwitchStar(u *apiwrite.Unit, user int64, class string, id int64) (starred bool, err error) {
+	count, err := models.DeleteWhere[models.Star](u.Ctx, ownStar, user, class, id)
+	if err == nil && count == 0 {
+		_, err = u.Tx.ExecContext(u.Ctx, `INSERT INTO stars(user_id,starrable_type,starrable_id,position,created_at,updated_at)
+ SELECT $1,$2,$3,COALESCE(MAX(position),-1)+1,$4,$4 FROM stars WHERE user_id=$1 ON CONFLICT DO NOTHING`,
+			user, class, id, u.Now().UTC().Format(time.DateTime))
+	}
+	return count == 0, err
+}
+
+// Starred tells whether the user has a star on a record.
+func Starred(u *apiwrite.Unit, user int64, class string, id int64) (bool, error) {
+	return models.Exists[models.Star](u.Ctx, ownStar, user, class, id)
 }
 
 // outcome is the answer of one heading action: the toasts and the other fields.

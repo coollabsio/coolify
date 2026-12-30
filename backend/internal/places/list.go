@@ -11,6 +11,10 @@ import (
 var ResourceTables = []string{"applications", "services", "standalone_postgresqls", "standalone_redis", "standalone_keydbs", "standalone_dragonflies",
 	"standalone_clickhouses", "standalone_influxdbs", "standalone_mongodbs", "standalone_mysqls", "standalone_mariadbs", "standalone_sqlites"}
 
+// ClusterApplications limits node_workloads r to what the lists show: not the services of a stack, the previews and the databases, which
+// Go does not have yet.
+const ClusterApplications = "r.node_stack_id IS NULL AND r.preview_of_id IS NULL AND r.database_type IS NULL"
+
 // VisibleResources selects the resources of environments ($1) that the user can see: all when $2 is true, else those of the
 // granted projects ($3) and environments ($4) and the granted ones ($5).
 var VisibleResources = func() string {
@@ -24,6 +28,10 @@ var VisibleResources = func() string {
  JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
  WHERE e.id=ANY($1) AND r.deleted_at IS NULL AND ($2 OR p.uuid=ANY($3) OR e.uuid=ANY($4) OR r.uuid=ANY($5))`)
 	}
+	// The servers of a cluster are not in the table servers, so these have no destination.
+	selects = append(selects, `SELECT r.environment_id,NULL::text,NULL::bigint,NULL::bigint FROM node_workloads r
+ JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
+ WHERE e.id=ANY($1) AND `+ClusterApplications+` AND ($2 OR p.uuid=ANY($3) OR e.uuid=ANY($4) OR r.uuid=ANY($5))`)
 	return strings.Join(selects, " UNION ALL ")
 }()
 

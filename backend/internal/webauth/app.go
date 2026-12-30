@@ -140,6 +140,9 @@ func (a *App) Handle(name string, h Handler) {
 	a.handlers[name] = h
 }
 
+// Serves tells whether a route has a handler. Ask it before a page links to a part that Go may not have yet.
+func (a *App) Serves(name string) bool { return a.handlers[name] != nil }
+
 // Missing lists the routes of the pages that only PHP serves.
 func (a *App) Missing() []string {
 	var missing []string

@@ -219,7 +219,7 @@ func (p Principal) allowsRoute(r *http.Request) bool {
 	}
 	section, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/v1/"), "/")
 	switch section {
-	case "applications", "services", "databases", "projects", "deploy", "deployments", "resources", "version", "vulnerabilities":
+	case "applications", "cluster-applications", "services", "databases", "projects", "deploy", "deployments", "resources", "version", "vulnerabilities":
 		return true
 	case "servers":
 		if len(p.servers) == 0 {

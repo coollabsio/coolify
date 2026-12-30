@@ -7,7 +7,8 @@
         uuid: string;
         name: string;
         description: string | null;
-        href: string;
+        /** Null when the server has no page. */
+        href: string | null;
         architecture: string | null;
         ingress: Badge;
         sentinelVersion: string | null;
@@ -17,7 +18,7 @@
     /** Web\ServerController::clusterGroups(). */
     export type ClusterGroupsData = {
         reconciling: boolean;
-        clusters: { uuid: string; name: string; description: string | null; href: string; networkBadge: Badge | null; nodes: ClusterServerRow[] }[];
+        clusters: { uuid: string; name: string; description: string | null; href: string | null; networkBadge: Badge | null; nodes: ClusterServerRow[] }[];
         unassigned: ClusterServerRow[];
     };
 </script>
@@ -94,7 +95,8 @@
         </div>
         {#each nodes as node (node.uuid)}
             <AppLink href={node.href}
-                class="{serverGrid} min-h-14 items-center border-b border-neutral-200 py-2.5 text-[12px] transition-colors last:border-b-0 hover:bg-neutral-50 hover:no-underline dark:border-white/[0.07] dark:hover:bg-white/[0.025]">
+                class={[serverGrid, 'min-h-14 items-center border-b border-neutral-200 py-2.5 text-[12px] transition-colors last:border-b-0 hover:no-underline dark:border-white/[0.07]',
+                    node.href && 'hover:bg-neutral-50 dark:hover:bg-white/[0.025]']}>
                 <div class="flex min-w-0 items-center gap-3">
                     <!-- Below sm, the icon and the architecture give their room to the name. -->
                     <div
@@ -170,7 +172,7 @@
                         <div class="min-w-0">
                             <div class="flex min-w-0 flex-wrap items-center gap-2">
                                 <AppLink href={cluster.href}
-                                    class="truncate text-[13px] font-semibold text-black hover:underline dark:text-fg">{cluster.name}</AppLink>
+                                    class={['truncate text-[13px] font-semibold text-black dark:text-fg', cluster.href && 'hover:underline']}>{cluster.name}</AppLink>
                                 {#if cluster.networkBadge}
                                     <StatusBadge status={cluster.networkBadge.status} type={cluster.networkBadge.type} />
                                 {/if}

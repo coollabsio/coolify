@@ -87,8 +87,6 @@ project.cluster-application.database-import.check-server
 project.cluster-application.database-import.discard
 project.cluster-application.database-import.start
 project.cluster-application.database-import.uploaded
-project.cluster-application.deployments
-project.cluster-application.deployment.show
 project.cluster-application.deployments.rollback
 project.cluster-application.domains
 project.cluster-application.domains.add
@@ -126,9 +124,7 @@ project.cluster-application.files.rename
 project.cluster-application.files.upload
 project.cluster-application.files.write
 project.cluster-application.general.config
-project.cluster-application.general.configuration
 project.cluster-application.general.database
-project.cluster-application.general.details
 project.cluster-application.general.init-scripts.add
 project.cluster-application.general.init-scripts.delete
 project.cluster-application.general.init-scripts.save
@@ -143,7 +139,6 @@ project.cluster-application.git-source.save
 project.cluster-application.healthcheck
 project.cluster-application.healthcheck.save
 project.cluster-application.healthcheck.toggle
-project.cluster-application.logs
 project.cluster-application.maintenance
 project.cluster-application.maintenance.reset
 project.cluster-application.maintenance.save
@@ -181,7 +176,6 @@ project.cluster-application.servers
 project.cluster-application.servers.failover
 project.cluster-application.servers.load-balancer
 project.cluster-application.servers.replicas
-project.cluster-application.show
 project.cluster-application.storage
 project.cluster-application.storage.file.add
 project.cluster-application.storage.file.remove
@@ -230,19 +224,14 @@ project.database.resource-operations.cluster.move-back
 project.database.resource-operations.cluster.stop-forwarding
 project.resource.create.cluster.application
 project.resource.create.cluster.branches
-project.resource.create.cluster.choose
 project.resource.create.cluster.repositories
 project.resource.create.cluster.store
 project.service.resource-operations.cluster.check
 project.service.resource-operations.cluster.move
 project.service.resource-operations.cluster.move-back
 project.service.resource-operations.cluster.stop-forwarding
-resource.cluster-logs.copy
-resource.cluster-logs.download
-resource.cluster-logs.read
 resource.cluster-metrics
 resource.cluster-move.status
-resource.layout.section
 security.registry-credentials
 security.registry-credentials.destroy
 security.registry-credentials.store

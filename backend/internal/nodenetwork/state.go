@@ -33,6 +33,21 @@ func AcceptsNewResources(cluster *models.NodeCluster) bool {
 	return false
 }
 
+// Badge is the network status of a cluster as the pages show it, with the type of the badge.
+func Badge(cluster *models.NodeCluster) (label, kind string) {
+	switch cluster.NetworkStatus {
+	case Active, "applied":
+		return "Active", "success"
+	case Degraded:
+		return "Degraded", "warning"
+	case Reconciling:
+		return "Syncing", "warning"
+	case Error, "failed":
+		return "Failed", "error"
+	}
+	return "Pending", "neutral"
+}
+
 // Deployable tells whether a resource can be placed on the Node. A Node that waits for a newer revision counts, because its network
 // works. Before a deployment, call Reconcile for the Node.
 func Deployable(cluster *models.NodeCluster, node *models.Node) bool {

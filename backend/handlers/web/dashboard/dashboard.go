@@ -234,7 +234,8 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.Render("Dashboard/Index", inertia.P("title", "Dashboard | Coolify", "dashboardTabs", tabs, "attention", urgent, "invitations", invitations,
+	// The page shows its map of clusters unless clusterMap is null. Go does not have the map yet.
+	return c.Render("Dashboard/Index", inertia.P("title", "Dashboard | Coolify", "clusterMap", nil, "dashboardTabs", tabs, "attention", urgent, "invitations", invitations,
 		"starred", starred, "showsTeamSections", access.WholeTeam(), "canCreate", canCreate, "canCreatePrivateKey", c.Team.Admin(), "servers", rows,
 		"serverOrders", orders, "serverViewMode", canvasview.ShownView(c, "dashboard_servers", "table"), "hasPrivateKeys", hasKeys,
 		"hasTrafficAnalytics", slices.ContainsFunc(servers, func(s *fleetServer) bool { return s.traffic }), "itemLimit", dashboardItems,

@@ -51,7 +51,8 @@ func Servers(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return answerTargets(c, items, "")
+	// The palette offers no cluster yet. The page "New resource" does.
+	return c.JSON(http.StatusOK, inertia.P("items", items, "clusterTargets", []inertia.Props{}))
 }
 
 func Destinations(c *webauth.Context) (*webauth.Response, error) {

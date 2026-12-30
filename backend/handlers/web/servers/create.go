@@ -40,7 +40,7 @@ func CreatePage(c *webauth.Context) (*webauth.Response, error) {
 
 func createPage(c *webauth.Context, route, token string, errors inertia.Props) (*webauth.Response, error) {
 	kind, atProvider := newServerKindOf(route)
-	urls := inertia.P("create", c.Path("server.create"))
+	urls := inertia.P("create", c.Path("server.create"), "servers", c.Path("server.index"))
 	for _, method := range []string{"manual", "hetzner", "vultr", "digital-ocean", "hostinger"} {
 		urls = append(urls, inertia.P(method, c.Path("server.create.type", "type", method))...)
 	}

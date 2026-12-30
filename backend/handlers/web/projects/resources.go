@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"app/internal/apiwrite"
 	"app/internal/canvasview"
 	"app/internal/compose"
 	composephp "app/internal/compose/php"
@@ -21,6 +22,8 @@ import (
 	"app/internal/teamresources"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
+	"app/internal/workload"
+	"app/models"
 )
 
 // configStatus is ConfigSyncStatus::forEnvironment(), or nil without a link. The message names resources of the
@@ -277,6 +280,59 @@ func resourceRows(c *webauth.Context, p *places.Place, config any) ([]inertia.Pr
 				"destination", inertia.P("server", inertia.P("name", server)), "tags", own, "security", security,
 				"managed", linked && r.Key != nil && phpvalue.Filled(*r.Key), "logo", logo, "icon", icon))
 		}
+	}
+	onClusters, err := clusterRows(c, p)
+	return append(out, onClusters...), err
+}
+
+// clusterRows are the applications on clusters.
+func clusterRows(c *webauth.Context, p *places.Place) ([]inertia.Props, error) {
+	granted, inEnvironments, resources := p.Access.Scope()
+	// The image is the one of the latest revision. The target is the cluster of the first server.
+	list, err := models.Select[struct {
+		ID      int64   `db:"id"`
+		Image   *string `db:"image"`
+		Cluster *string `db:"cluster"`
+	}](c, `SELECT r.id,(SELECT v.image FROM node_workload_revisions v WHERE v.node_workload_id=r.id ORDER BY v.id DESC LIMIT 1) AS image,
+ (SELECT k.name FROM node_workload_nodes w JOIN nodes n ON n.id=w.node_id JOIN node_clusters k ON k.id=n.node_cluster_id WHERE w.node_workload_id=r.id ORDER BY w.node_id LIMIT 1) AS cluster
+ FROM node_workloads r WHERE r.environment_id=$1 AND r.team_id=$2 AND `+places.ClusterApplications+`
+ AND ($3 OR $4::text=ANY($5) OR $6::text=ANY($7) OR r.uuid=ANY($8)) ORDER BY r.id`,
+		p.Environment.ID, p.Team, p.Access.WholeTeam(), p.Project.UUID, granted, p.Environment.UUID, inEnvironments, resources)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	ids, images, clusters := []int64{}, map[int64]*string{}, map[int64]string{}
+	for _, r := range list {
+		ids, images[r.ID], clusters[r.ID] = append(ids, r.ID), r.Image, "Unknown"
+		if r.Cluster != nil {
+			clusters[r.ID] = *r.Cluster
+		}
+	}
+	var workloads []*models.NodeWorkload
+	var statuses map[int64]string
+	if err := c.Write(func(u *apiwrite.Unit) (err error) {
+		if workloads, err = models.List[models.NodeWorkload](u.Ctx, "id", "id=ANY($1)", ids); err == nil {
+			statuses, err = workload.Statuses(u, workloads...)
+		}
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	tags, err := teamresources.Tags(c, `App\Models\NodeWorkload`, ids)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(workloads, func(a, b *models.NodeWorkload) int { return phpvalue.Compare(a.Name, b.Name) })
+	out := []inertia.Props{}
+	for _, w := range workloads {
+		own := tags[w.ID]
+		if own == nil {
+			own = []inertia.Props{}
+		}
+		out = append(out, inertia.P("uuid", w.UUID, "name", w.Name, "type", "cluster-application", "typeLabel", "Cluster application", "updateAvailable", false, "fqdn", nil,
+			"description", images[w.ID], "status", statuses[w.ID], "restartLimitReached", false, "restartCount", 0, "maxRestartCount", 0, "server_status", nil,
+			"hrefLink", c.Path("project.cluster-application.show", append(p.Params(), "workload_uuid", w.UUID)...),
+			"destination", inertia.P("server", inertia.P("name", clusters[w.ID])), "tags", own, "security", nil, "managed", false, "logo", nil, "icon", "browser-code"))
 	}
 	return out, nil
 }

@@ -31,7 +31,7 @@ func routeAbilities(r *http.Request) []string {
 		case is("servers/*/transfer"):
 			return []string{"read,write"}
 		case is("servers/*/registries"), is("applications/*/logs"), is("services/*/logs"), is("databases/*/logs"),
-			is("applications/*/previews/*/logs"),
+			is("applications/*/previews/*/logs"), is("cluster-applications/*/logs"),
 			is("services/*/applications/*/logs"), is("services/*/databases/*/logs"):
 			return []string{"read:sensitive"}
 		case uri == "deploy", deploymentControl(uri):
@@ -70,7 +70,7 @@ func routeAbilities(r *http.Request) []string {
 			is("applications/*/previews/*/approve"), is("*/*/storages/*/backups/run"):
 			return []string{"write", "deploy"}
 		case uri == "deploy", is("deployments/*/cancel"), is("servers/*/proxy/restart"),
-			is("applications/*/rollback"), is("applications/*/destinations/*/deploy"),
+			is("applications/*/rollback"), is("cluster-applications/*/deploy"), is("applications/*/destinations/*/deploy"),
 			is("applications/*/previews"), is("*/*/scheduled-tasks/*/execute"), deploymentControl(uri):
 			return []string{"deploy"}
 		}

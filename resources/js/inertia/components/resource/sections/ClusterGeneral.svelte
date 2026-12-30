@@ -20,7 +20,8 @@
         sectionProps: {
             canUpdate: boolean;
             details: FormValues;
-            domains: { primary: string | null; additional: number; href: string };
+            /** Null hides the card: Go has no Domains page yet. */
+            domains: { primary: string | null; additional: number; href: string } | null;
             internalHostname: string | null;
             source: 'git' | 'dockerfile' | 'image';
             hasWatchPaths: boolean;
@@ -45,16 +46,18 @@
 
     const readOnly = $derived(!sectionProps.canUpdate);
     const domains = $derived(sectionProps.domains);
-    const domainsLabel = $derived(domains.primary ? 'Manage application domains' : 'Add an application domain');
+    const domainsLabel = $derived(domains?.primary ? 'Manage application domains' : 'Add an application domain');
 
     const saveDetails = () => details.save(sectionProps.urls.details);
     const saveConfiguration = () => configuration.save(sectionProps.urls.configuration);
 </script>
 
 {#snippet registryCredential(helper: string)}
-    <Listbox id="registryCredentialUuid" label="Registry credential" disabled={readOnly} options={sectionProps.registryCredentialOptions}
-        {helper} error={configuration.errors.registryCredentialUuid}
-        bind:value={() => String(configuration.values.registryCredentialUuid ?? ''), (value) => (configuration.values.registryCredentialUuid = String(value ?? ''))} />
+    {#if sectionProps.registryCredentialOptions.length > 0}
+        <Listbox id="registryCredentialUuid" label="Registry credential" disabled={readOnly} options={sectionProps.registryCredentialOptions}
+            {helper} error={configuration.errors.registryCredentialUuid}
+            bind:value={() => String(configuration.values.registryCredentialUuid ?? ''), (value) => (configuration.values.registryCredentialUuid = String(value ?? ''))} />
+    {/if}
 {/snippet}
 
 <form onsubmit={(event) => { event.preventDefault(); saveDetails(); }} class="flex flex-col gap-6">
@@ -73,40 +76,42 @@
 
 <SettingsSection id="cluster-application-access" title="Access"
     helper="How this application is reached publicly, and how other workloads in the cluster reach it.">
-    <SettingsSubsection title="Public access" first>
-        <div class="group relative flex items-center gap-3 rounded-lg border border-neutral-200 bg-neutral-50/60 px-4 py-3 transition-colors hover:bg-neutral-100 focus-within:ring-2 focus-within:ring-coollabs/40 dark:border-white/[0.07] dark:bg-white/[0.05] dark:hover:bg-white/[0.08] dark:focus-within:ring-brand-light/40">
-            <AppLink class="flex min-w-0 flex-1 items-center gap-3 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
-                aria-label={domainsLabel} href={domains.href}>
-                <div class="flex size-9 shrink-0 items-center justify-center rounded-md bg-neutral-200/70 text-neutral-600 dark:bg-white/[0.07] dark:text-fg-dim">
-                    <Reicon name="globe" class="size-4" />
-                </div>
-                <div class="min-w-0">
-                    <p class="text-sm font-medium text-black dark:text-fg">
-                        {#if domains.primary}
-                            <span class="block truncate">{domains.primary}</span>
-                        {:else}
-                            No public domain configured
-                        {/if}
-                    </p>
-                    <p class="text-xs text-neutral-500 dark:text-fg-dim">
-                        {#if domains.additional > 0}
-                            +{domains.additional} more {domains.additional === 1 ? 'domain' : 'domains'}
-                        {:else if !domains.primary}
-                            Make this application available from a URL
-                        {:else}
-                            Served by the ingress servers of the cluster
-                        {/if}
-                    </p>
-                </div>
-            </AppLink>
-            <AppLink class="button relative z-10 ml-auto shrink-0" aria-label={domainsLabel} href={domains.href}>
-                {domains.primary ? 'Manage domains' : 'Add domain'}
-                <Reicon name="arrow-right" class="size-4" />
-            </AppLink>
-        </div>
-    </SettingsSubsection>
+    {#if domains}
+        <SettingsSubsection title="Public access" first>
+            <div class="group relative flex items-center gap-3 rounded-lg border border-neutral-200 bg-neutral-50/60 px-4 py-3 transition-colors hover:bg-neutral-100 focus-within:ring-2 focus-within:ring-coollabs/40 dark:border-white/[0.07] dark:bg-white/[0.05] dark:hover:bg-white/[0.08] dark:focus-within:ring-brand-light/40">
+                <AppLink class="flex min-w-0 flex-1 items-center gap-3 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
+                    aria-label={domainsLabel} href={domains.href}>
+                    <div class="flex size-9 shrink-0 items-center justify-center rounded-md bg-neutral-200/70 text-neutral-600 dark:bg-white/[0.07] dark:text-fg-dim">
+                        <Reicon name="globe" class="size-4" />
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-sm font-medium text-black dark:text-fg">
+                            {#if domains.primary}
+                                <span class="block truncate">{domains.primary}</span>
+                            {:else}
+                                No public domain configured
+                            {/if}
+                        </p>
+                        <p class="text-xs text-neutral-500 dark:text-fg-dim">
+                            {#if domains.additional > 0}
+                                +{domains.additional} more {domains.additional === 1 ? 'domain' : 'domains'}
+                            {:else if !domains.primary}
+                                Make this application available from a URL
+                            {:else}
+                                Served by the ingress servers of the cluster
+                            {/if}
+                        </p>
+                    </div>
+                </AppLink>
+                <AppLink class="button relative z-10 ml-auto shrink-0" aria-label={domainsLabel} href={domains.href}>
+                    {domains.primary ? 'Manage domains' : 'Add domain'}
+                    <Reicon name="arrow-right" class="size-4" />
+                </AppLink>
+            </div>
+        </SettingsSubsection>
+    {/if}
 
-    <SettingsSubsection title="Internal access">
+    <SettingsSubsection title="Internal access" first={!domains}>
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <CopyInput label="Internal hostname" text={sectionProps.internalHostname ?? 'Pending'} />
         </div>

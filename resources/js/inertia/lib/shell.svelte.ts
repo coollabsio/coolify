@@ -236,7 +236,7 @@ export function visit(node: HTMLAnchorElement, navigate: boolean = true): { upda
 
     /** The URL of a Svelte page that an Inertia visit can open, else null. */
     const inertiaUrl = (): URL | null => {
-        if (!enabled || (node.target && node.target !== '_self')) {
+        if (!enabled || !node.hasAttribute('href') || (node.target && node.target !== '_self')) {
             return null;
         }
         const url = new URL(node.href, window.location.href);

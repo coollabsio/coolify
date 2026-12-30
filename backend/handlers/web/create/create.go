@@ -109,7 +109,16 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	missing := false
+	clusters, err := clusterTargets(c, p)
+	if err != nil {
+		return nil, err
+	}
 	err = c.Write(func(u *apiwrite.Unit) error {
+		if kind == dockerImage && queryTarget(c) != "" {
+			flow, err := imageFlow(c, u, p)
+			props = props.With("mode", kind).With("flow", flow)
+			return err
+		}
 		if uuid != "" {
 			at, err := findPlacement(newresource.Call(c, u), uuid)
 			if err != nil {
@@ -133,7 +142,7 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 				props = props.With("mode", "pending").With("pending", shown)
 				return nil
 			case slices.Contains(createFlows, kind):
-				flow, err := flowProps(c, u, kind)
+				flow, err := flowProps(c, u, p, kind)
 				if err != nil {
 					return err
 				}
@@ -141,11 +150,11 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 				return nil
 			}
 		}
-		selection, err := selectProps(c, u)
+		selection, err := selectProps(c, u, clusters)
 		if err != nil {
 			return err
 		}
-		props = props.With("select", selection).With("catalog", inertia.Defer(func() (any, error) { return resourceCatalog(c) }))
+		props = props.With("select", selection).With("catalog", inertia.Defer(func() (any, error) { return resourceCatalog(c, len(clusters) > 0) }))
 		return nil
 	})
 	if err != nil {
@@ -163,7 +172,7 @@ func createProps(c *webauth.Context, p *places.Place) (inertia.Props, error) {
 		return nil, err
 	}
 	urls := inertia.Props{}
-	for _, route := range [][2]string{{"page", ""}, {"store", ".store"}, {"choose", ".choose"}, {"checkPublic", ".public"}, {"scan", ".scan"}, {"configPlan", ".config-plan"},
+	for _, route := range [][2]string{{"page", ""}, {"store", ".store"}, {"choose", ".choose"}, {"chooseCluster", ".cluster.choose"}, {"checkPublic", ".public"}, {"scan", ".scan"}, {"configPlan", ".config-plan"},
 		{"configCreate", ".config-create"}, {"repositories", ".repositories"}, {"branches", ".branches"}, {"storeApplication", ".application"}} {
 		urls = urls.With(route[0], c.Path("project.resource.create"+route[1], p.Params()...))
 	}
@@ -187,7 +196,7 @@ func networksOf(u *apiwrite.Unit, server int64) (standalone []*models.Standalone
 	return standalone, swarm, err
 }
 
-func selectProps(c *webauth.Context, u *apiwrite.Unit) (inertia.Props, error) {
+func selectProps(c *webauth.Context, u *apiwrite.Unit, clusters []*clusterTarget) (inertia.Props, error) {
 	servers, builders, err := newresource.UsableServers(c, u)
 	if err != nil {
 		return nil, err
@@ -216,13 +225,33 @@ func selectProps(c *webauth.Context, u *apiwrite.Unit) (inertia.Props, error) {
 		if image := newresource.ImageSteps[c.Query("type")]; image != "" && c.Query("server_id") == strconv.FormatInt(s.ID, 10) &&
 			(slices.ContainsFunc(standalone, func(network *models.StandaloneDocker) bool { return network.UUID == c.Query("destination") }) ||
 				slices.ContainsFunc(swarm, func(network *models.SwarmDocker) bool { return network.UUID == c.Query("destination") })) {
-			step = inertia.P("step", image, "type", c.Query("type"), "serverId", s.ID, "destination", c.Query("destination"))
+			step = inertia.P("step", image, "type", c.Query("type"), "serverId", s.ID, "destination", c.Query("destination"), "clusterTarget", nil, "unavailable", nil)
 		}
 	}
 	for _, s := range builders {
 		builds = append(builds, inertia.P("id", s.ID, "name", s.Name, "settingsUrl", c.Path("server.show", "server_uuid", s.UUID)))
 	}
-	return inertia.P("servers", offered, "buildServers", builds, "onlyBuildServerAvailable", len(servers) == 0 && len(builders) > 0, "initialStep", step), nil
+	if step == nil {
+		if step, err = targetStep(u, c.Query("type"), len(clusters) > 0); err != nil {
+			return nil, err
+		}
+	}
+	// No Git repository, Dockerfile or database runs on a cluster yet. The page tells that for a type outside of these lists.
+	return inertia.P("servers", offered, "buildServers", builds, "onlyBuildServerAvailable", len(servers) == 0 && len(builders) > 0,
+		"clusters", clusterOptions(clusters), "clusterTypes", []string{}, "clusterDatabaseTypes", []string{}, "initialStep", step), nil
+}
+
+// targetStep opens a link with a type on the step that selects the target. It is nil for an unknown type.
+func targetStep(u *apiwrite.Unit, kind string, onClusters bool) (any, error) {
+	wanted, needsImage, err := newresource.PendingOf(u, kind, "")
+	if err != nil || wanted == nil && !needsImage && !slices.Contains(createFlows, kind) {
+		return nil, err
+	}
+	var unavailable any
+	if onClusters && strings.HasPrefix(kind, newresource.OneClick) {
+		unavailable = inertia.P("reason", servicesNotOnClusters, "portReasons", inertia.P())
+	}
+	return inertia.P("step", "targets", "type", kind, "serverId", nil, "destination", "", "clusterTarget", nil, "unavailable", unavailable), nil
 }
 
 var databaseImageRules = apiwrite.F("database_image", "nullable", "string", "max:255", apiwrite.RuleFunc(apiwrite.DockerImageFormat))
@@ -331,7 +360,7 @@ const (
 )
 
 // flowProps are the values that an application form starts with.
-func flowProps(c *webauth.Context, u *apiwrite.Unit, kind string) (any, error) {
+func flowProps(c *webauth.Context, u *apiwrite.Unit, p *places.Place, kind string) (any, error) {
 	dev := func(value string) string {
 		if c.App.Env == "local" {
 			return value
@@ -339,6 +368,8 @@ func flowProps(c *webauth.Context, u *apiwrite.Unit, kind string) (any, error) {
 		return ""
 	}
 	switch kind {
+	case dockerImage:
+		return imageFlow(c, u, p)
 	case "public":
 		return inertia.P("repositoryUrl", dev(devRepository)), nil
 	case "private-gh-app", "private-gitlab-app", "private-gitea-app":

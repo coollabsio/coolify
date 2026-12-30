@@ -83,6 +83,13 @@ DELETE,/api/v1/cloud-tokens/{uuid},CloudProviderTokensController::destroy,159,ye
 GET,/api/v1/cloud-tokens/{uuid},CloudProviderTokensController::show,157,yes,PHP,domain review,read
 PATCH,/api/v1/cloud-tokens/{uuid},CloudProviderTokensController::update,158,yes,PHP,domain review,write
 POST,/api/v1/cloud-tokens/{uuid}/validate,CloudProviderTokensController::validateToken,160,yes,PHP,domain review,write
+GET,/api/v1/cluster-applications,ClusterApplicationsController::index,211,yes,PHP,domain review,read
+POST,/api/v1/cluster-applications/docker-image,ClusterApplicationsController::createDockerImage,213,yes,PHP,domain review,write
+GET,/api/v1/cluster-applications/{uuid},ClusterApplicationsController::show,212,yes,PHP,domain review,read
+POST,/api/v1/cluster-applications/{uuid}/deploy,ClusterApplicationsController::deploy,226,yes,PHP,domain review,deploy
+GET,/api/v1/cluster-applications/{uuid}/logs,ClusterApplicationSettingsController::logs,210,yes,PHP,domain review,read:sensitive
+GET,/api/v1/clusters,ClustersController::index,327,yes,PHP,domain review,read
+GET,/api/v1/clusters/{uuid},ClustersController::show,328,yes,PHP,domain review,read
 POST,/api/v1/config/links,ProjectConfigController::createLink,279,yes,PHP,domain review,write
 DELETE,/api/v1/config/links/{uuid},ProjectConfigController::deleteLink,282,yes,PHP,domain review,write and delete
 GET,/api/v1/config/links/{uuid},ProjectConfigController::showLink,280,yes,PHP,domain review,read
@@ -192,6 +199,8 @@ GET,/api/v1/hostinger/ssh-keys,HostingerController::sshKeys,267,yes,PHP,domain r
 GET,/api/v1/hostinger/templates,HostingerController::templates,266,yes,PHP,domain review,read
 POST,/api/v1/mcp/disable,OtherController::disable_mcp,77,yes,PHP,domain review,write
 POST,/api/v1/mcp/enable,OtherController::enable_mcp,76,yes,PHP,domain review,write
+GET,/api/v1/nodes,ClustersController::nodes,340,yes,PHP,domain review,read
+GET,/api/v1/nodes/{uuid},ClustersController::node,341,yes,PHP,domain review,read
 GET,/api/v1/notifications/discord,NotificationsController::discord,97,yes,PHP,domain review,read
 PATCH,/api/v1/notifications/discord,NotificationsController::update_discord,98,yes,PHP,domain review,write
 GET,/api/v1/notifications/email,NotificationsController::email,95,yes,PHP,domain review,read

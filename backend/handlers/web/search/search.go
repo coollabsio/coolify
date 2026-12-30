@@ -66,8 +66,9 @@ func Index(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.JSON(http.StatusOK, inertia.P("searchable", items, "creatable", offered, "developerCommands", c.App.Env == "local",
-		"urls", inertia.P("vulnerabilities", c.RouteURL("vulnerabilities"), "serverCreate", c.Path("server.create"), "canvas", c.Path("deploy-canvas"))))
+	return c.JSON(http.StatusOK, inertia.P("searchable", items, "creatable", offered, "clusterPages", inertia.P(), "developerCommands", c.App.Env == "local",
+		"urls", inertia.P("vulnerabilities", c.RouteURL("vulnerabilities"), "serverCreate", c.Path("server.create"), "canvas", c.Path("deploy-canvas"),
+			"clusterServerCreate", c.Path("node.onboarding"))))
 }
 
 // creatableItems is BuildCreatableItems.

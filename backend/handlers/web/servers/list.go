@@ -6,7 +6,9 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/canvasview"
+	"app/internal/clusternode"
 	"app/internal/inertia"
+	"app/internal/nodelink"
 	"app/internal/phptime"
 	"app/internal/webaction"
 	"app/internal/webauth"
@@ -38,9 +40,26 @@ func renderIndex(c *webauth.Context, view string) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.Render("Server/Index", inertia.P("title", "Servers | Coolify", "servers", rows, "showPatches", patches, "viewMode", view,
+	enabled, err := clusternode.Enabled(c)
+	if err != nil {
+		return nil, err
+	}
+	used, err := nodelink.InUse(c)
+	if err != nil {
+		return nil, err
+	}
+	title, groups, addsNodes := "Servers", any(nil), enabled && c.Team.Admin()
+	if enabled {
+		title = "Servers & Clusters"
+	}
+	// Existing clusters stay in the list while Nodes are off. The page loads the groups again while a network syncs.
+	if used && clusternode.View(access) {
+		groups = inertia.Lazy(func() (any, error) { return clusterGroups(c, addsNodes) })
+	}
+	return c.Render("Server/Index", inertia.P("title", title+" | Coolify", "clusterServersEnabled", enabled, "clusterGroups", groups,
+		"canCreateClusterServer", addsNodes, "canCreateCluster", addsNodes && c.App.Serves("server.clusters.store"), "servers", rows, "showPatches", patches, "viewMode", view,
 		"canCreate", access.Allows("write", "", "", ""),
-		"urls", inertia.P("create", c.Path("server.create"), "list", c.Path("server.index"), "canvas", c.Path("server.canvas.index"),
+		"urls", inertia.P("create", c.Path("server.create"), "createClusterServer", c.Path("node.onboarding"), "storeCluster", c.Path("server.clusters.store"), "list", c.Path("server.index"), "canvas", c.Path("server.canvas.index"),
 			"saveView", c.Path("shell.list-view", "page", "servers"))))
 }
 

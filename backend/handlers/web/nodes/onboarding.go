@@ -106,7 +106,12 @@ func Onboarding(c *webauth.Context) (*webauth.Response, error) {
 	var links any
 	if node != nil {
 		link := func(route string) string { return c.Path(route, "node_uuid", node.UUID) }
-		links = inertia.P("show", link("node.show"), "install", link("node.onboarding.install"), "retry", link("node.onboarding.retry"),
+		// "View server" opens the list while the server has no page.
+		show := c.Path("server.index")
+		if c.App.Serves("node.show") {
+			show = link("node.show")
+		}
+		links = inertia.P("show", show, "install", link("node.onboarding.install"), "retry", link("node.onboarding.retry"),
 			"imageStorage", link("node.onboarding.image-storage"))
 	}
 	return c.Render("Node/Onboarding", inertia.P("title", "Add cluster server | Coolify", "step", step,

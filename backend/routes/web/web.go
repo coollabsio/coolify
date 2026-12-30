@@ -18,6 +18,7 @@ import (
 	"app/handlers/web/backups"
 	"app/handlers/web/canvas"
 	"app/handlers/web/changelog"
+	"app/handlers/web/clusterapps"
 	"app/handlers/web/create"
 	"app/handlers/web/dashboard"
 	"app/handlers/web/deployments"
@@ -328,7 +329,8 @@ func webProjectRoutes(app *webauth.App) {
 	app.Handle("project.resource.create", create.Show)
 	app.Handle("project.resource.create.store", create.Store)
 	app.Handle("project.resource.create.choose", create.Choose)
-	app.Handle("project.resource.create.application", create.StoreApplication)
+	app.HandleSlow("project.resource.create.application", create.StoreApplication) // It can wait for a registry and a Node.
+	app.Handle("project.resource.create.cluster.choose", create.ChooseCluster)
 	app.Handle("project.resource.create.static-archive.prepare-s3", create.PrepareArchive)
 	app.Handle("project.resource.create.public", create.CheckPublic)
 	app.Handle("project.resource.create.repositories", create.Repositories)
@@ -455,11 +457,12 @@ func webCanvasAPIRoutes(app *webauth.App) {
 
 func webResourceRoutes(app *webauth.App) {
 	// The frame of a resource.
-	app.Handle("resource.layout.status", resources.LayoutStatus)
+	app.Handle("resource.layout.status", clusterapps.LayoutStatus)
 	app.Handle("resource.layout.check", resources.CheckLayout)
-	app.Handle("resource.layout.star", resources.ToggleStar)
-	app.HandleSlow("resource.layout.action", resources.LayoutAction) // It also loads a Compose file.
+	app.Handle("resource.layout.star", clusterapps.LayoutStar)
+	app.HandleSlow("resource.layout.action", clusterapps.LayoutAction) // It also loads a Compose file.
 	app.Handle("resource.layout.activity", resources.LayoutActivity)
+	app.Handle("resource.layout.section", clusterapps.LayoutSection)
 
 	// General.
 	app.Handle("project.application.configuration", resources.ApplicationGeneral.Show)
@@ -879,6 +882,16 @@ func webServerRoutes(app *webauth.App) {
 	app.HandleSlow("node.onboarding.install", nodes.OnboardingInstall)
 	app.Handle("node.onboarding.retry", nodes.OnboardingRetry)
 	app.Handle("node.onboarding.image-storage", nodes.OnboardingImageStorage)
+
+	app.Handle("project.cluster-application.show", clusterapps.Show)
+	app.Handle("project.cluster-application.deployments", clusterapps.Show)
+	app.Handle("project.cluster-application.deployment.show", clusterapps.Show)
+	app.Handle("project.cluster-application.logs", clusterapps.Show)
+	app.Handle("project.cluster-application.general.details", clusterapps.SaveDetails)
+	app.Handle("project.cluster-application.general.configuration", clusterapps.SaveConfiguration)
+	app.HandleSlow("resource.cluster-logs.read", clusterapps.ReadLogs)
+	app.HandleSlow("resource.cluster-logs.copy", clusterapps.CopyLogs)
+	app.HandleSlow("resource.cluster-logs.download", clusterapps.DownloadLogs)
 	app.Handle("server.create", servers.CreatePage)
 	app.Handle("server.create.type", servers.CreatePage)
 	app.Handle("server.create.token", servers.CreatePage)

@@ -96,8 +96,11 @@ func imageStorageProps(c *webauth.Context, node *models.Node, cluster *models.No
 	for _, credential := range credentials {
 		options = append(options, inertia.P("value", credential.UUID, "label", credential.Name, "description", credential.Registry+" · "+credential.Username))
 	}
-	return inertia.P("clusterName", cluster.Name, "credentials", options,
-		"laterUrl", c.Path("node-cluster.advanced", "cluster_uuid", cluster.UUID)+"#node-cluster-image-storage-section"), nil
+	later := c.Path("server.index")
+	if c.App.Serves("node-cluster.advanced") {
+		later = c.Path("node-cluster.advanced", "cluster_uuid", cluster.UUID) + "#node-cluster-image-storage-section"
+	}
+	return inertia.P("clusterName", cluster.Name, "credentials", options, "laterUrl", later), nil
 }
 
 // OnboardingImageStorage saves where the cluster stores its images.

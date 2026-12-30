@@ -141,11 +141,12 @@ func Feedback(c *webauth.Context) (*webauth.Response, error) {
 	return answer(http.StatusOK, "success", "Feedback sent.", sent)
 }
 
-var starredMenus = map[string]string{"application": "project.application.", "service": "project.service.", "database": "project.database.", "server": "server."}
+var starredMenus = map[string]string{"application": "project.application.", "service": "project.service.", "database": "project.database.",
+	"cluster-application": "project.cluster-application.", "server": "server."}
 
 func UpdateStarredMenuItems(c *webauth.Context) (*webauth.Response, error) {
 	form := c.Form()
-	errs := form.Validate(nil, apiwrite.F("menu", "required|string|in:application,service,database,server"), apiwrite.F("items", "present|array|max:50"),
+	errs := form.Validate(nil, apiwrite.F("menu", "required|string|in:application,service,database,cluster-application,server"), apiwrite.F("items", "present|array|max:50"),
 		apiwrite.F("items.*", "required|string|distinct|max:100"))
 	if errs.Any() {
 		return nil, webauth.Errors(errs)

@@ -1,0 +1,212 @@
+package clusterapps
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"app/handlers/web/resources"
+	"app/internal/apiwrite"
+	"app/internal/clusternode"
+	"app/internal/inertia"
+	"app/internal/phpvalue"
+	"app/internal/webauth"
+	"app/internal/workload"
+	"app/models"
+)
+
+// The endpoints of the frame around the pages. They replace those of the package resources, which has the other types.
+var (
+	LayoutStatus = byType(resources.LayoutStatus, framed(func(p *page) (*webauth.Response, error) {
+		live, err := p.live()
+		if err != nil {
+			return nil, err
+		}
+		return p.JSON(http.StatusOK, live)
+	}))
+	LayoutStar = byType(resources.ToggleStar, framed(func(p *page) (*webauth.Response, error) {
+		starred, err := resources.SwitchStar(p.unit, p.User.ID, class, p.workload.ID)
+		if err != nil {
+			return nil, err
+		}
+		return p.JSON(http.StatusOK, inertia.P("starred", starred))
+	}))
+	LayoutAction = byType(resources.LayoutAction, action)
+	// LayoutSection is the poll of a page: its section and the state of the frame.
+	LayoutSection = byType(func(*webauth.Context) (*webauth.Response, error) { return nil, webauth.NotFound }, framed(poll))
+)
+
+func byType(others, own webauth.Handler) webauth.Handler {
+	return func(c *webauth.Context) (*webauth.Response, error) {
+		if c.Params["type"] == kind {
+			return own(c)
+		}
+		return others(c)
+	}
+}
+
+func framed(fn func(*page) (*webauth.Response, error)) webauth.Handler {
+	return func(c *webauth.Context) (*webauth.Response, error) { return within(c, c.Params["uuid"], fn) }
+}
+
+func poll(p *page) (*webauth.Response, error) {
+	path := p.Query("path")
+	switch {
+	case path == "":
+		return nil, webauth.Fail("path", "The path field is required.")
+	case len(path) > 2048 || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//"):
+		return nil, webauth.Fail("path", "The path field format is invalid.")
+	}
+	address, err := url.Parse(path)
+	if err != nil {
+		return nil, webauth.Fail("path", "The path field format is invalid.")
+	}
+	route, params, _ := p.App.Table.Find(http.MethodGet, address.Path)
+	if route == nil || !p.owns(params) {
+		return nil, webauth.NotFound
+	}
+	shown, ok := sections[route.Name]
+	if !ok {
+		return nil, webauth.NotFound
+	}
+	p.route, p.params, p.query = route.Name, params, address.Query()
+	props, err := shown.props(p)
+	if err != nil {
+		return nil, err
+	}
+	live, err := p.live()
+	if err != nil {
+		return nil, err
+	}
+	return p.JSON(http.StatusOK, inertia.P("sectionProps", props, "live", live))
+}
+
+func action(c *webauth.Context) (*webauth.Response, error) {
+	if c.Params["action"] != "deploy" {
+		return nil, webauth.NotFound
+	}
+	var id int64
+	var acting *apiwrite.Service
+	err := c.Write(func(u *apiwrite.Unit) error {
+		p, err := open(c, u, c.Params["uuid"])
+		if err != nil {
+			return err
+		}
+		id, acting = p.workload.ID, (&apiwrite.Call{Unit: u}).Acting()
+		return p.need(clusternode.Deploy)
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Deploy asks the registry and the server, so it runs outside the transaction above.
+	deployment, err := workload.Deploy(c, acting, clusternode.Link(), id, &c.User.ID)
+	var refusal *workload.Refusal
+	if err != nil && !errors.As(err, &refusal) {
+		return nil, err
+	}
+	return within(c, c.Params["uuid"], func(p *page) (*webauth.Response, error) {
+		live, err := p.live()
+		if err != nil {
+			return nil, err
+		}
+		data := inertia.P("live", live)
+		switch {
+		case refusal != nil:
+			return resources.Toasts(c, data, resources.Toast{Type: "error", Title: "Error", Text: phpvalue.EscapeHTML(refusal.Message)})
+		case deployment.Created:
+			return resources.Toasts(c, data.With("redirect", p.link(deploymentRoute, "deployment_uuid", deployment.Operation.UUID)))
+		case deployment.Queued:
+			return resources.Toasts(c, data, resources.Toast{Type: "info", Title: "Info", Text: "Deployment queued. It starts after the running operation."})
+		}
+		return resources.Toasts(c, data, resources.Toast{Type: "info", Title: "Info", Text: "This application already has an active operation."})
+	})
+}
+
+func (p *page) layout(update, deploy bool) (inertia.Props, error) {
+	live, err := p.live()
+	if err != nil {
+		return nil, err
+	}
+	menu, search := p.menu()
+	at := []string{"type", kind, "uuid", p.workload.UUID}
+	return inertia.P("type", kind, "uuid", p.workload.UUID, "name", p.workload.Name, "kind", "application", "inStack", false, "hasGitSource", false,
+		"menu", inertia.P("label", "Cluster application sections", "starredMenu", kind, "backToStack", nil, "groups", menu),
+		"stackMenu", nil, "searchItems", search, "canDeploy", deploy, "canUpdate", update, "live", live, "move", nil,
+		"urls", inertia.P("status", p.Path("resource.layout.status", at...), "section", p.Path("resource.layout.section", at...),
+			"star", p.Path("resource.layout.star", at...), "action", p.Path("resource.layout.action", append(at, "action", "__action__")...))), nil
+}
+
+// menu has only the pages that exist here.
+func (p *page) menu() (groups, search []inertia.Props) {
+	card := func(id, label string) inertia.Props {
+		return inertia.P("id", "cluster-application-"+id, "label", label)
+	}
+	add := func(label, breadcrumb, href string) {
+		search = append(search, inertia.P("label", label, "breadcrumb", breadcrumb, "search_text", label+" "+breadcrumb, "href", p.URL(href), "navigate", true))
+	}
+	item := func(group, route, label, icon string, active bool, cards ...inertia.Props) inertia.Props {
+		href := p.link(route)
+		add(label, group, href)
+		for _, card := range cards {
+			add(card.Get("label").(string), group+" · "+label, href+"#"+card.Get("id").(string))
+		}
+		return inertia.P("key", route, "label", label, "icon", icon, "href", href, "active", active, "experimental", false,
+			"sections", append([]inertia.Props{}, cards...), "showSections", route != showRoute)
+	}
+	const settings, observe = "Settings", "Observe & troubleshoot"
+	groups = []inertia.Props{
+		inertia.P("group", settings, "items", []inertia.Props{
+			item(settings, showRoute, "General", "settings", p.route == showRoute,
+				card("details", "Application details"), card("access", "Access"), card("build", "Build & deploy"), card("container", "Container")),
+		}),
+		inertia.P("group", observe, "items", []inertia.Props{
+			item(observe, logsRoute, "Runtime Logs", "unordered-list", p.route == logsRoute),
+			item(observe, deploymentsRoute, "Deployment Logs", "time-back", p.route == deploymentsRoute || p.route == deploymentRoute),
+		}),
+	}
+	return groups, search
+}
+
+// live is the state of the frame that changes without a page load. The page asks for it again every 10 seconds.
+func (p *page) live() (inertia.Props, error) {
+	status, err := workload.Status(p.unit, p.workload)
+	if err != nil {
+		return nil, err
+	}
+	starred, err := resources.Starred(p.unit, p.User.ID, class, p.workload.ID)
+	if err != nil {
+		return nil, err
+	}
+	active, err := models.First[models.NodeOperation](p.unit.Ctx, "id DESC",
+		"node_workload_id=$1 AND command_type='workload.deploy.v1' AND status IN ('queued','dispatched','running','verifying')", p.workload.ID)
+	if err != nil {
+		return nil, err
+	}
+	var deploying any
+	if active != nil {
+		deploying = p.link(deploymentRoute, "deployment_uuid", active.UUID)
+	}
+	pending, hash, err := workload.Pending(p.unit, p.workload)
+	if err != nil {
+		return nil, err
+	}
+	mesh := inertia.P("badge", "Internal mesh", "muted", true, "text", "Pending", "href", nil, "external", true, "service", nil)
+	if host := p.hostname(); host != "" {
+		mesh = inertia.P("badge", "Internal mesh", "muted", false, "text", host, "href", "http://"+host, "external", true, "service", nil)
+	}
+	return inertia.P(
+		"status", status,
+		// The header shows Restart, Stop and Remove only for these two, and Go cannot do these actions yet.
+		"isRunning", false, "containerPresent", false,
+		"barStatus", status, "starred", starred, "deployingUrl", deploying, "links", []inertia.Props{mesh},
+		"checker", inertia.P("missingVariables", []string{}, "show", pending && p.workload.DesiredState == "running", "hash", phpvalue.OrNil(hash), "diff", []any{}, "canRestart", false),
+		"callouts", inertia.P("socketServers", nil, "architecture", nil, "preview", nil)), nil
+}
+
+func (p *page) hostname() string {
+	if name := phpvalue.OrEmpty(p.workload.InternalDNSName); name != "" {
+		return name + ".default.coolify.internal"
+	}
+	return ""
+}

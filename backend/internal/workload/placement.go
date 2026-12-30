@@ -37,9 +37,14 @@ func normalArchitecture(name, variant string) string {
 	return name
 }
 
+// Architecture is the CPU architecture of the Node, for example "amd64". It is empty before the first inspection.
+func Architecture(node *models.Node) string {
+	return normalArchitecture(apiwrite.String(clusternode.Metadata(node).Get("arch")), "")
+}
+
 // mismatch tells why the image cannot run on the Node, or is empty.
 func mismatch(node *models.Node, image imageInfo) string {
-	own := normalArchitecture(apiwrite.String(clusternode.Metadata(node).Get("arch")), "")
+	own := Architecture(node)
 	if own == "" || len(image.architectures) == 0 || slices.Contains(image.architectures, own) {
 		return ""
 	}

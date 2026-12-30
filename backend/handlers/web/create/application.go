@@ -1,6 +1,7 @@
 package create
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"regexp"
@@ -41,7 +42,7 @@ func StoreApplication(c *webauth.Context) (*webauth.Response, error) {
 	switch flow := f.in.Text("flow"); flow {
 	case "dockerfile":
 		return f.dockerfile()
-	case "docker-image":
+	case dockerImage:
 		return f.image()
 	case "private-deploy-key":
 		return f.deployKey()
@@ -135,9 +136,11 @@ func (f *applicationForm) create(make func(*apiwrite.Call, createapplication.Pla
 func (f *applicationForm) image() (*webauth.Response, error) {
 	name, tag, digest := createapplication.SplitReference(textOf(f.in, "imageName"), textOf(f.in, "imageTag"), textOf(f.in, "imageSha256"))
 	values := inertia.P("imageName", name, "imageTag", tag, "imageSha256", digest)
-	in := apiwrite.Input{Map: apiwrite.M("imageName", name, "imageTag", tag, "imageSha256", digest)}
-	errs := in.Validate(nil, apiwrite.F("imageName", append([]any{"required"}, apiwrite.RulesOf("dockerImageNameRules()")[1:]...)...),
-		apiwrite.F("imageTag", apiwrite.RulesOf("dockerImageTagRules()")...), apiwrite.F("imageSha256", "nullable", "string", "regex:/^[a-f0-9]{64}$/i"))
+	target := textOf(f.in, "deploymentTarget")
+	in := apiwrite.Input{Map: apiwrite.M("deploymentTarget", target, "imageName", name, "imageTag", tag, "imageSha256", digest, "name", textOf(f.in, "name"))}
+	errs := in.Validate(nil, apiwrite.F("deploymentTarget", "required", "string", "regex:/^(cluster|node|destination):.+$/"), apiwrite.F("imageName", append([]any{"required"}, apiwrite.RulesOf("dockerImageNameRules()")[1:]...)...),
+		apiwrite.F("imageTag", apiwrite.RulesOf("dockerImageTagRules()")...), apiwrite.F("imageSha256", "nullable", "string", "regex:/^[a-f0-9]{64}$/i"),
+		apiwrite.F("name", apiwrite.RulesOf("nameRules(required: false)")...))
 	if !errs.Any() && apiwrite.Bool(tag) && apiwrite.Bool(digest) {
 		const both = "Provide either a tag or SHA256 digest, not both."
 		errs.Add("imageTag", both)
@@ -146,6 +149,15 @@ func (f *applicationForm) image() (*webauth.Response, error) {
 	if errs.Any() {
 		return f.failed(errs, values)
 	}
+	destination, onDocker := strings.CutPrefix(target, "destination:")
+	if !onDocker {
+		image := name + ":" + cmp.Or(tag, "latest")
+		if digest != "" {
+			image = name + "@sha256:" + digest
+		}
+		return f.onCluster(target, image, textOf(f.in, "name"), values)
+	}
+	f.in.Set("destination", destination)
 	return f.create(func(c *apiwrite.Call, at createapplication.Place) (*apiwrite.Record, error) {
 		return createapplication.CreateImage(c, at, name, tag, digest)
 	})

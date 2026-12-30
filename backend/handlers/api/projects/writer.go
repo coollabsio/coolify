@@ -295,6 +295,8 @@ const inUse = `SELECT EXISTS (
     UNION ALL SELECT 1 FROM standalone_clickhouses WHERE environment_id=$1 AND deleted_at IS NULL
     UNION ALL SELECT 1 FROM standalone_influxdbs WHERE environment_id=$1 AND deleted_at IS NULL
     UNION ALL SELECT 1 FROM standalone_sqlites WHERE environment_id=$1 AND deleted_at IS NULL
+    UNION ALL SELECT 1 FROM node_workloads WHERE environment_id=$1
+    UNION ALL SELECT 1 FROM node_stacks WHERE environment_id=$1
 )`
 
 func (m *mutation) removeEnvironment(ctx context.Context, env summary) (bool, error) {

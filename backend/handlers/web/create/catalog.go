@@ -128,8 +128,8 @@ func templateUpdated(entry composestore.Entry) any {
 	return nil
 }
 
-// resourceCatalog is LoadResourceCatalog without the Compose files of the templates.
-func resourceCatalog(c *webauth.Context) (any, error) {
+// resourceCatalog is LoadResourceCatalog without the Compose files of the templates. onClusters tells that the user can select a cluster.
+func resourceCatalog(c *webauth.Context, onClusters bool) (any, error) {
 	var catalog []composestore.Entry
 	var updated any
 	err := c.Write(func(u *apiwrite.Unit) (err error) {
@@ -154,6 +154,9 @@ func resourceCatalog(c *webauth.Context) (any, error) {
 			if field != "compose" && field != "envs" && !slices.ContainsFunc(service, func(p inertia.Prop) bool { return p.Name == field }) {
 				service = service.With(field, entry.Data.Get(field))
 			}
+		}
+		if onClusters {
+			service = service.With("nodesUnavailableReason", servicesNotOnClusters)
 		}
 		services = append(services, service)
 	}
