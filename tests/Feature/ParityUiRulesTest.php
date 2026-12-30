@@ -244,6 +244,24 @@ test('a Compose edit in the Livewire UI queues automatic DNS records for an adde
         && $job->resourceId === $web->id);
 });
 
+test('a Compose edit queues DNS records also when the server does not respond', function () {
+    Queue::fake([ConfigureDnsRecordJob::class]);
+    Process::fake();
+    $this->server->settings()->update(['wildcard_domain' => 'https://example.com']);
+    Server::flushIdentityMap();
+    parHDnsZone($this->team);
+    $service = parHService($this->server, $this->destination, $this->environment, "services:\n  web:\n    image: nginx:alpine\n");
+    Process::fake(fn () => Process::result(errorOutput: 'Connection timed out', exitCode: 255));
+
+    Livewire::test(StackForm::class, ['service' => $service])
+        ->set('dockerComposeRaw', "services:\n  web:\n    image: nginx:alpine\n    environment:\n      - SERVICE_FQDN_WEB\n")
+        ->call('submit');
+
+    $web = $service->applications()->where('name', 'web')->firstOrFail();
+    expect(parse_url((string) $web->fqdn, PHP_URL_HOST))->toEndWith('.example.com');
+    Queue::assertPushed(ConfigureDnsRecordJob::class, fn (ConfigureDnsRecordJob $job): bool => $job->resourceId === $web->id);
+});
+
 test('a Compose edit in the Svelte UI queues automatic DNS records for an added hostname', function () {
     Queue::fake([ConfigureDnsRecordJob::class]);
     Process::fake();

@@ -287,8 +287,6 @@ test('API rejects changing database credentials after the first start', function
 })->with([
     'clickhouse admin user' => ['create_standalone_clickhouse', 'clickhouse_admin_user', 'changeduser'],
     'clickhouse admin password' => ['create_standalone_clickhouse', 'clickhouse_admin_password', 'ChangedPassword123'],
-    'keydb password' => ['create_standalone_keydb', 'keydb_password', 'ChangedPassword123'],
-    'dragonfly password' => ['create_standalone_dragonfly', 'dragonfly_password', 'ChangedPassword123'],
 ]);
 
 test('API accepts the stored credentials again after the first start', function (string $create, string $field) {
@@ -301,8 +299,6 @@ test('API accepts the stored credentials again after the first start', function 
     expect($database->fresh()->description)->toBe('changed');
 })->with([
     'clickhouse admin password' => ['create_standalone_clickhouse', 'clickhouse_admin_password'],
-    'keydb password' => ['create_standalone_keydb', 'keydb_password'],
-    'dragonfly password' => ['create_standalone_dragonfly', 'dragonfly_password'],
 ]);
 
 test('API still changes database credentials before the first start', function (string $create, string $field, string $value) {
@@ -319,3 +315,23 @@ test('API still changes database credentials before the first start', function (
     'keydb password' => ['create_standalone_keydb', 'keydb_password', 'BeforePassword123'],
     'dragonfly password' => ['create_standalone_dragonfly', 'dragonfly_password', 'BeforePassword123'],
 ]);
+
+test('API changes the KeyDB and Dragonfly password after the first start, because each start sets it', function (string $create, string $field) {
+    $database = $create($this->environment->id, $this->destination, ['name' => 'par-b-credentials', 'started_at' => now()]);
+
+    $this->withHeaders(parityDatabaseApiHeaders($this->user, $this->team->id))
+        ->patchJson("/api/v1/databases/{$database->uuid}", [$field => 'ChangedPassword123'])
+        ->assertOk();
+
+    expect($database->fresh()->getAttribute($field))->toBe('ChangedPassword123');
+})->with([
+    'keydb' => ['create_standalone_keydb', 'keydb_password'],
+    'dragonfly' => ['create_standalone_dragonfly', 'dragonfly_password'],
+]);
+
+test('API rejects a public port that is not a number when it creates a public database', function () {
+    $this->withHeaders(parityDatabaseApiHeaders($this->user, $this->team->id))
+        ->postJson('/api/v1/databases/postgresql', parityDatabaseApiCreatePayload($this, ['is_public' => true, 'public_port' => 'abc']))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('public_port');
+});

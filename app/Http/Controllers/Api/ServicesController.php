@@ -1833,15 +1833,17 @@ class ServicesController extends Controller
         }
 
         $updatedEnvs = collect();
-        foreach ($items as $item) {
-            $key = str($item['key'])->trim()->replace(' ', '_')->value;
-            $env = $service->environment_variables()->updateOrCreate(
-                ['key' => $key],
-                $item
-            );
+        DB::transaction(function () use ($service, $items, $updatedEnvs): void {
+            foreach ($items as $item) {
+                $key = str($item['key'])->trim()->replace(' ', '_')->value;
+                $env = $service->environment_variables()->updateOrCreate(
+                    ['key' => $key],
+                    $item
+                );
 
-            $updatedEnvs->push($this->removeSensitiveData($env));
-        }
+                $updatedEnvs->push($this->removeSensitiveData($env));
+            }
+        });
 
         auditLog('api.service.env_bulk_upserted', [
             'team_id' => $teamId,
@@ -3224,25 +3226,22 @@ class ServicesController extends Controller
             }
         }
 
-        if (! $isReadOnly && $request->type === 'file') {
-            if ($request->has('mount_path')) {
-                try {
-                    $fileMountPath = validateFileMountPath((string) $request->mount_path, $storage->is_host_file ? 'host file destination path' : 'file storage path');
-                } catch (\Throwable $e) {
-                    return response()->json([
-                        'message' => 'Validation failed.',
-                        'errors' => ['mount_path' => [$e->getMessage()]],
-                    ], 422);
-                }
+        if (! $isReadOnly && $request->type === 'file' && $request->has('mount_path') && $request->mount_path !== $storage->mount_path) {
+            try {
+                $fileMountPath = validateFileMountPath((string) $request->mount_path, $storage->is_host_file ? 'host file destination path' : 'file storage path');
+            } catch (\Throwable $e) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['mount_path' => [$e->getMessage()]],
+                ], 422);
             }
-
         }
 
         if (! $isReadOnly && ($forbidden = $this->contentChangeForbiddenResponse($request, $storage))) {
             return $forbidden;
         }
 
-        if (! $isReadOnly && $request->type === 'file' && $request->has('content')) {
+        if (! $isReadOnly && $request->type === 'file' && $request->has('content') && $request->input('content') !== $storage->content) {
             $contentError = $storage->is_directory
                 ? 'Directory mounts do not have file content.'
                 : FileStorageMount::editBlockedReason($storage);

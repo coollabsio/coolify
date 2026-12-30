@@ -27,13 +27,17 @@ class NotificationsController extends Controller
      * The settings a channel needs before it can be enabled, as on the notification pages.
      */
     private const REQUIRED_WHEN_ENABLED = [
-        'discord' => ['discord_webhook_url'],
-        'slack' => ['slack_webhook_url'],
-        'telegram' => ['telegram_token', 'telegram_chat_id'],
-        'pushover' => ['pushover_user_key', 'pushover_api_token'],
-        'ntfy' => ['ntfy_url', 'ntfy_topic'],
-        'gotify' => ['gotify_url', 'gotify_token'],
-        'webhook' => ['webhook_url'],
+        'email' => [
+            'smtp_enabled' => ['smtp_from_address', 'smtp_from_name', 'smtp_host', 'smtp_port', 'smtp_encryption'],
+            'resend_enabled' => ['resend_api_key', 'resend_from_address', 'resend_from_name'],
+        ],
+        'discord' => ['discord_enabled' => ['discord_webhook_url']],
+        'slack' => ['slack_enabled' => ['slack_webhook_url']],
+        'telegram' => ['telegram_enabled' => ['telegram_token', 'telegram_chat_id']],
+        'pushover' => ['pushover_enabled' => ['pushover_user_key', 'pushover_api_token']],
+        'ntfy' => ['ntfy_enabled' => ['ntfy_url', 'ntfy_topic']],
+        'gotify' => ['gotify_enabled' => ['gotify_url', 'gotify_token']],
+        'webhook' => ['webhook_enabled' => ['webhook_url']],
     ];
 
     /**
@@ -338,41 +342,20 @@ class NotificationsController extends Controller
     }
 
     /**
-     * Refuse a request that enables a channel without its settings, or both email providers at once.
-     *
-     * @param  array<string, mixed>  $body
+     * Refuses new settings that leave an enabled channel without the settings it needs. A request that does not change
+     * these fields passes, because older versions stored such channels.
      */
-    private function validateEnabledSettings(string $channel, array $body, Model $settings): ?JsonResponse
+    private function validateEnabledSettings(string $channel, Model $settings): ?JsonResponse
     {
-        if ($channel === 'email') {
-            $smtpEnabled = array_key_exists('smtp_enabled', $body) ? (bool) $body['smtp_enabled'] : (bool) $settings->smtp_enabled;
-            $resendEnabled = array_key_exists('resend_enabled', $body) ? (bool) $body['resend_enabled'] : (bool) $settings->resend_enabled;
-            if ($smtpEnabled && $resendEnabled) {
-                $message = 'SMTP and Resend cannot be enabled at the same time.';
-
-                return response()->json([
-                    'message' => 'Validation failed.',
-                    'errors' => [
-                        'smtp_enabled' => [$message],
-                        'resend_enabled' => [$message],
-                    ],
-                ], 422);
-            }
-
-            return null;
-        }
-
-        $enabledField = $channel.'_enabled';
-        $enabled = array_key_exists($enabledField, $body) ? (bool) $body[$enabledField] : (bool) $settings->{$enabledField};
-        if (! $enabled) {
-            return null;
-        }
-
         $errors = [];
-        foreach (self::REQUIRED_WHEN_ENABLED[$channel] ?? [] as $field) {
-            $value = array_key_exists($field, $body) ? $body[$field] : $settings->getAttribute($field);
-            if (blank($value)) {
-                $errors[$field] = ["The {$field} field is required when {$enabledField} is true."];
+        foreach (self::REQUIRED_WHEN_ENABLED[$channel] as $enabledField => $requiredFields) {
+            if (! $settings->{$enabledField} || ! $settings->isDirty([$enabledField, ...$requiredFields])) {
+                continue;
+            }
+            foreach ($requiredFields as $field) {
+                if (blank($settings->getAttribute($field))) {
+                    $errors[$field] = ["The {$field} field is required when {$enabledField} is true."];
+                }
             }
         }
 
@@ -422,11 +405,24 @@ class NotificationsController extends Controller
         $settings = $this->resolveSettings($channel, $teamId);
         $this->authorize('update', $settings);
 
-        if ($error = $this->validateEnabledSettings($channel, $body, $settings)) {
-            return $error;
+        if ($channel === 'email' && ($body['smtp_enabled'] ?? false) && ($body['resend_enabled'] ?? false)) {
+            $message = 'SMTP and Resend cannot be enabled at the same time.';
+
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['smtp_enabled' => [$message], 'resend_enabled' => [$message]],
+            ], 422);
         }
 
         $settings->fill(array_intersect_key($body, array_flip($allowedFields)));
+        if ($channel === 'email') {
+            // Only one provider sends email, so enabling one turns the other off, as on the notification page.
+            foreach (['smtp_enabled' => 'resend_enabled', 'resend_enabled' => 'smtp_enabled'] as $provider => $otherProvider) {
+                if ($body[$provider] ?? false) {
+                    $settings->{$otherProvider} = false;
+                }
+            }
+        }
         foreach ($config['credentials_bound_to'] ?? [] as $destinationField => $credentialFields) {
             if (! $settings->isDirty($destinationField)) {
                 continue;
@@ -434,6 +430,9 @@ class NotificationsController extends Controller
             foreach (array_diff($credentialFields, array_keys($body)) as $credentialField) {
                 $settings->{$credentialField} = null;
             }
+        }
+        if ($error = $this->validateEnabledSettings($channel, $settings)) {
+            return $error;
         }
         $settings->save();
 

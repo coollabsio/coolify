@@ -857,8 +857,6 @@ class DatabasesController extends Controller
                 $validator = customApiValidator($request->all(), [
                     'dragonfly_password' => ValidationPatterns::databasePasswordRules(required: false),
                 ]);
-                // Dragonfly applies this value only on the first start.
-                $this->refuseChangesAfterFirstStart($validator, $request, $database, ['dragonfly_password']);
                 break;
             case 'standalone-redis':
                 $allowedFields = ['name', 'description', 'image', 'public_port', 'public_port_timeout', 'is_public', 'instant_deploy', 'limits_memory', 'limits_memory_swap', 'limits_memory_swappiness', 'limits_memory_reservation', 'limits_cpus', 'limits_cpuset', 'limits_cpu_shares', 'redis_password', 'redis_conf'];
@@ -893,8 +891,6 @@ class DatabasesController extends Controller
                     'keydb_password' => ValidationPatterns::databasePasswordRules(required: false),
                     'keydb_conf' => 'string',
                 ]);
-                // KeyDB applies this value only on the first start.
-                $this->refuseChangesAfterFirstStart($validator, $request, $database, ['keydb_password']);
                 if ($request->has('keydb_conf')) {
                     if (! isBase64Encoded($request->keydb_conf)) {
                         return response()->json([
@@ -2420,11 +2416,6 @@ class DatabasesController extends Controller
             }
         }
 
-        if ($request->has('public_port') && $request->is_public) {
-            if (isPublicPortAlreadyUsed($server, $request->public_port)) {
-                return response()->json(['message' => 'Public port already used by another database.'], 400);
-            }
-        }
         $this->normalizeNumericLimits($request);
         $validator = customApiValidator($request->all(), [
             'name' => ValidationPatterns::nameRules(required: false, nullable: false),
@@ -2448,6 +2439,9 @@ class DatabasesController extends Controller
                 'message' => 'Validation failed.',
                 'errors' => $validator->errors(),
             ], 422);
+        }
+        if ($request->boolean('is_public') && $request->filled('public_port') && isPublicPortAlreadyUsed($server, (int) $request->public_port)) {
+            return response()->json(['message' => 'Public port already used by another database.'], 400);
         }
         $return = $this->validateTagsParameter($request);
         if ($return instanceof JsonResponse) {
@@ -4414,15 +4408,17 @@ class DatabasesController extends Controller
         }
 
         $updatedEnvs = collect();
-        foreach ($items as $item) {
-            $key = str($item['key'])->trim()->replace(' ', '_')->value;
-            $env = $database->environment_variables()->updateOrCreate(
-                ['key' => $key],
-                $item
-            );
+        DB::transaction(function () use ($database, $items, $updatedEnvs): void {
+            foreach ($items as $item) {
+                $key = str($item['key'])->trim()->replace(' ', '_')->value;
+                $env = $database->environment_variables()->updateOrCreate(
+                    ['key' => $key],
+                    $item
+                );
 
-            $updatedEnvs->push($this->removeSensitiveEnvData($env));
-        }
+                $updatedEnvs->push($this->removeSensitiveEnvData($env));
+            }
+        });
 
         auditLog('api.database.env_bulk_upserted', [
             'team_id' => $teamId,
@@ -5197,25 +5193,22 @@ class DatabasesController extends Controller
             }
         }
 
-        if (! $isReadOnly && $request->type === 'file') {
-            if ($request->has('mount_path')) {
-                try {
-                    $fileMountPath = validateFileMountPath((string) $request->mount_path, $storage->is_host_file ? 'host file destination path' : 'file storage path');
-                } catch (\Throwable $e) {
-                    return response()->json([
-                        'message' => 'Validation failed.',
-                        'errors' => ['mount_path' => [$e->getMessage()]],
-                    ], 422);
-                }
+        if (! $isReadOnly && $request->type === 'file' && $request->has('mount_path') && $request->mount_path !== $storage->mount_path) {
+            try {
+                $fileMountPath = validateFileMountPath((string) $request->mount_path, $storage->is_host_file ? 'host file destination path' : 'file storage path');
+            } catch (\Throwable $e) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['mount_path' => [$e->getMessage()]],
+                ], 422);
             }
-
         }
 
         if (! $isReadOnly && ($forbidden = $this->contentChangeForbiddenResponse($request, $storage))) {
             return $forbidden;
         }
 
-        if (! $isReadOnly && $request->type === 'file' && $request->has('content')) {
+        if (! $isReadOnly && $request->type === 'file' && $request->has('content') && $request->input('content') !== $storage->content) {
             $contentError = $storage->is_directory
                 ? 'Directory mounts do not have file content.'
                 : FileStorageMount::editBlockedReason($storage);

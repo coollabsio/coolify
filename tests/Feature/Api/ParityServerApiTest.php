@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Server\DeleteServer;
+use App\Models\AuditEvent;
 use App\Models\CloudProviderToken;
 use App\Models\DnsProviderZone;
 use App\Models\InstanceSettings;
@@ -229,6 +230,58 @@ describe('Cloudflare Tunnel API cleanup parity', function () {
     })->with([
         'POST disable endpoint' => ['POST', '/cloudflare-tunnel/disable', []],
         'PATCH is_cloudflare_tunnel false' => ['PATCH', '/cloudflare-tunnel', ['is_cloudflare_tunnel' => false]],
+    ]);
+
+    test('disabling twice changes nothing the second time', function (string $method, string $uri, array $body) {
+        $url = "/api/v1/servers/{$this->server->uuid}{$uri}";
+        $this->withHeaders(parDApiHeaders())->json($method, $url, $body)->assertOk();
+        $commands = 0;
+        Process::fake(function () use (&$commands) {
+            $commands++;
+
+            return Process::result();
+        });
+
+        $this->withHeaders(parDApiHeaders())->json($method, $url, $body)
+            ->assertOk()
+            ->assertJsonPath('ip', '203.0.113.20')
+            ->assertJsonPath('warnings', []);
+
+        expect($this->server->fresh()->ip)->toBe('203.0.113.20')->and($commands)->toBe(0);
+    })->with([
+        'POST disable endpoint' => ['POST', '/cloudflare-tunnel/disable', []],
+        'PATCH is_cloudflare_tunnel false' => ['PATCH', '/cloudflare-tunnel', ['is_cloudflare_tunnel' => false]],
+    ]);
+
+    test('disabling returns the parts that stay at Cloudflare and writes one audit event', function (string $method, string $uri, array $body) {
+        $this->cloudflareToken->delete();
+        AuditEvent::query()->delete();
+
+        $warnings = $this->withHeaders(parDApiHeaders())
+            ->json($method, "/api/v1/servers/{$this->server->uuid}{$uri}", $body)
+            ->assertOk()
+            ->json('warnings');
+
+        expect(implode("\n", $warnings))->toContain('The Cloudflare token of the tunnel no longer exists. Delete the tunnel')
+            ->not->toContain('<')
+            ->and(AuditEvent::query()->where('event', 'like', '%cloudflare_tunnel%')->pluck('event')->all())->toBe(['api.server.cloudflare_tunnel.disabled']);
+    })->with([
+        'POST disable endpoint' => ['POST', '/cloudflare-tunnel/disable', []],
+        'PATCH is_cloudflare_tunnel false' => ['PATCH', '/cloudflare-tunnel', ['is_cloudflare_tunnel' => false]],
+    ]);
+
+    test('enabling is refused for a transferred server', function (string $method, string $uri, array $body) {
+        $this->server->settings->forceFill(['is_cloudflare_tunnel' => false])->saveQuietly();
+        $this->server->forceFill(['server_metadata' => ['transfer' => ['status' => 'transferred']]])->saveQuietly();
+
+        $this->withHeaders(parDApiHeaders())
+            ->json($method, "/api/v1/servers/{$this->server->uuid}{$uri}", $body)
+            ->assertUnprocessable();
+
+        expect((bool) $this->server->settings()->value('is_cloudflare_tunnel'))->toBeFalse();
+    })->with([
+        'POST enable endpoint' => ['POST', '/cloudflare-tunnel/enable', []],
+        'PATCH is_cloudflare_tunnel true' => ['PATCH', '/cloudflare-tunnel', ['is_cloudflare_tunnel' => true]],
     ]);
 
     test('POST disable and PATCH false refuse a transferred server and keep the tunnel', function (string $method, string $uri, array $body) {

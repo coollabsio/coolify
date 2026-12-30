@@ -7495,7 +7495,7 @@
                     "Applications"
                 ],
                 "summary": "Remove Destination",
-                "description": "Detach an additional destination from an application.",
+                "description": "Stop the application on the server of an additional destination and detach the destination. When the server does not respond, the destination is detached and `warnings` tells that the containers may still run.",
                 "operationId": "remove-application-destination",
                 "parameters": [
                     {
@@ -21186,7 +21186,7 @@
                     "Servers"
                 ],
                 "summary": "Update Cloudflare Tunnel settings",
-                "description": "Update Cloudflare Tunnel settings for a server. Setting is_cloudflare_tunnel to false removes the cloudflared container, managed DNS records, and the tunnel, and restores ip_previous when available. Enabling the setting does not run remote cloudflared configuration; use the enable action. Setting it to false needs a token with the deploy permission.",
+                "description": "Update Cloudflare Tunnel settings for a server. Setting is_cloudflare_tunnel to false removes the cloudflared container, managed DNS records, and the tunnel, and restores ip_previous when available. Enabling the setting does not run remote cloudflared configuration; use the enable action. Setting it to false needs a token with the deploy permission, and `warnings` lists the parts that Coolify could not remove.",
                 "operationId": "update-server-cloudflare-tunnel",
                 "parameters": [
                     {
@@ -21287,7 +21287,7 @@
                     "Servers"
                 ],
                 "summary": "Disable Cloudflare Tunnel",
-                "description": "Disable Cloudflare Tunnel: remove the cloudflared container, managed DNS records, and the tunnel, clear the tunnel ID, and restore ip_previous when available. Needs a token with the deploy permission.",
+                "description": "Disable Cloudflare Tunnel: remove the cloudflared container, managed DNS records, and the tunnel, clear the tunnel ID, and restore ip_previous when available. Needs a token with the deploy permission. `warnings` lists the parts that Coolify could not remove.",
                 "operationId": "disable-server-cloudflare-tunnel",
                 "parameters": [
                     {

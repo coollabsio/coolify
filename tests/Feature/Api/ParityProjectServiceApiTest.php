@@ -260,15 +260,77 @@ describe('PATCH /api/v1/notifications/*', function () {
             ->and((bool) $settings->resend_enabled)->toBeFalse();
     });
 
-    test('rejects enabling Resend when SMTP is already enabled', function () {
+    test('turns SMTP off when Resend is enabled', function () {
         $this->team->emailNotificationSettings->update(['smtp_enabled' => true]);
 
-        $response = $this->withHeaders(parGHeaders($this->bearerToken))
-            ->patchJson('/api/v1/notifications/email', ['resend_enabled' => true]);
+        $this->withHeaders(parGHeaders($this->bearerToken))
+            ->patchJson('/api/v1/notifications/email', [
+                'resend_enabled' => true,
+                'resend_api_key' => 're_123',
+                'resend_from_address' => 'par-g@example.com',
+                'resend_from_name' => 'Par G',
+            ])
+            ->assertSuccessful();
 
-        $response->assertUnprocessable()->assertJsonValidationErrors(['smtp_enabled', 'resend_enabled']);
         $settings = $this->team->emailNotificationSettings->fresh();
-        expect((bool) $settings->smtp_enabled)->toBeTrue()
-            ->and((bool) $settings->resend_enabled)->toBeFalse();
+        expect((bool) $settings->smtp_enabled)->toBeFalse()
+            ->and((bool) $settings->resend_enabled)->toBeTrue();
     });
+
+    test('rejects enabling an email provider without its settings', function (string $field, array $requiredFields) {
+        $this->withHeaders(parGHeaders($this->bearerToken))
+            ->patchJson('/api/v1/notifications/email', [$field => true])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors($requiredFields);
+
+        expect((bool) $this->team->emailNotificationSettings->fresh()->{$field})->toBeFalse();
+    })->with([
+        'smtp' => ['smtp_enabled', ['smtp_from_address', 'smtp_from_name', 'smtp_host', 'smtp_port', 'smtp_encryption']],
+        'resend' => ['resend_enabled', ['resend_api_key', 'resend_from_address', 'resend_from_name']],
+    ]);
+
+    test('still changes an event of a channel that an older version stored incomplete', function (string $channel, array $stored, string $event) {
+        $this->team->{$channel.'NotificationSettings'}->update($stored);
+
+        $this->withHeaders(parGHeaders($this->bearerToken))
+            ->patchJson("/api/v1/notifications/{$channel}", [$event => true])
+            ->assertSuccessful()
+            ->assertJsonPath($event, true);
+    })->with([
+        'both email providers' => ['email', ['smtp_enabled' => true, 'resend_enabled' => true], 'deployment_success_email_notifications'],
+        'discord without a URL' => ['discord', ['discord_enabled' => true], 'deployment_success_discord_notifications'],
+    ]);
+
+    test('rejects a new Gotify URL without a token, because the token belongs to the old URL', function () {
+        $this->team->gotifyNotificationSettings()->firstOrCreate(['team_id' => $this->team->id])
+            ->update(['gotify_enabled' => true, 'gotify_url' => 'https://gotify-old.example.com', 'gotify_token' => 'old-token']);
+
+        $this->withHeaders(parGHeaders($this->bearerToken))
+            ->patchJson('/api/v1/notifications/gotify', ['gotify_url' => 'https://gotify-new.example.com'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('gotify_token');
+
+        $settings = $this->team->gotifyNotificationSettings()->sole();
+        expect($settings->gotify_url)->toBe('https://gotify-old.example.com')
+            ->and($settings->gotify_token)->toBe('old-token');
+    });
+});
+
+test('removing a destination of a server that does not respond returns a warning', function () {
+    $otherServer = Server::factory()->create(['team_id' => $this->team->id, 'name' => 'par-g-offline']);
+    $otherServer->settings()->update(['is_reachable' => false]);
+    $otherDestination = StandaloneDocker::where('server_id', $otherServer->id)->firstOrFail();
+    $application = Application::factory()->create([
+        'environment_id' => $this->environment->id,
+        'destination_id' => $this->destination->id,
+        'destination_type' => StandaloneDocker::class,
+    ]);
+    $application->additional_networks()->attach($otherDestination->id, ['server_id' => $otherServer->id]);
+
+    $this->withHeaders(parGHeaders($this->bearerToken))
+        ->deleteJson("/api/v1/applications/{$application->uuid}/destinations/{$otherDestination->uuid}")
+        ->assertOk()
+        ->assertJsonPath('warnings', ['Server par-g-offline does not respond, so the containers of this application may still run there.']);
+
+    expect($application->additional_networks()->count())->toBe(0);
 });

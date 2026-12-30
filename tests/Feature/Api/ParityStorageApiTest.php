@@ -267,3 +267,31 @@ describe('finding 38: file storage update follows the UI rules', function () {
         Bus::assertDispatched(ServerStorageSaveJob::class);
     })->with(['application', 'database', 'service']);
 });
+
+test('a client can send the stored content and mount path of a file storage again', function (string $type, array $attributes) {
+    [$url, $resource] = ($this->storageTarget)($type);
+    $file = LocalFileVolume::withoutEvents(fn () => LocalFileVolume::forceCreate([
+        'uuid' => (string) Str::uuid(),
+        'fs_path' => '/tmp/par-e-same',
+        'mount_path' => '/app/a&b',
+        'resource_id' => $resource->id,
+        'resource_type' => $resource->getMorphClass(),
+        ...$attributes,
+    ]));
+
+    $this->withToken($this->bearerToken)
+        ->patchJson($url, [
+            'uuid' => $file->uuid,
+            'type' => 'file',
+            'content' => $file->content,
+            'mount_path' => '/app/a&b',
+            'is_preview_suffix_enabled' => false,
+        ])
+        ->assertOk();
+
+    expect((bool) $file->refresh()->is_preview_suffix_enabled)->toBeFalse()
+        ->and($file->mount_path)->toBe('/app/a&b');
+})->with(['application', 'database', 'service'])->with([
+    'directory' => [['is_directory' => true, 'content' => null]],
+    'host file' => [['is_directory' => false, 'is_host_file' => true, 'content' => null]],
+]);

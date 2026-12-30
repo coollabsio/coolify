@@ -4291,19 +4291,20 @@ class ApplicationsController extends Controller
         }
 
         $applicationSettings = $this->applicationSettingsFromRequest($request);
+        // Coolify always generates the labels of a Compose application. Labels in the same request can contain the new domains.
+        // A request that turns off the label management can still set the domains, and keeps the custom labels.
         $labelsWritable = ! $application->settings->is_container_label_readonly_enabled
-            && ! ($applicationSettings['is_container_label_readonly_enabled'] ?? false);
+            && ! ($applicationSettings['is_container_label_readonly_enabled'] ?? false)
+            && $request->input('build_pack', $application->build_pack) !== 'dockercompose'
+            && ! $request->has('custom_labels');
+        $writableLabelsMessage = 'Domains cannot be edited while container labels are writable. Set domains in the Labels section on General.';
         // A client can send the stored domains again.
         $changesDomains = $request->has('domains') && (! is_string($request->domains ?? '')
             || ValidationPatterns::normalizeApplicationDomains($request->domains) !== ValidationPatterns::normalizeApplicationDomains($application->fqdn));
-        $changedDomainFields = array_keys(array_filter([
-            'domains' => $changesDomains,
-            'docker_compose_domains' => $request->has('docker_compose_domains'),
-        ]));
-        if ($labelsWritable && $changedDomainFields !== []) {
+        if ($labelsWritable && $changesDomains) {
             return response()->json([
                 'message' => 'Validation failed.',
-                'errors' => array_fill_keys($changedDomainFields, ['Domains cannot be edited while container labels are writable. Set domains in the Labels section on General.']),
+                'errors' => ['domains' => [$writableLabelsMessage]],
             ], 422);
         }
         if ($prefixValidation = $this->containerNamePrefixValidationResponse($applicationSettings, $application->destination->server, $application)) {
@@ -4401,9 +4402,11 @@ class ApplicationsController extends Controller
         }
 
         $redirectPairedFqdn = null;
-        $redirect = $request->input('redirect');
-        if (in_array($redirect, ['www', 'non-www'], true)) {
-            if ($application->build_pack === 'dockercompose') {
+        $redirect = $request->input('redirect', $application->redirect);
+        $redirectChanged = $redirect !== $application->redirect;
+        $isCompose = $application->build_pack === 'dockercompose';
+        if (in_array($redirect, ['www', 'non-www'], true) && ($redirectChanged || ($changesDomains && ! $isCompose))) {
+            if ($isCompose) {
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => ['redirect' => ['Set the redirect direction per compose service.']],
@@ -4416,6 +4419,12 @@ class ApplicationsController extends Controller
             $pairedDomainString = ValidationPatterns::normalizeApplicationDomains(implode(',', $pairedDomains));
             $addedDomains = array_values(array_diff($pairedDomains, $baseDomains));
             if ($addedDomains !== []) {
+                if ($labelsWritable) {
+                    return response()->json([
+                        'message' => 'Validation failed.',
+                        'errors' => ['redirect' => [$writableLabelsMessage]],
+                    ], 422);
+                }
                 $errors = ValidationPatterns::validateApplicationDomains($pairedDomainString ?? '');
                 if ($errors !== []) {
                     return response()->json([
@@ -4453,7 +4462,7 @@ class ApplicationsController extends Controller
                 $addresses->address,
                 $addresses->configured,
             );
-            if ($message !== null) {
+            if ($redirectChanged && $message !== null) {
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => ['redirect' => [$message]],
@@ -4668,6 +4677,12 @@ class ApplicationsController extends Controller
             if ($requestHasNoindexDomains) {
                 // Must run after fqdn is filled: flags are kept only for domains the app still has.
                 $application->setNoindexDomains($request->input('noindex_domains') ?? []);
+            }
+            if ($application->isDirty('fqdn') && $application->build_pack !== 'dockercompose') {
+                // The model does the same on save, but the labels below need the port of each domain now.
+                $normalizedDomains = DomainPortOverrides::normalize($application->fqdn, $application->domain_port_overrides);
+                $application->fqdn = $normalizedDomains['fqdn'];
+                $application->domain_port_overrides = $normalizedDomains['overrides'];
             }
             if ($application->settings->is_container_label_readonly_enabled && ($requestHasDomains || $requestHasNoindexDomains || $requestHasHttpBasicAuth || $forceHttpsChanged || $application->isDirty(['fqdn', 'ports_exposes', 'redirect', 'replicas', 'load_balancer_strategy', 'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age', 'ip_allowlist'])) && $server->isProxyShouldRun()) {
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
@@ -5120,53 +5135,56 @@ class ApplicationsController extends Controller
             }
         }
         $returnedEnvs = collect();
-        foreach ($bulk_data as $item) {
-            $is_preview = $item->get('is_preview') ?? false;
-            $is_literal = $item->get('is_literal') ?? false;
-            $is_multi_line = $item->get('is_multiline') ?? false;
-            $is_shown_once = $item->get('is_shown_once') ?? false;
-            $key = str($item->get('key'))->trim()->replace(' ', '_')->value;
-            $findVariable = fn () => ($is_preview ? $application->environment_variables_preview() : $application->environment_variables())
-                ->where('key', $key)
-                ->first();
-            $env = $findVariable();
-            if (! $env) {
-                $env = $application->environment_variables()->make([
-                    'key' => $item->get('key'),
-                    'value' => $item->get('value'),
-                    'is_preview' => $is_preview,
-                    'is_literal' => $is_literal,
-                    'is_multiline' => $is_multi_line,
-                    'is_shown_once' => $is_shown_once,
-                    'is_runtime' => $item->get('is_runtime', true),
-                    'is_buildtime' => $item->get('is_buildtime', true),
-                    'comment' => $item->get('comment'),
-                    'compose_services' => $item->get('compose_services'),
-                    'resourceable_type' => get_class($application),
-                    'resourceable_id' => $application->id,
-                ]);
-                if (! $is_preview) {
-                    $env->copyValueToPreview = is_null($item->get('copy_value_to_preview'))
-                        ? null
-                        : (bool) $item->get('copy_value_to_preview');
-                }
-                try {
-                    $env->save();
-                    $returnedEnvs->push($this->removeSensitiveData($env));
+        DB::transaction(function () use ($application, $bulk_data, $returnedEnvs): void {
+            foreach ($bulk_data as $item) {
+                $is_preview = $item->get('is_preview') ?? false;
+                $is_literal = $item->get('is_literal') ?? false;
+                $is_multi_line = $item->get('is_multiline') ?? false;
+                $is_shown_once = $item->get('is_shown_once') ?? false;
+                $key = str($item->get('key'))->trim()->replace(' ', '_')->value;
+                $findVariable = fn () => ($is_preview ? $application->environment_variables_preview() : $application->environment_variables())
+                    ->where('key', $key)
+                    ->first();
+                $env = $findVariable();
+                if (! $env) {
+                    $env = $application->environment_variables()->make([
+                        'key' => $item->get('key'),
+                        'value' => $item->get('value'),
+                        'is_preview' => $is_preview,
+                        'is_literal' => $is_literal,
+                        'is_multiline' => $is_multi_line,
+                        'is_shown_once' => $is_shown_once,
+                        'is_runtime' => $item->get('is_runtime', true),
+                        'is_buildtime' => $item->get('is_buildtime', true),
+                        'comment' => $item->get('comment'),
+                        'compose_services' => $item->get('compose_services'),
+                        'resourceable_type' => get_class($application),
+                        'resourceable_id' => $application->id,
+                    ]);
+                    if (! $is_preview) {
+                        $env->copyValueToPreview = is_null($item->get('copy_value_to_preview'))
+                            ? null
+                            : (bool) $item->get('copy_value_to_preview');
+                    }
+                    try {
+                        // In the transaction, a savepoint keeps a failed insert from stopping the rest of a PostgreSQL transaction.
+                        EnvironmentVariable::query()->withSavepointIfNeeded(fn () => $env->save());
+                        $returnedEnvs->push($this->removeSensitiveData($env));
 
-                    continue;
-                } catch (UniqueConstraintViolationException) {
-                    // Another request added the key after the check above, so update its variable.
-                    $env = $findVariable();
+                        continue;
+                    } catch (UniqueConstraintViolationException) {
+                        // Another request added the key after the check above, so update its variable.
+                        $env = $findVariable();
+                    }
                 }
+                if ($item->has('value')) {
+                    $env->value = $item->get('value');
+                }
+                $env->fill($item->only(['is_literal', 'is_multiline', 'is_shown_once', 'is_runtime', 'is_buildtime', 'comment', 'compose_services'])->all());
+                $env->save();
+                $returnedEnvs->push($this->removeSensitiveData($env));
             }
-            if ($item->has('value')) {
-                $env->value = $item->get('value');
-            }
-            $env->fill($item->only(['is_literal', 'is_multiline', 'is_shown_once', 'is_runtime', 'is_buildtime', 'comment', 'compose_services'])->all());
-            $env->save();
-            $returnedEnvs->push($this->removeSensitiveData($env));
-        }
+        });
 
         auditLog('api.application.env_bulk_upserted', [
             'team_id' => $teamId,
@@ -6315,25 +6333,22 @@ class ApplicationsController extends Controller
             }
         }
 
-        if (! $isReadOnly && $request->type === 'file') {
-            if ($request->has('mount_path')) {
-                try {
-                    $fileMountPath = validateFileMountPath((string) $request->mount_path, $storage->is_host_file ? 'host file destination path' : 'file storage path');
-                } catch (\Throwable $e) {
-                    return response()->json([
-                        'message' => 'Validation failed.',
-                        'errors' => ['mount_path' => [$e->getMessage()]],
-                    ], 422);
-                }
+        if (! $isReadOnly && $request->type === 'file' && $request->has('mount_path') && $request->mount_path !== $storage->mount_path) {
+            try {
+                $fileMountPath = validateFileMountPath((string) $request->mount_path, $storage->is_host_file ? 'host file destination path' : 'file storage path');
+            } catch (\Throwable $e) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['mount_path' => [$e->getMessage()]],
+                ], 422);
             }
-
         }
 
         if (! $isReadOnly && ($forbidden = $this->contentChangeForbiddenResponse($request, $storage))) {
             return $forbidden;
         }
 
-        if (! $isReadOnly && $request->type === 'file' && $request->has('content')) {
+        if (! $isReadOnly && $request->type === 'file' && $request->has('content') && $request->input('content') !== $storage->content) {
             $contentError = $storage->is_directory
                 ? 'Directory mounts do not have file content.'
                 : FileStorageMount::editBlockedReason($storage);
@@ -7446,7 +7461,7 @@ class ApplicationsController extends Controller
 
     #[OA\Delete(
         summary: 'Remove Destination',
-        description: 'Detach an additional destination from an application.',
+        description: 'Stop the application on the server of an additional destination and detach the destination. When the server does not respond, the destination is detached and `warnings` tells that the containers may still run.',
         path: '/applications/{uuid}/destinations/{destination_uuid}',
         operationId: 'remove-application-destination',
         security: [['bearerAuth' => []]],
@@ -7491,7 +7506,7 @@ class ApplicationsController extends Controller
             return response()->json(['message' => 'Destination not found.'], 404);
         }
 
-        ResourceServerOperations::for($application)->remove($destination->id, (int) $attached->pivot->server_id);
+        $notice = ResourceServerOperations::for($application)->remove($destination->id, (int) $attached->pivot->server_id);
 
         auditLog('api.application.destination_removed', [
             'team_id' => $teamId,
@@ -7499,7 +7514,10 @@ class ApplicationsController extends Controller
             'destination_uuid' => $destination->uuid,
         ]);
 
-        return response()->json(['message' => 'Destination detached.']);
+        return response()->json([
+            'message' => 'Destination detached.',
+            'warnings' => $notice === null ? [] : [$notice[1]],
+        ]);
     }
 
     #[OA\Post(

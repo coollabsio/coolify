@@ -3,4 +3,4 @@ type: fixed
 ---
 Notification channels that the API could enable without their settings
 
-- The API also refuses SMTP and Resend at the same time
+- Enabling SMTP turns Resend off, and enabling Resend turns SMTP off, the same as the UI

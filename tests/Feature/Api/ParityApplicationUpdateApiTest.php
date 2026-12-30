@@ -253,3 +253,97 @@ test('PATCH clears pre and post deployment command containers with null or an em
     'null' => [null],
     'empty string' => [''],
 ]);
+
+test('PATCH refuses an empty CPU limit', function (string $field, mixed $value) {
+    $before = $this->application->fresh()->{$field};
+
+    $this->withHeaders(parityAHeaders($this->bearerToken))
+        ->patchJson("/api/v1/applications/{$this->application->uuid}", [$field => $value])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors($field);
+
+    expect($this->application->fresh()->{$field})->toBe($before);
+})->with([
+    'null cpus' => ['limits_cpus', null],
+    'null cpu shares' => ['limits_cpu_shares', null],
+]);
+
+test('PATCH accepts the Docker memory formats that older clients send', function (string $field, string $value) {
+    $this->withHeaders(parityAHeaders($this->bearerToken))
+        ->patchJson("/api/v1/applications/{$this->application->uuid}", [$field => $value])
+        ->assertOk();
+
+    expect($this->application->fresh()->{$field})->toBe($value);
+})->with([
+    'decimal value' => ['limits_memory', '1.5g'],
+    'two letter unit' => ['limits_memory', '512mb'],
+    'unlimited swap' => ['limits_memory_swap', '-1'],
+]);
+
+test('PATCH www redirect routes the added domain to the port of the stored domain', function () {
+    $this->application->update(['fqdn' => 'https://par-a.example.com:3000']);
+
+    $this->withHeaders(parityAHeaders($this->bearerToken))
+        ->patchJson("/api/v1/applications/{$this->application->uuid}", ['redirect' => 'www'])
+        ->assertOk();
+
+    preg_match_all('/loadbalancer\.server\.port=(\d+)/', (string) $this->application->fresh()->parseContainerLabels(), $ports);
+    expect(array_unique($ports[1]))->toBe(['3000']);
+});
+
+test('PATCH domains adds the second domain for a stored redirect', function () {
+    $this->application->update(['redirect' => 'www', 'fqdn' => 'https://par-a.example.com,https://www.par-a.example.com']);
+
+    $this->withHeaders(parityAHeaders($this->bearerToken))
+        ->patchJson("/api/v1/applications/{$this->application->uuid}", ['domains' => 'https://par-a-new.example.com'])
+        ->assertOk();
+
+    expect(explode(',', (string) $this->application->fresh()->fqdn))
+        ->toEqualCanonicalizing(['https://par-a-new.example.com', 'https://www.par-a-new.example.com']);
+});
+
+test('PATCH keeps the domains when a client sends the stored redirect again', function () {
+    $this->application->update(['redirect' => 'www', 'fqdn' => 'https://par-a.example.com']);
+
+    $this->withHeaders(parityAHeaders($this->bearerToken))
+        ->patchJson("/api/v1/applications/{$this->application->uuid}", ['redirect' => 'www', 'description' => 'changed'])
+        ->assertOk();
+
+    expect($this->application->fresh())->fqdn->toBe('https://par-a.example.com')->description->toBe('changed');
+});
+
+test('PATCH clears the domains of an application with a stored redirect', function () {
+    $this->application->update(['redirect' => 'www']);
+
+    $this->withHeaders(parityAHeaders($this->bearerToken))
+        ->patchJson("/api/v1/applications/{$this->application->uuid}", ['domains' => null])
+        ->assertOk();
+
+    expect($this->application->fresh()->fqdn)->toBeNull();
+});
+
+test('PATCH refuses a change that leaves writable labels without the new domain', function (array $body, string $field, bool $writable) {
+    $this->application->settings->update(['is_container_label_readonly_enabled' => ! $writable]);
+
+    $this->withHeaders(parityAHeaders($this->bearerToken))
+        ->patchJson("/api/v1/applications/{$this->application->uuid}", $body)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors($field);
+
+    expect($this->application->fresh()->fqdn)->toBe('https://par-a.example.com');
+})->with([
+    'domains with the stored label setting' => [['domains' => 'https://par-a-new.example.com', 'is_container_label_readonly_enabled' => false], 'domains', true],
+    'redirect that adds a domain' => [['redirect' => 'www'], 'redirect', true],
+]);
+
+test('PATCH changes the domains of a Compose application with writable labels', function () {
+    $compose = "services:\n  web:\n    image: nginx:alpine\n";
+    $this->application->update(['build_pack' => 'dockercompose', 'fqdn' => null, 'docker_compose_raw' => $compose, 'docker_compose' => $compose]);
+    $this->application->settings->update(['is_container_label_readonly_enabled' => false]);
+
+    $this->withHeaders(parityAHeaders($this->bearerToken))
+        ->patchJson("/api/v1/applications/{$this->application->uuid}", ['docker_compose_domains' => [['name' => 'web', 'domain' => 'https://par-a-web.example.com']]])
+        ->assertOk();
+
+    expect((string) $this->application->fresh()->docker_compose_domains)->toContain('par-a-web.example.com');
+});

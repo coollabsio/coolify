@@ -82,7 +82,7 @@ class ServerCloudflareTunnelController extends Controller
 
     #[OA\Patch(
         summary: 'Update Cloudflare Tunnel settings',
-        description: 'Update Cloudflare Tunnel settings for a server. Setting is_cloudflare_tunnel to false removes the cloudflared container, managed DNS records, and the tunnel, and restores ip_previous when available. Enabling the setting does not run remote cloudflared configuration; use the enable action. Setting it to false needs a token with the deploy permission.',
+        description: 'Update Cloudflare Tunnel settings for a server. Setting is_cloudflare_tunnel to false removes the cloudflared container, managed DNS records, and the tunnel, and restores ip_previous when available. Enabling the setting does not run remote cloudflared configuration; use the enable action. Setting it to false needs a token with the deploy permission, and `warnings` lists the parts that Coolify could not remove.',
         path: '/servers/{uuid}/cloudflare-tunnel',
         operationId: 'update-server-cloudflare-tunnel',
         security: [['bearerAuth' => []]],
@@ -146,26 +146,27 @@ class ServerCloudflareTunnelController extends Controller
             ], 422);
         }
 
-        $enabled = $request->boolean('is_cloudflare_tunnel');
-        if (! $enabled) {
-            if ($forbidden = $this->deployAbilityForbiddenResponse($request, self::DISABLE_NEEDS_DEPLOY)) {
-                return $forbidden;
-            }
-            try {
-                DisableCloudflareTunnel::make()->handle($server, app(CloudflareTunnelService::class));
-            } catch (\RuntimeException $e) {
-                return response()->json(['message' => $e->getMessage()], 422);
-            }
-        } else {
-            $server->settings->is_cloudflare_tunnel = true;
-            $server->settings->save();
+        if (! $request->boolean('is_cloudflare_tunnel')) {
+            $result = $this->disableTunnel($request, $server);
+
+            return $result instanceof JsonResponse
+                ? $result
+                : response()->json([...$this->transform($server->refresh()), 'warnings' => $result]);
         }
+
+        try {
+            $server->assertNotTransferredAway();
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+        $server->settings->is_cloudflare_tunnel = true;
+        $server->settings->save();
 
         auditLog('api.server.cloudflare_tunnel.updated', [
             'team_id' => $teamId,
             'server_uuid' => $server->uuid,
             'server_name' => $server->name,
-            'is_cloudflare_tunnel' => $enabled,
+            'is_cloudflare_tunnel' => true,
         ]);
 
         return response()->json($this->transform($server->refresh()));
@@ -207,6 +208,12 @@ class ServerCloudflareTunnelController extends Controller
             return response()->json(['message' => 'Cloudflare Tunnel cannot be configured on the localhost server.'], 422);
         }
 
+        try {
+            $server->assertNotTransferredAway();
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
         $server->settings->is_cloudflare_tunnel = true;
         $server->settings->save();
 
@@ -224,7 +231,7 @@ class ServerCloudflareTunnelController extends Controller
 
     #[OA\Post(
         summary: 'Disable Cloudflare Tunnel',
-        description: 'Disable Cloudflare Tunnel: remove the cloudflared container, managed DNS records, and the tunnel, clear the tunnel ID, and restore ip_previous when available. Needs a token with the deploy permission.',
+        description: 'Disable Cloudflare Tunnel: remove the cloudflared container, managed DNS records, and the tunnel, clear the tunnel ID, and restore ip_previous when available. Needs a token with the deploy permission. `warnings` lists the parts that Coolify could not remove.',
         path: '/servers/{uuid}/cloudflare-tunnel/disable',
         operationId: 'disable-server-cloudflare-tunnel',
         security: [['bearerAuth' => []]],
@@ -258,33 +265,51 @@ class ServerCloudflareTunnelController extends Controller
             return response()->json(['message' => 'Cloudflare Tunnel cannot be configured on the localhost server.'], 422);
         }
 
+        $previousIp = $server->ip;
+        $warnings = $this->disableTunnel($request, $server);
+        if ($warnings instanceof JsonResponse) {
+            return $warnings;
+        }
+        $server->refresh();
+
+        return response()->json([
+            'message' => $server->ip === $previousIp
+                ? 'Cloudflare Tunnel disabled.'
+                : 'Cloudflare Tunnel disabled. Server IP restored to its previous IP address.',
+            ...$this->transform($server),
+            'warnings' => $warnings,
+        ]);
+    }
+
+    /**
+     * Disables the tunnel like the UI. Does nothing when the server has no tunnel, so a client can repeat the request.
+     *
+     * @return JsonResponse|list<string> the error response, or the warnings about parts that stay
+     */
+    private function disableTunnel(Request $request, Server $server): JsonResponse|array
+    {
+        if (! $server->settings->is_cloudflare_tunnel && blank($server->settings->cloudflare_tunnel_id)) {
+            return [];
+        }
         if ($forbidden = $this->deployAbilityForbiddenResponse($request, self::DISABLE_NEEDS_DEPLOY)) {
             return $forbidden;
         }
 
-        $hadPreviousIp = filled($server->ip_previous);
         try {
-            DisableCloudflareTunnel::make()->handle($server, app(CloudflareTunnelService::class));
+            $toasts = DisableCloudflareTunnel::make()->handle(
+                $server,
+                app(CloudflareTunnelService::class),
+                auditEvent: 'api.server.cloudflare_tunnel.disabled',
+            );
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
-        $message = 'Cloudflare Tunnel disabled.';
-        if ($hadPreviousIp) {
-            $message .= ' Server IP restored to its previous IP address.';
-        } else {
-            $message .= ' Action required: Update the server IP address to its real IP address if needed.';
-        }
-
-        auditLog('api.server.cloudflare_tunnel.disabled', [
-            'team_id' => $teamId,
-            'server_uuid' => $server->uuid,
-            'server_name' => $server->name,
-        ]);
-
-        return response()->json([
-            'message' => $message,
-            ...$this->transform($server->refresh()),
-        ]);
+        // The messages are HTML for the UI.
+        return collect($toasts)
+            ->filter(fn (array $toast): bool => $toast[0] === 'warning')
+            ->map(fn (array $toast): string => html_entity_decode(strip_tags(preg_replace('/(<br\s*\/?>)+/i', ' ', $toast[1])), ENT_QUOTES))
+            ->values()
+            ->all();
     }
 }

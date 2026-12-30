@@ -11,7 +11,9 @@ use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -107,7 +109,24 @@ test('a create that loses the race to another request gets 409', function (strin
 
 test('an application bulk upsert that loses the race updates the variable of the other request', function (bool $isPreview) {
     $resource = ($this->makeResource)('application');
-    ($this->addCompetingVariableBeforeInsert)($resource, $isPreview);
+    // The row of the other request is committed on its own connection, so a rollback to the savepoint of this request
+    // must not remove it. Add it after the lookup in the transaction, before the savepoint starts.
+    $testLevel = DB::transactionLevel();
+    $added = false;
+    DB::listen(function (QueryExecuted $query) use (&$added, $testLevel, $resource, $isPreview) {
+        if ($added || DB::transactionLevel() !== $testLevel + 1 || ! str_starts_with($query->sql, 'select') || ! in_array('DUP_0', $query->bindings, true)) {
+            return;
+        }
+        $added = true;
+        (new EnvironmentVariable)->forceFill([
+            'uuid' => new_public_id(),
+            'key' => 'DUP_0',
+            'value' => 'from-other-request',
+            'resourceable_type' => $resource->getMorphClass(),
+            'resourceable_id' => $resource->id,
+            'is_preview' => $isPreview,
+        ])->saveQuietly();
+    });
 
     $this->withHeaders($this->headers)
         ->patchJson("/api/v1/applications/{$resource->uuid}/envs/bulk", [
@@ -116,10 +135,11 @@ test('an application bulk upsert that loses the race updates the variable of the
         ->assertStatus(201)
         ->assertJsonFragment(['key' => 'DUP_0']);
 
-    expect(EnvironmentVariable::where('resourceable_id', $resource->id)
-        ->where('resourceable_type', $resource->getMorphClass())
-        ->where('key', 'DUP_0')
-        ->get()->map(fn ($variable) => [$variable->value, (bool) $variable->is_preview])->all())
+    expect($added)->toBeTrue()
+        ->and(EnvironmentVariable::where('resourceable_id', $resource->id)
+            ->where('resourceable_type', $resource->getMorphClass())
+            ->where('key', 'DUP_0')
+            ->get()->map(fn ($variable) => [$variable->value, (bool) $variable->is_preview])->all())
         ->toBe([['from-bulk', $isPreview]]);
 })->with([
     'production' => [false],

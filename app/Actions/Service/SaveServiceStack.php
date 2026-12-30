@@ -41,8 +41,9 @@ class SaveServiceStack
         });
         // Refresh and write files after a successful commit
         $service->refresh();
-        $service->saveComposeConfigs();
+        // Before the write over SSH: that fails when the server does not respond, and the domains are saved already.
         app(ResourceDnsRecords::class)->queueDomainChanges($service, $previousHostnames);
+        $service->saveComposeConfigs();
     }
 
     /**

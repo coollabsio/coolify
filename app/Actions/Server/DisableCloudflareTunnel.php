@@ -19,9 +19,10 @@ class DisableCloudflareTunnel
      * @param  (\Closure(string, string): mixed)|null  $onToast  Gets each toast when it happens (then it is not returned), so a
      *                                                           toast before a failing step still shows.
      * @param  (\Closure(): mixed)|null  $beforeSave  Runs right before the setting is saved.
+     * @param  string  $auditEvent  The audit event of the caller.
      * @return list<array{0: 'success'|'warning', 1: string}> the toasts, in order (the second part is HTML)
      */
-    public function handle(Server $server, CloudflareTunnelService $tunnels, ?\Closure $onToast = null, ?\Closure $beforeSave = null): array
+    public function handle(Server $server, CloudflareTunnelService $tunnels, ?\Closure $onToast = null, ?\Closure $beforeSave = null, string $auditEvent = 'ui.server.cloudflare_tunnel.disabled'): array
     {
         $server->assertNotTransferredAway();
         $toasts = [];
@@ -42,14 +43,18 @@ class DisableCloudflareTunnel
         if ($beforeSave !== null) {
             $beforeSave();
         }
+        $wasEnabled = (bool) $server->settings->is_cloudflare_tunnel;
         $server->settings->is_cloudflare_tunnel = false;
         $server->settings->save();
-        auditLog('ui.server.cloudflare_tunnel.disabled', [
+        auditLog($auditEvent, [
             'team_id' => $server->team_id,
             'server_uuid' => $server->uuid,
             'server_name' => $server->name,
         ]);
-        if ($server->ip_previous) {
+        if (! $wasEnabled) {
+            // The server never used the tunnel, so its address did not change.
+            $toast('success', 'Cloudflare Tunnel disabled.');
+        } elseif ($server->ip_previous) {
             $server->update(['ip' => $server->ip_previous]);
             $toast('success', 'Cloudflare Tunnel disabled.<br><br>Manually updated the server IP address to its previous IP address.');
         } else {

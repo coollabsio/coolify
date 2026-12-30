@@ -83,7 +83,8 @@ final class ApplicationDomains implements DomainDnsTarget
         $this->application->loadMissing(['destination.server', 'settings', 'additional_servers']);
 
         $this->isCompose = $this->application->build_pack === 'dockercompose';
-        $this->labelsAreWritable = $this->application->settings->is_container_label_readonly_enabled === false;
+        // Coolify always generates the labels of a Compose application.
+        $this->labelsAreWritable = ! $this->isCompose && $this->application->settings->is_container_label_readonly_enabled === false;
         $this->redirect = $this->application->redirect ?? 'both';
 
         $settings = instanceSettings();

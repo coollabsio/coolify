@@ -291,3 +291,59 @@ describe('bulk environment variable update validation', function () {
             ->and($application->environment_variables()->where('key', 'PAR_C_NEW')->first()?->value)->toBe('created');
     });
 });
+
+test('DELETE finds only real references to a variable in the Compose file', function (string $key, string $value, int $status) {
+    $compose = "services:\n  web:\n    image: nginx\n    environment:\n      TARGET: '{$value}'\n";
+    $service = Service::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'destination_type' => $this->destination->getMorphClass(),
+        'environment_id' => $this->environment->id,
+        'docker_compose_raw' => $compose,
+        'docker_compose' => $compose,
+    ]);
+    $env = ($this->makeVariable)($service, $key);
+
+    $this->withHeaders($this->headers)
+        ->deleteJson("/api/v1/services/{$service->uuid}/envs/{$env->uuid}")
+        ->assertStatus($status);
+
+    expect(EnvironmentVariable::whereKey($env->id)->exists())->toBe($status === 422);
+})->with([
+    'name is the start of another name' => ['DB', '$DB_HOST/x', 200],
+    'escaped dollar sign' => ['DB', '$$DB', 200],
+    'plain reference' => ['DB', '$DB/x', 422],
+    'braces' => ['DB_URL', '${DB_URL}', 422],
+    'braces with a default' => ['DB_URL', '${DB_URL:-x}', 422],
+]);
+
+test('a bulk update saves no item when the model refuses a later item', function (string $type, string $endpoint) {
+    $resource = ($this->makeResource)($type);
+    $existing = ($this->makeVariable)($resource, 'PAR_C_KNOWN', ['value' => 'old']);
+
+    $response = $this->withHeaders($this->headers)
+        ->patchJson("/api/v1/{$endpoint}/{$resource->uuid}/envs/bulk", ['data' => [
+            ['key' => 'PAR_C_KNOWN', 'value' => 'new'],
+            ['key' => 'PAR_C_NUL', 'value' => "a\0b"],
+        ]]);
+
+    expect($response->status())->toBeGreaterThanOrEqual(400)
+        ->and($existing->fresh()->value)->toBe('old');
+})->with([
+    'application' => ['application', 'applications'],
+    'service' => ['service', 'services'],
+    'database' => ['database', 'databases'],
+]);
+
+test('the API cannot create a server variable with a predefined name', function (bool $rename) {
+    SharedEnvironmentVariable::where('server_id', $this->server->id)->delete();
+    $url = "/api/v1/servers/{$this->server->uuid}/envs";
+    $custom = SharedEnvironmentVariable::create(['key' => 'PAR_C_CUSTOM', 'value' => 'x', 'type' => 'server', 'server_id' => $this->server->id, 'team_id' => $this->team->id]);
+
+    $response = $rename
+        ? $this->withHeaders($this->headers)->patchJson("{$url}/{$custom->id}", ['key' => 'COOLIFY_SERVER_NAME'])
+        : $this->withHeaders($this->headers)->postJson($url, ['key' => 'COOLIFY_SERVER_NAME', 'value' => 'x']);
+
+    $response->assertStatus(422);
+    expect(SharedEnvironmentVariable::where('server_id', $this->server->id)->pluck('key')->all())->toBe(['PAR_C_CUSTOM']);
+})->with(['create' => [false], 'rename' => [true]]);
