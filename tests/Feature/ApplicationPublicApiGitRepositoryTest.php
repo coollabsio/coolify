@@ -92,3 +92,29 @@ test('a public application gets a generated domain by default', function () {
 
     expect($application->fqdn)->not->toBeEmpty();
 });
+
+test('a git protocol URL is stored unchanged without a source', function (string $repository) {
+    $application = createPublicGitApplication(['git_repository' => $repository]);
+
+    expect($application->git_repository)->toBe($repository)
+        ->and($application->source_type)->toBeNull()
+        ->and($application->source_id)->toBeNull();
+})->with([
+    'host' => 'git://git.example.com/acme/shop.git',
+    'port' => 'git://git.example.com:9418/acme/shop.git',
+    'IPv6 host' => 'git://[2001:db8::1]:9418/acme/shop.git',
+]);
+
+test('a git protocol URL that cannot be parsed is refused and creates no application', function () {
+    $this->withToken($this->bearerToken)->postJson('/api/v1/applications/public', [
+        'project_uuid' => $this->project->uuid,
+        'environment_uuid' => $this->environment->uuid,
+        'server_uuid' => $this->server->uuid,
+        'git_repository' => 'git://git.example.com:~acme/shop.git',
+        'git_branch' => 'main',
+        'build_pack' => 'static',
+        'ports_exposes' => '80',
+    ])->assertUnprocessable()->assertJsonStructure(['message', 'errors' => ['git_repository']]);
+
+    expect(Application::count())->toBe(0);
+});

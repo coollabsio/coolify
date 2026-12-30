@@ -169,6 +169,7 @@ describe('create requests', function () {
     })->with([
         'public' => ['/public', ['repository_url' => 'https://github.com/acme/web', 'git_branch' => 'main'], gitHubReplies()], 'public tree' => ['/public', ['repository_url' => 'https://github.com/acme/web/tree/main/apps/site'], gitHubReplies()],
         'public missing branch' => ['/public', ['repository_url' => 'https://github.com/acme/web/tree/missing'], gitHubReplies()], 'public other host' => ['/public', ['repository_url' => 'https://git.example.com/acme/web.git'], []],
+        'public git protocol' => ['/public', ['repository_url' => 'git://git.example.com:9418/acme/web.git'], []], 'public git protocol without a path' => ['/public', ['repository_url' => 'git://git.example.com:~acme/web.git'], []],
         'public ssh' => ['/public', ['repository_url' => 'git@github.com:acme/web.git'], gitHubReplies()], 'public empty' => ['/public', ['repository_url' => ''], []], 'public absent' => ['/public', [], []],
         'public bad' => ['/public', ['repository_url' => 'https://github.com/acme/web;id'], []], 'public lists' => ['/public', ['repository_url' => ['a'], 'rate_limit_remaining' => 'x', 'git_branch' => ['b']], []],
         'public GitLab' => ['/public', ['repository_url' => 'https://gitlab.com/acme/web/-/tree/dev/app'], []], 'public by a grant' => ['/public', ['repository_url' => 'https://github.com/acme/web'], gitHubReplies(), 'granted'],

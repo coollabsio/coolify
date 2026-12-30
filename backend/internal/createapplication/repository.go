@@ -2,6 +2,7 @@ package createapplication
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -46,7 +47,7 @@ func PublicRepository(u *apiwrite.Unit, text string) (Repository, error) {
 	if secure := gitsource.HTTPSURL(text); secure != "" {
 		text = secure
 	}
-	parsed, err := parseRepository(text)
+	parsed, err := parseRepository(text, "http", "https", "git")
 	if err != nil {
 		return out, err
 	}
@@ -67,7 +68,7 @@ func KeyRepository(u *apiwrite.Unit, text string) (Repository, error) {
 	if gitsource.HTTPSURL(text) != "" || strings.HasPrefix(text, "ssh://") {
 		return out, nil
 	}
-	parsed, err := parseRepository(text)
+	parsed, err := parseRepository(text, "http", "https", "mailto", "tel")
 	if err != nil {
 		return out, err
 	}
@@ -83,7 +84,7 @@ func KeyAddress(text string) (string, error) {
 	if !strings.Contains(text, "://") || strings.HasPrefix(text, "ssh://") {
 		return text, nil
 	}
-	parsed, err := parseRepository(text)
+	parsed, err := parseRepository(text, "http", "https", "mailto", "tel")
 	if err != nil {
 		return "", err
 	}
@@ -116,18 +117,16 @@ func ValidRepository(text string) error {
 	return nil
 }
 
-// parseRepository is Spatie\Url\Url::fromString().
-func parseRepository(text string) (phpvalue.URL, error) {
+// parseRepository is Spatie\Url\Url::fromString() with the schemes that it allows.
+func parseRepository(text string, schemes ...string) (phpvalue.URL, error) {
 	u, ok := phpvalue.ParseURL(text)
 	if !ok {
 		return u, RepositoryError("The string `" + text + "` is no valid url.")
 	}
-	switch scheme := phpvalue.ASCIILower(u.Scheme); scheme {
-	case "", "http", "https", "mailto", "tel":
-		return u, nil
-	default:
-		return u, RepositoryError("The scheme `" + scheme + "` isn't valid. It should be either `http`, `https`, `mailto`, `tel`.")
+	if scheme := phpvalue.ASCIILower(u.Scheme); scheme != "" && !slices.Contains(schemes, scheme) {
+		return u, RepositoryError("The scheme `" + scheme + "` isn't valid. It should be either `" + strings.Join(schemes, "`, `") + "`.")
 	}
+	return u, nil
 }
 
 func segment(u phpvalue.URL, n int) string {

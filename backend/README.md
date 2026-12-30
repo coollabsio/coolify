@@ -214,7 +214,6 @@ go run ./cmd/coolify api --port 8081
 - A partial reload of a page uses the team of its record for this request only. PHP changes the team of the session, also for the other tabs.
 - The words `off`, `no` and `f` turn a setting in the `.env` of Coolify off. PHP reads them as on. Go writes a line to the log for a word that is not true or false.
 - An application with a deploy key stores the SSH address of an `https://` URL, also through the API and when the repository or the key changes, and keeps the subgroups of a GitLab project. A `git://` URL is refused.
-- `POST /applications/public` answers `422` for a `git://` URL. PHP answers `500`.
 - The pages ask the Git App for the path and the ID of the repository of a new application, as the API does. PHP takes both from the form.
 - The pages generate no domain for a new Docker Compose application, as the API does. Its services have their own domains.
 - The page of a Swarm destination refuses to delete it while it has resources, as the API does.

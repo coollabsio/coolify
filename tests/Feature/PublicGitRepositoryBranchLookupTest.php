@@ -110,3 +110,12 @@ test('stops the GitHub branch lookups when the failure is not a missing branch',
     'rate limit' => 403,
     'secondary rate limit' => 429,
 ]);
+
+test('accepts a git protocol URL of another Git host', function () {
+    Livewire::test(PublicGitRepository::class, ['type' => 'public'])
+        ->set('repository_url', 'git://git.example.com/acme/shop.git')
+        ->call('loadBranch')
+        ->assertSet('branchFound', true)
+        ->assertSet('git_repository', 'git://git.example.com/acme/shop.git')
+        ->assertSet('git_source', 'other');
+});
