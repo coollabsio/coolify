@@ -44,13 +44,13 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
     use ResolvesDestination;
 
     /**
-     * model, table, create helper, internal port, default image, default volume keys, Coolify-made variables,
+     * model, table, create helper, internal port, default image, default volumes by key with their mount path, Coolify-made variables,
      * secret columns, and engine fields as [column, file path, default, JSON type].
      */
     public const TYPES = [
         'postgresql' => [
             'model' => StandalonePostgresql::class, 'table' => 'standalone_postgresqls', 'create' => 'create_standalone_postgresql',
-            'port' => 5432, 'image' => 'postgres:19-alpine', 'volumes' => ['postgres-data'], 'variables' => [],
+            'port' => 5432, 'image' => 'postgres:19-alpine', 'volumes' => ['postgres-data' => '/var/lib/postgresql'], 'variables' => [],
             'secrets' => ['postgres_password'],
             'fields' => [
                 ['postgres_user', 'credentials.user', 'postgres', 'string'],
@@ -65,7 +65,7 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
         ],
         'mysql' => [
             'model' => StandaloneMysql::class, 'table' => 'standalone_mysqls', 'create' => 'create_standalone_mysql',
-            'port' => 3306, 'image' => 'mysql:9.7', 'volumes' => ['mysql-data'], 'variables' => [],
+            'port' => 3306, 'image' => 'mysql:9.7', 'volumes' => ['mysql-data' => '/var/lib/mysql'], 'variables' => [],
             'secrets' => ['mysql_root_password', 'mysql_password'],
             'fields' => [
                 ['mysql_user', 'credentials.user', 'mysql', 'string'],
@@ -77,7 +77,7 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
         ],
         'mariadb' => [
             'model' => StandaloneMariadb::class, 'table' => 'standalone_mariadbs', 'create' => 'create_standalone_mariadb',
-            'port' => 3306, 'image' => 'mariadb:12.3', 'volumes' => ['mariadb-data'], 'variables' => [],
+            'port' => 3306, 'image' => 'mariadb:12.3', 'volumes' => ['mariadb-data' => '/var/lib/mysql'], 'variables' => [],
             'secrets' => ['mariadb_root_password', 'mariadb_password'],
             'fields' => [
                 ['mariadb_user', 'credentials.user', 'mariadb', 'string'],
@@ -88,7 +88,7 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
         ],
         'mongodb' => [
             'model' => StandaloneMongodb::class, 'table' => 'standalone_mongodbs', 'create' => 'create_standalone_mongodb',
-            'port' => 27017, 'image' => 'mongo:9', 'volumes' => ['mongodb-configdb', 'mongodb-db'], 'variables' => [],
+            'port' => 27017, 'image' => 'mongo:9', 'volumes' => ['mongodb-configdb' => '/data/configdb', 'mongodb-db' => '/data/db'], 'variables' => [],
             'secrets' => ['mongo_initdb_root_password'],
             'fields' => [
                 ['mongo_initdb_root_username', 'credentials.user', 'root', 'string'],
@@ -100,7 +100,7 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
         ],
         'redis' => [
             'model' => StandaloneRedis::class, 'table' => 'standalone_redis', 'create' => 'create_standalone_redis',
-            'port' => 6379, 'image' => 'valkey/valkey:9-alpine', 'volumes' => ['redis-data'], 'variables' => ['REDIS_PASSWORD', 'REDIS_USERNAME'],
+            'port' => 6379, 'image' => 'valkey/valkey:9-alpine', 'volumes' => ['redis-data' => '/data'], 'variables' => ['REDIS_PASSWORD', 'REDIS_USERNAME'],
             'secrets' => [],
             'fields' => [
                 ['redis_conf', 'config.file', null, 'string'],
@@ -109,7 +109,7 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
         ],
         'keydb' => [
             'model' => StandaloneKeydb::class, 'table' => 'standalone_keydbs', 'create' => 'create_standalone_keydb',
-            'port' => 6379, 'image' => 'eqalpha/keydb:latest', 'volumes' => ['keydb-data'], 'variables' => [],
+            'port' => 6379, 'image' => 'eqalpha/keydb:latest', 'volumes' => ['keydb-data' => '/data'], 'variables' => [],
             'secrets' => ['keydb_password'],
             'fields' => [
                 ['keydb_conf', 'config.file', null, 'string'],
@@ -118,7 +118,7 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
         ],
         'dragonfly' => [
             'model' => StandaloneDragonfly::class, 'table' => 'standalone_dragonflies', 'create' => 'create_standalone_dragonfly',
-            'port' => 6379, 'image' => 'docker.dragonflydb.io/dragonflydb/dragonfly', 'volumes' => ['dragonfly-data'], 'variables' => [],
+            'port' => 6379, 'image' => 'docker.dragonflydb.io/dragonflydb/dragonfly', 'volumes' => ['dragonfly-data' => '/data'], 'variables' => [],
             'secrets' => ['dragonfly_password'],
             'fields' => [
                 ['enable_ssl', 'ssl.enabled', false, 'boolean'],
@@ -126,7 +126,7 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
         ],
         'clickhouse' => [
             'model' => StandaloneClickhouse::class, 'table' => 'standalone_clickhouses', 'create' => 'create_standalone_clickhouse',
-            'port' => 8123, 'image' => 'clickhouse/clickhouse-server:26.8', 'volumes' => ['clickhouse-data'], 'variables' => [],
+            'port' => 8123, 'image' => 'clickhouse/clickhouse-server:26.8', 'volumes' => ['clickhouse-data' => '/var/lib/clickhouse'], 'variables' => [],
             'secrets' => ['clickhouse_admin_password'],
             'fields' => [
                 ['clickhouse_admin_user', 'credentials.user', 'default', 'string'],
@@ -135,7 +135,7 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
         ],
         'sqlite' => [
             'model' => StandaloneSqlite::class, 'table' => 'standalone_sqlites', 'create' => 'create_standalone_sqlite',
-            'port' => null, 'image' => 'peakimages/sqlite:3.55.0-v0.4.0', 'volumes' => ['sqlite-data'], 'variables' => [],
+            'port' => null, 'image' => 'peakimages/sqlite:3.55.0-v0.4.0', 'volumes' => ['sqlite-data' => '/var/lib/sqlite'], 'variables' => [],
             'secrets' => [],
             'fields' => [
                 ['sqlite_databases', 'config.databases', 'database.sqlite', 'string'],
@@ -294,6 +294,7 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
         $desired['name'] ??= $key;
         if ($current !== null) {
             $desired = $this->withStoredImage($current, $desired);
+            $desired['storages'] = (new PersistentStorages($this->config('volumes')))->withStoredDefaults($current, $desired['storages'] ?? null);
         }
         $desired = $this->dropMappedDefaults($this->fieldMap(), $desired);
         foreach ($this->children() as $child) {
@@ -356,7 +357,7 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
             $errors[] = new ConfigError("{$base}.{$path}", $messages[0]);
         }
 
-        $volumes = [...$this->config('volumes'), ...array_map('strval', array_keys((array) ($desired['storages'] ?? [])))];
+        $volumes = [...array_keys($this->config('volumes')), ...array_map('strval', array_keys((array) ($desired['storages'] ?? [])))];
         $errors = [...$errors, ...StorageBackups::errors($base, $desired['storage_backups'] ?? null, $ctx->teamId, $volumes)];
         foreach (array_values((array) ($desired['backups'] ?? [])) as $index => $backup) {
             $storage = $backup['s3_storage'] ?? null;
@@ -374,7 +375,8 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
         $destination = $this->destination($server, $desired['destination'] ?? null) ?? throw new LogicException('Destination not found.');
 
         /** @var Model $database */
-        $database = ($this->config('create'))($ctx->environment->id, $destination);
+        // The image decides the mount path of the PostgreSQL data volume, so it must be set before the volume is created.
+        $database = ($this->config('create'))($ctx->environment->id, $destination, isset($desired['image']) ? ['image' => $desired['image']] : null);
         $database->forceFill(['config_key' => $key]);
         $this->fill($database, $key, $desired);
         $this->writeChildren($database, $desired, $ctx);
