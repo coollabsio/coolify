@@ -106,6 +106,23 @@ test('compose deployments inject build args for Dockerfiles inside the repositor
     'custom Dockerfile in a parent folder' => [['context' => 'services/api', 'dockerfile' => '../docker/api.Dockerfile'], '', 'services/docker/api.Dockerfile'],
 ]);
 
+test('added build args do not fail a Dockerfile that turns build checks into errors', function (string $header, string $expectedHeader) {
+    $dockerfile = composeDockerfile($this->basedir.'/Dockerfile');
+    file_put_contents($dockerfile, "{$header}\nFROM alpine\nRUN echo build\n");
+
+    runComposeArgInjection($this, '.', $this->basedir, ['API_TOKEN' => 'harmless-value']);
+
+    expect(file_get_contents($dockerfile))->toBe("{$expectedHeader}\nFROM alpine\nARG API_TOKEN\nRUN echo build");
+})->with([
+    'the header that Rails generates' => ["# syntax=docker/dockerfile:1\n# check=error=true\n", "# syntax=docker/dockerfile:1\n# check=skip=SecretsUsedInArgOrEnv;error=true\n"],
+    'other spacing and case' => ['#CHECK = error=1', '#CHECK = skip=SecretsUsedInArgOrEnv;error=1'],
+    'another check skipped' => ['# check=skip=JSONArgsRecommended;error=true', '# check=skip=SecretsUsedInArgOrEnv,JSONArgsRecommended;error=true'],
+    'error before skip' => ['# check=error=true;skip=JSONArgsRecommended', '# check=error=true;skip=SecretsUsedInArgOrEnv,JSONArgsRecommended'],
+    'all checks skipped' => ['# check=skip=all;error=true', '# check=skip=all;error=true'],
+    'checks that only warn' => ['# check=error=false', '# check=error=false'],
+    'a comment that is not a directive' => ["# Production image\n# check=error=true", "# Production image\n# check=error=true"],
+]);
+
 test('compose deployments skip build contexts they cannot inspect locally', function (mixed $build, string $reason) {
     $dockerfile = composeDockerfile($this->basedir.'/Dockerfile');
 

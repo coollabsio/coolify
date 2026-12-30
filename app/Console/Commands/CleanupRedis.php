@@ -317,21 +317,20 @@ class CleanupRedis extends Command
         $cleanedCount = 0;
         $now = time();
 
-        // Get all keys with the horizon prefix
-        $cursor = 0;
+        // PhpRedis starts a scan with null. A cursor of 0 means that the scan is finished.
+        $cursor = null;
         $keys = [];
         do {
             $result = $redis->scan($cursor, ['match' => '*', 'count' => 100]);
 
-            // Guard against scan() returning false
+            // Laravel returns false when the last page is empty or Redis refuses the scan
             if ($result === false) {
-                $this->error('Redis scan failed, stopping key retrieval');
                 break;
             }
 
-            $cursor = $result[0];
-            $keys = array_merge($keys, $result[1]);
-        } while ($cursor !== 0);
+            [$cursor, $page] = $result;
+            $keys = array_merge($keys, $page);
+        } while ($cursor);
 
         foreach ($keys as $key) {
             $keyWithoutPrefix = str_replace($prefix, '', $key);

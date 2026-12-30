@@ -1,3 +1,4 @@
+# documentation: https://github.com/thijsvanloef/palworld-server-docker
 # category: games
 services:
   palworld:

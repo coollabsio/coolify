@@ -16,6 +16,8 @@ readonly class DatabaseImportSource
         public bool $keepOwners = false,
         public ?string $sqliteDatabase = null,
         public bool $restoreMysqlUsers = false,
+        public ?string $postgresDatabase = null,
+        public bool $createDatabase = false,
     ) {
         if (! in_array($type, ['upload', 's3', 'server'], true)) {
             throw new InvalidArgumentException('Invalid database import source.');
