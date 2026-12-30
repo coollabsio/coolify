@@ -579,7 +579,7 @@ describe('token scoped to servers', function () {
         expect($this->server->fresh()->only(['ip', 'port', 'private_key_id']))->toBe($before);
 
         scopedTokenTestApi($token, 'PATCH', "/api/v1/servers/{$this->server->uuid}", ['ip' => $before['ip'], 'port' => $before['port'], 'name' => 'renamed'])->assertSuccessful();
-        scopedTokenTestApi($teamToken, 'PATCH', "/api/v1/servers/{$this->server->uuid}", ['private_key_uuid' => $otherKey->uuid])->assertSuccessful();
+        scopedTokenTestApi($teamToken, 'PATCH', "/api/v1/servers/{$this->server->uuid}", ['private_key_uuid' => $otherKey->uuid, 'validate_private_key' => false])->assertSuccessful();
         expect($this->server->fresh()->private_key_id)->toBe($otherKey->id);
     });
 

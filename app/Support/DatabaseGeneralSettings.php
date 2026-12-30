@@ -3,9 +3,7 @@
 namespace App\Support;
 
 use App\Models\StandaloneClickhouse;
-use App\Models\StandaloneDragonfly;
 use App\Models\StandaloneInfluxdb;
-use App\Models\StandaloneKeydb;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use App\Rules\DockerImageFormat;
@@ -475,8 +473,9 @@ final class DatabaseGeneralSettings
     }
 
     /**
-     * Saves validated form values to the database (Livewire syncData(true) after validate()). KeyDB, Dragonfly,
-     * ClickHouse, and InfluxDB keep their credentials after the first start: the form shows them read-only there.
+     * Saves validated form values to the database (Livewire syncData(true) after validate()). ClickHouse and
+     * InfluxDB keep their credentials after the first start: the form shows them read-only there. KeyDB and Dragonfly
+     * get their password on each start, so a change applies after the next restart.
      *
      * @param  array<string, mixed>  $values
      */
@@ -484,8 +483,6 @@ final class DatabaseGeneralSettings
     {
         $fields = self::fields($database);
         $lockedAfterStart = match (true) {
-            $database instanceof StandaloneKeydb => ['keydbPassword'],
-            $database instanceof StandaloneDragonfly => ['dragonflyPassword'],
             $database instanceof StandaloneClickhouse => ['clickhouseAdminUser', 'clickhouseAdminPassword'],
             // InfluxDB applies these values only on the first start.
             $database instanceof StandaloneInfluxdb => ['influxdbAdminUser', 'influxdbAdminPassword', 'influxdbAdminToken', 'influxdbOrg', 'influxdbBucket'],

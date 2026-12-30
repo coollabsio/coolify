@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Actions\Server\AuthorizedKeys;
 use App\Actions\Server\DeleteServer;
+use App\Actions\Server\SetServerPrivateKey;
 use App\Actions\Server\ValidateServer;
 use App\Enums\AccessLevel;
 use App\Enums\ProxyStatus;
@@ -709,7 +710,8 @@ class ServersController extends Controller
                         'ip' => ['type' => 'string', 'description' => 'The IP of the server.'],
                         'port' => ['type' => 'integer', 'description' => 'The port of the server.'],
                         'user' => ['type' => 'string', 'description' => 'The user of the server.'],
-                        'private_key_uuid' => ['type' => 'string', 'description' => 'The UUID of the private key.'],
+                        'private_key_uuid' => ['type' => 'string', 'description' => 'The UUID of the private key. Coolify tests the connection with a new key and keeps the old key when the test fails.'],
+                        'validate_private_key' => ['type' => 'boolean', 'default' => true, 'description' => 'Test the connection before a new private key is saved. Set it to false to save the key without a test, for example when the server is offline.'],
                         'server_role' => ['type' => 'string', 'enum' => ['deployment', 'build', 'both'], 'description' => 'Server role.'],
                         'is_build_server' => ['type' => 'boolean', 'deprecated' => true, 'description' => 'Deprecated: use server_role instead. true sets server_role to build, false changes a build server to both and leaves other roles unchanged. Must not conflict with server_role.'],
                         'instant_validate' => ['type' => 'boolean', 'description' => 'Instant validate.'],
@@ -763,7 +765,7 @@ class ServersController extends Controller
     )]
     public function update_server(Request $request)
     {
-        $allowedFields = ['name', 'description', 'ip', 'port', 'user', 'private_key_uuid', 'server_role', 'is_build_server', 'instant_validate', 'proxy_type', 'concurrent_builds', 'dynamic_timeout', 'deployment_queue_limit', 'server_disk_usage_notification_threshold', 'server_disk_usage_check_frequency', 'server_disk_usage_notification_interval_hours', 'connection_timeout', 'is_terminal_enabled', 'wildcard_domain', 'public_ipv4', 'public_ipv6', 'server_timezone', 'backup_compression_cpu_percentage'];
+        $allowedFields = ['name', 'description', 'ip', 'port', 'user', 'private_key_uuid', 'validate_private_key', 'server_role', 'is_build_server', 'instant_validate', 'proxy_type', 'concurrent_builds', 'dynamic_timeout', 'deployment_queue_limit', 'server_disk_usage_notification_threshold', 'server_disk_usage_check_frequency', 'server_disk_usage_notification_interval_hours', 'connection_timeout', 'is_terminal_enabled', 'wildcard_domain', 'public_ipv4', 'public_ipv6', 'server_timezone', 'backup_compression_cpu_percentage'];
 
         $teamId = getTeamIdFromToken();
         if (is_null($teamId)) {
@@ -780,6 +782,7 @@ class ServersController extends Controller
             'ip' => ['sometimes', 'required', 'string', new ValidServerIp],
             'port' => ['sometimes', 'required', 'integer', 'between:1,65535'],
             'private_key_uuid' => 'string|nullable',
+            'validate_private_key' => 'boolean',
             'user' => ['sometimes', ...ValidationPatterns::serverUsernameRules()],
             'server_role' => 'string|nullable|in:deployment,build,both',
             'is_build_server' => 'boolean|nullable',
@@ -845,7 +848,8 @@ class ServersController extends Controller
         if ($endpointChanged && ModelsServer::sshEndpointInUse($newIp, $newPort, $server->id)) {
             return response()->json(['message' => 'A server with this IP/Domain and SSH port is already in use.'], 400);
         }
-        if ($request->instant_validate) {
+        $testsPrivateKey = $privateKeyChanged && $request->boolean('validate_private_key', true);
+        if ($request->instant_validate || $testsPrivateKey) {
             ModelsServer::throttleValidation($teamId, $request->ip ?? $server->ip);
         }
         if ($request->proxy_type) {
@@ -908,6 +912,16 @@ class ServersController extends Controller
             return $response;
         }
 
+        if ($testsPrivateKey) {
+            try {
+                SetServerPrivateKey::run($server, $privateKey, Arr::only($updateFields, ['ip', 'port', 'user']));
+            } catch (\Exception $e) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['private_key_uuid' => [htmlToPlainText($e->getMessage())]],
+                ], 422);
+            }
+        }
         $server->update($updateFields);
         if ($serverRole !== null) {
             // Update through the model: its events turn Sentinel off on a build server.

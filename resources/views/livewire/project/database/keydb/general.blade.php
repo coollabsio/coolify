@@ -18,27 +18,12 @@
                         helper="Use a published eqalpha/keydb image from Docker Hub." />
                 </div>
             </div>
-            <x-application.settings-subsection id="credentials-section" title="Credentials" helper="Keep this value aligned with the password configured inside KeyDB.">
-                @if ($database->started_at)
-                    @if ($isPasswordHiddenForMember)
-                        <x-forms.input label="Password" disabled value="Hidden (only admins can view)" />
-                    @else
-                        <x-forms.input label="Password" id="keydbPassword" type="password" required readonly
-                            helper="You can only change this in the database." canGate="update" :canResource="$database" />
-                    @endif
+            <x-application.settings-subsection id="credentials-section" title="Credentials" helper="KeyDB gets this password on each start. Restart the database to apply a change.">
+                @if ($isPasswordHiddenForMember)
+                    <x-forms.input label="Password" disabled value="Hidden (only admins can view)" />
                 @else
-                    <x-callout type="warning" title="Verify the initial credentials">
-                        You can only change this password here before the first start. Later changes must be made inside the
-                        database.
-                    </x-callout>
-                    <div class="mt-4">
-                        @if ($isPasswordHiddenForMember)
-                            <x-forms.input label="Password" disabled value="Hidden (only admins can view)" />
-                        @else
-                            <x-forms.input label="Password" id="keydbPassword" type="password" required
-                                canGate="update" :canResource="$database" />
-                        @endif
-                    </div>
+                    <x-forms.input label="Password" id="keydbPassword" type="password" required
+                        canGate="update" :canResource="$database" />
                 @endif
             </x-application.settings-subsection>
         </x-application.settings-section>

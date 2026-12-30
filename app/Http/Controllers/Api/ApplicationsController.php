@@ -54,6 +54,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
 use Spatie\Url\Url;
 
@@ -4572,8 +4573,10 @@ class ApplicationsController extends Controller
         $isContainerLabelEscapeEnabled = $request->boolean('is_container_label_escape_enabled');
         $isPreserveRepositoryEnabled = $request->boolean('is_preserve_repository_enabled');
         $includeSourceCommitInBuild = $request->boolean('include_source_commit_in_build');
+        $oldComposeLocation = $application->docker_compose_location;
+        $oldBaseDirectory = $application->base_directory;
         // A failed save keeps none of the changes. The audit event and the deployment follow the commit.
-        DB::transaction(function () use ($application, $request, $useBuildServer, $useBuildSecrets, $isStatic, $isSpa, $isAutoDeployEnabled, $isForceHttpsEnabled, $isPreviewDeploymentsEnabled, $connectToDockerNetwork, $isContainerLabelEscapeEnabled, $isPreserveRepositoryEnabled, $includeSourceCommitInBuild, $applicationSettings, $allowedFields, $requestHasDomains, $server, $domains, $redirectPairedFqdn, $dockerComposeDomainsJson, $newSource, $sourceRepository, $requestHasHttpBasicAuth, $buildPackChanged): void {
+        $saveChanges = fn () => DB::transaction(function () use ($oldComposeLocation, $oldBaseDirectory, $application, $request, $useBuildServer, $useBuildSecrets, $isStatic, $isSpa, $isAutoDeployEnabled, $isForceHttpsEnabled, $isPreviewDeploymentsEnabled, $connectToDockerNetwork, $isContainerLabelEscapeEnabled, $isPreserveRepositoryEnabled, $includeSourceCommitInBuild, $applicationSettings, $allowedFields, $requestHasDomains, $server, $domains, $redirectPairedFqdn, $dockerComposeDomainsJson, $newSource, $sourceRepository, $requestHasHttpBasicAuth, $buildPackChanged): void {
             if (isset($useBuildServer)) {
                 $application->settings->is_build_server_enabled = $useBuildServer;
                 $application->settings->save();
@@ -4691,7 +4694,24 @@ class ApplicationsController extends Controller
             if ($application->wasChanged('dockerfile')) {
                 $application->parseHealthcheckFromDockerfile($application->dockerfile);
             }
+            $composePathChanged = $application->docker_compose_location !== $oldComposeLocation
+                || rtrim((string) $application->base_directory, '/') !== rtrim((string) $oldBaseDirectory, '/');
+            if ($composePathChanged && $application->build_pack === 'dockercompose' && $application->git_based()) {
+                try {
+                    $application->loadComposeFile(restoreBaseDirectory: $oldBaseDirectory, restoreDockerComposeLocation: $oldComposeLocation);
+                } catch (\Throwable $e) {
+                    throw ValidationException::withMessages(['docker_compose_location' => [htmlToPlainText($e->getMessage())]]);
+                }
+            }
         });
+        try {
+            $saveChanges();
+        } catch (ValidationException $e) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => $e->errors(),
+            ], 422);
+        }
         $dnsCleanup->queueReleaseOfRemovedHostnames($application, $previousDnsHostnames, (int) $teamId);
         app(ResourceDnsRecords::class)->queueAutomaticRecords($application, $previousDnsHostnames);
 
@@ -6522,6 +6542,10 @@ class ApplicationsController extends Controller
                 ], 422);
             }
 
+            if ($application->build_pack === 'dockercompose') {
+                return response()->json(['message' => LocalPersistentVolume::COMPOSE_VOLUME_MESSAGE], 422);
+            }
+
             if ($reason = $application->persistentStorageUnavailableReason()) {
                 return response()->json(['message' => $reason], 422);
             }
@@ -6717,6 +6741,13 @@ class ApplicationsController extends Controller
                 required: true,
                 schema: new OA\Schema(type: 'string')
             ),
+            new OA\Parameter(
+                name: 'delete_files',
+                in: 'query',
+                description: 'Also delete the files of a file storage from the server. Set it to false to keep them. Files outside the resource directory, host files, and files that are not in the Compose file anymore always stay.',
+                required: false,
+                schema: new OA\Schema(type: 'boolean', default: true)
+            ),
         ],
         responses: [
             new OA\Response(response: 200, description: 'Storage deleted.', content: new OA\JsonContent(
@@ -6765,8 +6796,8 @@ class ApplicationsController extends Controller
 
         $storage->abortIfScheduledBackupsExist();
 
-        // A file storage that is not in the Compose file anymore loses only its row. Its files on the server stay.
-        if ($storage instanceof LocalFileVolume && ! $storage->is_detached_from_compose) {
+        $deleteFiles = $storage instanceof LocalFileVolume && FileStorageMount::canDeleteFromServer($storage) && $request->boolean('delete_files', true);
+        if ($deleteFiles) {
             $storage->deleteStorageOnServer();
         }
 
@@ -6780,6 +6811,7 @@ class ApplicationsController extends Controller
             'storage_uuid' => $storageUuid,
             'storage_type' => $storageType,
             'mount_path' => $storageMountPath,
+            'deleted_from_server' => $deleteFiles,
         ]);
 
         return response()->json(['message' => 'Storage deleted.']);

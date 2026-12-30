@@ -34,9 +34,12 @@ beforeEach(function () {
     session(['currentTeam' => $this->team]);
 });
 
-dataset('read-only-credential-components', [
+dataset('start-password-components', [
     'keydb' => ['create_standalone_keydb', KeydbGeneral::class, ['keydbPassword' => 'keydb_password']],
     'dragonfly' => ['create_standalone_dragonfly', DragonflyGeneral::class, ['dragonflyPassword' => 'dragonfly_password']],
+]);
+
+dataset('read-only-credential-components', [
     'clickhouse' => ['create_standalone_clickhouse', ClickhouseGeneral::class, [
         'clickhouseAdminUser' => 'clickhouse_admin_user',
         'clickhouseAdminPassword' => 'clickhouse_admin_password',
@@ -81,6 +84,21 @@ it('saves credentials of a database that was never started', function (string $c
         expect($database->{$column})->toBe('ChangedBeforeStart1234567890');
     }
 })->with('read-only-credential-components');
+
+it('saves credentials of a started database that gets its password on each start', function (string $createDatabase, string $generalClass, array $fields) {
+    $database = $createDatabase($this->environment->id, $this->destination, ['started_at' => now()])->fresh();
+
+    $component = Livewire::test($generalClass, ['database' => $database]);
+    foreach (array_keys($fields) as $property) {
+        $component->set($property, 'ChangedAfterStart1234567890');
+    }
+    $component->call('submit')->assertHasNoErrors();
+
+    $database->refresh();
+    foreach ($fields as $column) {
+        expect($database->{$column})->toBe('ChangedAfterStart1234567890');
+    }
+})->with('start-password-components');
 
 it('rejects changes to the read-only destination network and server IP', function (string $property) {
     $component = Livewire::test(DestinationShow::class, ['destination_uuid' => $this->destination->uuid]);

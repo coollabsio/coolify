@@ -4595,6 +4595,14 @@ paths:
           required: true
           schema:
             type: string
+        -
+          name: delete_files
+          in: query
+          description: 'Also delete the files of a file storage from the server. Set it to false to keep them. Files outside the resource directory, host files, and files that are not in the Compose file anymore always stay.'
+          required: false
+          schema:
+            type: boolean
+            default: true
       responses:
         '200':
           description: 'Storage deleted.'
@@ -8042,6 +8050,14 @@ paths:
           required: true
           schema:
             type: string
+        -
+          name: delete_files
+          in: query
+          description: 'Also delete the files of a file storage from the server. Set it to false to keep them. Files outside the resource directory, host files, and files that are not in the Compose file anymore always stay.'
+          required: false
+          schema:
+            type: boolean
+            default: true
       responses:
         '200':
           description: 'Storage deleted.'
@@ -12205,7 +12221,7 @@ paths:
                   description: 'SFTP only: the UUID of a private key of your team to log in with instead of a password.'
                 is_usable:
                   type: boolean
-                  description: 'Whether the storage is marked usable.'
+                  description: 'Backups use only a usable storage. With true, Coolify tests the connection first, and saves nothing when the test fails. A change of the connection of a usable storage is also tested.'
               type: object
       responses:
         '201':
@@ -12355,7 +12371,7 @@ paths:
                   description: 'SFTP only: the UUID of a private key of your team to log in with. Null switches the login to the saved password.'
                 is_usable:
                   type: boolean
-                  description: 'Whether the storage is marked usable.'
+                  description: 'Backups use only a usable storage. With true, Coolify tests the connection first, and saves nothing when the test fails. A change of the connection of a usable storage is also tested.'
               type: object
       responses:
         '200':
@@ -12478,9 +12494,10 @@ paths:
                   description: 'The container where the command should be executed.'
                 timeout:
                   type: integer
-                  description: 'The timeout of the scheduled task in seconds.'
-                  default: 300
+                  minimum: 1
                   maximum: 36000
+                  description: 'The timeout of the scheduled task in seconds, from 1 to 36000. The UI accepts 60 or more.'
+                  default: 300
                 use_shell:
                   type: boolean
                   description: 'Run the command with `sh -c` in the container. Set it to false for containers without a shell: the command is then split into arguments and run directly, without shell features such as variables, pipes, or redirects.'
@@ -12589,9 +12606,10 @@ paths:
                   description: 'The container where the command should be executed.'
                 timeout:
                   type: integer
-                  description: 'The timeout of the scheduled task in seconds.'
-                  default: 300
+                  minimum: 1
                   maximum: 36000
+                  description: 'The timeout of the scheduled task in seconds, from 1 to 36000. The UI accepts 60 or more.'
+                  default: 300
                 use_shell:
                   type: boolean
                   description: 'Run the command with `sh -c` in the container. Set it to false for containers without a shell: the command is then split into arguments and run directly, without shell features such as variables, pipes, or redirects.'
@@ -12737,9 +12755,10 @@ paths:
                   description: 'The container where the command should be executed.'
                 timeout:
                   type: integer
-                  description: 'The timeout of the scheduled task in seconds.'
-                  default: 300
+                  minimum: 1
                   maximum: 36000
+                  description: 'The timeout of the scheduled task in seconds, from 1 to 36000. The UI accepts 60 or more.'
+                  default: 300
                 use_shell:
                   type: boolean
                   description: 'Run the command with `sh -c` in the container. Set it to false for containers without a shell: the command is then split into arguments and run directly, without shell features such as variables, pipes, or redirects.'
@@ -12848,9 +12867,10 @@ paths:
                   description: 'The container where the command should be executed.'
                 timeout:
                   type: integer
-                  description: 'The timeout of the scheduled task in seconds.'
-                  default: 300
+                  minimum: 1
                   maximum: 36000
+                  description: 'The timeout of the scheduled task in seconds, from 1 to 36000. The UI accepts 60 or more.'
+                  default: 300
                 use_shell:
                   type: boolean
                   description: 'Run the command with `sh -c` in the container. Set it to false for containers without a shell: the command is then split into arguments and run directly, without shell features such as variables, pipes, or redirects.'
@@ -15133,7 +15153,11 @@ paths:
                   description: 'The user of the server.'
                 private_key_uuid:
                   type: string
-                  description: 'The UUID of the private key.'
+                  description: 'The UUID of the private key. Coolify tests the connection with a new key and keeps the old key when the test fails.'
+                validate_private_key:
+                  type: boolean
+                  default: true
+                  description: 'Test the connection before a new private key is saved. Set it to false to save the key without a test, for example when the server is offline.'
                 server_role:
                   type: string
                   enum: [deployment, build, both]
@@ -15555,7 +15579,7 @@ paths:
                   description: 'Use permanent redirects (301/308) instead of temporary (302/307) for the HTTP to HTTPS and www redirects. Defaults to false.'
                   type: [boolean, 'null']
                 redirect:
-                  description: 'How to handle www and non-www domains. "www" redirects non-www to www, "non-www" redirects www to non-www. Both need a www and a non-www domain in url.'
+                  description: 'How to handle www and non-www domains. "www" redirects non-www to www, "non-www" redirects www to non-www. Coolify adds the missing www or non-www domain.'
                   type: string
                   enum: [both, www, non-www]
                 max_restart_count:
@@ -17327,14 +17351,11 @@ paths:
               properties:
                 type:
                   type: string
-                  enum: [persistent, file]
-                  description: 'The type of storage.'
+                  enum: [file]
+                  description: 'The type of storage. A volume must be in the Docker Compose file of the service.'
                 resource_uuid:
                   type: string
                   description: 'UUID of the service application or database sub-resource.'
-                name:
-                  type: string
-                  description: 'Volume name (persistent only, required for persistent).'
                 mount_path:
                   type: string
                   description: 'The container mount path.'
@@ -17460,6 +17481,14 @@ paths:
           required: true
           schema:
             type: string
+        -
+          name: delete_files
+          in: query
+          description: 'Also delete the files of a file storage from the server. Set it to false to keep them. Files outside the resource directory, host files, and files that are not in the Compose file anymore always stay.'
+          required: false
+          schema:
+            type: boolean
+            default: true
       responses:
         '200':
           description: 'Storage deleted.'
@@ -18867,7 +18896,7 @@ paths:
       tags:
         - Applications
       summary: 'Delete application storage backup schedule'
-      description: 'Delete the backup schedule and its local and S3 archives for an application storage.'
+      description: 'Delete the backup schedule and, by default, its local and S3 archives for an application storage.'
       operationId: delete-application-storage-backup-schedule
       parameters:
         -
@@ -18882,9 +18911,25 @@ paths:
           required: true
           schema:
             type: string
+        -
+          name: delete_local_archives
+          in: query
+          description: 'Also delete the backup archives on the server.'
+          required: false
+          schema:
+            type: boolean
+            default: true
+        -
+          name: delete_s3_archives
+          in: query
+          description: 'Also delete the backup archives on the S3 storages.'
+          required: false
+          schema:
+            type: boolean
+            default: true
       responses:
         '200':
-          description: 'Backup schedule and archives deleted.'
+          description: 'Backup schedule deleted.'
         '401':
           $ref: '#/components/responses/401'
         '403':
@@ -18989,7 +19034,7 @@ paths:
       tags:
         - Databases
       summary: 'Delete database storage backup schedule'
-      description: 'Delete the backup schedule and its local and S3 archives for a database storage.'
+      description: 'Delete the backup schedule and, by default, its local and S3 archives for a database storage.'
       operationId: delete-database-storage-backup-schedule
       parameters:
         -
@@ -19004,9 +19049,25 @@ paths:
           required: true
           schema:
             type: string
+        -
+          name: delete_local_archives
+          in: query
+          description: 'Also delete the backup archives on the server.'
+          required: false
+          schema:
+            type: boolean
+            default: true
+        -
+          name: delete_s3_archives
+          in: query
+          description: 'Also delete the backup archives on the S3 storages.'
+          required: false
+          schema:
+            type: boolean
+            default: true
       responses:
         '200':
-          description: 'Backup schedule and archives deleted.'
+          description: 'Backup schedule deleted.'
         '401':
           $ref: '#/components/responses/401'
         '403':
@@ -19111,7 +19172,7 @@ paths:
       tags:
         - Services
       summary: 'Delete service storage backup schedule'
-      description: 'Delete the backup schedule and its local and S3 archives for a service storage.'
+      description: 'Delete the backup schedule and, by default, its local and S3 archives for a service storage.'
       operationId: delete-service-storage-backup-schedule
       parameters:
         -
@@ -19126,9 +19187,25 @@ paths:
           required: true
           schema:
             type: string
+        -
+          name: delete_local_archives
+          in: query
+          description: 'Also delete the backup archives on the server.'
+          required: false
+          schema:
+            type: boolean
+            default: true
+        -
+          name: delete_s3_archives
+          in: query
+          description: 'Also delete the backup archives on the S3 storages.'
+          required: false
+          schema:
+            type: boolean
+            default: true
       responses:
         '200':
-          description: 'Backup schedule and archives deleted.'
+          description: 'Backup schedule deleted.'
         '401':
           $ref: '#/components/responses/401'
         '403':

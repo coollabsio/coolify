@@ -252,6 +252,18 @@ Because the "server" and the test share one PHP process, they share the phpunit 
 - API controllers in `app/Http/Controllers/Api/` use inline `Validator` (not Form Request classes)
 - Response serialization via `serializeApiResponse()` helper
 
+### One rule for the UI and the API
+
+A feature that the Livewire UI, the Svelte UI, and the REST API offer must check and do the same in each of them. The MCP tools call the REST API.
+
+- Put the validation rules, the checks, and the work in one place: an action in `app/Actions/`, a rule in `app/Rules/` or `app/Support/`, or a method of the model. The Livewire component, the Svelte controller (`app/Http/Controllers/Web/`), and the API controller call it and only change the format of the input and the answer. For example, `SetServerPrivateKey` and `Service::startUnavailableReason()`.
+- When you add or change a check, a default value, or a side effect (stop a container, write labels, delete DNS records) in one of them, search for the same operation in the others and change all of them.
+- Use the same policy ability in each of them. An API action that runs commands on a server also needs a token with the `deploy` ability.
+- The API returns the errors of the UI as JSON: 422 with the field name, or a plain-text `message`. When an operation succeeds but leaves something behind, return `warnings`. Never ignore a field or a failure.
+- A new check must not refuse a stored value that a client sends again without a change.
+- A deliberate difference, such as a choice in a UI dialog, is an optional API field. Its default keeps the behavior of existing clients. Describe it in the OpenAPI attributes and in the MCP tool.
+- Test the rule through the API and through the UI action (see [Writing tests](#writing-tests)).
+
 ### Authorization
 - Policy-based authorization with ~15 model-to-policy mappings in `AuthServiceProvider`
 - Custom gates: `createAnyResource`, `canAccessTerminal`

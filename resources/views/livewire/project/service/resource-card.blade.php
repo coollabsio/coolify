@@ -86,7 +86,7 @@
             <x-reicon name="settings" class="size-4" />
         </button>
         @if (str($resource->status)->contains('running'))
-            @can('update', $service)
+            @can('deploy', $service)
                 <x-modal-confirmation
                     :title="$isApplication ? 'Confirm Service Application Restart?' : 'Confirm Service Database Restart?'"
                     buttonTitle="Restart" submitAction="restart" :actions="$isApplication

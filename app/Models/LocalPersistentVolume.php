@@ -11,6 +11,9 @@ use Illuminate\Support\Stringable;
 
 class LocalPersistentVolume extends BaseModel
 {
+    /** Only the Compose file gives a volume to the containers of a service or a Docker Compose application. */
+    public const COMPOSE_VOLUME_MESSAGE = 'Add the volume to the Docker Compose file. A volume that is not in the file is not mounted in the container.';
+
     protected static function booted(): void
     {
         static::deleting(function (LocalPersistentVolume $volume): void {

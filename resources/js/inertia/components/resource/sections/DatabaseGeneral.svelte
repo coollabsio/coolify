@@ -403,25 +403,11 @@
     {:else if kind === 'keydb' || kind === 'dragonfly'}
         {@const passwordField = `${kind}Password`}
         <SettingsSubsection id="credentials-section" title="Credentials"
-            helper={kind === 'keydb' ? 'Keep this value aligned with the password configured inside KeyDB.' : 'Keep these values aligned with the credentials configured inside Dragonfly.'}>
-            {#if startedAt}
-                {#if hidden}
-                    {@render hiddenField('Password')}
-                {:else}
-                    {@render field(passwordField, 'Password', { type: 'password', required: true, readonly: true, helper: 'You can only change this in the database.' })}
-                {/if}
+            helper={`${kind === 'keydb' ? 'KeyDB' : 'Dragonfly'} gets this password on each start. Restart the database to apply a change.`}>
+            {#if hidden}
+                {@render hiddenField('Password')}
             {:else}
-                <Callout type="warning" title="Verify the initial credentials">
-                    You can only change this password here before the first start. Later changes must be made inside the
-                    database.
-                </Callout>
-                <div class="mt-4">
-                    {#if hidden}
-                        {@render hiddenField('Password')}
-                    {:else}
-                        {@render field(passwordField, 'Password', { type: 'password', required: true })}
-                    {/if}
-                </div>
+                {@render field(passwordField, 'Password', { type: 'password', required: true })}
             {/if}
         </SettingsSubsection>
     {:else if kind === 'clickhouse'}

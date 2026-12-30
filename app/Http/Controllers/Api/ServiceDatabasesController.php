@@ -351,7 +351,15 @@ class ServiceDatabasesController extends Controller
 
         // The boolean rule also accepts 0, 1, "0", and "1".
         $requestedPublic = array_key_exists('is_public', $payload) ? (bool) $payload['is_public'] : null;
-        $shouldStartProxy = $requestedPublic === true && ! $serviceDatabase->is_public;
+        $publicPortTimeout = array_key_exists('public_port_timeout', $payload) ? $payload['public_port_timeout'] : $serviceDatabase->public_port_timeout;
+        // The proxy publishes the port and has the timeout in its configuration, so it must start again with new values.
+        $changesProxy = $serviceDatabase->is_public && $isPublic && $publicPort
+            && ((int) $publicPort !== (int) $serviceDatabase->public_port || (int) $publicPortTimeout !== (int) $serviceDatabase->public_port_timeout);
+        if ($changesProxy && ($forbidden = $this->deployAbilityForbiddenResponse($request, 'Changing the public port or its timeout restarts the proxy of the database on the server, so it needs a token with the deploy permission.'))) {
+            return $forbidden;
+        }
+        $shouldStartProxy = ($requestedPublic === true && ! $serviceDatabase->is_public)
+            || ($changesProxy && str($serviceDatabase->status)->startsWith('running'));
         $shouldStopProxy = $requestedPublic === false && $serviceDatabase->is_public;
 
         $serviceDatabase->fill($payload);
