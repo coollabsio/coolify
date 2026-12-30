@@ -3,11 +3,14 @@ package servers
 import (
 	"database/sql"
 	"errors"
+	"log"
 	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
+	"app/internal/handoff"
 	"app/internal/inertia"
+	"app/internal/live"
 	"app/internal/logdrain"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
@@ -86,8 +89,29 @@ func advancedPage(c *webauth.Context, form, errors inertia.Props) (*webauth.Resp
 			form = form.With(field.name, s.Settings.Get(field.column))
 		}
 	}
-	return Render(c, s, "server.advanced", "Server/Advanced", withErrors(inertia.P("title", title(s, "Advanced"), "canUpdate", s.Admin(c), "form", form,
-		"url", c.Path("server.advanced.update", "server_uuid", s.UUID)), errors))
+	props := inertia.P("title", title(s, "Advanced"), "canUpdate", s.Admin(c), "form", form, "url", c.Path("server.advanced.update", "server_uuid", s.UUID))
+	if slots := jobSlots(c); slots > 0 {
+		props = props.With("jobSlots", slots)
+		if c.User.InstanceAdmin() {
+			props = props.With("workersUrl", c.Path("settings.workers"))
+		}
+	}
+	return Render(c, s, "server.advanced", "Server/Advanced", withErrors(props, errors))
+}
+
+// jobSlots is the highest number of concurrent builds that has an effect, or 0 when the page shows no limit. Coolify Cloud
+// has a pool for the deployments of all teams, which is not a limit of one server.
+func jobSlots(c *webauth.Context) int {
+	queue, ok := c.Acting().Queue.(*handoff.Queue)
+	if c.Cloud() || !ok {
+		return 0
+	}
+	slots, err := live.JobSlots(c, queue)
+	if err != nil {
+		log.Printf("server page: cannot read the slots of the workers: %v", err)
+		return 0
+	}
+	return slots
 }
 
 // PrivateKey is ServerPrivateKeyController::show().

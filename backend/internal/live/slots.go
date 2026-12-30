@@ -63,6 +63,20 @@ func SetSlots(ctx context.Context, q *handoff.Queue, cloud bool, host, pool stri
 	return q.Redis.HSet(ctx, slotsKey(q, cloud, host), pool, *slots).Err()
 }
 
+// JobSlots is how many jobs the running workers of a self-hosted instance run at the same time. It is 0 without a worker.
+func JobSlots(ctx context.Context, q *handoff.Queue) (total int, err error) {
+	nodes, err := Nodes(ctx, q)
+	for _, node := range nodes {
+		if node.State != StateRunning {
+			continue
+		}
+		for _, pool := range node.Pools {
+			total += pool.Slots
+		}
+	}
+	return total, err
+}
+
 // slotsOf is the saved number of slots of a pool, or the one of the environment without a valid saved number.
 func slotsOf(pool Pool, saved map[string]string) int {
 	if n, err := strconv.Atoi(saved[pool.Name]); err == nil && n >= 1 && n <= MaxSlots {

@@ -15,7 +15,7 @@
     // livewire/server/advanced.blade.php (Livewire\Server\Advanced). Save posts the whole form (submit()); the
     // backup compression listbox posts it at once (instantSave()). The server answers with the page, whose `form`
     // prop is the form after the request, like the Livewire properties.
-    import { router } from '@inertiajs/svelte';
+    import { Link, router } from '@inertiajs/svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
     import Input from '@/components/ui/Input.svelte';
@@ -25,11 +25,15 @@
     import { formState } from '@/lib/formState.svelte';
     import { onPropReload } from '@/lib/propReload';
 
-    let { serverLayout, canUpdate, form: serverForm, url, errors = {} }: {
+    let { serverLayout, canUpdate, form: serverForm, url, jobSlots, workersUrl, errors = {} }: {
         serverLayout: ServerLayoutData;
         canUpdate: boolean;
         form: ServerAdvancedForm;
         url: string;
+        /** How many jobs the workers of a self-hosted instance run at the same time. Only Go sends it. */
+        jobSlots?: number;
+        /** Only for instance admins. */
+        workersUrl?: string;
         errors?: Partial<Record<keyof ServerAdvancedForm, string>>;
     } = $props();
 
@@ -104,6 +108,12 @@
                     helper="Maximum queued deployments before new requests are rejected."
                     bind:value={form.deploymentQueueLimit} dirty={isDirty('deploymentQueueLimit')} error={errors.deploymentQueueLimit} />
             </div>
+            {#if jobSlots && Number(form.concurrentBuilds) > jobSlots}
+                <p class="mt-3 text-sm text-warning-900 dark:text-warning">
+                    This instance runs at most {jobSlots} {jobSlots === 1 ? 'job' : 'jobs'} at the same time, so a higher number of concurrent builds has no effect.
+                    {#if workersUrl}<Link href={workersUrl} class="underline">Change the limit</Link>{/if}
+                </p>
+            {/if}
         </SettingsSection>
     </form>
 </ServerLayout>
