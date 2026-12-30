@@ -12,10 +12,16 @@ trait CreatesApplication
      */
     public function createApplication(): Application
     {
-        // Container environment variables must never select the development database.
-        putenv('DB_CONNECTION=testing');
-        $_ENV['DB_CONNECTION'] = 'testing';
-        $_SERVER['DB_CONNECTION'] = 'testing';
+        // Container environment variables must never select the development database. PHPUnit does not change $_SERVER,
+        // which Laravel reads first. PostgreSQL is only for phpunit.pgsql.xml, which forces its own database.
+        $postgres = getenv('DB_CONNECTION') === 'pgsql' && getenv('DB_DATABASE') === 'coolify_testing';
+        $variables = $postgres
+            ? ['DB_CONNECTION' => 'pgsql', 'DB_DATABASE' => 'coolify_testing', 'DATABASE_URL' => '']
+            : ['DB_CONNECTION' => 'testing'];
+        foreach ($variables as $name => $value) {
+            putenv("$name=$value");
+            $_ENV[$name] = $_SERVER[$name] = $value;
+        }
 
         $app = require __DIR__.'/../bootstrap/app.php';
 
@@ -25,9 +31,10 @@ trait CreatesApplication
 
         $app->make(Kernel::class)->bootstrap();
 
-        if ($app->make('config')->get('database.default') !== 'testing'
-            || $app->make('config')->get('database.connections.testing.database') !== ':memory:') {
-            throw new \RuntimeException('Tests require the in-memory testing database. Clear the configuration cache before running tests.');
+        $connection = $app->make('config')->get('database.default');
+        $database = $app->make('config')->get("database.connections.$connection.database");
+        if ([$connection, $database] !== ($postgres ? ['pgsql', 'coolify_testing'] : ['testing', ':memory:'])) {
+            throw new \RuntimeException('Tests require their own database. Clear the configuration cache before running tests.');
         }
 
         return $app;
