@@ -272,7 +272,7 @@ it('sends the same SSH and SCP calls as PHP', function (bool $mux) {
             ['op' => 'assert managed here', 'server' => 10], $run(10, 'docker ps'), ['op' => 'assert managed here', 'server' => 11], $run(11, 'docker ps'),
         ];
         $run = outsideCompare($world, outsideDatabase(outsideServers(...)), $operations, outsidePhp(...),
-            state: fn () => DB::table('server_settings')->orderBy('server_id')->get(['server_id', 'ssh_host_key', 'ssh_host_key_source', 'ssh_host_key_pending'])->toArray() |> json_encode(...));
+            state: fn () => json_encode(DB::table('server_settings')->orderBy('server_id')->get(['server_id', 'ssh_host_key', 'ssh_host_key_source', 'ssh_host_key_pending'])->toArray()));
 
         // The comparison is not empty: errors, retries and stdin are there.
         expect(array_column(array_slice($run['results'], -4, 2), 'error'))->toBe(['This server is managed by another Coolify instance.', 'Server is disabled.']);

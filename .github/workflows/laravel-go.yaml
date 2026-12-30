@@ -79,7 +79,10 @@ jobs:
           coverage: none
       - run: composer install --no-interaction --no-progress --prefer-dist
       - name: Run the Go tests
-        run: scripts/test-laravel-go
+        # The tests of several worker nodes give each process its own host name, which needs unprivileged user namespaces.
+        run: |
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+          scripts/test-laravel-go
 
   # Each line of "checks" starts its own PostgreSQL 15 and Redis 7. A --shard option splits the case files, so a new file needs no change here.
   compare:
