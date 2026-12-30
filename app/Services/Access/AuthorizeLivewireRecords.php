@@ -86,7 +86,7 @@ final class AuthorizeLivewireRecords
 
         foreach (self::TEAM_MEMBERSHIP_ONLY as $class) {
             if ($record instanceof $class) {
-                return $user->teams()->where('teams.id', (int) $record->getAttribute('team_id'))->exists();
+                return $user->teams->contains('id', (int) $record->getAttribute('team_id'));
             }
         }
 

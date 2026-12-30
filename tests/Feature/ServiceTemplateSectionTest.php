@@ -146,3 +146,34 @@ it('forbids a team member from changing the compose', function () {
     $this->postJson($this->base.'/template/dismiss')->assertForbidden();
     expect($this->service->fresh()->docker_compose_raw)->toContain('nginx:1');
 });
+
+it('shows the compose files only to users with write access', function () {
+    $this->service->templateRevisions()->create(['docker_compose_raw' => "services:\n  app:\n    image: nginx:0\n"]);
+    $member = User::factory()->create();
+    $this->team->members()->attach($member, ['role' => 'member']);
+    $this->actingAs($member);
+    session(['currentTeam' => $this->team]);
+
+    $props = serviceTemplatePage('/template')['sectionProps'];
+
+    expect($props['composeHidden'])->toBeTrue()
+        ->and($props['updateAvailable'])->toBeTrue()
+        ->and([$props['currentCompose'], $props['latestCompose'], $props['hunks'], $props['revisions']])->toBe(['', '', [], []]);
+    $this->postJson($this->base.'/template/seed', ['accepted' => []])->assertForbidden();
+});
+
+it('does not store a refused compose file of a service without a configuration hash', function () {
+    $this->service->forceFill(['config_hash' => null])->saveQuietly();
+    $compose = $this->service->docker_compose_raw;
+
+    $this->postJson($this->base.'/configuration', [
+        'name' => 'Changed name',
+        'dockerComposeRaw' => "services:\n  app:\n    image: nginx:1\n    volumes:\n      - '/tmp/\$(id):/data'\n",
+        'connectToDockerNetwork' => false,
+    ])->assertOk()->assertJsonPath('toasts.0.type', 'error');
+
+    $service = $this->service->fresh();
+    expect($service->docker_compose_raw)->toBe($compose)
+        ->and($service->name)->toBe($this->service->name)
+        ->and($service->config_hash)->not->toBeNull();
+});

@@ -3,6 +3,7 @@
 namespace App\Services\ProjectConfig\Children;
 
 use App\Models\LocalPersistentVolume;
+use App\Models\StandalonePostgresql;
 use App\Services\ProjectConfig\ApplyContext;
 use App\Services\ProjectConfig\Field;
 use App\Services\ProjectConfig\FieldMap;
@@ -14,7 +15,8 @@ use Illuminate\Database\Eloquent\Model;
 class PersistentStorages implements ChildRecords
 {
     /**
-     * @param  list<string>  $defaultVolumes  Keys of volumes that Coolify creates with the resource. They are not in the file and never removed.
+     * @param  array<string, string>  $defaultVolumes  Mount paths, by key, of the volumes that Coolify creates with the resource.
+     *                                                 The file can leave them out, and Coolify never removes them.
      */
     public function __construct(private readonly array $defaultVolumes = []) {}
 
@@ -41,28 +43,67 @@ class PersistentStorages implements ChildRecords
         $result = [];
         foreach ($this->rows($owner) as $volume) {
             $key = $this->keyFor($owner, $volume->name);
-            if (in_array($key, $this->defaultVolumes, true)) {
-                continue;
+            $entry = $this->entry($key, $volume);
+            if (! $this->isUnchangedDefault($owner, $key, $entry)) {
+                $result[$key] = $entry;
             }
-            $entry = ['mount' => $volume->mount_path];
-            if (filled($volume->host_path)) {
-                $entry['host_path'] = $volume->host_path;
-            }
-            if (! $volume->is_preview_suffix_enabled) {
-                $entry['preview_suffix'] = false;
-            }
-            if ($volume->is_external) {
-                $entry['external'] = true;
-            }
-            if ($key === $volume->name) {
-                $entry['volume_name'] = $volume->name;
-            }
-            ksort($entry);
-            $result[$key] = $entry;
         }
         ksort($result);
 
         return $result === [] ? null : $result;
+    }
+
+    /**
+     * The desired storages with each default volume as read() returns it, when the file leaves the volume out or
+     * declares it as it is. So only a declared default volume that differs is a change.
+     */
+    public function withStoredDefaults(Model $owner, mixed $desired): ?array
+    {
+        $desired = $this->canonical($desired) ?? [];
+        $stored = $this->read($owner) ?? [];
+        foreach ($this->rows($owner) as $volume) {
+            $key = $this->keyFor($owner, $volume->name);
+            if (! isset($this->defaultVolumes[$key])
+                || (isset($desired[$key]) && $desired[$key] !== $this->entry($key, $volume))) {
+                continue;
+            }
+            unset($desired[$key]);
+            if (isset($stored[$key])) {
+                $desired[$key] = $stored[$key];
+            }
+        }
+
+        return $this->canonical($desired);
+    }
+
+    private function entry(string $key, LocalPersistentVolume $volume): array
+    {
+        $entry = ['mount' => $volume->mount_path];
+        if (filled($volume->host_path)) {
+            $entry['host_path'] = $volume->host_path;
+        }
+        if (! $volume->is_preview_suffix_enabled) {
+            $entry['preview_suffix'] = false;
+        }
+        if ($volume->is_external) {
+            $entry['external'] = true;
+        }
+        if ($key === $volume->name) {
+            $entry['volume_name'] = $volume->name;
+        }
+        ksort($entry);
+
+        return $entry;
+    }
+
+    private function isUnchangedDefault(Model $owner, string $key, array $entry): bool
+    {
+        if (! isset($this->defaultVolumes[$key])) {
+            return false;
+        }
+        $mount = $owner instanceof StandalonePostgresql ? $owner->defaultDataMountPath() : $this->defaultVolumes[$key];
+
+        return $entry === ['mount' => $mount];
     }
 
     public function canonical(mixed $desired): ?array
@@ -130,7 +171,7 @@ class PersistentStorages implements ChildRecords
         }
 
         foreach ($existing as $key => $volume) {
-            if (! in_array($key, $this->defaultVolumes, true)) {
+            if (! isset($this->defaultVolumes[$key])) {
                 $volume->delete();
             }
         }
