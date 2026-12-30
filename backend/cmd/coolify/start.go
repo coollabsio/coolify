@@ -53,6 +53,10 @@ func worker() (service, bool) {
 		// "docker stop" kills the container after 10 seconds, and a stopped job needs time to store its result.
 		"WORKER_GRACE": strconv.Itoa(cmp.Or(settings.Worker.Grace, 5)),
 	}}
+	// The worker reports each other invalid number itself.
+	if os.Getenv("WORKER_GRACE") != "" && settings.Worker.Grace == 0 {
+		say("start", "WORKER_GRACE is not a positive number of seconds, so the worker uses 5.")
+	}
 	if !jobs {
 		say("start", "The worker is disabled.")
 		s.argv = append(s.argv, "-schedule")
