@@ -6,6 +6,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/live"
 	"app/internal/nodelink"
+	"app/internal/workload"
 )
 
 func serveNodes(ctx context.Context, _ []string) error {
@@ -14,5 +15,5 @@ func serveNodes(ctx context.Context, _ []string) error {
 		return err
 	}
 	defer deps.Close()
-	return nodelink.NewServer(deps.Write, clusternode.Events(deps.Write, nil)).Serve(ctx)
+	return nodelink.NewServer(deps.Write, clusternode.Events(deps.Write, workload.StoreStatus)).Serve(ctx)
 }

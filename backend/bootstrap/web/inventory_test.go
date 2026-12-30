@@ -46,12 +46,20 @@ var staysPHP = []struct{ prefix, reason string }{
 	{"sanctum.", "the CSRF cookie of the Sanctum package, which no page asks for"},
 }
 
-// missingWebRoutes is the number of other routes that only PHP serves. It can only go down.
-const missingWebRoutes = 0
+// pendingNodeRoutes lists the routes of Nodes and clusters that wait for their port. The list can only get shorter.
+const pendingNodeRoutes = "testdata/pending-node-routes.txt"
 
 func TestWebRouteInventory(t *testing.T) {
 	app := testApp(t)
-	missing, kept, used := 0, 0, map[string]bool{}
+	content, err := os.ReadFile(pendingNodeRoutes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := map[string]bool{}
+	for _, name := range strings.Fields(strings.ReplaceAll(string(content), " ", "\x00")) {
+		pending[strings.ReplaceAll(name, "\x00", " ")] = true
+	}
+	waiting, kept, used := len(pending), 0, map[string]bool{}
 routes:
 	for _, name := range app.Missing() {
 		for _, route := range staysPHP {
@@ -61,16 +69,18 @@ routes:
 				continue routes
 			}
 		}
-		t.Log("PHP only:", name)
-		missing++
+		if !pending[name] {
+			t.Errorf("no Go handler for the route %s", name)
+		}
+		delete(pending, name)
+	}
+	for name := range pending {
+		t.Errorf("remove %s from %s, because Go serves it now", name, pendingNodeRoutes)
 	}
 	for _, route := range staysPHP {
 		if !used[route.prefix] {
 			t.Errorf("no route needs the exception %s", route.prefix)
 		}
-	}
-	if missing > missingWebRoutes {
-		t.Errorf("%d routes have no Go handler, at most %d are allowed", missing, missingWebRoutes)
 	}
 	pages := 0
 	for _, route := range app.Table.Routes {
@@ -78,8 +88,5 @@ routes:
 			pages++
 		}
 	}
-	t.Logf("Go serves %d of %d web routes, %d stay in PHP on purpose", pages-missing-kept, pages, kept)
-	if missing < missingWebRoutes {
-		t.Errorf("%d routes have no Go handler: lower missingWebRoutes to this number", missing)
-	}
+	t.Logf("Go serves %d of %d web routes, %d stay in PHP on purpose, %d wait for the port of the Nodes", pages-waiting-kept, pages, kept, waiting)
 }

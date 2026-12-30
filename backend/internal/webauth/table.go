@@ -156,7 +156,7 @@ func (r *Route) has(middleware string) bool { return slices.Contains(r.Middlewar
 
 // Middleware that the pipeline in serve.go runs.
 var supported = []string{"Authenticate", "Authenticate:web", "EnsureEmailIsVerified", "EnsureTeamWideAccess", "ForgetStaleTwoFactorChallenge",
-	`Authorize:create,App\Models\Server`, "CanAccessTerminal", "CanCreateResources", "CanUpdateResource", "ConfigurePasskeys", "RedirectIfAuthenticated:web", "RequirePassword", "ThrottleRequests:login", "ThrottleRequests:two-factor",
+	`Authorize:create,App\Models\Server`, "CanAccessTerminal", "CanCreateResources", "EnsureNodesEnabled", "EnsureNodesEnabled:create", "CanUpdateResource", "ConfigurePasskeys", "RedirectIfAuthenticated:web", "RequirePassword", "ThrottleRequests:login", "ThrottleRequests:two-factor",
 	"UseSessionTeamApiToken", "EnsureTokenBelongsToCurrentTeamMember", "ApiSensitiveData", "ApiAbility:read", "ApiAbility:write", "ApiAbility:deploy",
 	"ThrottleRequests:forgot-password", "ThrottleRequests:magic-link", "ThrottleRequests:force-password-reset", "ThrottleRequests:passkeys", "ThrottleRequests:10,1", "ThrottleRequests:60,1"}
 

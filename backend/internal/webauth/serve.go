@@ -13,8 +13,10 @@ import (
 	"slices"
 	"strings"
 
+	"app/internal/clusternode"
 	"app/internal/inertia"
 	"app/internal/memorybudget"
+	"app/internal/nodelink"
 	"app/internal/nophp"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
@@ -294,6 +296,18 @@ func (c *Context) page(handler Handler) (*Response, error) {
 	return c.afterInertia(response), nil
 }
 
+// ensureNodes hides the pages of clusters while Nodes are off. A page that creates nothing stays open for the Nodes that exist.
+func (c *Context) ensureNodes(create bool) error {
+	shown, err := clusternode.Enabled(c)
+	if err == nil && !shown && !create {
+		shown, err = nodelink.InUse(c)
+	}
+	if err == nil && !shown {
+		err = NotFound
+	}
+	return err
+}
+
 func (c *Context) inner(handler Handler) (*Response, error) {
 	if c.Route.actsAsToken() {
 		if refused, err := c.actAsToken(); refused != nil || err != nil {
@@ -302,6 +316,10 @@ func (c *Context) inner(handler Handler) (*Response, error) {
 	}
 	for _, name := range c.Route.Middleware {
 		switch name { // The routes have them in both orders.
+		case "EnsureNodesEnabled", "EnsureNodesEnabled:create":
+			if err := c.ensureNodes(name == "EnsureNodesEnabled:create"); err != nil {
+				return nil, err
+			}
 		case "EnsureTeamWideAccess":
 			if err := c.ensureTeamWide(); err != nil {
 				return nil, err

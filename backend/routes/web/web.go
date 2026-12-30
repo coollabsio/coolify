@@ -24,6 +24,7 @@ import (
 	"app/handlers/web/domains"
 	"app/handlers/web/files"
 	"app/handlers/web/imagescan"
+	"app/handlers/web/nodes"
 	"app/handlers/web/notifications"
 	"app/handlers/web/previews"
 	"app/handlers/web/projects"
@@ -873,6 +874,11 @@ func webServerRoutes(app *webauth.App) {
 	app.Handle("server.layout.proxy.stop", servers.LayoutProxyStop)
 	app.Handle("server.layout.proxy.check", servers.LayoutProxyCheck)
 	app.Handle("server.layout.activity", servers.LayoutActivity)
+	app.Handle("node.onboarding", nodes.Onboarding)
+	app.HandleSlow("node.onboarding.connect", nodes.OnboardingConnect)
+	app.HandleSlow("node.onboarding.install", nodes.OnboardingInstall)
+	app.Handle("node.onboarding.retry", nodes.OnboardingRetry)
+	app.Handle("node.onboarding.image-storage", nodes.OnboardingImageStorage)
 	app.Handle("server.create", servers.CreatePage)
 	app.Handle("server.create.type", servers.CreatePage)
 	app.Handle("server.create.token", servers.CreatePage)

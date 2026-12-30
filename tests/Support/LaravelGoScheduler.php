@@ -9,9 +9,11 @@ use App\Jobs\CheckMissingDatabaseBackupsJob;
 use App\Jobs\CheckMissingVolumeBackupsJob;
 use App\Jobs\CleanupInstanceStuffsJob;
 use App\Jobs\CleanupOrphanedPreviewContainersJob;
+use App\Jobs\InspectNodeClusterNetworksJob;
 use App\Jobs\PullChangelog;
 use App\Jobs\PullTemplatesFromCDN;
 use App\Jobs\ReconcileGithubRunnersJob;
+use App\Jobs\RecoverStaleNodeOperationsJob;
 use App\Jobs\RefreshConnectedNodesJob;
 use App\Jobs\RegenerateSslCertJob;
 use App\Jobs\RevalidateUnusableS3StoragesJob;
@@ -37,6 +39,8 @@ final class LaravelGoScheduler
         RevalidateUnusableS3StoragesJob::class,
         ReconcileGithubRunnersJob::class,
         RefreshConnectedNodesJob::class,
+        InspectNodeClusterNetworksJob::class,
+        RecoverStaleNodeOperationsJob::class,
         CleanupInstanceStuffsJob::class,
         CheckHelperImageJob::class,
         ServerManagerJob::class,

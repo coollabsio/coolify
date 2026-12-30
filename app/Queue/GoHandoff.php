@@ -84,6 +84,7 @@ use App\Jobs\DatabaseBackupJob;
 use App\Jobs\DatabaseStartJob;
 use App\Jobs\DeleteFileDownloadJob;
 use App\Jobs\DeleteResourceJob;
+use App\Jobs\DeployNodeWorkloadJob;
 use App\Jobs\DeregisterGithubRunnerJob;
 use App\Jobs\DockerCleanupJob;
 use App\Jobs\EndRedisSessionsJob;
@@ -93,8 +94,10 @@ use App\Jobs\HostPathCloneJob;
 use App\Jobs\ImageRescanJob;
 use App\Jobs\ImageScanAlertCheckJob;
 use App\Jobs\ImageScanDigestJob;
+use App\Jobs\InspectNodeClusterNetworksJob;
 use App\Jobs\MigrateServerToInstanceJob;
 use App\Jobs\NotifyResourceStoppedJob;
+use App\Jobs\OnboardNodeJob;
 use App\Jobs\PlanEnvironmentConfigJob;
 use App\Jobs\PrepareFileDownloadJob;
 use App\Jobs\PrepareImageScannerJob;
@@ -105,10 +108,13 @@ use App\Jobs\PullSentinelReportJob;
 use App\Jobs\PullTemplatesFromCDN;
 use App\Jobs\PushServerUpdateJob;
 use App\Jobs\ReconcileGithubRunnersJob;
+use App\Jobs\ReconcileNodeClusterNetworkJob;
+use App\Jobs\RecoverStaleNodeOperationsJob;
 use App\Jobs\RefreshCandidatesJob;
 use App\Jobs\RefreshConnectedNodesJob;
 use App\Jobs\RefreshDefaultRedirectJob;
 use App\Jobs\RefreshImageScanSummariesJob;
+use App\Jobs\RefreshNodeContainersJob;
 use App\Jobs\RefreshNodeInformationJob;
 use App\Jobs\RegenerateSslCertJob;
 use App\Jobs\ReleaseManagedDnsRecordsJob;
@@ -145,6 +151,7 @@ use App\Jobs\StripeProcessJob;
 use App\Jobs\SubscriptionCheckoutReminderJob;
 use App\Jobs\SubscriptionInvoiceFailedJob;
 use App\Jobs\SyncGithubDeploymentJob;
+use App\Jobs\SyncNodeWorkloadSetJob;
 use App\Jobs\UpdateCoolifyJob;
 use App\Jobs\UpdateStripeCustomerEmailJob;
 use App\Jobs\ValidateAndInstallServerJob;
@@ -294,6 +301,13 @@ final class GoHandoff
         ProvisionGithubRunnerJob::class,
         RegenerateSslCertJob::class,
         ReconcileGithubRunnersJob::class,
+        RecoverStaleNodeOperationsJob::class,
+        RefreshNodeContainersJob::class,
+        SyncNodeWorkloadSetJob::class,
+        DeployNodeWorkloadJob::class,
+        InspectNodeClusterNetworksJob::class,
+        ReconcileNodeClusterNetworkJob::class,
+        OnboardNodeJob::class,
         RefreshNodeInformationJob::class,
         RefreshConnectedNodesJob::class,
         ReleaseManagedDnsRecordsJob::class,

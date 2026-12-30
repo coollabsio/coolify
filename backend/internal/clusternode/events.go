@@ -2,7 +2,6 @@ package clusternode
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"app/internal/apiwrite"
@@ -50,9 +49,6 @@ func Events(s *apiwrite.Service, store StoreStatus) nodelink.Events {
 			})
 		},
 		Status: func(ctx context.Context, uuid string, status *controlv1.WorkloadStatus) error {
-			if store == nil {
-				return errors.New("no store for the status of workloads")
-			}
 			return with(ctx, uuid, func(u *apiwrite.Unit, node *models.Node) error { return store(u, node, status) })
 		},
 		RuntimeChanged: func(ctx context.Context, uuid string) error {

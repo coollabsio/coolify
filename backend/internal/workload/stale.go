@@ -1,0 +1,65 @@
+package workload
+
+import (
+	"context"
+	"errors"
+	"log"
+	"time"
+
+	"app/internal/apiwrite"
+	"app/internal/clusternode"
+	"app/internal/nodelink"
+	"app/models"
+)
+
+// staleAfter is longer than the pull of a large image and the wait for its health check.
+const staleAfter = 20 * time.Minute
+
+// RecoverStale ends the deployments that got no news for a long time. It first asks Sentinel for the last status of each one, so a
+// deployment whose event got lost gets its real end.
+func RecoverStale(ctx context.Context, s *apiwrite.Service, link nodelink.Link) error {
+	operations, err := staleDeployments(ctx, s)
+	if err != nil {
+		return err
+	}
+	asked := map[int64]bool{}
+	var failed []error
+	for _, operation := range operations {
+		if operation.Status == clusternode.Queued {
+			failed = append(failed, end(ctx, s, link, operation.NodeID, operation.ID, clusternode.Cancelled, "The deployment did not start in time. Deploy the application again."))
+			continue
+		}
+		if !asked[operation.NodeID] {
+			asked[operation.NodeID] = true
+			if err := SyncSet(ctx, s, link, operation.NodeID); err != nil {
+				log.Printf("workload: cannot read the workloads of server %d: %v", operation.NodeID, err)
+			}
+		}
+	}
+	if len(asked) == 0 {
+		return errors.Join(failed...)
+	}
+	if operations, err = staleDeployments(ctx, s); err != nil {
+		return errors.Join(append(failed, err)...)
+	}
+	for _, operation := range operations {
+		if operation.Status == clusternode.Queued || !asked[operation.NodeID] {
+			continue
+		}
+		reason := "The deployment did not finish in 20 minutes, and Sentinel reported no end. Check the server and the logs of the container, then deploy again."
+		if operation.Status == clusternode.Uncertain || operation.Status == clusternode.Dispatched {
+			reason = "The deployment did not start on the server in 20 minutes. Check that the server is online and deploy again."
+		}
+		failed = append(failed, end(ctx, s, link, operation.NodeID, operation.ID, clusternode.TimedOut, reason))
+	}
+	return errors.Join(failed...)
+}
+
+func staleDeployments(ctx context.Context, s *apiwrite.Service) (operations []*models.NodeOperation, err error) {
+	err = s.InTx(ctx, func(u *apiwrite.Unit) error {
+		operations, err = models.List[models.NodeOperation](u.Ctx, "id", "command_type=$1 AND status IN ('queued','dispatched','running','verifying','uncertain') AND updated_at<$2",
+			deployCommand, u.Now().Add(-staleAfter))
+		return err
+	})
+	return operations, err
+}
