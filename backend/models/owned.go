@@ -20,6 +20,10 @@ const (
 	ownServer      = "server_id IN (SELECT id FROM servers WHERE team_id=$1)"
 	ownEnvironment = "environment_id IN (SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1)"
 	ownService     = "service_id IN (SELECT id FROM services WHERE " + ownEnvironment + ")"
+	ownNode        = "node_id IN (SELECT id FROM nodes WHERE team_id=$1)"
+	ownNodeCluster = "node_cluster_id IN (SELECT id FROM node_clusters WHERE team_id=$1)"
+	ownWorkload    = "node_workload_id IN (SELECT id FROM node_workloads WHERE team_id=$1)"
+	ownVolume      = "node_volume_id IN (SELECT id FROM node_volumes WHERE team_id=$1)"
 )
 
 func (CloudInitScript) TeamCondition() string           { return ownTeam }
@@ -43,6 +47,32 @@ func (DatabaseColumns) TeamCondition() string           { return ownEnvironment 
 func (Service) TeamCondition() string                   { return ownEnvironment }
 func (EnvironmentConfigLink) TeamCondition() string     { return ownEnvironment }
 func (ServiceApplication) TeamCondition() string        { return ownService }
+
+func (ClusterMove) TeamCondition() string          { return ownTeam }
+func (Node) TeamCondition() string                 { return ownTeam }
+func (NodeCluster) TeamCondition() string          { return ownTeam }
+func (NodeStack) TeamCondition() string            { return ownTeam }
+func (NodeVolume) TeamCondition() string           { return ownTeam }
+func (NodeWorkload) TeamCondition() string         { return ownTeam }
+func (RegistryCredential) TeamCondition() string   { return ownTeam }
+func (NodeContainer) TeamCondition() string        { return ownNode }
+func (NodeOperation) TeamCondition() string        { return ownNode }
+func (NodeFirewallRule) TeamCondition() string     { return ownNodeCluster }
+func (NodeBuild) TeamCondition() string            { return ownWorkload }
+func (NodePublishedPort) TeamCondition() string    { return ownWorkload }
+func (NodeWorkloadEvent) TeamCondition() string    { return ownWorkload }
+func (NodeWorkloadRevision) TeamCondition() string { return ownWorkload }
+func (NodeWorkloadSetEntry) TeamCondition() string { return ownWorkload }
+func (NodeVolumeCopy) TeamCondition() string       { return ownVolume }
+func (NodeVolumeMount) TeamCondition() string      { return ownVolume }
+
+func (NodeStackDeployment) TeamCondition() string {
+	return "node_stack_id IN (SELECT id FROM node_stacks WHERE team_id=$1)"
+}
+
+func (NodeBuildLogLine) TeamCondition() string {
+	return "node_build_id IN (SELECT id FROM node_builds WHERE " + ownWorkload + ")"
+}
 
 func (Environment) TeamCondition() string {
 	return "project_id IN (SELECT id FROM projects WHERE team_id=$1)"

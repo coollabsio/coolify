@@ -593,6 +593,10 @@ var All = []db.Migration{
 	{Name: "2026_12_21_120000_add_build_server_sentinel_to_server_settings", Run: addBuildServerSentinelToServerSettings},
 	{Name: "2026_12_22_120000_add_is_domain_removed_to_service_applications", Run: addIsDomainRemovedToServiceApplications},
 	{Name: "2026_12_25_120000_import_missed_service_endpoint_domains", Run: importMissedServiceEndpointDomains},
+	{Name: "2026_12_30_100000_create_flux_certificate_tables", Run: createFluxCertificateTables},
+	{Name: "2026_12_30_100100_create_node_cluster_tables", Run: createNodeClusterTables},
+	{Name: "2026_12_30_100200_create_node_workload_tables", Run: createNodeWorkloadTables},
+	{Name: "2026_12_30_100300_add_nodes_to_shared_tables", Run: addNodesToSharedTables},
 }
 
 // exec runs SQL that the schema builder does not have.

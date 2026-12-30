@@ -549,7 +549,8 @@ func (e *databaseEditor) regenerateSSL() (*webauth.Response, error) {
 			return nil, err
 		}
 	}
-	server, err := remote.LoadServer(e.Unit.Ctx, e.Unit.Tx, certificate.ServerID)
+	// Only the certificate of a cluster has no server, and a database on a server never has that one.
+	server, err := remote.LoadServer(e.Unit.Ctx, e.Unit.Tx, *certificate.ServerID)
 	if err != nil {
 		return nil, err
 	}

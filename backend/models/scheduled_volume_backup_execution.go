@@ -25,6 +25,7 @@ type ScheduledVolumeBackupExecution struct {
 	RecoveryError           *string    `db:"recovery_error" json:"recovery_error"`
 	RecoveryNeedsAttention  bool       `db:"recovery_needs_attention" json:"recovery_needs_attention"`
 	WorkerHost              *string    `db:"worker_host" json:"-"`
+	SHA256                  *string    `db:"sha256" json:"sha256"`
 }
 
 func (ScheduledVolumeBackupExecution) TableName() string  { return "scheduled_volume_backup_executions" }

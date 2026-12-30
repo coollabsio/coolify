@@ -19,6 +19,7 @@ type ScheduledDatabaseBackupExecution struct {
 	S3StorageDeleted          bool       `db:"s3_storage_deleted" json:"s3_storage_deleted"`
 	S3Uploaded                *bool      `db:"s3_uploaded" json:"s3_uploaded"`
 	WorkerHost                *string    `db:"worker_host" json:"-"`
+	SHA256                    *string    `db:"sha256" json:"sha256"`
 }
 
 func (ScheduledDatabaseBackupExecution) TableName() string {

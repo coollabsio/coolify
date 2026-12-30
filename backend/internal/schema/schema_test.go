@@ -35,20 +35,8 @@ func TestEveryPHPMigrationHasACounterpart(t *testing.T) {
 	for _, source := range sources {
 		php = append(php, strings.TrimSuffix(filepath.Base(source), ".php"))
 	}
-	// The migrations of the v5 Nodes were never released. A few new migrations replace them (decision 0050), and this list
-	// can only get shorter.
-	list, err := os.ReadFile("testdata/pending-node-migrations.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pending := strings.Fields(string(list))
-	for _, name := range pending {
-		if !slices.Contains(php, name) || slices.Contains(Names(), name) {
-			t.Errorf("remove %s from pending-node-migrations.txt", name)
-		}
-	}
 	for _, name := range php {
-		if !slices.Contains(Names(), name) && !slices.Contains(pending, name) {
+		if !slices.Contains(Names(), name) {
 			t.Errorf("%s has no Go counterpart. Run scripts/convert-laravel-go-migrations.", name)
 		}
 	}

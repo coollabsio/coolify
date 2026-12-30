@@ -28,6 +28,10 @@ type EnvironmentVariable struct {
 	IsProductionValueCopy bool       `db:"is_production_value_copy" json:"is_production_value_copy"`
 	ConfigMeta            *JSON      `db:"config_meta" json:"config_meta"`
 	ComposeServices       *JSON      `db:"compose_services" json:"compose_services"`
+	IsFileSecret          bool       `db:"is_file_secret" json:"is_file_secret"`
+	SecretFileUID         *int64     `db:"secret_file_uid" json:"secret_file_uid"`
+	SecretFileGID         *int64     `db:"secret_file_gid" json:"secret_file_gid"`
+	SecretFileMode        *string    `db:"secret_file_mode" json:"secret_file_mode"`
 }
 
 func (EnvironmentVariable) TableName() string  { return "environment_variables" }

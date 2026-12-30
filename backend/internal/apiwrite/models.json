@@ -280,6 +280,30 @@
             "token": "encrypted"
         }
     },
+    "cluster_move": {
+        "class": "App\\Models\\ClusterMove",
+        "table": "cluster_moves",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "v4_fqdn",
+            "v4_domains"
+        ],
+        "casts": {
+            "certificate_warned_at": "datetime",
+            "certificates_expire_at": "datetime",
+            "completed_at": "datetime",
+            "delete_postponed_at": "datetime",
+            "delete_warned_at": "datetime",
+            "forward_ended_at": "datetime",
+            "forward_started_at": "datetime",
+            "lost_settings": "array",
+            "paused_v4_settings": "array",
+            "purge_after": "datetime",
+            "v4_domains": "encrypted:array"
+        }
+    },
     "database_backup_s3_replica": {
         "class": "App\\Models\\DatabaseBackupS3Replica",
         "table": "database_backup_s3_replicas",
@@ -481,6 +505,7 @@
             "compose_services": "array",
             "config_meta": "array",
             "is_buildtime": "boolean",
+            "is_file_secret": "boolean",
             "is_literal": "boolean",
             "is_multiline": "boolean",
             "is_preview": "boolean",
@@ -493,6 +518,8 @@
             "preserve_compose_null": "boolean",
             "resourceable_id": "integer",
             "resourceable_type": "string",
+            "secret_file_gid": "integer",
+            "secret_file_uid": "integer",
             "uses_legacy_escaping": "boolean",
             "value": "encrypted",
             "version": "string"
@@ -528,6 +555,56 @@
             "deleted": [
                 "app/Models/EnvironmentVariable.php"
             ]
+        }
+    },
+    "flux_ca_rotation": {
+        "class": "App\\Models\\FluxCaRotation",
+        "table": "flux_ca_rotations",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "cancelled_at": "immutable_datetime",
+            "completed_at": "immutable_datetime",
+            "completion_forced": "boolean",
+            "dual_bundle_version": "integer",
+            "final_bundle_version": "integer",
+            "retirement_started_at": "immutable_datetime",
+            "switch_forced": "boolean",
+            "switched_at": "immutable_datetime"
+        }
+    },
+    "flux_certificate": {
+        "class": "App\\Models\\FluxCertificate",
+        "table": "flux_certificates",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "private_key_pem"
+        ],
+        "casts": {
+            "identities": "array",
+            "private_key_pem": "encrypted",
+            "valid_from": "immutable_datetime",
+            "valid_until": "immutable_datetime",
+            "version": "integer"
+        }
+    },
+    "flux_certificate_authority": {
+        "class": "App\\Models\\FluxCertificateAuthority",
+        "table": "flux_certificate_authorities",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "private_key_pem"
+        ],
+        "casts": {
+            "private_key_pem": "encrypted",
+            "valid_from": "immutable_datetime",
+            "valid_until": "immutable_datetime",
+            "version": "integer"
         }
     },
     "gitea_app": {
@@ -780,6 +857,8 @@
             "resend_from_name",
             "domain_connect_private_key",
             "sentinel_token",
+            "flux_signing_private_key",
+            "flux_internal_token",
             "smtp_servers"
         ],
         "casts": {
@@ -790,12 +869,16 @@
             "disable_two_step_confirmation": "boolean",
             "do_not_track": "boolean",
             "domain_connect_private_key": "encrypted",
+            "flux_internal_token": "encrypted",
+            "flux_port": "integer",
+            "flux_signing_private_key": "encrypted",
             "is_api_enabled": "boolean",
             "is_auto_update_enabled": "boolean",
             "is_backup_before_update_enabled": "boolean",
             "is_dashboard_force_https_enabled": "boolean",
             "is_dns_validation_enabled": "boolean",
             "is_mcp_server_enabled": "boolean",
+            "is_nodes_enabled": "boolean",
             "is_passkey_enabled": "boolean",
             "is_registration_enabled": "boolean",
             "is_sponsorship_popup_enabled": "boolean",
@@ -940,6 +1023,409 @@
         "table": "managed_dns_record_references",
         "timestamps": true,
         "created_at": true
+    },
+    "node": {
+        "class": "App\\Models\\Node",
+        "table": "nodes",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "audited": true,
+        "hidden": [
+            "sentinel_token"
+        ],
+        "casts": {
+            "build_cache_bytes": "integer",
+            "build_cpu_limit_millis": "integer",
+            "build_memory_limit_bytes": "integer",
+            "concurrent_builds": "integer",
+            "failover_started_at": "datetime",
+            "flux_trust_bundle_acknowledged_at": "datetime",
+            "flux_trust_bundle_version": "integer",
+            "is_builder": "boolean",
+            "is_gpu_enabled": "boolean",
+            "is_ingress": "boolean",
+            "is_reachable": "boolean",
+            "is_usable": "boolean",
+            "metadata": "array",
+            "network_attempts": "integer",
+            "network_next_attempt_at": "datetime",
+            "network_observed_state": "array",
+            "network_pending_leave": "array",
+            "role": "App\\Enums\\NodeRole",
+            "sentinel_capabilities": "array",
+            "sentinel_token": "encrypted",
+            "settings": "array",
+            "volume_inventory": "array",
+            "wireguard_last_handshake_at": "datetime"
+        },
+        "clears_search_cache": true,
+        "hooks": {
+            "saved": [
+                "app/Models/Node.php"
+            ],
+            "deleted": [
+                "app/Models/Node.php"
+            ]
+        }
+    },
+    "node_build": {
+        "class": "App\\Models\\NodeBuild",
+        "table": "node_builds",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "builder_queued_at": "datetime",
+            "finished_at": "datetime",
+            "is_waiting": "boolean",
+            "is_webhook": "boolean",
+            "skip_deploy": "boolean",
+            "source_type": "App\\Enums\\NodeWorkloadSourceType",
+            "started_at": "datetime",
+            "status": "App\\Enums\\NodeBuildStatus"
+        },
+        "accessors": [
+            "image"
+        ]
+    },
+    "node_build_log_line": {
+        "class": "App\\Models\\NodeBuildLogLine",
+        "table": "node_build_log_lines",
+        "casts": {
+            "logged_at": "datetime"
+        }
+    },
+    "node_cluster": {
+        "class": "App\\Models\\NodeCluster",
+        "table": "node_clusters",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "audited": true,
+        "hidden": [
+            "ingress_tls_key",
+            "ingress_tls_previous_key"
+        ],
+        "casts": {
+            "cpu_pressure_threshold": "integer",
+            "desired_revision": "integer",
+            "disk_pressure_threshold": "integer",
+            "failover_delay_seconds": "integer",
+            "image_storage": "App\\Enums\\NodeImageStorage",
+            "ingress_tls_issuer_node_id": "integer",
+            "ingress_tls_key": "encrypted",
+            "ingress_tls_previous_key": "encrypted",
+            "is_failover_paused": "boolean",
+            "last_reconciled_at": "datetime",
+            "memory_pressure_threshold": "integer",
+            "resource_stale_after_minutes": "integer",
+            "wireguard_port": "integer"
+        },
+        "defaults": {
+            "cpu_pressure_threshold": 95,
+            "memory_pressure_threshold": 90,
+            "disk_pressure_threshold": 90,
+            "resource_stale_after_minutes": 5,
+            "failover_delay_seconds": 30,
+            "is_failover_paused": false
+        },
+        "clears_search_cache": true
+    },
+    "node_container": {
+        "class": "App\\Models\\NodeContainer",
+        "table": "node_containers",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "exit_code": "integer",
+            "is_managed": "boolean",
+            "labels": "array",
+            "management_state": "App\\Enums\\NodeContainerManagementState",
+            "observed_at": "datetime",
+            "ports": "array",
+            "runtime_created_at": "datetime",
+            "runtime_started_at": "datetime"
+        },
+        "accessors": [
+            "image"
+        ]
+    },
+    "node_firewall_rule": {
+        "class": "App\\Models\\NodeFirewallRule",
+        "table": "node_firewall_rules",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "port": "integer"
+        }
+    },
+    "node_operation": {
+        "class": "App\\Models\\NodeOperation",
+        "table": "node_operations",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "sent_request"
+        ],
+        "casts": {
+            "attempt_count": "integer",
+            "completed_at": "datetime",
+            "dispatched_at": "datetime",
+            "pending_deployment": "array",
+            "request": "array",
+            "result": "array",
+            "sent_request": "encrypted",
+            "started_at": "datetime",
+            "status": "App\\Enums\\NodeOperationStatus"
+        }
+    },
+    "node_published_port": {
+        "class": "App\\Models\\NodePublishedPort",
+        "table": "node_published_ports",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "container_port": "integer",
+            "host_port": "integer",
+            "source_cidrs": "array"
+        }
+    },
+    "node_stack": {
+        "class": "App\\Models\\NodeStack",
+        "table": "node_stacks",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "variables"
+        ],
+        "casts": {
+            "compose_changes": "array",
+            "compose_parsed": "array",
+            "is_failover_enabled": "boolean",
+            "is_git_lfs_enabled": "boolean",
+            "is_git_shallow_clone_enabled": "boolean",
+            "is_git_submodules_enabled": "boolean",
+            "variables": "encrypted:array"
+        },
+        "defaults": {
+            "is_git_submodules_enabled": true,
+            "is_git_lfs_enabled": true,
+            "is_git_shallow_clone_enabled": true,
+            "is_failover_enabled": true
+        },
+        "clears_search_cache": true,
+        "hooks": {
+            "deleted": [
+                "app/Models/NodeStack.php"
+            ]
+        }
+    },
+    "node_stack_deployment": {
+        "class": "App\\Models\\NodeStackDeployment",
+        "table": "node_stack_deployments",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "finished_at": "datetime",
+            "is_push": "boolean"
+        }
+    },
+    "node_volume": {
+        "class": "App\\Models\\NodeVolume",
+        "table": "node_volumes",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "detached_at": "datetime"
+        }
+    },
+    "node_volume_copy": {
+        "class": "App\\Models\\NodeVolumeCopy",
+        "table": "node_volume_copies",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "delete_after": "datetime",
+            "kept_from_failed_move": "boolean",
+            "state": "App\\Enums\\NodeVolumeCopyState"
+        }
+    },
+    "node_volume_mount": {
+        "class": "App\\Models\\NodeVolumeMount",
+        "table": "node_volume_mounts",
+        "timestamps": true,
+        "created_at": true,
+        "casts": {
+            "read_only": "boolean"
+        }
+    },
+    "node_workload": {
+        "class": "App\\Models\\NodeWorkload",
+        "table": "node_workloads",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "manual_webhook_secret_github",
+            "manual_webhook_secret_gitlab",
+            "manual_webhook_secret_bitbucket",
+            "manual_webhook_secret_gitea",
+            "http_basic_auth_password",
+            "http_basic_auth_password_hash"
+        ],
+        "casts": {
+            "custom_healthcheck_found": "boolean",
+            "database_config": "encrypted",
+            "database_init_scripts": "encrypted:array",
+            "database_type": "App\\Enums\\NodeDatabaseType",
+            "deployment_command_timeout": "integer",
+            "desired_state": "App\\Enums\\NodeWorkloadDesiredState",
+            "domain_routes": "array",
+            "domains": "array",
+            "enable_ssl": "boolean",
+            "file_mounts": "encrypted:array",
+            "force_https": "boolean",
+            "fork_preview_deployments_enabled": "boolean",
+            "gitea_app_id": "integer",
+            "github_app_id": "integer",
+            "gitlab_app_id": "integer",
+            "health_check_enabled": "boolean",
+            "health_check_interval": "integer",
+            "health_check_retries": "integer",
+            "health_check_return_code": "integer",
+            "health_check_start_period": "integer",
+            "health_check_timeout": "integer",
+            "http_basic_auth_password": "encrypted",
+            "include_coolify_default_variables": "boolean",
+            "ingress_allowed_ips": "array",
+            "ingress_request_headers": "array",
+            "ingress_response_headers": "array",
+            "is_auto_cancel_building_deployments_enabled": "boolean",
+            "is_auto_cancel_queued_deployments_enabled": "boolean",
+            "is_auto_deploy_enabled": "boolean",
+            "is_env_sorting_enabled": "boolean",
+            "is_failover_enabled": "boolean",
+            "is_git_lfs_enabled": "boolean",
+            "is_git_shallow_clone_enabled": "boolean",
+            "is_git_submodules_enabled": "boolean",
+            "is_gpu_enabled": "boolean",
+            "is_gzip_enabled": "boolean",
+            "is_http_basic_auth_enabled": "boolean",
+            "is_maintenance_enabled": "boolean",
+            "is_outbound_enabled": "boolean",
+            "is_sticky_session_enabled": "boolean",
+            "is_stripprefix_enabled": "boolean",
+            "manual_webhook_secret_bitbucket": "encrypted",
+            "manual_webhook_secret_gitea": "encrypted",
+            "manual_webhook_secret_github": "encrypted",
+            "manual_webhook_secret_gitlab": "encrypted",
+            "permanent_redirect": "boolean",
+            "preview_deployments_enabled": "boolean",
+            "preview_of_id": "integer",
+            "preview_uses_production_values": "boolean",
+            "private_key_id": "integer",
+            "pull_request_comment_id": "integer",
+            "pull_request_from_fork": "boolean",
+            "pull_request_id": "integer",
+            "redact_all_env_values_in_logs": "boolean",
+            "registry_credential_id": "integer",
+            "replicas": "integer",
+            "source_type": "App\\Enums\\NodeWorkloadSourceType",
+            "stack_health_check": "array",
+            "sticky_session_max_age": "integer"
+        },
+        "defaults": {
+            "www_redirect": "both",
+            "force_https": true,
+            "permanent_redirect": true,
+            "pull_request_from_fork": false,
+            "preview_deployments_enabled": false,
+            "fork_preview_deployments_enabled": false,
+            "preview_url_template": "{{pr_id}}.{{domain}}",
+            "preview_uses_production_values": true,
+            "is_auto_deploy_enabled": true,
+            "is_auto_cancel_queued_deployments_enabled": true,
+            "is_auto_cancel_building_deployments_enabled": false,
+            "is_http_basic_auth_enabled": false,
+            "is_gzip_enabled": true,
+            "is_stripprefix_enabled": true,
+            "is_git_submodules_enabled": true,
+            "is_git_lfs_enabled": true,
+            "is_git_shallow_clone_enabled": true,
+            "is_failover_enabled": true,
+            "replicas": 1,
+            "is_sticky_session_enabled": false,
+            "is_maintenance_enabled": false
+        },
+        "clears_search_cache": true,
+        "hooks": {
+            "creating": [
+                "app/Models/NodeWorkload.php"
+            ],
+            "deleting": [
+                "app/Models/NodeWorkload.php"
+            ],
+            "deleted": [
+                "app/Traits/HasStars.php",
+                "app/Traits/ReleasesManagedDnsRecords.php",
+                "app/Models/NodeWorkload.php"
+            ]
+        }
+    },
+    "node_workload_event": {
+        "class": "App\\Models\\NodeWorkloadEvent",
+        "table": "node_workload_events",
+        "timestamps": true,
+        "created_at": true,
+        "casts": {
+            "observed_at": "datetime"
+        }
+    },
+    "node_workload_revision": {
+        "class": "App\\Models\\NodeWorkloadRevision",
+        "table": "node_workload_revisions",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "configuration",
+            "environment",
+            "secrets",
+            "file_contents"
+        ],
+        "casts": {
+            "configuration": "encrypted:array",
+            "environment": "encrypted:array",
+            "file_contents": "encrypted:array",
+            "secrets": "encrypted:array"
+        },
+        "accessors": [
+            "image"
+        ]
+    },
+    "node_workload_set_entry": {
+        "class": "App\\Models\\NodeWorkloadSetEntry",
+        "table": "node_workload_set_entries",
+        "timestamps": true,
+        "created_at": true,
+        "casts": {
+            "container_slot": "App\\Enums\\NodeContainerSlot",
+            "desired_state": "App\\Enums\\NodeWorkloadDesiredState",
+            "instance": "integer",
+            "network_revision": "integer",
+            "redeploy": "boolean",
+            "replaces_slot": "App\\Enums\\NodeContainerSlot",
+            "status_at": "datetime"
+        }
     },
     "notification_throttle": {
         "class": "App\\Models\\NotificationThrottle",
@@ -1140,6 +1626,19 @@
             "saving": [
                 "app/Traits/TracksDeliveryFailures.php"
             ]
+        }
+    },
+    "registry_credential": {
+        "class": "App\\Models\\RegistryCredential",
+        "table": "registry_credentials",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "password"
+        ],
+        "casts": {
+            "password": "encrypted"
         }
     },
     "resource_link": {

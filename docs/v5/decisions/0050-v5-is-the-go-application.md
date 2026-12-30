@@ -55,6 +55,20 @@ authentication, passkeys, and email verification. The reason to wait is gone.
   for PostgreSQL and SQLite replace them, and the v5 test installs are reset.
   Released migrations do not change.
 
+## Amendment (2026-12-30): four migrations, without a reset
+
+- `2026_12_30_100000` to `2026_12_30_100300` replace the 91 migrations: the
+  Flux certificates, the clusters and Nodes, the workloads, and the columns on
+  shared tables. PHP and Go have the same files. Other decisions still name the
+  old migrations.
+- The final schema is the same as before, so the PHP reference code still runs
+  on it, and a database with all 91 migrations needs no reset. Its
+  `migrations` table gets the four new names in place of the old ones. Without
+  that change, the next start of the install fails, because the tables exist.
+- The Flux columns stay until the PHP Node code is deleted (G9 of the roadmap).
+- The Go models have no hooks yet. A write that needs a hook of `Node`,
+  `NodeStack`, or `NodeWorkload` fails until its area is ported.
+
 ## Not decided here
 
 - The release date, and the beta stages of v5.0.

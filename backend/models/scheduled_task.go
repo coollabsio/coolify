@@ -21,6 +21,7 @@ type ScheduledTask struct {
 	FailingSince        *time.Time `db:"failing_since" json:"failing_since"`
 	DisabledReason      *string    `db:"disabled_reason" json:"disabled_reason"`
 	UseShell            bool       `db:"use_shell" json:"use_shell"`
+	NodeWorkloadID      *int64     `db:"node_workload_id" json:"node_workload_id"`
 }
 
 func (ScheduledTask) TableName() string  { return "scheduled_tasks" }

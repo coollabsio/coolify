@@ -22,7 +22,7 @@ after it, in parallel.
 | G1 | Record the commands that PHP sends to Flux ([recordings](../../tests/Fixtures/flux-commands/README.md)), and list the [changes in shared files](go-port-shared-changes.md) | Done 2026-12-29. 18 of the 39 requests have no recording |
 | G2 | Merge `laravel-go` into `v5-progress`, and repeat the merge often | Done 2026-12-30: the Go build and its tests pass, and v4 deploys an application in a dev instance without PHP and Flux |
 | G3 | Make the protocol of Sentinel a public Go package | Coolify imports it |
-| G4 | New schema and models for PostgreSQL and SQLite, and a reset of the test installs | A new install works with both databases |
+| G4 | New schema and models for PostgreSQL and SQLite | Schema and models done 2026-12-30: four migrations replace the 91 of the branch, with the same final schema. Left: change the `migrations` table of the two test installs ([0050](decisions/0050-v5-is-the-go-application.md)), and start a new install with both databases |
 | G5 | The connection code in `coolify server`, and the Unix socket ([0047](decisions/0047-remove-flux-with-the-go-application.md)) | A Node connects, and a running command survives a server restart |
 | G6 | Add a Node, deploy an image, read its logs | It works on a VM from the Svelte pages |
 | G7 | The areas: network, ingress and DNS; builds, Git and previews; volumes, backups and databases; Compose stacks; replicas and failover; **Move to cluster**; REST API and MCP | Each area works on a VM |

@@ -749,27 +749,6 @@ it('warns about pending changes until the latest configuration is deployed', fun
     expect($workload->fresh()->isConfigurationChanged())->toBeTrue();
 });
 
-it('copies environment variables from the latest revision when migrating', function () {
-    $deployment = CreateClusterDockerImageWorkload::run(
-        $this->project, $this->environment, $this->cluster, 'nginx:latest', $this->user,
-    );
-    UpdateNodeWorkloadConfiguration::run($deployment['workload'], [], ['APP_ENV' => 'production', 'SECRET' => 'value']);
-
-    $migration = require database_path('migrations/2026_09_27_183939_move_node_workload_environment_to_environment_variables.php');
-    $migration->up();
-    $migration->up();
-
-    expect($deployment['workload']->environment_variables()->orderBy('order')->pluck('value', 'key')->all())
-        ->toBe(['APP_ENV' => 'production', 'SECRET' => 'value'])
-        ->and($deployment['workload']->fresh()->runtimeEnvironment())->toBe([
-            'APP_ENV' => 'production',
-            'COOLIFY_APP_NAME' => $deployment['workload']->name,
-            'COOLIFY_ENVIRONMENT_NAME' => $this->environment->name,
-            'COOLIFY_PROJECT_NAME' => $this->project->name,
-            'SECRET' => 'value',
-        ]);
-});
-
 it('drops host ports from an older revision when the configuration is saved', function () {
     $deployment = CreateClusterDockerImageWorkload::run(
         $this->project, $this->environment, $this->cluster, 'nginx:latest', $this->user,

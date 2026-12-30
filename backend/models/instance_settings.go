@@ -74,6 +74,14 @@ type InstanceSettings struct {
 	IsTerminalAPIEnabled                bool       `db:"is_terminal_api_enabled" json:"is_terminal_api_enabled"`
 	UploadS3StorageID                   *int64     `db:"upload_s3_storage_id" json:"upload_s3_storage_id"`
 	TrustedProxies                      *string    `db:"trusted_proxies" json:"trusted_proxies"`
+	InstanceUUID                        *string    `db:"instance_uuid" json:"instance_uuid"`
+	IsNodesEnabled                      bool       `db:"is_nodes_enabled" json:"is_nodes_enabled"`
+	FluxHost                            *string    `db:"flux_host" json:"flux_host"`
+	FluxPort                            *int64     `db:"flux_port" json:"flux_port"`
+	FluxSigningKeyID                    *string    `db:"flux_signing_key_id" json:"flux_signing_key_id"`
+	FluxSigningPublicKey                *string    `db:"flux_signing_public_key" json:"flux_signing_public_key"`
+	FluxSigningPrivateKey               *Secret    `db:"flux_signing_private_key" json:"-"`
+	FluxInternalToken                   *Secret    `db:"flux_internal_token" json:"-"`
 }
 
 func (InstanceSettings) TableName() string  { return "instance_settings" }

@@ -27,7 +27,7 @@ var databases = []string{"StandalonePostgresql", "StandaloneMysql", "StandaloneM
 func Renew(ctx context.Context, env *serverstate.Env, server *int64, force bool) ([]handoff.ModelRef, error) {
 	var stored []*models.SslCertificate
 	err := env.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		stored, err = models.List[models.SslCertificate](u.Ctx, "id", "($1::bigint IS NULL OR server_id=$1) AND ($2 OR valid_until<=$3) AND NOT is_ca_certificate",
+		stored, err = models.List[models.SslCertificate](u.Ctx, "id", "($1::bigint IS NULL OR server_id=$1) AND ($2 OR valid_until<=$3) AND server_id IS NOT NULL AND NOT is_ca_certificate",
 			server, force, u.Now().AddDate(0, 0, 14).Format("2006-01-02 15:04:05"))
 		return err
 	})
@@ -55,7 +55,7 @@ var errNoCA = errors.New("the server has no CA certificate")
 func renew(ctx context.Context, env *serverstate.Env, certificate *models.SslCertificate) (renewed *handoff.ModelRef, err error) {
 	var problem error
 	err = env.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		id := certificate.ServerID
+		id := *certificate.ServerID // The query leaves out the certificates of clusters, which have no server.
 		server, err := remote.LoadServer(ctx, u.Tx, id)
 		if errors.Is(err, remote.ErrServerNotFound) {
 			return errNoCA

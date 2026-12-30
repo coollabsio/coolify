@@ -281,6 +281,7 @@ final class GoMigration
             $type === 'date' => "Date(\"$name\")",
             $type === 'timestamp(0) without time zone' => "Timestamp(\"$name\")",
             $type === 'timestamp(0) with time zone' => "TimestampTZ(\"$name\")",
+            $type === 'timestamp(6) without time zone' => "Timestamp(\"$name\").Precision(6)",
             (bool) preg_match('/^decimal\((\d+), (\d+)\)$/', $type, $size) => "Decimal(\"$name\", {$size[1]}, {$size[2]})",
             default => null,
         };
