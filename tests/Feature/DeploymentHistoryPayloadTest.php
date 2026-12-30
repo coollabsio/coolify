@@ -232,6 +232,17 @@ it('loads the restart plan from the last deployment only when the Restart dialog
         ->assertSee('This restart builds a new image, because a build setting changed: Branch.');
 });
 
+it('plans a build for a restart after a deployment of the same commit failed', function () {
+    $deployment = ($this->createDeployment)('restart-plan-deployment', '2026-10-01 10:00:00');
+    $this->application->markDeploymentConfigurationApplied($deployment);
+    ($this->createDeployment)('restart-plan-failed', '2026-10-01 11:00:00', ['status' => 'failed']);
+
+    Livewire::test(Heading::class, ['application' => $this->application])
+        ->call('loadRestartPlan')
+        ->assertSet('restartPlan.builds', true)
+        ->assertSet('restartPlan.outdatedImageReason', 'a later deployment of this commit did not finish');
+});
+
 it('orders and pages deployments with equal timestamps by id in both directions', function () {
     $uuids = collect(['first', 'second', 'third', 'fourth', 'fifth'])
         ->each(fn (string $uuid) => ($this->createDeployment)($uuid, '2026-10-01 10:00:00'));
