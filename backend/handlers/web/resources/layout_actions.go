@@ -423,6 +423,7 @@ func restartPlan(p *Page) (outcome, error) {
 		return outcome{}, err
 	}
 	builds, reasons := false, []any{}
+	var outdated any
 	if p.Record.Text("build_pack") != "dockerimage" {
 		change, err := application.PendingChange(p.Unit, p.Record)
 		if err != nil {
@@ -432,8 +433,38 @@ func restartPlan(p *Page) (outcome, error) {
 			reasons = found
 		}
 		builds = change.RequiresBuild()
+		if !builds {
+			app, err := models.Of[models.Application](p.Record)
+			if err != nil {
+				return outcome{}, err
+			}
+			commit, err := deployqueue.RestartCommit(p.Unit, app)
+			if err != nil {
+				return outcome{}, err
+			}
+			if commit == "" {
+				commit = app.GitCommitSha
+			}
+			if commit == "" {
+				commit = "HEAD"
+			}
+			host, err := p.destinationHost()
+			if err != nil {
+				return outcome{}, err
+			}
+			if host != nil {
+				reason, err := application.OutdatedImageReason(p.Unit, p.Record, commit, host.ID)
+				if err != nil {
+					return outcome{}, err
+				}
+				if reason != "" {
+					builds = true
+					outdated = reason
+				}
+			}
+		}
 	}
-	return answer("restartPlan", inertia.P("builds", builds, "reasons", reasons))
+	return answer("restartPlan", inertia.P("builds", builds, "reasons", reasons, "outdatedImageReason", outdated))
 }
 
 func reopen(p *Page) (outcome, error) {

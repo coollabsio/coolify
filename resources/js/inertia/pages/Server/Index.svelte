@@ -1,5 +1,7 @@
 <script lang="ts">
     // livewire/server/index.blade.php: the servers of the current team, as a table or a grid of cards.
+    import { router } from '@inertiajs/svelte';
+    import { livePoll } from '@/lib/livePoll';
     import ServerMetricsChart from '@/components/servers/ServerMetricsChart.svelte';
     import CanvasViewToggle from '@/components/projects/CanvasViewToggle.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
@@ -23,6 +25,7 @@
         status: string;
         statusType: 'success' | 'warning' | 'error';
         resourceCount: number;
+        rebooting: boolean;
         patchBadges: PatchBadge[];
         patchCheckedAt: string | null;
         addressUrl: string;
@@ -37,6 +40,15 @@
         canCreate: boolean;
         urls: { create: string; list: string; canvas: string; saveView: string };
     } = $props();
+
+    $effect(() => {
+        if (servers.some((server) => server.rebooting)) {
+            return livePoll({
+                interval: 10_000,
+                refresh: () => new Promise<void>((resolve) => router.reload({ only: ['servers'], onFinish: () => resolve() })),
+            });
+        }
+    });
 
     // svelte-ignore state_referenced_locally
     let viewMode = $state<ViewMode>(initialViewMode);

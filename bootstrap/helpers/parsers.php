@@ -373,6 +373,64 @@ function forgetComposeBindStorage(Application|ServiceApplication|ServiceDatabase
         ->each->delete();
 }
 
+function findMovedBindStorage(Application|ServiceApplication|ServiceDatabase $owner, Application|Service $resource, Stringable $target, ?string $written, Stringable $source): ?LocalFileVolume
+{
+    if (str_starts_with((string) $written, '$') && ! $source->contains('$')) {
+        $storage = $owner->fileStorages()->where('fs_path', $written)
+            ->where('mount_path', $target->value())->where('is_host_file', false)->first();
+        if ($storage) {
+            return $storage;
+        }
+    }
+
+    return findRenamedComposeFileStorage($owner, $resource, $target);
+}
+
+function previewUsesApplicationBindSource(Application $resource, string|array $volume, string $source): bool
+{
+    try {
+        $applicationSource = is_array($volume)
+            ? resolveComposeLongBindSource((string) $volume['source'], $resource)
+            : composeShortVolumeVariableSource(parseDockerVolumeString($volume)['source'], $resource->uuid, $resource, $resource)->value();
+    } catch (Exception) {
+        return false;
+    }
+
+    return $applicationSource === $source;
+}
+
+function forgetUnresolvedComposeBindStorage(Application|ServiceApplication|ServiceDatabase $resource, string|array $volume, string $fsPath, string $mountPath): void
+{
+    $source = is_array($volume) ? (string) data_get($volume, 'source') : (string) parseDockerVolumeString($volume)['source'];
+    if (str_starts_with($source, '$') && $source !== $fsPath) {
+        forgetComposeBindStorage($resource, $source, $mountPath);
+    }
+}
+
+// Resolve a simple leading path variable for storage and backups. Compose still handles
+// expressions with defaults and nested variables, which this branch tracks until deployment.
+function resolveComposeLongBindSource(string $source, Application|Service $resource, bool $isPreview = false): string
+{
+    if (! preg_match('~^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))(/[^\$]*)?$~D', $source, $matches)) {
+        validateComposeBindVariables(str($source), $resource, $isPreview);
+
+        return $source;
+    }
+
+    $key = $matches[1] ?: $matches[2];
+    $value = composeVolumeSourceVariables($resource, $isPreview)[$key] ?? '';
+    if (! preg_match('#^(/|\.\.?(/|$))#', $value)) {
+        return $source;
+    }
+    try {
+        validateShellSafePath($value, 'volume source');
+    } catch (Exception) {
+        return $source;
+    }
+
+    return isset($matches[3]) ? rtrim($value, '/').$matches[3] : $value;
+}
+
 /**
  * Marks the file storages that the Compose parse mounted as active, and the active file storages that it did
  * not mount as detached. Rows without a status (added by the user, or saved before Coolify had the status)
@@ -1982,9 +2040,8 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     // Validate source and target for command injection (array/long syntax)
                     if ($source !== null && ! empty($source->value())) {
                         validateComposeBindSource($source->value());
-                        // The source stays as written, so Docker Compose resolves its variables at deployment.
                         if ($type->value() === 'bind') {
-                            validateComposeBindVariables($source, $resource, $isPullRequest);
+                            $source = str(resolveComposeLongBindSource($source->value(), $resource, $isPullRequest));
                         }
                     }
                     validateComposeContentVolumeSource($volume);
@@ -2030,7 +2087,10 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                             $mainDirectory = str(base_configuration_dir().'/applications/'.$uuid);
                         }
                         // The host path of the mount changed in the Compose file: the storage moves to it with its content.
-                        $renamedStorage = $foundConfig || $keepsApplicationRows ? null : findRenamedComposeFileStorage($originalResource, $resource, $target);
+                        $renamedStorage = null;
+                        if (! $foundConfig && ! $keepsApplicationRows && (! $isPullRequest || previewUsesApplicationBindSource($resource, $volume, $source->value()))) {
+                            $renamedStorage = findMovedBindStorage($originalResource, $resource, $target, $writtenSource, $source);
+                        }
                         if ($renamedStorage) {
                             $foundConfig = $renamedStorage;
                             $content = $renamedStorage->content;
@@ -2040,6 +2100,13 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         [$source, $variableSource] = keepSavedComposeBindSource($source, $writtenSource, $foundConfig, $resource);
                         // The file storage keeps the path of the application; a preview deployment adds the suffix (LocalFileVolume::forPullRequest()).
                         $storedSource = $source;
+                        // Docker Compose still resolves a `${VAR}` without a default in a preview: a relative path or a slash at
+                        // the end gives another preview path there, and the data of an open preview must not move.
+                        // A file with content is mounted from the path where Coolify writes it.
+                        if ($isPullRequest && is_array($volume) && blank($content)
+                            && preg_match('/^\$(\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_])/', $volume['source']) === 1) {
+                            $source = legacyReplaceLocalSource(str($volume['source']), $mainDirectory);
+                        }
                         $isPreviewSuffixEnabled = $foundConfig
                             ? (bool) data_get($foundConfig, 'is_preview_suffix_enabled', true)
                             : true;
@@ -2068,6 +2135,9 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                                     'resource_type' => get_class($originalResource),
                                 ]
                             )->id;
+                            if (! $isPullRequest) {
+                                forgetUnresolvedComposeBindStorage($originalResource, $volume, (string) $storedSource, $target->value());
+                            }
                         } elseif (! $keepsApplicationRows) {
                             forgetComposeBindStorage($originalResource, $storedSource->value(), $target->value());
                         }
@@ -3481,9 +3551,8 @@ function serviceParser(Service $resource): Collection
                     // Validate source and target for command injection (array/long syntax)
                     if ($source !== null && ! empty($source->value())) {
                         validateComposeBindSource($source->value());
-                        // The source stays as written, so Docker Compose resolves its variables at deployment.
                         if ($type->value() === 'bind') {
-                            validateComposeBindVariables($source, $resource, false);
+                            $source = str(resolveComposeLongBindSource($source->value(), $resource, false));
                         }
                     }
                     validateComposeContentVolumeSource($volume);
@@ -3529,7 +3598,7 @@ function serviceParser(Service $resource): Collection
                             $mainDirectory = str(base_configuration_dir().'/applications/'.$uuid);
                         }
                         // The host path of the mount changed in the Compose file: the storage moves to it with its content.
-                        $renamedStorage = $foundConfig ? null : findRenamedComposeFileStorage($originalResource, $resource, $target);
+                        $renamedStorage = $foundConfig ? null : findMovedBindStorage($originalResource, $resource, $target, $writtenSource, $source);
                         if ($renamedStorage) {
                             $foundConfig = $renamedStorage;
                             $content = $renamedStorage->content;
@@ -3557,6 +3626,7 @@ function serviceParser(Service $resource): Collection
                                     'resource_type' => get_class($originalResource),
                                 ]
                             ));
+                            forgetUnresolvedComposeBindStorage($originalResource, $volume, (string) $source, $target->value());
                         } else {
                             forgetComposeBindStorage($originalResource, $source->value(), $target->value());
                         }

@@ -37,6 +37,7 @@
         scannedAt: { human: string; title: string } | null;
         findingsTruncated: boolean;
         hasResult: boolean;
+        rebooting: boolean;
         rebootRequired: boolean;
         fixedAfterRebootCount: number;
         runningKernel: string | null;
@@ -209,7 +210,7 @@
     // wire:poll.10s="loadResult" while the scan runs. The scan ends with ServerPatchCheckFinished, which the listeners
     // above handle also while no scan runs, so the poll subscribes no event of its own.
     $effect(() => {
-        if (!data.hostScanRunning) {
+        if (!data.hostScanRunning && !data.rebooting) {
             return;
         }
         return untrack(() => livePoll({ refresh: () => load(true), interval: 10_000 }));
@@ -314,7 +315,9 @@
                     </p>
                 {/if}
 
-                {#if data.rebootRequired}
+                {#if data.rebooting}
+                    <Callout type="warning" title="Rebooting…">Coolify will check the server when it is back.</Callout>
+                {:else if data.rebootRequired}
                     <Callout type="warning" title="Reboot required">
                         <div class="flex flex-wrap items-center justify-between gap-3">
                             <span>
@@ -339,7 +342,7 @@
                                     ]}
                                     confirmationText={serverName} confirmationLabel="Enter the server name to confirm"
                                     shortConfirmationLabel="Server name" confirmWithPassword={false} step2ButtonText="Reboot server"
-                                    onsubmit={async () => { await reboot(); return true; }} />
+                                    onsubmit={async () => { await reboot(); await load(true); return true; }} />
                             {/if}
                         </div>
                     </Callout>

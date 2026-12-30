@@ -76,10 +76,19 @@ func (t Target) restore(kind, sqliteFile string, s source) string {
 		if s.dumpAll {
 			return checks + read("postgresql_all.sh")
 		}
+		target := `db=${POSTGRES_DB:-$pg_user}
+check_target() { check_connection; }`
+		if s.postgresDatabase != "" {
+			missing := `fail "The database \"$db\" does not exist. Create it first, or select the option to create it. Nothing was changed."`
+			if s.createDatabase {
+				missing = `createdb -U "$pg_user" "$db" || fail "The database \"$db\" could not be created. Nothing was changed."`
+			}
+			target = script("postgresql_target.sh", "database", remote.Quote(s.postgresDatabase), "missing", missing)
+		}
 		var suffix [16]byte
 		rand.Read(suffix[:])
 		return checks + script("postgresql"+when(s.replaceExisting, "_replace")+".sh",
-			"owners", when(!s.keepOwners, " --no-owner --no-acl"), "suffix", hex.EncodeToString(suffix[:]))
+			"target", target, "owners", when(!s.keepOwners, " --no-owner --no-acl"), "suffix", hex.EncodeToString(suffix[:]))
 	case "mysql", "mariadb":
 		prefix, variables := strings.ToUpper(kind), ""
 		if kind == "mariadb" {

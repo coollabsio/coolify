@@ -268,11 +268,17 @@ func (d *deployment) reuseImage() bool {
 			d.line("Remote build-time secrets are configured. Running the build to check for updated values.")
 		} else {
 			var change application.Change
+			var outdated string
 			d.tx(func(u *apiwrite.Unit) (err error) {
 				change, err = application.PendingChange(u, d.application)
+				if err == nil && !change.RequiresBuild() {
+					outdated, err = application.OutdatedImageReason(u, d.application, d.commit, d.mainServer.ID)
+				}
 				return err
 			})
 			switch {
+			case outdated != "":
+				d.line("%s. Rebuilding image.", strings.ToUpper(outdated[:1])+outdated[1:])
 			case !change.RequiresBuild():
 				same := " with the same Git Commit SHA"
 				if php.Truthy(d.application.Text("dockerfile")) {

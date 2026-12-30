@@ -75,7 +75,7 @@
         live?: ResourceLive;
         redirect?: string;
         activityId?: number;
-        restartPlan?: { builds: boolean; reasons: string[] };
+        restartPlan?: { builds: boolean; reasons: string[]; outdatedImageReason?: string | null };
         reload?: boolean;
     };
 
@@ -84,7 +84,7 @@
     let starred = $state(untrack(() => layout.live.starred));
     // Alpine `busy` (database) and `deploying` (service) of the headings.
     let busy = $state(false);
-    let restartPlan = $state<{ builds: boolean; reasons: string[] }>({ builds: false, reasons: [] });
+    let restartPlan = $state<{ builds: boolean; reasons: string[]; outdatedImageReason?: string | null }>({ builds: false, reasons: [] });
     let stopOpen = $state(false);
     let restartOpen = $state(false);
     let logsOpen = $state(false);
@@ -616,7 +616,9 @@
                     {#snippet trigger()}<button type="button">Stop</button>{/snippet}
                 </ModalConfirmation>
                 <ModalConfirmation title="Confirm Application Restart?" buttonTitle="Restart" bind:open={restartOpen}
-                    warningMessage={restartPlan.builds
+                    warningMessage={restartPlan.outdatedImageReason
+                        ? "This restart builds a new image because " + restartPlan.outdatedImageReason + "."
+                        : restartPlan.builds
                         ? `This restart builds a new image, because a build setting changed: ${restartReasons}.`
                         : 'This restart does not build. It recreates the container from the current image.'}
                     actions={restartPlan.builds

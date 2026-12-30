@@ -361,6 +361,8 @@ class DatabaseImportController extends Controller
             'dumpAll' => ['nullable', 'boolean'],
             'replaceExisting' => ['nullable', 'boolean'],
             'keepOwners' => ['nullable', 'boolean'],
+            'postgresDatabase' => ['nullable', 'string', 'regex:'.\App\Support\ValidationPatterns::POSTGRES_RESTORE_DATABASE_PATTERN],
+            'createDatabase' => ['nullable', 'boolean'],
             'restoreMysqlUsers' => ['nullable', 'boolean'],
             'sqliteDatabase' => ['nullable', 'string', 'max:1024'],
         ]);
@@ -380,6 +382,8 @@ class DatabaseImportController extends Controller
             replaceExisting: $request->boolean('replaceExisting'),
             keepOwners: $request->boolean('keepOwners'),
             sqliteDatabase: $sqliteDatabase,
+            postgresDatabase: $request->filled('postgresDatabase') ? $request->input('postgresDatabase') : null,
+            createDatabase: $request->boolean('createDatabase'),
             restoreMysqlUsers: $request->boolean('restoreMysqlUsers'),
         );
     }

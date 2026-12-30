@@ -19,6 +19,7 @@
         isLocalhost: boolean;
         isFunctional: boolean;
         isTransferredAway: boolean;
+        canRestoreIp: boolean;
         canBeValidated: boolean;
         teamId: number;
         forceDisabledCloud: boolean;
@@ -250,13 +251,20 @@
     }
 
     /** Livewire validateServer(): the dialog opens at once, then the checkpoints start. */
-    async function startValidation(): Promise<void> {
+    async function startValidation(restorePreviousIp = false): Promise<void> {
         validationOpen = true;
-        const answer = await call<{ start: boolean; toasts?: ServerToast[] }>('validate', urls.validate);
-        if (answer?.start) {
-            // validateServer() dispatches init with $install (true), so the tries start at 1.
-            validator?.start(1);
+        const answer = await call<{ start: boolean; restoredIp?: string; toasts?: ServerToast[] }>('validate', urls.validate, { restorePreviousIp });
+        if (!answer?.start) {
+            validationOpen = false;
+            return;
         }
+        if (answer.restoredIp) {
+            form.ip = answer.restoredIp;
+            markSaved({ ...serverForm, ip: answer.restoredIp });
+            reload();
+        }
+        // validateServer() dispatches init with $install (true), so the tries start at 1.
+        validator?.start(1);
     }
 
     async function checkLocalhost(): Promise<void> {
@@ -429,6 +437,12 @@
         <Input id="description" label="Description" disabled={!canUpdate || isValidating} bind:value={form.description} dirty={isDirty('description')} />
     </div>
 
+    {#if canUpdate && server.canRestoreIp}
+        <Callout type="warning" title="IP address replaced" class="mt-4">
+            Coolify replaced the address after the server stopped responding. Restore the previous address or enter the current one.
+            <Button type="button" disabled={isValidating || busy === 'validate' || isFormDirty()} onclick={() => startValidation(true)}>Restore previous IP and validate</Button>
+        </Callout>
+    {/if}
     <div class="mt-4 grid gap-4 lg:grid-cols-3">
         <Input id="ip" type="password" label="IP address or domain" helper="Enter a hostname or IP address without http:// or https://." required
             disabled={!canUpdate || isValidating || (!localhost && server.isTransferredAway)} bind:value={form.ip} dirty={isDirty('ip')} />
@@ -525,7 +539,7 @@
                                         ask={server.isFunctional && !isValidating} {canUpdate} {dockerMinimumVersion}
                                         onclose={() => (validationOpen = false)} onvalidated={reload} />
                                 {/snippet}
-                                <Button type="button" isHighlighted={!server.isFunctional} loading={busy === 'validate'} onclick={startValidation}>
+                                <Button type="button" isHighlighted={!server.isFunctional} loading={busy === 'validate'} onclick={() => startValidation()}>
                                     <Reicon name={server.isFunctional ? 'refresh' : 'alert-circle'} class="size-3.5" />
                                     {server.isFunctional ? 'Revalidate connection' : 'Validate connection'}
                                 </Button>

@@ -74,8 +74,12 @@ func website(documentation any) any {
 	if !ok || u.Scheme != "http" && u.Scheme != "https" || phpvalue.Trim(u.Host) == "" {
 		return nil
 	}
-	keep := map[string]int{"github.com": 2, "gitlab.com": 2, "codeberg.org": 2, "hub.docker.com": 3}[strings.TrimPrefix(strings.ToLower(u.Host), "www.")]
+	host := strings.TrimPrefix(strings.ToLower(u.Host), "www.")
+	keep := map[string]int{"github.com": 2, "gitlab.com": 2, "codeberg.org": 2, "hub.docker.com": 3, "docs.linuxserver.io": 2, "maplibre.org": 1, "crazymax.dev": 1}[host]
 	segments := slices.DeleteFunc(strings.Split(u.Path, "/"), func(s string) bool { return s == "" || s == "0" })
+	if strings.HasSuffix(host, ".github.io") {
+		keep = len(segments)
+	}
 	return strings.TrimRight(u.Scheme+"://"+u.Host+"/"+strings.Join(segments[:min(keep, len(segments))], "/"), "/") + "?ref=coolify.io"
 }
 

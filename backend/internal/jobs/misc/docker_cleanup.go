@@ -1,6 +1,7 @@
 package misc
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -13,7 +14,9 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
+	"app/internal/config"
 	"app/internal/handoff"
+	"app/internal/imagescan"
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/remote"
@@ -394,7 +397,25 @@ func (c *cleanupRun) cleanUp(ctx context.Context, volumes, networks, pruneDuring
 	if err != nil {
 		return nil, err
 	}
-	commands := []string{pruneContainers, pruneImages(applications, version, rclone)}
+	enabled, err := imagescan.Enabled(ctx, c.DB, c.server.ID)
+	if err != nil {
+		return nil, err
+	}
+	var keep []string
+	if enabled {
+		keep = imagescan.PinnedImages()
+	}
+	runners, err := loadRunnerConfigs(ctx, c.DB, "server_id=$1 AND is_enabled", c.server.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, runner := range runners {
+		keep = append(keep, runner.image)
+		if runner.dockerMode != "none" {
+			keep = append(keep, cmp.Or(config.Get().Images.RunnerDind, "docker:29.8-dind"))
+		}
+	}
+	commands := []string{pruneContainers, pruneImages(applications, version, rclone, keep...)}
 	var deployment sql.NullString
 	if !pruneDuringDeployment {
 		// Pruning the build caches fails a build that uses them. A deployment without a log for longer than its timeout is stuck.
@@ -474,8 +495,12 @@ func (c *cleanupRun) applications(ctx context.Context) ([]cleanedApplication, er
 
 // pruneImages deletes the unused images that are not images of an application, not the current helper and rclone images,
 // and not images with the coolify.managed label. docker rmi keeps an image that a container uses.
-func pruneImages(applications []cleanedApplication, version, rclone string) string {
-	filter := "grep -v '<none>'"
+func pruneImages(applications []cleanedApplication, version, rclone string, features ...string) string {
+	pattern := "((^|/)coollabsio/coolify-helper:" + escapeERE(version) + "$)|(" + listPattern(rclone) + ")"
+	for _, image := range features {
+		pattern += "|(" + listPattern(image) + ")"
+	}
+	filter := "grep -v -E " + remote.Quote(pattern)
 	if len(applications) > 0 {
 		var names []string
 		seen := map[string]bool{}
@@ -487,7 +512,7 @@ func pruneImages(applications []cleanedApplication, version, rclone string) stri
 		}
 		filter += " | grep -v -E " + remote.Quote("^("+strings.Join(names, "|")+")[_:@].+")
 	}
-	filter += " | grep -v -E " + remote.Quote("((^|/)coollabsio/coolify-helper:"+escapeERE(version)+"$)|("+listPattern(rclone)+")")
-	return `docker image prune -f && docker images --digests --format '{{if eq .Tag "<none>"}}{{.Repository}}@{{.Digest}}{{else}}{{.Repository}}:{{.Tag}}{{end}}' | ` + filter +
+	return `docker images --digests --filter dangling=true --format '{{if eq .Repository "<none>"}}{{.ID}}{{else}}{{.Repository}}@{{.Digest}}{{end}}' | ` + filter + ` | xargs -r docker rmi 2>/dev/null || true
+docker images --digests --format '{{if eq .Tag "<none>"}}{{.Repository}}@{{.Digest}}{{else}}{{.Repository}}:{{.Tag}}{{end}}' | grep -v '<none>' | ` + filter +
 		` | xargs -r -I {} sh -c 'docker inspect --format "{{index .Config.Labels \"coolify.managed\"}}" "{}" 2>/dev/null | grep -q true || docker rmi "{}" 2>/dev/null' || true`
 }

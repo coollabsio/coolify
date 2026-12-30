@@ -8,6 +8,7 @@ import (
 	"app/internal/canvasview"
 	"app/internal/inertia"
 	"app/internal/phptime"
+	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
 	"app/models"
@@ -107,6 +108,7 @@ func (s *Server) listRow(c *webauth.Context, resources int64) inertia.Props {
 	}
 	var patch, checked any
 	badges := []inertia.Props{}
+	rebooting := false
 	if at := Time(s.Settings.Get("patch_checked_at")); s.Admin(c) && !at.IsZero() {
 		var updates, security int64
 		reboot, failed := false, apiwrite.Filled(s.Settings.Get("patch_check_error"))
@@ -125,7 +127,12 @@ func (s *Server) listRow(c *webauth.Context, resources int64) inertia.Props {
 		default:
 			badge("Up to date", "success")
 		}
-		if reboot {
+		if env, err := webaction.Environment(c); err == nil {
+			_, rebooting, _ = env.Cache.Get(c, "server-rebooting:"+s.UUID)
+		}
+		if rebooting {
+			badge("Rebooting…", "warning")
+		} else if reboot {
 			badge("Reboot required", "warning")
 		}
 		patch = inertia.P("failed", failed, "updates", updates, "security", security, "rebootRequired", reboot)
@@ -133,7 +140,7 @@ func (s *Server) listRow(c *webauth.Context, resources int64) inertia.Props {
 	}
 	return inertia.P("uuid", s.UUID, "name", s.Name, "description", s.Row.Get("description"), "href", c.Path("server.show", "server_uuid", s.UUID),
 		"patchesHref", c.Path("server.security.patches", "server_uuid", s.UUID), "status", status, "statusType", kind, "resourceCount", resources,
-		"patchStatus", patch, "patchBadges", badges, "patchCheckedAt", checked)
+		"patchStatus", patch, "rebooting", rebooting, "patchBadges", badges, "patchCheckedAt", checked)
 }
 
 // decoded reads a JSON value that a text column holds.

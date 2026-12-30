@@ -149,12 +149,25 @@ func (d *delivery) finishRunner(execution *models.GithubRunnerExecution, status 
 // configsFor lists the enabled runner configurations that match the labels of a job.
 func (d *delivery) configsFor(source any, labels []any) ([]*models.GithubRunnerConfig, error) {
 	configs, err := models.List[models.GithubRunnerConfig](d.Ctx, "id", "github_app_id=$1 AND is_enabled", source)
-	return slices.DeleteFunc(configs, func(config *models.GithubRunnerConfig) bool { return !matchesLabels(config, labels) }), err
+	if err != nil {
+		return nil, err
+	}
+	matched := configs[:0]
+	for _, cfg := range configs {
+		server, err := models.Find[models.Server](d.Ctx, cfg.ServerID)
+		if err != nil {
+			return nil, err
+		}
+		if server != nil && matchesLabels(cfg, labels, models.RunnerArchitecture(server.ServerMetadata)) {
+			matched = append(matched, cfg)
+		}
+	}
+	return matched, nil
 }
 
 // matchesLabels tells whether a job asks for one custom label, and for no label
 // that the runner does not have.
-func matchesLabels(config *models.GithubRunnerConfig, requested []any) bool {
+func matchesLabels(config *models.GithubRunnerConfig, requested []any, arch string) bool {
 	custom := []string{}
 	for _, label := range gitevents.Entries(config.Labels.Decode()) {
 		custom = append(custom, strings.ToLower(apiwrite.String(label.Value)))
@@ -164,7 +177,7 @@ func matchesLabels(config *models.GithubRunnerConfig, requested []any) bool {
 		name := strings.ToLower(apiwrite.String(label))
 		if slices.Contains(custom, name) {
 			found = true
-		} else if !slices.Contains(defaultLabels, name) {
+		} else if !slices.Contains(defaultLabels, name) && (arch == "" || name != arch) {
 			return false
 		}
 	}

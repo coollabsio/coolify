@@ -90,18 +90,29 @@ func databaseSaving(u *Unit, rec *Record) error {
 
 var postgresMajor = regexp.MustCompile(`(?i):(?:pg)?(\d+)`)
 
-func databaseCreated(u *Unit, rec *Record) error {
-	for _, volume := range databaseVolumes[rec.Model.Type] {
-		path := volume[1]
-		if path == "" {
-			// PostgreSQL 18 moved its volume one level up.
-			path = "/var/lib/postgresql/data"
-			if match := postgresMajor.FindStringSubmatch(String(rec.Raw("image"))); match != nil {
-				if major, err := strconv.Atoi(match[1]); err != nil || major >= 18 {
-					path = "/var/lib/postgresql"
-				}
+// DatabaseMount is the mount used when Coolify creates a default volume.
+func DatabaseMount(kind, key, image string) string {
+	for _, volume := range databaseVolumes[kind] {
+		if volume[0] != key+"-" {
+			continue
+		}
+		if volume[1] != "" {
+			return volume[1]
+		}
+		// PostgreSQL 18 moved its volume one level up.
+		if match := postgresMajor.FindStringSubmatch(image); match != nil {
+			if major, err := strconv.Atoi(match[1]); err != nil || major >= 18 {
+				return "/var/lib/postgresql"
 			}
 		}
+		return "/var/lib/postgresql/data"
+	}
+	return ""
+}
+
+func databaseCreated(u *Unit, rec *Record) error {
+	for _, volume := range databaseVolumes[rec.Model.Type] {
+		path := DatabaseMount(rec.Model.Type, strings.TrimSuffix(volume[0], "-"), String(rec.Raw("image")))
 		if _, err := u.Create("local_persistent_volume", M("name", volume[0]+rec.UUID(), "mount_path", path, "host_path", nil,
 			"resource_id", rec.ID(), "resource_type", rec.Model.Class)); err != nil {
 			return err

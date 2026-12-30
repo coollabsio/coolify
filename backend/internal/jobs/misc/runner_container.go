@@ -44,6 +44,7 @@ exit 0
 type runnerConfig struct {
 	id, server        int64
 	labels            []string
+	architecture      string
 	allowPullRequests bool
 	maxRunners        int64
 	dockerMode        string // dind, sysbox or none
@@ -62,6 +63,9 @@ func lower(labels []string) []string {
 // registeredLabels are the labels of the runner at GitHub.
 func (c *runnerConfig) registeredLabels() []string {
 	labels := []string{"self-hosted", "linux"}
+	if c.architecture != "" {
+		labels = append(labels, c.architecture)
+	}
 	for _, label := range lower(c.labels) {
 		if !slices.Contains(labels, label) {
 			labels = append(labels, label)

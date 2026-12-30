@@ -80,7 +80,7 @@ func (w *writer) create(d Desired) (*apiwrite.Record, error) {
 	case "service":
 		return w.newService(d, server, destination)
 	}
-	database, err := databases.CreateWithDefaults(w.Unit, d.kind(), w.Link.Environment.ID, destination)
+	database, err := databases.CreateWithImage(w.Unit, d.kind(), w.Link.Environment.ID, destination, apiwrite.String(d.Entry.Get("image")))
 	if err != nil {
 		return nil, err
 	}

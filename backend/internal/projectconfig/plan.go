@@ -311,7 +311,15 @@ func (c *Context) resource(d Desired, known *managed, p *Plan) ([]string, error)
 		value = asMap(value)
 		value.Delete("storage_backups")
 	}
-	for _, difference := range between(value, canonical(d, current)) {
+	desired := canonical(d, current)
+	if defaults := export.Volumes(kind); len(defaults) > 0 {
+		stored, err := c.reader.Storages(*current)
+		if err != nil {
+			return nil, err
+		}
+		withStoredVolumes(desired, value, stored, defaults)
+	}
+	for _, difference := range between(value, desired) {
 		change, err := c.change(kind, d.Key, difference)
 		if err != nil {
 			return nil, err
@@ -319,6 +327,25 @@ func (c *Context) resource(d Desired, known *managed, p *Plan) ([]string, error)
 		p.Changes = append(p.Changes, change)
 	}
 	return pending, nil
+}
+
+// Only a declared change to a default volume should restart a database.
+func withStoredVolumes(desired, current, stored *apiwrite.Map, defaults []string) {
+	volumes := asMap(desired.Get("storages"))
+	for _, key := range defaults {
+		if !stored.Has(key) || volumes.Has(key) && !same(volumes.Get(key), stored.Get(key)) {
+			continue
+		}
+		volumes.Delete(key)
+		if entry := get(current, "storages", key); entry != nil {
+			volumes.Set(key, entry)
+		}
+	}
+	if volumes.Len() == 0 {
+		desired.Delete("storages")
+	} else {
+		desired.Set("storages", volumes.Sort())
+	}
 }
 
 var removalIsDestructive = []string{"env", "storages", "files", "scheduled_tasks", "storage_backups"}

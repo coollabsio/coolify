@@ -59,6 +59,8 @@ type Target struct {
 }
 
 type source struct {
+	postgresDatabase                                        string
+	createDatabase                                          bool
 	kind, uploadID, path, storage                           string
 	sqliteFile                                              *string
 	dumpAll, replaceExisting, keepOwners, restoreMySQLUsers bool
@@ -77,19 +79,23 @@ func parse(c *apiwrite.Call) (source, error) {
 		apiwrite.F("dump_all", "sometimes|boolean"),
 		apiwrite.F("replace_existing", "sometimes|boolean"),
 		apiwrite.F("keep_owners", "sometimes|boolean"),
+		apiwrite.F("postgres_database", "sometimes|string|max:63"), apiwrite.F("create_database", "sometimes|boolean"),
 		apiwrite.F("restore_mysql_users", "sometimes|boolean"),
 		apiwrite.F("sqlite_database", "sometimes|string|max:255"),
 	}
-	errs := in.Validate(nil, fields...).Extra(in, "source", "upload_id", "s3_storage_uuid", "path", "dump_all", "replace_existing", "keep_owners", "restore_mysql_users", "sqlite_database")
+	errs := in.Validate(nil, fields...).Extra(in, "source", "upload_id", "s3_storage_uuid", "path", "dump_all", "replace_existing", "keep_owners", "restore_mysql_users", "sqlite_database", "postgres_database", "create_database")
 	if errs.Any() {
 		return source{}, apiwrite.Invalid(errs)
 	}
 	if !c.P.HasAbility("deploy") {
 		return source{}, apiwrite.FailMessage(http.StatusForbidden, needsDeploy)
 	}
-	s := source{kind: in.Text("source"), uploadID: in.Text("upload_id"), path: in.Text("path"), storage: in.Text("s3_storage_uuid"),
+	s := source{postgresDatabase: in.Text("postgres_database"), createDatabase: apiwrite.Bool(in.Get("create_database")), kind: in.Text("source"), uploadID: in.Text("upload_id"), path: in.Text("path"), storage: in.Text("s3_storage_uuid"),
 		dumpAll: apiwrite.Bool(in.Get("dump_all")), replaceExisting: apiwrite.Bool(in.Get("replace_existing")),
 		keepOwners: apiwrite.Bool(in.Get("keep_owners")), restoreMySQLUsers: apiwrite.Bool(in.Get("restore_mysql_users")), anyFile: c.P.Allows("write", "", "", "")}
+	if in.Get("postgres_database") != nil && !validPostgresName(s.postgresDatabase) {
+		return source{}, fail("The PostgreSQL database name is invalid.")
+	}
 	if in.Get("sqlite_database") != nil {
 		file := in.Text("sqlite_database")
 		s.sqliteFile = &file
@@ -130,13 +136,35 @@ func Start(c *apiwrite.Call, t Target, statusURL string) (*apiwrite.Response, er
 		return nil, err
 	}
 	err = c.Audit("api.database.import_started", apiwrite.M("team_id", c.P.TeamID, "database_uuid", t.Database.UUID(), "database_name", t.Database.Get("name"),
-		"source", s.kind, "replace_existing", s.replaceExisting, "keep_owners", s.keepOwners, "restore_mysql_users", s.restoreMySQLUsers, "activity_id", id))
+		"source", s.kind, "replace_existing", s.replaceExisting, "keep_owners", s.keepOwners, "restore_mysql_users", s.restoreMySQLUsers, "postgres_database", s.postgresDatabase, "create_database", s.createDatabase, "activity_id", id))
 	if err != nil {
 		return nil, err
 	}
 	statusURL += strconv.FormatInt(id, 10)
 	return &apiwrite.Response{Status: http.StatusAccepted, Header: http.Header{"Location": {statusURL}},
 		Body: apiwrite.M("id", id, "status", activity.Queued, "message", "Database import queued.", "status_url", statusURL)}, nil
+}
+
+var postgresName = regexp.MustCompile("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$")
+
+func validPostgresName(name string) bool {
+	return name != "template0" && name != "template1" && postgresName.MatchString(name)
+}
+
+func (s source) checkTarget(kind string) error {
+	if s.postgresDatabase == "" {
+		if s.createDatabase {
+			return fail("Select the PostgreSQL database to create.")
+		}
+		return nil
+	}
+	if kind != "postgresql" || s.dumpAll {
+		return fail("Only a PostgreSQL backup of one database can be restored into a selected database.")
+	}
+	if !validPostgresName(s.postgresDatabase) {
+		return fail("The PostgreSQL database name is invalid.")
+	}
+	return nil
 }
 
 // begin checks the database, prepares the backup and starts the restore. It commits before it runs a command.
@@ -147,6 +175,9 @@ func begin(c *apiwrite.Call, t Target, s source) (id int64, err error) {
 	}
 	if !strings.HasPrefix(t.Database.Text("status"), "running") {
 		return 0, fail("The database must be running before an import can start.")
+	}
+	if err := s.checkTarget(kind); err != nil {
+		return 0, err
 	}
 	sqliteFile := ""
 	if t.Kind == "standalone_database" && kind == "sqlite" {

@@ -133,6 +133,8 @@
         "App\\Jobs\\ServerFilesFromServerJob": {"self_hosted":"high","cloud":"high","arguments":["resource"]},
         "App\\Jobs\\ServerLimitCheckJob": {"self_hosted":"high","cloud":"webhooks","arguments":["team"]},
         "App\\Jobs\\ServerManagerJob": {"self_hosted":"high","cloud":"high","arguments":[]},
+        "App\\Jobs\\CheckRestoredServerIpJob": {"self_hosted":"default","cloud":"default","arguments":["server"]},
+        "App\\Jobs\\CheckServerAfterRebootJob": {"self_hosted":"high","cloud":"maintenance","arguments":["server","bootId","deadline"]},
         "App\\Jobs\\ServerPatchCheckJob": {"self_hosted":"high","cloud":"maintenance","arguments":["server","manual"]},
         "App\\Jobs\\ServerStorageCheckJob": {"self_hosted":"default","cloud":"default","arguments":["server","percentage"]},
         "App\\Jobs\\ServerStorageSaveJob": {"self_hosted":"high","cloud":"high","arguments":["localFileVolume"]},

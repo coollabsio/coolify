@@ -296,7 +296,16 @@ class ResourceLayoutController extends Controller
         }
         $diff = $application->pendingDeploymentConfigurationDiff();
 
-        return ['restartPlan' => ['builds' => $diff->requiresBuild(), 'reasons' => array_values($diff->buildReasons())]];
+        $reason = $diff->requiresBuild() ? null : $application->outdatedImageReason(
+            $application->restartCommit() ?? ($application->git_commit_sha ?: 'HEAD'),
+            $application->destination->server->id,
+        );
+
+        return ['restartPlan' => [
+            'builds' => $diff->requiresBuild() || $reason !== null,
+            'reasons' => array_values($diff->buildReasons()),
+            'outdatedImageReason' => $reason,
+        ]];
     }
 
     /**

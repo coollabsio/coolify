@@ -8,10 +8,10 @@ import (
 	"app/models"
 )
 
-// restartCommit is Application::restartCommit(): the commit of the last
+// RestartCommit is Application::RestartCommit(): the commit of the last
 // successful deployment, so that a restart keeps a rollback. It is empty when
 // the source changed since then, or when nobody knows.
-func restartCommit(u *apiwrite.Unit, app *models.Application) (string, error) {
+func RestartCommit(u *apiwrite.Unit, app *models.Application) (string, error) {
 	last, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "created_at DESC,id DESC LIMIT 1", "application_id=$1 AND status='finished' AND pull_request_id=0", apiwrite.String(app.ID))
 	if err != nil || len(last) == 0 {
 		return "", err

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -121,6 +122,8 @@ func (t *volumeTarget) isDockerVolume() bool {
 }
 
 // source is sourcePath(): the volume or the path on the server.
+var unresolvedBind = regexp.MustCompile(`^\$(?:\{\w+\}|\w+)(?:/[^$]*)?$`)
+
 func (t *volumeTarget) source(ctx context.Context, d *live.Deps, server *remote.Server) (path string, err error) {
 	if !t.directory {
 		if t.isDockerVolume() {
@@ -141,15 +144,18 @@ func (t *volumeTarget) source(ctx context.Context, d *live.Deps, server *remote.
 			return err
 		}
 		path = volume.FsPath
+		if unresolvedBind.MatchString(path) {
+			return errors.New("Coolify cannot resolve the host path " + path + " of this directory. Set its variable to an absolute path and redeploy the resource.")
+		}
 		if file != nil && file.UsesBindSource() {
 			path, err = file.BindPath(ctx, server)
 			return err
 		}
-		if strings.HasPrefix(path, ".") {
+		if !strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "~") {
 			if file == nil {
 				return errors.New("The directory backup workdir is unavailable.")
 			}
-			path = storages.Workdir(file.Owner) + path[1:]
+			path = strings.TrimRight(storages.Workdir(file.Owner), "/") + "/" + strings.TrimLeft(strings.TrimPrefix(path, "."), "/")
 		}
 		return nil
 	})

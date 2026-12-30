@@ -198,6 +198,9 @@ class ScheduledVolumeBackup extends BaseModel
             throw new \RuntimeException('The backup target is not a directory or persistent volume.');
         }
 
+        if (preg_match('/^\$(?:\{\w+\}|\w+)(?:\/[^$]*)?$/D', $target->fs_path)) {
+            throw new \RuntimeException("Coolify cannot resolve the host path {$target->fs_path} of this directory. Set its variable to an absolute path and redeploy the resource.");
+        }
         if ($target->usesComposeBindSource()) {
             return $target->composeBindHostPath();
         }

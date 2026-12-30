@@ -69,8 +69,3 @@ func CreateWithImage(u *apiwrite.Unit, engine string, environment int64, destina
 	}
 	return EngineNamed(engine).Create(u, environment, destination, fields)
 }
-
-// CreateWithDefaults is create_standalone_<engine>() without more fields. kind is for example "postgresql".
-func CreateWithDefaults(u *apiwrite.Unit, kind string, environment int64, destination *apiwrite.Record) (*apiwrite.Record, error) {
-	return EngineNamed(kind).Create(u, environment, destination, apiwrite.M())
-}

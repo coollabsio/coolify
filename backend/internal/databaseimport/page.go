@@ -23,11 +23,13 @@ import (
 
 // Options are the choices of the import form.
 type Options struct {
-	Kind       string // "upload", "s3-upload", "server" or "s3"
-	Path       string
-	Upload     string // The ID of the upload in the storage of the instance.
-	Storage    int64
-	SQLiteFile *string
+	Kind             string // "upload", "s3-upload", "server" or "s3"
+	Path             string
+	Upload           string // The ID of the upload in the storage of the instance.
+	Storage          int64
+	SQLiteFile       *string
+	PostgresDatabase string
+	CreateDatabase   bool
 
 	DumpAll, ReplaceExisting, KeepOwners, RestoreMySQLUsers bool
 
@@ -36,14 +38,14 @@ type Options struct {
 }
 
 func (o Options) source() source {
-	return source{kind: o.Kind, path: o.Path, uploadID: o.Upload, storage: strconv.FormatInt(o.Storage, 10), sqliteFile: o.SQLiteFile, anyFile: o.AnyFile,
+	return source{postgresDatabase: o.PostgresDatabase, createDatabase: o.CreateDatabase, kind: o.Kind, path: o.Path, uploadID: o.Upload, storage: strconv.FormatInt(o.Storage, 10), sqliteFile: o.SQLiteFile, anyFile: o.AnyFile,
 		dumpAll: o.DumpAll, replaceExisting: o.ReplaceExisting, keepOwners: o.KeepOwners, restoreMySQLUsers: o.RestoreMySQLUsers}
 }
 
 // Preview is BuildDatabaseImportCommandPreview: the script that an import with these options runs. It needs no server.
 func Preview(t Target, o Options) string {
 	kind := kindOf(t.Type)
-	if kind == "" || kind == "sqlite" && o.SQLiteFile == nil {
+	if o.source().checkTarget(kind) != nil || kind == "" || kind == "sqlite" && o.SQLiteFile == nil {
 		return ""
 	}
 	file := ""
@@ -85,7 +87,7 @@ func Run(c *apiwrite.Call, t Target, o Options) (int64, error) {
 	case "s3-upload":
 		kind = "s3_upload"
 	}
-	context := apiwrite.M("team_id", c.P.TeamID, "database_uuid", t.Database.UUID(), "database_name", t.Database.Get("name"), "source", kind, "replace_existing", o.ReplaceExisting)
+	context := apiwrite.M("team_id", c.P.TeamID, "database_uuid", t.Database.UUID(), "database_name", t.Database.Get("name"), "source", kind, "replace_existing", o.ReplaceExisting, "postgres_database", o.PostgresDatabase, "create_database", o.CreateDatabase)
 	if o.Kind == "s3" {
 		context.Set("storage_id", o.Storage)
 	}

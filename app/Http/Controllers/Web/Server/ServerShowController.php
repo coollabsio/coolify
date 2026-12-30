@@ -75,6 +75,7 @@ class ServerShowController extends Controller
                 'isLocalhost' => $server->isLocalhost(),
                 'isFunctional' => $server->isFunctional(),
                 'isTransferredAway' => $server->isTransferredAway(),
+                'canRestoreIp' => $canUpdate && $server->restorablePreviousIp() !== null,
                 'canBeValidated' => $server->canBeValidated(),
                 'forceDisabledCloud' => $server->isForceDisabled() && isCloud(),
                 'canBeReEnabled' => $server->canBeReEnabled(),
@@ -195,6 +196,13 @@ class ServerShowController extends Controller
         }
 
         try {
+            if ($request->boolean('restorePreviousIp')) {
+                if (! $server->restorePreviousIp()) {
+                    return response()->json(['start' => false, 'toasts' => [['error', null, 'The previous IP address cannot be restored. Set the IP address manually.']]]);
+                }
+
+                return response()->json(['start' => true, 'restoredIp' => $server->ip, 'toasts' => []]);
+            }
             if ($server->vultr_instance_id) {
                 $status = $server->refreshVultrState();
                 $server->refresh();

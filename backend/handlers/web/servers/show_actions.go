@@ -278,6 +278,25 @@ const vultrGone = "Vultr instance is deleted or no longer accessible. Relink thi
 // ShowValidate is ServerShowController::startValidation().
 var ShowValidate = ownAction(func(c *webauth.Context, s *Server) (*webauth.Response, error) {
 	stop := inertia.P("start", false)
+	if c.Form().Boolean("restorePreviousIp", false) {
+		var restoredIP string
+		err := c.Write(func(u *apiwrite.Unit) error {
+			row, err := u.Load("server", "id=$1 AND team_id=$2", s.ID, s.TeamID)
+			if err != nil {
+				return err
+			}
+			if row == nil {
+				return webauth.Missing("Server")
+			}
+			_, err = servers.RestorePreviousIP(u, row, false)
+			restoredIP = apiwrite.ServerIP(row)
+			return err
+		})
+		if err != nil {
+			return toastFailure(c, err, stop)
+		}
+		return toasts(c, inertia.P("start", true, "restoredIp", restoredIP))
+	}
 	if s.IsTransferredAway() {
 		return toasts(c, stop, toast{"error", "Cannot revalidate", "This server was transferred to another Coolify instance. Manage it from the target instance instead."})
 	}

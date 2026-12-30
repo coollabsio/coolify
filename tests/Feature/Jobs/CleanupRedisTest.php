@@ -62,6 +62,11 @@ function fakeHorizonRedis(array $scanPages, array $jobs): object
         {
             return [];
         }
+
+        public function zrange(string $key, int $start, int $stop): array
+        {
+            return [];
+        }
     });
 
     return $redis;
@@ -150,7 +155,7 @@ it('deletes the overlap locks of stopped jobs when Redis has a key prefix', func
 
     $default->shouldReceive('zrange')->andReturn([]);
 
-    $this->artisan(CleanupRedis::class, ['--clear-locks' => true, ...$options])->assertSuccessful();
+    $this->artisan('cleanup:redis', ['--clear-locks' => true, ...$options])->assertSuccessful();
 
     expect(array_keys($expiries))->toBe($left);
 })->with([
@@ -176,9 +181,9 @@ it('gives a server transfer and a database backup that a restart stopped back to
     Redis::shouldReceive('connection')->with('horizon')->andReturn($horizon);
     Redis::shouldReceive('connection')->with('default')->andReturn($queue);
 
-    $this->artisan(CleanupRedis::class, ['--dry-run' => true, '--restart' => true])->assertSuccessful();
+    $this->artisan('cleanup:redis', ['--dry-run' => true, '--restart' => true])->assertSuccessful();
     expect($reserved)->toBe([$transfer => $tomorrow, $backup => $tomorrow, $deployment => $tomorrow]);
 
-    $this->artisan(CleanupRedis::class, ['--restart' => true])->assertSuccessful();
+    $this->artisan('cleanup:redis', ['--restart' => true])->assertSuccessful();
     expect($reserved)->toBe([$transfer => now()->addSeconds(300)->getTimestamp(), $backup => now()->getTimestamp(), $deployment => $tomorrow]);
 });
