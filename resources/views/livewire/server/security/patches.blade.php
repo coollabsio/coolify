@@ -21,7 +21,7 @@
         $checkedAt = $server->settings->patch_checked_at;
         $fullUpgradeOnly = in_array($packageManager, \App\Actions\Server\CheckUpdates::FULL_UPGRADE_ONLY, true);
         $securityUpdates = data_get($result, 'security_updates');
-        $rebootRequired = data_get($result, 'reboot_required') === true;
+        $rebootRequired = data_get($result, 'reboot_required') === true && ! $rebooting;
         $riskyUpdates = collect($updates)->filter(fn ($update) => filled(data_get($update, 'risk')))->count();
     @endphp
 
@@ -31,7 +31,16 @@
         <x-server.sidebar :server="$server" activeMenu="security" activeSubMenu="patches" />
 
     <div class="application-settings-form flex w-full min-w-0 flex-col gap-6">
-        @if (! $server->isFunctional())
+        @if ($rebooting)
+            <div wire:poll.10s="loadResult">
+                <x-callout type="info" title="Server is rebooting">
+                    It is back in a few minutes. Coolify then checks it again and updates this page.
+                </x-callout>
+            </div>
+        @endif
+        @if ($rebooting && ! $server->isFunctional())
+            {{-- The callout above tells why Coolify cannot reach the server. --}}
+        @elseif (! $server->isFunctional())
             <x-empty size="sm" icon-name="shield-alert" :title="'Coolify cannot reach '.$server->name.'.'"
                 description="Patching runs commands on the server. Validate the server first." />
         @else
@@ -53,7 +62,9 @@
                         @else
                             <x-status-badge :status="$totalUpdates . ' ' . Str::plural('update', $totalUpdates)" type="warning" />
                         @endif
-                        @if ($rebootRequired)
+                        @if ($rebooting)
+                            <x-status-badge status="Rebooting…" type="warning" pulse />
+                        @elseif ($rebootRequired)
                             <x-status-badge status="Reboot required" type="warning" />
                         @endif
                     @else
@@ -68,7 +79,7 @@
                                 Actions
                             </x-slot:main>
                             <button type="button" class="listbox-option justify-start! gap-2.5!" role="menuitem"
-                                @click="open = false" wire:click="checkForUpdates" @disabled($checking)>
+                                @click="open = false" wire:click="checkForUpdates" @disabled($checking || $rebooting)>
                                 <x-reicon name="refresh" class="size-3.5 opacity-70" />
                                 Check for updates
                             </button>

@@ -281,3 +281,151 @@ it('keeps the stored type of an existing bind storage when the Compose file sets
 
     expect($storage->fresh()->is_directory)->toBeTrue();
 })->with(['service', 'application']);
+
+/**
+ * Saves a new Compose file or new variables on the resource of a storage and parses it again.
+ *
+ * @param  array<string, string>  $variables
+ * @return array{source: string, paths: list<string>}
+ */
+function reparseLongBind(string $kind, mixed $owner, ?string $compose = null, array $variables = []): array
+{
+    $resource = $kind === 'service' ? $owner->service : $owner;
+    if ($compose !== null) {
+        $resource->update(['docker_compose_raw' => $compose]);
+    }
+    foreach ($variables as $key => $value) {
+        $resource->environment_variables()->create(['key' => $key, 'value' => $value]);
+    }
+    $parsed = $kind === 'service' ? serviceParser($resource->fresh()) : applicationParser($resource->fresh());
+    $volume = $parsed->toArray()['services']['probe']['volumes'][0];
+
+    return [
+        'source' => is_array($volume) ? $volume['source'] : str($volume)->before(':/fixture')->value(),
+        'paths' => $owner->fileStorages()->where('mount_path', '/fixture')->pluck('fs_path')->all(),
+    ];
+}
+
+it('uses the value that the resource sets for a ${VAR} long-form bind source', function (string $kind, string $source, string $value, string $expected) {
+    $result = parseLongBind($kind, longBindCompose("'{$source}'", LONG_BIND_READ_ONLY_OPTIONS), ['UPLOAD_PATH' => $value]);
+    $expected = str_replace('{directory}', $result['directory'], $expected);
+
+    expect($result['volume']['source'])->toBe($expected)
+        ->and($result['storages']->pluck('fs_path')->all())->toBe([$expected]);
+})->with(['service', 'application'])->with([
+    'absolute value' => ['${UPLOAD_PATH}', '/home/ubuntu/yt-manager/upload', '/home/ubuntu/yt-manager/upload'],
+    'relative value' => ['${UPLOAD_PATH}', './upload', '{directory}/upload'],
+    'path after the variable' => ['${UPLOAD_PATH}/images', '/home/ubuntu/upload', '/home/ubuntu/upload/images'],
+    'path after a value with a slash at the end' => ['${UPLOAD_PATH}/images', '/home/ubuntu/upload/', '/home/ubuntu/upload/images'],
+    'variable without braces' => ['$UPLOAD_PATH', '/home/ubuntu/upload', '/home/ubuntu/upload'],
+    'path after a variable without braces' => ['$UPLOAD_PATH/images', '/home/ubuntu/upload', '/home/ubuntu/upload/images'],
+]);
+
+it('keeps a ${VAR} long-form bind source for Docker Compose when Coolify cannot use the value', function (string $kind, array $variables) {
+    $result = parseLongBind($kind, longBindCompose("'\${UPLOAD_PATH}'", LONG_BIND_READ_ONLY_OPTIONS), $variables);
+
+    expect($result['volume']['source'])->toBe('${UPLOAD_PATH}');
+})->with(['service', 'application'])->with([
+    'no variable' => [[]],
+    'variable reference' => [['UPLOAD_PATH' => '$BASE_DIR/upload']],
+    'vault reference' => [['UPLOAD_PATH' => '{{vault.UPLOAD_PATH}}']],
+    'home directory of the SSH user' => [['UPLOAD_PATH' => '~/upload']],
+    'hidden directory without ./' => [['UPLOAD_PATH' => '.upload']],
+    'path that Coolify refuses' => [['UPLOAD_PATH' => '/mnt/R&D']],
+]);
+
+it('moves the storage with the name of the variable to the host path, with its backup schedule', function (string $kind, string $compose) {
+    $first = parseLongBind($kind, longBindCompose("'\${UPLOAD_PATH}'", LONG_BIND_READ_ONLY_OPTIONS));
+    $storage = $first['storages']->sole();
+    expect($storage->fs_path)->toBe('${UPLOAD_PATH}');
+    $schedule = $storage->scheduledBackups()->create([
+        'team_id' => $this->environment->project->team_id,
+        'frequency' => 'daily',
+    ]);
+
+    $result = reparseLongBind($kind, $storage->resource, $compose, ['UPLOAD_PATH' => '/srv/upload']);
+
+    expect($result)->toBe(['source' => '/srv/upload', 'paths' => ['/srv/upload']])
+        ->and($schedule->fresh()->targetName())->toBe('/srv/upload');
+})->with(['service', 'application'])->with([
+    'long syntax' => [longBindCompose("'\${UPLOAD_PATH}'", LONG_BIND_READ_ONLY_OPTIONS)],
+    'short syntax' => ["services:\n  probe:\n    image: alpine:3.22\n    volumes:\n      - '\${UPLOAD_PATH}:/fixture'\n"],
+]);
+
+it('removes the storage with the name of the variable when the storage of the host path exists', function (string $kind, string $compose) {
+    $first = parseLongBind($kind, $compose, ['UPLOAD_PATH' => '/srv/upload']);
+    $storage = $first['storages']->sole();
+    $owner = $storage->resource;
+    $owner->fileStorages()->firstOrCreate(['fs_path' => '${UPLOAD_PATH}', 'mount_path' => '/fixture'], ['is_directory' => true]);
+    $owner->fileStorages()->create(['fs_path' => '/srv/other', 'mount_path' => '/fixture', 'is_directory' => true]);
+
+    expect(reparseLongBind($kind, $owner)['paths'])->toEqualCanonicalizing(['/srv/upload', '/srv/other'])
+        ->and($storage->fresh())->not->toBeNull();
+})->with(['service', 'application'])->with([
+    'long syntax' => [longBindCompose("'\${UPLOAD_PATH}'", LONG_BIND_READ_ONLY_OPTIONS)],
+    'short syntax' => ["services:\n  probe:\n    image: alpine:3.22\n    volumes:\n      - '\${UPLOAD_PATH}:/fixture'\n"],
+]);
+
+it('names the variable when a directory backup has no resolved host path', function (string $kind) {
+    $storage = parseLongBind($kind, longBindCompose("'\${UPLOAD_PATH}'", LONG_BIND_READ_ONLY_OPTIONS))['storages']->sole();
+    $schedule = $storage->scheduledBackups()->create(['team_id' => $this->environment->project->team_id, 'frequency' => 'daily']);
+
+    $schedule->sourcePath();
+})->with(['service', 'application'])->throws(RuntimeException::class, 'Coolify cannot resolve the host path ${UPLOAD_PATH}');
+
+it('backs up a relative bind source from the directory of the resource', function (string $kind) {
+    $result = parseLongBind($kind, longBindCompose('data', LONG_BIND_READ_ONLY_OPTIONS));
+    $schedule = $result['storages']->sole()->scheduledBackups()->create(['team_id' => $this->environment->project->team_id, 'frequency' => 'daily']);
+
+    expect($schedule->sourcePath())->toBe($result['directory'].'/data');
+})->with(['service', 'application']);
+
+it('keeps the preview mount of a ${VAR} long-form bind for Docker Compose, so the data of an open preview does not move', function (string $source, string $value, string $fsPath, bool $hasSuffix, string $expected) {
+    $first = parseLongBind('application', longBindCompose("'{$source}'", LONG_BIND_READ_ONLY_OPTIONS), ['UPLOAD_PATH' => $value]);
+    $application = $first['storages']->sole()->resource;
+    $application->fileStorages()->update(['is_preview_suffix_enabled' => $hasSuffix]);
+    $application->environment_variables_preview()->firstOrCreate(['key' => 'UPLOAD_PATH'], ['value' => $value, 'is_preview' => true]);
+
+    $services = applicationParser($application->fresh(), pull_request_id: 5)->toArray()['services'];
+
+    expect(array_values($services)[0]['volumes'][0]['source'])->toBe($expected)
+        ->and($application->fileStorages()->pluck('fs_path')->all())->toBe([str_replace('{directory}', $first['directory'], $fsPath)]);
+})->with([
+    'absolute value' => ['${UPLOAD_PATH}', '/srv/upload', '/srv/upload', true, '${UPLOAD_PATH}-pr-5'],
+    'value with a slash at the end' => ['${UPLOAD_PATH}', '/srv/upload/', '/srv/upload', true, '${UPLOAD_PATH}-pr-5'],
+    'relative value' => ['${UPLOAD_PATH}', './upload', '{directory}/upload', true, '${UPLOAD_PATH}-pr-5'],
+    'path after the variable' => ['$UPLOAD_PATH/images', '/srv/upload', '/srv/upload/images', true, '$UPLOAD_PATH/images-pr-5'],
+    'PR suffix off' => ['${UPLOAD_PATH}', './upload', '{directory}/upload', false, '${UPLOAD_PATH}'],
+]);
+
+it('mounts the file that Coolify writes for a preview of a ${VAR} long-form bind with content', function () {
+    $first = parseLongBind('application', longBindCompose("'\${CONFIG_PATH}'", "        content: 'users: {}'"), ['CONFIG_PATH' => './users.yml']);
+    $storage = $first['storages']->sole();
+    $storage->resource->environment_variables_preview()->firstOrCreate(['key' => 'CONFIG_PATH'], ['value' => './users.yml', 'is_preview' => true]);
+
+    $services = applicationParser($storage->resource->fresh(), pull_request_id: 5)->toArray()['services'];
+
+    expect(array_values($services)[0]['volumes'][0]['source'])->toBe($first['directory'].'/users.yml-pr-5')
+        ->and($storage->fresh()->forPullRequest(5)->contentPathOnServer())->toBe($first['directory'].'/users.yml-pr-5');
+});
+
+it('does not give the storage of the application to a preview whose variable has another value', function (string $previewValue, string $compose) {
+    $first = parseLongBind('application', longBindCompose("'\${UPLOAD_PATH}'", LONG_BIND_READ_ONLY_OPTIONS));
+    $storage = $first['storages']->sole();
+    $application = $storage->resource;
+    $schedule = $storage->scheduledBackups()->create(['team_id' => $this->environment->project->team_id, 'frequency' => 'daily']);
+    $application->update(['docker_compose_raw' => $compose]);
+    $application->environment_variables()->create(['key' => 'UPLOAD_PATH', 'value' => '/srv/upload']);
+    $application->environment_variables_preview()->updateOrCreate(['key' => 'UPLOAD_PATH', 'is_preview' => true], ['value' => $previewValue]);
+
+    applicationParser($application->fresh(), pull_request_id: 5);
+    applicationParser($application->fresh());
+
+    expect($schedule->fresh()->targetName())->toBe('/srv/upload');
+})->with([
+    'same value' => ['/srv/upload'],
+    'other value' => ['/srv/preview-upload'],
+])->with([
+    'long syntax' => [longBindCompose("'\${UPLOAD_PATH}'", LONG_BIND_READ_ONLY_OPTIONS)],
+    'short syntax' => ["services:\n  probe:\n    image: alpine:3.22\n    volumes:\n      - '\${UPLOAD_PATH}:/fixture'\n"],
+]);

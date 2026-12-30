@@ -14,6 +14,11 @@ class GithubRunnerConfig extends BaseModel
      */
     public const DEFAULT_LABELS = ['self-hosted', 'linux'];
 
+    /**
+     * GitHub architecture label for each `uname -m` value that the GitHub runner supports.
+     */
+    private const ARCHITECTURE_LABELS = ['x86_64' => 'x64', 'aarch64' => 'arm64'];
+
     protected $fillable = [
         'server_id',
         'github_app_id',
@@ -62,13 +67,20 @@ class GithubRunnerConfig extends BaseModel
     }
 
     /**
-     * Labels sent to GitHub when a runner is registered.
+     * Labels sent to GitHub when a runner is registered. A server with an unknown or unsupported
+     * architecture gets no architecture label, so it never takes a job that asks for one.
      *
      * @return array<int, string>
      */
     public function registeredLabels(): array
     {
-        return array_values(array_unique([...self::DEFAULT_LABELS, ...array_map('strtolower', $this->labels ?? [])]));
+        $architecture = self::ARCHITECTURE_LABELS[$this->server?->architecture() ?? ''] ?? null;
+
+        return array_values(array_unique([
+            ...self::DEFAULT_LABELS,
+            ...($architecture ? [$architecture] : []),
+            ...array_map('strtolower', $this->labels ?? []),
+        ]));
     }
 
     /**
