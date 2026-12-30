@@ -318,12 +318,16 @@ class Select extends Component
             return null;
         }
 
-        $projectPathSegments = [
+        $host = str($url['host'])->lower()->chopStart('www.')->value();
+        $projectPathSegments = str_ends_with($host, '.github.io') ? PHP_INT_MAX : ([
             'github.com' => 2,
             'gitlab.com' => 2,
             'codeberg.org' => 2,
             'hub.docker.com' => 3,
-        ][str($url['host'])->lower()->chopStart('www.')->value()] ?? 0;
+            'docs.linuxserver.io' => 2,
+            'crazymax.dev' => 1,
+            'maplibre.org' => 1,
+        ][$host] ?? 0);
 
         $projectPath = str($url['path'] ?? '')->explode('/')->filter()->take($projectPathSegments)->implode('/');
 

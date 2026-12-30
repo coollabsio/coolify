@@ -2027,6 +2027,51 @@ class Application extends BaseModel
     }
 
     /**
+     * Why the image of a commit on the server can differ from the last successful deployment, although no build setting
+     * changed since then. Null when the image can be used again.
+     */
+    public function outdatedImageReason(string $commit, int $serverId): ?string
+    {
+        $lastDeployment = $this->get_last_successful_deployment(['id', 'configuration_snapshot']);
+        // Compose images have a label with their build inputs.
+        if (! $lastDeployment || $this->build_pack === 'dockercompose') {
+            return null;
+        }
+
+        $deployments = $this->deployment_queue()
+            ->where('server_id', $serverId)
+            ->where('pull_request_id', 0)
+            ->where('commit', $commit);
+
+        // A build replaces the image of the commit before the new container starts.
+        $isReplaced = (clone $deployments)
+            ->where('id', '>', $lastDeployment->id)
+            ->whereIn('status', [ApplicationDeploymentStatus::FAILED->value, ApplicationDeploymentStatus::CANCELLED_BY_USER->value])
+            ->exists();
+        if ($isReplaced) {
+            return 'a later deployment of this commit did not finish';
+        }
+
+        // An older version deployed changes of these settings without a build. The next deployment stores the new impact.
+        $previousImpacts = ApplicationConfigurationSnapshot::impacts($lastDeployment->configuration_snapshot ?? []);
+        $newBuildSettings = collect(ApplicationConfigurationSnapshot::impacts($this->deploymentConfigurationSnapshot()))
+            ->filter(fn (string $impact, string $key): bool => $impact === 'build' && ($previousImpacts[$key] ?? null) === 'redeploy');
+        if ($newBuildSettings->isEmpty()) {
+            return null;
+        }
+
+        $change = (clone $deployments)
+            ->where('status', ApplicationDeploymentStatus::FINISHED->value)
+            ->whereNotNull('configuration_diff')
+            ->select(['id', 'configuration_diff'])
+            ->lazyById(50)
+            ->flatMap(fn (ApplicationDeploymentQueue $deployment): array => data_get($deployment->configuration_diff, 'changes', []))
+            ->first(fn (array $change): bool => $change['impact'] === 'redeploy' && $newBuildSettings->has($change['key']));
+
+        return $change ? "the image can have an outdated {$change['label']}" : null;
+    }
+
+    /**
      * Whether the last successful deployment that used a build server had the build settings of now.
      */
     public function builtOnBuildServerWithCurrentSettings(): bool

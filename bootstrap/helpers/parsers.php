@@ -307,6 +307,40 @@ function forgetComposeBindStorage(Application|ServiceApplication|ServiceDatabase
 }
 
 /**
+ * Whether a preview mounts the same bind source as its application. With another value of a variable in the preview,
+ * the storage of the application, with its backup schedule, must not move to the path of the preview.
+ *
+ * @param  string|array<string, mixed>  $volume  The volume as written in the Compose file
+ * @param  string  $source  The source with the values of the preview
+ */
+function previewUsesApplicationBindSource(Application $resource, string|array $volume, string $source): bool
+{
+    try {
+        $applicationSource = is_array($volume)
+            ? resolveComposeLongBindSource((string) $volume['source'], $resource)
+            : parseDockerVolumeString($volume, composeVolumeSourceVariables($resource))['source']?->value();
+    } catch (Exception) {
+        return false;
+    }
+
+    return $applicationSource === $source;
+}
+
+/**
+ * Removes the storage that an earlier parse saved with the name of the variable (`${VAR}`) as its host path,
+ * when the storage of the resolved host path exists.
+ *
+ * @param  string|array<string, mixed>  $volume  The volume as written in the Compose file
+ */
+function forgetUnresolvedComposeBindStorage(Application|ServiceApplication|ServiceDatabase $resource, string|array $volume, string $fsPath, string $mountPath): void
+{
+    $source = is_array($volume) ? (string) data_get($volume, 'source') : (string) parseDockerVolumeString($volume)['source'];
+    if (str_starts_with($source, '$') && $source !== $fsPath) {
+        forgetComposeBindStorage($resource, $source, $mountPath);
+    }
+}
+
+/**
  * Removes the bind storage that an earlier parse made from the host path that the variables give a short-syntax
  * volume, when keepSavedComposeNamedVolume() keeps the named volume. Only that host path: another Compose service
  * can still bind a different host path at the same mount path.
@@ -540,17 +574,20 @@ function composeVolumeSourceVariables(Application|Service $resource, bool $isPre
 /**
  * Resolves a long-syntax bind source as Docker Compose does with the `.env` file that Coolify writes:
  * `${VAR:-default}` is the value of VAR when the resource sets it to a non-empty value, else the default.
- * A value with a variable or vault reference stays for Docker Compose to resolve.
+ * `${VAR}`, `$VAR`, and `${VAR}/path` use the value of VAR. A value with a variable or vault reference stays for
+ * Docker Compose to resolve.
  *
- * @throws Exception If the value of the variable is not a shell-safe path
+ * @throws Exception If the value of a variable with a default is not a shell-safe path
  */
 function resolveComposeLongBindSource(string $source, Application|Service $resource, bool $isPreview = false): string
 {
-    if (! preg_match('/^\$\{([A-Za-z_][A-Za-z0-9_]*):-[^}]*\}$/', $source, $matches)) {
+    if (! preg_match('/^\$(?|\{([A-Za-z_][A-Za-z0-9_]*)(:-[^}]*)?\}|([A-Za-z_][A-Za-z0-9_]*)())(.*)$/', $source, $matches)) {
         return resolveComposeVolumeSourceVariables($source);
     }
+    [, $key, $default, $path] = $matches;
+    $hasDefault = $default !== '';
 
-    $value = composeEnvironmentVariablesQuery($resource, $isPreview)->where('key', $matches[1])->first()?->real_value;
+    $value = composeEnvironmentVariablesQuery($resource, $isPreview)->where('key', $key)->first()?->real_value;
     if (blank($value)) {
         return resolveComposeVolumeSourceVariables($source);
     }
@@ -558,14 +595,22 @@ function resolveComposeLongBindSource(string $source, Application|Service $resou
     if (str_contains($value, '$') || RemoteSecretReferences::containsReference($value)) {
         return $source;
     }
+    // Before v4.7.14, Docker Compose always resolved a source without a default. It still does when Coolify would
+    // mount another path (`~` is the home directory for Docker Compose) or refuse the path, so no data moves.
+    if (! $hasDefault && preg_match('#^(/|\.\.?(/|$))#', $value) !== 1) {
+        return $source;
+    }
 
     try {
         validateShellSafePath($value, 'volume source');
     } catch (Exception $e) {
-        throw new Exception("Invalid Docker volume definition (array syntax): the value of {$matches[1]} is not a safe path. ".$e->getMessage(), 0, $e);
+        if (! $hasDefault) {
+            return $source;
+        }
+        throw new Exception("Invalid Docker volume definition (array syntax): the value of {$key} is not a safe path. ".$e->getMessage(), 0, $e);
     }
 
-    return $value;
+    return (str_starts_with($path, '/') ? rtrim($value, '/') : $value).$path;
 }
 
 /**
@@ -1891,7 +1936,9 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                             $mainDirectory = str(base_configuration_dir().'/applications/'.$uuid);
                         }
                         // The host path of the mount changed in the Compose file: the storage moves to it with its content.
-                        $renamedStorage = $foundConfig || $keepsApplicationRows ? null : findRenamedComposeFileStorage($originalResource, $resource, $target);
+                        $renamedStorage = $foundConfig || $keepsApplicationRows || ($isPullRequest && ! previewUsesApplicationBindSource($resource, $volume, $source->value()))
+                            ? null
+                            : findRenamedComposeFileStorage($originalResource, $resource, $target);
                         if ($renamedStorage) {
                             $foundConfig = $renamedStorage;
                             $content = $renamedStorage->content;
@@ -1901,6 +1948,13 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         [$source, $variableSource] = keepSavedComposeBindSource($source, is_string($volume) ? $volume : null, $mainDirectory, $foundConfig, $resource);
                         // The file storage keeps the path of the application; a preview deployment adds the suffix (LocalFileVolume::forPullRequest()).
                         $storedSource = $source;
+                        // Docker Compose still resolves a `${VAR}` without a default in a preview: a relative path or a slash at
+                        // the end gives another preview path there, and the data of an open preview must not move.
+                        // A file with content is mounted from the path where Coolify writes it.
+                        if ($isPullRequest && is_array($volume) && blank($content)
+                            && preg_match('/^\$(\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_])/', $volume['source']) === 1) {
+                            $source = legacyReplaceLocalSource(str($volume['source']), $mainDirectory);
+                        }
                         $isPreviewSuffixEnabled = $foundConfig
                             ? (bool) data_get($foundConfig, 'is_preview_suffix_enabled', true)
                             : true;
@@ -1929,6 +1983,9 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                                     'resource_type' => get_class($originalResource),
                                 ]
                             );
+                            if (! $isPullRequest) {
+                                forgetUnresolvedComposeBindStorage($originalResource, $volume, (string) $storedSource, $target->value());
+                            }
                         } elseif (! $keepsApplicationRows) {
                             forgetComposeBindStorage($originalResource, $storedSource->value(), $target->value());
                         }
@@ -3308,6 +3365,7 @@ function serviceParser(Service $resource): Collection
                                     'resource_type' => get_class($originalResource),
                                 ]
                             );
+                            forgetUnresolvedComposeBindStorage($originalResource, $volume, (string) $source, $target->value());
                         } else {
                             forgetComposeBindStorage($originalResource, $source->value(), $target->value());
                         }

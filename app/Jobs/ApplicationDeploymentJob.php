@@ -1963,8 +1963,13 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             // Do not return here: a restart starts its build only in decide_what_to_do() below.
             $hasRemoteBuildSecrets = $this->has_remote_buildtime_secret_references();
             $configurationDiff = $hasRemoteBuildSecrets ? null : $this->application->pendingDeploymentConfigurationDiff();
+            $outdatedImageReason = $configurationDiff?->requiresBuild() === false
+                ? $this->application->outdatedImageReason($this->commit, $this->mainServer->id)
+                : null;
             if ($hasRemoteBuildSecrets) {
                 $this->application_deployment_queue->addLogEntry('Remote build-time secrets are configured. Running the build to check for updated values.');
+            } elseif ($outdatedImageReason !== null) {
+                $this->application_deployment_queue->addLogEntry(ucfirst($outdatedImageReason).'. Rebuilding image.');
             } elseif (! $configurationDiff->requiresBuild()) {
                 $sameCommit = $this->application->dockerfile ? '' : ' with the same Git Commit SHA';
                 $this->application_deployment_queue->addLogEntry("No build configuration changed & image found ({$this->production_image_name}){$sameCommit}. Build step skipped.");
@@ -6916,6 +6921,31 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         return $instructions;
     }
 
+    /**
+     * With "# check=error=true", BuildKit fails the build for an ARG with a name like a secret. Coolify adds
+     * such ARGs itself, so skip only that check. BuildKit uses the last skip list, so extend each list.
+     *
+     * @param  Collection<int, string>  $dockerfile
+     * @return Collection<int, string>
+     */
+    private function skipSecretArgBuildCheck(Collection $dockerfile): Collection
+    {
+        foreach ($dockerfile as $index => $line) {
+            // Parser directives end at the first line that is not a directive
+            if (preg_match('/^#\s*(syntax|escape|check)\s*=/i', $line, $matches) !== 1) {
+                break;
+            }
+
+            if (strtolower($matches[1]) === 'check' && preg_match('/[=;]\s*error=(1|t|true)\b/i', $line) === 1) {
+                return $dockerfile->put($index, str_contains($line, 'skip=')
+                    ? preg_replace('/\bskip=(?!all\b)/', 'skip=SecretsUsedInArgOrEnv,', $line)
+                    : preg_replace('/=\s*/', '$0skip=SecretsUsedInArgOrEnv;', $line, 1));
+            }
+        }
+
+        return $dockerfile;
+    }
+
     private function add_build_env_variables_to_dockerfile()
     {
         if ($this->dockerSecretsSupported) {
@@ -7015,6 +7045,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
 
         // Insert ARGs after each FROM instruction (in reverse order to maintain correct line numbers)
         if ($argsToInsert->isNotEmpty()) {
+            $dockerfile = $this->skipSecretArgBuildCheck($dockerfile);
             foreach (array_reverse($fromLines) as $fromLineIndex) {
                 // Insert all ARGs after this FROM instruction
                 foreach ($argsToInsert->reverse() as $arg) {
@@ -7049,8 +7080,11 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
 
         $dockerfile = str($this->saved_outputs->get('dockerfile_content'))->trim()->explode("\n");
 
-        // Add BuildKit syntax directive if not present
-        if (! str_starts_with($dockerfile->first(), '# syntax=')) {
+        // Add BuildKit syntax directive if not present. BuildKit rejects a second one.
+        $hasSyntaxDirective = $dockerfile
+            ->takeWhile(fn (string $line): bool => str_starts_with($line, '#'))
+            ->contains(fn (string $line): bool => preg_match('/^#\s*syntax\s*=/i', $line) === 1);
+        if (! $hasSyntaxDirective) {
             $dockerfile->prepend('# syntax=docker/dockerfile:1');
         }
 
@@ -7252,6 +7286,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
             }
 
             if ($totalAdded > 0) {
+                $dockerfile_lines = $this->skipSecretArgBuildCheck($dockerfile_lines);
                 $dockerfile_base64 = base64_encode($dockerfile_lines->implode("\n"));
                 $this->execute_remote_command([
                     executeInDocker($this->deployment_uuid, "echo '{$dockerfile_base64}' | base64 -d | tee {$fullDockerfilePath} > /dev/null"),

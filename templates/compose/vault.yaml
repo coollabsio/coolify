@@ -1,4 +1,4 @@
-# documentation: https://developer.hashicorp.com/vault/docs/deploy/run-container
+# documentation: https://developer.hashicorp.com/vault/docs
 # slogan: HashiCorp Vault securely stores and controls access to secrets.
 # category: security
 # tags: vault,hashicorp,secrets,security,encryption
