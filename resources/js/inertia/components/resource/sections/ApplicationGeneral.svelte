@@ -144,6 +144,7 @@
     let showRaw = $state(true);
     let internalHostname = $state<string | null>(null);
     let internalHostnameLoaded = $state(false);
+    let internalHostnameRequest = 0;
 
     /** Shows the values of the server, except in the fields where `keeps` finds newer input. */
     function show(next: Form, keeps: (field: keyof Form) => boolean = isDirty): void {
@@ -176,10 +177,23 @@
         }
     });
 
+    // ResourceLayout.svelte sends this when the status or the container of this application changed.
+    $effect(() => {
+        const refresh = (): void => {
+            if (!untrack(() => isCompose)) {
+                void loadInternalHostname();
+            }
+        };
+        window.addEventListener('resource-container-changed', refresh);
+        return () => window.removeEventListener('resource-container-changed', refresh);
+    });
+
     async function loadInternalHostname(): Promise<void> {
-        internalHostname = null;
-        internalHostnameLoaded = false;
+        const request = ++internalHostnameRequest;
         const { ok, body } = await sendJson<{ hostname?: string | null }>(sectionProps.urls.internalHostname, { method: 'POST' });
+        if (request !== internalHostnameRequest) {
+            return;
+        }
         internalHostname = ok ? (body?.hostname ?? null) : null;
         internalHostnameLoaded = true;
     }

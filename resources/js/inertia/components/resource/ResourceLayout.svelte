@@ -104,6 +104,16 @@
     const restartReasons = $derived(restartPlan.reasons.slice(0, 3).join(', ') + (restartPlan.reasons.length > 3 ? ` and ${restartPlan.reasons.length - 3} more` : ''));
     const dockerCleanup = $derived([{ id: 'docker_cleanup', label: layout.texts.dockerCleanup, checked: true }]);
 
+    // The container of an application can change with its status and with each deployment.
+    let containerState = '';
+    $effect(() => {
+        const next = [live.status, live.containerName, live.deploying].join('|');
+        if (containerState !== '' && next !== containerState) {
+            window.dispatchEvent(new CustomEvent('resource-container-changed'));
+        }
+        containerState = next;
+    });
+
     onPropReload('layout', () => {
         liveOverride = null;
         starred = layout.live.starred;

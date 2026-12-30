@@ -100,7 +100,7 @@
         }
         const timer = setInterval(() => {
             if (document.visibilityState === 'visible') {
-                router.reload();
+                router.reload({ only: ['link', 'status', 'polls', 'latest', 'waiting', 'revisions', 'webhook', 'connectSources'] });
             }
         }, 3000);
 

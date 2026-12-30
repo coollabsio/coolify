@@ -464,6 +464,9 @@ func (e environment) is(name string, fallback bool) bool {
 	switch strings.ToLower(strings.TrimSpace(native(value))) {
 	case "", "0", "f", "off", "no":
 		return false
+	case "1", "t", "y", "on", "yes":
+	default:
+		log.Printf("config: %s is not true or false, so it counts as true", name)
 	}
 	return true
 }

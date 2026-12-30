@@ -20,9 +20,9 @@ func (e *MissingImage) Unwrap() error {
 
 const serverDocs = "https://coolify.io/docs/knowledge-base/server/"
 
-// missingImage finds a deployment on server that cannot work without a Docker image name. A restart and a rollback also
+// CheckImage finds a deployment on server that cannot work without a Docker image name. A restart and a rollback also
 // pull the image. An application without a usable build server can still build on its own server.
-func missingImage(u *apiwrite.Unit, app *models.Application, server, pullRequest int64) (*MissingImage, error) {
+func CheckImage(u *apiwrite.Unit, app *models.Application, server, pullRequest int64) (*MissingImage, error) {
 	if phpvalue.OrEmpty(app.DockerRegistryImageName) != "" {
 		return nil, nil
 	}

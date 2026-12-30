@@ -67,7 +67,8 @@ func (c *Context) teamOfRecord() (*int64, error) {
 }
 
 // switchToResourceTeam opens a direct link to a record of another team of the user. It never opens a team that the
-// user is not a member of.
+// user is not a member of. An Inertia partial reload uses the team of the resource for this request only, because the
+// page of another tab can have a different session team.
 func (c *Context) switchToResourceTeam() (*Response, error) {
 	if c.User == nil || c.R.Method != http.MethodGet {
 		return nil, nil
@@ -76,11 +77,16 @@ func (c *Context) switchToResourceTeam() (*Response, error) {
 	if err != nil || id == nil {
 		return nil, err
 	}
-	if current, ok := c.Session.TeamID(); ok && current == *id {
-		return nil, nil
-	}
 	team := c.User.TeamByID(*id)
 	if team == nil {
+		return nil, nil
+	}
+	if c.partialReload() {
+		c.Team = team
+		c.partialTeam = team
+		return nil, nil
+	}
+	if current, ok := c.Session.TeamID(); ok && current == *id {
 		return nil, nil
 	}
 	if c.R.Header.Get("Purpose") == "prefetch" {
@@ -95,6 +101,11 @@ func (c *Context) switchToResourceTeam() (*Response, error) {
 	return nil, c.OpenTeam(team)
 }
 
+// partialReload reports an Inertia partial reload: the client names props of the current component.
+func (c *Context) partialReload() bool {
+	return c.R.Header.Get("X-Inertia-Partial-Data") != "" && c.R.Header.Get("X-Inertia-Partial-Component") != ""
+}
+
 // decideWhatToDo sets c.Team, or sends the user to the team selection or the onboarding.
 func (c *Context) decideWhatToDo() (*Response, error) {
 	if c.User == nil {
@@ -105,28 +116,30 @@ func (c *Context) decideWhatToDo() (*Response, error) {
 			return nil, err
 		}
 	}
-	var team *Team
-	if id, ok := c.Session.TeamID(); ok {
-		if team = c.User.TeamByID(id); team == nil {
-			c.Session.Forget("currentTeam")
+	if c.partialTeam == nil {
+		var team *Team
+		if id, ok := c.Session.TeamID(); ok {
+			if team = c.User.TeamByID(id); team == nil {
+				c.Session.Forget("currentTeam")
+			}
 		}
-	}
-	switch {
-	case team != nil:
-		if err := c.OpenTeam(team); err != nil {
-			return nil, err
+		switch {
+		case team != nil:
+			if err := c.OpenTeam(team); err != nil {
+				return nil, err
+			}
+			if c.Route.Name == "team.select" {
+				return c.Redirect(c.Path("dashboard")), nil
+			}
+		case c.User.ResolveStoredTeam() != nil:
+			if err := c.OpenTeam(c.User.ResolveStoredTeam()); err != nil {
+				return nil, err
+			}
+		case c.Route.Name == "team.select" || c.Route.Name == "team.select.store":
+			return nil, nil
+		default:
+			return c.Redirect(c.Path("team.select")), nil
 		}
-		if c.Route.Name == "team.select" {
-			return c.Redirect(c.Path("dashboard")), nil
-		}
-	case c.User.ResolveStoredTeam() != nil:
-		if err := c.OpenTeam(c.User.ResolveStoredTeam()); err != nil {
-			return nil, err
-		}
-	case c.Route.Name == "team.select" || c.Route.Name == "team.select.store":
-		return nil, nil
-	default:
-		return c.Redirect(c.Path("team.select")), nil
 	}
 	if c.Cloud() {
 		if response, done, err := c.decideOnCloud(); done || err != nil {

@@ -32,8 +32,7 @@ class TagsSection extends Controller implements ResourceSection, SectionRoutes
     public static function props(Model $resource, Request $request): array
     {
         $canUpdate = Gate::allows('update', $resource);
-        // In the order of the relation, like data_get($resource, 'tags') in the Livewire view.
-        $assigned = $resource->tags()->get();
+        $assigned = $resource->tags()->orderBy('tags.name')->get();
         $teamTags = Tag::visibleInTeam($request->user(), AddResourceTags::resourceTeamId($resource))->get();
         $parameters = $request->route()->parameters();
         $type = str($request->route()->getName())->after('project.')->before('.')->value();

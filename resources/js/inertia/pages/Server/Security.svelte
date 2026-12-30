@@ -129,8 +129,8 @@
         const poll = async () => {
             const now = await requestJson<{ functional: boolean }>(urls.connection, { method: 'POST', quiet: true });
             if (now && now.functional !== before.functional) {
-                // Load the page again: the top bar and the menu show the old status.
-                router.reload();
+                // Reload the page props: the top bar and the menu show the old status.
+                router.reload({ only: ['serverLayout', 'hostKey', 'terminalEnabled', 'postQuantum', 'urls', 'navContext'] });
                 return;
             }
             if (Date.now() < deadline) {

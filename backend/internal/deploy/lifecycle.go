@@ -103,6 +103,7 @@ func (d *deployment) handle(fresh core) {
 		d.validateEnvironmentVariableKeys(false)
 		d.warnAboutPreviewVariablesNotPassed()
 		d.ensureRegistryImageForMultipleServers()
+		d.ensureImageForBuildServer()
 		d.ensureRegistryImageIsNotShared()
 		d.warnAboutVolumesOnMultipleServers()
 		d.warnAboutMixedProxiesOnMultipleServers()
@@ -131,7 +132,7 @@ func (d *deployment) handle(fresh core) {
 			}
 			d.buildTarget = " --target " + target + " "
 		}
-		d.customRepository, d.customPort = d.gitURL()
+		d.customRepository = d.gitURL()
 		d.selectBuildServer()
 		if !d.useBuildServer && d.buildServerID() != nil {
 			// The reserved build server builds nothing, so this deployment must not use its build slot or approve build settings.
@@ -258,6 +259,7 @@ func (d *deployment) startDeployPhase() {
 	_, err := d.DB.ExecContext(d.ctx, "UPDATE application_deployment_queues SET deploy_started_at=$2,updated_at=$2 WHERE id=$1 AND status='in_progress' AND deploy_started_at IS NULL", d.id, now)
 	d.check(err)
 	d.checkForCancellation()
+	d.startNext() // The build slot is free now.
 }
 
 // endedBeforeStart stops a deployment that was cancelled or ended while its job waited in the queue.
@@ -342,6 +344,11 @@ func (d *deployment) transition(status string) {
 	}); e != nil {
 		d.sideEffectFailed("Post-"+status+" actions failed", e)
 	}
+	d.startNext()
+}
+
+// startNext starts the deployments that waited for this one or for its build slot.
+func (d *deployment) startNext() {
 	if e := attempt(func() {
 		app := d.applicationModel()
 		d.tx(func(u *apiwrite.Unit) error { return deployqueue.Advance(u, app, d.row.ServerID) })
@@ -618,7 +625,7 @@ func idOr(id *int64, other int64) int64 {
 func newDeployment(ctx context.Context, deps *live.Deps, id int64) *deployment {
 	return &deployment{
 		Deps: deps, ctx: ctx, id: id, saved: map[string]string{}, buildArgs: php.NewArray(), nixpacksPlanJSON: php.NewArray(),
-		serverUser: "root", serverUserHome: "/root", customPort: "22",
+		serverUser: "root", serverUserHome: "/root",
 		env: deps.ServerEnv(),
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/gitclone"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/runtimestore"
 )
@@ -56,8 +57,8 @@ func TestTheCloneChecksTheSavedHostKeys(t *testing.T) {
 		return app
 	}
 	for _, test := range []struct{ repository, port string }{
-		{"git@git.example.com:org/repo.git", ""},
-		{"ssh://git@git.example.com:2222/org/repo.git", ""},
+		{"git@git.example.com:org/repo.git", "22"},
+		{"ssh://git@git.example.com:2222/org/repo.git", "2222"},
 		{"git@git.example.com:2222/org/repo.git", "2222"},
 	} {
 		t.Run(test.repository, func(t *testing.T) {
@@ -71,12 +72,11 @@ func TestTheCloneChecksTheSavedHostKeys(t *testing.T) {
 			if match == nil {
 				t.Fatalf("the clone has no SSH command: %s", command)
 			}
-			port := ""
-			if found := regexp.MustCompile(`-p (\d+)`).FindStringSubmatch(match[1]); found != nil {
-				port = found[1]
+			if strings.Contains(match[1], "ort=") || strings.Contains(match[1], " -p ") {
+				t.Errorf("the port counts for all hosts: %s", match[1])
 			}
-			if port != test.port {
-				t.Errorf("the clone port is %q, want %q: %s", port, test.port, match[1])
+			if config := phpvalue.Base64("Host git.example.com\n    Port " + test.port + "\n")[:40]; !strings.Contains(r.hosts, config) {
+				t.Errorf("the SSH configuration has no port %s: %s", test.port, r.hosts)
 			}
 			if !strings.Contains(match[1], gitclone.OwnKey) {
 				t.Errorf("the clone has no root key option: %s", match[1])

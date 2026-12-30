@@ -72,7 +72,7 @@ func Rows(c *webauth.Context, table, where string, args ...any) ([]*Row, error) 
 // Tags gives the tags of records of one model by record.
 func Tags(c *webauth.Context, model string, ids []int64) (map[int64][]inertia.Props, error) {
 	out := map[int64][]inertia.Props{}
-	return out, webshell.Rows(c, `SELECT g.taggable_id,t.id,t.name FROM tags t INNER JOIN taggables g ON t.id=g.tag_id WHERE g.taggable_type=$1 AND g.taggable_id=ANY($2)`, func(rows *sql.Rows) error {
+	return out, webshell.Rows(c, `SELECT g.taggable_id,t.id,t.name FROM tags t INNER JOIN taggables g ON t.id=g.tag_id WHERE g.taggable_type=$1 AND g.taggable_id=ANY($2) ORDER BY t.name`, func(rows *sql.Rows) error {
 		var record, id int64
 		var name string
 		err := rows.Scan(&record, &id, &name)

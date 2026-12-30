@@ -136,7 +136,6 @@ type deployment struct {
 	serverUser       string
 	serverUserHome   string
 	dockerConfigDir  string // dockerConfigPath, "" is null
-	customPort       string
 	customRepository string
 	fullRepoURL      string
 	branch           string

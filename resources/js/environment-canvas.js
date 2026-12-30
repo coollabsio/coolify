@@ -563,7 +563,7 @@ export function linkPath(a, b) {
 }
 
 const BUSY = ['starting', 'restarting', 'created', 'removing', 'in_progress', 'queued', 'deploying', 'building'];
-const BAD = ['exited', 'stopped', 'dead', 'failed', 'error'];
+const BAD = ['exited', 'stopped', 'dead', 'failed', 'error', 'server offline'];
 
 /** Coolify status string → 'ok' | 'warn' | 'bad' | 'idle' | 'busy'. */
 export function statusTone(status) {

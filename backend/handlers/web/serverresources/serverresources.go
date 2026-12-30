@@ -143,6 +143,8 @@ func serverResourceRows(c *webauth.Context, s *servers.Server) ([]inertia.Props,
 			}
 			tone := "neutral"
 			switch {
+			case strings.Contains(r.Status, "running") && strings.Contains(r.Status, "unhealthy"):
+				tone = "warning"
 			case strings.Contains(r.Status, "running"):
 				tone = "success"
 			case strings.Contains(r.Status, "failed"), strings.Contains(r.Status, "exited"):

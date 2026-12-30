@@ -55,7 +55,7 @@ func gitWith(options string) string {
 
 // withoutKey is the SSH command for the steps that read the content of an untrusted source.
 func (i Import) withoutKey() string {
-	return SSH(i.ID, "", " -o IdentityFile=none -o IdentitiesOnly=yes")
+	return SSH(i.ID, " -o IdentityFile=none -o IdentitiesOnly=yes")
 }
 
 // Plan is generateGitImportCommands() for a deployment.
@@ -91,7 +91,7 @@ func (i Import) Plan() Plan {
 			origin, options = plan.Repository, a.TokenOptions()
 		}
 	case a.Key != nil:
-		key = SSHWithKey(i.ID, a.KeyPort)
+		key = SSHWithKey(i.ID)
 		ssh = key
 	case fromSource:
 		public = true
@@ -102,7 +102,7 @@ func (i Import) Plan() Plan {
 		}
 		// The clone checks the host key like the ls-remote before it.
 		if a.UsesSSH() {
-			ssh = SSH(i.ID, a.Port, OwnKey)
+			ssh = SSH(i.ID, OwnKey)
 		}
 	}
 	clone := i.clone(key, ssh, gitWith(options), origin, commit, public)
@@ -158,19 +158,19 @@ func (i Import) pullRequest(plan *Plan, clone, commit, key, options string, merg
 		if i.Untrusted {
 			fetch = git + " fetch"
 		}
-		plan.Commands = append(plan.Commands, Command{Text: i.inHelper(clone)}, Command{Text: i.inHelper(i.skipLFS() + enter + fetch + " origin " + remote.Quote(ref) + " && " + i.checkout(target, SSH(i.ID, "", ""), git))})
+		plan.Commands = append(plan.Commands, Command{Text: i.inHelper(clone)}, Command{Text: i.inHelper(i.skipLFS() + enter + fetch + " origin " + remote.Quote(ref) + " && " + i.checkout(target, SSH(i.ID, ""), git))})
 		return ""
 	case a.Connected():
 		plan.Branch = ref
 		say()
-		return clone + " && " + enter + git + " fetch origin " + remote.Quote(ref) + " && " + i.checkout(target, SSH(i.ID, "", ""), git)
+		return clone + " && " + enter + git + " fetch origin " + remote.Quote(ref) + " && " + i.checkout(target, SSH(i.ID, ""), git)
 	case fromSource && key == "":
 		// PHP clones only the branch of a source without any credential.
 		return clone
 	}
 	ssh := key
 	if ssh == "" {
-		ssh = SSH(i.ID, a.Port, OwnKey)
+		ssh = SSH(i.ID, OwnKey)
 	}
 	switch {
 	case fromSource, i.Provider == "gitlab", i.Provider == "github", i.Provider == "gitea":
@@ -206,7 +206,7 @@ func (i Import) clone(key, cloneSSH, git, origin, commit string, public bool) st
 		}
 	}
 	command := i.skipLFS()
-	ssh := SSH(i.ID, "", "")
+	ssh := SSH(i.ID, "")
 	if key != "" {
 		ssh = key
 	}

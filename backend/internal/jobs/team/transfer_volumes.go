@@ -76,6 +76,9 @@ func transferVolumes(ctx context.Context, d *live.Deps, raw json.RawMessage) err
 	}
 	err = func() error {
 		if t.Stops != nil && *t.Stops {
+			if err := s.checkImage(ctx); err != nil {
+				return err
+			}
 			if err := s.stop(ctx); err != nil {
 				return err
 			}
@@ -236,6 +239,24 @@ func (s *source) containers(ctx context.Context) ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+// checkImage refuses to stop an application that Coolify would refuse to deploy again after the copy.
+func (s *source) checkImage(ctx context.Context) error {
+	if !s.isApplication() || s.resource.Server == nil {
+		return nil
+	}
+	return s.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		app, err := models.Find[models.Application](models.WithTrashed(u.Ctx), s.ref.ID)
+		if err != nil || app == nil {
+			return err
+		}
+		missing, err := deployqueue.CheckImage(u, app, s.resource.Server.ID, 0)
+		if err != nil || missing == nil {
+			return err
+		}
+		return &stepError{missing.Message, stopFailed}
+	})
 }
 
 // stop stops the source and checks that no container is left, so that the copy reads files that do not change.

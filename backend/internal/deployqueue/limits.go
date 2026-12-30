@@ -13,9 +13,9 @@ import (
 )
 
 // queuable is next_queuable(). Each deployment holds one build slot of the
-// server that builds it: its own server, or the least busy build server of the
-// team, which it gets as build_server_id in changes. The caller holds the row
-// locks and saves the changes.
+// server that builds it until startDeployPhase (deploy_started_at): its own
+// server, or the least busy build server of the team, which it gets as
+// build_server_id in changes. The caller holds the row locks and saves the changes.
 func queuable(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQueue, changes *apiwrite.Map) (bool, error) {
 	running, err := models.Exists[models.ApplicationDeploymentQueue](u.Ctx, "application_id=$1 AND pull_request_id=$2 AND status='in_progress'", deployment.ApplicationID, deployment.PullRequestID)
 	if err != nil || running {
@@ -58,7 +58,7 @@ func serverOf(deployment *models.ApplicationDeploymentQueue) int64 {
 // leastBusy finds the server with the fewest running builds, at random among
 // equals. The result is nil when no server has a free slot.
 func leastBusy(u *apiwrite.Unit, servers []int64) (*int64, error) {
-	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT * FROM (SELECT t.server_id,t.concurrent_builds,(SELECT count(*) FROM application_deployment_queues q WHERE q.status='in_progress'
+	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT * FROM (SELECT t.server_id,t.concurrent_builds,(SELECT count(*) FROM application_deployment_queues q WHERE q.status='in_progress' AND q.deploy_started_at IS NULL
  AND (q.build_server_id=t.server_id OR q.server_id=t.server_id AND q.build_server_id IS NULL)) AS builds FROM server_settings t WHERE t.server_id=ANY($1)) s WHERE builds<concurrent_builds`, servers)
 	if err != nil {
 		return nil, err

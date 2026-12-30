@@ -111,7 +111,7 @@ class ResolveGitRepository
 
         $this->validateUrl($state['repository_url']);
 
-        $parsed = Url::fromString($state['repository_url']);
+        $parsed = Url::fromString($state['repository_url'], ['http', 'https', 'git']);
         $state['git_host'] = $parsed->getHost();
         $state['git_repository'] = $parsed->getSegment(1).'/'.$parsed->getSegment(2);
 

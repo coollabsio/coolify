@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"os"
+	"regexp"
 	"slices"
 	"testing"
 
@@ -11,14 +12,16 @@ import (
 	"go.laravel.com/crypt"
 )
 
+var sshPort = regexp.MustCompile(` -p \d+ -o Port=\d+`)
+
 var testSources = map[string]*Access{
 	"none":   {},
 	"ghpub":  {Source: &Source{Class: GithubApp, HTMLURL: "https://github.com"}, Public: true},
 	"gh":     {Source: &Source{Class: GithubApp, HTMLURL: "https://github.example.com:8443", User: "bot"}, User: "x-access-token", Token: "gh's +/t"},
 	"gl":     {Source: &Source{Class: GitlabApp, HTMLURL: "https://gl.example.com:8443/sub/", User: "git", Port: sql.NullInt64{Int64: 2222, Valid: true}}, User: "oauth2", Token: "tok/ +"},
 	"gt":     {Source: &Source{Class: GiteaApp, HTMLURL: "http://gt.example.com"}, User: "oauth2", Token: "tok/ +"},
-	"glkey":  {Source: &Source{Class: GitlabApp, HTMLURL: "https://gl.example.com", User: "git"}, Key: new("KEY\nit's\n"), KeyPort: "2222"},
-	"gtkey":  {Source: &Source{Class: GiteaApp, HTMLURL: "https://gt.example.com", User: "git"}, Key: new("KEY\nit's\n"), KeyPort: "22"},
+	"glkey":  {Source: &Source{Class: GitlabApp, HTMLURL: "https://gl.example.com", User: "git"}, Key: new("KEY\nit's\n")},
+	"gtkey":  {Source: &Source{Class: GiteaApp, HTMLURL: "https://gt.example.com", User: "git"}, Key: new("KEY\nit's\n")},
 	"glnone": {Source: &Source{Class: GitlabApp, HTMLURL: "https://gl.example.com", User: "git"}},
 }
 
@@ -64,14 +67,12 @@ func TestImportHasTheCommandsOfPHP(t *testing.T) {
 			access.User, access.Key = "", new("KEY\nit's\n")
 		}
 		access.Repository, access.Port = address(test.Repository, access.DeployKey, access.Source)
-		if access.DeployKey {
-			access.KeyPort = access.Port
-		}
 		plan := Import{ID: "dep1", Application: app, Access: access, PullRequest: test.PullRequest, Provider: test.Type, Commit: test.Commit,
 			Untrusted: test.Untrusted, Shallow: test.Shallow, Submodules: test.Submodules, LFS: test.LFS}.Plan()
 		var want []Command
 		for _, command := range test.Commands {
-			want = append(want, Command{Text: command[0].(string), Secret: command[1].(bool)})
+			// PHP gives the port to the command, see TestTheSSHPortCountsOnlyForTheHostOfTheRepository.
+			want = append(want, Command{Text: sshPort.ReplaceAllString(command[0].(string), ""), Secret: command[1].(bool)})
 		}
 		if !slices.Equal(plan.Commands, want) || plan.Branch != test.Branch || plan.Repository != test.URL {
 			t.Errorf("%s %s, pull request %d of %q, commit %s, untrusted %t:\ngot  %v\nwant %v\nbranch %s, want %s\naddress %s, want %s", test.Source, test.Repository,

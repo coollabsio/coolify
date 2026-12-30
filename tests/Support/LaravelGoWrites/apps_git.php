@@ -48,17 +48,14 @@ return [
 
         // Repositories
         foreach (['ftp://x', 'acme/shop', 'https://localhost/a/b', 'http://127.0.0.2/a', 'http://[::1]/a', 'https://git.local/a', 'https://git.example.com/a?b', 'https://git.example.com/a b', 'https://git.example.com/a;b', 'https://git.example.com/%0a', 'https://git.example.com/a/../b',
-            'https://git%2eexample.com/a', 'git@git.example.com:', 'git@git.example.com:a@b', 'ssh://git.example.com/a', 'git://git.example.com', 'https://', "https://git.example.com/a\nb", null, 5] as $wrong) {
+            'https://git%2eexample.com/a', 'git@git.example.com:', 'git@git.example.com:a@b', 'ssh://git.example.com/a', 'git://git.example.com', 'git://git.example.com:~acme/shop.git', 'https://', "https://git.example.com/a\nb", null, 5] as $wrong) {
             $call('POST', $public, ['git_repository' => $wrong] + $base, 422);
         }
         foreach (['ssh://git@git.example.com:2222/acme/shop.git', 'git@git.example.com:2222/acme/shop.git', 'git@[2001:db8::1]:acme/shop.git', 'http://10.0.0.1:3000/acme/shop', 'https://git.example.com/a%20b/c.git',
+            'git://git.example.com/acme/shop.git', 'git://git.example.com:9418/acme/shop.git', 'git://[2001:db8::1]/acme/shop.git', 'git://github.com/acme/shop.git',
             'https://github.com/acme/shop.git', 'git@github.com:acme/shop.git', 'https://github.com/acme', 'https://github.com/acme/shop/tree/main'] as $right) {
             $call('POST', $public, ['git_repository' => $right] + $base, 201);
         }
-        // Spatie\Url refuses the scheme.
-        $call->mayLog('/applications/public');
-        // An intended difference: Go answers 422 for a git:// URL, and PHP 500.
-        $call->mayLog();
         foreach (['a..b', 'a//b', '/a', 'a.', 'a b', 'ä', 'HEAD', 'a.lock', 'a~1', '', null] as $branch) {
             $call('POST', $public, ['git_branch' => $branch] + $repository, 422);
         }

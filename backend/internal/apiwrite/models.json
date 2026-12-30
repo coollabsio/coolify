@@ -2952,6 +2952,9 @@
         "hooks": {
             "saving": [
                 "app/Models/Subscription.php"
+            ],
+            "saved": [
+                "app/Models/Subscription.php"
             ]
         }
     },
