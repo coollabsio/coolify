@@ -16,6 +16,7 @@
     "SHELL_ENVIRONMENT_VARIABLE_KEY_PATTERN": "/\\A[A-Za-z_][A-Za-z0-9_]*\\z/u",
     "APPLICATION_DOMAIN_FORBIDDEN_PATTERN": "/[`$;&|<>()\\\\\\r\\n]|\\{\\{|\\}\\}/",
     "DB_IDENTIFIER_PATTERN": "/^[A-Za-z_][A-Za-z0-9_]{0,62}$/D",
+    "POSTGRES_RESTORE_DATABASE_PATTERN": "/\\A(?!template[01]\\z)[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}\\z/",
     "DB_PASSWORD_PATTERN": "/^[A-Za-z0-9!@#%^*()_+\\-=\\[\\]{}:,.?\\/~]+$/D",
     "DOCKER_IMAGE_NAME_PATTERN": "/\\A(?=.{1,255}\\z)(?:(?:(?:[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?|\\[[0-9a-f:.]+\\])(?::[0-9]+)?\\/)?[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*)(?:@sha256)?\\z/",
     "DOCKER_IMAGE_LITERAL_TAG_PATTERN": "/\\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\\z/",

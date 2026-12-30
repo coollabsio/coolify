@@ -279,6 +279,7 @@ GET,/api/v1/servers/{uuid}/log-drains,ServerLogDrainsController::show,197,yes,PH
 PATCH,/api/v1/servers/{uuid}/log-drains,ServerLogDrainsController::update,198,yes,PHP,domain review,write and deploy
 GET,/api/v1/servers/{uuid}/metrics,ServerMetricsController::show,200,yes,PHP,domain review,read
 POST,/api/v1/servers/{uuid}/migrate,ServerTransferController::migrate,240,yes,PHP,domain review,write
+POST,/api/v1/servers/{uuid}/previous-ip/restore,ServersController::restore_previous_ip,223,yes,PHP,domain review,write
 GET,/api/v1/servers/{uuid}/proxy,ServerProxyController::show,230,yes,PHP,domain review,read
 PATCH,/api/v1/servers/{uuid}/proxy,ServerProxyController::update,231,yes,PHP,domain review,write
 PUT,/api/v1/servers/{uuid}/proxy/configuration,ServerProxyController::saveConfiguration,232,yes,PHP,domain review,write

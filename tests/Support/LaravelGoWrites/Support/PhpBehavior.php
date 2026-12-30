@@ -84,8 +84,11 @@ final class PhpBehavior
             $try(['items' => 'array', 'items.*' => 'string|distinct:strict'], ['items' => $list]);
             $try(['o' => 'array', 'o.items' => 'required_with:o|array', 'o.items.0.name' => 'required'], ['o' => ['items' => $list]]);
         }
-        // Every pattern that Go compiles.
+        // Every pattern that Go compiles. It has no (?!, so validPostgresName() of internal/databaseimport is code.
         foreach (Patterns::all() as $call => $rules) {
+            if ($call === 'POSTGRES_RESTORE_DATABASE_PATTERN') {
+                continue;
+            }
             if (is_string($rules)) {
                 $rules = ["regex:$rules"];
             } elseif (! str_contains($call, 'Rules(')) {

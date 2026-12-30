@@ -85,7 +85,7 @@ func EndpointInUse(u *apiwrite.Unit, ip string, port int64, except *int64) (bool
 
 func init() {
 	apiwrite.RegisterHook("subscription", "created", restoreTeamIPs)
-	apiwrite.RegisterHook("subscription", "updated", func(u *apiwrite.Unit, subscription *apiwrite.Record) error {
+	apiwrite.RegisterHook("subscription", "saved", func(u *apiwrite.Unit, subscription *apiwrite.Record) error {
 		if slices.Contains(subscription.Changed, "stripe_invoice_paid") || slices.Contains(subscription.Changed, "stripe_past_due") {
 			return restoreTeamIPs(u, subscription)
 		}

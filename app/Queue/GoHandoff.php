@@ -67,6 +67,8 @@ use App\Jobs\CheckForUpdatesJob;
 use App\Jobs\CheckHelperImageJob;
 use App\Jobs\CheckMissingDatabaseBackupsJob;
 use App\Jobs\CheckMissingVolumeBackupsJob;
+use App\Jobs\CheckRestoredServerIpJob;
+use App\Jobs\CheckServerAfterRebootJob;
 use App\Jobs\CheckTraefikVersionForServerJob;
 use App\Jobs\CheckTraefikVersionJob;
 use App\Jobs\CheckTransferFinishStepsJob;
@@ -267,6 +269,8 @@ final class GoHandoff
         ApplicationDeploymentJob::class,
         ApplicationPullRequestUpdateJob::class,
         CancelSupersededDeploymentJob::class,
+        CheckRestoredServerIpJob::class,
+        CheckServerAfterRebootJob::class,
         CheckTraefikVersionForServerJob::class,
         CheckTraefikVersionJob::class,
         CheckTransferFinishStepsJob::class,
