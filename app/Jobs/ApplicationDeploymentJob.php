@@ -1963,8 +1963,13 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             // Do not return here: a restart starts its build only in decide_what_to_do() below.
             $hasRemoteBuildSecrets = $this->has_remote_buildtime_secret_references();
             $configurationDiff = $hasRemoteBuildSecrets ? null : $this->application->pendingDeploymentConfigurationDiff();
+            $outdatedImageReason = $configurationDiff?->requiresBuild() === false
+                ? $this->application->outdatedImageReason($this->commit, $this->mainServer->id)
+                : null;
             if ($hasRemoteBuildSecrets) {
                 $this->application_deployment_queue->addLogEntry('Remote build-time secrets are configured. Running the build to check for updated values.');
+            } elseif ($outdatedImageReason !== null) {
+                $this->application_deployment_queue->addLogEntry(ucfirst($outdatedImageReason).'. Rebuilding image.');
             } elseif (! $configurationDiff->requiresBuild()) {
                 $sameCommit = $this->application->dockerfile ? '' : ' with the same Git Commit SHA';
                 $this->application_deployment_queue->addLogEntry("No build configuration changed & image found ({$this->production_image_name}){$sameCommit}. Build step skipped.");
