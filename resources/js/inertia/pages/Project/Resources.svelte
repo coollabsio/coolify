@@ -46,6 +46,7 @@
     import CheckMark from '@/components/ui/table/CheckMark.svelte';
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
+    import { TONE_DOT, statusLabel as canvasStatusLabel, statusTone } from '../../../environment-canvas.js';
     import { listPages, sortRows } from '@/lib/clientList.svelte';
     import { getEcho } from '@/lib/echo';
     import { requestJson } from '@/lib/http';
@@ -93,18 +94,11 @@
 
     const serverName = (item: EnvironmentResource): string => item.destination?.server?.name || 'Unknown';
 
-    function statusState(item: EnvironmentResource): string {
-        if (item.restartLimitReached) {
-            return 'restart-limit';
-        }
-        return String(item.status || 'unknown').split(':')[0].toLowerCase();
-    }
     function statusLabel(item: EnvironmentResource): string {
         if (item.restartLimitReached) {
             return 'Restart limit reached';
         }
-        const state = statusState(item);
-        return state.charAt(0).toUpperCase() + state.slice(1);
+        return canvasStatusLabel(item.status);
     }
     function statusTitle(item: EnvironmentResource): string {
         if (item.restartLimitReached) {
@@ -114,19 +108,9 @@
     }
     function statusDotClass(item: EnvironmentResource): string {
         if (item.restartLimitReached) {
-            return 'bg-warning';
+            return TONE_DOT.warn;
         }
-        const state = statusState(item);
-        if (state === 'running') {
-            return 'bg-emerald-500';
-        }
-        if (['starting', 'restarting', 'degraded'].includes(state)) {
-            return 'bg-warning';
-        }
-        if (['exited', 'stopped', 'failed'].includes(state)) {
-            return 'bg-red-500';
-        }
-        return 'bg-neutral-400 dark:bg-neutral-500';
+        return TONE_DOT[statusTone(item.status)];
     }
     const firstDomain = (fqdn: string): string => String(fqdn).split(',')[0].trim();
     const displayDomain = (fqdn: string | null): string => (fqdn ? firstDomain(fqdn).replace(/^https?:\/\//, '') : '');
@@ -140,7 +124,7 @@
         { key: 'typeFilters', label: 'Resource types', options: uniqueOptions(resources.map((item) => ({ value: item.type, label: item.typeLabel }))) },
         { key: 'tagFilters', label: 'Tags', options: uniqueOptions(resources.flatMap((item) => (item.tags || []).map((tag) => ({ value: tag.name, label: tag.name })))) },
         { key: 'serverFilters', label: 'Servers', options: uniqueOptions(resources.map((item) => ({ value: serverName(item), label: serverName(item) }))) },
-        { key: 'statusFilters', label: 'Statuses', options: uniqueOptions(resources.map((item) => ({ value: statusState(item), label: statusLabel(item) }))) },
+        { key: 'statusFilters', label: 'Statuses', options: uniqueOptions(resources.map((item) => ({ value: statusLabel(item), label: statusLabel(item) }))) },
     ]);
     const activeFilterCount = $derived(filters.typeFilters.length + filters.tagFilters.length + filters.serverFilters.length + filters.statusFilters.length);
     const filterButtonText = $derived.by(() => {
@@ -185,7 +169,7 @@
             const matchesType = filters.typeFilters.length === 0 || filters.typeFilters.includes(item.type);
             const matchesTags = filters.tagFilters.length === 0 || (item.tags || []).some((tag) => filters.tagFilters.includes(tag.name));
             const matchesServer = filters.serverFilters.length === 0 || filters.serverFilters.includes(serverName(item));
-            const matchesStatus = filters.statusFilters.length === 0 || filters.statusFilters.includes(statusState(item));
+            const matchesStatus = filters.statusFilters.length === 0 || filters.statusFilters.includes(statusLabel(item));
             const searchable = [
                 item.name,
                 item.fqdn,
@@ -469,7 +453,7 @@
                         <div class="min-w-0">
                             <!-- components/status-badge.blade.php (dynamic, as="button") -->
                             <button type="button" class="{badgeClasses} {badgeInteractive} table-filter-value table-filter-badge"
-                                onclick={() => toggleFilter('statusFilters', statusState(item))}
+                                onclick={() => toggleFilter('statusFilters', statusLabel(item))}
                                 title="{statusTitle(item)} · Filter by {statusLabel(item)}">
                                 <span class="size-1.5 shrink-0 rounded-full {statusDotClass(item)}"></span>
                                 <span class="truncate">{statusLabel(item)}</span>
