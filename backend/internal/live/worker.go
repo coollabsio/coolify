@@ -341,7 +341,10 @@ func (w *Worker) admit(ctx context.Context, driver queue.Driver, r queue.Reserve
 			return
 		}
 		if !got {
-			log.Printf("live: dropped %s, another job holds the unique lock", d.name)
+			// A job that waits until processing sees the newest state, so nothing is lost and the log stays short.
+			if !d.Unique.UntilProcessing {
+				log.Printf("live: dropped %s, another job holds the unique lock", d.name)
+			}
 			w.check(r.Delete(ctx))
 			return
 		}
