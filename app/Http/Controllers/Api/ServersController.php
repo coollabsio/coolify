@@ -991,14 +991,14 @@ class ServersController extends Controller
             new OA\Parameter(
                 name: 'remove_ssh_key',
                 in: 'query',
-                description: 'Remove the public key of the server\'s SSH key from ~/.ssh/authorized_keys on the server before the server is deleted. The server must have no resources. If the key cannot be removed, the server is not deleted.',
+                description: 'Remove the public key of the server\'s SSH key from ~/.ssh/authorized_keys on the server before the server is deleted. The server must have no resources. Works with delete_from_provider=true when Hostinger is the only linked provider. If the key cannot be removed, the server is not deleted.',
                 required: false,
                 schema: new OA\Schema(type: 'boolean', default: false)
             ),
             new OA\Parameter(
                 name: 'remove_resources_from_server',
                 in: 'query',
-                description: 'With force=true, also remove the containers, volumes, and files of the resources from the server. Set it to false to delete the resources only from Coolify and leave them running on the server.',
+                description: 'Remove the containers, volumes, and files of the resources from the server when the resources are deleted. Applies with force=true, and with delete_from_provider=true when Hostinger is the only linked provider, because that VPS keeps running. Set it to false to delete the resources only from Coolify and leave them running on the server.',
                 required: false,
                 schema: new OA\Schema(type: 'boolean', default: true)
             ),
@@ -1108,8 +1108,13 @@ class ServersController extends Controller
             return $response;
         }
 
+        $deleteFromHetzner = $deleteFromProvider && (bool) $server->hetzner_server_id;
+        $deleteFromVultr = $deleteFromProvider && (bool) $server->vultr_instance_id;
+        $deleteFromDigitalOcean = $deleteFromProvider && (bool) $server->digitalocean_droplet_id;
+        $deleteFromHostinger = $deleteFromProvider && (bool) $server->hostinger_virtual_machine_id;
+
         // The key is removed before the server record, while the connection still works.
-        if ($removeSshKey && ! $deleteFromProvider) {
+        if ($removeSshKey && ! DeleteServer::deletesCloudServerNow($deleteFromHetzner, $deleteFromVultr, $deleteFromDigitalOcean)) {
             if ($server->definedResources()->count() > 0) {
                 return response()->json(['message' => 'Delete the resources of the server first, then delete the server with remove_ssh_key.'], 422);
             }
@@ -1136,15 +1141,15 @@ class ServersController extends Controller
         $server->delete();
         DeleteServer::dispatch(
             $server->id,
-            $deleteFromProvider,
+            $deleteFromHetzner,
             $server->hetzner_server_id,
             $server->cloud_provider_token_id,
             $server->team_id,
-            $deleteFromProvider,
+            $deleteFromVultr,
             $server->vultr_instance_id,
-            $deleteFromProvider,
+            $deleteFromDigitalOcean,
             $server->digitalocean_droplet_id,
-            $deleteFromProvider,
+            $deleteFromHostinger,
             $server->hostinger_virtual_machine_id,
             $removeResourcesFromServer,
         );

@@ -247,3 +247,19 @@ test('returns 403 for a team member', function () {
 
     expect(ApplicationDeploymentQueue::query()->count())->toBe(0);
 });
+
+test('removes an additional destination only with the delete and deploy abilities', function (array $abilities, int $status) {
+    attachAdditionalDestination($this->application, $this->additionalDestination);
+    $token = $this->user->createToken('destination-remove-test', $abilities)->plainTextToken;
+
+    $this->withHeaders(destinationDeployHeaders($token))
+        ->deleteJson("/api/v1/applications/{$this->application->uuid}/destinations/{$this->additionalDestination->uuid}")
+        ->assertStatus($status);
+
+    expect($this->application->additional_networks()->count())->toBe($status === 200 ? 0 : 1);
+})->with([
+    'delete only' => [['delete'], 403],
+    'deploy only' => [['deploy'], 403],
+    'delete and deploy' => [['delete', 'deploy'], 200],
+    'root' => [['root'], 200],
+]);

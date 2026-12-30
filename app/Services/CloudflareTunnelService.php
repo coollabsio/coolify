@@ -123,7 +123,9 @@ class CloudflareTunnelService
             ->whereKey($settings->cloudflare_tunnel_integration_token_id)
             ->first();
 
-        $this->removeConnector($server);
+        if (($warning = $this->removeConnector($server)) !== null) {
+            $warnings[] = $warning;
+        }
 
         // The DNS record does not depend on the connector, so it goes first while cloudflared stops.
         array_push($warnings, ...$this->releaseDnsRecords($server));
@@ -147,12 +149,20 @@ class CloudflareTunnelService
      * Removes the cloudflared container. Coolify usually reaches the server through this tunnel. Stopping cloudflared in
      * the SSH session would cut that session and make SSH retry, so the stop runs detached and the session ends first.
      * The outer `sh -c` lets a non-root user run it with sudo on a server without bash (see isSingleSudoShellScript()).
+     *
+     * @return string|null warning when the server did not respond and the container may still run
      */
-    public function removeConnector(Server $server): void
+    public function removeConnector(Server $server): ?string
     {
-        instant_remote_process([
+        $result = instant_remote_process([
             "sh -c 'nohup setsid sh -c \"sleep 2; docker rm -f coolify-cloudflared\" > /dev/null 2>&1 < /dev/null &'",
         ], $server, false);
+
+        if ($result !== null) {
+            return null;
+        }
+
+        return 'The server '.e($server->name).' did not respond. The cloudflared container (coolify-cloudflared) may still run there. Remove it with: docker rm -f coolify-cloudflared';
     }
 
     /**

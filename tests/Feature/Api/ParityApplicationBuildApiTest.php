@@ -109,6 +109,9 @@ test('PATCH build_pack keeps explicit is_static and ports_exposes from the same 
 });
 
 test('PATCH build_pack dockercompose sets the default Compose location when blank', function () {
+    Application::whereKey($this->application->id)->update(['docker_compose_location' => null]);
+    expect(Application::whereKey($this->application->id)->value('docker_compose_location'))->toBeNull();
+
     $this->withHeaders(parityA2Headers($this->bearerToken))
         ->patchJson("/api/v1/applications/{$this->application->uuid}", ['build_pack' => 'dockercompose'])
         ->assertOk();

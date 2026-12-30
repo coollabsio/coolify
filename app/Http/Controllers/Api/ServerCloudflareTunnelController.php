@@ -82,7 +82,7 @@ class ServerCloudflareTunnelController extends Controller
 
     #[OA\Patch(
         summary: 'Update Cloudflare Tunnel settings',
-        description: 'Update Cloudflare Tunnel settings for a server. Setting is_cloudflare_tunnel to false removes the cloudflared container, managed DNS records, and the tunnel, and restores ip_previous when available. Enabling the setting does not run remote cloudflared configuration; use the enable action. Setting it to false needs a token with the deploy permission, and `warnings` lists the parts that Coolify could not remove.',
+        description: 'Update Cloudflare Tunnel settings for a server. Setting is_cloudflare_tunnel to false removes the cloudflared container, managed DNS records, and the tunnel, and restores ip_previous when available. Neither this endpoint nor the enable action configures cloudflared on the server; set up the tunnel separately. Setting it to false needs a token with the deploy permission. `warnings` lists the parts that Coolify could not remove and that need manual removal.',
         path: '/servers/{uuid}/cloudflare-tunnel',
         operationId: 'update-server-cloudflare-tunnel',
         security: [['bearerAuth' => []]],
@@ -174,7 +174,7 @@ class ServerCloudflareTunnelController extends Controller
 
     #[OA\Post(
         summary: 'Enable Cloudflare Tunnel (manual)',
-        description: 'Manually mark Cloudflare Tunnel as enabled for a server (matches UI manual enable). Does not deploy cloudflared remotely.',
+        description: 'Mark Cloudflare Tunnel as enabled for a server (matches the UI manual enable). Does not configure cloudflared on the server; set up the tunnel separately.',
         path: '/servers/{uuid}/cloudflare-tunnel/enable',
         operationId: 'enable-server-cloudflare-tunnel',
         security: [['bearerAuth' => []]],
@@ -231,7 +231,7 @@ class ServerCloudflareTunnelController extends Controller
 
     #[OA\Post(
         summary: 'Disable Cloudflare Tunnel',
-        description: 'Disable Cloudflare Tunnel: remove the cloudflared container, managed DNS records, and the tunnel, clear the tunnel ID, and restore ip_previous when available. Needs a token with the deploy permission. `warnings` lists the parts that Coolify could not remove.',
+        description: 'Disable Cloudflare Tunnel: remove the cloudflared container, managed DNS records, and the tunnel, clear the tunnel ID, and restore ip_previous when available. Needs a token with the deploy permission. `warnings` lists the parts that Coolify could not remove and that need manual removal.',
         path: '/servers/{uuid}/cloudflare-tunnel/disable',
         operationId: 'disable-server-cloudflare-tunnel',
         security: [['bearerAuth' => []]],

@@ -327,8 +327,9 @@ test('a bulk update saves no item when the model refuses a later item', function
             ['key' => 'PAR_C_NUL', 'value' => "a\0b"],
         ]]);
 
-    expect($response->status())->toBeGreaterThanOrEqual(400)
-        ->and($existing->fresh()->value)->toBe('old');
+    $response->assertUnprocessable()->assertJsonValidationErrors('value');
+
+    expect($existing->fresh()->value)->toBe('old');
 })->with([
     'application' => ['application', 'applications'],
     'service' => ['service', 'services'],
