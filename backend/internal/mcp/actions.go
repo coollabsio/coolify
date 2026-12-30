@@ -322,7 +322,7 @@ func cancelDeployment(c *call) (*response, error) {
 			Scan(&project, &environment, &team); err != nil {
 			return err
 		}
-		if found = team == c.p.TeamID && c.sees(project, environment, app.UUID); !found {
+		if found = team == c.p.TeamID && c.p.Allows("deploy", project, environment, app.UUID); !found {
 			return nil
 		}
 		if cancelled, err := deployqueue.MarkCancelled(u, deployment); err != nil {

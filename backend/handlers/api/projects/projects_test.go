@@ -43,6 +43,8 @@ func TestProjectReads(t *testing.T) {
         CREATE TEMP TABLE standalone_clickhouses (LIKE applications);
         CREATE TEMP TABLE standalone_influxdbs (LIKE applications);
         CREATE TEMP TABLE standalone_sqlites (LIKE applications);
+        CREATE TEMP TABLE node_workloads (LIKE applications, node_stack_id bigint, preview_of_id bigint, database_type text);
+        CREATE TEMP TABLE node_stacks (LIKE applications);
         INSERT INTO projects (id, uuid, team_id, name, created_at, canvas_position) VALUES
           (1, 'other', 20, 'Other', NULL, NULL),
           (2, 'private', 0, 'Private', NULL, NULL),
