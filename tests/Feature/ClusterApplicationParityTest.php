@@ -39,7 +39,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     fakeUnreadableImageRegistry();
-    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
+    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d']);
     setNodesEnabled(true);
     config()->set('constants.flux.internal_url', 'http://flux:7080');
     config()->set('constants.flux.internal_token', 'test-token');

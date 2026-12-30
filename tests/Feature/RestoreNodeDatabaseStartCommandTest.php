@@ -21,7 +21,7 @@ use Illuminate\Support\Sleep;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
+    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d']);
     setNodesEnabled(true);
     $team = Team::factory()->create();
     $user = User::factory()->create();
@@ -92,7 +92,7 @@ function fakeFluxDeploymentOf(NodeWorkload $workload): void
                 'ports' => [],
                 'labels' => [
                     'coolify.managed' => 'true',
-                    'coolify.instance' => 'instance-test',
+                    'coolify.instance' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d',
                     'coolify.workload' => $workload->uuid,
                     'coolify.revision' => $revision->uuid,
                     'coolify.component' => 'main',

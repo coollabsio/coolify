@@ -50,8 +50,11 @@ trait MatchesManualWebhookApplications
 
         // Applications that are not Git based (Application::git_based()) all
         // store the same placeholder repository, so its name would load them all.
-        $query->where('build_pack', '!=', 'dockerimage')
-            ->where(fn (Builder $query) => $query->whereNull('dockerfile')->orWhere('dockerfile', ''));
+        // Cluster applications have no placeholder and no such columns.
+        if ($query->getModel() instanceof Application) {
+            $query->where('build_pack', '!=', 'dockerimage')
+                ->where(fn (Builder $query) => $query->whereNull('dockerfile')->orWhere('dockerfile', ''));
+        }
 
         return $query->where(function (Builder $query) use ($name): void {
             foreach (['', '%/', '%:'] as $before) {

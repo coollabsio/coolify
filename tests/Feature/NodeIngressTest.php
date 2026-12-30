@@ -165,7 +165,7 @@ function fakeIngressFlux(ArrayObject $state): Collection
 }
 
 beforeEach(function () {
-    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
+    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d']);
     config()->set('app.env', 'local');
     setNodesEnabled(true);
     config()->set('constants.flux.internal_url', 'http://flux.internal');
@@ -546,7 +546,7 @@ function fakeMoveWorkloadFlux(NodeWorkload $workload, NodeWorkloadRevision $revi
                 'ports' => [],
                 'labels' => [
                     'coolify.managed' => 'true',
-                    'coolify.instance' => 'instance-test',
+                    'coolify.instance' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d',
                     'coolify.workload' => $workload->uuid,
                     'coolify.revision' => $revision->uuid,
                     'coolify.component' => 'main',

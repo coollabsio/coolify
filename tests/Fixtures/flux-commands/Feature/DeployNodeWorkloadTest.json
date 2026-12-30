@@ -25,7 +25,7 @@
                         "ports": [],
                         "labels": {
                             "coolify.managed": "true",
-                            "coolify.instance": "instance-test",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
                             "coolify.workload": "<id:3>",
                             "coolify.revision": "<id:4>",
                             "coolify.component": "main"
@@ -109,7 +109,7 @@
                         "ports": [],
                         "labels": {
                             "coolify.managed": "true",
-                            "coolify.instance": "instance-test",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
                             "coolify.workload": "<id:3>",
                             "coolify.revision": "<id:4>",
                             "coolify.component": "main"
@@ -154,7 +154,7 @@
                         "ports": [],
                         "labels": {
                             "coolify.managed": "true",
-                            "coolify.instance": "instance-test",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
                             "coolify.workload": "<id:3>",
                             "coolify.revision": "<id:4>",
                             "coolify.component": "main"
@@ -191,7 +191,7 @@
                         "ports": [],
                         "labels": {
                             "coolify.managed": "true",
-                            "coolify.instance": "instance-test",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
                             "coolify.workload": "<id:3>",
                             "coolify.revision": "<id:4>",
                             "coolify.component": "main"
@@ -230,7 +230,7 @@
                         "ports": [],
                         "labels": {
                             "coolify.managed": "true",
-                            "coolify.instance": "instance-test",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
                             "coolify.workload": "<id:3>",
                             "coolify.revision": "<id:4>",
                             "coolify.component": "main"
@@ -273,7 +273,7 @@
                         "ports": [],
                         "labels": {
                             "coolify.managed": "true",
-                            "coolify.instance": "instance-test",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
                             "coolify.workload": "<id:3>",
                             "coolify.revision": "<id:4>",
                             "coolify.component": "main"
@@ -322,7 +322,7 @@
                         "ports": [],
                         "labels": {
                             "coolify.managed": "true",
-                            "coolify.instance": "instance-test",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
                             "coolify.workload": "<id:3>",
                             "coolify.revision": "<id:4>",
                             "coolify.component": "main"
@@ -413,7 +413,7 @@
                         "ports": [],
                         "labels": {
                             "coolify.managed": "true",
-                            "coolify.instance": "instance-test",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
                             "coolify.workload": "<id:3>",
                             "coolify.revision": "<id:4>",
                             "coolify.component": "main"

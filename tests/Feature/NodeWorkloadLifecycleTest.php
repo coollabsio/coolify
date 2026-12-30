@@ -28,7 +28,7 @@ use Livewire\Livewire;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
+    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d']);
     $this->team = Team::factory()->create();
     $this->key = PrivateKey::factory()->create(['team_id' => $this->team->id]);
     $this->node = Node::factory()->create(['team_id' => $this->team->id, 'private_key_id' => $this->key->id]);
@@ -482,7 +482,7 @@ function lifecycleContainer(object $test, string $state): array
         'ports' => [],
         'labels' => [
             'coolify.managed' => 'true',
-            'coolify.instance' => 'instance-test',
+            'coolify.instance' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d',
             'coolify.workload' => $test->workload->uuid,
             'coolify.revision' => $test->revision->uuid,
             'coolify.component' => 'main',

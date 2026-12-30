@@ -81,7 +81,7 @@ it('does not replace stored inventory when Flux returns an invalid response', fu
 });
 
 it('does not publish discovery endpoints after a cluster inventory refresh', function () {
-    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
+    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d']);
     config()->set('app.env', 'local');
     setNodesEnabled(true);
     config()->set('constants.flux.internal_url', 'http://flux:7080');
@@ -110,7 +110,7 @@ it('does not publish discovery endpoints after a cluster inventory refresh', fun
                 'ports' => [],
                 'labels' => [
                     'coolify.managed' => 'true',
-                    'coolify.instance' => 'instance-test',
+                    'coolify.instance' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d',
                     'coolify.workload' => $workload->uuid,
                     'coolify.revision' => $revision->uuid,
                     'coolify.component' => 'main',
@@ -129,7 +129,7 @@ it('does not publish discovery endpoints after a cluster inventory refresh', fun
 });
 
 it('tracks workload ownership across a move without publishing discovery endpoints', function () {
-    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
+    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d']);
     config()->set('app.env', 'local');
     setNodesEnabled(true);
     config()->set('constants.flux.internal_url', 'http://flux:7080');
@@ -170,7 +170,7 @@ it('tracks workload ownership across a move without publishing discovery endpoin
                 'ports' => [],
                 'labels' => [
                     'coolify.managed' => 'true',
-                    'coolify.instance' => 'instance-test',
+                    'coolify.instance' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d',
                     'coolify.workload' => $workload->uuid,
                     'coolify.revision' => $revision->uuid,
                     'coolify.component' => 'main',

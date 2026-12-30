@@ -25,7 +25,7 @@ use Illuminate\Support\Facades\Queue;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
+    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d']);
     $this->team = Team::factory()->create();
     $key = PrivateKey::factory()->create(['team_id' => $this->team->id]);
     $this->cluster = NodeCluster::factory()->create(['team_id' => $this->team->id, 'network_status' => 'pending']);
@@ -95,7 +95,7 @@ function fakeInventory(object $test, ?string $state): void
                 'started_at_unix_ms' => now()->getTimestampMs(),
                 'labels' => [
                     'coolify.managed' => 'true',
-                    'coolify.instance' => 'instance-test',
+                    'coolify.instance' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d',
                     'coolify.workload' => $test->workload->uuid,
                     'coolify.revision' => $test->revision->uuid,
                     'coolify.component' => 'main',

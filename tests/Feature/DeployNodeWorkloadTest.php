@@ -29,7 +29,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     fakeUnreadableImageRegistry();
-    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
+    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d']);
     $team = Team::factory()->create();
     $this->key = PrivateKey::factory()->create(['team_id' => $team->id]);
     $this->node = Node::factory()->create(['team_id' => $team->id, 'private_key_id' => $this->key->id]);
@@ -89,7 +89,7 @@ it('deploys a revision with the durable operation UUID and refreshes inventory',
                 'ports' => [],
                 'labels' => [
                     'coolify.managed' => 'true',
-                    'coolify.instance' => 'instance-test',
+                    'coolify.instance' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d',
                     'coolify.workload' => $this->workload->uuid,
                     'coolify.revision' => $this->revision->uuid,
                     'coolify.component' => 'main',
@@ -308,7 +308,7 @@ it('replays an uncertain deployment with the same operation UUID instead of trus
                 'started_at_unix_ms' => 1_700_000_000_050,
                 'labels' => [
                     'coolify.managed' => 'true',
-                    'coolify.instance' => 'instance-test',
+                    'coolify.instance' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d',
                     'coolify.workload' => $this->workload->uuid,
                     'coolify.revision' => $this->revision->uuid,
                     'coolify.component' => 'main',

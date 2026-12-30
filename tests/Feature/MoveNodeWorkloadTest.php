@@ -28,7 +28,7 @@ beforeEach(function () {
 });
 
 it('publishes a ready target before it removes and withdraws the source workload', function () {
-    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
+    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d']);
     config()->set('constants.flux.internal_url', 'http://flux:7080');
     config()->set('constants.flux.internal_token', 'test-token');
     $user = User::factory()->create();
@@ -104,7 +104,7 @@ it('publishes a ready target before it removes and withdraws the source workload
                     'ports' => [],
                     'labels' => [
                         'coolify.managed' => 'true',
-                        'coolify.instance' => 'instance-test',
+                        'coolify.instance' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d',
                         'coolify.workload' => $workload->uuid,
                         'coolify.revision' => $revision->uuid,
                         'coolify.component' => 'main',
@@ -142,7 +142,7 @@ it('publishes a ready target before it removes and withdraws the source workload
 });
 
 it('queues a safe move from the Node page', function () {
-    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
+    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d']);
     config()->set('app.env', 'local');
     setNodesEnabled(true);
     $user = User::factory()->create();
@@ -173,7 +173,7 @@ it('queues a safe move from the Node page', function () {
 });
 
 it('checks the capabilities that a move uses instead of a move command capability', function () {
-    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
+    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d']);
     $user = User::factory()->create();
     $team = $user->teams()->firstOrFail();
     $key = PrivateKey::factory()->create(['team_id' => $team->id]);
@@ -205,7 +205,7 @@ it('checks the capabilities that a move uses instead of a move command capabilit
 });
 
 it('waits for a deploy that is already active on the target instead of failing at once', function () {
-    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
+    InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => '0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d']);
     $user = User::factory()->create();
     $team = $user->teams()->firstOrFail();
     $key = PrivateKey::factory()->create(['team_id' => $team->id]);
