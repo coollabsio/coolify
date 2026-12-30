@@ -47,9 +47,11 @@ type plan struct {
 	names   []*controlv1.WorkloadName
 	blocked []string // Container addresses that cannot connect outside the cluster.
 	routes  []*controlv1.IngressRoute
-	allows  []allow // Connections from Caddy to the containers of the routes.
-	tls     *tls    // Nil without HTTPS.
-	refused error   // The cluster uses something that this package cannot apply yet.
+	allows  []allow                   // Connections from Caddy to the containers of the routes.
+	rules   []*controlv1.FirewallRule // Of the users.
+	ports   []PublishedPort
+	tls     *tls  // Nil without HTTPS.
+	refused error // The cluster uses something that this package cannot apply yet.
 }
 
 // plan is nil when the cluster is gone.
@@ -79,6 +81,12 @@ func (r *reconciler) plan(ctx context.Context) (p *plan, err error) {
 		if p.blocked, err = blocked(u.Ctx, cluster.ID); err != nil {
 			return err
 		}
+		if p.rules, err = clusterRules(u.Ctx, cluster.ID); err != nil {
+			return err
+		}
+		if p.ports, err = PublishedPorts(u.Ctx, cluster.ID); err != nil {
+			return err
+		}
 		return p.loadIngress(u)
 	})
 	return p, err
@@ -101,11 +109,7 @@ func unsupported(ctx context.Context, cluster int64) (refused, err error) {
 		}
 		err = errors.Join(err, failed)
 	}
-	exists, failed := models.Exists[models.NodeFirewallRule](ctx, "node_cluster_id=$1", cluster)
-	check("firewall rules", exists, failed)
-	exists, failed = models.Exists[models.NodePublishedPort](ctx, "node_cluster_id=$1", cluster)
-	check("published ports", exists, failed)
-	exists, failed = models.Exists[models.NodeStack](ctx, "node_cluster_id=$1", cluster)
+	exists, failed := models.Exists[models.NodeStack](ctx, "node_cluster_id=$1", cluster)
 	check("stacks", exists, failed)
 	exists, failed = models.Exists[models.ClusterMove](ctx, "node_cluster_id=$1 AND forward_started_at IS NOT NULL AND forward_ended_at IS NULL", cluster)
 	check("servers that forward moved domains", exists, failed)
@@ -237,6 +241,8 @@ func (p *plan) firewall(node *models.Node) step {
 		}
 	}
 	request.Rules, request.IngressProcessRules = p.firewallRules(node)
+	request.Rules = append(slices.Clone(p.rules), request.Rules...)
+	request.PublishedPorts = p.published(node)
 	if supported, _ := clusternode.Supports(node, protocol.CapabilityFirewallOutbound); supported {
 		request.OutboundBlockedIps = p.blocked
 	}

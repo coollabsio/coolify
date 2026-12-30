@@ -5,7 +5,6 @@ import (
 	"app/handlers/api/applications"
 	"app/handlers/api/audit"
 	"app/handlers/api/cloudproviders"
-	"app/handlers/api/clusterapplications"
 	"app/handlers/api/config"
 	"app/handlers/api/credentials"
 	"app/handlers/api/databases"
@@ -39,6 +38,8 @@ func API(r *api.Router) {
 	auditRoutes(r)
 	cloudProviderRoutes(r)
 	clusterRoutes(r)
+	nodeRoutes(r)
+	clusterApplicationRoutes(r)
 	configRoutes(r)
 	credentialRoutes(r)
 	databaseRoutes(r)
@@ -128,26 +129,6 @@ func cloudProviderRoutes(r *api.Router) {
 			r.Write("GET /"+provider+"/"+list.Path, list.Handler(provider))
 		}
 	}
-}
-
-// clusterRoutes read through a unit, because the status of an application needs one.
-func clusterRoutes(r *api.Router) {
-	r.Write("GET /clusters", nodes.InUse(nodes.Clusters))
-	r.Write("GET /clusters/{uuid}", nodes.InUse(nodes.ShowCluster))
-	r.Write("GET /nodes", nodes.InUse(nodes.Index))
-	r.Write("GET /nodes/{uuid}", nodes.InUse(nodes.Show))
-	r.Write("PATCH /nodes/{uuid}/roles", nodes.InUse(nodes.Roles))
-
-	r.Write("GET /cluster-applications", nodes.InUse(clusterapplications.Index))
-	r.Write("GET /cluster-applications/{uuid}", nodes.InUse(clusterapplications.Show))
-	r.Write("PATCH /cluster-applications/{uuid}/domains", nodes.InUse(clusterapplications.Domains))
-	r.Write("GET /cluster-applications/{uuid}/logs", nodes.InUse(clusterapplications.Logs))
-	r.Write("POST /cluster-applications/docker-image", nodes.Enabled(clusterapplications.CreateDockerImage))
-	r.Write("POST /cluster-applications/{uuid}/deploy", nodes.InUse(clusterapplications.Deploy))
-	r.Write("POST /cluster-applications/{uuid}/start", nodes.InUse(clusterapplications.Deploy))
-	r.Write("POST /cluster-applications/{uuid}/stop", nodes.InUse(clusterapplications.Stop))
-	r.Write("POST /cluster-applications/{uuid}/restart", nodes.InUse(clusterapplications.Restart))
-	r.Write("DELETE /cluster-applications/{uuid}", nodes.InUse(clusterapplications.Delete))
 }
 
 func configRoutes(r *api.Router) {

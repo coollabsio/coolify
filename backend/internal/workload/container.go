@@ -50,11 +50,20 @@ func (set *desiredSet) put(e *entry) (*controlv1.WorkloadSetEntry, error) {
 		desired = controlv1.WorkloadDesiredState_WORKLOAD_DESIRED_STATE_STOPPED
 	}
 	container, err := set.container(e)
-	return &controlv1.WorkloadSetEntry{
+	put := &controlv1.WorkloadSetEntry{
 		WorkloadId: e.id, RevisionId: e.revision.UUID, ConfigurationHash: e.revision.ConfigurationHash, DesiredState: desired,
 		NetworkRevision: uint64(e.row.NetworkRevision), Deploy: container, Replaces: e.replaces(), OperationId: e.operation,
 		EntryHash: e.hash, Redeploy: e.row.Redeploy,
-	}, err
+	}
+	if len(e.ports) > 0 {
+		put.ReplacesContainerIp = e.replacesAddress()
+	}
+	for _, port := range e.ports {
+		put.PublishedPorts = append(put.PublishedPorts, &controlv1.WorkloadPublishedPort{
+			Protocol: port.Protocol, HostPort: uint32(port.Host), ContainerPort: uint32(port.Container), SourceCidrs: port.Sources,
+		})
+	}
+	return put, err
 }
 
 func (set *desiredSet) container(e *entry) (*controlv1.WorkloadDeployRequest, error) {

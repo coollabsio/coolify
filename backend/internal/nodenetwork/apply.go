@@ -68,6 +68,9 @@ func (r *reconciler) apply(ctx context.Context, p *plan, node *models.Node) erro
 	if err := supports(node); err != nil {
 		return err
 	}
+	if err := p.supportsPorts(node); err != nil {
+		return err
+	}
 	if !filled(node.WireGuardPublicKey) || !filled(node.WireGuardIP) || !filled(node.WorkloadCIDR) {
 		return errors.New("The server has no address or key in the cluster network. Remove it from the cluster and add it again.")
 	}

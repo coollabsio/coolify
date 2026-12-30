@@ -13,6 +13,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/nodelink"
+	"app/internal/nodenetwork"
 	"app/models"
 	"github.com/coollabsio/sentinel/protocol/controlv1"
 	"go.laravel.com/crypt"
@@ -37,6 +38,7 @@ type entry struct {
 	// complete is false for an entry with a part that does not exist here yet, such as a volume or a secret. Sentinel has it from
 	// PHP. It stays in the set with its stored hash, and is never sent.
 	complete bool
+	ports    []nodenetwork.PublishedPort // Sentinel opens them on this Node for the container that runs.
 	hash     string
 }
 
@@ -80,9 +82,11 @@ func loadSet(u *apiwrite.Unit, key *crypt.Encrypter, node *models.Node) (*desire
 	if err != nil {
 		return nil, err
 	}
-	withPorts, err := models.Pluck[models.NodePublishedPort, int64](u.Ctx, "node_workload_id", "id", "node_workload_id IN (SELECT node_workload_id FROM node_workload_set_entries WHERE node_id=$1)", node.ID)
-	if err != nil {
-		return nil, err
+	var ports []nodenetwork.PublishedPort
+	if node.NodeClusterID != nil {
+		if ports, err = nodenetwork.PublishedPorts(u.Ctx, *node.NodeClusterID); err != nil {
+			return nil, err
+		}
 	}
 
 	set := &desiredSet{key: key, node: node, locations: map[int64][2]string{}}
@@ -109,7 +113,12 @@ func loadSet(u *apiwrite.Unit, key *crypt.Encrypter, node *models.Node) (*desire
 		if e.configuration, err = openMap(key, &e.revision.Configuration); err != nil {
 			return nil, err
 		}
-		if e.complete, err = e.isComplete(key, slices.Contains(withPorts, row.NodeWorkloadID)); err != nil {
+		if row.Instance == 1 && row.DesiredState == running {
+			e.ports = slices.DeleteFunc(slices.Clone(ports), func(port nodenetwork.PublishedPort) bool {
+				return port.Workload != row.NodeWorkloadID || port.Node != node.ID
+			})
+		}
+		if e.complete, err = e.isComplete(key); err != nil {
 			return nil, err
 		}
 		if !e.complete {
@@ -137,9 +146,9 @@ func loadSet(u *apiwrite.Unit, key *crypt.Encrypter, node *models.Node) (*desire
 	return set, set.loadLabels(u)
 }
 
-func (e *entry) isComplete(key *crypt.Encrypter, ports bool) (bool, error) {
+func (e *entry) isComplete(key *crypt.Encrypter) (bool, error) {
 	w := e.workload
-	if ports || w.NodeStackID != nil || text(w.DatabaseType) != "" || w.RegistryCredentialID != nil || text(e.revision.Image) == "" {
+	if w.NodeStackID != nil || text(w.DatabaseType) != "" || w.RegistryCredentialID != nil || text(e.revision.Image) == "" {
 		return false, nil
 	}
 	for _, name := range e.configuration.Keys() {
@@ -158,10 +167,22 @@ func (e *entry) isComplete(key *crypt.Encrypter, ports bool) (bool, error) {
 
 // computeHash is the hash of an entry as PHP makes it, so that a change of the runtime does not send the set again.
 func (e *entry) computeHash() (string, error) {
-	raw, err := apiwrite.Encode([]any{
+	values := []any{
 		e.id, e.revision.UUID, e.revision.ConfigurationHash, e.row.DesiredState, e.row.NetworkRevision, containerName(e.id, e.row.ContainerSlot),
 		optional(e.replaces()), optional(e.operation), e.row.Redeploy, e.row.PullPolicy,
-	})
+	}
+	if len(e.ports) > 0 {
+		list := make([]any, len(e.ports))
+		for i, port := range e.ports {
+			list[i] = apiwrite.M("protocol", port.Protocol, "host_port", port.Host, "container_port", port.Container, "source_cidrs", port.Sources)
+		}
+		local := apiwrite.M("published_ports", list)
+		if address := e.replacesAddress(); address != "" {
+			local.Set("replaces_container_ip", address)
+		}
+		values = append(values, local)
+	}
+	raw, err := apiwrite.Encode(values)
 	if err != nil {
 		return "", err
 	}
@@ -174,6 +195,14 @@ func (e *entry) replaces() string {
 		return ""
 	}
 	return containerName(e.id, *e.row.ReplacesSlot)
+}
+
+// replacesAddress is where the ports go until the new container is healthy.
+func (e *entry) replacesAddress() string {
+	if text(e.row.ReplacesSlot) == "" {
+		return ""
+	}
+	return e.place.address(*e.row.ReplacesSlot)
 }
 
 // setChange tells Sentinel what one caller changed. The rest of the set stays as Sentinel has it.

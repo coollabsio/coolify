@@ -123,11 +123,6 @@ func unsupported(ctx context.Context, key *crypt.Encrypter, workload *models.Nod
 		return err
 	}
 	add("environment variables", variables)
-	ports, err := models.Exists[models.NodePublishedPort](ctx, "node_workload_id=$1", workload.ID)
-	if err != nil {
-		return err
-	}
-	add("published ports", ports)
 	volumes, err := models.Exists[models.NodeVolume](ctx, "node_workload_id=$1 AND detached_at IS NULL", workload.ID)
 	if err != nil {
 		return err

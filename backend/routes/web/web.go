@@ -25,7 +25,6 @@ import (
 	"app/handlers/web/domains"
 	"app/handlers/web/files"
 	"app/handlers/web/imagescan"
-	"app/handlers/web/nodes"
 	"app/handlers/web/notifications"
 	"app/handlers/web/previews"
 	"app/handlers/web/projects"
@@ -70,6 +69,9 @@ func Register(app *webauth.App) {
 	webResourceRoutes(app)
 	webDeploymentRoutes(app)
 	webDataRoutes(app)
+	webClusterRoutes(app)
+	webNodeRoutes(app)
+	webClusterApplicationRoutes(app)
 	webServerRoutes(app)
 	webSettingRoutes(app)
 }
@@ -877,35 +879,6 @@ func webServerRoutes(app *webauth.App) {
 	app.Handle("server.layout.proxy.stop", servers.LayoutProxyStop)
 	app.Handle("server.layout.proxy.check", servers.LayoutProxyCheck)
 	app.Handle("server.layout.activity", servers.LayoutActivity)
-	app.Handle("node.onboarding", nodes.Onboarding)
-	app.HandleSlow("node.onboarding.connect", nodes.OnboardingConnect)
-	app.HandleSlow("node.onboarding.install", nodes.OnboardingInstall)
-	app.Handle("node.onboarding.retry", nodes.OnboardingRetry)
-	app.Handle("node.onboarding.image-storage", nodes.OnboardingImageStorage)
-	app.Handle("node.show", nodes.Show)
-	app.HandleSlow("node.general.actions", nodes.GeneralAction)
-
-	app.Handle("project.cluster-application.show", clusterapps.Show)
-	app.Handle("project.cluster-application.deployments", clusterapps.Show)
-	app.Handle("project.cluster-application.deployment.show", clusterapps.Show)
-	app.Handle("project.cluster-application.logs", clusterapps.Show)
-	app.Handle("project.cluster-application.danger", clusterapps.Show)
-	app.Handle("project.cluster-application.danger.delete", clusterapps.Delete)
-	app.Handle("project.cluster-application.danger.delete-from-coolify-only", clusterapps.DeleteFromCoolifyOnly)
-	app.Handle("project.cluster-application.general.details", clusterapps.SaveDetails)
-	app.Handle("project.cluster-application.general.configuration", clusterapps.SaveConfiguration)
-	app.Handle("project.cluster-application.domains", clusterapps.Show)
-	app.Handle("project.cluster-application.domains.add", clusterapps.AddDomain)
-	app.Handle("project.cluster-application.domains.update", clusterapps.UpdateDomain)
-	app.Handle("project.cluster-application.domains.remove", clusterapps.RemoveDomain)
-	app.Handle("project.cluster-application.domains.generate", clusterapps.GenerateDomain)
-	app.Handle("project.cluster-application.domains.redirects", clusterapps.SaveRedirects)
-	app.Handle("project.cluster-application.domains.internal-dns-name", clusterapps.SaveInternalDNSName)
-	app.Handle("project.cluster-application.domains.options", clusterapps.SaveOptions)
-	app.Handle("project.cluster-application.domains.options.password", clusterapps.GenerateBasicAuthPassword)
-	app.HandleSlow("resource.cluster-logs.read", clusterapps.ReadLogs)
-	app.HandleSlow("resource.cluster-logs.copy", clusterapps.CopyLogs)
-	app.HandleSlow("resource.cluster-logs.download", clusterapps.DownloadLogs)
 	app.Handle("server.create", servers.CreatePage)
 	app.Handle("server.create.type", servers.CreatePage)
 	app.Handle("server.create.token", servers.CreatePage)
