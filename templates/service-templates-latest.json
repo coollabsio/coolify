@@ -269,7 +269,7 @@
         "category": "auth",
         "logo": "svgs/authentik.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-16T08:50:06+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "9000"
     },
     "autobase": {
@@ -286,7 +286,7 @@
         "category": "database",
         "logo": "svgs/autobase.svg",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-16T08:50:06+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "80"
     },
     "babybuddy": {
@@ -1564,7 +1564,7 @@
         "category": "backend",
         "logo": "svgs/evolution-api.svg",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-17T13:17:42+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "8080",
         "outdated": true
     },
@@ -1601,7 +1601,7 @@
         "category": "development",
         "logo": "svgs/executor.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-12-14T12:55:37+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "4788"
     },
     "faraday": {
@@ -1664,7 +1664,7 @@
         "category": "media",
         "logo": "svgs/fileflows.svg",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-12-29T14:30:33+01:00",
+        "template_last_updated_at": "2026-12-30T14:07:59+01:00",
         "port": "5000"
     },
     "firefly": {
@@ -1730,7 +1730,7 @@
         "category": "backend",
         "logo": "svgs/flipt.svg",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-17T10:58:08+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "8080"
     },
     "flowise-with-databases": {
@@ -1756,7 +1756,7 @@
         "category": "ai",
         "logo": "svgs/flowise.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-17T13:17:42+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "3001",
         "outdated": true
     },
@@ -1783,7 +1783,7 @@
         "category": "ai",
         "logo": "svgs/flowise.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-17T13:17:42+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "3001",
         "outdated": true
     },
@@ -2643,7 +2643,7 @@
         "category": "productivity",
         "logo": "svgs/homepage.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-16T08:50:06+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "3000"
     },
     "honcho": {
@@ -2745,7 +2745,7 @@
     "influxdb": {
         "documentation": "https://docs.influxdata.com/influxdb/?utm_source=coolify.io",
         "slogan": "Open source time series database for metrics, events, and analytics.",
-        "compose": "c2VydmljZXM6CiAgaW5mbHV4ZGI6CiAgICBpbWFnZTogJ2luZmx1eGRiOjIuOS1hbHBpbmUnCiAgICBlbnZpcm9ubWVudDoKICAgICAgLSBTRVJWSUNFX1VSTF9JTkZMVVhEQl84MDg2CiAgICAgIC0gJ0lORkxVWERCX0hUVFBfQklORF9BRERSRVNTPTo4MDg2JwogICAgICAtIElORkxVWERCX0lOSVRfTU9ERT1zZXR1cAogICAgICAtIElORkxVWERCX0lOSVRfVVNFUk5BTUU9JFNFUlZJQ0VfVVNFUl9JTkZMVVhEQgogICAgICAtIElORkxVWERCX0lOSVRfUEFTU1dPUkQ9JFNFUlZJQ0VfUEFTU1dPUkRfSU5GTFVYREIKICAgICAgLSBJTkZMVVhEQl9JTklUX09SRz0kU0VSVklDRV9PUkdfSU5GTFVYREIKICAgICAgLSBJTkZMVVhEQl9JTklUX0JVQ0tFVD0kU0VSVklDRV9CVUNLRVRfSU5GTFVYREIKICAgICAgLSBJTkZMVVhEQl9JTklUX1JFVEVOVElPTj0wCiAgICAgIC0gSU5GTFVYREJfSU5JVF9BRE1JTl9UT0tFTj0kU0VSVklDRV9QQVNTV09SRF9JTkZMVVhEQl9UT0tFTgogICAgdm9sdW1lczoKICAgICAgLSAnaW5mbHV4ZGItZGF0YTovdmFyL2xpYi9pbmZsdXhkYjInCiAgICAgIC0gJ2luZmx1eGRiLWNvbmZpZzovZXRjL2luZmx1eGRiMicKICAgIGhlYWx0aGNoZWNrOgogICAgICB0ZXN0OgogICAgICAgIC0gQ01ECiAgICAgICAgLSBpbmZsdXgKICAgICAgICAtIHBpbmcKICAgICAgICAtICctLWhvc3QnCiAgICAgICAgLSAnaHR0cDovLzEyNy4wLjAuMTo4MDg2JwogICAgICBpbnRlcnZhbDogMTBzCiAgICAgIHRpbWVvdXQ6IDVzCiAgICAgIHJldHJpZXM6IDUKICAgICAgc3RhcnRfcGVyaW9kOiAyMHMK",
+        "compose": "c2VydmljZXM6CiAgaW5mbHV4ZGI6CiAgICBpbWFnZTogJ2luZmx1eGRiOjIuOS1hbHBpbmUnCiAgICBlbnZpcm9ubWVudDoKICAgICAgLSBTRVJWSUNFX1VSTF9JTkZMVVhEQl84MDg2CiAgICAgIC0gRE9DS0VSX0lORkxVWERCX0lOSVRfTU9ERT1zZXR1cAogICAgICAtIERPQ0tFUl9JTkZMVVhEQl9JTklUX1VTRVJOQU1FPSRTRVJWSUNFX1VTRVJfSU5GTFVYREIKICAgICAgLSBET0NLRVJfSU5GTFVYREJfSU5JVF9QQVNTV09SRD0kU0VSVklDRV9QQVNTV09SRF9JTkZMVVhEQgogICAgICAtICdET0NLRVJfSU5GTFVYREJfSU5JVF9PUkc9JHtJTkZMVVhEQl9PUkc6LWNvb2xpZnl9JwogICAgICAtICdET0NLRVJfSU5GTFVYREJfSU5JVF9CVUNLRVQ9JHtJTkZMVVhEQl9CVUNLRVQ6LWNvb2xpZnl9JwogICAgICAtIERPQ0tFUl9JTkZMVVhEQl9JTklUX0FETUlOX1RPS0VOPSRTRVJWSUNFX1BBU1NXT1JEX0lORkxVWERCVE9LRU4KICAgIHZvbHVtZXM6CiAgICAgIC0gJ2luZmx1eGRiLWRhdGE6L3Zhci9saWIvaW5mbHV4ZGIyJwogICAgICAtICdpbmZsdXhkYi1jb25maWc6L2V0Yy9pbmZsdXhkYjInCiAgICBoZWFsdGhjaGVjazoKICAgICAgdGVzdDoKICAgICAgICAtIENNRAogICAgICAgIC0gaW5mbHV4CiAgICAgICAgLSBwaW5nCiAgICAgICAgLSAnLS1ob3N0JwogICAgICAgIC0gJ2h0dHA6Ly8xMjcuMC4wLjE6ODA4NicKICAgICAgaW50ZXJ2YWw6IDEwcwogICAgICB0aW1lb3V0OiA1cwogICAgICByZXRyaWVzOiA1CiAgICAgIHN0YXJ0X3BlcmlvZDogMjBzCg==",
         "tags": [
             "influxdb",
             "time series",
@@ -3421,7 +3421,7 @@
         "category": "backend",
         "logo": "svgs/martin.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-17T13:17:42+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "3000",
         "outdated": true
     },
@@ -3887,7 +3887,7 @@
     "newapi": {
         "documentation": "https://docs.newapi.pro/en/getting-started/?utm_source=coolify.io",
         "slogan": "The next-generation LLM gateway and AI asset management system supports multiple languages.",
-        "compose": "c2VydmljZXM6CiAgbmV3LWFwaToKICAgIGltYWdlOiAnY2FsY2l1bWlvbi9uZXctYXBpOnYwLjkuMy4wJwogICAgZGVwZW5kc19vbjoKICAgICAgcG9zdGdyZXNxbDoKICAgICAgICBjb25kaXRpb246IHNlcnZpY2VfaGVhbHRoeQogICAgICByZWRpczoKICAgICAgICBjb25kaXRpb246IHNlcnZpY2VfaGVhbHRoeQogICAgZW52aXJvbm1lbnQ6CiAgICAgIC0gU0VSVklDRV9VUkxfTkVXX0FQSV8zMDAwCiAgICAgIC0gJ1NRTF9EU049cG9zdGdyZXM6Ly8kU0VSVklDRV9VU0VSX1BPU1RHUkVTOiRTRVJWSUNFX1BBU1NXT1JEX1BPU1RHUkVTQHBvc3RncmVzcWw6NTQzMi8ke1BPU1RHUkVTX0RBVEFCQVNFOi1uZXdhcGl9P3NzbG1vZGU9ZGlzYWJsZSZUaW1lWm9uZT0ke1RaOi1Bc2lhL1NoYW5naGFpfScKICAgICAgLSAnUkVESVNfQ09OTl9TVFJJTkc9cmVkaXM6Ly9yZWRpczo2Mzc5JwogICAgICAtICdUWj0ke1RaOi1Bc2lhL1NoYW5naGFpfScKICAgICAgLSBTRVNTSU9OX1NFQ1JFVD0kU0VSVklDRV9CQVNFNjRfNjRfU0VTU0lPTl9TRUNSRVQKICAgICAgLSAnRVJST1JfTE9HX0VOQUJMRUQ9JHtFUlJPUl9MT0dfRU5BQkxFRDotdHJ1ZX0nCiAgICBoZWFsdGhjaGVjazoKICAgICAgdGVzdDoKICAgICAgICAtIENNRC1TSEVMTAogICAgICAgIC0gJ3dnZXQgLXEgLU8gLSBodHRwOi8vbG9jYWxob3N0OjMwMDAvYXBpL3N0YXR1cyB8IGdyZXAgLXEgJycic3VjY2VzcyI6XHMqdHJ1ZScnJwogICAgICBpbnRlcnZhbDogMzBzCiAgICAgIHRpbWVvdXQ6IDEwcwogICAgICByZXRyaWVzOiAzCiAgcG9zdGdyZXNxbDoKICAgIGltYWdlOiAncG9zdGdyZXM6MTYtYWxwaW5lJwogICAgZW52aXJvbm1lbnQ6CiAgICAgIC0gUE9TVEdSRVNfVVNFUj0kU0VSVklDRV9VU0VSX1BPU1RHUkVTCiAgICAgIC0gUE9TVEdSRVNfUEFTU1dPUkQ9JFNFUlZJQ0VfUEFTU1dPUkRfUE9TVEdSRVMKICAgICAgLSAnUE9TVEdSRVNfREI9JHtQT1NUR1JFU19EQVRBQkFTRTotbmV3YXBpfScKICAgIHZvbHVtZXM6CiAgICAgIC0gJ3Bvc3RncmVzcWwtZGF0YTovdmFyL2xpYi9wb3N0Z3Jlc3FsL2RhdGEnCiAgICBoZWFsdGhjaGVjazoKICAgICAgdGVzdDoKICAgICAgICAtIENNRC1TSEVMTAogICAgICAgIC0gJ3BnX2lzcmVhZHkgLVUgJCR7UE9TVEdSRVNfVVNFUn0gLWQgJCR7UE9TVEdSRVNfREI6LW5ld2FwaX0nCiAgICAgIGludGVydmFsOiA1cwogICAgICB0aW1lb3V0OiAxMHMKICAgICAgcmV0cmllczogMjAKICByZWRpczoKICAgIGltYWdlOiAncmVkaXM6OC1hbHBpbmUnCiAgICB2b2x1bWVzOgogICAgICAtICdyZWRpcy1kYXRhOi9kYXRhJwogICAgaGVhbHRoY2hlY2s6CiAgICAgIHRlc3Q6CiAgICAgICAgLSBDTUQKICAgICAgICAtIHJlZGlzLWNsaQogICAgICAgIC0gUElORwogICAgICBpbnRlcnZhbDogNXMKICAgICAgdGltZW91dDogMTBzCiAgICAgIHJldHJpZXM6IDIwCg==",
+        "compose": "c2VydmljZXM6CiAgbmV3LWFwaToKICAgIGltYWdlOiAnY2FsY2l1bWlvbi9uZXctYXBpOnYwLjkuMy4wJwogICAgZGVwZW5kc19vbjoKICAgICAgcG9zdGdyZXNxbDoKICAgICAgICBjb25kaXRpb246IHNlcnZpY2VfaGVhbHRoeQogICAgICByZWRpczoKICAgICAgICBjb25kaXRpb246IHNlcnZpY2VfaGVhbHRoeQogICAgZW52aXJvbm1lbnQ6CiAgICAgIC0gU0VSVklDRV9VUkxfTkVXX0FQSV8zMDAwCiAgICAgIC0gJ1NRTF9EU049cG9zdGdyZXM6Ly8kU0VSVklDRV9VU0VSX1BPU1RHUkVTOiRTRVJWSUNFX1BBU1NXT1JEX1BPU1RHUkVTQHBvc3RncmVzcWw6NTQzMi8ke1BPU1RHUkVTX0RBVEFCQVNFOi1uZXdhcGl9P3NzbG1vZGU9ZGlzYWJsZSZUaW1lWm9uZT0ke1RaOi1Bc2lhL1NoYW5naGFpfScKICAgICAgLSAnUkVESVNfQ09OTl9TVFJJTkc9cmVkaXM6Ly9yZWRpczo2Mzc5JwogICAgICAtICdUWj0ke1RaOi1Bc2lhL1NoYW5naGFpfScKICAgICAgLSBTRVNTSU9OX1NFQ1JFVD0kU0VSVklDRV9CQVNFNjRfNjRfU0VTU0lPTlNFQ1JFVAogICAgICAtICdFUlJPUl9MT0dfRU5BQkxFRD0ke0VSUk9SX0xPR19FTkFCTEVEOi10cnVlfScKICAgIGhlYWx0aGNoZWNrOgogICAgICB0ZXN0OgogICAgICAgIC0gQ01ELVNIRUxMCiAgICAgICAgLSAnd2dldCAtcSAtTyAtIGh0dHA6Ly9sb2NhbGhvc3Q6MzAwMC9hcGkvc3RhdHVzIHwgZ3JlcCAtcSAnJyJzdWNjZXNzIjpccyp0cnVlJycnCiAgICAgIGludGVydmFsOiAzMHMKICAgICAgdGltZW91dDogMTBzCiAgICAgIHJldHJpZXM6IDMKICBwb3N0Z3Jlc3FsOgogICAgaW1hZ2U6ICdwb3N0Z3JlczoxNi1hbHBpbmUnCiAgICBlbnZpcm9ubWVudDoKICAgICAgLSBQT1NUR1JFU19VU0VSPSRTRVJWSUNFX1VTRVJfUE9TVEdSRVMKICAgICAgLSBQT1NUR1JFU19QQVNTV09SRD0kU0VSVklDRV9QQVNTV09SRF9QT1NUR1JFUwogICAgICAtICdQT1NUR1JFU19EQj0ke1BPU1RHUkVTX0RBVEFCQVNFOi1uZXdhcGl9JwogICAgdm9sdW1lczoKICAgICAgLSAncG9zdGdyZXNxbC1kYXRhOi92YXIvbGliL3Bvc3RncmVzcWwvZGF0YScKICAgIGhlYWx0aGNoZWNrOgogICAgICB0ZXN0OgogICAgICAgIC0gQ01ELVNIRUxMCiAgICAgICAgLSAncGdfaXNyZWFkeSAtVSAkJHtQT1NUR1JFU19VU0VSfSAtZCAkJHtQT1NUR1JFU19EQjotbmV3YXBpfScKICAgICAgaW50ZXJ2YWw6IDVzCiAgICAgIHRpbWVvdXQ6IDEwcwogICAgICByZXRyaWVzOiAyMAogIHJlZGlzOgogICAgaW1hZ2U6ICdyZWRpczo4LWFscGluZScKICAgIHZvbHVtZXM6CiAgICAgIC0gJ3JlZGlzLWRhdGE6L2RhdGEnCiAgICBoZWFsdGhjaGVjazoKICAgICAgdGVzdDoKICAgICAgICAtIENNRAogICAgICAgIC0gcmVkaXMtY2xpCiAgICAgICAgLSBQSU5HCiAgICAgIGludGVydmFsOiA1cwogICAgICB0aW1lb3V0OiAxMHMKICAgICAgcmV0cmllczogMjAK",
         "tags": [
             "api",
             "openai",
@@ -4346,7 +4346,7 @@
         "category": "ai",
         "logo": "svgs/openclaw.svg",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-16T08:50:06+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "8080"
     },
     "openobserve": {
@@ -4568,7 +4568,7 @@
         "category": "games",
         "logo": "svgs/default.webp",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-12-14T10:09:21+01:00"
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00"
     },
     "paperless": {
         "documentation": "https://docs.paperless-ngx.com/configuration/?utm_source=coolify.io",
@@ -4609,7 +4609,7 @@
         "category": "finance",
         "logo": "svgs/paymenter.svg",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-17T10:58:08+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "80"
     },
     "peertube": {
@@ -5121,7 +5121,7 @@
         "category": "database,observability,developer-tools",
         "logo": "svgs/redisinsight.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-12-29T14:30:33+01:00",
+        "template_last_updated_at": "2026-12-30T14:07:59+01:00",
         "port": "5540",
         "outdated": true
     },
@@ -5421,7 +5421,7 @@
         "category": "productivity",
         "logo": "svgs/silverbullet.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-04-06T11:35:16-05:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "3000"
     },
     "simstudio": {
@@ -6181,7 +6181,7 @@
         "category": "security",
         "logo": "svgs/default.webp",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-16T08:50:06+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "8200"
     },
     "vaultwarden": {
