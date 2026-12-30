@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\Server;
 use App\Models\SharedEnvironmentVariable;
 use App\Models\Team;
+use App\Services\SharedVariableCanvas;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -248,6 +249,10 @@ class SharedEnvironmentVariablesController extends Controller
 
         $this->authorize('update', $env);
 
+        if ($type === 'server' && in_array($env->key, SharedVariableCanvas::BUILT_IN_SERVER_KEYS, true)) {
+            return response()->json(['message' => 'Cannot update predefined variable.'], 422);
+        }
+
         $validated = $this->validateEnvPayload($request, requireKey: false);
         if ($validated instanceof JsonResponse) {
             return $validated;
@@ -298,6 +303,10 @@ class SharedEnvironmentVariablesController extends Controller
         }
 
         $this->authorize('delete', $env);
+
+        if ($type === 'server' && in_array($env->key, SharedVariableCanvas::BUILT_IN_SERVER_KEYS, true)) {
+            return response()->json(['message' => 'Cannot delete predefined variable.'], 422);
+        }
 
         $envKey = $env->key;
         $envIdValue = $env->id;

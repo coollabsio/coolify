@@ -99,6 +99,47 @@ final class DomainUrls
     }
 
     /**
+     * Adds the missing www/non-www counterpart of every host that has one.
+     *
+     * @param  array<int, string>  $domains
+     * @return array<int, string>
+     */
+    public static function withWwwNonWwwCounterparts(array $domains): array
+    {
+        $knownHosts = [];
+        foreach ($domains as $url) {
+            $host = self::host($url);
+            if ($host !== null) {
+                $knownHosts[strtolower($host)] = true;
+            }
+        }
+
+        $added = [];
+        foreach ($domains as $url) {
+            // Include sslip/nip hosts so www/non-www redirects can be configured for them.
+            $counterpart = self::wwwCounterpartUrl($url, forRedirectPairing: true);
+            if ($counterpart === null) {
+                continue;
+            }
+
+            $counterpartHost = self::host($counterpart);
+            if ($counterpartHost === null) {
+                continue;
+            }
+
+            $hostKey = strtolower($counterpartHost);
+            if (isset($knownHosts[$hostKey])) {
+                continue;
+            }
+
+            $knownHosts[$hostKey] = true;
+            $added[] = $counterpart;
+        }
+
+        return [...$domains, ...$added];
+    }
+
+    /**
      * @param  array{scheme?: string, host?: string, port?: string, path?: string}  $parts
      */
     public static function portFromParts(array $parts): ?int

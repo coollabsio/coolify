@@ -194,10 +194,9 @@ class Change extends Component
         }
     }
 
-    public function mount()
+    public function mount(string $github_app_uuid)
     {
         try {
-            $github_app_uuid = request()->github_app_uuid;
             $this->github_app = GithubApp::ownedByCurrentTeam()->whereUuid($github_app_uuid)->firstOrFail();
             $this->authorize('view', $this->github_app);
             $this->privateKeys = PrivateKey::ownedByCurrentTeamCached();

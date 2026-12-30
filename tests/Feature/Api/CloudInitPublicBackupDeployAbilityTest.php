@@ -159,6 +159,8 @@ test('write-only token can send an unchanged is_public value', function () {
 });
 
 test('write and deploy token can make a database public', function () {
+    $this->database->update(['status' => 'running:healthy']);
+
     $this->withHeaders(deployAbilityHeaders($this->user, $this->team->id, ['write', 'deploy']))
         ->patchJson("/api/v1/databases/{$this->database->uuid}", ['is_public' => true, 'public_port' => 25432])
         ->assertOk();
@@ -166,14 +168,14 @@ test('write and deploy token can make a database public', function () {
     expect((bool) $this->database->fresh()->is_public)->toBeTrue();
 });
 
-test('database update rejects a public port outside 1024-65535', function (int $port) {
+test('database update rejects a public port outside 1-65535', function (int $port) {
     $this->withHeaders(deployAbilityHeaders($this->user, $this->team->id, ['write', 'deploy']))
         ->patchJson("/api/v1/databases/{$this->database->uuid}", ['public_port' => $port])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('public_port');
 
     expect($this->database->fresh()->public_port)->toBeNull();
-})->with([80, 70000]);
+})->with([0, 70000]);
 
 test('service database is_public change needs the deploy permission', function (array $abilities, int $status) {
     $service = Service::factory()->create($this->destinationAttributes + [
@@ -229,6 +231,7 @@ test('service database is_public sent as a number or string starts or stops the 
 ]);
 
 test('backup_now needs the deploy permission when creating a database backup', function (array $abilities, int $status) {
+    $this->database->update(['status' => 'running:healthy']);
     $response = $this->withHeaders(deployAbilityHeaders($this->user, $this->team->id, $abilities))
         ->postJson("/api/v1/databases/{$this->database->uuid}/backups", ['frequency' => 'daily', 'backup_now' => true])
         ->assertStatus($status);
@@ -254,6 +257,7 @@ test('write-only token can create a database backup schedule without backup_now'
 });
 
 test('backup_now needs the deploy permission when updating a database backup', function (array $abilities, int $status) {
+    $this->database->update(['status' => 'running:healthy']);
     $backup = ScheduledDatabaseBackup::create([
         'frequency' => 'daily',
         'database_id' => $this->database->id,

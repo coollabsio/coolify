@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Actions\Shared\DeleteScheduledVolumeBackup;
+use App\Actions\VolumeBackup\SaveVolumeBackupSchedule;
 use App\Http\Controllers\Api\Concerns\RequiresDeployAbility;
 use App\Http\Controllers\Controller;
 use App\Jobs\VolumeBackupJob;
@@ -209,7 +210,7 @@ class VolumeBackupsController extends Controller
             return response()->json(['message' => 'Storage not found.'], 404);
         }
 
-        ['errors' => $errors, 's3Storages' => $s3Storages, 'saveToS3' => $saveToS3] = $this->validateUpsertRequest($request, $storage, $teamId);
+        ['errors' => $errors, 's3Storages' => $s3Storages, 'saveToS3' => $saveToS3] = $this->validateUpsertRequest($request, $storage, $resource);
 
         if ($errors->isNotEmpty()) {
             return response()->json([
@@ -227,7 +228,7 @@ class VolumeBackupsController extends Controller
     private function validateUpsertRequest(
         Request $request,
         LocalPersistentVolume|LocalFileVolume $storage,
-        int|string $teamId,
+        Model $resource,
     ): array {
         $validator = customApiValidator($request->all(), [
             'frequency' => 'required|string|max:255',
@@ -285,9 +286,7 @@ class VolumeBackupsController extends Controller
             $uuids = collect($hasList ? $request->input('s3_storage_uuids') : [$request->input('s3_storage_uuid')])->filter()->unique()->values();
             $primaryUuid = $request->input('s3_storage_uuid') ?? $uuids->first();
 
-            $s3Storages = S3Storage::query()
-                ->where('team_id', $teamId)
-                ->where('is_usable', true)
+            $s3Storages = SaveVolumeBackupSchedule::selectableS3Storages($storage, $resource)
                 ->whereIn('uuid', $uuids->all())
                 ->get()
                 ->sortBy(fn (S3Storage $s3Storage): int => $s3Storage->uuid === $primaryUuid ? 0 : 1)

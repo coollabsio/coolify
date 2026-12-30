@@ -73,9 +73,9 @@ class ServersController extends Controller
     private function transferredServerConnectionChanges(Request $request, ModelsServer $server): array
     {
         $changed = [
-            'ip' => $request->filled('ip') && ModelsServer::normalizeIp($request->input('ip')) !== ModelsServer::normalizeIp($server->getRawOriginal('ip')),
-            'user' => $request->filled('user') && (string) $request->input('user') !== (string) $server->user,
-            'port' => $request->filled('port') && (int) $request->input('port') !== (int) $server->port,
+            'ip' => $request->has('ip') && ModelsServer::normalizeIp((string) $request->input('ip')) !== ModelsServer::normalizeIp($server->getRawOriginal('ip')),
+            'user' => $request->has('user') && (string) $request->input('user') !== (string) $server->user,
+            'port' => $request->has('port') && (int) $request->input('port') !== (int) $server->port,
             'private_key_uuid' => $request->filled('private_key_uuid') && $request->input('private_key_uuid') !== $server->privateKey?->uuid,
         ];
 
@@ -224,7 +224,7 @@ class ServersController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid(request()->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (is_null($server)) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
@@ -306,7 +306,7 @@ class ServersController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid(request()->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (is_null($server)) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
@@ -777,10 +777,10 @@ class ServersController extends Controller
         $validator = customApiValidator($request->all(), [
             'name' => ['not_regex:'.self::SERVER_NAME_CONTROL_CHARACTERS_PATTERN, ...ValidationPatterns::nameRules(required: false, nullable: false)],
             'description' => ValidationPatterns::descriptionRules(),
-            'ip' => ['string', 'nullable', new ValidServerIp],
-            'port' => 'integer|nullable|between:1,65535',
+            'ip' => ['sometimes', 'required', 'string', new ValidServerIp],
+            'port' => ['sometimes', 'required', 'integer', 'between:1,65535'],
             'private_key_uuid' => 'string|nullable',
-            'user' => ValidationPatterns::serverUsernameRules(required: false),
+            'user' => ['sometimes', ...ValidationPatterns::serverUsernameRules()],
             'server_role' => 'string|nullable|in:deployment,build,both',
             'is_build_server' => 'boolean|nullable',
             'instant_validate' => 'boolean|nullable',
@@ -822,7 +822,7 @@ class ServersController extends Controller
                 'errors' => $errors,
             ], 422);
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
@@ -984,7 +984,7 @@ class ServersController extends Controller
             new OA\Parameter(
                 name: 'delete_from_provider',
                 in: 'query',
-                description: 'Also delete the server from its cloud provider (Hetzner, Vultr or DigitalOcean). This cannot be undone. Needs the deploy permission.',
+                description: 'Also delete the server from its cloud provider (Hetzner, Vultr, DigitalOcean or Hostinger). For Hostinger, auto-renewal is disabled, so Hostinger deletes the VPS at the end of the paid period. This cannot be undone. Needs the deploy permission.',
                 required: false,
                 schema: new OA\Schema(type: 'boolean', default: false)
             ),
@@ -1044,10 +1044,10 @@ class ServersController extends Controller
             return invalidTokenResponse();
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'Uuid is required.'], 422);
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
 
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
@@ -1092,6 +1092,7 @@ class ServersController extends Controller
                 'hetzner' => $server->hetzner_server_id,
                 'vultr' => $server->vultr_instance_id,
                 'digitalocean' => $server->digitalocean_droplet_id,
+                'hostinger' => $server->hostinger_virtual_machine_id,
             ]));
             if (empty($linkedProviders)) {
                 return response()->json(['message' => 'Server is not linked to a cloud provider.'], 422);
@@ -1143,8 +1144,8 @@ class ServersController extends Controller
             $server->vultr_instance_id,
             $deleteFromProvider,
             $server->digitalocean_droplet_id,
-            false,
-            null,
+            $deleteFromProvider,
+            $server->hostinger_virtual_machine_id,
             $removeResourcesFromServer,
         );
 
@@ -1227,10 +1228,10 @@ class ServersController extends Controller
             return invalidTokenResponse();
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'Uuid is required.'], 422);
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
 
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
@@ -1344,7 +1345,7 @@ class ServersController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
         }

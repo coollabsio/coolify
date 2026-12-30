@@ -3,6 +3,7 @@
 namespace App\Actions\Service;
 
 use App\Models\Service;
+use App\Services\Dns\ResourceDnsRecords;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Lorisleiva\Actions\Concerns\AsAction;
@@ -22,6 +23,7 @@ class SaveServiceStack
     public function handle(Service $service, bool $canManageEnvironment, Collection $submittedFields): void
     {
         $isComposeChanged = $service->isDirty('docker_compose_raw');
+        $previousHostnames = app(ResourceDnsRecords::class)->hostnamesByModel($service);
 
         // Validate for command injection BEFORE any database operations
         validateDockerComposeForInjection($service->docker_compose_raw);
@@ -40,6 +42,7 @@ class SaveServiceStack
         // Refresh and write files after a successful commit
         $service->refresh();
         $service->saveComposeConfigs();
+        app(ResourceDnsRecords::class)->queueDomainChanges($service, $previousHostnames);
     }
 
     /**

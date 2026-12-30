@@ -23,6 +23,8 @@ class CreateDockerDestination
 
     public const NETWORK_RULES = ['required', 'string', 'max:255', 'regex:/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/'];
 
+    public const RESERVED_NETWORK_NAMES = ['bridge', 'host', 'none'];
+
     /**
      * @throws ValidationException with the field keys `name` and `network`
      * @throws \Exception when the server has this network already
@@ -35,6 +37,15 @@ class CreateDockerDestination
         )->validate();
 
         $isSwarm = $server->isSwarm();
+        $problem = self::networkError($server, (string) $network, ! $isSwarm);
+        if ($problem !== null) {
+            if ($problem['field'] !== null) {
+                throw ValidationException::withMessages([$problem['field'] => $problem['message']]);
+            }
+
+            throw new \Exception($problem['message']);
+        }
+
         $existing = $isSwarm ? $server->swarmDockers() : $server->standaloneDockers();
         if ($existing->where('network', $network)->exists()) {
             throw new \Exception('Network already added to this server.');
@@ -52,6 +63,52 @@ class CreateDockerDestination
         ]);
 
         return $docker;
+    }
+
+    /**
+     * Checks that a new destination can use this network: not a Docker built-in, and for a standalone
+     * destination not a network that already exists on the server.
+     *
+     * @return array{status: int, message: string, field: string|null}|null the error, or null when the network can be used
+     */
+    public static function networkError(Server $server, string $network, bool $standalone): ?array
+    {
+        if (in_array(strtolower($network), self::RESERVED_NETWORK_NAMES, true)) {
+            return [
+                'status' => 422,
+                'message' => 'The network name is reserved by Docker. Use a different name.',
+                'field' => 'network',
+            ];
+        }
+
+        if (! $standalone) {
+            return null;
+        }
+
+        if (! $server->isFunctional()) {
+            return ['status' => 400, 'message' => 'Server is not functional.', 'field' => null];
+        }
+
+        try {
+            $output = instant_remote_process(["docker network ls --format '{{.Name}}'"], $server);
+        } catch (\Throwable) {
+            return [
+                'status' => 422,
+                'message' => 'Could not read the Docker networks on the server. Check that the server is reachable and try again.',
+                'field' => null,
+            ];
+        }
+
+        $existingNetworks = array_map('trim', explode("\n", (string) $output));
+        if (in_array($network, $existingNetworks, true)) {
+            return [
+                'status' => 422,
+                'message' => 'A Docker network with this name already exists on the server. Use a new network name.',
+                'field' => 'network',
+            ];
+        }
+
+        return null;
     }
 
     /**

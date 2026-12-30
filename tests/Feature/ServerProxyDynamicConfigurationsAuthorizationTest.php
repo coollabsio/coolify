@@ -56,8 +56,7 @@ function actingAsDynamicConfigurationsUser(Team $team, string $role): User
 it('does not load dynamic configuration contents for a team member', function () {
     actingAsDynamicConfigurationsUser($this->team, 'member');
 
-    $component = Livewire::withQueryParams(['server_uuid' => $this->server->uuid])
-        ->test(DynamicConfigurations::class)
+    $component = Livewire::test(DynamicConfigurations::class, ['server_uuid' => $this->server->uuid])
         ->call('initLoadDynamicConfigurations')
         ->assertOk()
         ->assertNotDispatched('error');
@@ -72,8 +71,7 @@ it('does not load dynamic configuration contents for a team member', function ()
 it('loads dynamic configuration contents for a team admin', function () {
     actingAsDynamicConfigurationsUser($this->team, 'admin');
 
-    $component = Livewire::withQueryParams(['server_uuid' => $this->server->uuid])
-        ->test(DynamicConfigurations::class)
+    $component = Livewire::test(DynamicConfigurations::class, ['server_uuid' => $this->server->uuid])
         ->call('initLoadDynamicConfigurations')
         ->assertNotDispatched('error');
 
@@ -85,8 +83,7 @@ it('does not connect to a server that is not validated', function () {
     actingAsDynamicConfigurationsUser($this->team, 'owner');
     $this->server->settings->forceFill(['is_reachable' => false, 'is_usable' => false])->save();
 
-    Livewire::withQueryParams(['server_uuid' => $this->server->uuid])
-        ->test(DynamicConfigurations::class)
+    Livewire::test(DynamicConfigurations::class, ['server_uuid' => $this->server->uuid])
         ->call('initLoadDynamicConfigurations');
     Livewire::test(DynamicConfigurationNavbar::class, ['server_id' => $this->server->id, 'fileName' => 'zzfix-auth.yaml', 'value' => '', 'newFile' => false])
         ->call('delete', 'zzfix-auth|yaml');

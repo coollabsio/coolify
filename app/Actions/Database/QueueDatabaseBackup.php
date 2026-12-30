@@ -4,6 +4,7 @@ namespace App\Actions\Database;
 
 use App\Jobs\DatabaseBackupJob;
 use App\Models\ScheduledDatabaseBackup;
+use Illuminate\Database\Eloquent\Model;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
@@ -20,9 +21,9 @@ class QueueDatabaseBackup
      */
     public function handle(ScheduledDatabaseBackup $backup): ?string
     {
-        $database = $backup->database->refresh();
-        if ($database->id !== 0 && ! str($database->status)->startsWith('running')) {
-            return 'The database must be running to start a backup.';
+        $database = $backup->database;
+        if ($reason = self::blockedReason($database)) {
+            return $reason;
         }
 
         DatabaseBackupJob::dispatch($backup);
@@ -32,6 +33,20 @@ class QueueDatabaseBackup
             'database_name' => $database->name,
             'backup_uuid' => $backup->uuid,
         ]);
+
+        return null;
+    }
+
+    /**
+     * Why a backup cannot run now, or null when the database is running (the instance database always counts as
+     * running). The REST API uses the same rule for backup_now.
+     */
+    public static function blockedReason(Model $database): ?string
+    {
+        $database->refresh();
+        if ($database->id !== 0 && ! str($database->status)->startsWith('running')) {
+            return 'The database must be running to start a backup.';
+        }
 
         return null;
     }

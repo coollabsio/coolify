@@ -145,12 +145,8 @@ class FileStorageMount
             return self::DETACHED_EDIT_MESSAGE;
         }
 
-        if ($fileStorage->is_host_file) {
-            return 'Host file mounts are bind-only and cannot be edited from the UI.';
-        }
-
-        if ($fileStorage->is_too_large) {
-            return 'File on server is too large to edit from the UI.';
+        if ($error = self::editBlockedReason($fileStorage)) {
+            return $error;
         }
 
         $original = $fileStorage->getRawOriginal();
@@ -176,18 +172,30 @@ class FileStorageMount
     }
 
     /**
+     * Why the fields of the mount cannot be edited, or null when they can. The REST API uses the same rule for content.
+     */
+    public static function editBlockedReason(LocalFileVolume $fileStorage): ?string
+    {
+        if ($fileStorage->is_host_file) {
+            return 'Host file mounts are bind-only and cannot be edited.';
+        }
+
+        if ($fileStorage->is_too_large) {
+            return 'File on server is too large to edit.';
+        }
+
+        return null;
+    }
+
+    /**
      * Livewire FileStorage::instantSave(): saves the settings (and the content) without writing on the server.
      *
      * @return string|null The error message, or null when saved.
      */
     public function saveSettings(Model $resource, LocalFileVolume $fileStorage, ?string $content, bool $isBasedOnGit, bool $isPreviewSuffixEnabled): ?string
     {
-        if ($fileStorage->is_host_file) {
-            return 'Host file mounts are bind-only and cannot be edited from the UI.';
-        }
-
-        if ($fileStorage->is_too_large) {
-            return 'File on server is too large to edit from the UI.';
+        if ($error = self::editBlockedReason($fileStorage)) {
+            return $error;
         }
 
         $fileStorage->content = $content;

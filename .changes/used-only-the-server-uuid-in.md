@@ -1,5 +1,4 @@
 ---
 type: security
-prerelease: true
 ---
-Used only the server UUID in the path of `GET /servers/{uuid}/metrics`
+Used only the UUIDs in the path of an API endpoint to select the record, and ignored the same field in the query or the body

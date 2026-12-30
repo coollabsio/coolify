@@ -774,42 +774,12 @@ final class ApplicationDomains implements DomainDnsTarget
     public function ensureWwwNonWwwPairsConfigured(DomainResult $result, ?string $serviceName = null): bool
     {
         $current = $this->currentDomainList($serviceName);
-        $knownHosts = [];
+        $merged = collect(DomainUrls::withWwwNonWwwCounterparts($current->all()))->unique()->values();
 
-        foreach ($current as $url) {
-            $host = DomainUrls::host($url);
-            if ($host !== null) {
-                $knownHosts[strtolower($host)] = true;
-            }
-        }
-
-        $toAdd = collect();
-        foreach ($current as $url) {
-            // Include sslip/nip so compose/dev hosts can still get redirect pairs.
-            $counterpart = DomainUrls::wwwCounterpartUrl($url, forRedirectPairing: true);
-            if ($counterpart === null) {
-                continue;
-            }
-
-            $counterpartHost = DomainUrls::host($counterpart);
-            if ($counterpartHost === null) {
-                continue;
-            }
-
-            $hostKey = strtolower($counterpartHost);
-            if (isset($knownHosts[$hostKey])) {
-                continue;
-            }
-
-            $knownHosts[$hostKey] = true;
-            $toAdd->push($counterpart);
-        }
-
-        if ($toAdd->isEmpty()) {
+        if ($merged->count() === $current->unique()->count()) {
             return true;
         }
 
-        $merged = $current->merge($toAdd)->unique()->values();
         $result->pending('redirect', $serviceName);
 
         // Skip DNS: pairing for redirects must still be configured even when DNS is not ready.

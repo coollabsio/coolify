@@ -341,6 +341,7 @@ test('manage_scheduled_task needs confirm for delete and execute and rejects rea
 test('manage_backup creates, updates, runs, and deletes a backup schedule of the token team', function () {
     $token = mcpOpsToken($this->user, ['read', 'write', 'deploy', 'delete']);
     $database = $this->own['database'];
+    $database->update(['status' => 'running:healthy']);
 
     $created = mcpOpsCall($token, 'manage_backup', ['action' => 'create', 'uuid' => $database->uuid, 'data' => ['frequency' => 'daily', 'save_s3' => true, 's3_storage_uuid' => $this->own['s3']->uuid]]);
     expect(mcpOpsIsError($created))->toBeFalse()

@@ -24,6 +24,19 @@ use OpenApi\Attributes as OA;
 class NotificationsController extends Controller
 {
     /**
+     * The settings a channel needs before it can be enabled, as on the notification pages.
+     */
+    private const REQUIRED_WHEN_ENABLED = [
+        'discord' => ['discord_webhook_url'],
+        'slack' => ['slack_webhook_url'],
+        'telegram' => ['telegram_token', 'telegram_chat_id'],
+        'pushover' => ['pushover_user_key', 'pushover_api_token'],
+        'ntfy' => ['ntfy_url', 'ntfy_topic'],
+        'gotify' => ['gotify_url', 'gotify_token'],
+        'webhook' => ['webhook_url'],
+    ];
+
+    /**
      * @return array{model: class-string<Model>, rules: array<string, mixed>}
      */
     private function channelConfig(string $channel): array
@@ -324,6 +337,55 @@ class NotificationsController extends Controller
         return response()->json($this->serializeSettings($settings));
     }
 
+    /**
+     * Refuse a request that enables a channel without its settings, or both email providers at once.
+     *
+     * @param  array<string, mixed>  $body
+     */
+    private function validateEnabledSettings(string $channel, array $body, Model $settings): ?JsonResponse
+    {
+        if ($channel === 'email') {
+            $smtpEnabled = array_key_exists('smtp_enabled', $body) ? (bool) $body['smtp_enabled'] : (bool) $settings->smtp_enabled;
+            $resendEnabled = array_key_exists('resend_enabled', $body) ? (bool) $body['resend_enabled'] : (bool) $settings->resend_enabled;
+            if ($smtpEnabled && $resendEnabled) {
+                $message = 'SMTP and Resend cannot be enabled at the same time.';
+
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => [
+                        'smtp_enabled' => [$message],
+                        'resend_enabled' => [$message],
+                    ],
+                ], 422);
+            }
+
+            return null;
+        }
+
+        $enabledField = $channel.'_enabled';
+        $enabled = array_key_exists($enabledField, $body) ? (bool) $body[$enabledField] : (bool) $settings->{$enabledField};
+        if (! $enabled) {
+            return null;
+        }
+
+        $errors = [];
+        foreach (self::REQUIRED_WHEN_ENABLED[$channel] ?? [] as $field) {
+            $value = array_key_exists($field, $body) ? $body[$field] : $settings->getAttribute($field);
+            if (blank($value)) {
+                $errors[$field] = ["The {$field} field is required when {$enabledField} is true."];
+            }
+        }
+
+        if ($errors === []) {
+            return null;
+        }
+
+        return response()->json([
+            'message' => 'Validation failed.',
+            'errors' => $errors,
+        ], 422);
+    }
+
     private function updateChannel(Request $request, string $channel): JsonResponse
     {
         $teamId = getTeamIdFromToken();
@@ -359,6 +421,10 @@ class NotificationsController extends Controller
 
         $settings = $this->resolveSettings($channel, $teamId);
         $this->authorize('update', $settings);
+
+        if ($error = $this->validateEnabledSettings($channel, $body, $settings)) {
+            return $error;
+        }
 
         $settings->fill(array_intersect_key($body, array_flip($allowedFields)));
         foreach ($config['credentials_bound_to'] ?? [] as $destinationField => $credentialFields) {

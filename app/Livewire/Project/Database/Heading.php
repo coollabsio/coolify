@@ -142,7 +142,7 @@ class Heading extends Component
 
             $this->dispatch('info', 'Gracefully stopping database.');
             StopProgress::start($this->database, StopDatabase::STOP_TIMEOUT_SECONDS);
-            StopDatabase::dispatch($this->database, false, $this->docker_cleanup);
+            StopDatabase::dispatch($this->database, $this->docker_cleanup);
             $this->dispatch('resourceStopStarted');
             $this->auditDatabaseAction('ui.database.stopped');
         } catch (\Exception $e) {

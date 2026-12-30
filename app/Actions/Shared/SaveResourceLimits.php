@@ -48,6 +48,25 @@ class SaveResourceLimits
     ];
 
     /**
+     * The same rules as RULES for the snake_case fields of an API request, which may send only some fields.
+     * A memory value without a unit is a byte count, which older API clients send.
+     *
+     * @return array<string, mixed>
+     */
+    public static function apiRules(): array
+    {
+        return [
+            'limits_memory' => ['sometimes', 'string', 'regex:/^(0|\d+[bBkKmMgG]?)$/'],
+            'limits_memory_swap' => ['sometimes', 'string', 'regex:/^(0|\d+[bBkKmMgG]?)$/'],
+            'limits_memory_swappiness' => ['sometimes', 'integer', 'min:0', 'max:100'],
+            'limits_memory_reservation' => ['sometimes', 'string', 'regex:/^(0|\d+[bBkKmMgG]?)$/'],
+            'limits_cpus' => ['sometimes', 'nullable', 'string', 'regex:/^\d*\.?\d+$/'],
+            'limits_cpuset' => ['sometimes', 'nullable', 'string', 'regex:/^\d+([,-]\d+)*$/'],
+            'limits_cpu_shares' => ['sometimes', 'nullable', 'integer', 'min:0'],
+        ];
+    }
+
+    /**
      * The form fields of the resource (the Livewire properties after mount()).
      *
      * @return array{limitsCpus: mixed, limitsCpuset: mixed, limitsCpuShares: mixed, limitsMemory: mixed, limitsMemorySwap: mixed, limitsMemorySwappiness: mixed, limitsMemoryReservation: mixed}
