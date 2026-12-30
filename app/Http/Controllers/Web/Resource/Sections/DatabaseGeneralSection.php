@@ -74,6 +74,7 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
             'canSave' => Gate::allows('update', $database),
             'hidden' => ! $canSeeCredentials,
             'startedAt' => (bool) $database->started_at,
+            'passwordOverride' => DatabaseGeneralSettings::passwordOverrideMessage($database),
             'serverMissing' => ! $server,
             'values' => $values,
             'redis' => $database instanceof StandaloneRedis ? [

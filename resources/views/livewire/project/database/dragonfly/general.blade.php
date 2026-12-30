@@ -21,7 +21,9 @@
                 @if ($isPasswordHiddenForMember)
                     <x-forms.input label="Password" disabled value="Hidden (only admins can view)" />
                 @else
+                    @php($passwordOverride = \App\Support\DatabaseGeneralSettings::passwordOverrideMessage($database))
                     <x-forms.input label="Password" id="dragonflyPassword" type="password" required
+                        :disabled="$passwordOverride !== null" :helper="$passwordOverride"
                         canGate="update" :canResource="$database" />
                 @endif
             </x-application.settings-subsection>

@@ -4576,7 +4576,7 @@ class ApplicationsController extends Controller
         $oldComposeLocation = $application->docker_compose_location;
         $oldBaseDirectory = $application->base_directory;
         // A failed save keeps none of the changes. The audit event and the deployment follow the commit.
-        $saveChanges = fn () => DB::transaction(function () use ($oldComposeLocation, $oldBaseDirectory, $application, $request, $useBuildServer, $useBuildSecrets, $isStatic, $isSpa, $isAutoDeployEnabled, $isForceHttpsEnabled, $isPreviewDeploymentsEnabled, $connectToDockerNetwork, $isContainerLabelEscapeEnabled, $isPreserveRepositoryEnabled, $includeSourceCommitInBuild, $applicationSettings, $allowedFields, $requestHasDomains, $server, $domains, $redirectPairedFqdn, $dockerComposeDomainsJson, $newSource, $sourceRepository, $requestHasHttpBasicAuth, $buildPackChanged): void {
+        $saveChanges = fn () => DB::transaction(function () use ($oldComposeLocation, $oldBaseDirectory, $application, $request, $useBuildServer, $useBuildSecrets, $isStatic, $isSpa, $isAutoDeployEnabled, $isForceHttpsEnabled, $isPreviewDeploymentsEnabled, $connectToDockerNetwork, $isContainerLabelEscapeEnabled, $isPreserveRepositoryEnabled, $includeSourceCommitInBuild, $applicationSettings, $allowedFields, $requestHasDomains, $server, $domains, $redirectPairedFqdn, $dockerComposeDomainsJson, $newSource, $sourceRepository, $requestHasHttpBasicAuth, $buildPackChanged): array {
             if (isset($useBuildServer)) {
                 $application->settings->is_build_server_enabled = $useBuildServer;
                 $application->settings->save();
@@ -4691,6 +4691,8 @@ class ApplicationsController extends Controller
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
             }
             $application->withoutAuditLogging(fn () => $application->save());
+            // Loading the Compose file saves again, which replaces the list of changed fields.
+            $savedFields = auditSavedFields($application);
             if ($application->wasChanged('dockerfile')) {
                 $application->parseHealthcheckFromDockerfile($application->dockerfile);
             }
@@ -4698,14 +4700,20 @@ class ApplicationsController extends Controller
                 || rtrim((string) $application->base_directory, '/') !== rtrim((string) $oldBaseDirectory, '/');
             if ($composePathChanged && $application->build_pack === 'dockercompose' && $application->git_based()) {
                 try {
-                    $application->loadComposeFile(restoreBaseDirectory: $oldBaseDirectory, restoreDockerComposeLocation: $oldComposeLocation);
+                    $oldCompose = $application->docker_compose_raw;
+                    $application->withoutAuditLogging(fn () => $application->loadComposeFile(restoreBaseDirectory: $oldBaseDirectory, restoreDockerComposeLocation: $oldComposeLocation));
+                    if ($application->docker_compose_raw !== $oldCompose) {
+                        $savedFields[] = 'docker_compose_raw';
+                    }
                 } catch (\Throwable $e) {
                     throw ValidationException::withMessages(['docker_compose_location' => [htmlToPlainText($e->getMessage())]]);
                 }
             }
+
+            return $savedFields;
         });
         try {
-            $saveChanges();
+            $savedFields = $saveChanges();
         } catch (ValidationException $e) {
             return response()->json([
                 'message' => 'Validation failed.',
@@ -4718,7 +4726,7 @@ class ApplicationsController extends Controller
         $changedSettings = collect($application->settings->getAttributes())
             ->reject(fn (mixed $value, string $field): bool => $field === 'updated_at' || ($settingsBefore[$field] ?? null) == $value)
             ->keys();
-        $changedFields = [...auditSavedFields($application), ...$changedSettings];
+        $changedFields = array_values(array_unique([...$savedFields, ...$changedSettings]));
         if ($changedFields !== []) {
             auditLog('api.application.updated', [
                 'team_id' => $teamId,

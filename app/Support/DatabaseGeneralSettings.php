@@ -3,7 +3,9 @@
 namespace App\Support;
 
 use App\Models\StandaloneClickhouse;
+use App\Models\StandaloneDragonfly;
 use App\Models\StandaloneInfluxdb;
+use App\Models\StandaloneKeydb;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use App\Rules\DockerImageFormat;
@@ -470,6 +472,36 @@ final class DatabaseGeneralSettings
             ],
             default => [],
         };
+    }
+
+    /**
+     * Tells what sets the password of a KeyDB or Dragonfly database instead of the stored password, or null when the
+     * stored password is used. A new stored password then has no effect.
+     */
+    public static function passwordOverrideMessage(Model $database, ?string $keydbConf = null): ?string
+    {
+        if (! $database instanceof StandaloneKeydb && ! $database instanceof StandaloneDragonfly) {
+            return null;
+        }
+        if ($database instanceof StandaloneKeydb && self::configurationSetsRequirePass($keydbConf ?? $database->keydb_conf)) {
+            return 'The requirepass directive in the KeyDB configuration sets the password. Change it there.';
+        }
+        $variable = $database->serverPasswordEnvironmentVariable();
+        // An empty variable does not replace the stored password.
+        if ($variable === null || (! $database->environmentVariableUsesSecretManager($variable) && blank($database->resolveSecretManagerEnvironmentVariableValue($variable)))) {
+            return null;
+        }
+
+        return 'The REDIS_PASSWORD environment variable sets the password. Change it there.';
+    }
+
+    /**
+     * Whether a custom redis.conf or keydb.conf sets its own password with a `requirepass` directive. A comment or
+     * another directive that contains the word does not.
+     */
+    public static function configurationSetsRequirePass(?string $configuration): bool
+    {
+        return preg_match('/^[ \t]*requirepass[ \t]+\S/m', (string) $configuration) === 1;
     }
 
     /**

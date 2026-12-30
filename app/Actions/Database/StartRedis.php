@@ -7,6 +7,7 @@ use App\Exceptions\DatabaseStartException;
 use App\Helpers\SslHelper;
 use App\Models\SslCertificate;
 use App\Models\StandaloneRedis;
+use App\Support\DatabaseGeneralSettings;
 use App\Traits\ExecutesDatabaseStartCommands;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Spatie\Activitylog\Models\Activity;
@@ -290,7 +291,7 @@ class StartRedis
         $redisConfPath = '/usr/local/etc/redis/redis.conf';
 
         if ($hasRedisConf) {
-            $hasRequirePass = $this->configurationSetsRequirePass($this->database->redis_conf);
+            $hasRequirePass = DatabaseGeneralSettings::configurationSetsRequirePass($this->database->redis_conf);
 
             if ($hasRequirePass) {
                 $command = "redis-server $redisConfPath";
@@ -342,7 +343,7 @@ class StartRedis
     {
         $port = $this->database->healthCheckPortArguments($this->database->redis_conf);
 
-        if ($this->configurationSetsRequirePass($this->database->redis_conf)) {
+        if (DatabaseGeneralSettings::configurationSetsRequirePass($this->database->redis_conf)) {
             return ['CMD', 'redis-cli', ...$port, 'ping'];
         }
 

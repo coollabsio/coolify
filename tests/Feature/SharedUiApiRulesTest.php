@@ -5,6 +5,7 @@ use App\Livewire\Project\Service\Heading as ServiceHeading;
 use App\Livewire\Project\Service\ResourceCard;
 use App\Livewire\Project\Shared\ScheduledTask\Show as ScheduledTaskShow;
 use App\Models\Application;
+use App\Models\AuditEvent;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\LocalFileVolume;
@@ -284,6 +285,17 @@ describe('Compose file path', function () {
         expect($this->application->fresh())->docker_compose_location->toBe('/compose.prod.yml')->docker_compose_raw->toContain('redis:7');
     });
 
+    test('the audit log lists all fields that the API changed with the path', function () {
+        fakeRemoteProcesses(['*git ls-tree*' => "services:\n  new:\n    image: redis:7\n"]);
+
+        $this->withToken(sharedRulesToken())
+            ->patchJson("/api/v1/applications/{$this->application->uuid}", ['docker_compose_location' => '/compose.prod.yml', 'name' => 'renamed'])
+            ->assertOk();
+
+        $event = AuditEvent::query()->where('event', 'api.application.updated')->sole();
+        expect($event->metadata['changed_fields'])->toEqualCanonicalizing(['name', 'docker_compose_location', 'docker_compose_raw']);
+    });
+
     test('the API does not read the repository when the path stays the same', function () {
         fakeRemoteProcesses(['*' => Process::result(errorOutput: 'Connection timed out', exitCode: 255)]);
 
@@ -429,5 +441,30 @@ describe('databases', function () {
     })->with([
         'KeyDB' => ['create_standalone_keydb', 'keydbPassword', 'keydb_password'],
         'Dragonfly' => ['create_standalone_dragonfly', 'dragonflyPassword', 'dragonfly_password'],
+    ]);
+
+    test('the API refuses a new KeyDB or Dragonfly password that another setting replaces', function (string $create, string $column, ?string $variable, array $body, ?string $source) {
+        $database = $create($this->environment->id, $this->destination)->fresh();
+        $stored = $database->{$column};
+        if ($variable !== null) {
+            $database->environment_variables()->create(['key' => 'REDIS_PASSWORD', 'value' => $variable]);
+        }
+
+        $response = $this->withToken(sharedRulesToken())
+            ->patchJson("/api/v1/databases/{$database->uuid}", [$column => 'new-password', ...$body])
+            ->assertStatus($source === null ? 200 : 422);
+
+        expect($database->fresh()->{$column})->toBe($source === null ? 'new-password' : $stored);
+        if ($source !== null) {
+            expect($response->json("errors.{$column}.0"))->toContain($source);
+            $this->withToken(sharedRulesToken())->patchJson("/api/v1/databases/{$database->uuid}", [$column => $stored, 'description' => 'same password'])->assertOk();
+        }
+    })->with([
+        'KeyDB variable' => ['create_standalone_keydb', 'keydb_password', 'from-variable', [], 'REDIS_PASSWORD'],
+        'KeyDB empty variable' => ['create_standalone_keydb', 'keydb_password', '', [], null],
+        'KeyDB configuration' => ['create_standalone_keydb', 'keydb_password', null, ['keydb_conf' => base64_encode("requirepass secret\n")], 'requirepass'],
+        'KeyDB configuration with a comment' => ['create_standalone_keydb', 'keydb_password', null, ['keydb_conf' => base64_encode("# requirepass secret\n")], null],
+        'Dragonfly variable' => ['create_standalone_dragonfly', 'dragonfly_password', 'from-variable', [], 'REDIS_PASSWORD'],
+        'Dragonfly without a variable' => ['create_standalone_dragonfly', 'dragonfly_password', null, [], null],
     ]);
 });

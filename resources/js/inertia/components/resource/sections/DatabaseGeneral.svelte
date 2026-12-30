@@ -41,6 +41,8 @@
             canSave: boolean;
             hidden: boolean;
             startedAt: boolean;
+            /** What sets the KeyDB or Dragonfly password instead of the stored one. */
+            passwordOverride: string | null;
             serverMissing: boolean;
             values: Values;
             redis: { version6: boolean; usernameLocked: boolean; passwordLocked: boolean; usernameShared: boolean; passwordShared: boolean } | null;
@@ -102,6 +104,7 @@
     const canUpdate = $derived(sectionProps.canUpdate);
     const hidden = $derived(sectionProps.hidden);
     const startedAt = $derived(sectionProps.startedAt);
+    const passwordOverride = $derived(sectionProps.passwordOverride);
     const port = $derived(ports[kind]);
     const config = $derived(configFields[kind]);
 
@@ -407,7 +410,7 @@
             {#if hidden}
                 {@render hiddenField('Password')}
             {:else}
-                {@render field(passwordField, 'Password', { type: 'password', required: true })}
+                {@render field(passwordField, 'Password', { type: 'password', required: true, disabled: passwordOverride !== null, helper: passwordOverride })}
             {/if}
         </SettingsSubsection>
     {:else if kind === 'clickhouse'}
