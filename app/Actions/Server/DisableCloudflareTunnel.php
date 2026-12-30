@@ -38,7 +38,9 @@ class DisableCloudflareTunnel
                 $toast('warning', $warning);
             }
         } else {
-            $tunnels->removeConnector($server);
+            if (($warning = $tunnels->removeConnector($server)) !== null) {
+                $toast('warning', $warning);
+            }
         }
         if ($beforeSave !== null) {
             $beforeSave();

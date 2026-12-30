@@ -382,7 +382,7 @@ test('manage_application rejects a destination or environment of another team', 
 });
 
 test('manage_application adds and removes an additional server of the token team', function () {
-    $token = mcpAppToken($this->user);
+    $token = mcpAppToken($this->user, ['read', 'write', 'delete', 'deploy']);
     $secondServer = Server::factory()->create(['team_id' => $this->team->id]);
     $secondDestination = StandaloneDocker::where('server_id', $secondServer->id)->firstOrFail();
 

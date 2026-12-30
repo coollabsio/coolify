@@ -18,6 +18,14 @@ class DeleteServer
 {
     use AsAction;
 
+    /**
+     * Whether the provider deletes the cloud server at once. A Hostinger VPS stays until the paid period ends.
+     */
+    public static function deletesCloudServerNow(bool $deleteFromHetzner, bool $deleteFromVultr, bool $deleteFromDigitalOcean): bool
+    {
+        return $deleteFromHetzner || $deleteFromVultr || $deleteFromDigitalOcean;
+    }
+
     public function handle(int $serverId, bool $deleteFromHetzner = false, ?int $hetznerServerId = null, ?int $cloudProviderTokenId = null, ?int $teamId = null, bool $deleteFromVultr = false, ?string $vultrInstanceId = null, bool $deleteFromDigitalOcean = false, ?int $digitalOceanDropletId = null, bool $deleteFromHostinger = false, ?int $hostingerVirtualMachineId = null, bool $removeResourcesFromServer = true)
     {
         $server = Server::withTrashed()->find($serverId);
@@ -28,14 +36,15 @@ class DeleteServer
 
         // Before the cloud server is deleted, while the containers can still be removed.
         // A deleted cloud server takes its containers with it, and another instance runs those of a transferred server.
-        $deletesCloudServer = $deleteFromHetzner || $deleteFromVultr || $deleteFromDigitalOcean || $deleteFromHostinger;
+        // A Hostinger VPS keeps running until the paid period ends, so its containers stay there too.
+        $deletesCloudServer = self::deletesCloudServerNow($deleteFromHetzner, $deleteFromVultr, $deleteFromDigitalOcean);
         $resourcesDeleted = ! $server || $this->deleteResources(
             $server,
             removeFromServer: $removeResourcesFromServer && ! $deletesCloudServer && ! $server->isTransferredAway(),
         );
 
         // A Sentinel that keeps running would push to Coolify for a server that no longer exists.
-        if ($server && ! $server->isTransferredAway() && ! $deleteFromHetzner && ! $deleteFromVultr && ! $deleteFromDigitalOcean) {
+        if ($server && ! $server->isTransferredAway() && ! $deletesCloudServer) {
             $this->stopSentinel($server);
         }
 

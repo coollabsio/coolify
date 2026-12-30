@@ -60,7 +60,11 @@ class RemoveServer
             return 'Server has defined resources. Please delete them first or select "Delete all resources".';
         }
 
-        $deletesCloudServer = $options['delete_from_hetzner'] || $options['delete_from_vultr'] || $options['delete_from_digitalocean'] || $options['delete_from_hostinger'];
+        $deletesCloudServer = DeleteServer::deletesCloudServerNow(
+            $options['delete_from_hetzner'],
+            $options['delete_from_vultr'],
+            $options['delete_from_digitalocean'],
+        );
         if ($options['remove_ssh_key'] && ! $deletesCloudServer && ($error = $this->removeSshKey($server)) !== null) {
             return $error;
         }

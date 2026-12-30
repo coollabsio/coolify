@@ -14,7 +14,6 @@ use App\Models\User;
 use App\Rules\SafeWebhookUrl;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 
 uses(RefreshDatabase::class);
@@ -39,7 +38,7 @@ beforeEach(function () {
     $this->team->members()->attach($this->user->id, ['role' => 'owner']);
     session(['currentTeam' => $this->team]);
 
-    $this->bearerToken = $this->user->createToken('par-g-token', ['*'])->plainTextToken;
+    $this->bearerToken = $this->user->createToken('par-g-token', ['read', 'write', 'delete', 'deploy'])->plainTextToken;
 
     $this->project = Project::factory()->create(['team_id' => $this->team->id, 'name' => 'par-g-project']);
     $this->environment = $this->project->environments()->first()
@@ -132,9 +131,8 @@ describe('DELETE /api/v1/applications/{uuid}/destinations/{destination_uuid}', f
             ->deleteJson("/api/v1/applications/{$application->uuid}/destinations/{$otherDestination->uuid}");
 
         $response->assertOk()->assertJson(['message' => 'Destination detached.']);
-        expect(DB::table('additional_destinations')
-            ->where('application_id', $application->id)
-            ->where('server_id', $otherServer->id)
+        expect($application->additional_networks()
+            ->wherePivot('server_id', $otherServer->id)
             ->exists())->toBeFalse();
     });
 });

@@ -4944,7 +4944,7 @@ paths:
       tags:
         - Applications
       summary: 'Remove Destination'
-      description: 'Stop the application on the server of an additional destination and detach the destination. When the server does not respond, the destination is detached and `warnings` tells that the containers may still run.'
+      description: 'Stop the application on the server of an additional destination and detach the destination. Needs a token with the `delete` and `deploy` permissions. When the server does not respond, the destination is detached and `warnings` tells that the containers may still run.'
       operationId: remove-application-destination
       parameters:
         -
@@ -4966,6 +4966,8 @@ paths:
           description: 'Destination detached.'
         '401':
           $ref: '#/components/responses/401'
+        '403':
+          description: 'The token needs the deploy permission.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -13600,7 +13602,7 @@ paths:
       tags:
         - Servers
       summary: 'Update Cloudflare Tunnel settings'
-      description: 'Update Cloudflare Tunnel settings for a server. Setting is_cloudflare_tunnel to false removes the cloudflared container, managed DNS records, and the tunnel, and restores ip_previous when available. Enabling the setting does not run remote cloudflared configuration; use the enable action. Setting it to false needs a token with the deploy permission, and `warnings` lists the parts that Coolify could not remove.'
+      description: 'Update Cloudflare Tunnel settings for a server. Setting is_cloudflare_tunnel to false removes the cloudflared container, managed DNS records, and the tunnel, and restores ip_previous when available. Neither this endpoint nor the enable action configures cloudflared on the server; set up the tunnel separately. Setting it to false needs a token with the deploy permission. `warnings` lists the parts that Coolify could not remove and that need manual removal.'
       operationId: update-server-cloudflare-tunnel
       parameters:
         -
@@ -13638,7 +13640,7 @@ paths:
       tags:
         - Servers
       summary: 'Enable Cloudflare Tunnel (manual)'
-      description: 'Manually mark Cloudflare Tunnel as enabled for a server (matches UI manual enable). Does not deploy cloudflared remotely.'
+      description: 'Mark Cloudflare Tunnel as enabled for a server (matches the UI manual enable). Does not configure cloudflared on the server; set up the tunnel separately.'
       operationId: enable-server-cloudflare-tunnel
       parameters:
         -
@@ -13667,7 +13669,7 @@ paths:
       tags:
         - Servers
       summary: 'Disable Cloudflare Tunnel'
-      description: 'Disable Cloudflare Tunnel: remove the cloudflared container, managed DNS records, and the tunnel, clear the tunnel ID, and restore ip_previous when available. Needs a token with the deploy permission. `warnings` lists the parts that Coolify could not remove.'
+      description: 'Disable Cloudflare Tunnel: remove the cloudflared container, managed DNS records, and the tunnel, clear the tunnel ID, and restore ip_previous when available. Needs a token with the deploy permission. `warnings` lists the parts that Coolify could not remove and that need manual removal.'
       operationId: disable-server-cloudflare-tunnel
       parameters:
         -
@@ -15080,7 +15082,7 @@ paths:
         -
           name: remove_ssh_key
           in: query
-          description: "Remove the public key of the server's SSH key from ~/.ssh/authorized_keys on the server before the server is deleted. The server must have no resources. If the key cannot be removed, the server is not deleted."
+          description: "Remove the public key of the server's SSH key from ~/.ssh/authorized_keys on the server before the server is deleted. The server must have no resources. Works with delete_from_provider=true when Hostinger is the only linked provider. If the key cannot be removed, the server is not deleted."
           required: false
           schema:
             type: boolean
@@ -15088,7 +15090,7 @@ paths:
         -
           name: remove_resources_from_server
           in: query
-          description: 'With force=true, also remove the containers, volumes, and files of the resources from the server. Set it to false to delete the resources only from Coolify and leave them running on the server.'
+          description: 'Remove the containers, volumes, and files of the resources from the server when the resources are deleted. Applies with force=true, and with delete_from_provider=true when Hostinger is the only linked provider, because that VPS keeps running. Set it to false to delete the resources only from Coolify and leave them running on the server.'
           required: false
           schema:
             type: boolean

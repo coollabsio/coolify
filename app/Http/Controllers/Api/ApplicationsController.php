@@ -4644,6 +4644,9 @@ class ApplicationsController extends Controller
             if ($buildPackChanged && $request->input('build_pack') === 'static' && ! $request->has('ports_exposes')) {
                 data_set($data, 'ports_exposes', '80');
             }
+            if ($buildPackChanged && $request->input('build_pack') === 'dockercompose' && ! $request->has('docker_compose_location') && blank($application->docker_compose_location)) {
+                data_set($data, 'docker_compose_location', '/docker-compose.yaml');
+            }
 
             if ($dockerComposeDomainsJson->count() > 0) {
                 [$dockerComposeDomainsJson, $domainPortOverrides] = $this->normalizeDockerComposeDomainPorts(
@@ -7501,7 +7504,7 @@ class ApplicationsController extends Controller
 
     #[OA\Delete(
         summary: 'Remove Destination',
-        description: 'Stop the application on the server of an additional destination and detach the destination. When the server does not respond, the destination is detached and `warnings` tells that the containers may still run.',
+        description: 'Stop the application on the server of an additional destination and detach the destination. Needs a token with the `delete` and `deploy` permissions. When the server does not respond, the destination is detached and `warnings` tells that the containers may still run.',
         path: '/applications/{uuid}/destinations/{destination_uuid}',
         operationId: 'remove-application-destination',
         security: [['bearerAuth' => []]],
@@ -7513,6 +7516,7 @@ class ApplicationsController extends Controller
         responses: [
             new OA\Response(response: 200, description: 'Destination detached.'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
+            new OA\Response(response: 403, description: 'The token needs the deploy permission.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),
         ]
@@ -7530,6 +7534,10 @@ class ApplicationsController extends Controller
         }
 
         $this->authorize('update', $application);
+
+        if ($forbidden = $this->deployAbilityForbiddenResponse($request, 'Removing the destination stops the containers of the application on that server, so it needs a token with the deploy permission.')) {
+            return $forbidden;
+        }
 
         $destinationUuid = $request->route('destination_uuid');
         $destination = StandaloneDocker::ownedByCurrentTeamAPI($teamId)->where('uuid', $destinationUuid)->first();
