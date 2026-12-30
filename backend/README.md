@@ -206,6 +206,9 @@ go run ./cmd/coolify api --port 8081
 - The preview of a fork stops when Coolify cannot read the Compose file for its checks.
 - `Redeploy all` of a tag shows the applications that were not deployed.
 - The realtime server does not start in production when `PUSHER_APP_SECRET` is empty or `coolify`. The installer and the upgrade script set a random value.
+- Git uses the SSH port of a repository only for the host of the repository, and each submodule on another host uses its own port. PHP uses the port of the repository for all hosts.
+- A `PATCH` of a `coolify.json` link that answers `422` for the server changes nothing. PHP keeps the new `auto_apply`.
+- The words `off`, `no` and `f` turn a setting in the `.env` of Coolify off. PHP reads them as on. Go writes a line to the log for a word that is not true or false.
 - An application with a deploy key stores the SSH address of an `https://` URL, also through the API and when the repository or the key changes, and keeps the subgroups of a GitLab project. A `git://` URL is refused.
 - `POST /applications/public` answers `422` for a `git://` URL. PHP answers `500`.
 - The pages ask the Git App for the path and the ID of the repository of a new application, as the API does. PHP takes both from the form.

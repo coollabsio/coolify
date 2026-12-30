@@ -62,20 +62,15 @@ First decide which rule is correct. Then move it into one package that both use,
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
 | F1 | A self-hosted installation has one pool of 4 slots for all queues, as in PHP. Four builds block all other jobs: in a test, a stop waited 32 seconds. | `internal/live/pools.go:33` | Decide if deployments get their own slots. | Confirmed |
-| F2 | A limit of concurrent builds above the number of slots has no effect, and nothing tells the user. | `internal/live/pools.go:33` | Show it at the setting. | Confirmed |
 | F3 | A deployment usually fails when its SSH connection stops during a command (6 of 8 tests). | `internal/deploy/execute.go` | Connect again and read the result of the command. | Reported |
 | F4 | A deployment keeps its build slot while it waits for the proxy and stops the old container. | `internal/deploy/rolling.go:128` | Release the slot after the build. | Reported |
-| F5 | Git submodules get the SSH port of the main repository. | `internal/gitclone/hostkeys.go:132`, `import.go:105` | Set the port only for the host of the main repository. | Confirmed |
 | F7 | The warning about an API token that expires counts as sent when the team has no notification channel. | `internal/jobs/messages/account.go:90` | Mark it only after a channel accepted it. | Reported |
-| F8 | The settings pages do not pass the Cloud setting to the code of the jobs. The update check on Cloud does not stop early. | `web/settings/updates.go:26` | Set `Instance.Cloud`. | Confirmed |
 | F9 | A page that reloads its status can change the team of the session, also for other tabs. | `resources/js/inertia/components/resource/ResourceLayout.svelte:190`, `internal/webauth/team.go:69` | Do not switch the team for partial reloads. | Confirmed |
 | F10 | When a user removes the image name while a deployment waits, the deployment fails late. | `internal/deployqueue/image.go` | Check again at the start of the deployment. | Reported |
 | F11 | The internal hostname stays empty after the first deployment until the page is loaded again. | `resources/js/inertia/components/resource/sections/ApplicationGeneral.svelte:181` | Load it again when the status changes. | Reported |
-| F12 | Settings in `.env` accept incorrect values: an unknown word counts as on, and an invalid `WORKER_GRACE` becomes 5 seconds. | `internal/config/settings.go:443`, `cmd/coolify/start.go:53` | Write a line to the log. | Confirmed |
 | F13 | A save of a variable with the same value can show `Changes pending`. | `web/variables/` | Reproduce it first. | Reported |
 | F14 | The page `Workers` shows IDs for failed jobs, and has no button to move the jobs of a node. | `resources/js/inertia/pages/Settings/Workers.svelte` | Decide if users need this. | Reported |
 | F15 | A local backup file that Coolify could not delete stays forever when the schedule has no local retention limit. PHP and volume backups have the same problem. | `internal/jobs/backups/retention.go` | Decide if the cleanup deletes such a file without a limit. | Confirmed |
-| F16 | `PATCH` of a `coolify.json` link that answers `422` for the server still saves `auto_apply`. PHP does the same. | `api/config/links.go` | Check all fields before the first save. | Confirmed |
 | F17 | A clone of an application with its volume data stops the source. When the source runs on several servers and has no Docker image name, Coolify refuses to start it again. | `internal/cloneresource`, `internal/deployqueue/image.go` | Check the image name before the stop. | Reported |
 
 ## Speed
