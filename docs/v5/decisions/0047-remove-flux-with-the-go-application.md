@@ -40,6 +40,10 @@ A Go application can keep these connections itself.
   webhook, and the internal token of Flux are removed.
 - **One interface.** The connection code is its own package. Callers use one Go
   interface and do not know which process or host has the connection.
+- **Protocol package.** Coolify imports `github.com/coollabsio/sentinel/protocol`,
+  the same package that Sentinel uses. It is part of the Sentinel module, so one
+  version gives the binary and its protocol. Coolify then also gets the minimum
+  versions of the modules that both use, for example `modernc.org/sqlite`.
 - **A dropped connection does not fail a command.** Coolify waits for the Node
   and sends the same command ID again. Sentinel runs one command at a time
   across all connections of a Node, so the repeated command waits for the
