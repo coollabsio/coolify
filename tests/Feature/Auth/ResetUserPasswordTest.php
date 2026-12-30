@@ -1,10 +1,14 @@
 <?php
 
 use App\Models\InstanceSettings;
+use App\Models\PersonalAccessToken;
+use App\Models\TeamInvitation;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -31,4 +35,192 @@ it('clears the forced password reset of an invited user who resets the password'
     expect(Hash::check('Own-Passw0rd!', $user->password))->toBeTrue()
         ->and($user->force_password_reset)->toBeFalse()
         ->and($user->isUnusedInvitedAccount())->toBeFalse();
+});
+
+/**
+ * Gives the account a passkey, two-factor authentication, an API token, a pending invitation, and
+ * a second member in its personal team.
+ */
+function setUpEveryAccessPathOf(User $user): void
+{
+    $personalTeam = $user->teams()->sole();
+    $user->passkeys()->create([
+        'name' => 'Laptop',
+        'credential_id' => 'laptop-credential',
+        'credential' => ['aaguid' => '00000000-0000-0000-0000-000000000000'],
+    ]);
+    $user->forceFill([
+        'two_factor_secret' => encrypt('secret'),
+        'two_factor_recovery_codes' => encrypt('[]'),
+        'two_factor_confirmed_at' => now(),
+    ])->save();
+    $user->createToken('automation', teamId: $personalTeam->id);
+    $secondMember = User::factory()->create(['email' => 'second@example.com']);
+    $secondMember->teams()->attach($personalTeam->id, ['role' => 'admin']);
+    $secondMember->createToken('second', teamId: $personalTeam->id);
+    TeamInvitation::create([
+        'team_id' => $personalTeam->id,
+        'uuid' => (string) Str::uuid(),
+        'email' => 'third@example.com',
+        'role' => 'admin',
+        'link' => 'https://coolify.example.com/invitations/pending',
+        'via' => 'link',
+    ]);
+}
+
+/**
+ * @return array{passkeys: int, two_factor: bool, tokens: int, members: list<string>, invitations: int}
+ */
+function accessPathsOf(User $user): array
+{
+    $user->refresh();
+    $personalTeam = $user->teams()->sole();
+
+    return [
+        'passkeys' => $user->passkeys()->count(),
+        'two_factor' => $user->hasEnabledTwoFactorAuthentication(),
+        'tokens' => PersonalAccessToken::where('team_id', $personalTeam->id)->count(),
+        'members' => $personalTeam->members()->orderBy('users.id')->pluck('email')->all(),
+        'invitations' => TeamInvitation::where('team_id', $personalTeam->id)->count(),
+    ];
+}
+
+function resetPasswordThroughEmail(User $user, ?string $token = null): void
+{
+    test()->post(route('password.update'), [
+        'token' => $token ?? Password::createToken($user),
+        'email' => $user->email,
+        'password' => 'Own-Passw0rd!',
+        'password_confirmation' => 'Own-Passw0rd!',
+    ])->assertSessionHasNoErrors()->assertRedirect(route('login'));
+}
+
+function invitedAccount(): User
+{
+    $user = User::factory()->create(['email' => 'owner@example.com', 'email_verified_at' => null]);
+    $user->forceFill(['created_by_invitation' => true])->save();
+
+    return $user;
+}
+
+it('keeps the access setup of an account that no invitation created', function (bool $verified) {
+    $user = User::factory()->create(['email' => 'owner@example.com', 'email_verified_at' => $verified ? now() : null]);
+    setUpEveryAccessPathOf($user);
+
+    resetPasswordThroughEmail($user);
+
+    expect(accessPathsOf($user))->toBe([
+        'passkeys' => 1,
+        'two_factor' => true,
+        'tokens' => 2,
+        'members' => ['owner@example.com', 'second@example.com'],
+        'invitations' => 1,
+    ])->and($user->hasVerifiedEmail())->toBe($verified);
+})->with(['verified email address' => true, 'unverified email address' => false]);
+
+it('leaves the personal team when another member took the owner role', function () {
+    $user = invitedAccount();
+    setUpEveryAccessPathOf($user);
+    $personalTeam = $user->teams()->sole();
+    $secondMember = User::whereEmail('second@example.com')->sole();
+    $secondMember->teams()->updateExistingPivot($personalTeam->id, ['role' => 'owner']);
+    $user->teams()->updateExistingPivot($personalTeam->id, ['role' => 'admin']);
+
+    resetPasswordThroughEmail($user);
+    $this->post('/login', ['email' => $user->email, 'password' => 'Own-Passw0rd!']);
+
+    $this->assertAuthenticatedAs($user);
+    $ownTeam = $user->refresh()->teams()->sole();
+    expect($ownTeam->is($personalTeam))->toBeFalse()
+        ->and($ownTeam->pivot->role)->toBe('owner')
+        ->and($ownTeam->members()->pluck('email')->all())->toBe(['owner@example.com']);
+});
+
+it('removes the earlier access when the account left its personal team and joined it again', function () {
+    $user = invitedAccount();
+    setUpEveryAccessPathOf($user);
+    $personalTeam = $user->teams()->sole();
+    $secondMember = User::whereEmail('second@example.com')->sole();
+    $secondMember->teams()->updateExistingPivot($personalTeam->id, ['role' => 'owner']);
+    $user->teams()->detach($personalTeam->id);
+    $user->teams()->attach($personalTeam->id, ['role' => 'owner']);
+
+    resetPasswordThroughEmail($user);
+
+    expect(accessPathsOf($user))->toBe([
+        'passkeys' => 0,
+        'two_factor' => false,
+        'tokens' => 0,
+        'members' => ['owner@example.com'],
+        'invitations' => 0,
+    ])->and($user->teams()->sole()->is($personalTeam))->toBeTrue();
+});
+
+it('does not change the personal team of another user', function (string $role) {
+    $colleague = User::factory()->create(['email' => 'colleague@example.com']);
+    $colleagueTeam = $colleague->teams()->sole();
+    $colleague->createToken('colleague', teamId: $colleagueTeam->id);
+    $user = invitedAccount();
+    $user->teams()->attach($colleagueTeam->id, ['role' => $role]);
+
+    resetPasswordThroughEmail($user);
+
+    expect($colleagueTeam->members()->orderBy('users.id')->get()->pluck('pivot.role', 'email')->all())->toBe([
+        'colleague@example.com' => 'owner',
+        'owner@example.com' => $role,
+    ])->and($colleague->tokens()->count())->toBe(1);
+})->with(['member', 'admin', 'owner']);
+
+it('keeps the old password when the reset fails and removes the earlier access on a retry with the same link', function () {
+    $user = invitedAccount();
+    setUpEveryAccessPathOf($user);
+    $originalPasswordHash = $user->refresh()->password;
+    $token = Password::createToken($user);
+    $fails = true;
+    TeamInvitation::getConnectionResolver()->connection()->beforeExecuting(function (string $query) use (&$fails): void {
+        if ($fails && str_starts_with($query, 'delete from "team_invitations"')) {
+            throw new RuntimeException('Database error');
+        }
+    });
+
+    $this->post(route('password.update'), [
+        'token' => $token,
+        'email' => $user->email,
+        'password' => 'Own-Passw0rd!',
+        'password_confirmation' => 'Own-Passw0rd!',
+    ])->assertServerError();
+    expect($user->refresh()->password)->toBe($originalPasswordHash);
+    $fails = false;
+    resetPasswordThroughEmail($user, $token);
+
+    expect(accessPathsOf($user))->toBe([
+        'passkeys' => 0,
+        'two_factor' => false,
+        'tokens' => 0,
+        'members' => ['owner@example.com'],
+        'invitations' => 0,
+    ])->and(Hash::check('Own-Passw0rd!', $user->password))->toBeTrue();
+});
+
+it('runs the sso link command completely after an earlier run failed', function () {
+    $user = invitedAccount();
+    setUpEveryAccessPathOf($user);
+    $fails = true;
+    TeamInvitation::getConnectionResolver()->connection()->beforeExecuting(function (string $query) use (&$fails): void {
+        if ($fails && str_starts_with($query, 'delete from "team_invitations"')) {
+            throw new RuntimeException('Database error');
+        }
+    });
+
+    expect(fn () => Artisan::call('user:allow-sso-link', ['email' => $user->email, '--force' => true]))->toThrow(RuntimeException::class);
+    $fails = false;
+    $this->artisan('user:allow-sso-link', ['email' => $user->email, '--force' => true])->assertSuccessful();
+
+    expect(accessPathsOf($user))->toBe([
+        'passkeys' => 0,
+        'two_factor' => false,
+        'tokens' => 0,
+        'members' => ['owner@example.com'],
+        'invitations' => 0,
+    ]);
 });

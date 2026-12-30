@@ -70,6 +70,11 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsPushover, Sen
         'scan_images_on_new_servers',
     ];
 
+    /** The account that a personal team was created for. Memberships and roles can change, this does not. */
+    protected $hidden = [
+        'personal_team_user_id',
+    ];
+
     protected $attributes = [
         'is_mcp_server_enabled' => true,
         'is_build_server_fallback_enabled' => true,
@@ -80,6 +85,7 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsPushover, Sen
     protected $casts = [
         'show_boarding' => 'boolean',
         'personal_team' => 'boolean',
+        'personal_team_user_id' => 'integer',
         'is_mcp_server_enabled' => 'boolean',
         'is_build_server_fallback_enabled' => 'boolean',
         'is_two_factor_required' => 'boolean',

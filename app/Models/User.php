@@ -114,6 +114,7 @@ class User extends Authenticatable implements PasskeyUser, SendsEmail
             $team = [
                 'name' => Team::personalTeamName($user->name),
                 'personal_team' => true,
+                'personal_team_user_id' => $user->id,
                 'show_boarding' => true,
             ];
             if ($user->id === 0) {
@@ -302,6 +303,7 @@ class User extends Authenticatable implements PasskeyUser, SendsEmail
         $team = [
             'name' => Team::personalTeamName($this->name),
             'personal_team' => true,
+            'personal_team_user_id' => $this->id,
             'show_boarding' => true,
         ];
         if ($this->id === 0) {
