@@ -560,6 +560,7 @@ class ReconcileNodeClusterNetwork
                 'destinationWorkload.nodes',
             ])
             ->where('node_cluster_id', $cluster->id)
+            ->orderBy('id')
             ->get()
             ->flatMap(function (NodeFirewallRule $rule) use ($cluster) {
                 $sources = $rule->sourceNode !== null
