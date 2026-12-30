@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Events\DnsRecordConfigurationFinished;
 use App\Exceptions\DnsRecordConflictException;
+use App\Models\ApplicationPreview;
 use App\Models\DnsProviderZone;
 use App\Services\Dns\CloudflareDnsProvider;
 use App\Services\Dns\ManagedDnsRecordCleanup;
@@ -14,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class ConfigureDnsRecordJob implements ShouldQueue
@@ -106,6 +108,8 @@ class ConfigureDnsRecordJob implements ShouldQueue
     /** @param  array{zone_id: int, record_id: string, current: string, proposed: string}|null  $conflict */
     private function finished(DnsProviderZone $zone, bool $successful, string $message, ?array $conflict = null): void
     {
+        $this->storePreviewDnsStatus($successful, $message);
+
         DnsRecordConfigurationFinished::dispatch(
             $this->teamId,
             $this->resourceType,
@@ -120,6 +124,8 @@ class ConfigureDnsRecordJob implements ShouldQueue
 
     public function failed(?Throwable $exception): void
     {
+        $this->storePreviewDnsStatus(false, 'The DNS zone is no longer available.');
+
         DnsRecordConfigurationFinished::dispatch(
             $this->teamId,
             $this->resourceType,
@@ -129,6 +135,49 @@ class ConfigureDnsRecordJob implements ShouldQueue
             '',
             'The DNS zone is no longer available.',
         );
+    }
+
+    private function storePreviewDnsStatus(bool $successful, string $message): void
+    {
+        if ($this->resourceType === null || $this->resourceId === null) {
+            return;
+        }
+
+        $resourceClass = Relation::getMorphedModel($this->resourceType) ?? $this->resourceType;
+        if ($resourceClass !== ApplicationPreview::class) {
+            return;
+        }
+
+        DB::transaction(function () use ($successful, $message): void {
+            $preview = ApplicationPreview::query()->with('application')->lockForUpdate()->find($this->resourceId);
+            if ($preview === null || $preview->team()?->id !== $this->teamId) {
+                return;
+            }
+
+            $hostname = strtolower(rtrim(trim($this->hostname), '.'));
+            $statuses = $preview->domain_dns_statuses ?? [];
+            $changed = false;
+            foreach ($preview->dnsDomainEntries() as $entry) {
+                $entryHost = parse_url($entry['url'], PHP_URL_HOST);
+                if (! is_string($entryHost) || strtolower(rtrim($entryHost, '.')) !== $hostname) {
+                    continue;
+                }
+
+                $statuses[ApplicationPreview::dnsStatusKey($entry['url'], $entry['service'])] = [
+                    'status' => $successful ? 'ok' : 'failed',
+                    'message' => $message,
+                    'check_id' => null,
+                ];
+                $changed = true;
+            }
+
+            if (! $changed) {
+                return;
+            }
+
+            $preview->domain_dns_statuses = $statuses === [] ? null : $statuses;
+            $preview->save();
+        });
     }
 
     private function resource(): ?Model

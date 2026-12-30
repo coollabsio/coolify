@@ -9,6 +9,7 @@ use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Support\DomainPortOverrides;
 use App\Support\DomainUrlParts;
 use App\Support\ValidationPatterns;
+use App\Traits\ListensToTeamChannel;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Locked;
@@ -17,6 +18,7 @@ use Livewire\Component;
 class PreviewDomains extends Component
 {
     use AuthorizesRequests;
+    use ListensToTeamChannel;
 
     public ApplicationPreview $preview;
 
@@ -57,6 +59,41 @@ class PreviewDomains extends Component
             $this->composeServices = $this->composeServices();
             $this->newDomainService = $this->composeServices[0] ?? null;
         }
+    }
+
+    public function getListeners(): array
+    {
+        return $this->teamChannelListeners(['DnsRecordConfigurationFinished' => 'dnsRecordConfigurationFinished']);
+    }
+
+    /**
+     * The payload comes from the browser; members without update access also receive it and are ignored.
+     */
+    public function dnsRecordConfigurationFinished(array $event): void
+    {
+        if (! auth()->user()?->can('update', $this->preview->application)) {
+            return;
+        }
+
+        $event = $this->teamChannelPayload($event);
+
+        if (! is_string($event['hostname'] ?? null) || ! is_string($event['resourceType'] ?? null)
+            || ! is_scalar($event['resourceId'] ?? null) || ! is_bool($event['successful'] ?? null)
+            || ! is_string($event['credential'] ?? null) || ! is_string($event['message'] ?? null)
+            || ! is_numeric($event['teamId'] ?? null)
+            || (int) $event['teamId'] !== $this->preview->team()?->id
+            || $event['resourceType'] !== $this->preview->getMorphClass()
+            || (string) $event['resourceId'] !== (string) $this->preview->getKey()) {
+            return;
+        }
+
+        $this->refreshDomains();
+        if ($event['successful']) {
+            $this->dispatch('success', $event['message']);
+
+            return;
+        }
+        $this->dispatch('error', "DNS record could not be added for {$event['hostname']}: {$event['message']}");
     }
 
     public function render()
@@ -441,16 +478,8 @@ class PreviewDomains extends Component
         $this->preview->refresh();
         $statuses = $this->preview->domain_dns_statuses ?? [];
         $rows = [];
-        if ($this->preview->application->build_pack === 'dockercompose') {
-            foreach (json_decode($this->preview->docker_compose_domains ?: '[]', true) ?: [] as $service => $entry) {
-                foreach ($this->splitDomains(composeDomainEntryString($entry)) as $url) {
-                    $rows[] = $this->makeRow($url, (string) $service, $statuses);
-                }
-            }
-        } else {
-            foreach ($this->splitDomains($this->preview->fqdn) as $url) {
-                $rows[] = $this->makeRow($url, null, $statuses);
-            }
+        foreach ($this->preview->dnsDomainEntries() as $entry) {
+            $rows[] = $this->makeRow($entry['url'], $entry['service'], $statuses);
         }
         $this->domainRows = $rows;
         if ($editingRow !== null) {
@@ -556,7 +585,9 @@ class PreviewDomains extends Component
                 $localCheckId = $status['check_id'] ?? null;
                 $storedCheckId = $storedStatus['check_id'] ?? null;
 
-                if (($storedCheckId !== null && $localCheckId !== $storedCheckId)
+                // A pending row is only a default, so it never replaces a result that a DNS job stored meanwhile.
+                if ($status['status'] === 'pending'
+                    || ($storedCheckId !== null && $localCheckId !== $storedCheckId)
                     || ($status['status'] === 'checking' && ($storedStatus['status'] ?? null) !== 'checking')) {
                     $statuses[$key] = $storedStatus;
                 }
@@ -715,7 +746,7 @@ class PreviewDomains extends Component
 
     private function statusKey(string $url, ?string $service): string
     {
-        return hash('sha256', $url.'|'.($service ?? ''));
+        return ApplicationPreview::dnsStatusKey($url, $service);
     }
 
     private function splitDomains(?string $domains): array
