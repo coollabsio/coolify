@@ -258,6 +258,7 @@ func (d *deployment) startDeployPhase() {
 	_, err := d.DB.ExecContext(d.ctx, "UPDATE application_deployment_queues SET deploy_started_at=$2,updated_at=$2 WHERE id=$1 AND status='in_progress' AND deploy_started_at IS NULL", d.id, now)
 	d.check(err)
 	d.checkForCancellation()
+	d.startNext() // The build slot is free now.
 }
 
 // endedBeforeStart stops a deployment that was cancelled or ended while its job waited in the queue.
@@ -342,6 +343,11 @@ func (d *deployment) transition(status string) {
 	}); e != nil {
 		d.sideEffectFailed("Post-"+status+" actions failed", e)
 	}
+	d.startNext()
+}
+
+// startNext starts the deployments that waited for this one or for its build slot.
+func (d *deployment) startNext() {
 	if e := attempt(func() {
 		app := d.applicationModel()
 		d.tx(func(u *apiwrite.Unit) error { return deployqueue.Advance(u, app, d.row.ServerID) })

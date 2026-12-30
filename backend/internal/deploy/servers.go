@@ -133,7 +133,7 @@ func (d *deployment) leastBusy(servers []int64) int64 {
 	var all []candidate
 	for _, id := range servers {
 		c := candidate{id: id}
-		d.check(d.DB.QueryRowContext(d.ctx, `SELECT t.concurrent_builds,(SELECT count(*) FROM application_deployment_queues q WHERE q.status='in_progress'
+		d.check(d.DB.QueryRowContext(d.ctx, `SELECT t.concurrent_builds,(SELECT count(*) FROM application_deployment_queues q WHERE q.status='in_progress' AND q.deploy_started_at IS NULL
  AND (q.build_server_id=t.server_id OR q.server_id=t.server_id AND q.build_server_id IS NULL)) FROM server_settings t WHERE t.server_id=$1`, id).Scan(&c.slot, &c.builds))
 		c.full = c.builds >= c.slot
 		all = append(all, c)
