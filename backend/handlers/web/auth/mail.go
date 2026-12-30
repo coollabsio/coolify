@@ -19,7 +19,7 @@ func (m Mail) deps() *live.Deps {
 	service := m.app.Write
 	queue, _ := service.Queue.(*handoff.Queue)
 	return &live.Deps{DB: m.app.DB, Redis: m.app.Redis, CachePrefix: m.app.CachePrefix, Queue: queue, Remote: service.Remote, HTTP: service.HTTP,
-		Write: service, Key: m.app.Crypt, Now: m.app.Now, Instance: live.Instance{Version: m.app.Version}}
+		Write: service, Key: m.app.Crypt, Now: m.app.Now, Instance: live.Instance{Version: m.app.Version, Cloud: service.Cloud}}
 }
 
 func (m Mail) ResetPassword(ctx context.Context, email, token string) error {
