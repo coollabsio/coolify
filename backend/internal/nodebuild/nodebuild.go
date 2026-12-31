@@ -206,6 +206,59 @@ func StartForStack(ctx context.Context, s *apiwrite.Service, id int64, commit st
 	return build, err
 }
 
+// StartPreview queues a build of the preview of a pull request, at commit or, when it is empty, at the head of the pull request. Only the
+// newest commit matters, so it cancels the builds of other commits. The active build of the same commit is returned instead of a second one.
+//
+// The caller checks the same as for Start, or for a webhook the same as for StartPush: then actor and requester are nil.
+func StartPreview(ctx context.Context, s *apiwrite.Service, id int64, commit string, actor clusternode.Actor, requester *int64) (build *models.NodeBuild, created bool, err error) {
+	return start(ctx, s, id, func(u *apiwrite.Unit, w *models.NodeWorkload, cluster int64, current []*models.NodeBuild) (*apiwrite.Map, error) {
+		if commit != "" {
+			if at := slices.IndexFunc(current, func(other *models.NodeBuild) bool { return text(other.CommitSha) == commit }); at >= 0 {
+				build = current[at]
+				return nil, nil
+			}
+		}
+		if requester != nil {
+			if err := mayBuild(u.Ctx, actor, cluster); err != nil {
+				return nil, err
+			}
+		}
+		values, err := sourceValues(w)
+		if err != nil {
+			return nil, err
+		}
+		reason := "Cancelled by a newer commit of the pull request."
+		if commit == "" {
+			reason = "Cancelled by a new deploy of the pull request."
+		}
+		for _, other := range current {
+			if _, err := stop(u, other.ID, Cancelled, reason); err != nil {
+				return nil, err
+			}
+		}
+		if ref := text(w.PullRequestRef); ref != "" {
+			values.Set("git_branch", ref) // The git_branch of a preview is the base branch.
+		}
+		values.Set("commit_sha", optional(commit))
+		values.Set("requested_by_user_id", requester)
+		return values, nil
+	}, &build)
+}
+
+// CancelAll ends the active builds of an application that goes away. The caller holds the lock of the workload.
+func CancelAll(u *apiwrite.Unit, workload int64, reason string) error {
+	current, err := models.List[models.NodeBuild](u.Ctx, "id", "node_workload_id=$1 AND "+active, workload)
+	if err != nil {
+		return err
+	}
+	for _, build := range current {
+		if _, err := stop(u, build.ID, Cancelled, reason); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // start stores the build that choose gives, in a transaction with the locks of the cluster and the workload. choose gets the active builds,
 // the oldest first. Without values, choose has set build to an active one.
 func start(ctx context.Context, s *apiwrite.Service, id int64, choose func(u *apiwrite.Unit, w *models.NodeWorkload, cluster int64, current []*models.NodeBuild) (*apiwrite.Map, error), build **models.NodeBuild) (_ *models.NodeBuild, created bool, err error) {
