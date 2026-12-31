@@ -110,7 +110,7 @@ calls:
     script: "docker network connect --gw-priority -1 'goldencompose00000000001-7' coolify-proxy >/dev/null 2>&1 || docker network connect 'goldencompose00000000001-7' coolify-proxy >/dev/null 2>&1 || true"
   - via: batch
     host: golden-server
-    script: 'docker ps -aq --filter ''label=com.docker.compose.project=goldencompose00000000001'' | xargs -r docker inspect --format ''{"name":{{json .Name}},"service":{{json (index .Config.Labels "com.docker.compose.service")}},"imageVolumes":{{json .Config.Volumes}},"mounts":{{json .Mounts}}}'' 2>/dev/null || true'
+    script: 'docker ps -aq --filter ''label=com.docker.compose.project=goldencompose00000000001-pr-7'' | xargs -r docker inspect --format ''{"name":{{json .Name}},"service":{{json (index .Config.Labels "com.docker.compose.service")}},"imageVolumes":{{json .Config.Volumes}},"mounts":{{json .Mounts}}}'' 2>/dev/null || true'
   - via: batch
     host: golden-server
     script: 'mkdir -p /data/coolify/applications/goldencompose00000000001-pr-7'

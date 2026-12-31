@@ -113,7 +113,7 @@ calls:
     script: "sudo docker network connect --gw-priority -1 'goldencompose00000000001-7' coolify-proxy >/dev/null 2>&1 || sudo  docker network connect 'goldencompose00000000001-7' coolify-proxy >/dev/null 2>&1 || sudo  true"
   - via: batch
     host: golden-server
-    script: 'sudo docker ps -aq --filter ''label=com.docker.compose.project=goldencompose00000000001'' | sudo xargs -r docker inspect --format ''{"name":{{json .Name}},"service":{{json (index .Config.Labels "com.docker.compose.service")}},"imageVolumes":{{json .Config.Volumes}},"mounts":{{json .Mounts}}}'' 2>/dev/null || sudo  true'
+    script: 'sudo docker ps -aq --filter ''label=com.docker.compose.project=goldencompose00000000001-pr-7'' | sudo xargs -r docker inspect --format ''{"name":{{json .Name}},"service":{{json (index .Config.Labels "com.docker.compose.service")}},"imageVolumes":{{json .Config.Volumes}},"mounts":{{json .Mounts}}}'' 2>/dev/null || sudo  true'
   - via: batch
     host: golden-server
     script: "sudo docker exec goldendeploy000000000001 bash -c 'COOLIFY_BRANCH='\\''pull/7/head'\\'' COOLIFY_RESOURCE_UUID='\\''goldencompose00000000001'\\''  docker compose --env-file /artifacts/goldendeploy000000000001/.env --project-name goldencompose00000000001-pr-7 --project-directory /artifacts/goldendeploy000000000001 -f /artifacts/goldendeploy000000000001/docker-compose.yaml up -d'"

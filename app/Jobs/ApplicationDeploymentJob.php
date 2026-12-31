@@ -1384,7 +1384,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     private function remove_containers_with_removed_volumes(): void
     {
         $this->execute_remote_command([
-            composeProjectMountsCommand($this->application->uuid),
+            composeProjectMountsCommand($this->composeProjectName()),
             'hidden' => true,
             'ignore_errors' => true,
             'save' => 'compose_project_mounts',
