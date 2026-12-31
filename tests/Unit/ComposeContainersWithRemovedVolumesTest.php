@@ -90,3 +90,27 @@ it('keeps containers of services that up does not start, and paths it cannot rea
 
     expect(composeContainersWithRemovedVolumes($projectMounts, ['web' => ['volumes' => ['web-data:${DATA_TARGET}']]], 'abc123', []))->toBe([]);
 });
+
+it('finds a container whose host directory Compose would keep at the path of an anonymous volume', function (mixed $volume) {
+    $projectMounts = inspectedComposeContainer('app', [], [
+        ['Type' => 'bind', 'Source' => '/data', 'Destination' => '/data'],
+    ]);
+
+    expect(composeContainersWithRemovedVolumes($projectMounts, ['app' => ['volumes' => [$volume]]], 'abc123', []))
+        ->toBe(['app-abc123' => '/data']);
+})->with([
+    'short syntax' => '/data',
+    'short syntax with a slash at the end' => '/data/',
+    'long syntax' => [['type' => 'volume', 'target' => '/data']],
+]);
+
+it('keeps a container whose Compose file still mounts the host directory', function (mixed $volume) {
+    $projectMounts = inspectedComposeContainer('app', ['/data'], [
+        ['Type' => 'bind', 'Source' => '/data', 'Destination' => '/data'],
+    ]);
+
+    expect(composeContainersWithRemovedVolumes($projectMounts, ['app' => ['volumes' => [$volume]]], 'abc123', []))->toBe([]);
+})->with([
+    'short syntax' => '/data:/data',
+    'long syntax' => [['type' => 'bind', 'source' => '/data', 'target' => '/data']],
+]);

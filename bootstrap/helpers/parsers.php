@@ -546,6 +546,44 @@ function keepSavedComposeNamedVolume(string $volume, string $uuid, array $variab
 }
 
 /**
+ * Whether a Compose volume is anonymous: it has a container path, but no volume name and no host path.
+ *
+ * @param  string|array<string, mixed>  $volume  The volume as written in the Compose file
+ */
+function isComposeAnonymousVolume(string|array $volume): bool
+{
+    if (is_array($volume)) {
+        return data_get($volume, 'type') === 'volume' && blank(data_get($volume, 'source'));
+    }
+    $volume = trim($volume);
+
+    return str_starts_with($volume, '/') && ! str_contains($volume, ':');
+}
+
+/**
+ * Whether the parser uses an anonymous volume as written. Older Coolify versions mounted the host directory with the
+ * same path for the short syntax, and the volume "{uuid}_" for the long syntax. While the storage entry of that
+ * mount exists, the resource keeps it, so its data does not move after the upgrade.
+ *
+ * @param  string|array<string, mixed>  $volume  The volume as written in the Compose file
+ */
+function useComposeAnonymousVolumeAsWritten(string|array $volume, string $uuid, ?LocalFileVolume $savedStorage, Application|ServiceApplication|ServiceDatabase $owner, Application|Service $resource): bool
+{
+    if (! isComposeAnonymousVolume($volume)) {
+        return false;
+    }
+    if (is_array($volume)) {
+        return ! $owner->persistentStorages()->where('name', "{$uuid}_")->exists();
+    }
+    if ($savedStorage === null) {
+        return true;
+    }
+    $resource->addComposeVolumeWarning("The volume {$savedStorage->mount_path} has no host path in the Compose file, but it still mounts the directory {$savedStorage->fs_path} of the server, so its data does not move. To use an anonymous volume, copy the data that you need, delete the storage entry {$savedStorage->fs_path} in Persistent Storage, and redeploy.");
+
+    return false;
+}
+
+/**
  * The environment variables that Coolify writes to the `.env` file, where Docker Compose reads the variables of the Compose file.
  */
 function composeEnvironmentVariablesQuery(Application|Service $resource, bool $isPreview = false): mixed
@@ -1918,6 +1956,12 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         // Without is_directory, a bind without content is a directory. An explicit `is_directory: false` stays a file.
                         $isDirectory = is_null($isDirectory) ? is_null($content) : (bool) $isDirectory;
                     }
+                }
+                if (useComposeAnonymousVolumeAsWritten($volume, $uuid, $foundConfig, $originalResource, $resource)) {
+                    // Docker makes the volume, so it gets no row.
+                    $volumesParsed->put($index, $volume);
+
+                    continue;
                 }
                 if ($type->value() === 'bind') {
                     if (in_array($source->value(), ['/var/run/docker.sock', '/tmp', '/tmp/'], true)) {
@@ -3319,6 +3363,12 @@ function serviceParser(Service $resource): Collection
                         // Without is_directory, a bind without content is a directory. An explicit `is_directory: false` stays a file.
                         $isDirectory = is_null($isDirectory) ? is_null($content) : (bool) $isDirectory;
                     }
+                }
+                if (useComposeAnonymousVolumeAsWritten($volume, $uuid, $foundConfig, $originalResource, $resource)) {
+                    // Docker makes the volume, so it gets no row.
+                    $volumesParsed->put($index, $volume);
+
+                    continue;
                 }
                 if ($type->value() === 'bind') {
                     if (in_array($source->value(), ['/var/run/docker.sock', '/tmp', '/tmp/'], true)) {

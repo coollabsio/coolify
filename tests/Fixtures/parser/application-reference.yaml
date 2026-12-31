@@ -134,6 +134,14 @@ services:
     depends_on:
       - db
 
+  # Volumes with only a container path: anonymous, never a directory of the server.
+  anonymous-volumes:
+    image: nginx:alpine
+    volumes:
+      - /data
+      - type: volume
+        target: /cache
+
   # Empty ports and volumes lists: left out, not written as {}.
   empty-lists:
     image: nginx:alpine
