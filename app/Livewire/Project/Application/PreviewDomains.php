@@ -136,7 +136,7 @@ class PreviewDomains extends Component
         $this->domainRows[$index]['dns_status'] = 'checking';
         $this->domainRows[$index]['dns_message'] = 'Checking DNS...';
         $this->domainRows[$index]['check_id'] = $checkId;
-        if (! $this->persistDomains()) {
+        if (! $this->persistDomains(startingCheckIndex: $index)) {
             return;
         }
         $domain = $this->domainRows[$index]['url'] ?? DomainPortOverrides::withoutPort($domain);
@@ -163,7 +163,7 @@ class PreviewDomains extends Component
             $this->domainRows[$index]['dns_status'] = 'skipped';
             $this->domainRows[$index]['dns_message'] = 'DNS check could not be started.';
             $this->domainRows[$index]['check_id'] = null;
-            $this->persistDnsStatuses();
+            $this->persistDnsStatuses([$this->statusKey($domain, $this->domainRows[$index]['service'])]);
             $this->dispatch('error', 'Domain added, but the DNS check could not be started. Try again from the preview domains list.');
         }
     }
@@ -250,7 +250,7 @@ class PreviewDomains extends Component
         }
         $index = $this->editingIndex;
         $this->editingIndex = null;
-        if (! $this->persistDomains()) {
+        if (! $this->persistDomains(startingCheckIndex: $dnsRelevantChange ? $index : null)) {
             return;
         }
         $domain = $this->domainRows[$index]['url'];
@@ -279,7 +279,7 @@ class PreviewDomains extends Component
             $this->domainRows[$index]['dns_status'] = 'skipped';
             $this->domainRows[$index]['dns_message'] = 'DNS check could not be started.';
             $this->domainRows[$index]['check_id'] = null;
-            $this->persistDnsStatuses();
+            $this->persistDnsStatuses([$this->statusKey($domain, $this->domainRows[$index]['service'])]);
             $this->dispatch('error', 'Domain updated, but the DNS check could not be started. Try again from the preview domains list.');
         }
     }
@@ -414,7 +414,7 @@ class PreviewDomains extends Component
             $this->domainRows[$index]['dns_status'] = 'skipped';
             $this->domainRows[$index]['dns_message'] = 'DNS check could not be started.';
             $this->domainRows[$index]['check_id'] = null;
-            $this->persistDnsStatuses();
+            $this->persistDnsStatuses([$statusKey]);
         }
     }
 
@@ -489,7 +489,10 @@ class PreviewDomains extends Component
         }
     }
 
-    private function persistDomains(): bool
+    /**
+     * @param  int|null  $startingCheckIndex  Index of the row whose DNS check starts with this change.
+     */
+    private function persistDomains(?int $startingCheckIndex = null): bool
     {
         $dnsCleanup = app(ManagedDnsRecordCleanup::class);
         $previousDnsHostnames = $dnsCleanup->hostnamesOf($this->preview->fresh() ?? $this->preview);
@@ -549,7 +552,8 @@ class PreviewDomains extends Component
             ]);
         }
         $dnsCleanup->queueReleaseOfRemovedHostnames($this->preview, $previousDnsHostnames, $this->preview->application->team()->id);
-        $this->persistDnsStatuses();
+        $startingCheckRow = $startingCheckIndex === null ? null : $this->domainRows[$startingCheckIndex];
+        $this->persistDnsStatuses($startingCheckRow === null ? [] : [$this->statusKey($startingCheckRow['url'], $startingCheckRow['service'])]);
         $this->refreshDomains();
         $this->dispatch('update_links');
         $this->dispatch('previewDomainsChanged');
@@ -558,10 +562,12 @@ class PreviewDomains extends Component
     }
 
     /**
-     * @param  array<int, string>  $startingCheckKeys  Status keys whose check is being started by this call.
-     *                                                 They are allowed to replace a stored completed result.
+     * The rows of an open page can be older than the results that DNS jobs stored meanwhile,
+     * so a stored result is replaced only for the keys that the caller changes.
+     *
+     * @param  array<int, string>  $changedKeys  Status keys that this call changes.
      */
-    private function persistDnsStatuses(array $startingCheckKeys = []): void
+    private function persistDnsStatuses(array $changedKeys = []): void
     {
         $statuses = [];
         foreach ($this->domainRows as $row) {
@@ -572,24 +578,13 @@ class PreviewDomains extends Component
             ];
         }
 
-        DB::transaction(function () use (&$statuses, $startingCheckKeys): void {
+        DB::transaction(function () use (&$statuses, $changedKeys): void {
             $preview = ApplicationPreview::query()->lockForUpdate()->findOrFail($this->preview->id);
             $storedStatuses = $preview->domain_dns_statuses ?? [];
 
-            foreach ($statuses as $key => $status) {
-                $storedStatus = $storedStatuses[$key] ?? null;
-                if (! is_array($storedStatus) || in_array($key, $startingCheckKeys, true)) {
-                    continue;
-                }
-
-                $localCheckId = $status['check_id'] ?? null;
-                $storedCheckId = $storedStatus['check_id'] ?? null;
-
-                // A pending row is only a default, so it never replaces a result that a DNS job stored meanwhile.
-                if ($status['status'] === 'pending'
-                    || ($storedCheckId !== null && $localCheckId !== $storedCheckId)
-                    || ($status['status'] === 'checking' && ($storedStatus['status'] ?? null) !== 'checking')) {
-                    $statuses[$key] = $storedStatus;
+            foreach (array_keys($statuses) as $key) {
+                if (is_array($storedStatuses[$key] ?? null) && ! in_array($key, $changedKeys, true)) {
+                    $statuses[$key] = $storedStatuses[$key];
                 }
             }
 

@@ -1106,18 +1106,43 @@ test('an open preview domains page reloads and shows the dns result of its previ
     ],
 ]);
 
-test('a dns check on an open preview page keeps the dns result that a job stored for another domain', function () {
+test('a dns check on an open preview page keeps the dns result that a job stored for another domain', function (?array $statusOnOpenPage) {
     Queue::fake();
     ['application' => $application] = prepareManagedDnsApplication();
-    $preview = dnsPreviewForApplication($application, 7, ['fqdn' => 'https://7.app.example.com,https://other.example.com']);
-    $component = Livewire::test(PreviewDomains::class, ['preview' => $preview->fresh()]);
     $key = hash('sha256', 'https://7.app.example.com|');
-    $result = ['status' => 'failed', 'message' => 'DNS record already points to 198.51.100.50.', 'check_id' => null];
+    $preview = dnsPreviewForApplication($application, 7, [
+        'fqdn' => 'https://7.app.example.com,https://other.example.com',
+        'domain_dns_statuses' => $statusOnOpenPage === null ? null : [$key => $statusOnOpenPage],
+    ]);
+    $component = Livewire::test(PreviewDomains::class, ['preview' => $preview->fresh()]);
+    $result = ['status' => 'ok', 'message' => 'DNS record added for 7.app.example.com.', 'check_id' => null];
     $preview->update(['domain_dns_statuses' => [$key => $result]]);
 
     $component->call('checkDomainDns', 1);
 
-    expect($preview->fresh()->domain_dns_statuses[$key])->toBe($result);
+    $statuses = $preview->fresh()->domain_dns_statuses;
+    expect($statuses[$key])->toBe($result)
+        ->and($statuses[hash('sha256', 'https://other.example.com|')]['status'])->toBe('checking');
+})->with([
+    'no result on the open page' => [null],
+    'an older completed result on the open page' => [
+        ['status' => 'failed', 'message' => 'DNS record already points to 198.51.100.50.', 'check_id' => null],
+    ],
+]);
+
+test('a preview dns check that cannot start is stored as skipped', function () {
+    ['application' => $application] = prepareManagedDnsApplication();
+    $preview = dnsPreviewForApplication($application, 7, ['fqdn' => 'https://7.app.example.com']);
+    $component = Livewire::test(PreviewDomains::class, ['preview' => $preview->fresh()]);
+    config()->set('queue.default', 'missing-connection');
+
+    $component->call('checkDomainDns', 0);
+
+    expect($preview->fresh()->domain_dns_statuses[hash('sha256', 'https://7.app.example.com|')])->toBe([
+        'status' => 'skipped',
+        'message' => 'DNS check could not be started.',
+        'check_id' => null,
+    ]);
 });
 
 test('an open preview domains page reads a dns result from an encrypted broadcast payload', function () {
