@@ -12,13 +12,20 @@ import (
 	"app/internal/inertia"
 	"app/internal/newresource"
 	"app/internal/nodebuild"
+	"app/internal/nodestack"
 	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/webauth"
+	"app/internal/workload"
 )
 
 // clusterBuilds are the types that a cluster builds.
 var clusterBuilds = []string{"public", "private-gh-app", "private-gitlab-app", "private-gitea-app", "private-deploy-key", "dockerfile"}
+
+const (
+	composeBuild    = "dockercompose"
+	composeLocation = "/docker-compose.yaml"
+)
 
 // clusterSource is the Git App of a form.
 type clusterSource struct{ provider, kind, label string }
@@ -39,8 +46,8 @@ func clusterFlow(c *webauth.Context, u *apiwrite.Unit, p *places.Place, flow str
 		return props.With("dockerfile", devOnly(c, devDockerfile)), nil
 	}
 	props = props.With("defaults", inertia.P("build_pack", nodebuild.Railpack, "base_directory", "/", "dockerfileLocation", "Dockerfile", "publishDirectory", "",
-		"composeLocation", "", "stackPlacement", "one")).
-		With("buildPacks", nodebuild.BuildPacks()).With("composeBuildPack", "dockercompose")
+		"composeLocation", composeLocation, "stackPlacement", "one")).
+		With("buildPacks", append(nodebuild.BuildPacks(), inertia.P("value", composeBuild, "label", "Docker Compose"))).With("composeBuildPack", composeBuild)
 	if flow == "private-deploy-key" {
 		keys, err := deployKeyOptions(c, u)
 		if err != nil {
@@ -151,7 +158,7 @@ var (
 	branchRules    = []any{"required", "string", "max:255", apiwrite.RuleFunc(apiwrite.GitBranch)}
 )
 
-// StoreClusterApplication creates an application that a cluster builds. It does not deploy. It reads the repository, so it runs
+// StoreClusterApplication creates an application that a cluster builds, or a stack from the Compose file of a repository. It does not deploy. It reads the repository, so it runs
 // outside of a transaction.
 func StoreClusterApplication(c *webauth.Context) (*webauth.Response, error) {
 	f := &applicationForm{c: c, in: c.Form()}
@@ -187,12 +194,13 @@ func StoreClusterApplication(c *webauth.Context) (*webauth.Response, error) {
 	if flow != "dockerfile" {
 		build = nodebuild.Input{SourceType: textOf(f.in, pack), Repository: trimmed(address), Branch: trimmed(branch), BaseDirectory: textOf(f.in, base),
 			DockerfilePath: textOf(f.in, "dockerfileLocation"), PublishDirectory: textOf(f.in, "publishDirectory")}
-		rules = append(rules, apiwrite.F(branch, branchRules...), apiwrite.F(pack, "required|in:railpack,static,dockerfile"), apiwrite.F(base, nodebuild.PathRules...),
-			apiwrite.F("dockerfileLocation", nodebuild.PathRules...), apiwrite.F("publishDirectory", nodebuild.PathRules...))
+		rules = append(rules, apiwrite.F(branch, branchRules...), apiwrite.F(pack, "required|in:railpack,static,dockerfile,"+composeBuild), apiwrite.F(base, nodebuild.PathRules...),
+			apiwrite.F("dockerfileLocation", nodebuild.PathRules...), apiwrite.F("publishDirectory", nodebuild.PathRules...),
+			apiwrite.F("composeLocation", nodebuild.PathRules...), apiwrite.F("stackPlacement", "required|in:one,spread"))
 	}
 	values := apiwrite.M()
 	for _, field := range []string{"deploymentTarget", "name", "dockerfile", "repository", "repository_url", "branch", "selected_repository_owner",
-		"selected_repository_repo", "selected_repository_path", "selected_branch_name", pack, base, "dockerfileLocation", "publishDirectory"} {
+		"selected_repository_repo", "selected_repository_path", "selected_branch_name", pack, base, "dockerfileLocation", "publishDirectory", "composeLocation", "stackPlacement"} {
 		values.Set(field, textOf(f.in, field))
 	}
 	for _, field := range []string{address, branch} {
@@ -227,9 +235,21 @@ func StoreClusterApplication(c *webauth.Context) (*webauth.Response, error) {
 			build.Repository = nodebuild.SSHURL(build.Repository)
 		}
 	}
+	if build.SourceType == composeBuild && flow != "dockerfile" {
+		return f.storeStack(input, build, address)
+	}
 	input.Name = textOf(f.in, "name")
 	created, err := nodebuild.Create(c, c.Acting(), clusternode.Link(), input, build)
 	return f.onClusterDone(created, err, address, nil)
+}
+
+// storeStack creates a stack. Its Compose file stays in the repository.
+func (f *applicationForm) storeStack(target workload.Input, build nodebuild.Input, field string) (*webauth.Response, error) {
+	created, err := nodestack.CreateFromGit(f.c, f.c.Acting(), nodestack.Input{EnvironmentID: target.EnvironmentID, ClusterID: target.ClusterID, NodeID: target.NodeID,
+		Spread: target.NodeID == nil && textOf(f.in, "stackPlacement") == "spread", Name: textOf(f.in, "name"), User: stackUser(f.c, f.place),
+		Source: &nodestack.Source{GitSource: nodebuild.GitSource{Repository: build.Repository, Branch: build.Branch, Source: build.Source},
+			BaseDirectory: build.BaseDirectory, ComposeLocation: cmp.Or(strings.TrimSpace(textOf(f.in, "composeLocation")), composeLocation)}})
+	return f.createdOnCluster(func() string { return stackURL(f.c, f.place, created) }, err, field, nil)
 }
 
 // useSource sets the Git source of the team, for a user who can use the credentials of the team. It gives the address of the source.

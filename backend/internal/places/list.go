@@ -32,6 +32,9 @@ var VisibleResources = func() string {
 	selects = append(selects, `SELECT r.environment_id,NULL::text,NULL::bigint,NULL::bigint FROM node_workloads r
  JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
  WHERE e.id=ANY($1) AND `+ClusterApplications+` AND ($2 OR p.uuid=ANY($3) OR e.uuid=ANY($4) OR r.uuid=ANY($5))`)
+	selects = append(selects, `SELECT r.environment_id,NULL::text,NULL::bigint,NULL::bigint FROM node_stacks r
+ JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
+ WHERE e.id=ANY($1) AND ($2 OR p.uuid=ANY($3) OR e.uuid=ANY($4) OR r.uuid=ANY($5))`)
 	return strings.Join(selects, " UNION ALL ")
 }()
 

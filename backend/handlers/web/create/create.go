@@ -172,7 +172,7 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		props = props.With("select", selection).With("catalog", inertia.Defer(func() (any, error) { return resourceCatalog(c, len(clusters) > 0) }))
+		props = props.With("select", selection).With("catalog", inertia.Defer(func() (any, error) { return resourceCatalog(c, clusters) }))
 		return nil
 	}
 	err = c.Write(func(u *apiwrite.Unit) error {
@@ -193,6 +193,25 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 					props = props.With("mode", "cluster-"+kind).With("flow", flow)
 					return err
 				}
+				spread := strings.HasPrefix(target, "cluster:") && c.Query("placement") == "spread"
+				if strings.HasPrefix(kind, newresource.OneClick) {
+					wanted, _, err := newresource.PendingOf(u, kind, "")
+					if err != nil {
+						return err
+					}
+					if wanted == nil {
+						return webauth.NotFound
+					}
+					if _, _, err := findTarget(u.Ctx, p.Team, target); err != nil {
+						return err
+					}
+					shown, err := wanted.Props(c, u, "", "", chosen)
+					if err != nil {
+						return err
+					}
+					props = props.With("mode", "pending").With("pending", shown.With("destination", nil).With("target", target).With("spread", spread))
+					return nil
+				}
 				if engine := nodeengine.Find(kind); engine != nil {
 					if engine.Type == "postgresql" && strings.TrimSpace(image) == "" {
 						return selectPage(u)
@@ -204,7 +223,6 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 					if image != "" {
 						shownImage = image
 					}
-					spread := strings.HasPrefix(target, "cluster:") && c.Query("placement") == "spread"
 					props = props.With("mode", "pending").With("pending", inertia.P(
 						"type", kind, "target", target, "spread", spread, "databaseImage", shownImage, "createOnLoad", chosen,
 						"pendingName", apiwrite.Headline(kind), "pendingLogo", nil))
@@ -329,7 +347,7 @@ func selectProps(c *webauth.Context, u *apiwrite.Unit, clusters []*clusterTarget
 		builds = append(builds, inertia.P("id", s.ID, "name", s.Name, "settingsUrl", c.Path("server.show", "server_uuid", s.UUID)))
 	}
 	if step == nil {
-		if step, err = targetStep(u, c.Query("type"), len(clusters) > 0); err != nil {
+		if step, err = targetStep(u, c.Query("type"), clusters); err != nil {
 			return nil, err
 		}
 	}
@@ -342,14 +360,24 @@ func selectProps(c *webauth.Context, u *apiwrite.Unit, clusters []*clusterTarget
 }
 
 // targetStep opens a link with a type on the step that selects the target. It is nil for an unknown type.
-func targetStep(u *apiwrite.Unit, kind string, onClusters bool) (any, error) {
+func targetStep(u *apiwrite.Unit, kind string, clusters []*clusterTarget) (any, error) {
 	wanted, needsImage, err := newresource.PendingOf(u, kind, "")
 	if err != nil || wanted == nil && !needsImage && !slices.Contains(createFlows, kind) {
 		return nil, err
 	}
 	var unavailable any
-	if onClusters && strings.HasPrefix(kind, newresource.OneClick) {
-		unavailable = inertia.P("reason", servicesNotOnClusters, "portReasons", inertia.P())
+	if template, err := templateOf(u, kind); err != nil {
+		return nil, err
+	} else if len(clusters) > 0 && template != nil {
+		on, err := serviceClustersOf(u, clustersOf(clusters))
+		if err != nil {
+			return nil, err
+		}
+		reason, conflicts, err := on.reasons(template.Key)
+		if err != nil {
+			return nil, err
+		}
+		unavailable = inertia.P("reason", reason, "portReasons", append(inertia.P(), conflicts...))
 	}
 	return inertia.P("step", "targets", "type", kind, "serverId", nil, "destination", "", "clusterTarget", nil, "unavailable", unavailable), nil
 }

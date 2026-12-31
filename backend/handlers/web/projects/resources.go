@@ -16,6 +16,7 @@ import (
 	"app/internal/composestore"
 	"app/internal/inertia"
 	"app/internal/logos"
+	"app/internal/nodestack"
 	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/resourcestatus"
@@ -282,7 +283,11 @@ func resourceRows(c *webauth.Context, p *places.Place, config any) ([]inertia.Pr
 		}
 	}
 	onClusters, err := clusterRows(c, p)
-	return append(out, onClusters...), err
+	if err != nil {
+		return nil, err
+	}
+	stacks, err := stackRows(c, p)
+	return slices.Concat(out, onClusters, stacks), err
 }
 
 // clusterRows are the applications on clusters.
@@ -339,6 +344,53 @@ func clusterRows(c *webauth.Context, p *places.Place) ([]inertia.Props, error) {
 			"description", images[w.ID], "status", statuses[w.ID], "restartLimitReached", false, "restartCount", 0, "maxRestartCount", 0, "server_status", nil,
 			"hrefLink", c.Path("project.cluster-application.show", append(p.Params(), "workload_uuid", w.UUID)...),
 			"destination", inertia.P("server", inertia.P("name", clusters[w.ID])), "tags", own, "security", nil, "managed", false, "logo", logo, "icon", icon))
+	}
+	return out, nil
+}
+
+// stackRows are the Docker Compose stacks on clusters, one row for each stack.
+func stackRows(c *webauth.Context, p *places.Place) ([]inertia.Props, error) {
+	granted, inEnvironments, resources := p.Access.Scope()
+	list, err := models.ListOwned[models.NodeStack](c, p.Team, "name, id", "environment_id=$2 AND ($3 OR $4::text=ANY($5) OR $6::text=ANY($7) OR uuid=ANY($8))",
+		p.Environment.ID, p.Access.WholeTeam(), p.Project.UUID, granted, p.Environment.UUID, inEnvironments, resources)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	ids, clusterIDs := []int64{}, []int64{}
+	for _, stack := range list {
+		ids, clusterIDs = append(ids, stack.ID), append(clusterIDs, stack.NodeClusterID)
+	}
+	clusters, err := models.Related[models.NodeCluster](c, clusterIDs)
+	if err != nil {
+		return nil, err
+	}
+	var statuses map[int64]string
+	if err := c.Write(func(u *apiwrite.Unit) (err error) {
+		statuses, err = nodestack.Statuses(u, ids...)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	tags, err := teamresources.Tags(c, `App\Models\NodeStack`, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := []inertia.Props{}
+	for _, stack := range list {
+		own, status, cluster := tags[stack.ID], statuses[stack.ID], "Unknown"
+		if own == nil {
+			own = []inertia.Props{}
+		}
+		if state := phpvalue.OrEmpty(stack.DeployStatus); state == nodestack.Queued || state == nodestack.Deploying {
+			status = "starting"
+		}
+		if found := clusters[stack.NodeClusterID]; found != nil {
+			cluster = found.Name
+		}
+		out = append(out, inertia.P("uuid", stack.UUID, "name", stack.Name, "type", "cluster-stack", "typeLabel", "Cluster stack", "updateAvailable", false, "fqdn", nil,
+			"description", stack.Template, "status", status, "restartLimitReached", false, "restartCount", 0, "maxRestartCount", 0, "server_status", nil,
+			"hrefLink", c.Path("project.cluster-stack.show", append(p.Params(), "stack_uuid", stack.UUID)...),
+			"destination", inertia.P("server", inertia.P("name", cluster)), "tags", own, "security", nil, "managed", false, "logo", nil, "icon", "layers"))
 	}
 	return out, nil
 }

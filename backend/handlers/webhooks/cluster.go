@@ -2,6 +2,7 @@ package webhooks
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/gitevents"
 	"app/internal/nodebuild"
+	"app/internal/nodestack"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/workload"
@@ -136,7 +138,7 @@ func (d *delivery) clusterWorkloads(name, branch, sourceColumn string, sourceID 
 		return nil, err
 	}
 	args := []any{branch}
-	condition := "database_type IS NULL AND preview_of_id IS NULL AND node_stack_id IS NULL AND git_branch=$1"
+	condition := "database_type IS NULL AND preview_of_id IS NULL AND git_branch=$1"
 	if sourceColumn != "" {
 		args = append(args, sourceID)
 		condition += " AND " + sourceColumn + "=$" + strconv.Itoa(len(args))
@@ -237,7 +239,7 @@ func (d *delivery) startSourceAppClusterBuilds(provider string, sourceID int64, 
 	return nil
 }
 
-// startClusterBuild is startClusterWebhookBuild() for an application, not a stack service.
+// startClusterBuild is startClusterWebhookBuild(). A service of a stack deploys its stack.
 func (d *delivery) startClusterBuild(w *models.NodeWorkload, commit string, skip bool, provider, mode string, changed func() ([]string, bool, error)) error {
 	if skip {
 		d.replyCluster(w, "skipped", "All commits contain [skip cd] or [skip ci]. Skipping deployment.", "")
@@ -268,6 +270,9 @@ func (d *delivery) startClusterBuild(w *models.NodeWorkload, commit string, skip
 	}
 	if commit != "" && (!commitPattern.MatchString(commit) || zeros.MatchString(commit)) {
 		commit = ""
+	}
+	if w.NodeStackID != nil {
+		return d.deployClusterStack(w, *w.NodeStackID, commit, provider, mode)
 	}
 	before, at := clusterPushOrder(d.payload, commit)
 	if err := d.Commit(); err != nil {
@@ -301,6 +306,37 @@ func (d *delivery) startClusterBuild(w *models.NodeWorkload, commit string, skip
 	}
 	d.replyCluster(w, "success", message, build.UUID)
 	return nil
+}
+
+// deployClusterStack is startClusterWebhookStackDeploy(). It deploys the stack one time for all its services that the push matches.
+func (d *delivery) deployClusterStack(w *models.NodeWorkload, id int64, commit, provider, mode string) error {
+	if slices.Contains(d.stacks, id) {
+		d.replyCluster(w, "skipped", "This push deploys the stack once.", "")
+		return nil
+	}
+	d.stacks = append(d.stacks, id)
+	stack, push, err := nodestack.DeployPush(d.Unit, id, commit)
+	if err != nil {
+		return err
+	}
+	if stack == nil {
+		d.replyCluster(w, "failed", "The stack of this application does not exist.", "")
+		return nil
+	}
+	reply := func(status, message string) {
+		d.reply("stack_uuid", stack.UUID, "stack_name", stack.Name, "status", status, "message", message)
+	}
+	switch push {
+	case nodestack.PushActive:
+		reply("skipped", "A deployment of this stack is already queued or running.")
+		return nil
+	case nodestack.PushWaits:
+		reply("queued", "Deploys after the running deployment.")
+		return nil
+	}
+	reply("success", "Stack deployment queued. Each service with build: builds first.")
+	return d.Audit("webhook.stack_deploy.queued", apiwrite.M("team_id", stack.TeamID, "provider", provider, "mode", mode, "stack_uuid", stack.UUID, "stack_name", stack.Name,
+		"workload_uuid", w.UUID, "commit", phpvalue.OrNil(commit)))
 }
 
 func (d *delivery) replyCluster(workload *models.NodeWorkload, status, message, buildUUID string) {

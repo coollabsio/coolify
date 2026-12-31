@@ -37,7 +37,7 @@ var SaveDeploymentSettings = opened(func(p *page) (*webauth.Response, error) {
 	if err := p.need(clusternode.Write); err != nil {
 		return nil, err
 	}
-	if !nodebuild.UsesGit(p.workload.SourceType) {
+	if !nodebuild.UsesGit(p.workload.SourceType) || p.stack != nil {
 		return nil, webauth.NotFound
 	}
 	in := p.Form()
@@ -62,7 +62,7 @@ var SaveGitOptions = opened(func(p *page) (*webauth.Response, error) {
 	if err := p.need(clusternode.Write); err != nil {
 		return nil, err
 	}
-	if !nodebuild.UsesGit(p.workload.SourceType) {
+	if !nodebuild.UsesGit(p.workload.SourceType) || p.stack != nil {
 		return nil, webauth.NotFound
 	}
 	in := p.Form()

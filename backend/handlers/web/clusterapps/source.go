@@ -31,6 +31,9 @@ func (p *page) gitSource() (inertia.Props, error) {
 	if !nodebuild.UsesGit(w.SourceType) {
 		return nil, webauth.NotFound
 	}
+	if p.stack != nil { // The repository is a setting of the stack.
+		return inertia.P("parent", inertia.P("isPreview", false, "repository", w.GitRepository, "ref", w.GitBranch)), nil
+	}
 	update, err := p.may(clusternode.Write)
 	if err != nil {
 		return nil, err
@@ -94,7 +97,7 @@ func SaveGitSource(c *webauth.Context) (*webauth.Response, error) {
 	wanted := nodebuild.GitSource{Repository: in.Text("gitRepository"), Branch: in.Text("gitBranch"), Commit: in.Text("gitCommitSha"),
 		HostKeys: in.Text("gitSshKnownHosts")}
 	_, err := within(c, c.Params["workload_uuid"], func(p *page) (*webauth.Response, error) {
-		if !p.owns(c.Params) || !nodebuild.UsesGit(p.workload.SourceType) {
+		if !p.owns(c.Params) || !nodebuild.UsesGit(p.workload.SourceType) || p.stack != nil {
 			return nil, webauth.Missing("NodeWorkload")
 		}
 		loaded, acting = p, (&apiwrite.Call{Unit: p.unit}).Acting()

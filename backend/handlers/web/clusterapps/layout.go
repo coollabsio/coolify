@@ -27,23 +27,28 @@ var (
 			return nil, err
 		}
 		return p.JSON(http.StatusOK, live)
-	}))
+	}), framedStack(stackStatus))
 	LayoutStar = byType(resources.ToggleStar, framed(func(p *page) (*webauth.Response, error) {
 		starred, err := resources.SwitchStar(p.unit, p.User.ID, class, p.workload.ID)
 		if err != nil {
 			return nil, err
 		}
 		return p.JSON(http.StatusOK, inertia.P("starred", starred))
-	}))
-	LayoutAction = byType(resources.LayoutAction, action)
+	}), notServed)
+	LayoutAction = byType(resources.LayoutAction, action, stackAction)
 	// LayoutSection is the poll of a page: its section and the state of the frame.
-	LayoutSection = byType(func(*webauth.Context) (*webauth.Response, error) { return nil, webauth.NotFound }, framed(poll))
+	LayoutSection = byType(notServed, framed(poll), framedStack(pollStack))
 )
 
-func byType(others, own webauth.Handler) webauth.Handler {
+func notServed(*webauth.Context) (*webauth.Response, error) { return nil, webauth.NotFound }
+
+func byType(others, own, stack webauth.Handler) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
-		if c.Params["type"] == kind {
+		switch c.Params["type"] {
+		case kind:
 			return own(c)
+		case stackKind:
+			return stack(c)
 		}
 		return others(c)
 	}
@@ -53,7 +58,8 @@ func framed(fn func(*page) (*webauth.Response, error)) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) { return within(c, c.Params["uuid"], fn) }
 }
 
-func poll(p *page) (*webauth.Response, error) {
+// visit makes the page in the query of a poll the one that the user sees. The caller checks its parameters.
+func (p *frame) visit() (map[string]string, error) {
 	path := p.Query("path")
 	switch {
 	case path == "":
@@ -66,10 +72,19 @@ func poll(p *page) (*webauth.Response, error) {
 		return nil, webauth.Fail("path", "The path field format is invalid.")
 	}
 	route, params, _ := p.App.Table.Find(http.MethodGet, address.Path)
-	if route == nil || !p.owns(params) {
+	if route == nil {
 		return nil, webauth.NotFound
 	}
 	p.route, p.params, p.query = route.Name, params, address.Query()
+	return params, nil
+}
+
+func poll(p *page) (*webauth.Response, error) {
+	if params, err := p.visit(); err != nil {
+		return nil, err
+	} else if !p.owns(params) {
+		return nil, webauth.NotFound
+	}
 	shown, ok := p.shown()
 	if !ok {
 		return nil, webauth.NotFound
@@ -111,6 +126,9 @@ func action(c *webauth.Context) (*webauth.Response, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	if loaded.stack != nil && c.Params["action"] != "remove-container" {
+		return serviceAction(c, acting, loaded.stack.ID)
 	}
 	// An action asks the registry or changes each server on its own, so it runs outside the transaction above.
 	var deployed *nodebuild.Deployed
@@ -175,11 +193,18 @@ func (p *page) layout(update, deploy bool) (inertia.Props, error) {
 	if p.isDatabase() {
 		menuLabel, starredMenu, hasGit = "Cluster database sections", "cluster-database", false
 	}
-	return inertia.P("type", kind, "uuid", p.workload.UUID, "name", p.workload.Name, "kind", p.kindLabel(), "inStack", false, "hasGitSource", hasGit,
-		"menu", inertia.P("label", menuLabel, "starredMenu", starredMenu, "backToStack", nil, "groups", menu),
-		"stackMenu", nil, "searchItems", search, "canDeploy", deploy, "canUpdate", update, "live", live, "move", nil,
-		"urls", inertia.P("status", p.Path("resource.layout.status", at...), "section", p.Path("resource.layout.section", at...),
-			"star", p.Path("resource.layout.star", at...), "action", p.Path("resource.layout.action", append(at, "action", "__action__")...))), nil
+	var backToStack, stackMenu any
+	if p.stack != nil {
+		stack := p.ownStack()
+		backToStack = stack.link(stackShowRoute)
+		if stackMenu, err = stack.menu(""); err != nil {
+			return nil, err
+		}
+	}
+	return inertia.P("type", kind, "uuid", p.workload.UUID, "name", p.workload.Name, "kind", p.kindLabel(), "inStack", p.stack != nil, "hasGitSource", hasGit,
+		"menu", inertia.P("label", menuLabel, "starredMenu", starredMenu, "backToStack", backToStack, "groups", menu),
+		"stackMenu", stackMenu, "searchItems", search, "canDeploy", deploy, "canUpdate", update, "live", live, "move", nil,
+		"urls", layoutURLs(p.Context, at)), nil
 }
 
 // menu has only the pages that exist here.
@@ -215,7 +240,7 @@ func (p *page) menu() (groups, search []inertia.Props) {
 		item(settings, portsRoute, "Published Ports", "network", p.route == portsRoute),
 		item(settings, envRoute, "Environment Variables", "variables", p.route == envRoute),
 		item(settings, storageRoute, "Persistent Storage", "storages", p.route == storageRoute))
-	if nodebuild.UsesGit(p.workload.SourceType) {
+	if nodebuild.UsesGit(p.workload.SourceType) && p.stack == nil {
 		first = append(first, item(settings, advancedRoute, "Advanced", "grid", p.route == advancedRoute, card("advanced-build-section", "Build & deploy")))
 	}
 	first = append(first, item(settings, healthRoute, "Healthcheck", "feedback", p.route == healthRoute))
@@ -291,9 +316,22 @@ func (p *page) live() (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	starred, err := resources.Starred(p.unit, p.User.ID, class, p.workload.ID)
-	if err != nil {
-		return nil, err
+	barStatus, starred, sockets := status, any(nil), any(nil)
+	if p.stack == nil {
+		if starred, err = resources.Starred(p.unit, p.User.ID, class, p.workload.ID); err != nil {
+			return nil, err
+		}
+	} else { // The top bar shows the stack, which has no star.
+		if barStatus, err = p.ownStack().status(); err != nil {
+			return nil, err
+		}
+		servers, err := p.socketServers()
+		if err != nil {
+			return nil, err
+		}
+		if len(servers) > 0 {
+			sockets = servers
+		}
 	}
 	present, err := models.Exists[models.NodeContainer](p.unit.Ctx, "node_workload_id=$1 AND is_managed", p.workload.ID)
 	if err != nil {
@@ -316,16 +354,29 @@ func (p *page) live() (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	mesh := inertia.P("badge", "Internal mesh", "muted", true, "text", "Pending", "href", nil, "external", true, "service", nil)
-	if host := p.hostname(); host != "" {
-		mesh = inertia.P("badge", "Internal mesh", "muted", false, "text", host, "href", "http://"+host, "external", true, "service", nil)
+	links := []inertia.Props{}
+	if p.stack != nil {
+		links = append(links, layoutLink("Stack", "Open "+p.stack.Name, p.ownStack().link(stackShowRoute), true, false, nil))
 	}
+	if host := p.hostname(); host != "" {
+		links = append(links, layoutLink("Internal mesh", host, "http://"+host, false, true, nil))
+	} else {
+		links = append(links, layoutLink("Internal mesh", "Pending", nil, true, true, nil))
+	}
+	if address := p.stackAddress(); address != nil {
+		links = append(links, layoutLink("Stack", address, nil, false, true, nil))
+	}
+	_, members, err := p.cluster()
+	if err != nil {
+		return nil, err
+	}
+	links = append(links, p.domainLinks(members, nil)...)
 	return inertia.P(
 		"status", status,
 		"isRunning", strings.HasPrefix(status, "running"), "containerPresent", present,
-		"barStatus", status, "starred", starred, "deployingUrl", deploying, "links", []inertia.Props{mesh},
+		"barStatus", barStatus, "starred", starred, "deployingUrl", deploying, "links", links,
 		"checker", inertia.P("missingVariables", []string{}, "show", pending && p.workload.DesiredState == "running", "hash", phpvalue.OrNil(hash), "diff", []any{}, "canRestart", false),
-		"callouts", inertia.P("socketServers", nil, "architecture", nil, "preview", nil)), nil
+		"callouts", inertia.P("socketServers", sockets, "architecture", nil, "preview", nil)), nil
 }
 
 func (p *page) hostname() string {

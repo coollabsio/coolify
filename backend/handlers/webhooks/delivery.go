@@ -41,7 +41,8 @@ type delivery struct {
 	body    []byte
 	payload payload
 	push    configPush
-	replies []any // *apiwrite.Map, or a failedCheck
+	replies []any   // *apiwrite.Map, or a failedCheck
+	stacks  []int64 // The cluster stacks that this push deploys.
 }
 
 // failedCheck is a secret check that failed or did not run. Its application gets

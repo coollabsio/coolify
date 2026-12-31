@@ -5,7 +5,7 @@ import (
 	"app/internal/webauth"
 )
 
-// webClusterApplicationRoutes are the pages of an application on a cluster. The layout routes are with those of the other resources.
+// webClusterApplicationRoutes are the pages of an application or a stack on a cluster. The layout routes are with those of the other resources.
 func webClusterApplicationRoutes(app *webauth.App) {
 	app.Handle("project.cluster-application.show", clusterapps.Show)
 	app.Handle("project.cluster-application.deployments", clusterapps.Show)
@@ -83,13 +83,14 @@ func webClusterApplicationRoutes(app *webauth.App) {
 	app.Handle("project.cluster-application.environment-variables.compose-default", clusterapps.EnvComposeDefault)
 
 	app.Handle("project.cluster-application.storage", clusterapps.Show)
-	app.Handle("project.cluster-application.storage.volume.add", clusterapps.AddVolume)
-	app.Handle("project.cluster-application.storage.volume.remove", clusterapps.RemoveVolume)
+	// A service of a stack changes its Compose file, which asks the registry for the images.
+	app.HandleSlow("project.cluster-application.storage.volume.add", clusterapps.AddVolume)
+	app.HandleSlow("project.cluster-application.storage.volume.remove", clusterapps.RemoveVolume)
 	app.Handle("project.cluster-application.storage.volume.delete-data", clusterapps.DeleteVolumeData)
 	app.Handle("project.cluster-application.storage.volume.delete-copy", clusterapps.DeleteVolumeCopy)
-	app.Handle("project.cluster-application.storage.file.add", clusterapps.AddFile)
-	app.Handle("project.cluster-application.storage.file.save", clusterapps.SaveFile)
-	app.Handle("project.cluster-application.storage.file.remove", clusterapps.RemoveFile)
+	app.HandleSlow("project.cluster-application.storage.file.add", clusterapps.AddFile)
+	app.HandleSlow("project.cluster-application.storage.file.save", clusterapps.SaveFile)
+	app.HandleSlow("project.cluster-application.storage.file.remove", clusterapps.RemoveFile)
 
 	app.Handle("project.cluster-application.healthcheck", clusterapps.Show)
 	app.Handle("project.cluster-application.healthcheck.save", clusterapps.SaveHealthCheck)
@@ -97,6 +98,17 @@ func webClusterApplicationRoutes(app *webauth.App) {
 
 	app.Handle("project.cluster-application.resource-limits", clusterapps.Show)
 	app.Handle("project.cluster-application.resource-limits.save", clusterapps.SaveResources)
+
+	for _, page := range []string{"show", "domains", "environment-variables", "storages", "backups", "logs", "webhooks", "deployments", "danger"} {
+		app.Handle("project.cluster-stack."+page, clusterapps.ShowStack)
+	}
+	app.Handle("project.cluster-stack.general.name", clusterapps.SaveStackName)
+	app.HandleSlow("project.cluster-stack.general.compose", clusterapps.SaveStackCompose) // It asks the registry for the images.
+	app.Handle("project.cluster-stack.general.git-options", clusterapps.SaveStackGitOptions)
+	app.Handle("project.cluster-stack.general.restart-service", clusterapps.RestartStackService)
+	app.Handle("project.cluster-stack.domains.dns-label", clusterapps.SaveStackDNSLabel)
+	app.HandleSlow("project.cluster-stack.storages.delete-volume", clusterapps.DeleteStackVolume)
+	app.Handle("project.cluster-stack.danger.delete", clusterapps.DeleteStack)
 
 	app.HandleSlow("resource.cluster-logs.read", clusterapps.ReadLogs)
 	app.HandleSlow("resource.cluster-logs.copy", clusterapps.CopyLogs)

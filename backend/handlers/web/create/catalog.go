@@ -128,10 +128,12 @@ func templateUpdated(entry composestore.Entry) any {
 	return nil
 }
 
-// resourceCatalog is LoadResourceCatalog without the Compose files of the templates. onClusters tells that the user can select a cluster.
-func resourceCatalog(c *webauth.Context, onClusters bool) (any, error) {
+// resourceCatalog is LoadResourceCatalog without the Compose files of the templates. clusters are the ones that
+// the user can select.
+func resourceCatalog(c *webauth.Context, clusters []*clusterTarget) (any, error) {
 	var catalog []composestore.Entry
 	var updated any
+	reasons, conflicts := map[string]any{}, map[string]any{}
 	err := c.Write(func(u *apiwrite.Unit) (err error) {
 		if catalog, err = composestore.Catalog(u); err != nil {
 			return err
@@ -140,7 +142,24 @@ func resourceCatalog(c *webauth.Context, onClusters bool) (any, error) {
 		if ok {
 			updated = at.UTC().Format(catalogTime)
 		}
-		return err
+		if err != nil || len(clusters) == 0 {
+			return err
+		}
+		on, err := serviceClustersOf(u, clustersOf(clusters))
+		if err != nil {
+			return err
+		}
+		for _, entry := range catalog {
+			reason, ports, err := on.reasons(entry.Key)
+			if err != nil {
+				return err
+			}
+			reasons[entry.Key] = reason
+			if len(ports) > 0 {
+				conflicts[entry.Key] = ports
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -155,8 +174,8 @@ func resourceCatalog(c *webauth.Context, onClusters bool) (any, error) {
 				service = service.With(field, entry.Data.Get(field))
 			}
 		}
-		if onClusters {
-			service = service.With("nodesUnavailableReason", servicesNotOnClusters)
+		if len(clusters) > 0 {
+			service = service.With("nodesUnavailableReason", reasons[entry.Key]).With("clusterPortReasons", conflicts[entry.Key])
 		}
 		services = append(services, service)
 	}

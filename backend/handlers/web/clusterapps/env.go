@@ -84,12 +84,12 @@ type envTable struct {
 	owner               *envvars.Owner
 }
 
-func (p *page) envTable() (*envTable, error) {
+func (p *page) envTable(prefix string) (*envTable, error) {
 	values := p.query
 	t := &envTable{
-		search: phpvalue.StrTrim(values.Get("env_search")), scope: values.Get("env_scope"), sort: values.Get("env_sort"),
-		filters: only(envFilters, queryList(values, "env_filters")),
-		page:    max(1, queryInt(values, "env_page", 1)), perPage: max(1, min(100, queryInt(values, "env_per_page", 10))),
+		search: phpvalue.StrTrim(values.Get(prefix + "search")), scope: values.Get(prefix + "scope"), sort: values.Get(prefix + "sort"),
+		filters: only(envFilters, queryList(values, prefix+"filters")),
+		page:    max(1, queryInt(values, prefix+"page", 1)), perPage: max(1, min(100, queryInt(values, prefix+"per_page", 10))),
 	}
 	if slices.Contains(t.filters, "managed") {
 		t.filters = slices.DeleteFunc(t.filters, func(filter string) bool { return filter == "user" })
@@ -329,11 +329,17 @@ func (p *page) envDevText(t *envTable) (string, error) {
 }
 
 func (p *page) environmentVariables() (inertia.Props, error) {
+	panel, err := p.envPanel("env_")
+	return inertia.P("kind", "workload", "panel", panel), err
+}
+
+// envPanel reads its filters from the query fields that start with prefix. The page of a stack has a panel for each service.
+func (p *page) envPanel(prefix string) (inertia.Props, error) {
 	canManage, err := p.may(clusternode.Write)
 	if err != nil {
 		return nil, err
 	}
-	t, err := p.envTable()
+	t, err := p.envTable(prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -362,7 +368,7 @@ func (p *page) environmentVariables() (inertia.Props, error) {
 		to = end
 	}
 	view, devView := "normal", any(nil)
-	if canManage && p.query.Get("env_view") == "dev" {
+	if canManage && p.query.Get(prefix+"view") == "dev" {
 		view = "dev"
 		text, err := p.envDevText(t)
 		if err != nil {
@@ -377,8 +383,8 @@ func (p *page) environmentVariables() (inertia.Props, error) {
 	link := func(action string) string {
 		return p.link("project.cluster-application.environment-variables." + action)
 	}
-	return inertia.P("kind", "workload", "panel", inertia.P(
-		"canManage", canManage, "canUpdate", canManage, "isApplication", false, "isClusterWorkload", true, "queryPrefix", "env_",
+	return inertia.P(
+		"canManage", canManage, "canUpdate", canManage, "isApplication", false, "isClusterWorkload", true, "queryPrefix", prefix,
 		"isDockerCompose", false, "showPreview", false, "canLeavePreviewValueEmpty", false,
 		"settings", inertia.P("isEnvSortingEnabled", p.workload.IsEnvSortingEnabled, "useBuildSecrets", false,
 			"includeCoolifyDefaultVariables", p.workload.IncludeCoolifyDefaultVariables, "hasLogRedactionSetting", true,
@@ -389,7 +395,7 @@ func (p *page) environmentVariables() (inertia.Props, error) {
 			"perPage", t.perPage, "from", from, "to", to, "rows", pageRows),
 		"autocomplete", autocomplete, "problematicVariables", problematicVariables, "secretManager", nil,
 		"urls", inertia.P("settings", link("settings"), "add", link("add"), "bulk", link("bulk"), "availability", link("availability")),
-	)), nil
+	), nil
 }
 
 // envMutation wraps a cluster application environment action that requires manageEnvironment (Write).

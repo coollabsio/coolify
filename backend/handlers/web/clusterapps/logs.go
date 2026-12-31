@@ -16,6 +16,12 @@ import (
 const maxLines = 10000
 
 func (p *page) logs() (inertia.Props, error) {
+	blocks, err := p.logBlocks(p.workload.Name)
+	return logProps(p.Context, kind, p.workload.UUID, blocks), err
+}
+
+// logBlocks has a viewer for each replica.
+func (p *page) logBlocks(title string) ([]inertia.Props, error) {
 	read, err := p.may(clusternode.Write)
 	if err != nil {
 		return nil, err
@@ -24,22 +30,33 @@ func (p *page) logs() (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	replicas := map[int64]int{}
+	blocks, labels := []inertia.Props{}, replicaLabels(placed)
+	for i, replica := range placed {
+		blocks = append(blocks, inertia.P("workload", p.workload.UUID, "node", replica.Node.UUID, "instance", replica.Instance, "label", labels[i],
+			"title", title, "container", replica.Container, "timezone", "UTC", "canRead", read, "canExportRaw", false))
+	}
+	return blocks, nil
+}
+
+func logProps(c *webauth.Context, kind, uuid string, blocks []inertia.Props) inertia.Props {
+	at := []string{"type", kind, "uuid", uuid}
+	return inertia.P("isStack", kind == stackKind, "blocks", blocks, "maxLines", maxLines, "urls", inertia.P("logs", c.Path("resource.cluster-logs.read", at...),
+		"copy", c.Path("resource.cluster-logs.copy", at...), "download", c.Path("resource.cluster-logs.download", at...)))
+}
+
+// replicaLabels names the server of each replica, with a number when a server has more than one.
+func replicaLabels(placed []workload.Placed) []string {
+	replicas, labels := map[int64]int{}, make([]string, len(placed))
 	for _, replica := range placed {
 		replicas[replica.Node.ID]++
 	}
-	blocks := []inertia.Props{}
-	for _, replica := range placed {
-		label := replica.Node.Name
+	for i, replica := range placed {
+		labels[i] = replica.Node.Name
 		if replicas[replica.Node.ID] > 1 {
-			label = fmt.Sprintf("%s #%d", label, replica.Instance)
+			labels[i] = fmt.Sprintf("%s #%d", replica.Node.Name, replica.Instance)
 		}
-		blocks = append(blocks, inertia.P("workload", p.workload.UUID, "node", replica.Node.UUID, "instance", replica.Instance, "label", label,
-			"title", p.workload.Name, "container", replica.Container, "timezone", "UTC", "canRead", read, "canExportRaw", false))
 	}
-	at := []string{"type", kind, "uuid", p.workload.UUID}
-	return inertia.P("isStack", false, "blocks", blocks, "maxLines", maxLines, "urls", inertia.P("logs", p.Path("resource.cluster-logs.read", at...),
-		"copy", p.Path("resource.cluster-logs.copy", at...), "download", p.Path("resource.cluster-logs.download", at...))), nil
+	return labels
 }
 
 // ReadLogs is the viewer. It shows the logs as they are, because only a user who can change the application reads them.
@@ -86,27 +103,31 @@ func wantedLines(c *webauth.Context) int64 {
 }
 
 func readLogs(c *webauth.Context, o workload.LogOptions) (string, error) {
-	if c.Params["type"] != kind {
-		return "", webauth.NotFound
-	}
 	var id int64
 	var container string
 	var acting *apiwrite.Service
 	err := c.Write(func(u *apiwrite.Unit) error {
-		p, err := open(c, u, c.Params["uuid"])
-		if err != nil {
-			return err
-		}
-		if err := p.need(clusternode.Write); err != nil {
-			return err
-		}
 		in := c.Form()
 		if errs := in.Validate(nil, apiwrite.F("workload", "required", "string", "max:255"), apiwrite.F("node", "required", "string", "max:255"),
 			apiwrite.F("instance", "required", "integer", "min:1")); errs.Any() {
 			return webauth.Errors(errs)
 		}
-		if in.Text("workload") != p.workload.UUID {
+		p, err := open(c, u, in.Text("workload"))
+		if err != nil {
+			return err
+		}
+		owner := p.workload.UUID
+		if c.Params["type"] == stackKind {
+			if p.stack == nil {
+				return webauth.NotFound
+			}
+			owner = p.stack.UUID
+		}
+		if c.Params["uuid"] != owner {
 			return webauth.NotFound
+		}
+		if err := p.need(clusternode.Write); err != nil {
+			return err
 		}
 		id, acting = p.workload.ID, (&apiwrite.Call{Unit: u}).Acting()
 		container, err = p.container(in.Text("node"), apiwrite.Int(in.Get("instance")))

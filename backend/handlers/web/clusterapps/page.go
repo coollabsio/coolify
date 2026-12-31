@@ -1,7 +1,8 @@
-// Package clusterapps serves the pages of an application that runs on a cluster: General, Deployments and Logs.
+// Package clusterapps serves the pages of the applications, databases and stacks that run on a cluster.
 package clusterapps
 
 import (
+	"context"
 	"net/url"
 
 	"app/handlers/web/resources"
@@ -18,7 +19,7 @@ const (
 	kind  = "cluster-application" // The type of the resource in the routes and the props.
 	class = `App\Models\NodeWorkload`
 
-	workloads = "node_stack_id IS NULL AND preview_of_id IS NULL" // Applications and databases, not stack services or previews.
+	workloads = "preview_of_id IS NULL" // Also the services of a stack.
 
 	showRoute        = "project.cluster-application.show"
 	deploymentsRoute = "project.cluster-application.deployments"
@@ -40,13 +41,12 @@ const (
 	importRoute      = "project.cluster-application.database-import."
 )
 
-// page is one request for an application, in the transaction that loaded it.
-type page struct {
+// frame is one request for a resource of a cluster, in the transaction that loaded it.
+type frame struct {
 	*webauth.Context
 	unit                 *apiwrite.Unit
-	workload             *models.NodeWorkload
 	project, environment webplace.Parent
-	access               *webauth.Access // In the team of the application, which can differ from the session team.
+	access               *webauth.Access // In the team of the resource, which can differ from the session team.
 
 	// The page that the user sees. A poll asks for it with the route of the poll.
 	route  string
@@ -54,9 +54,61 @@ type page struct {
 	query  url.Values
 }
 
+// page is a request for an application, a database or a service of a stack.
+type page struct {
+	frame
+	workload *models.NodeWorkload
+	stack    *models.NodeStack // The stack of a service, or nil.
+
+	// after is the part of a storage action that runs without a transaction. It gives the text for the user.
+	after func(context.Context) (string, error)
+}
+
+func newFrame(c *webauth.Context, u *apiwrite.Unit) frame {
+	return frame{Context: c, unit: u, route: c.Route.Name, params: c.Params, query: c.R.URL.Query()}
+}
+
+// locate loads the place of a resource and the access of the user in its team. model is the name for a 404.
+func (f *frame) locate(team int64, environmentID *int64, model string) error {
+	if environmentID == nil {
+		return webauth.Missing(model)
+	}
+	environment, err := models.First[models.Environment](f.unit.Ctx, "", "id=$1", *environmentID)
+	if err != nil {
+		return err
+	}
+	if environment == nil {
+		return webauth.Missing(model)
+	}
+	project, err := models.FirstOwned[models.Project](f.unit.Ctx, team, "", "id=$2", environment.ProjectID)
+	if err != nil {
+		return err
+	}
+	if project == nil {
+		return webauth.Missing(model)
+	}
+	f.project = webplace.Parent{ID: project.ID, UUID: project.UUID, Name: project.Name}
+	f.environment = webplace.Parent{ID: environment.ID, UUID: environment.UUID, Name: environment.Name}
+	f.access, err = f.AccessTo(team)
+	return err
+}
+
+// at gives the parameters of a route below the environment.
+func (f *frame) at(more ...string) []string {
+	return append([]string{"project_uuid", f.project.UUID, "environment_uuid", f.environment.UUID}, more...)
+}
+
+func (f *frame) trail(team int64, name, uuid string) (any, error) {
+	return resources.Trail{Team: team, Access: f.access, Project: f.project, Environment: f.environment, Name: name, UUID: uuid}.Props(f.Context, f.unit)
+}
+
+func (f *frame) contains(params map[string]string) bool {
+	return params["project_uuid"] == f.project.UUID && params["environment_uuid"] == f.environment.UUID
+}
+
 // open loads the application from the teams of the user. It answers 404 for an application that the user cannot see.
 func open(c *webauth.Context, u *apiwrite.Unit, uuid string) (*page, error) {
-	p := &page{Context: c, unit: u, route: c.Route.Name, params: c.Params, query: c.R.URL.Query()}
+	p := &page{frame: newFrame(c, u)}
 	for _, team := range c.User.OpenTeams() {
 		workload, err := models.FirstOwned[models.NodeWorkload](u.Ctx, team.ID, "", "uuid=$2 AND "+workloads, uuid)
 		if err != nil {
@@ -67,22 +119,19 @@ func open(c *webauth.Context, u *apiwrite.Unit, uuid string) (*page, error) {
 			break
 		}
 	}
-	if p.workload == nil || p.workload.EnvironmentID == nil {
+	if p.workload == nil {
 		return nil, webauth.Missing("NodeWorkload")
 	}
 	team := p.workload.TeamID
-	environment, err := models.First[models.Environment](u.Ctx, "", "id=$1", *p.workload.EnvironmentID)
-	if err != nil || environment == nil {
-		return nil, orMissing(err)
-	}
-	project, err := models.FirstOwned[models.Project](u.Ctx, team, "", "id=$2", environment.ProjectID)
-	if err != nil || project == nil {
-		return nil, orMissing(err)
-	}
-	p.project = webplace.Parent{ID: project.ID, UUID: project.UUID, Name: project.Name}
-	p.environment = webplace.Parent{ID: environment.ID, UUID: environment.UUID, Name: environment.Name}
-	if p.access, err = c.AccessTo(team); err != nil {
+	if err := p.locate(team, p.workload.EnvironmentID, "NodeWorkload"); err != nil {
 		return nil, err
+	}
+	if id := p.workload.NodeStackID; id != nil {
+		stack, err := models.FirstOwned[models.NodeStack](u.Ctx, team, "", "id=$2", *id)
+		if err != nil || stack == nil {
+			return nil, orMissing(err)
+		}
+		p.stack = stack
 	}
 	if visible, err := p.may(clusternode.Read); err != nil || !visible {
 		return nil, orMissing(err)
@@ -127,7 +176,7 @@ func within(c *webauth.Context, uuid string, fn func(*page) (*webauth.Response, 
 }
 
 func (p *page) owns(params map[string]string) bool {
-	return params["project_uuid"] == p.project.UUID && params["environment_uuid"] == p.environment.UUID && params["workload_uuid"] == p.workload.UUID
+	return p.contains(params) && params["workload_uuid"] == p.workload.UUID
 }
 
 func (p *page) may(level string) (bool, error) {
@@ -144,17 +193,17 @@ func (p *page) need(level string) error {
 }
 
 func (p *page) link(route string, more ...string) string {
-	return p.Path(route, append([]string{"project_uuid", p.project.UUID, "environment_uuid", p.environment.UUID, "workload_uuid", p.workload.UUID}, more...)...)
+	return p.Path(route, p.at(append([]string{"workload_uuid", p.workload.UUID}, more...)...)...)
 }
 
 // section is the content of one page.
-type section struct {
+type section[P any] struct {
 	title     string
 	component string // In components/resource/sections.
-	props     func(*page) (inertia.Props, error)
+	props     func(P) (inertia.Props, error)
 }
 
-var sections = map[string]section{
+var sections = map[string]section[*page]{
 	showRoute:        {"General", "ClusterGeneral", (*page).general},
 	deploymentsRoute: {"Deployment Logs", "ClusterDeployments", (*page).deployments},
 	deploymentRoute:  {"Deployment", "ClusterDeployments", (*page).deployments},
@@ -175,10 +224,13 @@ var sections = map[string]section{
 }
 
 // shown is the section of the route, with the database General page and the pages that a database does not have.
-func (p *page) shown() (section, bool) {
+func (p *page) shown() (section[*page], bool) {
 	shown, ok := sections[p.route]
 	if !ok {
-		return section{}, false
+		return section[*page]{}, false
+	}
+	if p.route == advancedRoute && p.stack != nil { // The stack has these settings.
+		return section[*page]{}, false
 	}
 	if !p.isDatabase() {
 		return shown, true
@@ -187,7 +239,7 @@ func (p *page) shown() (section, bool) {
 	case showRoute:
 		shown.component, shown.props = "ClusterDatabaseGeneral", (*page).databaseGeneral
 	case domainsRoute, gitRoute, advancedRoute:
-		return section{}, false
+		return section[*page]{}, false
 	}
 	return shown, true
 }
@@ -207,16 +259,22 @@ var Show = opened(func(p *page) (*webauth.Response, error) {
 		return nil, err
 	}
 	name := p.workload.Name
+	topName, topUUID := name, p.workload.UUID
+	if p.stack != nil { // A stack is the resource of the pages of its services too.
+		topName, topUUID = p.stack.Name, p.stack.UUID
+	}
+	navContext := []inertia.Props{inertia.P("depth", 0, "label", "Dashboard", "backTitle", "Back to the main menu", "name", topName)}
+	if p.stack != nil {
+		navContext = append(navContext, inertia.P("depth", 1, "label", "Stack", "backTitle", "Back to the stack menu", "name", name))
+	}
 	return p.Render("Resource/Configuration", inertia.P(
 		"title", phpvalue.Shorten(name, 10)+" > "+shown.title+" | Coolify",
 		"resource", inertia.P("type", kind, "uuid", p.workload.UUID, "name", name, "teamId", p.workload.TeamID,
 			"routeParameters", inertia.P("project_uuid", p.project.UUID, "environment_uuid", p.environment.UUID, "workload_uuid", p.workload.UUID),
 			"canUpdate", update, "canDeploy", deploy),
 		"layout", inertia.Lazy(func() (any, error) { return p.layout(update, deploy) }),
-		"navContext", []inertia.Props{inertia.P("depth", 0, "label", "Dashboard", "backTitle", "Back to the main menu", "name", name)},
-		"breadcrumbs", inertia.Lazy(func() (any, error) {
-			return resources.Trail{Team: p.workload.TeamID, Access: p.access, Project: p.project, Environment: p.environment, Name: name, UUID: p.workload.UUID}.Props(p.Context, p.unit)
-		}),
+		"navContext", navContext,
+		"breadcrumbs", inertia.Lazy(func() (any, error) { return p.trail(p.workload.TeamID, topName, topUUID) }),
 		"section", inertia.P("routeName", p.route, "component", shown.component),
 		"sectionProps", inertia.Lazy(func() (any, error) { return shown.props(p) })))
 })

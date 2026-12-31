@@ -6,8 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/url"
-	"slices"
-	"strings"
 
 	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
@@ -28,17 +26,18 @@ func backupURL(p *page, backupUUID string) string {
 
 func (p *page) storage() (inertia.Props, error) {
 	now := p.unit.Now()
-	volumes, err := models.List[models.NodeVolume](p.unit.Ctx, "id", "node_workload_id=$1", p.workload.ID)
+	volumes, err := workload.MountedVolumes(p.unit, p.workload)
 	if err != nil {
 		return nil, err
 	}
-	nodeIDs := []int64{}
+	nodeIDs, volumeIDs := []int64{}, []int64{}
 	for _, volume := range volumes {
+		volumeIDs = append(volumeIDs, volume.ID)
 		if volume.NodeID != nil {
 			nodeIDs = append(nodeIDs, *volume.NodeID)
 		}
 	}
-	copies, err := models.List[models.NodeVolumeCopy](p.unit.Ctx, "id", "node_volume_id IN (SELECT id FROM node_volumes WHERE node_workload_id=$1)", p.workload.ID)
+	copies, err := models.List[models.NodeVolumeCopy](p.unit.Ctx, "id", "node_volume_id=ANY($1)", volumeIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +51,7 @@ func (p *page) storage() (inertia.Props, error) {
 		return nil, err
 	}
 	backupSchedules, err := models.List[models.ScheduledVolumeBackup](p.unit.Ctx, "id",
-		"backupable_type=$1 AND enabled AND backupable_id IN (SELECT id FROM node_volumes WHERE node_workload_id=$2)", `App\Models\NodeVolume`, p.workload.ID)
+		"backupable_type=$1 AND enabled AND backupable_id=ANY($2)", `App\Models\NodeVolume`, volumeIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +61,6 @@ func (p *page) storage() (inertia.Props, error) {
 			backups[schedule.BackupableID] = schedule.UUID
 		}
 	}
-	slices.SortStableFunc(volumes, func(a, b *models.NodeVolume) int { return strings.Compare(textOf(a.MountPath), textOf(b.MountPath)) })
 	volumeRows := []inertia.Props{}
 	retained := []inertia.Props{}
 	for _, volume := range volumes {
@@ -92,14 +90,23 @@ func (p *page) storage() (inertia.Props, error) {
 				if copy.DeleteAfter != nil {
 					deleteAfter = inertia.P("title", phptime.ISO(*copy.DeleteAfter), "text", phptime.Ago(*copy.DeleteAfter, now))
 				}
-				retained = append(retained, inertia.P("uuid", copy.UUID, "volume", volume.Name, "mountPath", textOf(volume.MountPath),
+				retained = append(retained, inertia.P("uuid", copy.UUID, "volume", volume.Name, "mountPath", volume.Path,
 					"server", copyServer, "deleteAfter", deleteAfter))
 			}
 		}
-		status := workload.VolumeInventoryStatus(volume, node, now)
+		var sharedWith any
+		if volume.Shared() {
+			others, err := models.Pluck[models.NodeWorkload, string](p.unit.Ctx, "stack_service", "id",
+				"stack_service IS NOT NULL AND id<>$1 AND id IN (SELECT node_workload_id FROM node_volume_mounts WHERE node_volume_id=$2)", p.workload.ID, volume.ID)
+			if err != nil {
+				return nil, err
+			}
+			sharedWith = append([]string{}, others...)
+		}
+		status := workload.VolumeInventoryStatus(volume.NodeVolume, node, now)
 		volumeRows = append(volumeRows, inertia.P("uuid", volume.UUID, "backupUrl", backup, "name", volume.Name,
-			"mountPath", textOf(volume.MountPath), "server", server, "detached", volume.DetachedAt != nil, "status", status,
-			"receiving", receiving, "readOnly", false, "sharedWith", nil))
+			"mountPath", volume.Path, "server", server, "detached", volume.DetachedAt != nil, "status", status,
+			"receiving", receiving, "readOnly", volume.ReadOnly, "sharedWith", sharedWith))
 	}
 	replicas, err := workload.Replicas(p.unit.Ctx, p.workload.ID)
 	if err != nil {
@@ -117,9 +124,13 @@ func (p *page) storage() (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
+	mounts = append(p.composeFiles(), mounts...)
 	fileRows := []inertia.Props{}
 	for _, mount := range mounts {
-		fileRows = append(fileRows, inertia.P("key", mount.Key, "path", mount.Path, "content", mount.Content, "mode", mount.Mode, "compose", false))
+		if !canViewContent {
+			mount.Content = ""
+		}
+		fileRows = append(fileRows, inertia.P("key", mount.Key, "path", mount.Path, "content", mount.Content, "mode", mount.Mode, "compose", mount.Compose))
 	}
 	canUpdate, err := p.may(clusternode.Write)
 	if err != nil {
@@ -127,11 +138,11 @@ func (p *page) storage() (inertia.Props, error) {
 	}
 	at := func(action string) string { return p.link("project.cluster-application.storage." + action) }
 	return inertia.P(
-		"volumes", volumeRows, "retainedCopies", retained, "multipleServers", replicas > 1, "stackFromGit", false,
+		"volumes", volumeRows, "retainedCopies", retained, "multipleServers", replicas > 1, "stackFromGit", p.stack != nil && !p.writesCompose(),
 		"fileMountCount", len(mounts), "backupsUrl", "/project/"+url.PathEscape(p.project.UUID)+"/environment/"+url.PathEscape(p.environment.UUID)+"/cluster-application/"+url.PathEscape(p.workload.UUID)+"/backups",
-		"canUpdate", canUpdate, "isStackService", false,
-		"files", inertia.P("supported", supported, "canViewContent", canViewContent, "composeFromGit", false, "capability", "workload.files.v1",
-			"writesCompose", false, "rows", fileRows),
+		"canUpdate", canUpdate, "isStackService", p.stack != nil,
+		"files", inertia.P("supported", supported, "canViewContent", canViewContent, "composeFromGit", p.stack != nil && !p.writesCompose(), "capability", "workload.files.v1",
+			"writesCompose", p.writesCompose(), "rows", fileRows),
 		"urls", inertia.P("addVolume", at("volume.add"), "removeVolume", at("volume.remove"), "deleteVolumeData", at("volume.delete-data"),
 			"deleteVolumeCopy", at("volume.delete-copy"), "addFile", at("file.add"), "saveFile", at("file.save"), "removeFile", at("file.remove")),
 	), nil
@@ -147,41 +158,37 @@ func textOf(value *string) string {
 // answered is the handler of a storage action with an ability that answers a success message or an error toast.
 func answered(ability string, sensitive bool, fn func(*page, apiwrite.Input) (*string, error)) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
-		var response *webauth.Response
-		err := c.Write(func(u *apiwrite.Unit) error {
-			p, err := open(c, u, c.Params["workload_uuid"])
-			if err != nil {
-				return err
-			}
-			if !p.owns(c.Params) {
-				return webauth.Missing("NodeWorkload")
-			}
+		var message *string
+		var after func(context.Context) (string, error)
+		_, err := opened(func(p *page) (_ *webauth.Response, err error) {
 			if err := p.need(ability); err != nil {
-				return err
+				return nil, err
 			}
 			if sensitive {
 				if err := p.need(clusternode.ReadSensitive); err != nil {
-					return err
+					return nil, err
 				}
 			}
-			message, err := fn(p, p.Form())
-			if err == nil {
-				if message == nil {
-					response, err = resources.Toasts(p.Context, inertia.P("done", false))
-				} else {
-					response, err = resources.Toasts(p.Context, inertia.P("done", true), resources.Toast{Type: "success", Title: "Success", Text: phpvalue.EscapeHTML(*message)})
-				}
-				return err
-			}
-			if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
-				response, err = resources.Toasts(p.Context, inertia.P("done", false), resourcepage.Failure(phpvalue.EscapeHTML(refusal.Message)))
-			}
-			return err
-		})
+			message, err = fn(p, p.Form())
+			after = p.after
+			return nil, err
+		})(c)
+		if err == nil && after != nil {
+			var text string
+			text, err = after(c)
+			err = webauth.Translated(err)
+			message = &text
+		}
+		if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
+			return resources.Toasts(c, inertia.P("done", false), resourcepage.Failure(phpvalue.EscapeHTML(refusal.Message)))
+		}
 		if err != nil {
 			return nil, err
 		}
-		return response, nil
+		if message == nil {
+			return resources.Toasts(c, inertia.P("done", false))
+		}
+		return resources.Toasts(c, inertia.P("done", true), resourcepage.Success(phpvalue.EscapeHTML(*message)))
 	}
 }
 
@@ -189,9 +196,18 @@ var AddVolume = answered(clusternode.Write, false, func(p *page, in apiwrite.Inp
 	if errs := in.Validate(nil, apiwrite.F("newVolumeName", "nullable|string"), apiwrite.F("newVolumeMountPath", "nullable|string")); errs.Any() {
 		return nil, webauth.Errors(errs)
 	}
+	fields := map[string]string{"name": "newVolumeName", "mount_path": "newVolumeMountPath"}
+	if p.stack != nil {
+		if errs := workload.ValidateVolumeName(in.Text("newVolumeName")); errs.Any() {
+			return nil, mappedErrors(&workload.Invalid{Errors: errs}, fields, "")
+		}
+		return nil, p.editCompose(func(file *composeFile) error {
+			return file.addVolume(in.Text("newVolumeName"), in.Text("newVolumeMountPath"))
+		}, saying("Volume added to the Compose file. Deploy the stack to mount it."))
+	}
 	_, err := workload.CreateVolume(p.unit, p.workload.ID, in.Text("newVolumeName"), in.Text("newVolumeMountPath"))
 	if err != nil {
-		return nil, mappedErrors(err, map[string]string{"name": "newVolumeName", "mount_path": "newVolumeMountPath"}, "newVolumeMountPath")
+		return nil, mappedErrors(err, fields, "newVolumeMountPath")
 	}
 	message := "Volume added. Redeploy the application to mount it."
 	return &message, nil
@@ -209,20 +225,48 @@ var RemoveVolume = answered(clusternode.Write, false, func(p *page, in apiwrite.
 	if volume == nil {
 		return nil, webauth.Missing("NodeVolume")
 	}
-	outcome, err := workload.RemoveVolume(p.unit, p.workload.ID, uuid)
-	if err != nil {
-		return nil, err
+	if p.writesCompose() {
+		inFile, id := false, p.workload.ID
+		err := p.editCompose(func(file *composeFile) error {
+			inFile = file.removeVolume(volume.Path)
+			return nil
+		}, func(ctx context.Context, s *apiwrite.Service) (message string, err error) {
+			err = s.InTx(ctx, func(u *apiwrite.Unit) error {
+				message, err = removeVolume(u, id, uuid)
+				return err
+			})
+			return message, err
+		})
+		if err != nil || inFile {
+			return nil, err
+		}
+		p.after = nil
 	}
-	message := "Volume removed from the configuration. Redeploy the application to unmount it. Its data stays until you delete it."
-	if outcome == "deleted" {
-		message = "Volume removed."
-	}
-	return &message, nil
+	message, err := removeVolume(p.unit, p.workload.ID, uuid)
+	return &message, err
 })
 
+func removeVolume(u *apiwrite.Unit, application int64, uuid string) (string, error) {
+	outcome, err := workload.RemoveVolume(u, application, uuid)
+	if outcome == "deleted" {
+		return "Volume removed.", err
+	}
+	return "Volume removed from the configuration. Redeploy the application to unmount it. Its data stays until you delete it.", err
+}
+
 // DeleteVolumeData deletes a removed volume with its data.
-var DeleteVolumeData = deleting("Volume data deleted.", func(ctx context.Context, s *apiwrite.Service, application int64, uuid string) error {
-	volume, err := workload.DeleteVolumeData(ctx, s, clusternode.Link(), application, uuid)
+var DeleteVolumeData = deleting("Volume data deleted.", func(ctx context.Context, s *apiwrite.Service, w *models.NodeWorkload, uuid string) error {
+	remove, owner := workload.DeleteVolumeData, w.ID
+	if err := s.InTx(ctx, func(u *apiwrite.Unit) error {
+		found, err := workload.FindVolume(u, w, uuid)
+		if found != nil && found.Shared() {
+			remove, owner = workload.DeleteStackVolumeData, *found.NodeStackID
+		}
+		return err
+	}); err != nil {
+		return err
+	}
+	volume, err := remove(ctx, s, clusternode.Link(), owner, uuid)
 	if err == nil && volume == nil {
 		return webauth.Missing("NodeVolume")
 	}
@@ -230,8 +274,8 @@ var DeleteVolumeData = deleting("Volume data deleted.", func(ctx context.Context
 })
 
 // DeleteVolumeCopy deletes the data that a move left on the previous server.
-var DeleteVolumeCopy = deleting("Retained copy deleted.", func(ctx context.Context, s *apiwrite.Service, application int64, uuid string) error {
-	found, err := workload.DeleteVolumeCopy(ctx, s, clusternode.Link(), application, uuid)
+var DeleteVolumeCopy = deleting("Retained copy deleted.", func(ctx context.Context, s *apiwrite.Service, w *models.NodeWorkload, uuid string) error {
+	found, err := workload.DeleteVolumeCopy(ctx, s, clusternode.Link(), w.ID, uuid)
 	if err == nil && !found {
 		return webauth.Missing("NodeVolumeCopy")
 	}
@@ -239,9 +283,9 @@ var DeleteVolumeCopy = deleting("Retained copy deleted.", func(ctx context.Conte
 })
 
 // deleting is the handler of an action that sends a command to a Node, so it runs after the transaction that checks access.
-func deleting(done string, run func(ctx context.Context, s *apiwrite.Service, application int64, uuid string) error) webauth.Handler {
+func deleting(done string, run func(ctx context.Context, s *apiwrite.Service, w *models.NodeWorkload, uuid string) error) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
-		var application int64
+		var w *models.NodeWorkload
 		var uuid string
 		var acting *apiwrite.Service
 		if _, err := opened(func(p *page) (*webauth.Response, error) {
@@ -252,13 +296,13 @@ func deleting(done string, run func(ctx context.Context, s *apiwrite.Service, ap
 			if errs := in.Validate(nil, apiwrite.F("uuid", "required|string")); errs.Any() {
 				return nil, webauth.Errors(errs)
 			}
-			application, uuid = p.workload.ID, in.Text("uuid")
+			w, uuid = p.workload, in.Text("uuid")
 			acting = (&apiwrite.Call{Unit: p.unit}).Acting()
 			return nil, nil
 		})(c); err != nil {
 			return nil, err
 		}
-		err := run(c, acting, application, uuid)
+		err := run(c, acting, w, uuid)
 		if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
 			return resources.Toasts(c, inertia.P("done", false), resourcepage.Failure(phpvalue.EscapeHTML(refusal.Message)))
 		} else if err != nil {
@@ -301,6 +345,10 @@ var AddFile = answered(clusternode.Write, true, func(p *page, in apiwrite.Input)
 	if errs := in.Validate(nil, apiwrite.F("path", "nullable|string"), apiwrite.F("content", "nullable|string"), apiwrite.F("mode", "nullable|string")); errs.Any() {
 		return nil, webauth.Errors(errs)
 	}
+	if p.writesCompose() {
+		return nil, p.editCompose(func(file *composeFile) error { return file.saveFile("", in.Text("path"), exactContent(p)) },
+			saying("File added to the Compose file. Deploy the stack to mount it."))
+	}
 	rows, err := workload.FileMountList(p.unit, p.workload, true)
 	if err != nil {
 		return nil, err
@@ -317,6 +365,10 @@ var AddFile = answered(clusternode.Write, true, func(p *page, in apiwrite.Input)
 var SaveFile = answered(clusternode.Write, true, func(p *page, in apiwrite.Input) (*string, error) {
 	if errs := in.Validate(nil, apiwrite.F("key", "required|string"), apiwrite.F("path", "nullable|string"), apiwrite.F("content", "nullable|string"), apiwrite.F("mode", "nullable|string")); errs.Any() {
 		return nil, webauth.Errors(errs)
+	}
+	if previous := p.composeFilePath(in.Text("key")); previous != "" {
+		return nil, p.editCompose(func(file *composeFile) error { return file.saveFile(previous, in.Text("path"), exactContent(p)) },
+			saying("File saved in the Compose file. Deploy the stack to apply it."))
 	}
 	rows, err := workload.FileMountList(p.unit, p.workload, true)
 	if err != nil {
@@ -345,6 +397,10 @@ var SaveFile = answered(clusternode.Write, true, func(p *page, in apiwrite.Input
 var RemoveFile = answered(clusternode.Write, false, func(p *page, in apiwrite.Input) (*string, error) {
 	if errs := in.Validate(nil, apiwrite.F("key", "required|string")); errs.Any() {
 		return nil, webauth.Errors(errs)
+	}
+	if path := p.composeFilePath(in.Text("key")); path != "" {
+		return nil, p.editCompose(func(file *composeFile) error { file.removeFile(path); return nil },
+			saying("File removed from the Compose file. The next deployment of the stack no longer mounts it."))
 	}
 	rows, err := workload.FileMountList(p.unit, p.workload, true)
 	if err != nil {

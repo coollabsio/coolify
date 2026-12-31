@@ -436,6 +436,13 @@ func (t Trail) Props(c *webauth.Context, u *apiwrite.Unit) (inertia.Props, error
 	for _, workload := range clustered {
 		resource("project.cluster-application.show", "workload_uuid", workload.Name, workload.UUID)
 	}
+	stacks, err := models.ListOwned[models.NodeStack](u.Ctx, t.Team, "id", "environment_id=$2", t.Environment.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, stack := range stacks {
+		resource("project.cluster-stack.show", "stack_uuid", stack.Name, stack.UUID)
+	}
 	slices.SortStableFunc(resources, func(a, b inertia.Props) int {
 		return php.Compare(phpvalue.ASCIILower(a.Get("label").(string)), phpvalue.ASCIILower(b.Get("label").(string)))
 	})

@@ -97,7 +97,7 @@ func (p *page) databaseGeneral() (inertia.Props, error) {
 		"lockedCredentials", locked,
 		"internalHostname", internalHostname,
 		"databaseUrl", databaseURL,
-		"dns", inertia.P("kind", p.kindLabel(), "name", dnsName, "suffix", workload.DNSSuffix, "stackAddress", nil),
+		"dns", inertia.P("kind", p.kindLabel(), "name", dnsName, "suffix", workload.DNSSuffix, "stackAddress", p.stackAddress()),
 		"ssl", ssl,
 		"files", files,
 		"urls", inertia.P(

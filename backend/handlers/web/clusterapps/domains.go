@@ -85,7 +85,7 @@ func (p *page) domains() (inertia.Props, error) {
 		suggested = host
 	}
 	if name := phpvalue.OrEmpty(p.workload.InternalDNSName); name != "" {
-		internal = inertia.P("kind", "application", "name", name, "suffix", workload.DNSSuffix, "stackAddress", nil)
+		internal = inertia.P("kind", "application", "name", name, "suffix", workload.DNSSuffix, "stackAddress", p.stackAddress())
 	}
 	if cluster != nil && p.App.Serves("node-cluster.nodes") {
 		nodesURL = p.Path("node-cluster.nodes", "cluster_uuid", cluster.UUID)

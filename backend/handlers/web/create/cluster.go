@@ -23,9 +23,8 @@ import (
 )
 
 const (
-	dockerImage           = "docker-image"
-	notOnClusters         = "Not available on clusters yet."
-	servicesNotOnClusters = "One-click services are not available on clusters yet."
+	dockerImage   = "docker-image"
+	notOnClusters = "Not available on clusters yet."
 )
 
 // clusterRule checks a target of a cluster: "cluster:<uuid>" for automatic placement, or "node:<uuid>".
@@ -170,7 +169,7 @@ func orNil(text string) any {
 }
 
 // ChooseCluster is ClusterResourceCreateController::choose(): checks the target, opens the form of the type, or the page that
-// creates the database. PostgreSQL first picks its image.
+// creates the database or the service. PostgreSQL first picks its image.
 func ChooseCluster(c *webauth.Context) (*webauth.Response, error) {
 	in := c.Form()
 	if errs := in.Validate(nil, apiwrite.F("type", "required|string|max:255"),
@@ -186,8 +185,14 @@ func ChooseCluster(c *webauth.Context) (*webauth.Response, error) {
 	refuse := func(text string) (*webauth.Response, error) {
 		return c.JSON(http.StatusUnprocessableEntity, inertia.P("toast", webshell.Toast("error", text)))
 	}
-	runs := func() bool {
-		return kind == dockerImage || slices.Contains(clusterBuilds, kind) || nodeengine.Find(kind) != nil
+	refusal := func(cluster *models.NodeCluster) (string, error) {
+		if strings.HasPrefix(kind, newresource.OneClick) {
+			return refusedOn(c, p, cluster, kind)
+		}
+		if kind == dockerImage || slices.Contains(clusterBuilds, kind) || nodeengine.Find(kind) != nil {
+			return "", nil
+		}
+		return notOnClusters, nil
 	}
 	if by == "node" {
 		found, err := models.FirstOwned[models.Node](c, p.Team, "", "uuid=$2 AND is_usable AND role IN ('worker','controller-worker')", uuid)
@@ -215,8 +220,10 @@ func ChooseCluster(c *webauth.Context) (*webauth.Response, error) {
 		if !nodenetwork.Deployable(cluster, found) {
 			return refuse((&clusterTarget{NodeCluster: cluster}).notReady())
 		}
-		if !runs() {
-			return refuse(notOnClusters)
+		if text, err := refusal(cluster); err != nil {
+			return nil, err
+		} else if text != "" {
+			return refuse(text)
 		}
 	} else {
 		cluster, err := models.FirstOwned[models.NodeCluster](c, p.Team, "", "uuid=$2", uuid)
@@ -245,8 +252,10 @@ func ChooseCluster(c *webauth.Context) (*webauth.Response, error) {
 		if !deployable {
 			return refuse((&clusterTarget{NodeCluster: cluster}).notReady())
 		}
-		if !runs() {
-			return refuse(notOnClusters)
+		if text, err := refusal(cluster); err != nil {
+			return nil, err
+		} else if text != "" {
+			return refuse(text)
 		}
 	}
 	if kind == "postgresql" && strings.TrimSpace(in.Text("database_image")) == "" {
@@ -281,7 +290,8 @@ func ChooseCluster(c *webauth.Context) (*webauth.Response, error) {
 	return c.JSON(http.StatusOK, inertia.P("redirect", location))
 }
 
-// StoreCluster is ClusterResourceCreateController::store(): creates the database of the pending page on its cluster target.
+// StoreCluster is ClusterResourceCreateController::store(): creates the database or the one-click service of the pending
+// page on its cluster target.
 func StoreCluster(c *webauth.Context) (*webauth.Response, error) {
 	in := c.Form()
 	if errs := in.Validate(nil, apiwrite.F("type", "required|string|max:255"),
@@ -293,6 +303,9 @@ func StoreCluster(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	kind, image := in.Text("type"), in.Text("database_image")
+	if strings.HasPrefix(kind, newresource.OneClick) {
+		return storeService(c, p, in)
+	}
 	engine := nodeengine.Find(kind)
 	if engine == nil || engine.Type == "postgresql" && strings.TrimSpace(image) == "" {
 		return nil, &webauth.Abort{Status: http.StatusUnprocessableEntity}
@@ -367,6 +380,12 @@ func (f *applicationForm) clusterInput(target string) (workload.Input, error) {
 
 // onClusterDone gives the page of the new application, or the reason of a refusal below field.
 func (f *applicationForm) onClusterDone(created *models.NodeWorkload, err error, field string, values inertia.Props) (*webauth.Response, error) {
+	return f.createdOnCluster(func() string {
+		return f.c.RouteURL("project.cluster-application.show", append(f.place.Params(), "workload_uuid", created.UUID)...)
+	}, err, field, values)
+}
+
+func (f *applicationForm) createdOnCluster(location func() string, err error, field string, values inertia.Props) (*webauth.Response, error) {
 	if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
 		errs := apiwrite.NewErrors()
 		errs.Add(field, refusal.Message)
@@ -375,6 +394,6 @@ func (f *applicationForm) onClusterDone(created *models.NodeWorkload, err error,
 	if err != nil {
 		return nil, webauth.Translated(err)
 	}
-	f.location = f.c.RouteURL("project.cluster-application.show", append(f.place.Params(), "workload_uuid", created.UUID)...)
+	f.location = location()
 	return f.answer(nil)
 }
