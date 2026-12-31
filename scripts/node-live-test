@@ -9,7 +9,7 @@ scenarios at the same time, and deletes them at the end. --keep leaves them for 
 Exits with 1 when a scenario fails.
 
 Needs a cluster with a usable ingress server, and this computer must reach the ingress server on port 80
-and the published ports of the databases.
+and on the published ports, which are in 30000-32767.
 
 Env:
   BASE_URL        Coolify, default: the dev instance of this checkout
@@ -45,6 +45,11 @@ NGINX = "nginx:alpine"
 GIT = {"git_repository": "https://github.com/coollabsio/coolify-examples", "git_branch": "main"}
 SCENARIOS = {}
 DEPLOY_LIMIT = threading.Semaphore(3)
+
+
+def test_port(number):
+    """A published port of this run. All are in 30000-32767, a range that the firewall of a cloud provider can open."""
+    return 30000 + 900 * number + int(RUN, 16) % 900
 
 
 class Failed(Exception):
@@ -377,7 +382,7 @@ def settings(test):
     app.patch("/files", file_mounts=[{"path": "/docker-entrypoint.d/90-live.sh", "mode": "0755", "content":
               '#!/bin/sh\necho start >> /data/starts\necho "mark=$LIVE_MARK starts=$(wc -l < /data/starts)." > /usr/share/nginx/html/index.html\n'}])
     app.patch("/resources", memory_limit_mb=128)
-    port = app.api.ok("POST", app.path + "/ports", {"container_port": 80, "host_port": 20000 + int(RUN, 16) % 10000})["host_port"]
+    port = app.api.ok("POST", app.path + "/ports", {"container_port": 80, "host_port": test_port(0)})["host_port"]
     app.deploy()
     app.serves("mark=one two $HOME starts=1.")
 
@@ -446,7 +451,7 @@ def database_redis(test):
     """Redis over a published port: AUTH, SET, GET, stop and start keep the data, and a redeploy changes the password"""
     host = test.ingress["ip"]
     db = Database(test, "redis", "redis")
-    port = db.publish(6379, 30000 + int(RUN, 16) % 10000)["host_port"]
+    port = db.publish(6379, test_port(1))["host_port"]
     db.deploy()
     password = db.show()["credentials"]["REDIS_PASSWORD"]
     check(password, f"{db.name} has no REDIS_PASSWORD")
@@ -484,7 +489,7 @@ def database_postgresql_ssl(test):
     """PostgreSQL with SSL on a published port, CA verification, a config file and an init script"""
     host = test.ingress["ip"]
     db = Database(test, "postgresql", "postgresql-ssl")
-    port = db.publish(5432, 31000 + int(RUN, 16) % 10000)["host_port"]
+    port = db.publish(5432, test_port(2))["host_port"]
     config = "max_connections = 42"
     script = "CREATE TABLE live_postgresql (id integer);"
     accepted = db.patch("/files", database_config=config,

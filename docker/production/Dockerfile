@@ -295,12 +295,150 @@ ARG POSTGRES_VERSION
 ARG COOLIFY_VERSION
 ENV COOLIFY_VERSION=${COOLIFY_VERSION} COOLIFY_GO_ONLY=true
 
-# ssh and scp for all remote work, ssh-keygen and openssl for keys, pg_dump for cleanup:database, ps (procps) for the
+# ssh and scp for all remote work, git to read the repositories of cluster builds, ssh-keygen and openssl for keys,
+# pg_dump for cleanup:database, ps (procps) for the cleanup of SSH connections, and curl for the health check and the
+# public address.
+# OpenSSH 10.6 for ML-DSA keys, until the base image uses Alpine 3.25
+RUN echo "@v3.25 https://dl-cdn.alpinelinux.org/alpine/v3.25/main" >> /etc/apk/repositories && \
+    apk add --no-cache --upgrade openssh-client-default@v3.25 openssh-keygen@v3.25
+
+# Install PHP extensions
+# gd: resizes profile pictures and icons that the browser did not compress
+# uv: Reverb uses an ext-uv event loop instead of stream_select(), which fails at 1024 open files (FD_SETSIZE)
+RUN install-php-extensions gd uv-${PHP_UV_VERSION}
+
+# Configure shell aliases
+RUN echo "alias ll='ls -al'" >> /etc/profile && \
+    echo "alias a='php artisan'" >> /etc/profile && \
+    echo "alias logs='tail -F storage/logs/laravel-\$(date -u +%F).log'" >> /etc/profile
+
+# Install cloudflared, used by SSH connections through Cloudflare Tunnel
+COPY --from=cloudflared /usr/local/bin/cloudflared /usr/local/bin/cloudflared
+
+# Configure PHP
+COPY docker/production/etc/php/conf.d/zzz-custom-php.ini /usr/local/etc/php/conf.d/zzz-custom-php.ini
+COPY docker/production/etc/php-fpm.d/zzzz-coolify-listen.conf /usr/local/etc/php-fpm.d/zzzz-coolify-listen.conf
+ENV PHP_OPCACHE_ENABLE=1
+# v5 defaults this to 0. Keep 1: app:init rebuilds the Laravel caches while php-fpm already runs.
+ENV PHP_OPCACHE_VALIDATE_TIMESTAMPS=1
+# v5 defaults to 256 MB with 32 MB interned strings. Every PHP CLI process has its own cache, so keep it small.
+ENV PHP_OPCACHE_MEMORY_CONSUMPTION=128
+ENV PHP_OPCACHE_INTERNED_STRINGS_BUFFER=16
+RUN install -d -m 700 -o www-data -g www-data /var/www/opcache
+
+# Configure entrypoint
+COPY --chmod=755 docker/production/entrypoint.d/ /etc/entrypoint.d
+
+# Copy application files from previous stages
+COPY --from=base --chown=www-data:www-data /var/www/html/vendor ./vendor
+COPY --from=static-assets --chown=www-data:www-data /app/public/build ./public/build
+
+# Copy application source code
+COPY --chown=www-data:www-data composer.json composer.lock ./
+COPY --chown=www-data:www-data app ./app
+COPY --chown=www-data:www-data bootstrap ./bootstrap
+COPY --chown=www-data:www-data config ./config
+COPY --chown=www-data:www-data database ./database
+COPY --chown=www-data:www-data lang ./lang
+COPY --chown=www-data:www-data public ./public
+COPY --chown=www-data:www-data routes ./routes
+COPY --chown=www-data:www-data storage ./storage
+COPY --chown=www-data:www-data templates ./templates
+COPY --chown=www-data:www-data resources/views ./resources/views
+COPY --chown=www-data:www-data resources/image-scan ./resources/image-scan
+COPY --chown=www-data:www-data artisan artisan
+COPY --chown=www-data:www-data openapi.yaml ./openapi.yaml
+COPY --chown=www-data:www-data changelogs/ ./changelogs/
+COPY --chown=www-data:www-data release.json upstream.json ./
+
+RUN composer dump-autoload
+
+# Install terminal WebSocket server dependencies
+COPY --from=terminal-dependencies /usr/local/bin/node /usr/local/bin/node
+COPY --from=terminal-dependencies --chown=www-data:www-data /terminal /terminal
+
+# Flux runs as www-data (s6 service flux) and reads its certificate from /data/coolify/flux/pki.
+# Coolify writes the certificate from the database at each start of Flux, so the directory needs no volume.
+COPY --from=flux /usr/local/bin/flux /usr/local/bin/flux
+RUN install -d -o www-data -g www-data -m 0700 /data/coolify/flux
+ENV FLUX_RUNTIME_UID=${USER_ID}
+
+# Configure the Nginx site of the base image
+ENV NGINX_CLIENT_MAX_BODY_SIZE=2048M
+ENV NGINX_FASTCGI_BUFFERS="16 16k"
+ENV NGINX_FASTCGI_BUFFER_SIZE=32k
+ENV TRUSTED_PROXY=off
+
+# Configure Nginx and S6 overlay
+COPY docker/production/etc/nginx/conf.d/custom.conf /etc/nginx/conf.d/custom.conf
+COPY docker/production/etc/nginx/server-opts.d/coolify.conf /etc/nginx/server-opts.d/coolify.conf
+# Drop HSTS, which would force HTTPS on every subdomain of the dashboard domain, and the
+# year-long caching of static files, which keeps files without a hash in their name stale after an upgrade
+RUN sed -i '/Strict-Transport-Security/d' /etc/nginx/server-opts.d/security.conf && \
+    rm /etc/nginx/server-opts.d/performance.conf
+COPY --chmod=755 docker/production/etc/s6-overlay/ /etc/s6-overlay/
+
+RUN mkdir -p /etc/nginx/conf.d && \
+    chown -R www-data:www-data /etc/nginx && \
+    chmod -R 755 /etc/nginx
+
+ARG BASE_IMAGE
+ARG DISTRO
+ARG FLUX_IMAGE
+ARG CREATED
+ARG GIT_SHA
+
+LABEL org.opencontainers.image.title="Coolify" \
+    org.opencontainers.image.description="An open-source, self-hostable PaaS alternative to Vercel, Heroku & Netlify that lets you easily deploy static sites, databases, full-stack applications and 360+ one-click services on your own servers." \
+    org.opencontainers.image.version="${COOLIFY_VERSION}" \
+    org.opencontainers.image.revision="${GIT_SHA}" \
+    org.opencontainers.image.created="${CREATED}" \
+    org.opencontainers.image.licenses="Apache-2.0" \
+    org.opencontainers.image.authors="coolLabs" \
+    org.opencontainers.image.vendor="coolLabs" \
+    org.opencontainers.image.url="https://coolify.io" \
+    org.opencontainers.image.documentation="https://coolify.io/docs" \
+    org.opencontainers.image.source="https://github.com/coollabsio/coolify" \
+    org.opencontainers.image.base.name="${BASE_IMAGE%@*}" \
+    org.opencontainers.image.base.digest="${BASE_IMAGE#*@}" \
+    io.coolify.image.version="${COOLIFY_VERSION}" \
+    io.coolify.image.distro="${DISTRO}" \
+    io.coolify.image.variant="runtime" \
+    io.coolify.image.flavor="" \
+    io.coolify.image.shell="busybox" \
+    io.coolify.image.package-manager="apk" \
+    io.coolify.flux.image="${FLUX_IMAGE}"
+
+# Switch to non-root user
+USER www-data
+
+# =================================================================
+# Coolify without PHP, Composer packages and Node.js: docker build --target go
+# =================================================================
+# BuildKit skips these stages for the PHP image.
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-programs
+WORKDIR /src
+COPY backend/go.mod backend/go.sum ./
+RUN go mod download
+COPY backend/ ./
+ARG TARGETARCH
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    export CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" && \
+    go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/coolify ./cmd/coolify
+
+FROM ${ALPINE_IMAGE} AS go
+ARG USER_ID
+ARG GROUP_ID
+ARG POSTGRES_VERSION
+ARG COOLIFY_VERSION
+ENV COOLIFY_VERSION=${COOLIFY_VERSION} COOLIFY_GO_ONLY=true
+
+# ssh and scp for all remote work, git to read the repositories of cluster builds, ssh-keygen and openssl for keys, pg_dump for cleanup:database, ps (procps) for the
 # cleanup of SSH connections, and curl for the health check and the public address.
 # OpenSSH 10.6 for ML-DSA keys, until this image uses Alpine 3.25.
 RUN echo "@v3.25 https://dl-cdn.alpinelinux.org/alpine/v3.25/main" >> /etc/apk/repositories && \
     apk upgrade --no-cache && \
-    apk add --no-cache ca-certificates curl nginx openssl postgresql${POSTGRES_VERSION}-client procps-ng tini tzdata \
+    apk add --no-cache ca-certificates curl git nginx openssl postgresql${POSTGRES_VERSION}-client procps-ng tini tzdata \
         openssh-client-default@v3.25 openssh-keygen@v3.25 && \
     { delgroup www-data 2>/dev/null || true; } && \
     addgroup -g $GROUP_ID www-data && \
