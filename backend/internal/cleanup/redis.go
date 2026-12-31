@@ -2,6 +2,7 @@ package cleanup
 
 import (
 	"context"
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -23,7 +25,7 @@ var (
 
 // Redis is cleanup:redis --clear-locks with phpredis. The command compares the type of a key with the wrong numbers of
 // phpredis: it takes a string for a list and a list for a set. So it never removes duplicates from a queue, and it
-// deletes a redundant string or list also when that is not empty. It also reads no key for stuck jobs. Go does the same.
+// deletes a redundant string or list also when that is not empty. Go does the same.
 func Redis(ctx context.Context, d *live.Deps) error {
 	_, err := RedisWith(ctx, d, RedisOptions{ClearLocks: true})
 	return err
@@ -33,7 +35,7 @@ func Redis(ctx context.Context, d *live.Deps) error {
 // belongs to a job that a crash ended. Its schedule would skip all runs until the lock expires.
 type RedisOptions struct{ DryRun, SkipOverlapping, ClearLocks, Restart bool }
 
-// RedisWith returns the number of deleted keys.
+// RedisWith returns the number of deleted keys and of jobs that it marks as failed.
 func RedisWith(ctx context.Context, d *live.Deps, o RedisOptions) (deleted int, err error) {
 	store := &horizon{Client: d.Queue.Redis, prefix: d.Queue.HorizonPrefix, dryRun: o.DryRun}
 	keys, err := store.keys(ctx)
@@ -54,6 +56,9 @@ func RedisWith(ctx context.Context, d *live.Deps, o RedisOptions) (deleted int, 
 		locks := &horizon{Client: d.Queue.Redis, dryRun: o.DryRun}
 		err = locks.deleteStale(ctx, d.Queue.Prefix, o.Restart)
 		store.deleted += locks.deleted
+	}
+	if err == nil && (o.ClearLocks || o.Restart) {
+		err = store.failStuckJobs(ctx, d.Now(), o.Restart)
 	}
 	return store.deleted, err
 }
@@ -166,6 +171,59 @@ func (h *horizon) deleteStale(ctx context.Context, prefix string, all bool) erro
 			continue
 		}
 		if err := h.delete(ctx, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// failStuckJobs is cleanupStuckJobs(): it marks the Horizon jobs of stopped workers as failed. After a restart that is each
+// job that runs. Otherwise, deployments and database backups can take hours, and other jobs have 12 hours.
+func (h *horizon) failStuckJobs(ctx context.Context, now time.Time, restart bool) error {
+	keys, err := h.keys(ctx)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		kind, err := h.Client.Type(ctx, h.prefix+key).Result()
+		if err != nil {
+			return err
+		}
+		if kind != "hash" {
+			continue
+		}
+		job, err := h.Client.HGetAll(ctx, h.prefix+key).Result()
+		if err != nil {
+			return err
+		}
+		if job["status"] != "processing" && job["status"] != "reserved" {
+			continue
+		}
+		var payload any
+		if json.Unmarshal([]byte(job["payload"]), &payload) != nil || payload == nil {
+			continue
+		}
+		started := phpvalue.ScanInt(job["reserved_at"])
+		if started == 0 {
+			started = phpvalue.ScanInt(job["created_at"])
+		}
+		if started == 0 {
+			continue
+		}
+		reason := "System restart - all workers terminated"
+		if !restart {
+			fields, _ := payload.(map[string]any)
+			class, _ := fields["displayName"].(string)
+			if strings.Contains(class, "ApplicationDeploymentJob") || strings.Contains(class, "DatabaseBackupJob") || now.Unix()-started <= 12*60*60 {
+				continue
+			}
+			reason = "Processing for more than 12 hours"
+		}
+		h.deleted++
+		if h.dryRun {
+			continue
+		}
+		if err := h.Client.HSet(ctx, h.prefix+key, "status", "failed", "failed_at", now.Unix(), "exception", "Job cleaned up by cleanup:redis - "+reason).Err(); err != nil {
 			return err
 		}
 	}
