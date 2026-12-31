@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Live test of cluster applications and databases on a running Coolify, only through the REST API and HTTP.
+"""Live test of cluster applications, databases and stacks on a running Coolify, only through the REST API and HTTP.
 
 Usage:
   scripts/node-live-test [--only <scenario>[,<scenario>]] [--list] [--keep]
 
-It creates its own applications and databases (names start with "live-") in one environment, runs the
+It creates its own resources (names start with "live-") in one environment, runs the
 scenarios at the same time, and deletes them at the end. --keep leaves them for a look in the interface.
 Exits with 1 when a scenario fails.
 
@@ -287,6 +287,62 @@ class Database:
         wait(f"{self.name} is deleted", lambda: self.api.call("GET", self.path)[0] == 404, 120, 3)
 
 
+class Stack:
+    """One Docker Compose stack of a scenario."""
+
+    def __init__(self, test, kind, name, **fields):
+        self.test, self.api = test, test.api
+        self.name = f"live-{name}-{RUN}"
+        self.uuid = self.api.ok("POST", f"/cluster-stacks/{kind}", {
+            "name": self.name, "project_uuid": test.project, "environment_uuid": test.environment,
+            "cluster_uuid": test.cluster["uuid"], **fields})["uuid"]
+        self.path = "/cluster-stacks/" + self.uuid
+        with test.lock:
+            test.created.append(self)
+
+    def show(self):
+        return self.api.ok("GET", self.path)
+
+    def service(self, name):
+        found = [row for row in self.api.ok("GET", self.path + "/services") if row["stack_service"] == name]
+        check(found, f"{self.name} has no service {name}")
+        return found[0]
+
+    def deploy(self, timeout=TIMEOUT):
+        """Starts a deployment and waits until all services run."""
+        wanted = self.api.ok("POST", self.path + "/deploy")["deployment_uuid"]
+
+        def done():
+            found = next((row for row in self.api.ok("GET", self.path + "/deployments") if row["uuid"] == wanted), None)
+            check(found, f"{self.name} has no deployment {wanted}")
+            check(found["status"] != "failed", f"the deployment of {self.name} failed: {found.get('error')}")
+            return found if found["status"] == "deployed" else None
+
+        return wait(f"deployment of {self.name}", done, timeout, 3)
+
+    def serves(self, service, text, timeout=45):
+        domains = self.service(service)["domains"]
+        check(domains, f"{service} of {self.name} has no domain")
+        host, last = urllib.parse.urlsplit(domains[0]).hostname, []
+
+        def probe():
+            try:
+                last[:] = fetch("GET", f"http://{self.test.ingress['ip']}/", {"Host": host}, timeout=5)
+            except OSError as error:
+                last[:] = 0, str(error)
+            return last[0] == 200 and text in last[1]
+
+        try:
+            wait("", probe, timeout)
+        except Failed:
+            raise Failed(f"{host} does not answer 200 with {text!r}, last answer: {last[0]} {last[1][:200]!r}") from None
+
+    def delete(self):
+        status, answer = self.api.call("DELETE", self.path)
+        check(status in (200, 404), f"delete of {self.name}: {status} {answer}")
+        wait(f"{self.name} is deleted", lambda: self.api.call("GET", self.path)[0] == 404, 120, 3)
+
+
 def redis_reply(reader):
     line = reader.readline()
     if not line:
@@ -424,6 +480,64 @@ def git(test):
     revision = app.deploy()
     check(re.fullmatch(r"[0-9a-f]{40}", revision["commit_sha"] or ""), "the revision has no commit")
     app.serves("<html")
+
+
+COMPOSE = """services:
+  web:
+    image: nginx:alpine
+    command: sh -c 'cat /shared/page > /usr/share/nginx/html/index.html; wget -qO- http://files/ >> /usr/share/nginx/html/index.html; exec nginx -g "daemon off;"'
+    environment:
+      - SERVICE_FQDN_WEB_80
+    volumes:
+      - pages:/shared:ro
+    depends_on:
+      writer:
+        condition: service_completed_successfully
+      files:
+        condition: service_healthy
+  writer:
+    image: nginx:alpine
+    restart: "no"
+    command: sh -c 'echo %s > /shared/page'
+    volumes:
+      - pages:/shared
+  files:
+    image: nginx:alpine
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+volumes:
+  pages:
+"""
+
+
+@scenario
+def stack(test):
+    """a stack: Compose file, order of depends_on, short names, a shared volume, a domain, stop, an edit and start"""
+    stack = Stack(test, "template", "stack", type="excalidraw")
+    changes = test.api.ok("PATCH", stack.path, {"docker_compose_raw": COMPOSE % "first"})["compose_changes"]
+    check(sorted(changes["added"]) == ["files", "web", "writer"], f"the new Compose file added {changes}")
+    stack.deploy()
+    stack.serves("web", "first")
+    stack.serves("web", "Welcome to nginx")
+    wait("the services stop", lambda: test.api.call("POST", stack.path + "/stop")[0] == 200, 60)
+    wait("the stack is stopped", lambda: stack.service("web")["status"].startswith(("stopped", "exited")), 60)
+    test.api.ok("PATCH", stack.path, {"docker_compose_raw": COMPOSE % "second"})
+    stack.deploy()
+    stack.serves("web", "second")
+
+
+@scenario
+def stack_git(test):
+    """a stack from Git: reads the Compose file of a repository, builds one service, deploys all"""
+    stack = Stack(test, "git", "stackgit", **GIT, base_directory="/internal/compose", docker_compose_location="/docker-compose.yml")
+    deployed = stack.deploy()
+    commit = stack.show()["commit_sha"]
+    check(commit and deployed["commit_sha"] == commit, f"the stack has the commit {commit}, the deployment {deployed['commit_sha']}")
+    check(stack.service("app")["build_pack"] == "dockerfile", "the service app does not build")
+    wait("the services run", lambda: all(stack.service(name)["status"].startswith("running") for name in ("app", "analytics")), 60)
 
 
 @scenario

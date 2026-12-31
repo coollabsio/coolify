@@ -1,6 +1,6 @@
 # Decision 0043: Parse Compose files with compose-go
 
-**Status: Rejected for the PHP application on 2026-12-14 (see "Test result"). Test again in the Go application (decision 0050).**
+**Status: Rejected for the PHP application on 2026-12-14 (see "Test result"). Rejected for the Go application on 2026-12-31 (see "Go application").**
 
 **Date: 2026-12-07**
 
@@ -154,6 +154,15 @@ Take now, without compose-go: fix the 3 template defects of difference 10,
 and add the checks of difference 11 (unknown keys, `depends_on` of a missing
 service) to `NodeStackCompose` if users need them.
 
-Test compose-go again as a library of the Go application (decision 0050).
-There it runs in the process, and differences 1 to 7 and 9 are the
-specification of its adapter. `tools/compose-parse/` stays for that test.
+## Go application
+
+The Go application (decision 0050) already has a Compose reader for v4
+services, `backend/internal/compose`, which reads files as the PHP
+application does. `backend/internal/nodestack` uses it and has the mapping
+rules of `NodeStackComposeMapper`. The result of both was compared for 491
+Compose files, for a stack with and without a repository: it is the same,
+except clearer error texts and support for an image with a tag and a digest.
+
+An adapter for compose-go would need differences 1 to 7 and 9 as own code, and
+one application would have two readers with different results for one file. So
+compose-go is not used.
