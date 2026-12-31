@@ -201,7 +201,12 @@ func healthCheckHTTP(method, scheme, host string, port int64, path string) (stri
 // workloadHealthCheck is NodeWorkload::healthCheck().
 func workloadHealthCheck(w *models.NodeWorkload, u *apiwrite.Unit) (*apiwrite.Map, error) {
 	if !w.HealthCheckEnabled {
-		return nil, nil
+		if w.StackHealthCheck == nil {
+			return nil, nil
+		}
+		// The one of the Compose file.
+		check, _ := w.StackHealthCheck.Decode().(*apiwrite.Map)
+		return check, nil
 	}
 	command := ""
 	if w.HealthCheckType == "cmd" {

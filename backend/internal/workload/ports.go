@@ -9,6 +9,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/isolation"
 	"app/internal/nodenetwork"
 	"app/models"
 	"github.com/coollabsio/sentinel/protocol"
@@ -146,18 +147,9 @@ func clusterNodes(u *apiwrite.Unit, cluster int64) ([]*models.Node, error) {
 	return models.List[models.Node](u.Ctx, "name", "node_cluster_id=$1", cluster)
 }
 
-// supportsCapability tells whether every usable Node of the cluster reports a capability.
 func clusterSupports(u *apiwrite.Unit, cluster int64, capability string) (bool, error) {
-	nodes, err := models.List[models.Node](u.Ctx, "id", "node_cluster_id=$1 AND is_usable", cluster)
-	if err != nil || len(nodes) == 0 {
-		return false, err
-	}
-	for _, node := range nodes {
-		if supported, _ := clusternode.Supports(node, capability); !supported {
-			return false, nil
-		}
-	}
-	return true, nil
+	nodes, err := clusterNodes(u, cluster)
+	return nodenetwork.Supported(nodes, capability), err
 }
 
 // PublishedPortsSupported is NodeCluster::supportsPublishedPorts().
@@ -196,7 +188,7 @@ func reservedHostPorts(u *apiwrite.Unit, cluster *models.NodeCluster) (map[int64
 	return reserved, nil
 }
 
-func unavailableReason(u *apiwrite.Unit, cluster *models.NodeCluster, spec PortSpec) (string, error) {
+func unavailableReason(u *apiwrite.Unit, cluster *models.NodeCluster, spec PortSpec, replaced ...int64) (string, error) {
 	reserved, err := reservedHostPorts(u, cluster)
 	if err != nil {
 		return "", err
@@ -209,7 +201,7 @@ func unavailableReason(u *apiwrite.Unit, cluster *models.NodeCluster, spec PortS
 	if err != nil {
 		return "", err
 	}
-	if taken == nil {
+	if taken == nil || slices.Contains(replaced, taken.NodeWorkloadID) {
 		return "", nil
 	}
 	name := "another application"
@@ -433,17 +425,15 @@ func PublishedPortsView(u *apiwrite.Unit, workload *models.NodeWorkload) (*Ports
 		}
 	}
 	for _, port := range ports {
-		spec := PortSpec{Protocol: port.Protocol, Host: port.HostPort, Container: port.ContainerPort, Sources: []string{}}
-		if port.SourceCidrs != nil {
-			list, _ := port.SourceCidrs.Decode().([]any)
-			for _, item := range list {
-				spec.Sources = append(spec.Sources, apiwrite.String(item))
-			}
-		}
+		spec := specOf(port)
 		view.Ports = append(view.Ports, PortRow{UUID: port.UUID, Label: PortLabel(spec), Protocol: strings.ToUpper(port.Protocol),
 			Host: port.HostPort, Container: port.ContainerPort, Sources: spec.Sources})
 	}
 	return view, nil
+}
+
+func specOf(port *models.NodePublishedPort) PortSpec {
+	return PortSpec{Protocol: port.Protocol, Host: port.HostPort, Container: port.ContainerPort, Sources: isolation.Strings(port.SourceCidrs.Decode())}
 }
 
 func isIPv4(value string) bool {

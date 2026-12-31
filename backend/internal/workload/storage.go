@@ -105,8 +105,10 @@ func pinVolumes(u *apiwrite.Unit, node *models.Node, workload *models.NodeWorklo
 	return nil
 }
 
+var optionsV2 = []string{"read_only", "pids_limit", "cap_add", "cap_drop", "no_new_privileges", "sysctls"}
+
 // ensureRevisionCapabilities is the capability check of DispatchWorkloadDeployment::prepare().
-func ensureRevisionCapabilities(u *apiwrite.Unit, key *crypt.Encrypter, node *models.Node, configuration *apiwrite.Map, revision *models.NodeWorkloadRevision) error {
+func ensureRevisionCapabilities(u *apiwrite.Unit, key *crypt.Encrypter, node *models.Node, workload *models.NodeWorkload, configuration *apiwrite.Map, revision *models.NodeWorkloadRevision) error {
 	ensure := func(capability string) error {
 		if supported, _ := clusternode.Supports(node, capability); !supported {
 			return refuse("Server %s does not support %s. Upgrade Sentinel and try again.", node.Name, capability)
@@ -146,16 +148,31 @@ func ensureRevisionCapabilities(u *apiwrite.Unit, key *crypt.Encrypter, node *mo
 			}
 		}
 	}
-	hasFiles := false
-	if list, _ := configuration.Get("file_mounts").([]any); len(list) > 0 {
-		hasFiles = true
-	}
+	hasFiles := !apiwrite.Blank(configuration.Get("file_mounts")) || !apiwrite.Blank(configuration.Get("files"))
 	if ca := child(configuration, "cluster_ca"); ca != nil && apiwrite.String(ca.Get("certificate")) != "" {
 		hasFiles = true
 	}
 	if hasFiles {
 		if err := ensure("workload.files.v1"); err != nil {
 			return err
+		}
+	}
+	options := child(configuration, "runtime_options")
+	for _, need := range []struct {
+		capability string
+		needed     bool
+	}{
+		{protocol.CapabilityWorkloadContainerSocket, !apiwrite.Blank(configuration.Get("container_socket_paths"))},
+		{protocol.CapabilityWorkloadUser, !apiwrite.Blank(configuration.Get("user"))},
+		{protocol.CapabilityWorkloadRuntimeOptions, options.Len() > 0},
+		{protocol.CapabilityWorkloadRuntimeOptionsV2, slices.ContainsFunc(options.Keys(), func(key string) bool { return slices.Contains(optionsV2, key) })},
+		// Without the search domain, the services of a stack cannot reach each other by their short names.
+		{protocol.CapabilityWorkloadDNSSearch, workload.NodeStackID != nil},
+	} {
+		if need.needed {
+			if err := ensure(need.capability); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

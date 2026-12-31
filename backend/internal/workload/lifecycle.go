@@ -311,25 +311,18 @@ func HasActiveOperation(ctx context.Context, s *apiwrite.Service, workload int64
 
 // Deletable refuses an application with a part that this version of Coolify cannot delete yet.
 func Deletable(ctx context.Context, workload *models.NodeWorkload) error {
-	var found []string
-	if workload.NodeStackID != nil {
-		found = append(found, "a stack")
-	}
 	previews, err := models.Exists[models.NodeWorkload](ctx, "preview_of_id=$1", workload.ID)
-	if err != nil {
-		return err
+	if err == nil && previews {
+		err = refuse("The resource uses preview deployments. This version of Coolify cannot delete that from a cluster yet.")
 	}
-	if previews {
-		found = append(found, "preview deployments")
-	}
-	if len(found) > 0 {
-		return refuse("The resource uses %s. This version of Coolify cannot delete that from a cluster yet.", strings.Join(found, ", "))
-	}
-	return nil
+	return err
 }
 
 // QueueDelete starts DeleteNodeWorkloadJob. The caller checks the level Delete.
 func QueueDelete(u *apiwrite.Unit, workload *models.NodeWorkload, requester int64, coolifyOnly, volumes bool) error {
+	if workload.NodeStackID != nil {
+		return refuse("This is a service of a stack. Remove it from the Compose file, or delete the stack.")
+	}
 	if err := Deletable(u.Ctx, workload); err != nil {
 		return err
 	}

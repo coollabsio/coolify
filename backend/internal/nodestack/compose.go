@@ -14,6 +14,7 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/isolation"
+	"app/internal/nodenetwork"
 	"app/internal/workload"
 )
 
@@ -128,8 +129,8 @@ func needs(keys []string, capability string) string {
 }
 
 func (d definition) unavailable(features Features, git *Git) string {
-	if !validServiceName(d.name, features.UnderscoreNames) {
-		if features.UnderscoreNames || !validServiceName(d.name, true) {
+	if !nodenetwork.ValidServiceName(d.name, features.UnderscoreNames) {
+		if features.UnderscoreNames || !nodenetwork.ValidServiceName(d.name, true) {
 			return "has a name that is not a DNS label (letters, digits, and -)"
 		}
 		return "has a name with _, which needs Sentinel with discovery.names.underscore.v1 on every server of the cluster"
@@ -226,19 +227,6 @@ func (f *File) AdminOnly() string {
 		}
 	}
 	return ""
-}
-
-var (
-	plainName      = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	underscoreName = regexp.MustCompile(`^[a-z0-9]([a-z0-9_-]{0,61}[a-z0-9])?$`)
-)
-
-// validServiceName checks that "<service>.<stack>.coolify.internal" works. Compose names often have "_".
-func validServiceName(name string, underscore bool) bool {
-	if underscore {
-		return underscoreName.MatchString(strings.ToLower(name))
-	}
-	return plainName.MatchString(strings.ToLower(name))
 }
 
 const (

@@ -25,7 +25,9 @@ import (
 const workloadClass = `App\Models\NodeWorkload`
 
 // The settings that a deployment has here. A revision with another one needs a part that does not exist yet.
-var knownSettings = []string{"command", "restart_policy", "resources", "volumes", "health_check", "file_mounts", "cluster_ca", "ssl", "database_config"}
+var knownSettings = []string{"command", "restart_policy", "resources", "volumes", "health_check", "file_mounts", "cluster_ca", "ssl", "database_config",
+	// Of the Compose file of a stack.
+	"files", "container_socket_paths", "user", "runtime_options"}
 
 // fileMount is a file mount of the workload.
 type fileMount struct {
@@ -121,7 +123,7 @@ func createRevision(u *apiwrite.Unit, workloadID int64, image string, configurat
 	if contents != nil {
 		contentValue = contents
 	}
-	return models.Create[models.NodeWorkloadRevision](u.Ctx, apiwrite.M("node_workload_id", workloadID, "configuration_hash", hash, "image", image,
+	return models.Create[models.NodeWorkloadRevision](u.Ctx, apiwrite.M("node_workload_id", workloadID, "configuration_hash", hash, "image", optional(image),
 		"configuration", configuration, "environment", environment, "secrets", secretValue, "file_contents", contentValue))
 }
 
@@ -320,7 +322,6 @@ func unsupported(ctx context.Context, key *crypt.Encrypter, workload *models.Nod
 			found = append(found, name)
 		}
 	}
-	add("a stack", workload.NodeStackID != nil)
 	add("a preview deployment", workload.PreviewOfID != nil)
 	add("custom Docker options", text(workload.CustomDockerRunOptions) != "")
 	add("custom labels", text(workload.CustomLabels) != "")
@@ -430,6 +431,20 @@ func volumeMounts(u *apiwrite.Unit, workload *models.NodeWorkload) ([]*apiwrite.
 		path := text(volume.MountPath)
 		list = append(list, apiwrite.M("volume_uuid", volume.UUID, "volume_name", podmanName(volume),
 			"container_path", path, "read_only", false))
+	}
+	if workload.NodeStackID != nil {
+		mounts, err := models.List[models.NodeVolumeMount](u.Ctx, "id", "node_workload_id=$1", workload.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, mount := range mounts {
+			volume, err := models.Find[models.NodeVolume](u.Ctx, mount.NodeVolumeID)
+			if err != nil {
+				return nil, err
+			}
+			list = append(list, apiwrite.M("volume_uuid", volume.UUID, "volume_name", podmanName(volume),
+				"container_path", mount.MountPath, "read_only", mount.ReadOnly))
+		}
 	}
 	slices.SortStableFunc(list, func(a, b *apiwrite.Map) int {
 		return strings.Compare(apiwrite.String(a.Get("container_path")), apiwrite.String(b.Get("container_path")))

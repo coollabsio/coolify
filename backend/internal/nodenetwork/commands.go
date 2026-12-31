@@ -49,6 +49,7 @@ type plan struct {
 	routes  []*controlv1.IngressRoute
 	allows  []allow                   // Connections from Caddy to the containers of the routes.
 	rules   []*controlv1.FirewallRule // Of the users.
+	stacks  []*controlv1.FirewallStackRule
 	ports   []PublishedPort
 	tls     *tls  // Nil without HTTPS.
 	refused error // The cluster uses something that this package cannot apply yet.
@@ -75,10 +76,18 @@ func (r *reconciler) plan(ctx context.Context) (p *plan, err error) {
 		if p.names, err = names(u.Ctx, cluster.ID); err != nil {
 			return err
 		}
+		stacks, err := stackNames(u.Ctx, cluster.ID, SupportsUnderscoreNames(p.members))
+		if err != nil {
+			return err
+		}
+		p.names = append(p.names, stacks...)
 		if len(p.names) > maxNames {
 			p.refuse("The cluster has more than 10,000 internal DNS names. Remove applications to apply the network.")
 		}
 		if p.blocked, err = blocked(u.Ctx, cluster.ID); err != nil {
+			return err
+		}
+		if p.stacks, err = stackRules(u.Ctx, cluster.ID); err != nil {
 			return err
 		}
 		if p.rules, err = clusterRules(u.Ctx, cluster.ID); err != nil {
@@ -109,9 +118,7 @@ func unsupported(ctx context.Context, cluster int64) (refused, err error) {
 		}
 		err = errors.Join(err, failed)
 	}
-	exists, failed := models.Exists[models.NodeStack](ctx, "node_cluster_id=$1", cluster)
-	check("stacks", exists, failed)
-	exists, failed = models.Exists[models.ClusterMove](ctx, "node_cluster_id=$1 AND forward_started_at IS NOT NULL AND forward_ended_at IS NULL", cluster)
+	exists, failed := models.Exists[models.ClusterMove](ctx, "node_cluster_id=$1 AND forward_started_at IS NOT NULL AND forward_ended_at IS NULL", cluster)
 	check("servers that forward moved domains", exists, failed)
 	if err == nil && len(found) > 0 {
 		refused = errors.New("The cluster has " + strings.Join(found, ", ") + ". This version of Coolify cannot apply them to a cluster network yet.")
@@ -243,8 +250,11 @@ func (p *plan) firewall(node *models.Node) step {
 	request.Rules, request.IngressProcessRules = p.firewallRules(node)
 	request.Rules = append(slices.Clone(p.rules), request.Rules...)
 	request.PublishedPorts = p.published(node)
-	if supported, _ := clusternode.Supports(node, protocol.CapabilityFirewallOutbound); supported {
+	if reports(node, protocol.CapabilityFirewallOutbound) {
 		request.OutboundBlockedIps = p.blocked
+	}
+	if reports(node, protocol.CapabilityFirewallStackRules) {
+		request.StackRules = p.stacks
 	}
 	return step{
 		command: &controlv1.Command{CommandType: protocol.CapabilityFirewallReconcile, Payload: &controlv1.Command_FirewallReconcile{FirewallReconcile: request}},

@@ -160,15 +160,7 @@ func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, input 
 				return err
 			}
 		}
-		now := u.Now()
-		if _, err := u.Tx.ExecContext(u.Ctx, "INSERT INTO node_workload_nodes (node_workload_id, node_id, instance, created_at, updated_at) VALUES ($1, $2, 1, $3, $3)",
-			workload.ID, node.ID, now); err != nil {
-			return err
-		}
-		if _, err := ensureAddress(u, node, &placement{Workload: workload.ID, Node: node.ID, Instance: 1}, mainSlot); err != nil {
-			return err
-		}
-		if _, err := ensureDNSName(u.Ctx, cluster.ID, workload); err != nil {
+		if err := Place(u, cluster.ID, workload.ID, node); err != nil {
 			return err
 		}
 		_, err = nodenetwork.Queue(u, cluster.ID)

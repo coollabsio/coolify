@@ -208,14 +208,6 @@ func revise(u *apiwrite.Unit, latest *models.NodeWorkloadRevision, image string,
 	if err != nil {
 		return err
 	}
-	environment, err := openMap(u.Crypt, latest.Environment)
-	if err != nil {
-		return err
-	}
-	secrets, err := openMap(u.Crypt, latest.Secrets)
-	if err != nil {
-		return err
-	}
 	// An image with a tag and a digest shows only the digest. An unchanged form keeps both.
 	name, tag := splitImage(text(latest.Image))
 	if newName, newTag := splitImage(image); name == newName && tag == newTag {
@@ -233,8 +225,7 @@ func revise(u *apiwrite.Unit, latest *models.NodeWorkloadRevision, image string,
 		}
 		configuration.Set("command", list)
 	}
-	_, err = createRevision(u, latest.NodeWorkloadID, image, configuration, environment, secrets)
-	return err
+	return Revise(u, latest, image, configuration)
 }
 
 func arguments(configuration *apiwrite.Map) []string {

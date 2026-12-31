@@ -18,7 +18,7 @@ const buildGroup = "build:"
 // does not change the deployment.
 func notifyEnd(u *apiwrite.Unit, operation *models.NodeOperation) {
 	group := text(operation.NotificationGroup)
-	if group == "" || operation.NotifiedAt != nil || operation.NodeWorkloadID == nil || !clusternode.Final(operation.Status) || operation.Status == clusternode.Cancelled {
+	if group == "" || strings.HasPrefix(group, StackGroup) || operation.NotifiedAt != nil || operation.NodeWorkloadID == nil || !clusternode.Final(operation.Status) || operation.Status == clusternode.Cancelled {
 		return
 	}
 	notifyTeam(u, func() error {

@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/isolation"
 	"app/internal/registrylogins"
 	"app/models"
 	"github.com/coollabsio/sentinel/protocol/controlv1"
@@ -43,6 +44,13 @@ func (set *desiredSet) loadLabels(u *apiwrite.Unit) error {
 			names[1] = environment.UUID
 		}
 		set.locations[e.workload.ID] = names
+		if e.workload.NodeStackID != nil {
+			stack, err := models.Find[models.NodeStack](u.Ctx, *e.workload.NodeStackID)
+			if err != nil {
+				return err
+			}
+			set.search[e.workload.ID] = stack.DNSLabel + ".coolify.internal"
+		}
 	}
 	return nil
 }
@@ -94,6 +102,18 @@ func (set *desiredSet) containerFiles(e *entry, mounts []*controlv1.WorkloadVolu
 			files = append(files, &controlv1.WorkloadFile{
 				Path: path, Content: content, Mode: apiwrite.String(mount.Get("mode")), Directory: apiwrite.Bool(mount.Get("directory")),
 			})
+		}
+	}
+	stackFiles, _ := e.configuration.Get("files").([]any)
+	for _, item := range stackFiles {
+		file, _ := item.(*apiwrite.Map)
+		content, err := base64.StdEncoding.DecodeString(apiwrite.String(file.Get("content_base64")))
+		if err != nil {
+			return nil, err
+		}
+		path := apiwrite.String(file.Get("path"))
+		if !slices.ContainsFunc(files, func(own *controlv1.WorkloadFile) bool { return own.Path == path }) { // The one of the user wins.
+			files = append(files, &controlv1.WorkloadFile{Path: path, Content: content, Mode: apiwrite.String(file.Get("mode")), Directory: apiwrite.Bool(file.Get("directory"))})
 		}
 	}
 	if ca := child(e.configuration, "cluster_ca"); ca != nil {
@@ -201,6 +221,12 @@ func (set *desiredSet) container(e *entry, login *registrylogins.Secret) (*contr
 			})
 		}
 	}
+	request.ContainerSocketPaths = isolation.Strings(e.configuration.Get("container_socket_paths"))
+	request.User = apiwrite.String(e.configuration.Get("user"))
+	if domain := set.search[e.workload.ID]; domain != "" {
+		request.DnsSearch = []string{domain}
+	}
+	runtimeOptions(request, child(e.configuration, "runtime_options"))
 	files, err := set.containerFiles(e, request.Mounts)
 	if err != nil {
 		return nil, err
@@ -221,7 +247,39 @@ func (set *desiredSet) container(e *entry, login *registrylogins.Secret) (*contr
 	return request, nil
 }
 
-func limit[N float64 | uint64](resources *apiwrite.Map, name string) *N {
+// runtimeOptions sets the options of workload.runtime_options.v1 and v2.
+func runtimeOptions(request *controlv1.WorkloadDeployRequest, options *apiwrite.Map) {
+	if options == nil {
+		return
+	}
+	each := func(key string, add func(*apiwrite.Map)) {
+		list, _ := options.Get(key).([]any)
+		for _, item := range list {
+			if option, ok := item.(*apiwrite.Map); ok {
+				add(option)
+			}
+		}
+	}
+	request.ShmSizeBytes, request.StopTimeoutSeconds = limit[uint64](options, "shm_size_bytes"), limit[uint32](options, "stop_timeout_seconds")
+	request.Tty, request.StdinOpen = apiwrite.Bool(options.Get("tty")), apiwrite.Bool(options.Get("stdin_open"))
+	request.ReadOnly, request.NoNewPrivileges = apiwrite.Bool(options.Get("read_only")), apiwrite.Bool(options.Get("no_new_privileges"))
+	request.CapAdd, request.CapDrop = isolation.Strings(options.Get("cap_add")), isolation.Strings(options.Get("cap_drop"))
+	if options.Has("pids_limit") {
+		pids := apiwrite.Int(options.Get("pids_limit"))
+		request.PidsLimit = &pids
+	}
+	each("ulimits", func(ulimit *apiwrite.Map) {
+		request.Ulimits = append(request.Ulimits, &controlv1.WorkloadUlimit{Name: apiwrite.String(ulimit.Get("name")), Soft: apiwrite.Int(ulimit.Get("soft")), Hard: apiwrite.Int(ulimit.Get("hard"))})
+	})
+	each("tmpfs", func(tmpfs *apiwrite.Map) {
+		request.Tmpfs = append(request.Tmpfs, &controlv1.WorkloadTmpfs{Path: apiwrite.String(tmpfs.Get("path")), SizeBytes: uint64(apiwrite.Int(tmpfs.Get("size_bytes")))})
+	})
+	each("sysctls", func(sysctl *apiwrite.Map) {
+		request.Sysctls = append(request.Sysctls, &controlv1.WorkloadSysctl{Name: apiwrite.String(sysctl.Get("name")), Value: apiwrite.String(sysctl.Get("value"))})
+	})
+}
+
+func limit[N float64 | uint32 | uint64](resources *apiwrite.Map, name string) *N {
 	value := apiwrite.Float(resources.Get(name))
 	if value <= 0 {
 		return nil

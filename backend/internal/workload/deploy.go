@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"time"
 
 	"app/internal/apiwrite"
@@ -34,6 +35,11 @@ type Deployment struct {
 // The caller loads the workload with the team of the user and checks clusternode.AllowsWorkload with the level Deploy. requester is
 // the user. Errors for the user are a *Refusal.
 func Deploy(ctx context.Context, s *apiwrite.Service, link nodelink.Link, workload int64, requester *int64) (*Deployment, error) {
+	return DeployIn(ctx, s, link, workload, requester, "")
+}
+
+// DeployIn is Deploy for a notification group. It takes over a running deployment of the same revision.
+func DeployIn(ctx context.Context, s *apiwrite.Service, link nodelink.Link, workload int64, requester *int64, group string) (*Deployment, error) {
 	var image string
 	var login *registrylogins.Secret
 	pull := "newer"
@@ -86,7 +92,7 @@ func Deploy(ctx context.Context, s *apiwrite.Service, link nodelink.Link, worklo
 	}
 	var deployment *Deployment
 	err = s.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		deployment, err = queueDeployment(u, s.Crypt, request{workload: workload, requester: requester, pull: pull, image: info})
+		deployment, err = queueDeployment(u, s.Crypt, request{workload: workload, requester: requester, pull: pull, image: info, group: group})
 		return err
 	})
 	return deployment, err
@@ -161,6 +167,9 @@ func queueDeployment(u *apiwrite.Unit, key *crypt.Encrypter, r request) (*Deploy
 	if err != nil {
 		return nil, err
 	}
+	if err := mayDeploy(u, workload, configuration, r.requester); err != nil {
+		return nil, err
+	}
 	if supported, _ := clusternode.Supports(node, resourcesCapability); !supported && !apiwrite.Blank(configuration.Get("resources")) {
 		return nil, refuse("This server does not support workload resource settings. Upgrade Sentinel and try again.")
 	}
@@ -171,6 +180,11 @@ func queueDeployment(u *apiwrite.Unit, key *crypt.Encrypter, r request) (*Deploy
 	}
 	if active != nil {
 		if active.NodeWorkloadRevisionID != nil && *active.NodeWorkloadRevisionID == revision.ID && active.CommandType == deployCommand {
+			if strings.HasPrefix(r.group, StackGroup) {
+				if err := models.Update(u.Ctx, active, apiwrite.M("notification_group", r.group)); err != nil {
+					return nil, err
+				}
+			}
 			return &Deployment{Operation: active}, nil
 		}
 		// Only the newest request waits. The first request of a revision keeps its user.
@@ -237,6 +251,11 @@ func finish(u *apiwrite.Unit, id int64, to string, columns *apiwrite.Map) error 
 		return err
 	}
 	notifyEnd(u, operation)
+	if operation.NodeWorkloadID != nil {
+		if err := ContinueStack(u, *operation.NodeWorkloadID); err != nil {
+			return err
+		}
+	}
 	pending := object(operation.PendingDeployment)
 	revision := apiwrite.Int(pending.Get("revision_id"))
 	if revision == 0 || operation.NodeWorkloadID == nil {
@@ -439,7 +458,7 @@ func prepare(u *apiwrite.Unit, key *crypt.Encrypter, cluster *models.NodeCluster
 	if err != nil {
 		return setChange{}, err
 	}
-	if err := ensureRevisionCapabilities(u, key, node, configuration, revision); err != nil {
+	if err := ensureRevisionCapabilities(u, key, node, workload, configuration, revision); err != nil {
 		return setChange{}, err
 	}
 	if err := pinVolumes(u, node, workload, configuration); err != nil {
@@ -471,8 +490,9 @@ func prepare(u *apiwrite.Unit, key *crypt.Encrypter, cluster *models.NodeCluster
 		if networkRevision, err = nodenetwork.Queue(u, cluster.ID); err != nil {
 			return setChange{}, err
 		}
-		if !address || workload.IsOutboundEnabled && len(nodenetwork.Routes(workload)) == 0 {
-			// Only the firewall must know a new address before the container starts: to block it, or to let the ingress reach it.
+		if workload.NodeStackID == nil && (!address || workload.IsOutboundEnabled && len(nodenetwork.Routes(workload)) == 0) {
+			// Only the firewall must know a new address before the container starts: to block it, or to let the ingress reach it. The other
+			// services of a stack call a new container at once, by its name.
 			networkRevision = 0
 		}
 	}

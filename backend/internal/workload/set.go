@@ -52,6 +52,7 @@ type desiredSet struct {
 	hash      string
 	instance  string // instance_uuid
 	locations map[int64][2]string
+	search    map[int64]string // The search domain of a stack service.
 }
 
 // loadSet reads the set under the lock of the Node, deletes the entries of placements that are gone, and stores new entry hashes.
@@ -90,7 +91,7 @@ func loadSet(u *apiwrite.Unit, key *crypt.Encrypter, node *models.Node) (*desire
 		}
 	}
 
-	set := &desiredSet{key: key, node: node, locations: map[int64][2]string{}}
+	set := &desiredSet{key: key, node: node, locations: map[int64][2]string{}, search: map[int64]string{}}
 	for _, row := range rows {
 		e := &entry{row: row, workload: workloads[row.NodeWorkloadID], revision: revisions[row.NodeWorkloadRevisionID]}
 		if at := slices.IndexFunc(placed, func(p *placement) bool { return p.Workload == row.NodeWorkloadID && p.Instance == row.Instance }); at >= 0 {
@@ -148,8 +149,7 @@ func loadSet(u *apiwrite.Unit, key *crypt.Encrypter, node *models.Node) (*desire
 }
 
 func (e *entry) isComplete(key *crypt.Encrypter) (bool, error) {
-	w := e.workload
-	if w.NodeStackID != nil || text(e.revision.Image) == "" {
+	if text(e.revision.Image) == "" {
 		return false, nil
 	}
 	for _, name := range e.configuration.Keys() {

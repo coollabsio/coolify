@@ -1,12 +1,10 @@
 package workload
 
 import (
-	"errors"
 	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/compose"
@@ -61,8 +59,7 @@ type SettingsChange struct {
 //
 // It commits what the caller wrote before. The caller checks that the user may change the application.
 func SaveIngress(u *apiwrite.Unit, id int64, change SettingsChange) error {
-	// One writer at a time, so that two applications cannot get the same domain.
-	err := u.Block("node-workload-domains", 30*time.Second, 10*time.Second, func() error {
+	return LockDomains(u, func() error {
 		workload, err := models.Lock[models.NodeWorkload](u.Ctx, id)
 		if err != nil {
 			return err
@@ -102,18 +99,20 @@ func SaveIngress(u *apiwrite.Unit, id int64, change SettingsChange) error {
 				return err
 			}
 		}
+		previous := nodenetwork.Routes(workload)
 		if err := models.Update(u.Ctx, workload, values); err != nil {
 			return err
+		}
+		if change.Domains != nil && workload.NodeStackID != nil {
+			if err := OnStackDomains(u, workload, previous); err != nil {
+				return err
+			}
 		}
 		if slices.EqualFunc(before, nodenetwork.Served(workload), func(a, b *controlv1.IngressRoute) bool { return proto.Equal(a, b) }) {
 			return nil
 		}
 		return queueNetworks(u, id)
 	})
-	if errors.Is(err, apiwrite.ErrLockTimeout) {
-		return refuse("Another change of domains is in progress. Try again in a few seconds.")
-	}
-	return err
 }
 
 var errGone = &Refusal{Message: "The resource no longer exists."}
@@ -148,8 +147,12 @@ func queueNetworks(u *apiwrite.Unit, workload int64) error {
 }
 
 func currentDomains(workload *models.NodeWorkload) []Domain {
+	return toDomains(nodenetwork.Routes(workload))
+}
+
+func toDomains(routes []nodenetwork.Route) []Domain {
 	list := []Domain{}
-	for _, route := range nodenetwork.Routes(workload) {
+	for _, route := range routes {
 		list = append(list, Domain{Scheme: route.Scheme, Host: route.Host, Port: strconv.FormatInt(route.Port, 10), Path: route.Path, NoIndex: route.NoIndex})
 	}
 	return list
