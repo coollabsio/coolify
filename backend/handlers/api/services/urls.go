@@ -61,8 +61,7 @@ func (r *refusal) reply() (int, *apiwrite.Map) {
 	return 409, conflictReply(r.conflicts)
 }
 
-// applyURLs is applyServiceUrls(). Containers before a refused one keep their
-// new domains, so the caller decides whether the transaction stays.
+// A refusal must roll back the service and any URLs already saved in this request.
 func applyURLs(c *apiwrite.Call, service *apiwrite.Record, in apiwrite.Input) (*refusal, error) {
 	items := phpvalue.Items(in.Get("urls"))
 	force := in.Boolean("force_domain_override", false)
