@@ -34,6 +34,12 @@
     let cancelUpload: (() => void) | null = null;
 
     const usesServerFile = $derived(form.canUseServerFile && form.nodeSupportsHostFile);
+    const restoreActions = $derived([
+        form.isPostgres && dumpAll
+            ? 'All databases and roles in the backup are restored on this database server.'
+            : 'The backup is imported into this running database.',
+        'Data in the backup can replace the current data.',
+    ]);
 
     async function upload(file: File): Promise<void> {
         if (uploading) {
@@ -199,7 +205,7 @@
                                 {#snippet serverActions()}
                                     <div class="shrink-0">
                                         <ModalConfirmation title="Restore Database from Server File?" buttonTitle="Restore from server file"
-                                            isErrorButton disabled={form.importActive} onsubmit={(payload) => start('server', payload)} />
+                                            isErrorButton actions={restoreActions} disabled={form.importActive} onsubmit={(payload) => start('server', payload)} />
                                     </div>
                                 {/snippet}
                                 {@render fileCard(serverPath, `${serverFileSize} · on the server`, serverActions)}
@@ -225,7 +231,7 @@
                             {#snippet uploadActions()}
                                 <div class="flex shrink-0 gap-2">
                                     <Button onclick={discardUpload} disabled={form.importActive} loading={busy === 'discard'}>Remove</Button>
-                                    <ModalConfirmation title="Restore Database from File?" buttonTitle="Restore from file" isErrorButton
+                                    <ModalConfirmation title="Restore Database from File?" buttonTitle="Restore from file" isErrorButton actions={restoreActions}
                                         disabled={form.importActive} onsubmit={(payload) => start('upload', payload)} />
                                 </div>
                             {/snippet}
@@ -249,7 +255,7 @@
                             {#if s3FileSize}
                                 {#snippet s3Actions()}
                                     <div class="shrink-0">
-                                        <ModalConfirmation title="Restore Database from Storage?" buttonTitle="Restore from storage" isErrorButton
+                                        <ModalConfirmation title="Restore Database from Storage?" buttonTitle="Restore from storage" isErrorButton actions={restoreActions}
                                             disabled={form.importActive} onsubmit={(payload) => start('s3', payload)} />
                                     </div>
                                 {/snippet}
