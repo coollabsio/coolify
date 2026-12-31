@@ -36,6 +36,20 @@ func ReadSettings(u *apiwrite.Unit, w *models.NodeWorkload) (Settings, error) {
 		PushTag: text(w.DockerRegistryImageTag), RegistryCredentialUUID: credential, StartCommand: workload.JoinCommand(stored.Command)}, err
 }
 
+// DeploymentSettings are the webhook deployment settings of an application.
+type DeploymentSettings struct {
+	AutoDeploy, CancelQueued, CancelBuilding bool
+}
+
+// SaveDeploymentSettings stores the webhook deployment settings. Stopping a building deployment also cancels queued ones.
+func SaveDeploymentSettings(u *apiwrite.Unit, w *models.NodeWorkload, settings DeploymentSettings) error {
+	return models.Update(u.Ctx, w, apiwrite.M(
+		"is_auto_deploy_enabled", settings.AutoDeploy,
+		"is_auto_cancel_queued_deployments_enabled", settings.CancelQueued || settings.CancelBuilding,
+		"is_auto_cancel_building_deployments_enabled", settings.CancelBuilding,
+	))
+}
+
 // BuildPacks are the ways to build a Git repository, as options of a form.
 func BuildPacks() []inertia.Props {
 	return []inertia.Props{inertia.P("value", Railpack, "label", "Railpack"), inertia.P("value", Static, "label", "Static"),

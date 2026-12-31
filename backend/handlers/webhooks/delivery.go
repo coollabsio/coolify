@@ -173,23 +173,39 @@ func refuseManual() (*apiwrite.Response, error) {
 	return apiwrite.JSON(http.StatusOK, []any{status("failed", neutralMessage)})
 }
 
-func manualSecret(provider string, app *models.Application) *models.Secret {
-	switch provider {
-	case "github":
-		return app.ManualWebhookSecretGitHub
-	case "gitlab":
-		return app.ManualWebhookSecretGitLab
-	case "bitbucket":
-		return app.ManualWebhookSecretBitbucket
+func manualSecret[T *models.Application | *models.NodeWorkload](provider string, owner T) *models.Secret {
+	pick := func(github, gitlab, bitbucket, gitea *models.Secret) *models.Secret {
+		switch provider {
+		case "github":
+			return github
+		case "gitlab":
+			return gitlab
+		case "bitbucket":
+			return bitbucket
+		}
+		return gitea
 	}
-	return app.ManualWebhookSecretGitea
+	switch owner := any(owner).(type) {
+	case *models.Application:
+		return pick(owner.ManualWebhookSecretGitHub, owner.ManualWebhookSecretGitLab, owner.ManualWebhookSecretBitbucket, owner.ManualWebhookSecretGitea)
+	case *models.NodeWorkload:
+		return pick(owner.ManualWebhookSecretGitHub, owner.ManualWebhookSecretGitLab, owner.ManualWebhookSecretBitbucket, owner.ManualWebhookSecretGitea)
+	}
+	return nil
 }
 
-// checkSecret checks the secret of one application for a manual webhook. It
-// reports false after it recorded the failure.
-func (d *delivery) checkSecret(provider string, app *models.Application, more *apiwrite.Map, verify func(secret string) (reason string)) (bool, error) {
-	secret := manualSecret(provider, app).Text(d.Crypt)
-	context := apiwrite.M("application_uuid", app.UUID, "application_name", app.Name)
+// checkSecret checks the secret of one application or cluster application for a
+// manual webhook. It reports false after it recorded the failure.
+func (d *delivery) checkSecret[T *models.Application | *models.NodeWorkload](provider string, owner T, more *apiwrite.Map, verify func(secret string) (reason string)) (bool, error) {
+	var uuid, name, prefix string
+	switch owner := any(owner).(type) {
+	case *models.Application:
+		uuid, name, prefix = owner.UUID, owner.Name, "application"
+	case *models.NodeWorkload:
+		uuid, name, prefix = owner.UUID, owner.Name, "workload"
+	}
+	secret := manualSecret(provider, owner).Text(d.Crypt)
+	context := apiwrite.M(prefix+"_uuid", uuid, prefix+"_name", name)
 	for _, key := range more.Keys() {
 		context.Set(key, more.Get(key))
 	}
@@ -198,7 +214,7 @@ func (d *delivery) checkSecret(provider string, app *models.Application, more *a
 		return false, d.WebhookFailure(provider, "webhook_secret_missing", context)
 	}
 	// A locked application is refused before its secret is compared, so the reply does not tell whether the guess was right.
-	key := d.failureKey(provider, app, secret)
+	key := d.failureKey(provider, uuid, secret)
 	if locked, err := d.locked(key); err != nil || locked {
 		d.replies = append(d.replies, failedCheck{key, true})
 		return false, err
@@ -210,7 +226,10 @@ func (d *delivery) checkSecret(provider string, app *models.Application, more *a
 		d.replies = append(d.replies, failedCheck{key: key})
 		return false, d.WebhookFailure(provider, reason, context)
 	}
-	return true, d.recordWebhook("application", app.UUID)
+	if _, ok := any(owner).(*models.Application); ok {
+		return true, d.recordWebhook("application", uuid)
+	}
+	return true, nil
 }
 
 // manualReply is manualWebhookResponse(). Failures count only when no

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"app/handlers/api/clusterapplications"
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/deployresource"
@@ -105,6 +106,17 @@ func deployUUIDs(c *apiwrite.Call, uuids []string, o deployresource.Options) (*a
 			return nil, err
 		}
 		if target == nil {
+			message, deployment, found, err := clusterapplications.DeployByUUID(c, uuid, o.PullRequest, o.Tag != nil)
+			if err != nil {
+				return nil, err
+			}
+			if found {
+				shown := apiwrite.M("message", message, "resource_uuid", uuid)
+				if deployment != nil {
+					shown.Set("deployment_uuid", deployment)
+				}
+				deployments = append(deployments, shown)
+			}
 			continue
 		}
 		result, err := deployresource.Deploy(c, target, o)

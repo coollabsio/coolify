@@ -31,6 +31,8 @@ const (
 	healthRoute      = "project.cluster-application.healthcheck"
 	gitRoute         = "project.cluster-application.git-source"
 	limitsRoute      = "project.cluster-application.resource-limits"
+	advancedRoute    = "project.cluster-application.advanced"
+	webhooksRoute    = "project.cluster-application.webhooks"
 )
 
 // page is one request for an application, in the transaction that loaded it.
@@ -161,6 +163,8 @@ var sections = map[string]section{
 	healthRoute:      {"Healthcheck", "HealthCheck", (*page).healthcheck},
 	gitRoute:         {"Git Source", "ClusterGitSource", (*page).gitSource},
 	limitsRoute:      {"Resource Limits", "ClusterResourceLimits", (*page).resources},
+	advancedRoute:    {"Advanced", "ClusterAdvanced", (*page).advanced},
+	webhooksRoute:    {"Webhooks", "Webhooks", (*page).webhooks},
 }
 
 // Show is the handler of every page.

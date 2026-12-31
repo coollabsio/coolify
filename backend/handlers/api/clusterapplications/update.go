@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/gitevents"
 	"app/internal/nodebuild"
 	"app/internal/phpvalue"
 	"app/internal/workload"
@@ -23,8 +24,7 @@ var updateFields = []string{
 
 var unsupportedUpdate = []string{
 	"custom_docker_run_options", "custom_labels", "is_gpu_enabled", "gpu_count", "gpu_device_ids",
-	"pre_deployment_command", "post_deployment_command", "deployment_command_timeout", "watch_paths",
-	"is_git_submodules_enabled", "is_git_lfs_enabled", "is_git_shallow_clone_enabled", "replicas", "selected_server_uuids",
+	"pre_deployment_command", "post_deployment_command", "deployment_command_timeout", "replicas", "selected_server_uuids",
 }
 
 var (
@@ -128,6 +128,8 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		apiwrite.F("start_command", "string|nullable"), apiwrite.F("registry_credential_uuid", "string|nullable"),
 		apiwrite.F("is_auto_deploy_enabled", "boolean"), apiwrite.F("is_auto_cancel_queued_deployments_enabled", "boolean"),
 		apiwrite.F("is_auto_cancel_building_deployments_enabled", "boolean"),
+		apiwrite.F("watch_paths", "string|nullable"), apiwrite.F("is_git_submodules_enabled", "boolean"),
+		apiwrite.F("is_git_lfs_enabled", "boolean"), apiwrite.F("is_git_shallow_clone_enabled", "boolean"),
 		apiwrite.F("git_source", "in:public,github-app,gitlab-app,gitea-app,deploy-key"), apiwrite.F("git_source_uuid", "string|nullable"),
 	}
 	for _, field := range append([]string{"git_repository", "git_branch", "build_pack", "dockerfile"}, "git_commit_sha", "base_directory", "dockerfile_location", "publish_directory") {
@@ -217,6 +219,37 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, actionError(err)
 		}
 	}
+	gitOptions := []string{"is_git_submodules_enabled", "is_git_lfs_enabled", "is_git_shallow_clone_enabled"}
+	if hasAny(in, gitOptions) {
+		if !nodebuild.UsesGit(found.SourceType) {
+			errs := apiwrite.NewErrors()
+			errs.Add(gitOptions[0], "This application has no Git repository.")
+			return nil, apiwrite.Invalid(errs)
+		}
+		changes := apiwrite.M()
+		for _, field := range gitOptions {
+			if in.Has(field) {
+				changes.Set(field, in.Boolean(field, false))
+			}
+		}
+		if err := models.Update(c.Ctx, found, changes); err != nil {
+			return nil, err
+		}
+	}
+	if in.Has("watch_paths") {
+		if errs := in.Validate(nil, apiwrite.F("watch_paths", "nullable|string|max:65535")); errs.Any() {
+			return nil, apiwrite.Invalid(errs)
+		}
+		if !nodebuild.UsesGit(found.SourceType) {
+			errs := apiwrite.NewErrors()
+			errs.Add("watch_paths", "Only a Git application has watch paths.")
+			return nil, apiwrite.Invalid(errs)
+		}
+		normalized := gitevents.NormalizeWatchPaths(in.Text("watch_paths"))
+		if err := models.Update(c.Ctx, found, apiwrite.M("watch_paths", phpvalue.OrNil(normalized))); err != nil {
+			return nil, err
+		}
+	}
 	if hasAny(in, []string{"is_auto_deploy_enabled", "is_auto_cancel_queued_deployments_enabled", "is_auto_cancel_building_deployments_enabled"}) {
 		autoDeploy := found.IsAutoDeployEnabled
 		if in.Has("is_auto_deploy_enabled") {
@@ -230,11 +263,9 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if in.Has("is_auto_cancel_building_deployments_enabled") {
 			autoCancelBuilding = in.Boolean("is_auto_cancel_building_deployments_enabled", autoCancelBuilding)
 		}
-		if err := models.Update(c.Ctx, found, apiwrite.M(
-			"is_auto_deploy_enabled", autoDeploy,
-			"is_auto_cancel_queued_deployments_enabled", autoCancelQueued || autoCancelBuilding,
-			"is_auto_cancel_building_deployments_enabled", autoCancelBuilding,
-		)); err != nil {
+		if err := nodebuild.SaveDeploymentSettings(c.Unit, found, nodebuild.DeploymentSettings{
+			AutoDeploy: autoDeploy, CancelQueued: autoCancelQueued, CancelBuilding: autoCancelBuilding,
+		}); err != nil {
 			return nil, err
 		}
 	}

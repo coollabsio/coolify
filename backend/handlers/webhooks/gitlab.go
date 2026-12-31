@@ -63,7 +63,7 @@ func gitlab(d *delivery) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	if event == "push" {
-		return d.appPush("gitlab", &gitSource{gitlabApp, source.ID}, project, "project.path_with_namespace")
+		return d.appPush("gitlab", &gitSource{class: gitlabApp, id: source.ID, htmlURL: source.HTMLURL}, project, "project.path_with_namespace")
 	}
 	head, base := gitevents.Text(d.payload.get("object_attributes.source_branch")), gitevents.Text(d.payload.get("object_attributes.target_branch"))
 	if !apiwrite.Bool(head) || !apiwrite.Bool(base) {
@@ -178,6 +178,10 @@ func (d *delivery) appPush(provider string, source *gitSource, project int64, na
 	}
 	files, known := d.payload.changedFiles()
 	skip := gitevents.SkipsDeploy(commitMessages(d.payload.get("commits")))
+	clusterFiles, clusterKnown := clusterPushChangedFiles(provider, d.payload)
+	if err := d.startSourceAppClusterBuilds(provider, source.id, source.htmlURL, gitevents.Text(d.payload.get(namePath)), branch, commit, skip, clusterFiles, clusterKnown); err != nil {
+		return nil, err
+	}
 	for _, app := range apps {
 		t, err := d.target(app)
 		if err != nil {
@@ -299,9 +303,11 @@ func gitlabManual(d *delivery) (*apiwrite.Response, error) {
 	if name == "" {
 		return list("failed", "Nothing to do. Invalid repository.")
 	}
+	matches := func(secret string) bool { return equal(secret, token) }
+	check := signedWith(matches)
 	where, args := "git_branch=$1", []any{push.branch}
 	if event == "push" {
-		if err := d.beginConfigPush(nil, []any{name}, push.branch, push.commit, func(secret string) bool { return equal(secret, token) }); err != nil {
+		if err := d.beginConfigPush(nil, []any{name}, push.branch, push.commit, matches); err != nil {
 			return nil, err
 		}
 	} else if args[0] = base; slices.Contains(gitlabCloses, mr.action) {
@@ -311,11 +317,19 @@ func gitlabManual(d *delivery) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	if event == "push" {
+		if err := d.startManualClusterBuilds("gitlab", name, push.branch, push.commit, push.skip, check); err != nil {
+			return nil, err
+		}
+	}
 	if len(apps) == 0 {
+		if event == "push" {
+			return d.clusterOnlyManualResponse("token:" + token)
+		}
 		return refuseManual()
 	}
 	for _, app := range apps {
-		ok, err := d.checkSecret("gitlab", app, apiwrite.M("repository", name, "event", event), signedWith(func(secret string) bool { return equal(secret, token) }))
+		ok, err := d.checkSecret("gitlab", app, apiwrite.M("repository", name, "event", event), check)
 		if err != nil {
 			return nil, err
 		}

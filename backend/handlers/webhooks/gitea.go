@@ -57,7 +57,7 @@ func gitea(d *delivery) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	if event == "push" {
-		return d.appPush("gitea", &gitSource{giteaApp, source.ID}, repository, "repository.full_name")
+		return d.appPush("gitea", &gitSource{class: giteaApp, id: source.ID, htmlURL: source.HTMLURL}, repository, "repository.full_name")
 	}
 	base := gitevents.Text(d.payload.get("pull_request.base.ref"))
 	if !apiwrite.Bool(gitevents.Text(d.payload.get("pull_request.head.ref"))) || !apiwrite.Bool(base) {
@@ -147,6 +147,7 @@ func giteaManual(d *delivery) (*apiwrite.Response, error) {
 		return say("Nothing to do. Invalid repository.")
 	}
 	verify := func(secret string) bool { return equal(sign(d.body, secret), signature) }
+	check := signedWith(verify)
 	where, args := "git_branch=$1", []any{branch}
 	if event == "push" {
 		if err := d.beginConfigPush(nil, []any{name}, branch, push.commit, verify); err != nil {
@@ -159,11 +160,19 @@ func giteaManual(d *delivery) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	if event == "push" {
+		if err := d.startManualClusterBuilds("gitea", name, branch, push.commit, push.skip, check); err != nil {
+			return nil, err
+		}
+	}
 	if len(apps) == 0 {
+		if event == "push" {
+			return d.clusterOnlyManualResponse(d.attempt(signature))
+		}
 		return refuseManual()
 	}
 	for _, app := range apps {
-		ok, err := d.checkSecret("gitea", app, apiwrite.M("repository", name, "event", event), signedWith(verify))
+		ok, err := d.checkSecret("gitea", app, apiwrite.M("repository", name, "event", event), check)
 		if err != nil {
 			return nil, err
 		}

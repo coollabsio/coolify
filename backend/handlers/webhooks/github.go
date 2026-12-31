@@ -128,6 +128,7 @@ func githubManual(d *delivery) (*apiwrite.Response, error) {
 		return say("Nothing to do. Invalid repository.")
 	}
 	verify := func(secret string) bool { return equal(sign(d.body, secret), signature) }
+	check := signedWith(verify)
 	where, args := "git_branch=$1", []any{push.branch}
 	if event == "push" {
 		if err := d.beginConfigPush(nil, []any{name}, push.branch, push.commit, verify); err != nil {
@@ -140,7 +141,15 @@ func githubManual(d *delivery) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	if event == "push" {
+		if err := d.startManualClusterBuilds("github", name, push.branch, push.commit, push.skip, check); err != nil {
+			return nil, err
+		}
+	}
 	if len(apps) == 0 {
+		if event == "push" {
+			return d.clusterOnlyManualResponse(d.attempt(signature))
+		}
 		return refuseManual()
 	}
 	targets, err := d.byServer(apps)
@@ -149,7 +158,7 @@ func githubManual(d *delivery) (*apiwrite.Response, error) {
 	}
 	for _, t := range targets {
 		app := t.app
-		ok, err := d.checkSecret("github", app, apiwrite.M("repository", name, "mode", "manual"), signedWith(verify))
+		ok, err := d.checkSecret("github", app, apiwrite.M("repository", name, "mode", "manual"), check)
 		if err != nil {
 			return nil, err
 		}
@@ -258,13 +267,15 @@ func github(d *delivery) (*apiwrite.Response, error) {
 		return say("Nothing to do. No id or branch found.")
 	}
 	branch, where, args := push.branch, " AND git_branch=$4", []any{repository, source.ID, githubApp, push.branch}
+	var compared func() ([]string, bool, error)
 	if event == "push" {
 		if d.payload.deletesBranch() {
 			return say("Nothing to do. Branch deleted.")
 		}
-		if err := d.beginConfigPush(&gitSource{githubApp, source.ID}, []any{d.payload.get("repository.full_name")}, push.branch, push.commit, nil); err != nil {
+		if err := d.beginConfigPush(&gitSource{class: githubApp, id: source.ID}, []any{d.payload.get("repository.full_name")}, push.branch, push.commit, nil); err != nil {
 			return nil, err
 		}
+		compared = d.comparedOnce(source.ID, name)
 	} else {
 		branch, args[3] = pr.base, pr.base
 		if !pr.fork && slices.Contains([]string{"opened", "synchronize", "reopened"}, pr.action) && apiwrite.Bool(pr.base) {
@@ -282,11 +293,20 @@ func github(d *delivery) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
+	if event == "push" {
+		if err := d.startGithubAppClusterBuilds(source, name, push.branch, push.commit, push.skip, compared); err != nil {
+			return nil, err
+		}
+	}
 	if len(apps) == 0 {
+		if event == "push" && len(d.replies) > 0 {
+			return d.sendReplies()
+		}
 		return say("Nothing to do. No applications found with branch '" + branch + "'.")
 	}
 	if event == "push" && slices.ContainsFunc(apps, func(app *models.Application) bool { return !apiwrite.Blank(phpvalue.OrEmpty(app.WatchPaths)) }) {
-		if files, known, err := d.comparedFiles(source.ID, name); err != nil {
+		files, known, err := compared()
+		if err != nil {
 			return nil, err
 		} else if known {
 			push.files, push.known = files, true
@@ -356,6 +376,21 @@ func (d *delivery) githubSource(appID, installation any, signature string) (*mod
 		return nil, nil
 	}
 	return apps[0], nil
+}
+
+// comparedOnce reads the files of the compare API at most once for a webhook.
+func (d *delivery) comparedOnce(source int64, name string) func() ([]string, bool, error) {
+	read := false
+	var files []string
+	var known bool
+	var err error
+	return func() ([]string, bool, error) {
+		if !read {
+			files, known, err = d.comparedFiles(source, name)
+			read = true
+		}
+		return files, known, err
+	}
 }
 
 // comparedFiles is githubPushComparedFiles(): the net change of the push. known

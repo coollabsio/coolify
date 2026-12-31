@@ -195,17 +195,24 @@ func (p *page) menu() (groups, search []inertia.Props) {
 	if nodebuild.UsesGit(p.workload.SourceType) {
 		first = append(first, item(settings, gitRoute, "Git Source", "sources", p.route == gitRoute))
 	}
+	first = append(first,
+		item(settings, domainsRoute, "Domains", "globe", p.route == domainsRoute),
+		item(settings, portsRoute, "Published Ports", "network", p.route == portsRoute),
+		item(settings, envRoute, "Environment Variables", "variables", p.route == envRoute),
+		item(settings, storageRoute, "Persistent Storage", "storages", p.route == storageRoute))
+	if nodebuild.UsesGit(p.workload.SourceType) {
+		first = append(first, item(settings, advancedRoute, "Advanced", "grid", p.route == advancedRoute, card("advanced-build-section", "Build & deploy")))
+	}
+	first = append(first, item(settings, healthRoute, "Healthcheck", "feedback", p.route == healthRoute))
+	const automation = "Automation"
 	groups = []inertia.Props{
-		inertia.P("group", settings, "items", append(first,
-			item(settings, domainsRoute, "Domains", "globe", p.route == domainsRoute),
-			item(settings, portsRoute, "Published Ports", "network", p.route == portsRoute),
-			item(settings, envRoute, "Environment Variables", "variables", p.route == envRoute),
-			item(settings, storageRoute, "Persistent Storage", "storages", p.route == storageRoute),
-			item(settings, healthRoute, "Healthcheck", "feedback", p.route == healthRoute),
-		)),
+		inertia.P("group", settings, "items", first),
 		inertia.P("group", observe, "items", []inertia.Props{
 			item(observe, logsRoute, "Runtime Logs", "unordered-list", p.route == logsRoute),
 			item(observe, deploymentsRoute, "Deployment Logs", "time-back", p.route == deploymentsRoute || p.route == deploymentRoute || p.route == buildRoute),
+		}),
+		inertia.P("group", automation, "items", []inertia.Props{
+			item(automation, webhooksRoute, "Webhooks", "webhook", p.route == webhooksRoute),
 		}),
 		inertia.P("group", "Operations", "items", []inertia.Props{
 			item("Operations", limitsRoute, "Resource Limits", "cpu", p.route == limitsRoute,

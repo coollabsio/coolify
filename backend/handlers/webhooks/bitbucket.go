@@ -92,6 +92,10 @@ func bitbucketManual(d *delivery) (*apiwrite.Response, error) {
 	algorithm, hash, wellFormed := strings.Cut(signature, "=")
 	wellFormed = wellFormed && algorithm == "sha256"
 	verify := func(secret string) bool { return wellFormed && equal(sign(d.body, secret), hash) }
+	check := signedWith(verify)
+	if !wellFormed {
+		check = func(string) string { return "malformed_signature" }
+	}
 	branches, all := []string{event.branch}, []any{}
 	for _, name := range names {
 		all = append(all, name)
@@ -102,6 +106,13 @@ func bitbucketManual(d *delivery) (*apiwrite.Response, error) {
 			branches = append(branches, pushed.name)
 			if err := d.beginConfigPush(nil, all, pushed.name, pushed.commit, verify); err != nil {
 				return nil, err
+			}
+		}
+		for _, name := range names {
+			for _, pushed := range event.pushed {
+				if err := d.startManualClusterBuilds("bitbucket", name, pushed.name, pushed.commit, pushed.skip, check); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -122,11 +133,10 @@ func bitbucketManual(d *delivery) (*apiwrite.Response, error) {
 		}
 	}
 	if len(apps) == 0 {
+		if event.action == "push" {
+			return d.clusterOnlyManualResponse(d.attempt(signature))
+		}
 		return refuseManual()
-	}
-	check := signedWith(verify)
-	if !wellFormed {
-		check = func(string) string { return "malformed_signature" }
 	}
 	for _, app := range apps {
 		ok, err := d.checkSecret("bitbucket", app, apiwrite.M("repository", label, "event", key), check)

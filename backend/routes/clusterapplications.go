@@ -39,5 +39,7 @@ func clusterApplicationRoutes(r *api.Router) {
 	r.Write("POST /cluster-applications/{uuid}/start", nodes.InUse(clusterapplications.Deploy))
 	r.Write("POST /cluster-applications/{uuid}/stop", nodes.InUse(clusterapplications.Stop))
 	r.Write("POST /cluster-applications/{uuid}/restart", nodes.InUse(clusterapplications.Restart))
+	r.Write("GET /cluster-applications/{uuid}/revisions", nodes.InUse(clusterapplications.Revisions))
+	r.Write("POST /cluster-applications/{uuid}/rollback", nodes.InUse(clusterapplications.Rollback))
 	r.Write("DELETE /cluster-applications/{uuid}", nodes.InUse(clusterapplications.Delete))
 }

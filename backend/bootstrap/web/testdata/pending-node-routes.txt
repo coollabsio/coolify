@@ -21,9 +21,6 @@ project.application.resource-operations.cluster.check
 project.application.resource-operations.cluster.move
 project.application.resource-operations.cluster.move-back
 project.application.resource-operations.cluster.stop-forwarding
-project.cluster-application.advanced
-project.cluster-application.advanced.deployment
-project.cluster-application.advanced.git-options
 project.cluster-application.backup.delete
 project.cluster-application.backup.executions.delete
 project.cluster-application.backup.executions.restore
@@ -39,7 +36,6 @@ project.cluster-application.database-import.check-server
 project.cluster-application.database-import.discard
 project.cluster-application.database-import.start
 project.cluster-application.database-import.uploaded
-project.cluster-application.deployments.rollback
 project.cluster-application.domains.dns-records
 project.cluster-application.files
 project.cluster-application.files.chmod
@@ -100,9 +96,6 @@ project.cluster-application.tags.add
 project.cluster-application.tags.attach
 project.cluster-application.tags.detach
 project.cluster-application.terminal
-project.cluster-application.webhooks
-project.cluster-application.webhooks.generate
-project.cluster-application.webhooks.save
 project.cluster-stack.backups
 project.cluster-stack.danger
 project.cluster-stack.danger.delete

@@ -8,6 +8,7 @@ import (
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/gitevents"
 	"app/internal/inertia"
 	"app/internal/nodebuild"
 	"app/internal/nodenetwork"
@@ -47,7 +48,7 @@ func (p *page) general() (inertia.Props, error) {
 	}
 	return inertia.P("pollInterval", 10000, "canUpdate", update, "details", details,
 		"domains", inertia.P("primary", primary, "additional", max(0, len(hosts)-1), "href", p.link(domainsRoute)),
-		"internalHostname", phpvalue.OrNil(p.hostname()), "source", source, "hasWatchPaths", false, "configuration", configuration,
+		"internalHostname", phpvalue.OrNil(p.hostname()), "source", source, "hasWatchPaths", nodebuild.UsesGit(p.workload.SourceType), "configuration", configuration,
 		"buildPackOptions", buildPacks, "registryCredentialOptions", credentialOptions, "runtimeOptions", nil,
 		"urls", inertia.P("details", p.link("project.cluster-application.general.details"),
 			"configuration", p.link("project.cluster-application.general.configuration"), "runtimeOptions", "")), nil
@@ -82,7 +83,11 @@ func (p *page) details() (inertia.Props, error) {
 
 func (p *page) configuration() (inertia.Props, error) {
 	if nodebuild.Builds(p.workload) {
-		return p.buildConfiguration()
+		configuration, err := p.buildConfiguration()
+		if err != nil {
+			return nil, err
+		}
+		return configuration.With("watchPaths", phpvalue.OrEmpty(p.workload.WatchPaths)), nil
 	}
 	stored, err := workload.ReadConfiguration(p.unit, p.workload.ID)
 	if err != nil {
@@ -100,7 +105,8 @@ func (p *page) configuration() (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	return inertia.P("registryCredentialUuid", credential, "imageName", stored.ImageName, "imageTag", stored.ImageTag, "startCommand", command), nil
+	return inertia.P("registryCredentialUuid", credential, "imageName", stored.ImageName, "imageTag", stored.ImageTag, "startCommand", command,
+		"watchPaths", phpvalue.OrEmpty(p.workload.WatchPaths)), nil
 }
 
 // SaveDetails saves the name and the description. The internal hostname stays the same.
@@ -121,7 +127,21 @@ var SaveDetails = saved("Application updated.", (*page).details, func(p *page) e
 // SaveConfiguration saves how the application is built, or its image, and the start command.
 var SaveConfiguration = saved("Configuration saved. Redeploy to apply it.", (*page).configuration, func(p *page) error {
 	if nodebuild.Builds(p.workload) {
-		return p.saveBuildConfiguration()
+		if err := p.saveBuildConfiguration(); err != nil {
+			return err
+		}
+		if nodebuild.UsesGit(p.workload.SourceType) {
+			in := p.Form()
+			if errs := in.Validate(nil, apiwrite.F("watchPaths", "nullable|string|max:65535")); errs.Any() {
+				return webauth.Errors(errs)
+			}
+			watchPaths := gitevents.NormalizeWatchPaths(in.Text("watchPaths"))
+			if err := models.Update(p.unit.Ctx, p.workload, apiwrite.M("watch_paths", phpvalue.OrNil(watchPaths))); err != nil {
+				return err
+			}
+			return p.reload()
+		}
+		return nil
 	}
 	in := p.Form()
 	if errs := in.Validate(nil, apiwrite.F("imageName", append([]any{"required"}, apiwrite.RulesOf("dockerImageNameRules()")[1:]...)...),

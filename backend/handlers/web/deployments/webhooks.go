@@ -17,18 +17,23 @@ import (
 // Webhooks is the section with the deploy webhooks of a resource.
 var Webhooks = resources.Section{Component: "Webhooks", Props: webhooksProps}
 
-// webhookProvider is one row of SaveManualWebhookSecrets::SECRET_FIELDS with the texts of the page.
-type webhookProvider struct{ key, name, description, property, attribute, label string }
+// WebhookProvider is one row of SaveManualWebhookSecrets::SECRET_FIELDS with the texts of the page.
+type WebhookProvider struct {
+	Key, Name, Description, Property, Attribute, Label string
+}
 
-var webhookProviders = []webhookProvider{
+// WebhookProviders are the providers of the manual Git webhooks, in the order of the page.
+func WebhookProviders() []WebhookProvider { return webhookProviders }
+
+var webhookProviders = []WebhookProvider{
 	{"github", "GitHub", "Accepts JSON or form-urlencoded webhook payloads.", "githubManualWebhookSecret", "manual_webhook_secret_github", "GitHub webhook secret"},
 	{"gitlab", "GitLab", "Use the same secret when configuring the webhook in GitLab.", "gitlabManualWebhookSecret", "manual_webhook_secret_gitlab", "GitLab webhook secret"},
 	{"bitbucket", "Bitbucket", "Use the same secret when configuring the webhook in Bitbucket.", "bitbucketManualWebhookSecret", "manual_webhook_secret_bitbucket", "Bitbucket webhook secret"},
 	{"gitea", "Gitea", "Use the same secret when configuring the webhook in Gitea.", "giteaManualWebhookSecret", "manual_webhook_secret_gitea", "Gitea webhook secret"},
 }
 
-// baseURL is Url::fromString(base_url()).
-func baseURL(settings *models.InstanceSettings) (string, error) {
+// BaseURL is Url::fromString(base_url()).
+func BaseURL(settings *models.InstanceSettings) (string, error) {
 	parsed, err := php.NewURL(notify.BaseURL(settings))
 	if err != nil {
 		return "", err
@@ -36,16 +41,26 @@ func baseURL(settings *models.InstanceSettings) (string, error) {
 	return parsed.String(), nil
 }
 
+// DeployWebhookURL is generateDeployWebhook().
+func DeployWebhookURL(base, uuid string) string {
+	return base + "/api/v1/deploy?uuid=" + uuid + "&force=false"
+}
+
+// ManualWebhookURL is the URL of the manual Git webhook of a provider.
+func ManualWebhookURL(base, provider string) string {
+	return base + "/webhooks/source/" + provider + "/events/manual"
+}
+
 func webhooksProps(p *resources.Page) (inertia.Props, error) {
 	settings, err := models.Find[models.InstanceSettings](p.Unit.Ctx, 0)
 	if err != nil {
 		return nil, err
 	}
-	base, err := baseURL(settings)
+	base, err := BaseURL(settings)
 	if err != nil {
 		return nil, err
 	}
-	props := inertia.P("isApplication", p.Type == "application", "deployWebhook", base+"/api/v1/deploy?uuid="+p.Record.UUID()+"&force=false",
+	props := inertia.P("isApplication", p.Type == "application", "deployWebhook", DeployWebhookURL(base, p.Record.UUID()),
 		"apiEnabled", settings.IsAPIEnabled, "isInstanceAdmin", p.User.InstanceAdmin(), "advancedSettingsUrl", p.Path("settings.advanced"))
 	if p.Type != "application" {
 		return props, nil
@@ -67,12 +82,12 @@ func webhooksProps(p *resources.Page) (inertia.Props, error) {
 	for _, provider := range webhookProviders {
 		var url, secret any
 		if manual {
-			url = base + "/webhooks/source/" + provider.key + "/events/manual"
+			url = ManualWebhookURL(base, provider.Key)
 		}
 		if p.CanIgnoringFile() {
-			secret = p.Record.Get(provider.attribute)
+			secret = p.Record.Get(provider.Attribute)
 		}
-		providers = append(providers, inertia.P("key", provider.key, "name", provider.name, "description", provider.description, "url", url, "property", provider.property, "secret", secret))
+		providers = append(providers, inertia.P("key", provider.Key, "name", provider.Name, "description", provider.Description, "url", url, "property", provider.Property, "secret", secret))
 	}
 	var gitlabWebhook, gitWebhook, sourceURL any
 	if source != nil && source.Model.Type == "gitlab_app" {
@@ -95,27 +110,44 @@ func webhooksProps(p *resources.Page) (inertia.Props, error) {
 		"urls", inertia.P("save", p.Link("webhooks.save"), "generate", p.Link("webhooks.generate")))...), nil
 }
 
-func SaveWebhooks(p *resources.Page) (*webauth.Response, error) {
-	in, messages := p.Form(), apiwrite.Messages{}
+// SaveManualWebhookSecrets stores the manual Git webhook secrets of a resource. The caller authorizes update.
+func SaveManualWebhookSecrets(rec *apiwrite.Record, in apiwrite.Input) error {
+	messages := apiwrite.Messages{}
 	var rules []apiwrite.FieldRules
 	for _, provider := range webhookProviders {
-		stored, sent := p.Record.Get(provider.attribute), in.Get(provider.property)
-		messages["attributes."+provider.property] = provider.label
+		stored, sent := rec.Get(provider.Attribute), in.Get(provider.Property)
+		messages["attributes."+provider.Property] = provider.Label
 		text, isText := sent.(string)
 		if sent == nil && stored == nil || isText && stored != nil && text == apiwrite.String(stored) {
 			continue
 		}
-		rules = append(rules, apiwrite.F(provider.property, "nullable|string", apiwrite.ManualWebhookSecret(stored)))
+		rules = append(rules, apiwrite.F(provider.Property, "nullable|string", apiwrite.ManualWebhookSecret(stored)))
 	}
 	if errs := in.Validate(messages, rules...); errs.Any() {
-		return nil, webauth.Errors(errs)
+		return webauth.Errors(errs)
 	}
 	for _, provider := range webhookProviders {
-		if err := p.Record.Set(provider.attribute, in.Get(provider.property)); err != nil {
-			return nil, err
+		if err := rec.Set(provider.Attribute, in.Get(provider.Property)); err != nil {
+			return err
 		}
 	}
-	if err := p.Unit.Save(p.Record); err != nil {
+	return rec.Unit().Save(rec)
+}
+
+// GenerateWebhookSecret stores a new secret of one provider and returns it. The caller authorizes update.
+func GenerateWebhookSecret(rec *apiwrite.Record, provider WebhookProvider) (string, error) {
+	secret := str.Random(40)
+	if err := rec.Set(provider.Attribute, secret); err != nil {
+		return "", err
+	}
+	if err := rec.Unit().Save(rec); err != nil {
+		return "", err
+	}
+	return secret, nil
+}
+
+func SaveWebhooks(p *resources.Page) (*webauth.Response, error) {
+	if err := SaveManualWebhookSecrets(p.Record, p.Form()); err != nil {
 		return nil, err
 	}
 	return resources.Success(p.Context, "Webhook secrets saved.")
@@ -127,17 +159,14 @@ func GenerateWebhook(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	for _, provider := range webhookProviders {
-		if provider.key != in.Text("provider") {
+		if provider.Key != in.Text("provider") {
 			continue
 		}
-		secret := str.Random(40)
-		if err := p.Record.Set(provider.attribute, secret); err != nil {
+		secret, err := GenerateWebhookSecret(p.Record, provider)
+		if err != nil {
 			return nil, err
 		}
-		if err := p.Unit.Save(p.Record); err != nil {
-			return nil, err
-		}
-		return resourcepage.Answer(p.Context, inertia.P("property", provider.property, "secret", secret), resourcepage.Success("New "+provider.label+" generated and saved."))
+		return resourcepage.Answer(p.Context, inertia.P("property", provider.Property, "secret", secret), resourcepage.Success("New "+provider.Label+" generated and saved."))
 	}
 	return nil, webauth.Missing("Application")
 }

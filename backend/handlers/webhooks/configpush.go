@@ -27,8 +27,9 @@ type configEntry struct {
 
 // gitSource names the app that signed a push.
 type gitSource struct {
-	class string
-	id    int64
+	class   string
+	id      int64
+	htmlURL string
 }
 
 // beginConfigPush is beginConfigPush() for the names of one repository. source

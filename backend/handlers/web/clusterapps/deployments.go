@@ -46,15 +46,15 @@ func (p *page) deployments() (inertia.Props, error) {
 			interval = 2000
 		}
 	}
-	history, err := p.history()
+	deploy, err := p.may(clusternode.Deploy)
+	if err != nil {
+		return nil, err
+	}
+	history, err := p.history(deploy)
 	if err != nil {
 		return nil, err
 	}
 	servers, err := p.servers()
-	if err != nil {
-		return nil, err
-	}
-	deploy, err := p.may(clusternode.Deploy)
 	if err != nil {
 		return nil, err
 	}
@@ -63,8 +63,7 @@ func (p *page) deployments() (inertia.Props, error) {
 		"filterOptions", inertia.P("status", []inertia.Props{option("status:success", "Success"), option("status:failed", "Failed"),
 			option("status:active", "In progress"), option("status:other", "Cancelled or uncertain")}, "server", servers),
 		"selected", selected, "canDeploy", deploy,
-		// A rollback does not exist here, so no row offers it.
-		"urls", inertia.P("rollback", "", "cancelBuild", p.link("project.cluster-application.builds.cancel"))), nil
+		"urls", inertia.P("rollback", p.link("project.cluster-application.deployments.rollback"), "cancelBuild", p.link("project.cluster-application.builds.cancel"))), nil
 }
 
 func (p *page) servers() ([]inertia.Props, error) {
@@ -110,7 +109,14 @@ var statusFilters = map[string][]string{
 
 var literal = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-func (p *page) history() (inertia.Props, error) {
+func (p *page) history(canDeploy bool) (inertia.Props, error) {
+	var running []string
+	if canDeploy {
+		var err error
+		if running, err = workload.RunningImages(p.unit.Ctx, p.workload); err != nil {
+			return nil, err
+		}
+	}
 	statuses, servers := []string{}, []string{}
 	filters := slices.Concat(p.query["filters[]"], p.query["filters"])
 	for _, filter := range filters[:min(len(filters), 100)] {
@@ -205,7 +211,7 @@ func (p *page) history() (inertia.Props, error) {
 			if err != nil {
 				return nil, err
 			}
-			rows = append(rows, p.deploymentRow(operation, nodes[operation.NodeID], revision, build))
+			rows = append(rows, p.deploymentRow(operation, nodes[operation.NodeID], revision, build, canDeploy, running))
 		}
 		if build := builds[e.ID]; e.Kind == "build" && build != nil {
 			row, err := p.buildRow(build)
@@ -225,7 +231,7 @@ func (p *page) history() (inertia.Props, error) {
 	return inertia.P("rows", rows, "total", total, "currentPage", current, "lastPage", last, "from", from, "to", min(skip+len(rows), total)), nil
 }
 
-func (p *page) deploymentRow(operation *models.NodeOperation, node *models.Node, revision *models.NodeWorkloadRevision, build *models.NodeBuild) inertia.Props {
+func (p *page) deploymentRow(operation *models.NodeOperation, node *models.Node, revision *models.NodeWorkloadRevision, build *models.NodeBuild, canDeploy bool, running []string) inertia.Props {
 	source := "Automatic"
 	if operation.RequestedByID != nil {
 		source = "Manual"
@@ -255,9 +261,14 @@ func (p *page) deploymentRow(operation *models.NodeOperation, node *models.Node,
 	}
 	created := moment(operation.CreatedAt)
 	label, badge := statusTexts(operation.Status)
+	var rollback any
+	if canDeploy && operation.CommandType == "workload.deploy.v1" && operation.Status == clusternode.Succeeded && revision != nil &&
+		!workload.IsDatabase(p.workload) && len(running) > 0 && !slices.Contains(running, workload.DeployedImage(revision, operation)) {
+		rollback = operation.UUID
+	}
 	return inertia.P("kind", "deployment", "uuid", operation.UUID, "href", p.link(deploymentRoute, "deployment_uuid", operation.UUID), "status", label,
 		"statusType", badge, "source", source, "revision", short, "commitUrl", commit, "image", image, "imageTitle", title, "createdAt", phptime.DateTime(created),
-		"duration", duration, "node", nodeName(node), "age", phptime.Short(created, p.unit.Now()), "rollbackDeploymentUuid", nil)
+		"duration", duration, "node", nodeName(node), "age", phptime.Short(created, p.unit.Now()), "rollbackDeploymentUuid", rollback)
 }
 
 func (p *page) eventRow(event *models.NodeWorkloadEvent, node *models.Node, revision *models.NodeWorkloadRevision) inertia.Props {
