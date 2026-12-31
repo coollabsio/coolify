@@ -2005,7 +2005,7 @@
             "definition": {
                 "name": "manage_database",
                 "title": "Manage Database",
-                "description": "Update, delete, clone, move, or import a backup into a standalone database of the authenticated team. Requires write ability, and delete ability for delete; import also needs deploy, and so do instant_deploy, changing is_public, and clone_volumes. Same validation and permissions as the REST API.",
+                "description": "Update, delete, clone, move, or import a backup into a standalone database of the authenticated team. Requires write ability, and delete ability for delete; import also needs deploy, and so do instant_deploy, changing is_public or the public port or timeout of a public database, and clone_volumes. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Database",
                     "readOnlyHint": false,
@@ -2022,7 +2022,7 @@
                             "method": "PATCH",
                             "path": "databases/{uuid}",
                             "ability": "write",
-                            "description": "update database settings (data: name, description, image, is_public, public_port, public_port_timeout, limits_*, type credentials and *_conf fields, redact_all_env_values_in_logs, is_log_drain_enabled, include_coolify_default_variables, instant_deploy; instant_deploy and changing is_public need deploy ability)"
+                            "description": "update database settings (data: name, description, image, is_public, public_port, public_port_timeout, limits_*, type credentials and *_conf fields, redact_all_env_values_in_logs, is_log_drain_enabled, include_coolify_default_variables, instant_deploy; instant_deploy, changing is_public, and changing public_port or public_port_timeout of a public database need deploy ability)"
                         }
                     ],
                     [
@@ -2191,7 +2191,7 @@
             "definition": {
                 "name": "manage_service",
                 "title": "Manage Service",
-                "description": "Update, delete, clone, or move a service of the authenticated team, update one of its applications or databases, or import a backup into a service database. Requires write ability, and delete ability for delete; import_database also needs deploy, and so do instant_deploy, changing is_public of a service database, and clone_volumes. Same validation and permissions as the REST API.",
+                "description": "Update, delete, clone, or move a service of the authenticated team, update one of its applications or databases, or import a backup into a service database. Requires write ability, and delete ability for delete; import_database also needs deploy, and so do instant_deploy, changing is_public or the public port or timeout of a public service database, and clone_volumes. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Service",
                     "readOnlyHint": false,
@@ -2256,7 +2256,7 @@
                             "method": "PATCH",
                             "path": "services/{uuid}/databases/{database_uuid}",
                             "ability": "write",
-                            "description": "update a service database (data: human_name, description, image, exclude_from_status, is_log_drain_enabled, is_public, public_port, public_port_timeout; changing is_public needs deploy ability)"
+                            "description": "update a service database (data: human_name, description, image, exclude_from_status, is_log_drain_enabled, is_public, public_port, public_port_timeout; changing is_public, or public_port or public_port_timeout of a public database, needs deploy ability)"
                         }
                     ],
                     [

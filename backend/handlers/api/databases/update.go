@@ -104,13 +104,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return refused(err)
 		}
 	}
-	proxy := ""
-	switch was := database.Get("is_public"); {
-	case in.Get("is_public") == false && was == true:
-		proxy = `App\Actions\Database\StopDatabaseProxy`
-	case in.Get("is_public") == true && apiwrite.Bool(in.Get("public_port")) && was == false:
-		proxy = `App\Actions\Database\StartDatabaseProxy`
-	}
+	proxy := proxyChange(in, database.Record)
 	changes := only(in, allowed)
 	changed := changes.Keys()
 	redisPassword := changes.Get("redis_password")
@@ -145,12 +139,12 @@ func checkPublicAccess(c *apiwrite.Call, in apiwrite.Input, database *apiwrite.R
 	public, port := was, database.Get("public_port")
 	if in.Has("is_public") {
 		public = apiwrite.Bool(in.Get("is_public"))
-		if public != was && !c.P.HasAbility("deploy") {
-			return apiwrite.FailMessage(403, missingDeploy+". Making a database public or private starts or stops its proxy on the server, so it needs a token with the deploy permission.")
-		}
 	}
 	if in.Has("public_port") {
 		port = in.Get("public_port")
+	}
+	if proxyChange(in, database.Record) != "" && !c.P.HasAbility("deploy") {
+		return databases.ProxyForbidden(missingDeploy, public != was)
 	}
 	// A database that an older version made public without a port stays editable.
 	if !in.Has("is_public") && !in.Has("public_port") || !public {
@@ -160,6 +154,25 @@ func checkPublicAccess(c *apiwrite.Call, in apiwrite.Input, database *apiwrite.R
 		return apiwrite.InvalidField("public_port", "A public port is required when the database is public.")
 	}
 	return databases.CheckPublicPort(c, server, port, database.Record)
+}
+
+// proxyChange is the proxy job that the request needs, or "" when it needs none.
+func proxyChange(in apiwrite.Input, database *apiwrite.Record) string {
+	was := apiwrite.Bool(database.Get("is_public"))
+	public := was
+	if in.Has("is_public") {
+		public = apiwrite.Bool(in.Get("is_public"))
+	}
+	if public != was {
+		if public {
+			return `App\Actions\Database\StartDatabaseProxy`
+		}
+		return `App\Actions\Database\StopDatabaseProxy`
+	}
+	if public && (databases.PublicValueChanged(in, database, "public_port") || databases.PublicValueChanged(in, database, "public_port_timeout")) {
+		return `App\Actions\Database\StartDatabaseProxy`
+	}
+	return ""
 }
 
 // saveRedisPassword is runtime_environment_variables()->updateOrCreate().
