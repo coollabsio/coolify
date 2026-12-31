@@ -75,10 +75,12 @@ beforeEach(function () {
     };
 
     $this->commands = collect();
+    $this->helperContainers = '';
     Process::fake(function ($process) {
-        $this->commands->push(remoteProcessScript($process));
+        $script = remoteProcessScript($process);
+        $this->commands->push($script);
 
-        return Process::result(output: '');
+        return Process::result(output: str_contains($script, 'docker ps -a --filter name=deployment-of-deleted-project') ? $this->helperContainers : '');
     });
 
     $this->deleteProject = function (): void {
@@ -125,6 +127,7 @@ it('tells the team what may remain of a service on the server when the project i
 });
 
 it('cancels the running build of an application whose project was deleted', function () {
+    $this->helperContainers = 'deployment-of-deleted-project';
     $application = ($this->createResource)('application');
     ApplicationDeploymentQueue::create([
         'application_id' => $application->id,
@@ -138,5 +141,13 @@ it('cancels the running build of an application whose project was deleted', func
     ($this->deleteProject)();
     unserialize(serialize($job))->handle();
 
-    expect($this->commands->implode("\n"))->toContain('--filter name=deployment-of-deleted-project');
+    $buildCommands = $this->commands
+        ->flatMap(fn (string $script) => explode("\n", $script))
+        ->filter(fn (string $line) => str_contains($line, 'deployment-of-deleted-project'))
+        ->values()
+        ->all();
+    expect($buildCommands)->toBe([
+        "docker ps -a --filter name=deployment-of-deleted-project --format '{{.Names}}'",
+        'docker rm -f deployment-of-deleted-project',
+    ]);
 });
