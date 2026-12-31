@@ -173,6 +173,7 @@ go run ./cmd/coolify api --port 8081
 - The post-quantum check runs at most 30 `openssl` processes at the same time, and ends after 40 seconds. A domain that does not answer in time shows this, and the others keep their result. In PHP, the page fails.
 - When a form answers with its page again, Go keeps the entry of this page active in the menu. PHP shows no active entry until the next page.
 - Go answers `503` when all large requests together need more than 256 MiB. In PHP, each request has its own limit.
+- A Sentinel report changes `updated_at` of an application only when its status changes. PHP changes it with each complete report.
 - When the database refuses a value, Go shows and stores the reason without the SQL statement.
 - Go keeps the SSH host key that it saw during a failed claim of a server.
 - Go looks up DNS records for each request. PHP keeps the answers for 60 seconds.

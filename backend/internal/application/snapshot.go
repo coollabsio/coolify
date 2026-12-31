@@ -579,7 +579,9 @@ func StoredSnapshot(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQu
 }
 
 func lastFinished(u *apiwrite.Unit, app, pullRequest int64, where string, args ...any) (*models.ApplicationDeploymentQueue, error) {
-	rows, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, "created_at DESC,id DESC LIMIT 1", "application_id=$1 AND status='finished' AND pull_request_id=$2"+where,
+	condition := "application_id=$1 AND status='finished' AND pull_request_id=$2" + where
+	rows, err := models.Select[models.ApplicationDeploymentQueue](u.Ctx,
+		"SELECT id,created_at,configuration_snapshot FROM application_deployment_queues WHERE ("+condition+") ORDER BY created_at DESC,id DESC LIMIT 1",
 		append([]any{apiwrite.String(app), pullRequest}, args...)...)
 	if err != nil || len(rows) == 0 {
 		return nil, err

@@ -71,16 +71,10 @@ First decide which rule is correct. Then move it into one package that both use,
 
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
-| R25 | Each refresh of a deployment log redacts all lines again. | `web/deployments/logs.go:173` | Prepare the secrets once, then send only new lines. | Confirmed |
-| R26 | Each open page of a resource loads the full log of the last deployment every 10 seconds. | `internal/application/snapshot.go:571` | Read only the necessary columns. | Confirmed |
-| R27 | The deployment history loads the full logs of its rows. | `web/deployments/history.go:198` | Select the columns. | Confirmed |
-| R28 | The API list of applications runs several queries for each application. | `internal/apiview/application.go:106` | Apply the limit first, then group the queries. | Confirmed |
+| R25 | Each refresh of a deployment log sends all lines to the browser again. The server keeps the redacted lines. | `web/deployments/logs.go` | Send only the new lines. | Confirmed |
 | R29 | The template bundle of 1.5 MB comes from Redis on each use. | `internal/composestore/templates.go:99` | Read a small version key first. | Reported |
 | R30 | An environment page loads the security data of the full team. | `internal/vulnerabilities/markers.go:30` | Filter in SQL. | Reported |
-| R31 | The dispatcher joins all resources for each 100 schedules. | `internal/jobs/backups/manager_schedules.go:64` | Select the schedules first. | Confirmed |
-| R32 | Each Sentinel report writes the rows of all running applications, also without a change. | `internal/containerstatus/report.go:365` | Write only the differences. | Confirmed |
 | R33 | The API lists of backup and task executions have no default limit. | `api/databases/backup_executions.go`, `api/tasks/show.go:124` | Decide on a limit, because it changes the API. | Confirmed |
-| R34 | The tasks page loads the full output of the last run of each task. | `web/tasks/tasks.go:91` | Select the columns. | Confirmed |
 | R35 | The search for the last run of a cron expression goes back minute by minute: 2 ms for a monthly one, 70 ms for 29 February. | `internal/schedule/cron.go:278` | Low priority. Go back by day or month. | Confirmed |
 
 ## Risks without a fix or proof

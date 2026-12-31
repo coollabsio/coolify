@@ -61,9 +61,14 @@ $refs = fn (array $result): array => array_map(fn (array $job): string => class_
 
 /**
  * PHP queues StopApplication with named arguments. It also reads the parts of a service without their domain, so its
- * notification has none. The Go worker sends the domain.
+ * notification has none. The Go worker sends the domain. An intended difference: PHP sets a new updated_at for each
+ * application of the report, and Go only for an application that changes.
  */
 $sameJobs = function (array $result): array {
+    if (isset($result['rows']['applications']['changed'])) {
+        $result['rows']['applications']['changed'] = array_filter($result['rows']['applications']['changed'], fn (array $columns): bool => array_keys($columns) !== ['updated_at']);
+        $result['rows'] = array_filter(array_map(array_filter(...), $result['rows']));
+    }
     foreach ($result['queued'] as &$job) {
         if ($job['class'] === StopApplication::class && isset($job['args']['application'])) {
             $job['args'] = array_map(fn (string $name) => $job['args'][$name], ['application', 'previewDeployments', 'dockerCleanup', 'resetRestartCount', 'removeContainers']);

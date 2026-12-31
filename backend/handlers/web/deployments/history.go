@@ -195,7 +195,10 @@ func historyPage(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resourc
 	if s.oldest {
 		direction = "ASC"
 	}
-	deployments, err := models.List[models.ApplicationDeploymentQueue](u.Ctx, fmt.Sprintf("created_at %s,id %s LIMIT %d OFFSET %d", direction, direction, s.take, s.skip), where, s.placeholders...)
+	deployments, err := models.Select[models.ApplicationDeploymentQueue](u.Ctx,
+		`SELECT deployment_uuid,status,pull_request_id,rollback,is_mcp,is_api,is_webhook,created_at,finished_at,server_id,server_name,"commit",commit_message
+ FROM application_deployment_queues WHERE (`+where+`) ORDER BY created_at `+direction+`,id `+direction+` LIMIT `+strconv.FormatInt(s.take, 10)+` OFFSET `+strconv.FormatInt(s.skip, 10),
+		s.placeholders...)
 	if err != nil {
 		return nil, err
 	}
