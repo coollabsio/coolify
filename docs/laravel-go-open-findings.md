@@ -59,7 +59,7 @@ First decide which rule is correct. Then move it into one package that both use,
 | --- | --- | --- | --- | --- |
 | F1 | A self-hosted installation has one pool of 4 slots for all queues, as in PHP. Four builds block all other jobs: in a test, a stop waited 32 seconds. | `internal/live/pools.go:33` | Decide if deployments get their own slots. | Confirmed |
 | F3 | A deployment fails when its SSH connection stops during a command. Only some error texts of SSH start the command again, as in PHP, and then also a command that already ran in part. | `internal/deploy/execute.go`, `internal/remote/runner.go` (`Retryable`) | Decide on the design: run long commands on the server under a wrapper that stores the exit code, and read it after a new connection. This changes the commands that the comparisons check. | Confirmed |
-| F13 | A save of a variable with the same value can show `Changes pending`. | `web/variables/` | Reproduce it first. | Reported |
+| F13 | An empty variable is stored as an empty text by the Developer view and as null by the form. A save in the other view shows `Changes pending`, although nothing changed. PHP does the same. | `internal/application/snapshot.go` (`variableItem`), `ApplicationConfigurationSnapshot::environmentItem` | Do not write the value when both are empty, in PHP and Go. A change of the hash itself would mark existing applications as changed. | Confirmed |
 | F14 | The page `Workers` shows IDs for failed jobs, and has no button to move the jobs of a node. | `resources/js/inertia/pages/Settings/Workers.svelte` | Decide if users need this. | Reported |
 | F15 | A local backup file that Coolify could not delete stays forever when the schedule has no local retention limit. PHP and volume backups have the same problem. | `internal/jobs/backups/retention.go` | Decide if the cleanup deletes such a file without a limit. | Confirmed |
 
@@ -110,7 +110,6 @@ First decide which rule is correct. Then move it into one package that both use,
 | R42 | `Service.Cache()` hides the type of the cache, so callers convert it, and some ignore a failure. | `internal/apiwrite/lock.go:17` | Return the real type. | Reported |
 | R43 | Two `Toast` functions look the same, but only one escapes HTML in Go. The browser cleans the text of both. | `web/resourcepage/answers.go:53`, `internal/webshell/toast.go:41` | Escape by default. | Confirmed |
 | R45 | Small cleanup: exported wrappers around one function, two forms of `errors.As`, and date formats. | `internal/compose/keys.go:11` | Mostly automatic. | Reported |
-| R46 | Old text in a README, which says that the Go worker is off by default, and about 3 unused functions. | `internal/live/README.md:3` | Correct and delete them. | Reported |
 
 ## Leave these alone
 
