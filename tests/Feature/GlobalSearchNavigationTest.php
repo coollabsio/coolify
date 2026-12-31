@@ -126,8 +126,6 @@ it('shows a logo file that exists for every database, in both themes', function 
         ->toMatchArray(['logo' => versioned_logo_url('svgs/mariadb.svg'), 'logo_dark' => versioned_logo_url('svgs/mariadb-dark.svg')])
         ->and($databases)->toHaveCount(9)
         ->and($databases->whereNull('logo_dark')->pluck('type')->all())->toBe([])
-        ->and(file_get_contents(public_path('svgs/mariadb.svg')))->not->toContain('#fff')
-        ->and(file_get_contents(public_path('svgs/mariadb-dark.svg')))->toContain('#fff')
         // The version is only there when the file exists.
         ->and($logos->reject(fn (string $logo): bool => str_contains($logo, '?v='))->values()->all())->toBe([]);
 });

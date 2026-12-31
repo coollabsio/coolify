@@ -1,9 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 466 309">
   <style>
     .mark { fill: #231e1e; }
-    @media (prefers-color-scheme: dark) {
-      .mark { fill: #d7d72e; }
-    }
   </style>
   <defs>
     <mask id="bee-mask">
