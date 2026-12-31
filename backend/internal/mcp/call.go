@@ -95,7 +95,7 @@ func (c *call) visible(t *definition) bool {
 	if slices.Contains([]string{"list_workers", "manage_workers", "manage_failed_jobs"}, t.name) && (c.p.TeamID != 0 || !c.p.Admin) {
 		return false
 	}
-	if slices.Contains([]string{"list_clusters", "list_nodes", "manage_node", "manage_cluster_application"}, t.name) && !c.nodesInUse() {
+	if slices.Contains([]string{"list_clusters", "manage_cluster", "list_nodes", "manage_node", "manage_cluster_application"}, t.name) && !c.nodesInUse() {
 		return false
 	}
 	if t.rest != nil {

@@ -29,7 +29,7 @@ func (a *App) HandleUpload(name string, limit int64, h Handler) {
 // slowRoute stands in uploads for a route of HandleSlow.
 const slowRoute = -1
 
-// HandleSlow is Handle for a POST route whose answer waits for a server or a storage longer than the server allows.
+// HandleSlow is Handle for a route whose answer waits for a server or a storage longer than the server allows.
 func (a *App) HandleSlow(name string, h Handler) {
 	if a.uploads == nil {
 		a.uploads = map[string]int64{}
@@ -48,7 +48,7 @@ func (c *Context) readInput(w http.ResponseWriter, memory *memorybudget.Reservat
 		return websession.ReadInput(r)
 	}
 	route, _, _ := a.Table.Find(r.Method, r.URL.Path)
-	if route == nil || r.Method != http.MethodPost || a.uploads[route.key()] == 0 {
+	if route == nil || a.uploads[route.key()] == 0 || r.Method != http.MethodPost && a.uploads[route.key()] != slowRoute {
 		input, err := read()
 		return input, nil, err
 	}

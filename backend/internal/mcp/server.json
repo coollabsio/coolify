@@ -4666,6 +4666,150 @@
         },
         {
             "definition": {
+                "name": "manage_cluster",
+                "title": "Manage Cluster",
+                "description": "Show, create, change or delete a cluster of the authenticated team, add or remove its servers (Nodes), manage its firewall rules, sync or repair its private network, or upgrade Sentinel on its servers. Requires read ability for get and list_firewall_rules, delete ability for delete, remove_server and remove_firewall_rule, and write ability for the other actions. Every change needs the role admin or owner. Same validation and permissions as the REST API.",
+                "annotations": {
+                    "title": "Manage Cluster",
+                    "readOnlyHint": false,
+                    "destructiveHint": true
+                }
+            },
+            "team_level": true,
+            "server_scope": false,
+            "rest": {
+                "actions": [
+                    [
+                        "get",
+                        {
+                            "method": "GET",
+                            "path": "clusters/{uuid}",
+                            "ability": "read",
+                            "description": "one cluster with its settings and servers"
+                        }
+                    ],
+                    [
+                        "create",
+                        {
+                            "method": "POST",
+                            "path": "clusters",
+                            "ability": "write",
+                            "description": "create a cluster (data: name, description, cidr)"
+                        }
+                    ],
+                    [
+                        "update",
+                        {
+                            "method": "PATCH",
+                            "path": "clusters/{uuid}",
+                            "ability": "write",
+                            "description": "change the settings; fields that are not in data stay"
+                        }
+                    ],
+                    [
+                        "delete",
+                        {
+                            "method": "DELETE",
+                            "path": "clusters/{uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete a cluster without applications; its servers leave it first"
+                        }
+                    ],
+                    [
+                        "add_server",
+                        {
+                            "method": "POST",
+                            "path": "clusters/{uuid}/servers",
+                            "ability": "write",
+                            "description": "add a server of the team that is in no cluster (data: server_uuid)"
+                        }
+                    ],
+                    [
+                        "remove_server",
+                        {
+                            "method": "DELETE",
+                            "path": "clusters/{uuid}/servers/{server_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "remove a server without applications from the cluster"
+                        }
+                    ],
+                    [
+                        "list_firewall_rules",
+                        {
+                            "method": "GET",
+                            "path": "clusters/{uuid}/firewall-rules",
+                            "ability": "read",
+                            "description": "the firewall rules of the private network"
+                        }
+                    ],
+                    [
+                        "add_firewall_rule",
+                        {
+                            "method": "POST",
+                            "path": "clusters/{uuid}/firewall-rules",
+                            "ability": "write",
+                            "description": "allow traffic to an application (data: source_type, source_uuid, destination_uuid, protocol, port)"
+                        }
+                    ],
+                    [
+                        "remove_firewall_rule",
+                        {
+                            "method": "DELETE",
+                            "path": "clusters/{uuid}/firewall-rules/{rule_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "remove a firewall rule"
+                        }
+                    ],
+                    [
+                        "reconcile_network",
+                        {
+                            "method": "POST",
+                            "path": "clusters/{uuid}/network/reconcile",
+                            "ability": "write",
+                            "description": "apply the private network to every server again"
+                        }
+                    ],
+                    [
+                        "repair_network",
+                        {
+                            "method": "POST",
+                            "path": "clusters/{uuid}/network/repair",
+                            "ability": "write",
+                            "description": "restore the last good network state over SSH, only for a cluster with a network problem"
+                        }
+                    ],
+                    [
+                        "upgrade_sentinel",
+                        {
+                            "method": "POST",
+                            "path": "clusters/{uuid}/sentinel/upgrade",
+                            "ability": "write",
+                            "description": "upgrade Sentinel on the servers, one at a time"
+                        }
+                    ]
+                ],
+                "params": [
+                    [
+                        "uuid",
+                        "Cluster UUID (all actions except create)."
+                    ],
+                    [
+                        "server_uuid",
+                        "Server (Node) UUID for remove_server."
+                    ],
+                    [
+                        "rule_uuid",
+                        "Firewall rule UUID for remove_firewall_rule."
+                    ]
+                ],
+                "data": "Request body, same fields as the REST API. create: name, description, cidr. update: name, description, cidr, wireguard_interface, wireguard_port, cpu_pressure_threshold, memory_pressure_threshold, disk_pressure_threshold, resource_stale_after_minutes, image_storage (local | external), image_repository, image_registry_credential_uuid. add_server: server_uuid. add_firewall_rule: source_type (workload | node), source_uuid, destination_uuid, protocol (tcp | udp | icmp), port."
+            }
+        },
+        {
+            "definition": {
                 "name": "list_nodes",
                 "title": "List Nodes",
                 "description": "List the servers (Nodes) of the clusters of the authenticated team. Requires read ability. Same data and permissions as the REST API.",
@@ -4696,7 +4840,7 @@
             "definition": {
                 "name": "manage_node",
                 "title": "Manage Node",
-                "description": "Turn the ingress (public HTTP and HTTPS) of a server (Node) of a cluster on or off. Requires write ability and the role admin or owner. Same validation and permissions as the REST API.",
+                "description": "Show a server (Node) of the authenticated team, turn its ingress (public HTTP and HTTPS) on or off, upgrade Sentinel on it, or delete it from Coolify. Requires read ability for get, write ability for update_roles and upgrade_sentinel, and delete ability for delete. Every change needs the role admin or owner. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Node",
                     "readOnlyHint": false,
@@ -4708,12 +4852,40 @@
             "rest": {
                 "actions": [
                     [
+                        "get",
+                        {
+                            "method": "GET",
+                            "path": "nodes/{uuid}",
+                            "ability": "read",
+                            "description": "one server and its state"
+                        }
+                    ],
+                    [
                         "update_roles",
                         {
                             "method": "PATCH",
                             "path": "nodes/{uuid}/roles",
                             "ability": "write",
                             "description": "change the roles of a server (data: is_ingress)"
+                        }
+                    ],
+                    [
+                        "upgrade_sentinel",
+                        {
+                            "method": "POST",
+                            "path": "nodes/{uuid}/sentinel/upgrade",
+                            "ability": "write",
+                            "description": "upgrade Sentinel on the server"
+                        }
+                    ],
+                    [
+                        "delete",
+                        {
+                            "method": "DELETE",
+                            "path": "nodes/{uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete a server that is in no cluster; the host stays as it is"
                         }
                     ]
                 ],
@@ -4723,14 +4895,14 @@
                         "Server (Node) UUID."
                     ]
                 ],
-                "data": "Request body, same fields as the REST API: is_ingress."
+                "data": "Request body for update_roles, same fields as the REST API: is_ingress. Query parameter for delete: force (true also deletes a server that still has volume data; the data stays on the host)."
             }
         },
         {
             "definition": {
                 "name": "manage_cluster_application",
                 "title": "Manage Cluster Application",
-                "description": "List or show cluster applications of the authenticated team, create one from a Docker image, change its domains and proxy options, deploy, stop, restart or delete one, or read its logs. Requires read ability for list and get, write ability for create_docker_image (instant_deploy also needs deploy) and update_domains, deploy ability for deploy, stop and restart, delete ability for delete, and read:sensitive ability for logs. Logs are redacted. Same validation and permissions as the REST API.",
+                "description": "List or show cluster applications of the authenticated team, create one from a Docker image, change its image, domains, proxy options, resource limits, published ports, environment variables, volumes and file mounts, deploy, stop, restart or delete one, or read its logs. Requires read ability for get and the list actions, write ability for the create, update and publish actions (instant_deploy also needs deploy), deploy ability for deploy, stop and restart, delete ability for the delete and remove actions, and read:sensitive ability for logs. Logs are redacted. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Cluster Application",
                     "readOnlyHint": false,
@@ -4787,6 +4959,153 @@
                         }
                     ],
                     [
+                        "update",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-applications/{uuid}",
+                            "ability": "write",
+                            "description": "change the name, the image, the start command or the automatic deployment; deploy applies the image and the command"
+                        }
+                    ],
+                    [
+                        "update_resources",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-applications/{uuid}/resources",
+                            "ability": "write",
+                            "description": "change the CPU and memory limits (data: cpu_limit, cpu_reservation, memory_limit_mb, memory_reservation_mb)"
+                        }
+                    ],
+                    [
+                        "list_ports",
+                        {
+                            "method": "GET",
+                            "path": "cluster-applications/{uuid}/ports",
+                            "ability": "read",
+                            "description": "the published ports"
+                        }
+                    ],
+                    [
+                        "publish_port",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/{uuid}/ports",
+                            "ability": "write",
+                            "description": "publish a port on the servers (data: container_port, host_port, protocol, source_cidrs)"
+                        }
+                    ],
+                    [
+                        "remove_port",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-applications/{uuid}/ports/{port_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "stop publishing a port"
+                        }
+                    ],
+                    [
+                        "list_envs",
+                        {
+                            "method": "GET",
+                            "path": "cluster-applications/{uuid}/envs",
+                            "ability": "read",
+                            "description": "the environment variables; values need read:sensitive ability"
+                        }
+                    ],
+                    [
+                        "create_env",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/{uuid}/envs",
+                            "ability": "write",
+                            "description": "add an environment variable"
+                        }
+                    ],
+                    [
+                        "update_env",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-applications/{uuid}/envs",
+                            "ability": "write",
+                            "description": "change an environment variable by its key"
+                        }
+                    ],
+                    [
+                        "update_envs_bulk",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-applications/{uuid}/envs/bulk",
+                            "ability": "write",
+                            "description": "add or change several environment variables (data: data, a list of variables)"
+                        }
+                    ],
+                    [
+                        "delete_env",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-applications/{uuid}/envs/{env_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete an environment variable"
+                        }
+                    ],
+                    [
+                        "list_volumes",
+                        {
+                            "method": "GET",
+                            "path": "cluster-applications/{uuid}/volumes",
+                            "ability": "read",
+                            "description": "the volumes"
+                        }
+                    ],
+                    [
+                        "create_volume",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/{uuid}/volumes",
+                            "ability": "write",
+                            "description": "add a volume (data: name, mount_path)"
+                        }
+                    ],
+                    [
+                        "update_volume",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-applications/{uuid}/volumes/{volume_uuid}",
+                            "ability": "write",
+                            "description": "change a volume"
+                        }
+                    ],
+                    [
+                        "delete_volume",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-applications/{uuid}/volumes/{volume_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete a volume"
+                        }
+                    ],
+                    [
+                        "list_files",
+                        {
+                            "method": "GET",
+                            "path": "cluster-applications/{uuid}/files",
+                            "ability": "read",
+                            "description": "the file mounts"
+                        }
+                    ],
+                    [
+                        "update_files",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-applications/{uuid}/files",
+                            "ability": "write",
+                            "description": "replace the file mounts (data: file_mounts)"
+                        }
+                    ],
+                    [
                         "stop",
                         {
                             "method": "POST",
@@ -4828,9 +5147,21 @@
                     [
                         "uuid",
                         "Cluster application UUID (all actions except list and create_docker_image)."
+                    ],
+                    [
+                        "port_uuid",
+                        "Port UUID for remove_port."
+                    ],
+                    [
+                        "env_uuid",
+                        "Environment variable UUID for delete_env."
+                    ],
+                    [
+                        "volume_uuid",
+                        "Volume UUID for update_volume and delete_volume."
                     ]
                 ],
-                "data": "Request body for create_docker_image, same fields as the REST API: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, instant_deploy, docker_registry_image_name, docker_registry_image_tag. Request body for update_domains: domains (a list of URLs, which replaces the old list), force_https, www_redirect (both | www | non-www), permanent_redirect, and the options is_http_basic_auth_enabled, http_basic_auth_username, http_basic_auth_password, ingress_allowed_ips, ingress_request_headers, ingress_response_headers, is_gzip_enabled, is_stripprefix_enabled, is_sticky_session_enabled, sticky_session_cookie_name, sticky_session_max_age, is_maintenance_enabled, maintenance_page. Query parameters for logs: lines, server_uuid, instance."
+                "data": "Request body for create_docker_image, same fields as the REST API: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, instant_deploy, docker_registry_image_name, docker_registry_image_tag. Request body for update_domains: domains (a list of URLs, which replaces the old list), force_https, www_redirect (both | www | non-www), permanent_redirect, and the options is_http_basic_auth_enabled, http_basic_auth_username, http_basic_auth_password, ingress_allowed_ips, ingress_request_headers, ingress_response_headers, is_gzip_enabled, is_stripprefix_enabled, is_sticky_session_enabled, sticky_session_cookie_name, sticky_session_max_age, is_maintenance_enabled, maintenance_page. update: name, description, internal_dns_name, docker_registry_image_name, docker_registry_image_tag, start_command, is_auto_deploy_enabled, is_auto_cancel_queued_deployments_enabled, is_auto_cancel_building_deployments_enabled. create_env and update_env: key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment. update_files: file_mounts, a list of path, content and mode. delete: delete_volumes (default true). Query parameters for logs: lines, server_uuid, instance."
             }
         }
     ]

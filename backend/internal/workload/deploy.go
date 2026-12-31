@@ -124,7 +124,7 @@ func queueDeployment(u *apiwrite.Unit, key *crypt.Encrypter, r request) (*Deploy
 	if r.revision != nil {
 		revision, err = models.First[models.NodeWorkloadRevision](u.Ctx, "", "id=$1 AND node_workload_id=$2", *r.revision, workload.ID)
 	} else {
-		revision, err = currentRevision(u.Ctx, key, workload)
+		revision, err = currentRevision(u, key, workload)
 	}
 	if err != nil {
 		return nil, err
@@ -373,11 +373,33 @@ func prepare(u *apiwrite.Unit, key *crypt.Encrypter, cluster *models.NodeCluster
 		return setChange{}, refuse("The cluster network of server %s is not ready. %s", node.Name, text(node.NetworkError))
 	}
 
+	revision, err := models.First[models.NodeWorkloadRevision](u.Ctx, "", "id=$1", *operation.NodeWorkloadRevisionID)
+	if err != nil || revision == nil {
+		return setChange{}, orRefuse(err, "The revision to deploy no longer exists.")
+	}
+	configuration, err := openMap(key, &revision.Configuration)
+	if err != nil {
+		return setChange{}, err
+	}
+	if err := ensureRevisionCapabilities(u, key, node, configuration, revision); err != nil {
+		return setChange{}, err
+	}
+	if err := pinVolumes(u, node, workload, configuration); err != nil {
+		return setChange{}, err
+	}
+	writableVolume := false
+	if mounts, ok := configuration.Get("volumes").([]any); ok {
+		for _, item := range mounts {
+			if mount, ok := item.(*apiwrite.Map); ok && mount != nil && !apiwrite.Bool(mount.Get("read_only")) {
+				writableVolume = true
+			}
+		}
+	}
 	containers, err := models.List[models.NodeContainer](u.Ctx, "runtime_created_at DESC NULLS LAST, id DESC", "node_id=$1 AND node_workload_id=$2 AND is_managed", node.ID, workload.ID)
 	if err != nil {
 		return setChange{}, err
 	}
-	plan := planSlots(node, name, entry, containers)
+	plan := planSlots(node, name, entry, containers, !writableVolume)
 	address, err := ensureAddress(u, node, placed[0], plan.slot)
 	if err != nil {
 		return setChange{}, err

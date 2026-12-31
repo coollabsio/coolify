@@ -155,6 +155,9 @@ func raise(u *apiwrite.Unit, id int64) (int64, error) {
 	return cluster.DesiredRevision, err
 }
 
+// ErrNoServers is for the user.
+var ErrNoServers = errors.New("Assign at least one server before network activation.")
+
 // Request starts a run for all Nodes when a user asks for it. The Nodes that have the revision get the commands again, which repairs a
 // changed host. It returns false when a run is on its way.
 func Request(u *apiwrite.Unit, id int64) (bool, error) {
@@ -167,7 +170,7 @@ func Request(u *apiwrite.Unit, id int64) (bool, error) {
 		return false, err
 	}
 	if len(nodes) == 0 {
-		return false, errors.New("Assign at least one server before network activation.")
+		return false, ErrNoServers
 	}
 	for _, node := range nodes {
 		if Converged(cluster, node) {
@@ -182,9 +185,19 @@ func Request(u *apiwrite.Unit, id int64) (bool, error) {
 
 // QueueDue starts a job for each cluster that has connected Nodes without the desired revision whose next try is due. A cluster whose
 // run for all Nodes got lost gets a new one. A cluster gets a new revision when another Node must order its certificates, for example
-// because the current one is offline, and when the rotation of its HTTPS key is done.
+// because the current one is offline, and when the rotation of its HTTPS key is done. A connected Node that left a cluster removes its
+// old network.
 func QueueDue(ctx context.Context, s *apiwrite.Service) error {
 	return s.InTx(ctx, func(u *apiwrite.Unit) error {
+		leaving, err := models.List[models.Node](u.Ctx, "id", "node_cluster_id IS NULL AND network_pending_leave IS NOT NULL")
+		if err != nil {
+			return err
+		}
+		for _, node := range leaving {
+			if Connected(node) && clusternode.LeavePending(node) {
+				u.Dispatch(clusternode.LeaveJob(node.ID))
+			}
+		}
 		clusters, err := models.List[models.NodeCluster](u.Ctx, "id", "true")
 		if err != nil || len(clusters) == 0 {
 			return err

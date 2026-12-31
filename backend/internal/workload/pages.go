@@ -65,10 +65,6 @@ func Pending(u *apiwrite.Unit, workload *models.NodeWorkload) (pending bool, has
 	if err != nil || latest == nil {
 		return false, "", err
 	}
-	configuration, err := openMap(u.Crypt, &latest.Configuration)
-	if err != nil {
-		return false, "", err
-	}
 	// The variables of a revision from PHP can have more than those of Coolify. Go cannot deploy such an application.
 	hash = latest.ConfigurationHash
 	err = unsupported(u.Ctx, u.Crypt, workload)
@@ -76,12 +72,16 @@ func Pending(u *apiwrite.Unit, workload *models.NodeWorkload) (pending bool, has
 		return false, "", err
 	}
 	if err == nil {
-		environment, err := coolifyVariables(u.Ctx, workload)
-		if err != nil {
+		wanted, _, err := compareRevision(u, u.Crypt, workload, nil)
+		if _, refused := refused(err); refused {
+			return true, hash, nil // The deployment tells the reason.
+		} else if err != nil {
 			return false, "", err
 		}
-		if hash, err = configurationHash(text(latest.Image), configuration, environment); err != nil {
-			return false, "", err
+		if wanted != nil {
+			if hash, err = configurationHash(wanted.image, wanted.configuration, wanted.environment, wanted.secrets); err != nil {
+				return false, "", err
+			}
 		}
 	}
 	return hash != deployed.ConfigurationHash, hash, nil
@@ -137,6 +137,10 @@ func SaveConfiguration(u *apiwrite.Unit, id int64, wanted Configuration) error {
 	if err != nil {
 		return err
 	}
+	secrets, err := openMap(u.Crypt, latest.Secrets)
+	if err != nil {
+		return err
+	}
 	// An image with a tag and a digest shows only the digest. An unchanged form keeps both.
 	name, tag := splitImage(text(latest.Image))
 	if newName, newTag := splitImage(image); name == newName && tag == newTag {
@@ -154,7 +158,7 @@ func SaveConfiguration(u *apiwrite.Unit, id int64, wanted Configuration) error {
 		}
 		configuration.Set("command", command)
 	}
-	_, err = createRevision(u.Ctx, id, image, configuration, environment)
+	_, err = createRevision(u, id, image, configuration, environment, secrets)
 	return err
 }
 
@@ -184,4 +188,9 @@ func joinImage(name, tag string) string {
 		return name + "@sha256:" + strings.ToLower(tag)
 	}
 	return name + ":" + tag
+}
+
+// ReadRevisionConfiguration opens the configuration map of a revision.
+func ReadRevisionConfiguration(u *apiwrite.Unit, revision *models.NodeWorkloadRevision) (*apiwrite.Map, error) {
+	return openMap(u.Crypt, &revision.Configuration)
 }

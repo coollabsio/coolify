@@ -161,3 +161,6 @@ func optional(value string) any {
 	}
 	return value
 }
+
+// IsDatabase tells whether a workload is a database.
+func IsDatabase(workload *models.NodeWorkload) bool { return text(workload.DatabaseType) != "" }

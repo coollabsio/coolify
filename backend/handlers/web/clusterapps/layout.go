@@ -190,10 +190,18 @@ func (p *page) menu() (groups, search []inertia.Props) {
 			item(settings, showRoute, "General", "settings", p.route == showRoute,
 				card("details", "Application details"), card("access", "Access"), card("build", "Build & deploy"), card("container", "Container")),
 			item(settings, domainsRoute, "Domains", "globe", p.route == domainsRoute),
+			item(settings, portsRoute, "Published Ports", "network", p.route == portsRoute),
+			item(settings, envRoute, "Environment Variables", "variables", p.route == envRoute),
+			item(settings, storageRoute, "Persistent Storage", "storages", p.route == storageRoute),
+			item(settings, healthRoute, "Healthcheck", "feedback", p.route == healthRoute),
 		}),
 		inertia.P("group", observe, "items", []inertia.Props{
 			item(observe, logsRoute, "Runtime Logs", "unordered-list", p.route == logsRoute),
 			item(observe, deploymentsRoute, "Deployment Logs", "time-back", p.route == deploymentsRoute || p.route == deploymentRoute),
+		}),
+		inertia.P("group", "Operations", "items", []inertia.Props{
+			item("Operations", limitsRoute, "Resource Limits", "cpu", p.route == limitsRoute,
+				card("cpu-limits", "CPU"), card("memory-limits", "Memory")),
 		}),
 		inertia.P("group", "Danger Zone", "items", []inertia.Props{
 			item("Danger Zone", dangerRoute, "Danger Zone", "danger", p.route == dangerRoute),

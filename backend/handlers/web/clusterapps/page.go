@@ -24,6 +24,11 @@ const (
 	logsRoute        = "project.cluster-application.logs"
 	dangerRoute      = "project.cluster-application.danger"
 	domainsRoute     = "project.cluster-application.domains"
+	portsRoute       = "project.cluster-application.ports"
+	envRoute         = "project.cluster-application.environment-variables"
+	storageRoute     = "project.cluster-application.storage"
+	healthRoute      = "project.cluster-application.healthcheck"
+	limitsRoute      = "project.cluster-application.resource-limits"
 )
 
 // page is one request for an application, in the transaction that loaded it.
@@ -147,6 +152,11 @@ var sections = map[string]section{
 	logsRoute:        {"Runtime Logs", "ClusterLogs", (*page).logs},
 	domainsRoute:     {"Domains", "ClusterDomains", (*page).domains},
 	dangerRoute:      {"Danger Zone", "ClusterDanger", (*page).danger},
+	portsRoute:       {"Published Ports", "ClusterPorts", (*page).portsView},
+	envRoute:         {"Environment Variables", "ClusterEnvironmentVariables", (*page).environmentVariables},
+	storageRoute:     {"Persistent Storage", "ClusterStorage", (*page).storage},
+	healthRoute:      {"Healthcheck", "HealthCheck", (*page).healthcheck},
+	limitsRoute:      {"Resource Limits", "ClusterResourceLimits", (*page).resources},
 }
 
 // Show is the handler of every page.

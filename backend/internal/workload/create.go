@@ -105,7 +105,7 @@ func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, input 
 		if err != nil {
 			return err
 		}
-		if _, err := createRevision(u.Ctx, workload.ID, image, apiwrite.M("restart_policy", "unless-stopped"), apiwrite.M()); err != nil {
+		if _, err := createRevision(u, workload.ID, image, apiwrite.M("restart_policy", "unless-stopped"), apiwrite.M(), nil); err != nil {
 			return err
 		}
 		now := u.Now()

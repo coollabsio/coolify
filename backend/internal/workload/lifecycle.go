@@ -323,12 +323,12 @@ func Deletable(ctx context.Context, workload *models.NodeWorkload) error {
 	if previews {
 		found = append(found, "preview deployments")
 	}
-	volumes, err := models.Exists[models.NodeVolume](ctx, "node_workload_id=$1", workload.ID)
+	backups, err := models.Exists[models.ScheduledVolumeBackup](ctx, "backupable_type=$1 AND backupable_id IN (SELECT id FROM node_volumes WHERE node_workload_id=$2)", `App\Models\NodeVolume`, workload.ID)
 	if err != nil {
 		return err
 	}
-	if volumes {
-		found = append(found, "volumes")
+	if backups {
+		found = append(found, "volume backups")
 	}
 	if len(found) > 0 {
 		return refuse("The application uses %s. This version of Coolify cannot delete that from a cluster yet.", strings.Join(found, ", "))
@@ -337,19 +337,19 @@ func Deletable(ctx context.Context, workload *models.NodeWorkload) error {
 }
 
 // QueueDelete starts DeleteNodeWorkloadJob. The caller checks the level Delete.
-func QueueDelete(u *apiwrite.Unit, workload *models.NodeWorkload, requester int64, coolifyOnly bool) error {
+func QueueDelete(u *apiwrite.Unit, workload *models.NodeWorkload, requester int64, coolifyOnly, volumes bool) error {
 	if err := Deletable(u.Ctx, workload); err != nil {
 		return err
 	}
 	u.Dispatch(handoff.Job{Class: `App\Jobs\DeleteNodeWorkloadJob`, Args: handoff.Args{
-		"workloadId": workload.ID, "requestedById": requester, "deleteFromCoolifyOnly": coolifyOnly, "deleteVolumes": true,
+		"workloadId": workload.ID, "requestedById": requester, "deleteFromCoolifyOnly": coolifyOnly, "deleteVolumes": volumes,
 	}})
 	return nil
 }
 
 // Delete is DeleteNodeWorkloadJob. It removes the containers, and deletes the application only when each server did that. With
 // coolifyOnly it does not wait for the servers. An application that no longer exists is no error.
-func Delete(ctx context.Context, s *apiwrite.Service, link nodelink.Link, id int64, requester *int64, coolifyOnly bool) error {
+func Delete(ctx context.Context, s *apiwrite.Service, link nodelink.Link, id int64, requester *int64, coolifyOnly, volumes bool) error {
 	var workload *models.NodeWorkload
 	err := s.InTx(ctx, func(u *apiwrite.Unit) (err error) {
 		if workload, err = models.First[models.NodeWorkload](u.Ctx, "", "id=$1", id); err != nil || workload == nil {
@@ -376,6 +376,11 @@ func Delete(ctx context.Context, s *apiwrite.Service, link nodelink.Link, id int
 		}
 		if len(failures) > 0 {
 			return refuse("%s", strings.Join(failures, " "))
+		}
+		if volumes {
+			if err := deleteWorkloadVolumes(ctx, s, link, id, workload.TeamID, workload.Name); err != nil {
+				return err
+			}
 		}
 	}
 	return deleteRecords(ctx, s, id)

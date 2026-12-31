@@ -60,6 +60,7 @@ use App\Jobs\ApiTokenExpirationWarningJob;
 use App\Jobs\ApplicationDeploymentJob;
 use App\Jobs\ApplicationPullRequestUpdateJob;
 use App\Jobs\ApplyEnvironmentConfigJob;
+use App\Jobs\AutoUpgradeSentinelJob;
 use App\Jobs\CancelSupersededDeploymentJob;
 use App\Jobs\CheckAndStartSentinelJob;
 use App\Jobs\CheckDomainDnsJob;
@@ -78,6 +79,7 @@ use App\Jobs\CleanupInstanceStuffsJob;
 use App\Jobs\CleanupOrphanedPreviewContainersJob;
 use App\Jobs\CloseServerDataDirectoryJob;
 use App\Jobs\CommentConfigPlanJob;
+use App\Jobs\CompleteNodeClusterLeaveJob;
 use App\Jobs\ConfigureDnsRecordJob;
 use App\Jobs\CoolifyTask;
 use App\Jobs\DatabaseBackupJob;
@@ -156,6 +158,8 @@ use App\Jobs\SyncGithubDeploymentJob;
 use App\Jobs\SyncNodeWorkloadSetJob;
 use App\Jobs\UpdateCoolifyJob;
 use App\Jobs\UpdateStripeCustomerEmailJob;
+use App\Jobs\UpgradeClusterSentinelJob;
+use App\Jobs\UpgradeNodeSentinelJob;
 use App\Jobs\ValidateAndInstallServerJob;
 use App\Jobs\ValidateNewCloudServerJob;
 use App\Jobs\VerifyStripeSubscriptionStatusJob;
@@ -314,6 +318,10 @@ final class GoHandoff
         OnboardNodeJob::class,
         RefreshNodeInformationJob::class,
         RefreshConnectedNodesJob::class,
+        UpgradeNodeSentinelJob::class,
+        UpgradeClusterSentinelJob::class,
+        CompleteNodeClusterLeaveJob::class,
+        AutoUpgradeSentinelJob::class,
         ReleaseManagedDnsRecordsJob::class,
         ReleaseRemovedDnsHostnamesJob::class,
         DnsRecordConfigurationFinished::class,

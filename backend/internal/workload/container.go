@@ -1,7 +1,9 @@
 package workload
 
 import (
+	"encoding/base64"
 	"slices"
+	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
@@ -66,6 +68,83 @@ func (set *desiredSet) put(e *entry) (*controlv1.WorkloadSetEntry, error) {
 	return put, err
 }
 
+// containerFiles builds the files of a container from the file mounts and the cluster CA certificate.
+func (set *desiredSet) containerFiles(e *entry, mounts []*controlv1.WorkloadVolumeMount) ([]*controlv1.WorkloadFile, error) {
+	var files []*controlv1.WorkloadFile
+	contents, err := openMap(set.key, e.revision.FileContents)
+	if err != nil {
+		return nil, err
+	}
+	if list, ok := e.configuration.Get("file_mounts").([]any); ok {
+		for _, item := range list {
+			mount, ok := item.(*apiwrite.Map)
+			if !ok || mount == nil {
+				continue
+			}
+			path := apiwrite.String(mount.Get("path"))
+			encoded, exists := contents.Get(path).(string)
+			if !exists {
+				return nil, refuse("The revision has no content for the file %s.", path)
+			}
+			content, err := base64.StdEncoding.DecodeString(encoded)
+			if err != nil {
+				return nil, err
+			}
+			files = append(files, &controlv1.WorkloadFile{
+				Path: path, Content: content, Mode: apiwrite.String(mount.Get("mode")), Directory: apiwrite.Bool(mount.Get("directory")),
+			})
+		}
+	}
+	if ca := child(e.configuration, "cluster_ca"); ca != nil {
+		if certificate := apiwrite.String(ca.Get("certificate")); certificate != "" {
+			const caPath = "/etc/ssl/certs/coolify-ca.crt"
+			taken := false
+			for _, file := range files {
+				taken = taken || file.Path == caPath || strings.HasPrefix(caPath, strings.TrimSuffix(file.Path, "/")+"/")
+			}
+			for _, mount := range mounts {
+				taken = taken || mount.ContainerPath == caPath || strings.HasPrefix(caPath, strings.TrimSuffix(mount.ContainerPath, "/")+"/")
+			}
+			if !taken {
+				files = append(files, &controlv1.WorkloadFile{Path: caPath, Content: []byte(certificate), Mode: "0444"})
+			}
+		}
+	}
+	return files, nil
+}
+
+// containerSecrets builds the secret files of a container from the revision.
+func (set *desiredSet) containerSecrets(e *entry) ([]*controlv1.WorkloadSecret, error) {
+	raw, err := openMap(set.key, e.revision.Secrets)
+	if err != nil {
+		return nil, err
+	}
+	var secrets []*controlv1.WorkloadSecret
+	for _, key := range sortedKeys(raw) {
+		entry := &controlv1.WorkloadSecret{Key: key}
+		switch value := raw.Get(key).(type) {
+		case *apiwrite.Map:
+			entry.Value = apiwrite.String(value.Get("value"))
+			if value.Get("uid") != nil {
+				uid := uint32(apiwrite.Int(value.Get("uid")))
+				entry.Uid = &uid
+			}
+			if value.Get("gid") != nil {
+				gid := uint32(apiwrite.Int(value.Get("gid")))
+				entry.Gid = &gid
+			}
+			if value.Get("mode") != nil {
+				mode := uint32(apiwrite.Int(value.Get("mode")))
+				entry.Mode = &mode
+			}
+		default:
+			entry.Value = apiwrite.String(value)
+		}
+		secrets = append(secrets, entry)
+	}
+	return secrets, nil
+}
+
 func (set *desiredSet) container(e *entry) (*controlv1.WorkloadDeployRequest, error) {
 	environment, err := openMap(set.key, e.revision.Environment)
 	if err != nil {
@@ -101,6 +180,35 @@ func (set *desiredSet) container(e *entry) (*controlv1.WorkloadDeployRequest, er
 	resources := child(e.configuration, "resources")
 	request.CpuLimit, request.CpuReservation = limit[float64](resources, "cpu_limit"), limit[float64](resources, "cpu_reservation")
 	request.MemoryLimitBytes, request.MemoryReservationBytes = limit[uint64](resources, "memory_limit_bytes"), limit[uint64](resources, "memory_reservation_bytes")
+	if volumes, ok := e.configuration.Get("volumes").([]any); ok {
+		for _, item := range volumes {
+			mount, ok := item.(*apiwrite.Map)
+			if !ok || mount == nil {
+				continue
+			}
+			request.Mounts = append(request.Mounts, &controlv1.WorkloadVolumeMount{
+				VolumeName: apiwrite.String(mount.Get("volume_name")), ContainerPath: apiwrite.String(mount.Get("container_path")),
+				ReadOnly: apiwrite.Bool(mount.Get("read_only")),
+			})
+		}
+	}
+	files, err := set.containerFiles(e, request.Mounts)
+	if err != nil {
+		return nil, err
+	}
+	request.Files = files
+	secrets, err := set.containerSecrets(e)
+	if err != nil {
+		return nil, err
+	}
+	request.Secrets = secrets
+	if health := healthCheckFromConfiguration(e.configuration); health != nil {
+		request.HealthCheck = &controlv1.WorkloadHealthCheck{
+			Command: apiwrite.String(health.Get("command")), IntervalSeconds: uint32(apiwrite.Int(health.Get("interval_seconds"))),
+			TimeoutSeconds: uint32(apiwrite.Int(health.Get("timeout_seconds"))), Retries: uint32(apiwrite.Int(health.Get("retries"))),
+			StartPeriodSeconds: uint32(apiwrite.Int(health.Get("start_period_seconds"))),
+		}
+	}
 	return request, nil
 }
 
@@ -118,7 +226,7 @@ func sortedKeys(m *apiwrite.Map) []string { return slices.Sorted(slices.Values(m
 // slotPlan is the container of a deployment: its slot, and the slot of the running container that it replaces after it is healthy.
 type slotPlan struct{ slot, replaces string }
 
-func planSlots(node *models.Node, id string, current *models.NodeWorkloadSetEntry, containers []*models.NodeContainer) slotPlan {
+func planSlots(node *models.Node, id string, current *models.NodeWorkloadSetEntry, containers []*models.NodeContainer, allowRolling bool) slotPlan {
 	slot, runs := mainSlot, false
 	if current != nil && current.DesiredState == running && text(current.Status) == "healthy" {
 		// Newer than the inventory, which follows each minute.
@@ -142,7 +250,7 @@ func planSlots(node *models.Node, id string, current *models.NodeWorkloadSetEntr
 			}
 		}
 	}
-	if rolling, _ := clusternode.Supports(node, rollingCapability); !rolling || !runs {
+	if rolling, _ := clusternode.Supports(node, rollingCapability); !rolling || !runs || !allowRolling {
 		return slotPlan{slot: slot}
 	}
 	if slot == mainSlot {

@@ -29,15 +29,21 @@ const defaultImage = "ghcr.io/coollabsio/sentinel-host:1.2.7@sha256:bec26825cacd
 // connectTime is the time for Sentinel to connect after its installation.
 const connectTime = 2 * time.Minute
 
+const defaultVersion = "1.2.7"
+
 var (
 	validToken = regexp.MustCompile(`\A[a-zA-Z0-9._\-+=/]+\z`)
 	validImage = regexp.MustCompile(`\A[a-zA-Z0-9][a-zA-Z0-9._:/-]*(@sha256:[a-f0-9]{64})?\z`)
 )
 
-func sentinelImage() string { return cmp.Or(os.Getenv("SENTINEL_HOST_IMAGE"), defaultImage) }
+// SentinelImage is the image that InstallSentinel installs.
+func SentinelImage() string { return cmp.Or(os.Getenv("SENTINEL_HOST_IMAGE"), defaultImage) }
+
+// SentinelVersion is the version that the binary of SentinelImage reports.
+func SentinelVersion() string { return cmp.Or(os.Getenv("SENTINEL_HOST_VERSION"), defaultVersion) }
 
 // trustBundle returns the CA certificates that the Node must trust, with their version. During a rotation, these are two.
-func trustBundle(ctx context.Context) (version int64, certificates string, err error) {
+func TrustBundle(ctx context.Context) (version int64, certificates string, err error) {
 	if version, err = nodelink.TrustBundleVersion(ctx, nil); err != nil {
 		return 0, "", err
 	}
@@ -76,21 +82,28 @@ func pemText(authority *models.FluxCertificateAuthority) string {
 	return strings.TrimSpace(authority.CertificatePEM) + "\n"
 }
 
-// ensureToken returns the login of the Sentinel at the assignment endpoint, which reads the UUID in it. The Node keeps a valid one.
-func ensureToken(u *apiwrite.Unit, node *models.Node) (string, error) {
+// EnsureToken returns the login of the Sentinel at the assignment endpoint, which reads the UUID in it. The Node keeps a valid one.
+func EnsureToken(u *apiwrite.Unit, node *models.Node) (string, error) {
 	token := node.SentinelToken.Text(u.Crypt)
 	if _, err := cryptreader.SerializedString(u.Crypt, token); err == nil && validToken.MatchString(token) {
 		return token, nil
 	}
+	return NewToken(u, node)
+}
+
+// NewToken replaces the login of Sentinel. The old one stops at once, so the caller installs Sentinel again.
+func NewToken(u *apiwrite.Unit, node *models.Node) (string, error) {
 	payload, err := apiwrite.Encode(apiwrite.M("node_uuid", node.UUID, "nonce", rand.Text()))
 	if err != nil {
 		return "", err
 	}
-	token = u.Crypt.EncryptString(phpserialize.Text(string(payload)).Encode())
+	token := u.Crypt.EncryptString(phpserialize.Text(string(payload)).Encode())
 	return token, models.UpdateQuietly(u.Ctx, node, apiwrite.M("sentinel_token", token))
 }
 
-func metricsEnabled(node *models.Node) bool {
+// MetricsEnabled tells whether Sentinel collects metrics. That is the default.
+
+func MetricsEnabled(node *models.Node) bool {
 	settings, _ := node.Settings.Decode().(*apiwrite.Map)
 	if settings == nil || settings.Get("is_metrics_enabled") == nil {
 		return true
@@ -107,7 +120,7 @@ func CheckConnection(ctx context.Context, s *apiwrite.Service, node *models.Node
 		if address, err = nodelink.PublicURL(u.Ctx); err != nil {
 			return &Failure{Shown: "Coolify has no valid address for the connections of servers. Set the Flux URL in Settings > Advanced.", Detail: err.Error()}
 		}
-		_, certificates, err = trustBundle(u.Ctx)
+		_, certificates, err = TrustBundle(u.Ctx)
 		return err
 	})
 	if err != nil {
@@ -169,7 +182,7 @@ func (i installation) script() (string, error) {
 
 // InstallSentinel installs Sentinel, or replaces it. The script restores the earlier one when the new one does not start.
 func InstallSentinel(ctx context.Context, s *apiwrite.Service, node *models.Node) error {
-	install := installation{image: sentinelImage()}
+	install := installation{image: SentinelImage()}
 	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
 		current, err := models.Lock[models.Node](u.Ctx, node.ID)
 		if err != nil {
@@ -178,11 +191,11 @@ func InstallSentinel(ctx context.Context, s *apiwrite.Service, node *models.Node
 		if current == nil {
 			return errGone
 		}
-		install.endpoint, install.metrics = phpvalue.OrEmpty(current.SentinelURL), metricsEnabled(current)
-		if install.token, err = ensureToken(u, current); err != nil {
+		install.endpoint, install.metrics = phpvalue.OrEmpty(current.SentinelURL), MetricsEnabled(current)
+		if install.token, err = EnsureToken(u, current); err != nil {
 			return err
 		}
-		install.bundle, install.certificates, err = trustBundle(u.Ctx)
+		install.bundle, install.certificates, err = TrustBundle(u.Ctx)
 		return err
 	})
 	if err != nil {

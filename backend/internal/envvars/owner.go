@@ -16,7 +16,7 @@ import (
 
 const variables = "environment_variable"
 
-// Owner is the application, service or standalone database that has the variables, with its parents.
+// Owner is the application, service, standalone database or cluster application that has the variables, with its parents.
 type Owner struct {
 	*apiwrite.Record
 	Team, Project, Environment   int64
@@ -36,6 +36,11 @@ func PlaceOf(u *apiwrite.Unit, team int64, projectUUID, environmentUUID string) 
 // OwnerOf reads the parents of a resource that the caller already authorized.
 func OwnerOf(u *apiwrite.Unit, resource *apiwrite.Record) (*Owner, error) {
 	o := &Owner{Record: resource, unit: u}
+	if o.isWorkload() { // It runs on the Nodes of a cluster, so it has no server and no destination.
+		err := u.Tx.QueryRowContext(u.Ctx, `SELECT p.team_id,p.id,e.id,p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1`,
+			resource.Raw("environment_id")).Scan(&o.Team, &o.Project, &o.Environment, &o.ProjectUUID, &o.EnvironmentUUID)
+		return o, err
+	}
 	server := "NULL"
 	if resource.Model.Type == "service" {
 		server = "r.server_id"
@@ -59,7 +64,7 @@ func Of(u *apiwrite.Unit, variable *apiwrite.Record) (*Owner, error) {
 		return owner, nil
 	}
 	class := variable.Text("resourceable_type")
-	for _, kind := range append([]string{"application", "service"}, apiwrite.Databases...) {
+	for _, kind := range append([]string{"application", "service", "node_workload"}, apiwrite.Databases...) {
 		if apiwrite.ModelOf(kind).Class != class {
 			continue
 		}
@@ -85,6 +90,7 @@ func (o *Owner) adopt(variable *apiwrite.Record) {
 
 func (o *Owner) isApplication() bool { return o.Model.Type == "application" }
 func (o *Owner) isService() bool     { return o.Model.Type == "service" }
+func (o *Owner) isWorkload() bool    { return o.Model.Type == "node_workload" }
 
 // applicationSettings is $application->settings. It is nil without a row.
 func (o *Owner) applicationSettings() (*models.ApplicationSetting, error) {
@@ -153,7 +159,7 @@ func (o *Owner) Delete(variable *models.EnvironmentVariable) error {
 
 func (o *Owner) where(preview bool) (string, []any) {
 	where, args := "resourceable_type=$1 AND resourceable_id=$2", []any{o.Model.Class, o.ID()}
-	if o.isApplication() {
+	if o.isApplication() || o.isWorkload() {
 		where, args = where+" AND is_preview=$3", append(args, preview)
 	}
 	return where, args

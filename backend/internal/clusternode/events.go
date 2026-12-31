@@ -32,6 +32,9 @@ func Events(s *apiwrite.Service, store StoreStatus) nodelink.Events {
 					u.Dispatch(NetworkJob(*node.NodeClusterID, node.ID))
 				}
 				u.Dispatch(SetJob(node.ID, true, 0))
+				if LeavePending(node) {
+					u.Dispatch(LeaveJob(node.ID))
+				}
 				return nil
 			})
 		},
@@ -77,4 +80,15 @@ func SetJob(node int64, reconnected bool, delay time.Duration) handoff.Job {
 // ContainersJob reads the containers of the Node. A run for an event does not wait behind the one of each minute.
 func ContainersJob(node int64, event bool) handoff.Job {
 	return handoff.Job{Class: `App\Jobs\RefreshNodeContainersJob`, Args: handoff.Args{"nodeId": node, "forStatusEvent": event}}
+}
+
+// LeaveJob removes the network of a cluster from a Node that was offline when it left.
+func LeaveJob(node int64) handoff.Job {
+	return handoff.Job{Class: `App\Jobs\CompleteNodeClusterLeaveJob`, Args: handoff.Args{"nodeId": node}}
+}
+
+// LeavePending tells whether the Node still has the network of a cluster that it left.
+func LeavePending(node *models.Node) bool {
+	value, _ := node.NetworkPendingLeave.Decode().(*apiwrite.Map)
+	return value != nil
 }

@@ -17,6 +17,7 @@ type deleteArgs struct {
 	WorkloadID            int64  `json:"workloadId"`
 	RequestedByID         *int64 `json:"requestedById"`
 	DeleteFromCoolifyOnly bool   `json:"deleteFromCoolifyOnly"`
+	DeleteVolumes         *bool  `json:"deleteVolumes"` // Without it, also the volumes.
 }
 
 func init() {
@@ -65,7 +66,7 @@ func deleteWorkload(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 			return live.Release(15 * time.Second)
 		}
 	}
-	return workload.Delete(ctx, d.Write, clusternode.Link(), args.WorkloadID, args.RequestedByID, args.DeleteFromCoolifyOnly)
+	return workload.Delete(ctx, d.Write, clusternode.Link(), args.WorkloadID, args.RequestedByID, args.DeleteFromCoolifyOnly, args.DeleteVolumes == nil || *args.DeleteVolumes)
 }
 
 func deleteFailed(ctx context.Context, d *live.Deps, raw json.RawMessage, cause error) error {

@@ -3,6 +3,7 @@ package nodes
 import (
 	"app/internal/clusternode"
 	"app/internal/inertia"
+	"app/internal/nodeadmin"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -29,7 +30,11 @@ func layoutProps(c *webauth.Context, node *models.Node) (inertia.Props, error) {
 		}
 		clusterProp = inertia.P("name", cluster.Name, "href", href)
 	}
-	menu, search := nodeMenu(c, node, cluster, canViewCluster, admin(c, node.TeamID))
+	release, err := nodeadmin.LatestRelease(c)
+	if err != nil {
+		return nil, err
+	}
+	menu, search := nodeMenu(c, node, cluster, canViewCluster, admin(c, node.TeamID), nodeadmin.NeedsUpgrade(node, release))
 	return inertia.P(
 		"nodeLayout", inertia.P(
 			"uuid", node.UUID, "name", node.Name, "cluster", clusterProp, "status", nodeStatus(node),
@@ -55,7 +60,7 @@ type nodeMenuItem struct {
 }
 
 // nodeMenu is NodeLayout::menuItems() and ClusterPageMenu::props(), without the pages that Go does not serve.
-func nodeMenu(c *webauth.Context, node *models.Node, cluster *models.NodeCluster, canViewCluster, admin bool) ([]inertia.Props, []inertia.Props) {
+func nodeMenu(c *webauth.Context, node *models.Node, cluster *models.NodeCluster, canViewCluster, admin, needsUpgrade bool) ([]inertia.Props, []inertia.Props) {
 	nodePath := func(route string) string { return c.Path(route, "node_uuid", node.UUID) }
 	clusterHref := func(route, section string) string {
 		if !canViewCluster || cluster == nil || !c.App.Serves(route) {
@@ -74,9 +79,9 @@ func nodeMenu(c *webauth.Context, node *models.Node, cluster *models.NodeCluster
 	}
 	items = append(items, nodeMenuItem{key: "security", label: "Security", icon: "shield-alert", group: "Security", disabled: true, navigate: true})
 	if c.App.Serves("node.sentinel") {
+		warning := !node.IsReachable || !node.IsUsable
 		items = append(items, nodeMenuItem{key: "sentinel", label: "Sentinel", route: "node.sentinel", icon: "shield-star", group: "Platform",
-			// Go cannot upgrade Sentinel yet, so the menu never offers it.
-			warning: !node.IsReachable || !node.IsUsable, navigate: true})
+			warning: warning, upgrade: admin && !warning && needsUpgrade, navigate: true})
 	}
 	if c.App.Serves("node.workloads") {
 		items = append(items, nodeMenuItem{key: "workloads", label: "Applications", route: "node.workloads", icon: "layers", group: "Platform", navigate: true})

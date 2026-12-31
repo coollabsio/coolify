@@ -47,7 +47,11 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := workload.QueueDelete(c.Unit, found, c.P.UserID, false); err != nil {
+	in, err := c.All()
+	if err != nil {
+		return nil, err
+	}
+	if err := workload.QueueDelete(c.Unit, found, c.P.UserID, false, in.Boolean("delete_volumes", true)); err != nil {
 		return nil, answer(err)
 	}
 	if err := c.Audit("api.cluster.workload_deleted", apiwrite.M("team_id", found.TeamID, "workload_uuid", found.UUID, "workload_name", found.Name)); err != nil {

@@ -1,8 +1,6 @@
-AutoUpgradeSentinelJob
 CheckClusterMoveForwardsJob
 CleanUpNodeWorkloadMoveJob
 CleanupNodeImagesJob
-CompleteNodeClusterLeaveJob
 DeleteExpiredNodeVolumeCopiesJob
 DeleteNodePreviewCommentJob
 DeleteNodeStackJob
@@ -25,5 +23,3 @@ RestoreNodeDatabaseJob
 RunNodePostDeploymentCommandJob
 SyncNodeClusterDnsRecordsJob
 UpdateNodePreviewCommentJob
-UpgradeClusterSentinelJob
-UpgradeNodeSentinelJob

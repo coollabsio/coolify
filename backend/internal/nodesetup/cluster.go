@@ -2,9 +2,11 @@ package nodesetup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,57 +23,143 @@ const (
 	allocationLock = "node-cluster:cidr-allocation"
 )
 
-// createCluster makes a cluster with the first free range from 10.240.0.0/24. The caller holds allocationLock.
-func createCluster(u *apiwrite.Unit, team, user int64, name string) (*models.NodeCluster, error) {
+var privateRanges = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16")}
+
+// ParseCIDR reads the range of a cluster. Its error text is for the user.
+func ParseCIDR(text string) (netip.Prefix, error) {
+	prefix, err := netip.ParsePrefix(text)
+	switch {
+	case err != nil || !prefix.Addr().Is4():
+		return prefix, errors.New("The cluster CIDR must be a valid private IPv4 CIDR.")
+	case prefix.Bits() > 25:
+		return prefix, errors.New("The cluster CIDR must contain enough addresses for 100 Nodes.")
+	case prefix != prefix.Masked():
+		return prefix, errors.New("The cluster CIDR must use the network address.")
+	case !slices.ContainsFunc(privateRanges, func(r netip.Prefix) bool { return r.Bits() <= prefix.Bits() && r.Contains(prefix.Addr()) }):
+		return prefix, errors.New("The cluster CIDR must be a private IPv4 range.")
+	}
+	return prefix, nil
+}
+
+// CheckFree refuses a range that has the address of Coolify or overlaps another cluster of the team. The firewall of the cluster drops
+// the traffic of hosts to its range.
+func CheckFree(ctx context.Context, team, cluster int64, wanted netip.Prefix) error {
+	coolify, err := coolifyAddress(ctx)
+	if err != nil {
+		return err
+	}
+	if wanted.Contains(coolify) {
+		return &Problem{"cidr", "The cluster CIDR contains the Coolify server address " + coolify.String() + ". Choose a range that does not include it."}
+	}
+	used, err := usedRanges(ctx, team, cluster)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(used, wanted.Overlaps) {
+		return &Problem{"cidr", "The cluster CIDR overlaps another cluster network of this team."}
+	}
+	return nil
+}
+
+func usedRanges(ctx context.Context, team, except int64) ([]netip.Prefix, error) {
+	texts, err := models.PluckOwned[models.NodeCluster, string](ctx, team, "cidr", "id", "id<>$2", except)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]netip.Prefix, len(texts))
+	for i, text := range texts {
+		if out[i], err = netip.ParsePrefix(text); err != nil {
+			return nil, fmt.Errorf("the range of a cluster: %w", err)
+		}
+	}
+	return out, nil
+}
+
+// coolifyAddress is the zero address when Coolify has no IPv4 address. No range contains it.
+func coolifyAddress(ctx context.Context) (netip.Addr, error) {
+	settings, err := models.Find[models.InstanceSettings](ctx, 0)
+	if err != nil || settings == nil {
+		return netip.Addr{}, err
+	}
+	address, _ := netip.ParseAddr(phpvalue.OrEmpty(settings.PublicIPv4))
+	return address, nil
+}
+
+// ValidateCIDRRule is the Laravel rule of App\Rules\PrivateIpv4Cidr for a request field.
+func ValidateCIDRRule(_ *apiwrite.Validation, _ string, value any) []string {
+	text, ok := value.(string)
+	if !ok {
+		return []string{"The cluster CIDR must be a valid private IPv4 CIDR."}
+	}
+	prefix, err := ParseCIDR(text)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	for _, reserved := range []struct{ cidr, owner string }{{"10.88.0.0/16", "default Podman"}, {"172.17.0.0/16", "default Docker"}} {
+		if prefix.Overlaps(netip.MustParsePrefix(reserved.cidr)) {
+			return []string{"The cluster CIDR overlaps the " + reserved.owner + " network " + reserved.cidr + ". Choose another range."}
+		}
+	}
+	return nil
+}
+
+// CreateCluster is App\Actions\Node\CreateNodeCluster. The caller holds allocationLock. A refused input is a Problem
+// with the field "name" or "cidr".
+func CreateCluster(u *apiwrite.Unit, team, user int64, name string, description, cidr *string) (*models.NodeCluster, error) {
 	if taken, err := models.ExistsOwned[models.NodeCluster](u.Ctx, team, "name=$2", name); err != nil {
 		return nil, err
 	} else if taken {
-		return nil, &Problem{"clusterName", "The cluster name has already been taken."}
+		return nil, &Problem{"name", "The name has already been taken."}
 	}
-	// Each cluster is its own mesh, and a Node is in one cluster, so only the clusters of one team must not overlap.
-	used, err := models.PluckOwned[models.NodeCluster, string](u.Ctx, team, "cidr", "id", "true")
-	if err != nil {
-		return nil, err
+	var chosen netip.Prefix
+	if cidr == nil || phpvalue.Trim(*cidr) == "" {
+		var err error
+		if chosen, err = freeRange(u.Ctx, team); err != nil {
+			return nil, err
+		}
+	} else {
+		var err error
+		if chosen, err = ParseCIDR(*cidr); err != nil {
+			return nil, &Problem{"cidr", err.Error()}
+		}
+		if err := CheckFree(u.Ctx, team, 0, chosen); err != nil {
+			return nil, err
+		}
 	}
-	settings, err := models.Find[models.InstanceSettings](u.Ctx, 0)
-	if err != nil {
-		return nil, err
+	var descriptionValue any
+	if description != nil && phpvalue.Trim(*description) != "" {
+		descriptionValue = *description
 	}
-	coolify := ""
-	if settings != nil {
-		coolify = phpvalue.OrEmpty(settings.PublicIPv4)
-	}
-	cidr, err := freeRange(used, coolify)
-	if err != nil {
-		return nil, err
-	}
-	return models.Create[models.NodeCluster](u.Ctx, apiwrite.M("team_id", team, "created_by_user_id", user, "name", name, "description", nil, "cidr", cidr))
+	return models.Create[models.NodeCluster](u.Ctx, apiwrite.M("team_id", team, "created_by_user_id", user, "name", name,
+		"description", descriptionValue, "cidr", chosen.String()))
 }
 
-// freeRange never returns the range of the Coolify server, because the firewall of the cluster drops the traffic of hosts to its range.
-func freeRange(used []string, coolify string) (string, error) {
-	taken := make([]netip.Prefix, len(used))
-	for i, text := range used {
-		var err error
-		if taken[i], err = netip.ParsePrefix(text); err != nil {
-			return "", fmt.Errorf("the range of a cluster: %w", err)
-		}
+// createCluster makes a cluster for the onboarding form, whose field errors use its names.
+func createCluster(u *apiwrite.Unit, team, user int64, name string) (*models.NodeCluster, error) {
+	cluster, err := CreateCluster(u, team, user, name, nil, nil)
+	if problem, ok := errors.AsType[*Problem](err); ok && problem.Field == "name" {
+		return nil, &Problem{"clusterName", "The cluster name has already been taken."}
 	}
-	address, _ := netip.ParseAddr(coolify)
-next:
+	return cluster, err
+}
+
+// freeRange gives the first free range from 10.240.0.0/24.
+func freeRange(ctx context.Context, team int64) (netip.Prefix, error) {
+	coolify, err := coolifyAddress(ctx)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	used, err := usedRanges(ctx, team, 0)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
 	for i := range 4096 {
 		candidate := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(240 + i/256), byte(i % 256), 0}), 24)
-		if candidate.Contains(address) {
-			continue
+		if !candidate.Contains(coolify) && !slices.ContainsFunc(used, candidate.Overlaps) {
+			return candidate, nil
 		}
-		for _, prefix := range taken {
-			if prefix.Overlaps(candidate) {
-				continue next
-			}
-		}
-		return candidate.String(), nil
 	}
-	return "", &Problem{"clusterName", "No automatic cluster CIDR is available."}
+	return netip.Prefix{}, &Problem{"cidr", "No automatic cluster CIDR is available."}
 }
 
 // KnownAddresses are the IPv4 addresses that Coolify knows for the Node: those of its SSH address and its WireGuard endpoint, and
@@ -116,9 +204,6 @@ func appendTexts(texts []string, value any) []string {
 
 // Assign puts a Node in a cluster of its team, with a free address and a free range for its workloads. The caller locks first the
 // cluster, then the Node, and starts the network run after the commit.
-//
-// PHP also refuses a Sentinel that cannot protect the domains of the cluster (basic auth, IP allow list, maintenance page). Go
-// serves no domains of clusters yet.
 func Assign(u *apiwrite.Unit, cluster *models.NodeCluster, node *models.Node, known []netip.Addr) error {
 	refuse := func(format string, values ...any) error {
 		return &Problem{"clusterUuid", fmt.Sprintf(format, values...)}
@@ -135,6 +220,26 @@ func Assign(u *apiwrite.Unit, cluster *models.NodeCluster, node *models.Node, kn
 	// The network of this cluster replaces an interface with the same name. Another one must go first.
 	if leave, ok := node.NetworkPendingLeave.Decode().(*apiwrite.Map); ok && leave != nil && leave.Get("interface") != any(cluster.WireGuardInterface) {
 		return refuse("The server has not removed the network interface %s of its previous cluster yet. Bring the server online so Coolify can finish the cleanup, then assign it again.", apiwrite.String(leave.Get("interface")))
+	}
+	if node.NodeClusterID == nil {
+		if supported, known := clusternode.Supports(node, "ingress.route_options.v1"); !(supported && known) {
+			protected, err := hasProtectedIngressRoutes(u.Ctx, cluster.ID)
+			if err != nil {
+				return err
+			}
+			if protected {
+				return refuse("A domain of this cluster uses basic auth or an IP allow list, and the Sentinel of this server does not support them. Upgrade Sentinel on this server first. Otherwise the cluster cannot protect these domains.")
+			}
+		}
+		if supported, known := clusternode.Supports(node, "ingress.maintenance.v1"); !(supported && known) {
+			maintenance, err := hasMaintenanceIngressRoutes(u.Ctx, cluster.ID)
+			if err != nil {
+				return err
+			}
+			if maintenance {
+				return refuse("An application of this cluster is in maintenance mode, and the Sentinel of this server does not support it. Upgrade Sentinel on this server first. Otherwise the cluster cannot show the maintenance page.")
+			}
+		}
 	}
 	prefix, err := netip.ParsePrefix(cluster.CIDR)
 	if err != nil {
@@ -177,6 +282,51 @@ func Assign(u *apiwrite.Unit, cluster *models.NodeCluster, node *models.Node, kn
 		return err
 	}
 	return models.Update(u.Ctx, cluster, apiwrite.M("desired_revision", cluster.DesiredRevision+1))
+}
+
+func hasProtectedIngressRoutes(ctx context.Context, cluster int64) (bool, error) {
+	workloads, err := RoutedWorkloads(ctx, cluster)
+	if err != nil {
+		return false, err
+	}
+	for _, workload := range workloads {
+		if workload.IsHTTPBasicAuthEnabled && phpvalue.OrEmpty(workload.HTTPBasicAuthPasswordHash) != "" {
+			return true, nil
+		}
+		if list, ok := workload.IngressAllowedIPs.Decode().([]any); ok && len(list) > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func hasMaintenanceIngressRoutes(ctx context.Context, cluster int64) (bool, error) {
+	workloads, err := RoutedWorkloads(ctx, cluster)
+	if err != nil {
+		return false, err
+	}
+	for _, workload := range workloads {
+		if workload.IsMaintenanceEnabled && phpvalue.OrEmpty(workload.DatabaseType) == "" && workload.PreviewOfID == nil && workload.NodeStackID == nil {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// RoutedWorkloads are the applications with domains that run on a Node of the cluster.
+func RoutedWorkloads(ctx context.Context, cluster int64) ([]*models.NodeWorkload, error) {
+	list, err := models.List[models.NodeWorkload](ctx, "id", `team_id=(SELECT team_id FROM node_clusters WHERE id=$1) AND preview_of_id IS NULL
+ AND domain_routes IS NOT NULL AND EXISTS (SELECT 1 FROM node_workload_nodes p JOIN nodes n ON n.id=p.node_id WHERE p.node_workload_id=node_workloads.id AND n.node_cluster_id=$1)`, cluster)
+	if err != nil {
+		return nil, err
+	}
+	out := []*models.NodeWorkload{}
+	for _, workload := range list {
+		if routes, ok := workload.DomainRoutes.Decode().([]any); ok && len(routes) > 0 {
+			out = append(out, workload)
+		}
+	}
+	return out, nil
 }
 
 // freeAddress starts at the second address of the range and leaves out the broadcast address.

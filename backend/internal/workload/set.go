@@ -157,8 +157,7 @@ func (e *entry) isComplete(key *crypt.Encrypter) (bool, error) {
 		}
 	}
 	for _, secret := range []*models.Secret{e.revision.Secrets, e.revision.FileContents} {
-		values, err := openMap(key, secret)
-		if err != nil || values.Len() > 0 {
+		if _, err := openMap(key, secret); err != nil {
 			return false, err
 		}
 	}
