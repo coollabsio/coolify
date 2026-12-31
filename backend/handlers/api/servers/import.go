@@ -19,8 +19,8 @@ func Import(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.AuthorizeAdmin(""); err != nil {
 		return nil, err
 	}
-	if err := c.AllowLargeBody(maxBundle); err != nil {
-		return nil, apiwrite.FailMessage(http.StatusRequestEntityTooLarge, "The transfer bundle is too large.")
+	if err := c.AllowLargeBody(maxBundle, "The transfer bundle is too large."); err != nil {
+		return nil, err
 	}
 	in, err := c.Body()
 	if err != nil {

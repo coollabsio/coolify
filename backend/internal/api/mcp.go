@@ -8,7 +8,9 @@ import (
 	"app/internal/access"
 	"app/internal/apipage"
 	"app/internal/mcp"
+	"app/internal/memorybudget"
 	"app/internal/notify"
+	"app/internal/phpvalue"
 )
 
 // enableMCP makes the MCP server. Its tools call the kernel, which bootstrap sets.
@@ -25,6 +27,11 @@ func noMCP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func mcpBusy(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "30")
+	apipage.Write(w, http.StatusServiceUnavailable, map[string]any{"message": "Too many large requests. Try again later."})
+}
+
 const maxMCPBody = 16 << 20
 
 func (a *App) serveMCP(w http.ResponseWriter, r *http.Request) {
@@ -32,7 +39,22 @@ func (a *App) serveMCP(w http.ResponseWriter, r *http.Request) {
 		if !mcp.CheckOrigin(response, r, notify.AppURL()) {
 			return
 		}
+		var memory memorybudget.Reservation
+		defer memory.Release()
+		size := r.ContentLength
+		if size < 0 || size > maxMCPBody {
+			size = maxMCPBody
+		}
+		if !memory.Add(2 * size) {
+			mcpBusy(response)
+			return
+		}
 		raw, err := io.ReadAll(http.MaxBytesReader(response, r.Body, maxMCPBody))
+		if err == nil && !memory.AddValues(phpvalue.JSONSize(raw)) {
+			mcpBusy(response)
+			return
+		}
+		r = r.WithContext(memorybudget.Covered(r.Context()))
 		r.Body = io.NopCloser(bytes.NewReader(raw))
 		var body any
 		if err == nil {
