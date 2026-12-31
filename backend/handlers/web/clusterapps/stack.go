@@ -146,6 +146,15 @@ func (p *page) stackAddress() any {
 
 func (p *stackPage) hasGit() bool { return phpvalue.OrEmpty(p.stack.GitRepository) != "" }
 
+// usesSSH tells whether the Git repository of the stack is an SSH address.
+func (p *stackPage) usesSSH() bool {
+	repository := phpvalue.OrEmpty(p.stack.GitRepository)
+	if strings.Contains(repository, "://") {
+		return strings.HasPrefix(strings.ToLower(repository), "ssh://")
+	}
+	return strings.Contains(repository, "@") && strings.Contains(repository, ":")
+}
+
 // ShowStack is the handler of every page of a stack.
 var ShowStack = openedStack(func(p *stackPage) (*webauth.Response, error) {
 	shown, ok := stackSections[p.route]

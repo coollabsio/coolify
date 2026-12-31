@@ -10,7 +10,9 @@ import (
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/gitclone"
 	"app/internal/inertia"
+	"app/internal/nodebuild"
 	"app/internal/nodestack"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
@@ -102,13 +104,29 @@ var SaveStackGitOptions = openedStack(func(p *stackPage) (*webauth.Response, err
 	}
 	in := p.Form()
 	if errs := in.Validate(nil, apiwrite.F("isGitSubmodulesEnabled", "required|boolean"), apiwrite.F("isGitLfsEnabled", "required|boolean"),
-		apiwrite.F("isGitShallowCloneEnabled", "required|boolean")); errs.Any() {
+		apiwrite.F("isGitShallowCloneEnabled", "required|boolean"), apiwrite.F("gitSshKnownHosts", "nullable|string|max:65535")); errs.Any() {
 		return nil, webauth.Errors(errs)
 	}
-	return stackSaved(p.Context, "Git settings saved. The next deploy uses them.", nil, models.Update(p.unit.Ctx, p.stack, apiwrite.M(
+	saveHostKeys := in.Has("gitSshKnownHosts")
+	keys := strings.TrimSpace(in.Text("gitSshKnownHosts"))
+	if saveHostKeys {
+		errs := apiwrite.NewErrors()
+		nodebuild.CheckHostKeys(errs, keys)
+		if errs.Any() {
+			return nil, webauth.Fail("gitSshKnownHosts", errs.First())
+		}
+		if in.Has("loadedGitSshKnownHosts") && slices.Equal(gitclone.SavedHostKeys(keys), gitclone.SavedHostKeys(in.Text("loadedGitSshKnownHosts"))) {
+			saveHostKeys = false
+		}
+	}
+	err := models.Update(p.unit.Ctx, p.stack, apiwrite.M(
 		"is_git_submodules_enabled", in.Boolean("isGitSubmodulesEnabled", false),
 		"is_git_lfs_enabled", in.Boolean("isGitLfsEnabled", false),
-		"is_git_shallow_clone_enabled", in.Boolean("isGitShallowCloneEnabled", false))))
+		"is_git_shallow_clone_enabled", in.Boolean("isGitShallowCloneEnabled", false)))
+	if err == nil && saveHostKeys {
+		err = nodestack.SaveHostKeys(p.unit, p.stack.ID, keys)
+	}
+	return stackSaved(p.Context, "Git settings saved. The next deploy uses them.", nil, err)
 })
 
 // SaveStackDNSLabel renames the namespace of the stack in the network of the cluster.

@@ -269,7 +269,7 @@ func resolveCommit(ctx context.Context, client *outbound.Client, repository, bra
 const gitTime = 30 * time.Second
 
 const hostKeyHint = "The Git server sent an SSH host key that is not the saved or published key. This can be an attack. Ask the administrator of the Git server if the key changed. " +
-	"If it did, replace the key in Git Source > SSH host keys. For a stack, change git_ssh_known_hosts with the API. When you empty the field, Coolify trusts the next key that it gets."
+	"If it did, replace the key in Git Source > SSH host keys. For a stack, replace the key on the General page of the stack, in its Git section under SSH host keys. When you empty the field, Coolify trusts the next key that it gets."
 
 // git runs one git command, see open.
 func git(ctx context.Context, client *outbound.Client, repository string, login credential, arguments ...string) (string, error) {

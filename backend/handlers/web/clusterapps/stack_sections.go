@@ -202,10 +202,13 @@ func (p *stackPage) general() (inertia.Props, error) {
 		source = p.stack.ComposeRaw
 	}
 	if s := p.stack; p.hasGit() {
+		options := inertia.P("isGitSubmodulesEnabled", s.IsGitSubmodulesEnabled, "isGitLfsEnabled", s.IsGitLfsEnabled, "isGitShallowCloneEnabled", s.IsGitShallowCloneEnabled)
+		if keys := phpvalue.OrEmpty(s.GitSSHKnownHosts); p.usesSSH() || strings.TrimSpace(keys) != "" {
+			options = options.With("gitSshKnownHosts", keys)
+		}
 		git = inertia.P("repository", s.GitRepository, "branch", s.GitBranch,
 			"path", "/"+strings.TrimLeft(strings.Trim(phpvalue.OrEmpty(s.BaseDirectory), "/")+phpvalue.OrEmpty(s.ComposeLocation), "/"),
-			"commit", phpvalue.OrNil(phpvalue.OrEmpty(s.CommitSha)),
-			"options", inertia.P("isGitSubmodulesEnabled", s.IsGitSubmodulesEnabled, "isGitLfsEnabled", s.IsGitLfsEnabled, "isGitShallowCloneEnabled", s.IsGitShallowCloneEnabled))
+			"commit", phpvalue.OrNil(phpvalue.OrEmpty(s.CommitSha)), "options", options)
 	}
 	rows := []inertia.Props{}
 	for _, service := range services {
