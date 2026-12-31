@@ -461,6 +461,9 @@ func (b *builder) publish(ctx context.Context, digest string) error {
 		if err != nil {
 			return err
 		}
+		if err := workload.ContinueStack(u, w.ID); err != nil {
+			return err
+		}
 		return startNext(u, w.ID)
 	})
 	if err != nil || build.SkipDeploy {

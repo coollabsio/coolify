@@ -178,12 +178,7 @@ func SaveGitSource(ctx context.Context, s *apiwrite.Service, w *models.NodeWorkl
 	if wanted.Commit != "" && !fullCommit.MatchString(wanted.Commit) {
 		errs.Add("git_commit_sha", "Enter the full commit SHA (40 or 64 hexadecimal characters), or leave it empty to build the latest commit of the branch.")
 	}
-	for _, line := range strings.FieldsFunc(wanted.HostKeys, func(r rune) bool { return r == '\n' || r == '\r' }) {
-		if line = strings.TrimSpace(line); line != "" && len(gitclone.SavedHostKeys(line)) == 0 {
-			errs.Add("git_ssh_known_hosts", "Each line needs a host, a key type and a key, like git.example.com ssh-ed25519 AAAA... Coolify reads the keys of GitHub and Bitbucket Cloud itself.")
-			break
-		}
-	}
+	CheckHostKeys(errs, wanted.HostKeys)
 	if errs.Any() {
 		return &workload.Invalid{Errors: errs}
 	}
@@ -208,6 +203,16 @@ func SaveGitSource(ctx context.Context, s *apiwrite.Service, w *models.NodeWorkl
 			"git_ssh_known_hosts", optional(strings.Join(hosts, "\n")),
 			"github_app_id", wanted.Source.GithubApp, "gitlab_app_id", wanted.Source.GitlabApp, "gitea_app_id", wanted.Source.GiteaApp, "private_key_id", wanted.Source.PrivateKey))
 	})
+}
+
+// CheckHostKeys refuses a line of known_hosts that is not valid, as an error of the field git_ssh_known_hosts.
+func CheckHostKeys(errs *apiwrite.Errors, keys string) {
+	for _, line := range strings.FieldsFunc(keys, func(r rune) bool { return r == '\n' || r == '\r' }) {
+		if line = strings.TrimSpace(line); line != "" && len(gitclone.SavedHostKeys(line)) == 0 {
+			errs.Add("git_ssh_known_hosts", "Each line needs a host, a key type and a key, like git.example.com ssh-ed25519 AAAA... Coolify reads the keys of GitHub and Bitbucket Cloud itself.")
+			return
+		}
+	}
 }
 
 // reachable checks that the source opens the repository and that the branch exists. It returns the SSH host keys to save.

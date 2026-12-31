@@ -61,7 +61,7 @@ func (s *Source) columns() *apiwrite.Map {
 	}
 	return apiwrite.M("git_repository", s.Repository, "git_branch", s.Branch, "github_app_id", s.Source.GithubApp, "gitlab_app_id", s.Source.GitlabApp,
 		"gitea_app_id", s.Source.GiteaApp, "private_key_id", s.Source.PrivateKey, "base_directory", repositoryPath(s.BaseDirectory),
-		"compose_location", "/"+repositoryPath(s.ComposeLocation), "commit_sha", s.Commit)
+		"compose_location", "/"+repositoryPath(s.ComposeLocation), "commit_sha", s.Commit, "git_ssh_known_hosts", optional(s.HostKeys))
 }
 
 func (s *Source) git() *Git {
@@ -477,13 +477,13 @@ func (s *Service) buildColumns() *apiwrite.Map {
 	return apiwrite.M("base_directory", optional(s.Build.Context), "dockerfile_location", s.Build.Dockerfile, "build_target", optional(s.Build.Target))
 }
 
-var sourceColumns = []string{"git_repository", "git_branch", "github_app_id", "gitlab_app_id", "gitea_app_id", "private_key_id"}
+var sourceColumns = []string{"git_repository", "git_branch", "github_app_id", "gitlab_app_id", "gitea_app_id", "private_key_id", "git_ssh_known_hosts"}
 
 // sourceOf are the source columns of a service that the cluster builds.
 func sourceOf(stack *models.NodeStack, service *Service) *apiwrite.Map {
 	columns := service.buildColumns()
 	for column, value := range map[string]any{"source_type": nodebuild.Dockerfile, "git_repository": stack.GitRepository, "git_branch": stack.GitBranch,
-		"github_app_id": stack.GitHubAppID, "gitlab_app_id": stack.GitLabAppID, "gitea_app_id": stack.GiteaAppID, "private_key_id": stack.PrivateKeyID} {
+		"github_app_id": stack.GitHubAppID, "gitlab_app_id": stack.GitLabAppID, "gitea_app_id": stack.GiteaAppID, "private_key_id": stack.PrivateKeyID, "git_ssh_known_hosts": stack.GitSSHKnownHosts} {
 		columns.Set(column, value)
 	}
 	return columns

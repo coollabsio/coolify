@@ -35,6 +35,7 @@ type NodeStack struct {
 	GitLabAppID              *int64     `db:"gitlab_app_id" json:"gitlab_app_id"`
 	GiteaAppID               *int64     `db:"gitea_app_id" json:"gitea_app_id"`
 	PendingCommitSha         *string    `db:"pending_commit_sha" json:"pending_commit_sha"`
+	GitSSHKnownHosts         *string    `db:"git_ssh_known_hosts" json:"git_ssh_known_hosts"`
 	CreatedAt                *time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt                *time.Time `db:"updated_at" json:"updated_at"`
 }

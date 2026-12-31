@@ -167,6 +167,45 @@ func Rebuild(ctx context.Context, s *apiwrite.Service, earlier *models.NodeBuild
 	return build, err
 }
 
+// StartForStack queues a build of a service at the commit of a stack deployment, which deploys the service after all its builds. It takes an
+// active build of the same commit and cancels the builds of other commits, because they would deploy other code.
+func StartForStack(ctx context.Context, s *apiwrite.Service, id int64, commit string, deployment int64, requester *int64) (build *models.NodeBuild, err error) {
+	build, _, err = start(ctx, s, id, func(u *apiwrite.Unit, w *models.NodeWorkload, cluster int64, current []*models.NodeBuild) (*apiwrite.Map, error) {
+		if requester != nil {
+			actor, err := member(u, *requester, w.TeamID)
+			if err != nil {
+				return nil, err
+			}
+			if err := mayBuild(u.Ctx, actor, cluster); err != nil {
+				return nil, err
+			}
+		}
+		for _, other := range current {
+			if text(other.CommitSha) == commit && build == nil {
+				build = other
+			} else if _, err := stop(u, other.ID, Cancelled, "Cancelled by a stack deployment of another commit."); err != nil {
+				return nil, err
+			}
+		}
+		if build != nil {
+			if err := models.Update(u.Ctx, build, apiwrite.M("node_stack_deployment_id", deployment, "skip_deploy", true)); err != nil {
+				return nil, err
+			}
+			return nil, startNext(u, id) // It can wait for a build that this cancelled.
+		}
+		values, err := sourceValues(w)
+		if err != nil {
+			return nil, err
+		}
+		values.Set("commit_sha", commit)
+		values.Set("requested_by_user_id", requester)
+		values.Set("skip_deploy", true)
+		values.Set("node_stack_deployment_id", deployment)
+		return values, nil
+	}, &build)
+	return build, err
+}
+
 // start stores the build that choose gives, in a transaction with the locks of the cluster and the workload. choose gets the active builds,
 // the oldest first. Without values, choose has set build to an active one.
 func start(ctx context.Context, s *apiwrite.Service, id int64, choose func(u *apiwrite.Unit, w *models.NodeWorkload, cluster int64, current []*models.NodeBuild) (*apiwrite.Map, error), build **models.NodeBuild) (_ *models.NodeBuild, created bool, err error) {
@@ -299,6 +338,9 @@ func stop(u *apiwrite.Unit, id int64, status, reason string) (bool, error) {
 		return false, err
 	}
 	u.Dispatch(queueJob())
+	if err := workload.ContinueStack(u, build.NodeWorkloadID); err != nil {
+		return false, err
+	}
 	return true, models.Update(u.Ctx, build, apiwrite.M("status", status, "finished_at", u.Now(), "builder_queued_at", nil,
 		"error", optional(clusternode.Limit(reason, 2000))))
 }

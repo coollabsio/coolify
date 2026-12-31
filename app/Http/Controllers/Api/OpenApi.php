@@ -427,6 +427,7 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'is_git_submodules_enabled', type: 'boolean'),
                 new OA\Property(property: 'is_git_lfs_enabled', type: 'boolean'),
                 new OA\Property(property: 'is_git_shallow_clone_enabled', type: 'boolean'),
+                new OA\Property(property: 'git_ssh_known_hosts', type: 'string', nullable: true),
                 new OA\Property(property: 'github_app_uuid', type: 'string', nullable: true),
                 new OA\Property(property: 'gitlab_app_uuid', type: 'string', nullable: true),
                 new OA\Property(property: 'gitea_app_uuid', type: 'string', nullable: true),

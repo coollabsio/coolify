@@ -269,21 +269,40 @@ func resolveCommit(ctx context.Context, client *outbound.Client, repository, bra
 const gitTime = 30 * time.Second
 
 const hostKeyHint = "The Git server sent an SSH host key that is not the saved or published key. This can be an attack. Ask the administrator of the Git server if the key changed. " +
-	"If it did, replace the key in Git Source > SSH host keys. When you empty the field, Coolify trusts the next key that it gets."
+	"If it did, replace the key in Git Source > SSH host keys. For a stack, change git_ssh_known_hosts with the API. When you empty the field, Coolify trusts the next key that it gets."
 
-// git runs git in an empty directory of the Coolify server. The token is in an environment variable and the key in a file for this run,
-// so neither is in the arguments. Git connects only to the addresses that passed the check of the host.
+// git runs one git command, see open.
 func git(ctx context.Context, client *outbound.Client, repository string, login credential, arguments ...string) (string, error) {
-	address, err := repositoryURL(repository)
+	at, err := open(ctx, client, repository, login)
 	if err != nil {
 		return "", err
+	}
+	defer at.close()
+	return at.git(ctx, gitTime, arguments...)
+}
+
+// workspace is an empty directory of the Coolify server in which git can read one repository.
+type workspace struct {
+	directory, knownHosts string
+	env, options          []string
+	login                 credential
+}
+
+func (w *workspace) close() { os.RemoveAll(w.directory) }
+
+// open prepares git for a repository. The token is in an environment variable and the key in a file of the workspace, so neither is in the
+// arguments. Git connects only to the addresses that passed the check of the host.
+func open(ctx context.Context, client *outbound.Client, repository string, login credential) (_ *workspace, err error) {
+	address, err := repositoryURL(repository)
+	if err != nil {
+		return nil, err
 	}
 	port := address.Port()
 	probe := "https://" + address.Host + "/"
 	rule := client.GitSource()
 	target, err := client.Resolve(ctx, rule, probe)
 	if err != nil {
-		return "", refuse("Coolify cannot read the repository. %s", clusternode.Limit(err.Error(), 500))
+		return nil, refuse("Coolify cannot read the repository. %s", clusternode.Limit(err.Error(), 500))
 	}
 	ips := make([]string, len(target.IPs))
 	for i, ip := range target.IPs {
@@ -292,12 +311,16 @@ func git(ctx context.Context, client *outbound.Client, repository string, login 
 
 	directory, err := os.MkdirTemp("", "coolify-git-")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	defer os.RemoveAll(directory)
+	defer func() {
+		if err != nil {
+			os.RemoveAll(directory)
+		}
+	}()
 	knownHosts := path.Join(directory, "known_hosts")
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + directory, "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=/bin/false", "SSH_ASKPASS=/bin/false",
-		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ALLOW_PROTOCOL=https:ssh"}
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ALLOW_PROTOCOL=https:ssh", "GIT_LITERAL_PATHSPECS=1"}
 	var options []string
 	option := func(name, value string) { options = append(options, "-c", name+"="+value) }
 	if address.Scheme == "https" {
@@ -314,10 +337,10 @@ func git(ctx context.Context, client *outbound.Client, repository string, login 
 	} else {
 		file := path.Join(directory, "key")
 		if err := os.WriteFile(file, []byte(strings.TrimRight(login.key, "\r\n ")+"\n"), 0o600); err != nil {
-			return "", err
+			return nil, err
 		}
 		if err := os.WriteFile(knownHosts, []byte(strings.Join(slices.Concat(login.hosts.published, login.hosts.saved), "\n")+"\n"), 0o600); err != nil {
-			return "", err
+			return nil, err
 		}
 		check := "accept-new"
 		if slices.Contains(gitclone.PinnedHosts(), strings.ToLower(address.Hostname())) {
@@ -336,16 +359,21 @@ func git(ctx context.Context, client *outbound.Client, repository string, login 
 		env = append(env, "GIT_SSH_COMMAND="+ssh, "GIT_SSH_VARIANT=ssh")
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, gitTime)
+	return &workspace{directory, knownHosts, env, options, login}, nil
+}
+
+func (w *workspace) git(ctx context.Context, limit time.Duration, arguments ...string) (string, error) {
+	login := w.login
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	command := exec.CommandContext(ctx, "git", append(options, arguments...)...)
-	command.Dir, command.Env, command.WaitDelay = directory, env, 5*time.Second
+	command := exec.CommandContext(ctx, "git", slices.Concat(w.options, arguments)...)
+	command.Dir, command.Env, command.WaitDelay = w.directory, w.env, 5*time.Second
 	var output, problem bytes.Buffer
 	command.Stdout, command.Stderr = &output, &problem
-	err = command.Run()
+	err := command.Run()
 	if err == nil {
 		if login.hosts != nil {
-			known, err := os.ReadFile(knownHosts)
+			known, err := os.ReadFile(w.knownHosts)
 			if err != nil {
 				return "", err
 			}
@@ -368,7 +396,7 @@ func git(ctx context.Context, client *outbound.Client, repository string, login 
 	}
 	reason := strings.TrimSpace(remote.Redact(problem.String(), nil, login.secrets()))
 	if ctx.Err() != nil {
-		reason = "no answer in " + strconv.Itoa(int(gitTime.Seconds())) + " seconds"
+		reason = "no answer in " + strconv.Itoa(int(limit.Seconds())) + " seconds"
 	}
 	if reason != "" {
 		hint += " Git said: " + clusternode.Limit(reason, 500)

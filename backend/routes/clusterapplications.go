@@ -103,6 +103,7 @@ func clusterApplicationRoutes(r *api.Router) {
 	const stacks = "/cluster-stacks/{uuid}"
 	r.Write("GET /cluster-stacks", nodes.InUse(clusterapplications.Stacks))
 	r.Write("POST /cluster-stacks/template", nodes.Enabled(clusterapplications.CreateStackFromTemplate))
+	r.Write("POST /cluster-stacks/git", nodes.Enabled(clusterapplications.CreateStackFromGit))
 	r.Write("GET "+stacks, nodes.InUse(clusterapplications.Stack))
 	r.Write("PATCH "+stacks, nodes.InUse(clusterapplications.UpdateStack))
 	r.Write("DELETE "+stacks, nodes.InUse(clusterapplications.DeleteStack))
@@ -127,4 +128,5 @@ func clusterApplicationRoutes(r *api.Router) {
 	r.Write("DELETE "+stacks+"/volume-backups/{backup_uuid}", nodes.InUse(clusterapplications.DeleteVolumeBackup))
 	r.Write("POST "+stacks+"/volume-backups/{backup_uuid}/run", nodes.InUse(clusterapplications.RunVolumeBackup))
 	r.Write("GET "+stacks+"/volume-backups/{backup_uuid}/executions", nodes.InUse(clusterapplications.VolumeBackupExecutions))
+	r.Write("DELETE "+stacks+"/volume-backups/{backup_uuid}/executions/{execution_uuid}", nodes.InUse(clusterapplications.DeleteVolumeBackupRun))
 }

@@ -325,6 +325,7 @@ class ClusterStacksController extends Controller
                 'is_git_submodules_enabled' => new OA\Property(property: 'is_git_submodules_enabled', type: 'boolean', description: 'Fetch the Git submodules for the builds of the services. Only for a Git stack. Default: true.'),
                 'is_git_lfs_enabled' => new OA\Property(property: 'is_git_lfs_enabled', type: 'boolean', description: 'Pull the Git LFS objects. A failed pull fails the build. Only for a Git stack. Default: true.'),
                 'is_git_shallow_clone_enabled' => new OA\Property(property: 'is_git_shallow_clone_enabled', type: 'boolean', description: 'Fetch only the commit (--depth=1). Only for a Git stack. Default: true.'),
+                'git_ssh_known_hosts' => new OA\Property(property: 'git_ssh_known_hosts', type: 'string', nullable: true, description: 'The SSH host keys of the Git server, as lines of known_hosts. When it is empty, Coolify trusts the next key that it gets. Only for a Git stack.'),
             ],
         )),
         responses: [

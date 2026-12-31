@@ -138,6 +138,14 @@ type progress struct {
 }
 
 func (r *rollout) step(ctx context.Context) error {
+	if gitOf(r.stack) != nil {
+		if err := r.checkout(ctx); err != nil {
+			return err
+		}
+		if done, err := r.build(ctx); err != nil || !done {
+			return err
+		}
+	}
 	file, err := Parse(r.stack.ComposeRaw)
 	if err != nil {
 		return err

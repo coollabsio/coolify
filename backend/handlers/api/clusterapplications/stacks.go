@@ -8,6 +8,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/composestore"
+	"app/internal/nodebuild"
 	"app/internal/nodestack"
 	"app/internal/workload"
 	"app/models"
@@ -210,7 +211,7 @@ WHERE s.id = $1`, stack.ID)
 		"git_repository", stack.GitRepository, "git_branch", stack.GitBranch, "base_directory", stack.BaseDirectory,
 		"docker_compose_location", stack.ComposeLocation, "commit_sha", stack.CommitSha,
 		"is_git_submodules_enabled", stack.IsGitSubmodulesEnabled, "is_git_lfs_enabled", stack.IsGitLfsEnabled,
-		"is_git_shallow_clone_enabled", stack.IsGitShallowCloneEnabled,
+		"is_git_shallow_clone_enabled", stack.IsGitShallowCloneEnabled, "git_ssh_known_hosts", stack.GitSSHKnownHosts,
 		"github_app_uuid", link.GitHub, "gitlab_app_uuid", link.GitLab, "gitea_app_uuid", link.Gitea, "private_key_uuid", link.PrivateKey,
 		"docker_compose_raw", source, "compose_changes", changes, "dns_label", stack.DNSLabel, "search_domain", workload.StackSearchDomain(stack.DNSLabel),
 		"project_uuid", link.Project, "environment_uuid", link.Environment, "cluster_uuid", link.Cluster,
@@ -236,6 +237,55 @@ func CreateStackFromTemplate(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 		input.Template, input.Compose = template.Key, template.Compose
 		return nodestack.Create(c.Ctx, c.Acting(), input)
+	})
+}
+
+// stackSources are the fields for a private repository. A request has at most one.
+var stackSources = []struct{ field, kind, label string }{{"github_app_uuid", "github-app", "GitHub App"}, {"gitlab_app_uuid", "gitlab-app", "GitLab App"},
+	{"gitea_app_uuid", "gitea-app", "Gitea / Forgejo App"}, {"private_key_uuid", "deploy-key", "Private key"}}
+
+// CreateStackFromGit creates a stack from a Compose file in a repository, and deploys it with instant_deploy.
+func CreateStackFromGit(c *apiwrite.Call) (*apiwrite.Response, error) {
+	in, err := c.All()
+	if err != nil {
+		return nil, err
+	}
+	used := -1
+	var fields []apiwrite.FieldRules
+	for i, source := range stackSources {
+		if used < 0 && in.Filled(source.field) {
+			used = i
+		}
+		rules := "nullable|string"
+		var others []string
+		for _, other := range stackSources[i+1:] {
+			others = append(others, other.field)
+		}
+		if others != nil {
+			rules += "|prohibits:" + strings.Join(others, ",")
+		}
+		fields = append(fields, apiwrite.F(source.field, rules))
+	}
+	field := ""
+	if used >= 0 {
+		field = stackSources[used].field
+	}
+	fields = append(fields, apiwrite.F("git_repository", repositoryRules(field)...), apiwrite.F("git_branch", "required", "string", "max:255", apiwrite.RuleFunc(apiwrite.GitBranch)),
+		apiwrite.F("base_directory", nodebuild.PathRules...), apiwrite.F("docker_compose_location", nodebuild.PathRules...))
+	return createStack(c, in, fields, func(input nodestack.Input) (*models.NodeStack, error) {
+		source := &nodestack.Source{BaseDirectory: in.Text("base_directory"), ComposeLocation: in.Text("docker_compose_location"),
+			GitSource: nodebuild.GitSource{Repository: strings.TrimSpace(in.Text("git_repository")), Branch: strings.TrimSpace(in.Text("git_branch"))}}
+		if used >= 0 {
+			var err error
+			if source.Source, source.Repository, err = teamSource(c, stackSources[used].kind, stackSources[used].label, in.Text(field), source.Repository); err != nil {
+				return nil, err
+			}
+		}
+		if err := c.Commit(); err != nil {
+			return nil, err
+		}
+		input.Source = source
+		return nodestack.CreateFromGit(c.Ctx, c.Acting(), input)
 	})
 }
 
@@ -316,8 +366,8 @@ func UpdateStack(c *apiwrite.Call) (*apiwrite.Response, error) {
 		in.Set("docker_compose_raw", composeOf(in))
 	}
 	rules := []apiwrite.FieldRules{apiwrite.F("name", "sometimes|string|min:1|max:255"), apiwrite.F("dns_label", "sometimes|string"),
-		apiwrite.F("docker_compose_raw", "sometimes|string|min:1|max:262144")}
-	allowed := []string{"name", "dns_label", "docker_compose_raw"}
+		apiwrite.F("docker_compose_raw", "sometimes|string|min:1|max:262144"), apiwrite.F("git_ssh_known_hosts", "sometimes|nullable|string|max:65535")}
+	allowed := []string{"name", "dns_label", "docker_compose_raw", "git_ssh_known_hosts"}
 	for _, option := range gitOptions {
 		rules, allowed = append(rules, apiwrite.F(option, "sometimes|boolean")), append(allowed, option)
 	}
@@ -328,12 +378,16 @@ func UpdateStack(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if in.Has("name") {
 		columns.Set("name", strings.TrimSpace(in.Text("name")))
 	}
+	if stack.GitRepository == nil && hasAny(in, append([]string{"git_ssh_known_hosts"}, gitOptions...)) {
+		return nil, apiwrite.FailMessage(422, "This stack has no Git repository.")
+	}
+	errs := apiwrite.NewErrors()
+	if nodebuild.CheckHostKeys(errs, in.Text("git_ssh_known_hosts")); errs.Any() {
+		return nil, apiwrite.Invalid(errs)
+	}
 	for _, option := range gitOptions {
 		if !in.Has(option) {
 			continue
-		}
-		if stack.GitRepository == nil {
-			return nil, apiwrite.FailMessage(422, "This stack has no Git repository.")
 		}
 		columns.Set(option, in.Boolean(option, true))
 	}
@@ -355,6 +409,11 @@ func UpdateStack(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if in.Has("dns_label") {
 		if _, err := nodestack.Rename(c.Unit, stack.ID, in.Text("dns_label")); err != nil {
 			return nil, actionError(err)
+		}
+	}
+	if in.Has("git_ssh_known_hosts") {
+		if err := nodestack.SaveHostKeys(c.Unit, stack.ID, strings.TrimSpace(in.Text("git_ssh_known_hosts"))); err != nil {
+			return nil, err
 		}
 	}
 	if columns.Len() > 0 {

@@ -1297,6 +1297,7 @@ CREATE TABLE node_stacks (
   "pending_commit_sha" TEXT CHECK (length("pending_commit_sha") <= 64),
   "created_at" TIMESTAMP,
   "updated_at" TIMESTAMP,
+  "git_ssh_known_hosts" TEXT,
   CONSTRAINT node_stacks_environment_id_foreign FOREIGN KEY (environment_id) REFERENCES environments(id) ON DELETE SET NULL,
   CONSTRAINT node_stacks_gitea_app_id_foreign FOREIGN KEY (gitea_app_id) REFERENCES gitea_apps(id) ON DELETE SET NULL,
   CONSTRAINT node_stacks_github_app_id_foreign FOREIGN KEY (github_app_id) REFERENCES github_apps(id) ON DELETE SET NULL,
@@ -3727,6 +3728,7 @@ INSERT INTO migrations ("id","migration","batch") VALUES (582,'2026_12_30_100100
 INSERT INTO migrations ("id","migration","batch") VALUES (583,'2026_12_30_100200_create_node_workload_tables',1);
 INSERT INTO migrations ("id","migration","batch") VALUES (584,'2026_12_30_100300_add_nodes_to_shared_tables',1);
 INSERT INTO migrations ("id","migration","batch") VALUES (585,'2026_12_31_140000_add_git_ssh_known_hosts_to_node_workloads_table',1);
+INSERT INTO migrations ("id","migration","batch") VALUES (586,'2026_12_31_160000_add_git_ssh_known_hosts_to_node_stacks_table',1);
 CREATE INDEX activity_log_log_name_index ON activity_log (log_name);
 CREATE INDEX application_deployment_queues_parent_deployment_uuid_index ON application_deployment_queues (parent_deployment_uuid);
 CREATE INDEX application_previews_application_id_index ON application_previews (application_id);

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -39,6 +40,10 @@ func capabilities(ctx context.Context, w *models.NodeWorkload, build *models.Nod
 	if err != nil {
 		return nil, err
 	}
+	options, err := gitOptions(ctx, w)
+	if err != nil {
+		return nil, err
+	}
 	external := cluster != nil && text(cluster.ImageStorage) == externalStorage
 	add(protocol.CapabilityImageBuildPrivateGit, private)
 	add(protocol.CapabilityImageBuildVariables, variables)
@@ -46,13 +51,34 @@ func capabilities(ctx context.Context, w *models.NodeWorkload, build *models.Nod
 	add(protocol.CapabilityImageBuildTarget, text(w.BuildTarget) != "")
 	add(protocol.CapabilityImageBuildStatic, build.SourceType == Static)
 	add(protocol.CapabilityImageBuildUntrustedSource, private && w.PullRequestFromFork)
-	add(protocol.CapabilityImageBuildGitOptions, UsesGit(build.SourceType) && !(w.IsGitSubmodulesEnabled && w.IsGitLfsEnabled && w.IsGitShallowCloneEnabled))
+	add(protocol.CapabilityImageBuildGitOptions, UsesGit(build.SourceType) && options != GitOptions{Submodules: true, LFS: true, Shallow: true})
 	add(protocol.CapabilityImageBuildGitHTTPSUsername, private && w.GitLabAppID != nil)
 	add(protocol.CapabilityImageBuildExternalPush, text(w.DockerRegistryImageName) != "")
 	add(protocol.CapabilityImageBuildExternalImage, external)
 	add(protocol.CapabilityImageLoad, !external)
 	return needed, nil
 }
+
+// GitOptions tell how a build fetches the repository.
+type GitOptions struct{ Submodules, LFS, Shallow bool }
+
+// gitOptions are the options of the application. A service uses the ones of its stack.
+func gitOptions(ctx context.Context, w *models.NodeWorkload) (GitOptions, error) {
+	if w.NodeStackID != nil {
+		stack, err := models.First[models.NodeStack](ctx, "", "id=$1", *w.NodeStackID)
+		if err != nil {
+			return GitOptions{}, err
+		}
+		if stack != nil {
+			return GitOptions{stack.IsGitSubmodulesEnabled, stack.IsGitLfsEnabled, stack.IsGitShallowCloneEnabled}, nil
+		}
+	}
+	return GitOptions{w.IsGitSubmodulesEnabled, w.IsGitLfsEnabled, w.IsGitShallowCloneEnabled}, nil
+}
+
+// OnSecretArguments gives the build arguments of a service of a stack that can have a generated secret. Package nodestack sets it, because
+// it reads the Compose file.
+var OnSecretArguments func(ctx context.Context, w *models.NodeWorkload) ([]string, error)
 
 // request makes the message of a build, with the secrets that no log and no error may show. It reads all data of the workload again.
 func request(u *apiwrite.Unit, build *models.NodeBuild, node *models.Node, login credential) (*controlv1.ImageBuildRequest, []string, error) {
@@ -95,7 +121,11 @@ func request(u *apiwrite.Unit, build *models.NodeBuild, node *models.Node, login
 			r.GitHttpsUsername = login.user
 		}
 		r.UntrustedSource = w.PullRequestFromFork && SourceOf(w) != Source{}
-		r.SkipSubmodules, r.SkipLfs, r.FullHistory = !w.IsGitSubmodulesEnabled, !w.IsGitLfsEnabled, !w.IsGitShallowCloneEnabled
+		options, err := gitOptions(u.Ctx, w)
+		if err != nil {
+			return nil, nil, err
+		}
+		r.SkipSubmodules, r.SkipLfs, r.FullHistory = !options.Submodules, !options.LFS, !options.Shallow
 	}
 	if supports(node, protocol.CapabilityImageBuildConcurrent) {
 		r.MaxConcurrentBuilds = uint32(slots(node)) // A second check of the limit, on the server itself.
@@ -154,12 +184,18 @@ func buildVariables(u *apiwrite.Unit, w *models.NodeWorkload) (arguments, secret
 	if err != nil {
 		return nil, nil, err
 	}
+	var generated []string
+	if w.NodeStackID != nil {
+		if generated, err = OnSecretArguments(u.Ctx, w); err != nil {
+			return nil, nil, err
+		}
+	}
 	arguments, secrets = map[string]string{}, map[string]string{}
 	for _, variable := range variables {
 		if !variable.IsBuildtime {
 			continue
 		}
-		locked := variable.IsShownOnce || variable.IsFileSecret
+		locked := variable.IsShownOnce || variable.IsFileSecret || slices.Contains(generated, variable.Key)
 		value, err := envvars.Value(u, variable)
 		if err != nil {
 			return nil, nil, err
