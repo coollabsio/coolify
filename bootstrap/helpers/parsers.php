@@ -1913,8 +1913,20 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         // An earlier parse of this version mounted the host path. That bind is not mounted anymore.
                         forgetComposeVariableBindStorage($originalResource, $volume, $volumeVariables, str(base_configuration_dir().'/applications/'.$uuid), $target->value());
                     }
-                    // Mode is available in $parsed['mode'] if needed
-                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, is_string($volume) ? $volume : null);
+                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, $volume);
+                    if ($foundConfig && isComposeAnonymousVolume($volume)) {
+                        // Application services share storage rows. Only the previous generated file
+                        // tells us whether this service used the legacy bind.
+                        try {
+                            $previousServices ??= parseDockerComposeYaml($resource->docker_compose ?? '')['services'] ?? [];
+                        } catch (ParseException) {
+                            $previousServices = [];
+                        }
+                        $previousVolumes = $previousServices[$serviceName]['volumes'] ?? [];
+                        if (! in_array("$source:$target", (array) $previousVolumes, true)) {
+                            $foundConfig = null;
+                        }
+                    }
                     if (sourceIsLocal($source)) {
                         $type = str('bind');
                         if ($foundConfig) {

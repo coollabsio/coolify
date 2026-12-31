@@ -91,9 +91,29 @@ it('keeps long-syntax volumes without a source anonymous and separate', function
     ])->and($owner()->persistentStorages()->count())->toBe(0);
 })->with(['application', 'service']);
 
+it('keeps an application volume anonymous when another service binds the same path', function (bool $bindFirst) {
+    ['owner' => $owner] = anonymousVolumeResource('application', "      - /data\n");
+    $application = $owner();
+    $anonymous = "  probe:\n    image: alpine:3.22\n    volumes: [/data]\n";
+    $bind = "  other:\n    image: alpine:3.22\n    volumes: [/data:/data]\n";
+    $application->update(['docker_compose_raw' => "services:\n".($bindFirst ? $bind.$anonymous : $anonymous.$bind)]);
+
+    for ($pass = 0; $pass < 2; $pass++) {
+        $services = applicationParser($application->refresh())->toArray()['services'];
+
+        expect($services['probe']['volumes'])->toBe(['/data'])
+            ->and($services['other']['volumes'])->toBe(['/data:/data'])
+            ->and($application->composeVolumeWarnings())->toBe([]);
+    }
+})->with(['bind first' => true, 'anonymous first' => false]);
+
 it('keeps the saved host directory with a warning until its storage entry is deleted', function (string $kind) {
     ['parse' => $parse, 'owner' => $owner] = anonymousVolumeResource($kind, "      - /data\n");
     $parse();
+    if ($kind === 'application') {
+        // Older versions wrote the bind into the generated Compose file.
+        $owner()->update(['docker_compose' => "services:\n  probe:\n    volumes: [/data:/data]\n"]);
+    }
     $storage = $owner()->fileStorages()->create(['fs_path' => '/data', 'mount_path' => '/data', 'is_directory' => true]);
 
     expect($parse())->toBe(['/data:/data'])
