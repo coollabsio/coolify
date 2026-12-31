@@ -330,7 +330,7 @@ func (d *deployment) removeContainersWithRemovedVolumes() {
 		return err
 	})
 	for _, removed := range compose.ContainersWithRemovedVolumes(d.saved[key], composeServices(document), d.application.UUID(), names) {
-		d.line("%s", "Removing container "+removed.Container+", so that it does not keep the deleted volume "+removed.Volume+".")
+		d.line("%s", "Removing container "+removed.Container+", so that it does not keep the old mount of "+removed.Volume+".")
 		// Without --time, Docker waits for the stop_grace_period of the Compose file, as Compose does.
 		d.run(command{text: "docker stop " + remote.Quote(removed.Container), hidden: true, ignoreErrors: true})
 		d.removeContainer(removed.Container)
