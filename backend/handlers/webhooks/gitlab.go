@@ -6,7 +6,6 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
-	"app/internal/deployqueue"
 	"app/internal/gitevents"
 	"app/internal/phpvalue"
 	"app/internal/previews"
@@ -299,9 +298,10 @@ func gitlabManual(d *delivery) (*apiwrite.Response, error) {
 	if name == "" {
 		return list("failed", "Nothing to do. Invalid repository.")
 	}
+	verify := func(secret string) bool { return equal(secret, token) }
 	where, args := "git_branch=$1", []any{push.branch}
 	if event == "push" {
-		if err := d.beginConfigPush(nil, []any{name}, push.branch, push.commit, func(secret string) bool { return equal(secret, token) }); err != nil {
+		if err := d.beginConfigPush(nil, []any{name}, push.branch, push.commit, verify); err != nil {
 			return nil, err
 		}
 	} else if args[0] = base; slices.Contains(gitlabCloses, mr.action) {
@@ -315,7 +315,7 @@ func gitlabManual(d *delivery) (*apiwrite.Response, error) {
 		return refuseManual()
 	}
 	for _, app := range apps {
-		ok, err := d.checkSecret("gitlab", app, apiwrite.M("repository", name, "event", event), signedWith(func(secret string) bool { return equal(secret, token) }))
+		ok, err := d.checkSecret("gitlab", app, apiwrite.M("repository", name, "event", event), signedWith(verify))
 		if err != nil {
 			return nil, err
 		}
@@ -335,19 +335,8 @@ func gitlabManual(d *delivery) (*apiwrite.Response, error) {
 		case event == "push" && !t.autoDeploy:
 			d.named(app, "failed", "Deployments disabled")
 		case event == "push":
-			uuid, result, err := d.manualPush(app, push)
-			if err != nil {
+			if err := d.manualPushReply(app, push, "gitlab", name, pushReplyStyle{}); err != nil {
 				return nil, err
-			}
-			switch {
-			case uuid == "":
-			case result.Status == deployqueue.StatusSkipped:
-				d.named(app, "skipped", result.Message)
-			default:
-				if err := d.audited("gitlab", "manual", app, uuid, push.commit, "repository", name); err != nil {
-					return nil, err
-				}
-				d.named(app, "success", "Deployment queued.")
 			}
 		case slices.Contains(gitlabDeploys, mr.action):
 			if err := d.manualPreview(t, mr, "PR title or latest commit contains [skip cd] or [skip ci]. Skipping preview deployment.",

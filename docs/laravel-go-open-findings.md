@@ -109,7 +109,6 @@ First decide which rule is correct. Then move it into one package that both use,
 | R41 | The API finds the place of a new resource in three copies, with different errors. | `api/{applications,databases,services}` | Share the search. | Reported |
 | R42 | `Service.Cache()` hides the type of the cache, so callers convert it, and some ignore a failure. | `internal/apiwrite/lock.go:17` | Return the real type. | Reported |
 | R43 | Two `Toast` functions look the same, but only one escapes HTML in Go. The browser cleans the text of both. | `web/resourcepage/answers.go:53`, `internal/webshell/toast.go:41` | Escape by default. | Confirmed |
-| R44 | The push part of the manual webhooks has three copies. | `handlers/webhooks/{github,gitea,gitlab}.go` | Use one method. | Reported |
 | R45 | Small cleanup: exported wrappers around one function, two forms of `errors.As`, and date formats. | `internal/compose/keys.go:11` | Mostly automatic. | Reported |
 | R46 | Old text in a README, which says that the Go worker is off by default, and about 3 unused functions. | `internal/live/README.md:3` | Correct and delete them. | Reported |
 

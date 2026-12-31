@@ -162,20 +162,8 @@ func githubManual(d *delivery) (*apiwrite.Response, error) {
 		case event == "push" && !t.autoDeploy:
 			d.named(app, "failed", "Deployments disabled.")
 		case event == "push":
-			uuid, result, err := d.manualPush(app, push)
-			if err != nil {
+			if err := d.manualPushReply(app, push, "github", name, pushReplyStyle{skippedApplication: true, successApplication: true}); err != nil {
 				return nil, err
-			}
-			switch {
-			case uuid == "":
-			case result.Status == deployqueue.StatusSkipped:
-				d.reply("application", app.Name, "status", "skipped", "message", result.Message)
-			default:
-				if err := d.audited("github", "manual", app, result.UUID, push.commit, "repository", name); err != nil {
-					return nil, err
-				}
-				d.reply("application", app.Name, "status", "success", "message", "Deployment queued.",
-					"application_uuid", app.UUID, "application_name", app.Name, "deployment_uuid", phpvalue.OrNil(result.UUID))
 			}
 		case !t.previews && pr.action != "closed":
 			d.reply("application", app.Name, "status", "failed", "message", "Preview deployments disabled.")
