@@ -161,28 +161,25 @@ func SaveConfiguration(u *apiwrite.Unit, id int64, wanted Configuration, allowTe
 	if err != nil {
 		return err
 	}
-	credentialChanged := (workload.RegistryCredentialID == nil) != (credential == nil)
-	if credential != nil && workload.RegistryCredentialID != nil && *workload.RegistryCredentialID == credential.ID {
-		credentialChanged = false
-	}
-	if credentialChanged && credential != nil && !allowTeamCredentials {
-		return &Refusal{Message: "You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages.", Denied: true}
-	}
-	if credentialChanged {
-		var credentialID any
-		if credential != nil {
-			credentialID = credential.ID
-		}
-		if err := models.Update(u.Ctx, workload, apiwrite.M("registry_credential_id", credentialID)); err != nil {
-			return err
-		}
-	}
 	latest, err := latestRevision(u.Ctx, id)
 	if err != nil {
 		return err
 	}
 	if latest == nil {
 		return refuse("The application has no image to deploy.")
+	}
+	var credentialID *int64
+	if credential != nil {
+		credentialID = &credential.ID
+		// A login covers all images of its registry, so another image is a new use of it.
+		same := workload.RegistryCredentialID != nil && *workload.RegistryCredentialID == credential.ID &&
+			parseImage(text(latest.Image)).repository == parseImage(image).repository
+		if !same && !allowTeamCredentials {
+			return &Refusal{Message: "You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages.", Denied: true}
+		}
+	}
+	if err := models.Update(u.Ctx, workload, apiwrite.M("registry_credential_id", credentialID)); err != nil {
+		return err
 	}
 	return revise(u, latest, image, wanted.Command)
 }

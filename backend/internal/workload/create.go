@@ -85,7 +85,7 @@ func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, input 
 	case errors.Is(err, errImageMissing):
 		return nil, refuse("The image %s does not exist. Check its name and tag.", image)
 	case errors.Is(err, errImagePrivate):
-		return nil, refuse("The image %s does not exist, or it is private. Create the application without a deployment, then select a registry credential in its settings.", image)
+		// The user selects a registry credential in the settings of the application, before the first deployment.
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
 	case err != nil:
