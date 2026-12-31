@@ -213,7 +213,12 @@ func deployTags(c *apiwrite.Call, names []string, o deployresource.Options) (*ap
 				messages = append(messages, result.Message)
 			}
 		}
-		if !found {
+		clusterMessages, clusterDetails, err := clusterapplications.DeployTag(c, tags[0].ID)
+		if err != nil {
+			return nil, err
+		}
+		messages, details = append(messages, clusterMessages...), append(details, clusterDetails...)
+		if !found && len(clusterMessages) == 0 {
 			messages = append(messages, "No resources found for tag "+name+".")
 		}
 	}

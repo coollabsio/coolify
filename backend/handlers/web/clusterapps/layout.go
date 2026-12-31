@@ -258,6 +258,7 @@ func (p *page) menu() (groups, search []inertia.Props) {
 		inertia.P("group", "Operations", "items", []inertia.Props{
 			item("Operations", limitsRoute, "Resource Limits", "cpu", p.route == limitsRoute,
 				card("cpu-limits", "CPU"), card("memory-limits", "Memory")),
+			item("Operations", tagApplicationRoute, "Tags", "tags", p.route == tagApplicationRoute),
 		}),
 		inertia.P("group", "Danger Zone", "items", []inertia.Props{
 			item("Danger Zone", dangerRoute, "Danger Zone", "danger", p.route == dangerRoute),
@@ -302,6 +303,7 @@ func (p *page) databaseMenu() (groups, search []inertia.Props) {
 		inertia.P("group", "Operations", "items", []inertia.Props{
 			item("Operations", limitsRoute, "Resource Limits", "cpu", p.route == limitsRoute,
 				card("cluster-application-cpu-limits", "CPU"), card("cluster-application-memory-limits", "Memory")),
+			item("Operations", tagApplicationRoute, "Tags", "tags", p.route == tagApplicationRoute),
 		}),
 		inertia.P("group", "Danger Zone", "items", []inertia.Props{
 			item("Danger Zone", dangerRoute, "Danger Zone", "danger", p.route == dangerRoute),

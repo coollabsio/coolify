@@ -390,7 +390,7 @@ func webTagRoutes(app *webauth.App) {
 	app.Handle("tags.resources", tags.WithTag(tags.Resources))
 	app.Handle("tags.resources.toggle", tags.WithTag(tags.ToggleResource))
 	app.Handle("tags.destroy", tags.WithTag(tags.Destroy))
-	app.Handle("tags.redeploy", tags.WithTag(tags.Redeploy))
+	app.HandleSlow("tags.redeploy", tags.WithTag(tags.Redeploy)) // A cluster deployment asks the registry.
 	app.Handle("tags.canvas", tags.Canvas)
 	app.Handle("tags.canvas.store", tags.StoreFromCanvas)
 }

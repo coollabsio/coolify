@@ -47,6 +47,7 @@ var stackSections = map[string]section[*stackPage]{
 	stackDeploymentsRoute: {"Deployment Logs", "ClusterStackDeployments", (*stackPage).deployments},
 	stackWebhooksRoute:    {"Webhooks", "ClusterStackWebhooks", (*stackPage).webhooks},
 	stackBackupsRoute:     {"Backups", "ClusterStackBackups", (*stackPage).backups},
+	tagStackRoute:         {"Tags", "Tags", (*stackPage).tags},
 	stackDangerRoute:      {"Danger Zone", "ClusterDanger", (*stackPage).danger},
 }
 
@@ -227,6 +228,7 @@ func (p *stackPage) menu(active string) (inertia.Props, error) {
 			item(stackWebhooksRoute, "Webhooks", "webhook"),
 			item(stackBackupsRoute, "Backups", "database"),
 		}),
+		inertia.P("group", "Operations", "items", []inertia.Props{item(tagStackRoute, "Tags", "tags")}),
 	}
 	if deletes {
 		groups = append(groups, inertia.P("group", "Danger Zone", "items", []inertia.Props{item(stackDangerRoute, "Danger Zone", "danger")}))

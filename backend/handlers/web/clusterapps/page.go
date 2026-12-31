@@ -221,6 +221,8 @@ var sections = map[string]section[*page]{
 	webhooksRoute:    {"Webhooks", "Webhooks", (*page).webhooks},
 	backupsRoute:     {"Backups", "ClusterBackups", (*page).backups},
 	backupRoute:      {"Backups", "ClusterBackups", (*page).backups},
+
+	tagApplicationRoute: {"Tags", "Tags", (*page).tags},
 }
 
 // shown is the section of the route, with the database General page and the pages that a database does not have.

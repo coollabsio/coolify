@@ -6,6 +6,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/nodebuild"
+	"app/internal/nodestack"
 	"app/internal/workload"
 	"app/models"
 )
@@ -53,41 +54,104 @@ func DeployByUUID(c *apiwrite.Call, uuid string, pullRequest int64, dockerTag bo
 	if err != nil || !visible {
 		return "", nil, false, err
 	}
+	message, deployment, err = deployWorkload(c, w, pullRequest, dockerTag)
+	return message, deployment, true, err
+}
+
+func deployWorkload(c *apiwrite.Call, w *models.NodeWorkload, pullRequest int64, dockerTag bool) (message string, deployment any, err error) {
 	allowed, err := clusternode.AllowsWorkload(c.Ctx, c.P, clusternode.Deploy, w.ID)
 	switch {
 	case err != nil:
-		return "", nil, false, err
+		return "", nil, err
 	case !allowed:
-		return "Unauthorized to deploy this application.", nil, true, nil
+		return "Unauthorized to deploy this application.", nil, nil
 	case dockerTag:
-		return "Cluster applications do not support docker_tag.", nil, true, nil
+		return "Cluster applications do not support docker_tag.", nil, nil
 	case pullRequest != 0:
-		return "Cluster applications do not support pull requests in this version of Coolify yet.", nil, true, nil
+		return "Cluster applications do not support pull requests in this version of Coolify yet.", nil, nil
 	}
 	c.SlowReply(slowTime)
 	if err := c.Commit(); err != nil {
-		return "", nil, true, err
+		return "", nil, err
 	}
 	deployed, err := nodebuild.Deploy(c.Ctx, c.Acting(), clusternode.Link(), w, c.P, &c.P.UserID)
 	if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
-		return refusal.Message, nil, true, nil
+		return refusal.Message, nil, nil
 	}
 	if err != nil {
-		return "", nil, true, err
+		return "", nil, err
 	}
 	message = "Application " + w.Name + " deployment queued."
 	switch {
 	case deployed.Again:
-		return "A build of this application is already running.", deployed.Build.UUID, true, nil
+		return "A build of this application is already running.", deployed.Build.UUID, nil
 	case deployed.Build != nil:
 		deployment = deployed.Build.UUID
 	case deployed.Queued:
-		return "Application " + w.Name + " deployment queued. It starts after the running operation.", nil, true, nil
+		return "Application " + w.Name + " deployment queued. It starts after the running operation.", nil, nil
 	case !deployed.Created:
-		return "This application already has an active operation.", nil, true, nil
+		return "This application already has an active operation.", nil, nil
 	default:
 		deployment = deployed.Operation.UUID
 	}
-	return message, deployment, true, c.Audit("api.deployment.triggered", apiwrite.M("resource_type", "cluster-application",
+	return message, deployment, c.Audit("api.deployment.triggered", apiwrite.M("resource_type", "cluster-application",
 		"workload_uuid", w.UUID, "workload_name", w.Name, "deployment_uuid", deployment))
+}
+
+// DeployTag deploys the applications, databases and stacks of a tag that the token can see. A tagged service deploys its stack.
+func DeployTag(c *apiwrite.Call, tag int64) (messages, details []any, err error) {
+	list, stacks, err := nodestack.TaggedTargets(c.Ctx, c.P.TeamID, tag)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, w := range list {
+		visible, err := clusternode.AllowsWorkload(c.Ctx, c.P, clusternode.Read, w.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !visible {
+			continue
+		}
+		message, deployment, err := deployWorkload(c, w, 0, false)
+		if err != nil {
+			return nil, nil, err
+		}
+		messages = append(messages, message)
+		if deployment != nil {
+			details = append(details, apiwrite.M("resource_uuid", w.UUID, "deployment_uuid", deployment))
+		}
+	}
+	for _, stack := range stacks {
+		visible, err := clusternode.AllowsStack(c.Ctx, c.P, clusternode.Read, stack.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !visible {
+			continue
+		}
+		message, err := deployTaggedStack(c, stack)
+		if err != nil {
+			return nil, nil, err
+		}
+		messages = append(messages, message)
+	}
+	return messages, details, nil
+}
+
+func deployTaggedStack(c *apiwrite.Call, stack *models.NodeStack) (string, error) {
+	allowed, err := clusternode.AllowsStack(c.Ctx, c.P, clusternode.Deploy, stack.ID)
+	if err != nil {
+		return "", err
+	}
+	if !allowed {
+		return "Unauthorized to deploy the stack " + stack.Name + ".", nil
+	}
+	_, err = nodestack.Deploy(c.Unit, stack.ID, &c.P.UserID)
+	if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
+		return stack.Name + ": " + refusal.Message, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return "Deployment of " + stack.Name + " queued.", c.Commit()
 }

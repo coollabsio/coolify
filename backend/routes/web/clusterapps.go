@@ -99,7 +99,12 @@ func webClusterApplicationRoutes(app *webauth.App) {
 	app.Handle("project.cluster-application.resource-limits", clusterapps.Show)
 	app.Handle("project.cluster-application.resource-limits.save", clusterapps.SaveResources)
 
-	for _, page := range []string{"show", "domains", "environment-variables", "storages", "backups", "logs", "webhooks", "deployments", "danger"} {
+	app.Handle("project.cluster-application.tags", clusterapps.Show)
+	app.Handle("project.cluster-application.tags.add", clusterapps.AddTags)
+	app.Handle("project.cluster-application.tags.attach", clusterapps.AttachTag)
+	app.Handle("project.cluster-application.tags.detach", clusterapps.DetachTag)
+
+	for _, page := range []string{"show", "domains", "environment-variables", "storages", "backups", "logs", "webhooks", "deployments", "tags", "danger"} {
 		app.Handle("project.cluster-stack."+page, clusterapps.ShowStack)
 	}
 	app.Handle("project.cluster-stack.general.name", clusterapps.SaveStackName)
@@ -108,6 +113,9 @@ func webClusterApplicationRoutes(app *webauth.App) {
 	app.Handle("project.cluster-stack.general.restart-service", clusterapps.RestartStackService)
 	app.Handle("project.cluster-stack.domains.dns-label", clusterapps.SaveStackDNSLabel)
 	app.HandleSlow("project.cluster-stack.storages.delete-volume", clusterapps.DeleteStackVolume)
+	app.Handle("project.cluster-stack.tags.add", clusterapps.AddStackTags)
+	app.Handle("project.cluster-stack.tags.attach", clusterapps.AttachStackTag)
+	app.Handle("project.cluster-stack.tags.detach", clusterapps.DetachStackTag)
 	app.Handle("project.cluster-stack.danger.delete", clusterapps.DeleteStack)
 
 	app.HandleSlow("resource.cluster-logs.read", clusterapps.ReadLogs)

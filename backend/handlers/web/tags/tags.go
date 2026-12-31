@@ -13,6 +13,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/canvasview"
+	"app/internal/clusternode"
 	composephp "app/internal/compose/php"
 	"app/internal/deployresource"
 	"app/internal/inertia"
@@ -36,11 +37,20 @@ type tag struct {
 
 // teamTags is ListTags. Two names that PHP finds equal, for example 1 and 01, are one row.
 func teamTags(c *webauth.Context) ([]*tag, error) {
-	count := func(table, class string) string {
-		return `(SELECT count(*) FROM ` + table + ` r JOIN taggables x ON x.taggable_id=r.id WHERE x.tag_id=t.id AND x.taggable_type='App\Models\` + class + `' AND r.deleted_at IS NULL)`
+	enabled, err := clusternode.Enabled(c.Acting().Context(c))
+	if err != nil {
+		return nil, err
+	}
+	count := func(table, class, kept string) string {
+		return `(SELECT count(*) FROM ` + table + ` r JOIN taggables x ON x.taggable_id=r.id WHERE x.tag_id=t.id AND x.taggable_type='App\Models\` + class + `' AND ` + kept + `)`
+	}
+	applications, services := count("applications", "Application", "r.deleted_at IS NULL"), count("services", "Service", "r.deleted_at IS NULL")
+	if enabled { // A cluster application counts as an application, a cluster stack as a service.
+		applications += "+" + count("node_workloads", "NodeWorkload", "r.preview_of_id IS NULL")
+		services += "+" + count("node_stacks", "NodeStack", "true")
 	}
 	var out []*tag
-	err := webshell.Rows(c, `SELECT t.id,t.uuid,t.name,`+count("applications", "Application")+`,`+count("services", "Service")+` FROM tags t WHERE t.team_id=$1 ORDER BY t.name`, func(rows *sql.Rows) error {
+	err = webshell.Rows(c, `SELECT t.id,t.uuid,t.name,`+applications+`,`+services+` FROM tags t WHERE t.team_id=$1 ORDER BY t.name`, func(rows *sql.Rows) error {
 		t := &tag{}
 		if err := rows.Scan(&t.id, &t.uuid, &t.name, &t.applications, &t.services); err != nil {
 			return err
@@ -175,6 +185,11 @@ func tagPage(c *webauth.Context, t *tag, tags []*tag) (*webauth.Response, error)
 	for _, r := range services {
 		add(r, "service", "layers", logos.Service(c, catalog, r.serviceType, r.name))
 	}
+	cluster, clusterApplications, err := clusterRows(c, t)
+	if err != nil {
+		return nil, err
+	}
+	resources = append(resources, cluster...)
 	deployments, err := tagDeployments(c, t)
 	if err != nil {
 		return nil, err
@@ -193,7 +208,7 @@ func tagPage(c *webauth.Context, t *tag, tags []*tag) (*webauth.Response, error)
 	}
 	link := func(name string) string { return c.Path(name, "tagName", t.name) }
 	return c.Render("Tags/Show", inertia.P("title", "Tags | Coolify", "tags", tagRows(c, tags),
-		"tag", inertia.P("name", t.name, "webhook", webhook, "applicationCount", len(applications), "resources", resources, "canDelete", writes),
+		"tag", inertia.P("name", t.name, "webhook", webhook, "applicationCount", len(applications)+clusterApplications, "resources", resources, "canDelete", writes),
 		"deployments", deployments,
 		"urls", inertia.P("connectCanvas", c.RouteURL("tags.canvas")+"?select="+url.QueryEscape("tag:"+t.uuid), "deployments", link("tags.deployments"),
 			"resources", link("tags.resources"), "toggleResource", link("tags.resources.toggle"), "destroy", link("tags.destroy"), "redeploy", link("tags.redeploy")),
@@ -227,6 +242,13 @@ func Deployments(c *webauth.Context, t *tag) (*webauth.Response, error) {
 func tagDeployments(c *webauth.Context, t *tag) ([]inertia.Props, error) {
 	var servers []string
 	groups := map[string][]inertia.Props{}
+	add := func(id int64, name, server *string, status string, url *string) {
+		key := phpvalue.OrEmpty(server)
+		if groups[key] == nil {
+			servers = append(servers, key)
+		}
+		groups[key] = append(groups[key], inertia.P("id", id, "application_name", name, "server_name", server, "status", status, "deployment_url", url))
+	}
 	err := webshell.Rows(c, `SELECT q.id,q.application_name,q.server_name,q.status,q.deployment_url FROM application_deployment_queues q
  WHERE q.status IN ('in_progress','queued') AND q.application_id IN (SELECT r.id::text FROM applications r JOIN taggables x ON x.taggable_id=r.id
  WHERE x.tag_id=$1 AND x.taggable_type='App\Models\Application' AND r.deleted_at IS NULL) ORDER BY q.id`, func(rows *sql.Rows) error {
@@ -236,21 +258,20 @@ func tagDeployments(c *webauth.Context, t *tag) ([]inertia.Props, error) {
 		if err := rows.Scan(&id, &name, &server, &status, &url); err != nil {
 			return err
 		}
-		key := ""
-		if server != nil {
-			key = *server
-		}
-		if groups[key] == nil {
-			servers = append(servers, key)
-		}
-		groups[key] = append(groups[key], inertia.P("id", id, "application_name", name, "server_name", server, "status", status, "deployment_url", url))
+		add(id, name, server, status, url)
 		return nil
 	}, t.id)
+	if err != nil {
+		return nil, err
+	}
+	if err := clusterDeployments(c, t, add); err != nil {
+		return nil, err
+	}
 	out := []inertia.Props{}
 	for _, server := range servers {
 		out = append(out, groups[server]...)
 	}
-	return out, err
+	return out, nil
 }
 
 // newTag is CreateTag with the policy `create`.
@@ -418,38 +439,47 @@ func Destroy(c *webauth.Context, t *tag) (*webauth.Response, error) {
 func Redeploy(c *webauth.Context, t *tag) (*webauth.Response, error) {
 	started := false
 	var refused []string
-	err := c.Write(func(u *apiwrite.Unit) error {
-		var targets []*webplace.Place
-		for _, table := range []string{"applications", "services"} {
-			resources, err := taggedResources(c, t, table)
-			if err != nil {
-				return err
-			}
-			for _, r := range resources {
-				place, err := webplace.FromUUID(c, u, teamresources.RecordKind(table), r.uuid)
+	cluster, err := clusterTargets(c, t)
+	if err == nil {
+		err = c.Write(func(u *apiwrite.Unit) error {
+			var targets []*webplace.Place
+			for _, table := range []string{"applications", "services"} {
+				resources, err := taggedResources(c, t, table)
 				if err != nil {
 					return err
 				}
-				if err := place.Authorize("deploy"); err != nil {
+				for _, r := range resources {
+					place, err := webplace.FromUUID(c, u, teamresources.RecordKind(table), r.uuid)
+					if err != nil {
+						return err
+					}
+					if err := place.Authorize("deploy"); err != nil {
+						return err
+					}
+					targets = append(targets, place)
+				}
+			}
+			call := &apiwrite.Call{Unit: u, R: c.R, P: *u.Principal()}
+			for _, place := range targets {
+				refusal, err := deployresource.Redeploy(call, &apiwrite.Resource{Record: place.Resource, Project: place.Project.UUID, Environment: place.Environment.UUID})
+				if err != nil {
 					return err
 				}
-				targets = append(targets, place)
+				if refusal == "" {
+					started = true
+				} else {
+					refused = append(refused, phpvalue.EscapeHTML(place.Resource.Text("name")+": "+refusal))
+				}
 			}
-		}
-		call := &apiwrite.Call{Unit: u, R: c.R, P: *u.Principal()}
-		for _, place := range targets {
-			refusal, err := deployresource.Redeploy(call, &apiwrite.Resource{Record: place.Resource, Project: place.Project.UUID, Environment: place.Environment.UUID})
-			if err != nil {
-				return err
-			}
-			if refusal == "" {
-				started = true
-			} else {
-				refused = append(refused, phpvalue.EscapeHTML(place.Resource.Text("name")+": "+refusal))
-			}
-		}
-		return nil
-	})
+			return nil
+		})
+	}
+	if err == nil {
+		var any bool
+		var errs []string
+		any, errs, err = cluster.deploy(c)
+		started, refused = started || any, append(refused, errs...)
+	}
 	if err != nil {
 		text, err := webshell.ErrorText(c, err)
 		if err != nil {
