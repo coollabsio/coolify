@@ -347,6 +347,12 @@ func (r *Record) searchable() bool {
 		fields = append(fields, "fqdn", "docker_compose_domains")
 	case "server":
 		fields = append(fields, "ip")
+	case "node":
+		fields = append(fields, "ip", "node_cluster_id")
+	case "node_workload":
+		fields = append(fields, "docker_registry_image_name", "git_repository", "source_type", "database_type", "environment_id")
+	case "node_stack":
+		fields = append(fields, "template", "git_repository", "environment_id", "node_cluster_id")
 	}
 	return slices.ContainsFunc(fields, func(field string) bool { return slices.Contains(dirty, field) })
 }

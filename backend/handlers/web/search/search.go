@@ -14,6 +14,7 @@ import (
 	"app/handlers/web/s3storages"
 	"app/handlers/web/sources"
 	"app/internal/apiwrite"
+	"app/internal/clusternode"
 	composephp "app/internal/compose/php"
 	"app/internal/composestore"
 	"app/internal/dns"
@@ -38,12 +39,20 @@ func Index(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	nodesEnabled, err := clusternode.Enabled(c)
+	if err != nil {
+		return nil, err
+	}
 	var resources *phpserialize.Value
 	if access.WholeTeam() {
-		resources, err = searchedResources(c, access)
+		resources, err = searchedResources(c, access, nodesEnabled)
 	} else {
-		resources, err = searchable(c, access)
+		resources, err = searchable(c, access, nodesEnabled)
 	}
+	if err != nil {
+		return nil, err
+	}
+	resources, err = visibleTo(c, access, resources, nodesEnabled)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +75,11 @@ func Index(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.JSON(http.StatusOK, inertia.P("searchable", items, "creatable", offered, "clusterPages", inertia.P(), "developerCommands", c.App.Env == "local",
+	clusterPages := inertia.P()
+	if nodesEnabled {
+		clusterPages = clusterPageRegistry(c)
+	}
+	return c.JSON(http.StatusOK, inertia.P("searchable", items, "creatable", offered, "clusterPages", clusterPages, "developerCommands", c.App.Env == "local",
 		"urls", inertia.P("vulnerabilities", c.RouteURL("vulnerabilities"), "serverCreate", c.Path("server.create"), "canvas", c.Path("deploy-canvas"),
 			"clusterServerCreate", c.Path("node.onboarding"))))
 }
@@ -112,7 +125,7 @@ func creatableItems(c *webauth.Context, writer bool) ([]inertia.Props, error) {
 
 // searchedResources are the resources of the team from the cache that PHP and Go share. A member with grants on some projects
 // never reads or writes it.
-func searchedResources(c *webauth.Context, access *webauth.Access) (*phpserialize.Value, error) {
+func searchedResources(c *webauth.Context, access *webauth.Access, nodesEnabled bool) (*phpserialize.Value, error) {
 	name := "global_search_items_" + strconv.FormatInt(c.Team.ID, 10)
 	cached, err := c.App.Cached(c, name)
 	if err != nil {
@@ -123,7 +136,7 @@ func searchedResources(c *webauth.Context, access *webauth.Access) (*phpserializ
 			return stored, nil
 		}
 	}
-	items, err := searchable(c, access)
+	items, err := searchable(c, access, nodesEnabled)
 	if err != nil {
 		return nil, err
 	}
@@ -149,9 +162,13 @@ func found(id int64, name, kind string, fields ...any) *phpserialize.Value {
 }
 
 // searchable is BuildSearchIndex::searchableResources() for the records that the user can see.
-func searchable(c *webauth.Context, access *webauth.Access) (*phpserialize.Value, error) {
+func searchable(c *webauth.Context, access *webauth.Access, nodesEnabled bool) (*phpserialize.Value, error) {
 	items := phpserialize.List()
-	for _, part := range []func(*webauth.Context, *webauth.Access, *phpserialize.Value) error{searchApplications, searchServices, searchDatabases, searchServers, searchPlaces} {
+	parts := []func(*webauth.Context, *webauth.Access, *phpserialize.Value) error{searchApplications, searchServices, searchDatabases, searchServers, searchPlaces}
+	if nodesEnabled {
+		parts = append(parts, searchClusters)
+	}
+	for _, part := range parts {
 		if err := part(c, access, items); err != nil {
 			return nil, err
 		}
@@ -163,7 +180,7 @@ func searchable(c *webauth.Context, access *webauth.Access) (*phpserialize.Value
 const inTeam = ` JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
  WHERE p.team_id=$1 AND r.deleted_at IS NULL AND ($2 OR p.uuid=ANY($3) OR e.uuid=ANY($4) OR r.uuid=ANY($5)) ORDER BY r.name,r.id`
 
-func visibleTo(c *webauth.Context, access *webauth.Access) []any {
+func visibleArgs(c *webauth.Context, access *webauth.Access) []any {
 	projects, environments, resources := access.Scope()
 	return []any{c.Team.ID, access.WholeTeam(), projects, environments, resources}
 }
@@ -208,7 +225,7 @@ func searchApplications(c *webauth.Context, access *webauth.Access, items *phpse
 			"project", app.projectName, "environment", app.environmentName, "fqdns", strings.Join(domains[:min(2, len(domains))], ", "),
 			"search_text", phpvalue.ASCIILower(app.name+" "+phpvalue.OrEmpty(app.description)+" "+strings.Join(domains, " ")+" "+app.uuid+"  application applications app apps")))
 		return nil
-	}, visibleTo(c, access)...)
+	}, visibleArgs(c, access)...)
 }
 
 func splitDomains(text string) []string {
@@ -274,7 +291,7 @@ func searchServices(c *webauth.Context, access *webauth.Access, items *phpserial
 			"search_text", phpvalue.ASCIILower(service.name+" "+phpvalue.OrEmpty(service.description)+" "+strings.Join(domains, " ")+" "+service.uuid+" "+strings.Join(applications, " ")+" "+
 				strings.Join(databases, " ")+" service services")))
 		return nil
-	}, visibleTo(c, access)...)
+	}, visibleArgs(c, access)...)
 }
 
 // searchedDatabases are the tables in the order of the search, with their names.
@@ -297,7 +314,7 @@ func searchDatabases(c *webauth.Context, access *webauth.Access, items *phpseria
 				"link", database.link(c, "database"), "project", database.projectName, "environment", database.environmentName,
 				"search_text", phpvalue.ASCIILower(database.name+" "+database.uuid+" "+words+" "+phpvalue.OrEmpty(database.description)+" database databases db")))
 			return nil
-		}, visibleTo(c, access)...)
+		}, visibleArgs(c, access)...)
 		if err != nil {
 			return err
 		}
@@ -352,7 +369,7 @@ func searchPlaces(c *webauth.Context, access *webauth.Access, items *phpserializ
 		err := rows.Scan(&id, &count)
 		counts[id] = count
 		return err
-	}, visibleTo(c, access)...)
+	}, visibleArgs(c, access)...)
 	if err != nil {
 		return err
 	}

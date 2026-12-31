@@ -478,6 +478,7 @@ func deleteRecords(ctx context.Context, s *apiwrite.Service, id int64) error {
 			}
 		}
 		// This function does the work of the model events.
+		u.ClearSearchCache(workload.TeamID)
 		if _, err := models.DeleteWhere[models.NodeWorkload](u.Ctx, "id=$1", id); err != nil {
 			return err
 		}
