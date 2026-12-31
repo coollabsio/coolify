@@ -105,7 +105,7 @@ func CreateVolumeBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	in, err := c.All()
+	in, err := settings(c)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +144,7 @@ func UpdateVolumeBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	in, err := c.All()
+	in, err := settings(c)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +208,7 @@ func DeleteVolumeBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	in, err := c.All()
+	in, err := settings(c)
 	if err != nil {
 		return nil, err
 	}

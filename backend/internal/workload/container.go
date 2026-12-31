@@ -49,7 +49,7 @@ func (set *desiredSet) loadLabels(u *apiwrite.Unit) error {
 			if err != nil {
 				return err
 			}
-			set.search[e.workload.ID] = stack.DNSLabel + ".coolify.internal"
+			set.search[e.workload.ID] = StackSearchDomain(stack.DNSLabel)
 		}
 	}
 	return nil

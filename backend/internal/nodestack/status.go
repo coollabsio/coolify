@@ -82,22 +82,22 @@ func summary(services []*models.NodeWorkload, containers []*models.NodeContainer
 // Stop, Start and Restart do the action for each service that was deployed. Failures of single services are texts "<service>: <reason>".
 //
 // The caller loads the stack with the team of the user and checks clusternode.AllowsStack with the level Deploy.
-func Stop(ctx context.Context, s *apiwrite.Service, id int64, requester *int64) ([]string, error) {
+func Stop(ctx context.Context, s *apiwrite.Service, id int64, requester *int64) (*workload.Changed, error) {
 	return each(ctx, s, id, requester, workload.Stop)
 }
 
 // Start starts the stopped containers of the stack.
-func Start(ctx context.Context, s *apiwrite.Service, id int64, requester *int64) ([]string, error) {
+func Start(ctx context.Context, s *apiwrite.Service, id int64, requester *int64) (*workload.Changed, error) {
 	return each(ctx, s, id, requester, workload.Start)
 }
 
 // Restart replaces the containers of the stack without a new configuration.
-func Restart(ctx context.Context, s *apiwrite.Service, id int64, requester *int64) ([]string, error) {
+func Restart(ctx context.Context, s *apiwrite.Service, id int64, requester *int64) (*workload.Changed, error) {
 	return each(ctx, s, id, requester, workload.Restart)
 }
 
 func each(ctx context.Context, s *apiwrite.Service, id int64, requester *int64,
-	do func(context.Context, *apiwrite.Service, int64, *int64) (*workload.Changed, error)) (failures []string, err error) {
+	do func(context.Context, *apiwrite.Service, int64, *int64) (*workload.Changed, error)) (*workload.Changed, error) {
 	var services []*models.NodeWorkload
 	if err := s.InTx(ctx, func(u *apiwrite.Unit) (err error) {
 		stack, err := models.First[models.NodeStack](u.Ctx, "", "id=$1", id)
@@ -115,18 +115,20 @@ func each(ctx context.Context, s *apiwrite.Service, id int64, requester *int64,
 	}); err != nil {
 		return nil, err
 	}
+	all := &workload.Changed{}
 	for _, service := range services {
 		changed, err := do(ctx, s, service.ID, requester)
 		if refusal, ok := refused(err); ok {
-			failures = append(failures, *service.StackService+": "+refusal.Message)
+			all.Failures = append(all.Failures, *service.StackService+": "+refusal.Message)
 			continue
 		}
 		if err != nil {
-			return failures, err
+			return all, err
 		}
 		for _, failure := range changed.Failures {
-			failures = append(failures, *service.StackService+": "+failure)
+			all.Failures = append(all.Failures, *service.StackService+": "+failure)
 		}
+		all.Operations = append(all.Operations, changed.Operations...)
 	}
-	return failures, nil
+	return all, nil
 }

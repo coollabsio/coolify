@@ -6,6 +6,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/envvars"
+	"app/internal/nodestack"
 	"app/internal/phpvalue"
 	"app/internal/workload"
 	"app/models"
@@ -36,7 +37,7 @@ func envItem(in apiwrite.Input) (apiwrite.Input, error) {
 	return item.Only(envFields...), nil
 }
 
-func envRow(c *apiwrite.Call, owner *envvars.Owner, variable *models.EnvironmentVariable) (*apiwrite.Map, error) {
+func envRow(c *apiwrite.Call, service *string, owner *envvars.Owner, variable *models.EnvironmentVariable) (*apiwrite.Map, error) {
 	canRead, err := canReadSecrets(c, owner.ID())
 	if err != nil {
 		return nil, err
@@ -64,6 +65,9 @@ func envRow(c *apiwrite.Call, owner *envvars.Owner, variable *models.Environment
 		"secret_file_uid", variable.SecretFileUID, "secret_file_gid", variable.SecretFileGID, "secret_file_mode", variable.SecretFileMode,
 		"created_at", models.JSONTime(variable.CreatedAt), "updated_at", models.JSONTime(variable.UpdatedAt),
 	)
+	if service != nil {
+		fields.Set("service", *service)
+	}
 	if reveal {
 		value, err := envvars.Value(c.Unit, variable)
 		if err != nil {
@@ -78,23 +82,39 @@ func envRow(c *apiwrite.Call, owner *envvars.Owner, variable *models.Environment
 	return fields, nil
 }
 
-// Envs lists the environment variables of a cluster application.
+// Envs lists the environment variables of a cluster application, or of each service of a stack.
 func Envs(c *apiwrite.Call) (*apiwrite.Response, error) {
-	_, owner, err := openEnvs(c, clusternode.Read)
-	if err != nil {
+	var workloads []*models.NodeWorkload
+	if stack, err := wholeStack(c, clusternode.Read); err != nil {
 		return nil, err
-	}
-	variables, err := owner.List(false)
-	if err != nil {
-		return nil, err
-	}
-	list := []any{}
-	for _, variable := range variables {
-		row, err := envRow(c, owner, variable)
+	} else if stack != nil {
+		if workloads, err = nodestack.Services(c.Ctx, stack.ID); err != nil {
+			return nil, err
+		}
+	} else {
+		found, err := find(c, clusternode.Read)
 		if err != nil {
 			return nil, err
 		}
-		list = append(list, row)
+		workloads = append(workloads, found)
+	}
+	list := []any{}
+	for _, found := range workloads {
+		owner, err := workload.Variables(c.Unit, found)
+		if err != nil {
+			return nil, err
+		}
+		variables, err := owner.List(false)
+		if err != nil {
+			return nil, err
+		}
+		for _, variable := range variables {
+			row, err := envRow(c, found.StackService, owner, variable)
+			if err != nil {
+				return nil, err
+			}
+			list = append(list, row)
+		}
 	}
 	return apiwrite.JSON(200, list)
 }
@@ -142,7 +162,7 @@ func CreateEnv(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	in, err := c.All()
+	in, err := settings(c)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +185,7 @@ func CreateEnv(c *apiwrite.Call) (*apiwrite.Response, error) {
 		"env_uuid", variable.UUID, "env_key", variable.Key)); err != nil {
 		return nil, err
 	}
-	row, err := envRow(c, owner, variable)
+	row, err := envRow(c, found.StackService, owner, variable)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +198,7 @@ func UpdateEnv(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	in, err := c.All()
+	in, err := settings(c)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +220,7 @@ func UpdateEnv(c *apiwrite.Call) (*apiwrite.Response, error) {
 		"env_uuid", env.UUID, "env_key", env.Key)); err != nil {
 		return nil, err
 	}
-	row, err := envRow(c, owner, env)
+	row, err := envRow(c, found.StackService, owner, env)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +233,7 @@ func BulkEnvs(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	in, err := c.All()
+	in, err := settings(c)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +287,7 @@ func BulkEnvs(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		row, err := envRow(c, owner, variable)
+		row, err := envRow(c, found.StackService, owner, variable)
 		if err != nil {
 			return nil, err
 		}

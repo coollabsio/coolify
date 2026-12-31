@@ -54,19 +54,9 @@ func create(c *apiwrite.Call, in apiwrite.Input, source []apiwrite.FieldRules, s
 	if errs := in.Validate(apiwrite.APIMessages(nil), fields...).Extra(in, names...); errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	deploy := in.Boolean("instant_deploy", false)
-	if deploy && !c.P.HasAbility("deploy") {
-		return nil, apiwrite.FailMessage(403, "Missing required permissions: deploy. `instant_deploy` deploys the new resource.")
-	}
-	input, environment, err := target(c, in)
+	input, deploy, err := newPlace(c, in)
 	if err != nil {
 		return nil, err
-	}
-	if err := c.Authorize("update", environment); err != nil {
-		return nil, err
-	}
-	if deploy && !c.P.Allows(clusternode.Deploy, environment.Project, environment.UUID(), "") {
-		return nil, apiwrite.Denied("")
 	}
 	input.Name = in.Text("name")
 	input.MayPlace = workload.MayPlace(c.P)
@@ -113,6 +103,25 @@ func create(c *apiwrite.Call, in apiwrite.Input, source []apiwrite.FieldRules, s
 		}
 	}
 	return apiwrite.JSON(201, apiwrite.M("uuid", created.UUID, "deployment_uuid", deployment, "build_uuid", build))
+}
+
+// newPlace finds where a new resource goes and tells whether to deploy it. It checks that the token may create, and deploy, resources there.
+func newPlace(c *apiwrite.Call, in apiwrite.Input) (input workload.Input, deploy bool, err error) {
+	deploy = in.Boolean("instant_deploy", false)
+	if deploy && !c.P.HasAbility("deploy") {
+		return input, false, apiwrite.FailMessage(403, "Missing required permissions: deploy. `instant_deploy` deploys the new resource.")
+	}
+	input, environment, err := target(c, in)
+	if err != nil {
+		return input, false, err
+	}
+	if err := c.Authorize("update", environment); err != nil {
+		return input, false, err
+	}
+	if deploy && !c.P.Allows(clusternode.Deploy, environment.Project, environment.UUID(), "") {
+		return input, false, apiwrite.Denied("")
+	}
+	return input, deploy, nil
 }
 
 // target finds the environment, the cluster and the server of the request in the team of the token.
@@ -174,6 +183,11 @@ func image(in apiwrite.Input) string {
 		return strings.TrimSuffix(name, "@sha256") + "@sha256:" + tag
 	}
 	return name + ":" + tag
+}
+
+func refusalOf(err error) *workload.Refusal {
+	refusal, _ := errors.AsType[*workload.Refusal](err)
+	return refusal
 }
 
 func status(refusal *workload.Refusal) int {

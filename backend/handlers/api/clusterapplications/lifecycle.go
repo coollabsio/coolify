@@ -9,20 +9,29 @@ import (
 )
 
 var (
-	Stop    = changing("Stop", "stop", workload.Stop)
-	Restart = changing("Restart", "restart", workload.Restart)
+	Stop    = changing("Stop", "stop", findID, workload.Stop)
+	Restart = changing("Restart", "restart", findID, workload.Restart)
 )
 
-func changing(title, action string, run func(context.Context, *apiwrite.Service, int64, *int64) (*workload.Changed, error)) func(*apiwrite.Call) (*apiwrite.Response, error) {
+func findID(c *apiwrite.Call) (int64, string, error) {
+	found, err := find(c, clusternode.Deploy)
+	if err != nil {
+		return 0, "", err
+	}
+	return found.ID, found.Name, nil
+}
+
+func changing(title, action string, find func(*apiwrite.Call) (int64, string, error),
+	run func(context.Context, *apiwrite.Service, int64, *int64) (*workload.Changed, error)) func(*apiwrite.Call) (*apiwrite.Response, error) {
 	return func(c *apiwrite.Call) (*apiwrite.Response, error) {
-		found, err := find(c, clusternode.Deploy)
+		id, name, err := find(c)
 		if err != nil {
 			return nil, err
 		}
 		if err := c.Commit(); err != nil {
 			return nil, err
 		}
-		changed, err := run(c.Ctx, c.Acting(), found.ID, &c.P.UserID)
+		changed, err := run(c.Ctx, c.Acting(), id, &c.P.UserID)
 		if err != nil {
 			return nil, answer(err)
 		}
@@ -30,7 +39,7 @@ func changing(title, action string, run func(context.Context, *apiwrite.Service,
 		for _, operation := range changed.Operations {
 			operations = append(operations, operation.UUID)
 		}
-		status, message := 200, title+" of "+found.Name+" queued."
+		status, message := 200, title+" of "+name+" queued."
 		switch {
 		case len(operations) == 0:
 			status, message = 400, "No server accepted the "+action+"."

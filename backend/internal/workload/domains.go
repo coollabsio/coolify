@@ -20,6 +20,9 @@ const maxDomains = 20
 // DNSSuffix is the end of the internal names in the network of a cluster.
 const DNSSuffix = ".default.coolify.internal"
 
+// StackSearchDomain is the end of the internal names of the services of a stack: a service has the address <service>.<this name>.
+func StackSearchDomain(label string) string { return label + ".coolify.internal" }
+
 // Domain is a public domain as a user writes it.
 type Domain struct {
 	Scheme, Host, Port, Path string

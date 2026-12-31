@@ -205,21 +205,59 @@ func hasActiveMove(u *apiwrite.Unit, workload int64) (bool, error) {
 		"node_workload_id=$1 AND command_type='workload.move.v1' AND status IN ('queued','dispatched','running','verifying','uncertain')", workload)
 }
 
-// volumesOfWorkload gives the own volumes of a workload, sorted by mount path and id.
-func volumesOfWorkload(u *apiwrite.Unit, workloadID int64) ([]*models.NodeVolume, error) {
-	volumes, err := models.List[models.NodeVolume](u.Ctx, "id", "node_workload_id=$1", workloadID)
+// Mounted is a volume of a workload with its path in the containers of this workload.
+type Mounted struct {
+	*models.NodeVolume
+	Path     string
+	ReadOnly bool
+}
+
+// Shared tells whether the volume belongs to the stack, so other services can also mount it.
+func (m Mounted) Shared() bool { return m.NodeStackID != nil }
+
+// MountedVolumes gives the own volumes of a workload, also the detached ones, and the volumes of its stack that it mounts.
+func MountedVolumes(u *apiwrite.Unit, workload *models.NodeWorkload) ([]Mounted, error) {
+	own, err := models.List[models.NodeVolume](u.Ctx, "id", "node_workload_id=$1", workload.ID)
 	if err != nil {
 		return nil, err
 	}
-	slices.SortStableFunc(volumes, func(a, b *models.NodeVolume) int {
-		return strings.Compare(text(a.MountPath), text(b.MountPath))
-	})
-	return volumes, nil
+	list := make([]Mounted, 0, len(own))
+	for _, volume := range own {
+		list = append(list, Mounted{NodeVolume: volume, Path: text(volume.MountPath)})
+	}
+	mounts, err := models.List[models.NodeVolumeMount](u.Ctx, "id", "node_workload_id=$1", workload.ID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, len(mounts))
+	for i, mount := range mounts {
+		ids[i] = mount.NodeVolumeID
+	}
+	shared, err := models.Related[models.NodeVolume](u.Ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, mount := range mounts {
+		if volume := shared[mount.NodeVolumeID]; volume != nil {
+			list = append(list, Mounted{volume, mount.MountPath, mount.ReadOnly})
+		}
+	}
+	slices.SortStableFunc(list, func(a, b Mounted) int { return strings.Compare(a.Path, b.Path) })
+	return list, nil
 }
 
-// FindVolume finds an own volume of a workload by UUID.
-func FindVolume(u *apiwrite.Unit, workload *models.NodeWorkload, uuid string) (*models.NodeVolume, error) {
-	return models.FirstOwned[models.NodeVolume](u.Ctx, workload.TeamID, "", "node_workload_id=$2 AND uuid=$3", workload.ID, uuid)
+// FindVolume finds a volume that is in MountedVolumes by UUID.
+func FindVolume(u *apiwrite.Unit, workload *models.NodeWorkload, uuid string) (*Mounted, error) {
+	list, err := MountedVolumes(u, workload)
+	if err != nil {
+		return nil, err
+	}
+	for _, volume := range list {
+		if volume.UUID == uuid && volume.TeamID == workload.TeamID {
+			return &volume, nil
+		}
+	}
+	return nil, nil
 }
 
 // Replicas is the number of placements of a workload.
@@ -253,11 +291,11 @@ func CreateVolume(u *apiwrite.Unit, workloadID int64, name, mountPath string) (*
 	} else if active {
 		return nil, invalid("mount_path", "Wait until the move of this resource finishes.")
 	}
-	volumes, err := volumesOfWorkload(u, workload.ID)
+	volumes, err := MountedVolumes(u, workload)
 	if err != nil {
 		return nil, err
 	}
-	active := []*models.NodeVolume{}
+	active := []Mounted{}
 	for _, volume := range volumes {
 		if volume.DetachedAt == nil {
 			active = append(active, volume)
@@ -267,7 +305,7 @@ func CreateVolume(u *apiwrite.Unit, workloadID int64, name, mountPath string) (*
 		return nil, invalid("mount_path", fmt.Sprintf("A resource can have at most %d volumes.", maxVolumesPerWorkload))
 	}
 	for _, volume := range active {
-		if text(volume.MountPath) == path {
+		if volume.Path == path {
 			return nil, invalid("mount_path", "Another volume is already mounted at "+path+".")
 		}
 	}
@@ -294,23 +332,28 @@ func latestRevisionMounts(u *apiwrite.Unit, workloadID int64, volumeUUID string)
 	return false, nil
 }
 
-// RemoveVolume is RemoveNodeVolume::handle() for an own volume.
+// RemoveVolume removes a volume from a workload. The next deployment does not mount it. A volume of the stack stays for the other services.
 func RemoveVolume(u *apiwrite.Unit, workloadID int64, volumeUUID string) (string, error) {
 	workload, err := models.Lock[models.NodeWorkload](u.Ctx, workloadID)
 	if err != nil || workload == nil {
 		return "", err
 	}
-	volume, err := models.First[models.NodeVolume](u.Ctx, "", "node_workload_id=$1 AND uuid=$2", workload.ID, volumeUUID)
-	if err != nil || volume == nil {
+	found, err := FindVolume(u, workload, volumeUUID)
+	if err != nil || found == nil {
 		return "", err
 	}
-	if _, err := models.Lock[models.NodeVolume](u.Ctx, volume.ID); err != nil {
+	volume, err := models.Lock[models.NodeVolume](u.Ctx, found.ID)
+	if err != nil || volume == nil {
 		return "", err
 	}
 	if active, err := hasActiveMove(u, workload.ID); err != nil {
 		return "", err
 	} else if active {
 		return "", refuse("Wait until the move of this resource finishes.")
+	}
+	if found.Shared() {
+		_, err := models.DeleteWhere[models.NodeVolumeMount](u.Ctx, "node_volume_id=$1 AND node_workload_id=$2", volume.ID, workload.ID)
+		return "detached", err
 	}
 	if volume.NodeID == nil {
 		mounted, err := latestRevisionMounts(u, workload.ID, volume.UUID)
@@ -330,8 +373,8 @@ func RemoveVolume(u *apiwrite.Unit, workloadID int64, volumeUUID string) (string
 	return "detached", nil
 }
 
-// UpdateVolume is UpdateNodeVolume::handle() for an own volume.
-func UpdateVolume(u *apiwrite.Unit, workloadID int64, volumeUUID string, name, mountPath *string) (*models.NodeVolume, error) {
+// UpdateVolume renames a volume or changes its path in this workload.
+func UpdateVolume(u *apiwrite.Unit, workloadID int64, volumeUUID string, name, mountPath *string) (*Mounted, error) {
 	if name != nil {
 		if errs := ValidateVolumeName(*name); errs.Any() {
 			return nil, &Invalid{errs}
@@ -349,11 +392,17 @@ func UpdateVolume(u *apiwrite.Unit, workloadID int64, volumeUUID string, name, m
 	if err != nil || workload == nil {
 		return nil, err
 	}
-	volume, err := models.First[models.NodeVolume](u.Ctx, "", "node_workload_id=$1 AND uuid=$2", workload.ID, volumeUUID)
-	if err != nil || volume == nil {
+	list, err := MountedVolumes(u, workload)
+	if err != nil {
 		return nil, err
 	}
-	if volume, err = models.Lock[models.NodeVolume](u.Ctx, volume.ID); err != nil || volume == nil {
+	at := slices.IndexFunc(list, func(m Mounted) bool { return m.UUID == volumeUUID })
+	if at < 0 {
+		return nil, nil
+	}
+	found := list[at]
+	volume, err := models.Lock[models.NodeVolume](u.Ctx, found.ID)
+	if err != nil || volume == nil {
 		return nil, err
 	}
 	if active, err := hasActiveMove(u, workload.ID); err != nil {
@@ -361,33 +410,36 @@ func UpdateVolume(u *apiwrite.Unit, workloadID int64, volumeUUID string, name, m
 	} else if active {
 		return nil, invalid("mount_path", "Wait until the move of this resource finishes.")
 	}
-	if volume.NodeWorkloadID == nil || *volume.NodeWorkloadID != workload.ID || volume.DetachedAt != nil {
+	if volume.DetachedAt != nil {
 		return nil, invalid("volume", "This resource does not mount the volume.")
 	}
 	if mountPath != nil {
-		others, err := volumesOfWorkload(u, workload.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, other := range others {
-			if other.ID != volume.ID && other.DetachedAt == nil && text(other.MountPath) == path {
+		for _, other := range list {
+			if other.ID != volume.ID && other.DetachedAt == nil && other.Path == path {
 				return nil, invalid("mount_path", "Another volume is already mounted at "+path+".")
 			}
 		}
 	}
-	changes := apiwrite.M()
 	if name != nil {
-		changes.Set("name", strings.TrimSpace(*name))
-	}
-	if mountPath != nil {
-		changes.Set("mount_path", path)
-	}
-	if changes.Len() > 0 {
-		if err := models.Update(u.Ctx, volume, changes); err != nil {
+		if err := models.Update(u.Ctx, volume, apiwrite.M("name", strings.TrimSpace(*name))); err != nil {
 			return nil, err
 		}
 	}
-	return models.First[models.NodeVolume](u.Ctx, "", "id=$1", volume.ID)
+	if mountPath != nil {
+		if found.Shared() {
+			mount, err := models.First[models.NodeVolumeMount](u.Ctx, "", "node_volume_id=$1 AND node_workload_id=$2", volume.ID, workload.ID)
+			if err != nil || mount == nil {
+				return nil, err
+			}
+			err = models.Update(u.Ctx, mount, apiwrite.M("mount_path", path))
+			if err != nil {
+				return nil, err
+			}
+		} else if err := models.Update(u.Ctx, volume, apiwrite.M("mount_path", path)); err != nil {
+			return nil, err
+		}
+	}
+	return FindVolume(u, workload, volumeUUID)
 }
 
 func podmanName(volume *models.NodeVolume) string { return "coolify-vol-" + volume.UUID }
@@ -421,44 +473,78 @@ func deleteNodeVolumes(ctx context.Context, link nodelink.Link, node *models.Nod
 	return nil
 }
 
-// DeleteVolumeData deletes the data of a detached volume and its copies, then the record. The send happens outside
-// any database transaction.
+// DeleteVolumeData deletes the data of a detached volume and its copies, then the record.
 func DeleteVolumeData(ctx context.Context, s *apiwrite.Service, link nodelink.Link, workloadID int64, volumeUUID string) (*models.NodeVolume, error) {
+	return deleteVolumeData(ctx, s, link, func(u *apiwrite.Unit) (*models.NodeVolume, []int64, error) {
+		workload, err := models.Lock[models.NodeWorkload](u.Ctx, workloadID)
+		if err != nil || workload == nil {
+			return nil, nil, err
+		}
+		volume, err := models.First[models.NodeVolume](u.Ctx, "", "node_workload_id=$1 AND uuid=$2", workload.ID, volumeUUID)
+		if err == nil && volume != nil && volume.DetachedAt == nil {
+			err = refuse("Remove the volume from the resource first.")
+		}
+		return volume, []int64{workload.ID}, err
+	})
+}
+
+// DeleteStackVolumeData deletes the data of a volume of a stack when no service mounts it. The result is nil when the stack does not have it.
+func DeleteStackVolumeData(ctx context.Context, s *apiwrite.Service, link nodelink.Link, stackID int64, volumeUUID string) (*models.NodeVolume, error) {
+	return deleteVolumeData(ctx, s, link, func(u *apiwrite.Unit) (*models.NodeVolume, []int64, error) {
+		stack, err := models.Lock[models.NodeStack](u.Ctx, stackID)
+		if err != nil || stack == nil {
+			return nil, nil, err
+		}
+		volume, err := models.First[models.NodeVolume](u.Ctx, "", "node_stack_id=$1 AND uuid=$2", stack.ID, volumeUUID)
+		if err != nil || volume == nil {
+			return nil, nil, err
+		}
+		services, err := models.Pluck[models.NodeWorkload, int64](u.Ctx, "id", "id", "node_stack_id=$1", stack.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		names, err := models.Pluck[models.NodeWorkload, string](u.Ctx, "stack_service", "id",
+			"stack_service IS NOT NULL AND id IN (SELECT node_workload_id FROM node_volume_mounts WHERE node_volume_id=$1)", volume.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(names) > 0 {
+			return nil, nil, refuse("These services still mount this volume: %s. Remove it from them first.", strings.Join(names, ", "))
+		}
+		return volume, services, nil
+	})
+}
+
+// deleteVolumeData asks find for the volume and the workloads that can use it. The send happens outside any database transaction.
+func deleteVolumeData(ctx context.Context, s *apiwrite.Service, link nodelink.Link, find func(*apiwrite.Unit) (*models.NodeVolume, []int64, error)) (*models.NodeVolume, error) {
 	var volume *models.NodeVolume
 	var node *models.Node
 	var copies []*models.NodeVolumeCopy
 	var copyNodes map[int64]*models.Node
 	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
-		workload, err := models.Lock[models.NodeWorkload](u.Ctx, workloadID)
-		if err != nil || workload == nil {
+		found, workloads, err := find(u)
+		if err != nil || found == nil {
 			return err
 		}
-		volume, err = models.First[models.NodeVolume](u.Ctx, "", "node_workload_id=$1 AND uuid=$2", workload.ID, volumeUUID)
-		if err != nil || volume == nil {
+		if volume, err = models.Lock[models.NodeVolume](u.Ctx, found.ID); err != nil || volume == nil {
 			return err
 		}
-		if volume, err = models.Lock[models.NodeVolume](u.Ctx, volume.ID); err != nil || volume == nil {
-			return err
-		}
-		if volume.DetachedAt == nil {
-			return refuse("Remove the volume from the resource first.")
-		}
-		if active, err := hasActiveMove(u, workload.ID); err != nil {
-			return err
-		} else if active {
-			return refuse("Wait until the move of this resource finishes.")
+		for _, workload := range workloads {
+			if active, err := hasActiveMove(u, workload); err != nil {
+				return err
+			} else if active {
+				return refuse("Wait until the move of this resource finishes.")
+			}
+			if mounted, err := latestRevisionMounts(u, workload, volume.UUID); err != nil {
+				return err
+			} else if mounted {
+				return refuse("Redeploy first. The current configuration of the resource still mounts this volume.")
+			}
 		}
 		if backups, err := models.Exists[models.ScheduledVolumeBackup](u.Ctx, "backupable_type=$1 AND backupable_id=$2", `App\Models\NodeVolume`, volume.ID); err != nil {
 			return err
 		} else if backups {
 			return refuse("Delete the backup schedule of this volume and its archives first.")
-		}
-		mounted, err := latestRevisionMounts(u, workload.ID, volume.UUID)
-		if err != nil {
-			return err
-		}
-		if mounted {
-			return refuse("Redeploy first. The current configuration of the resource still mounts this volume.")
 		}
 		if volume.NodeID != nil {
 			node, err = models.First[models.Node](u.Ctx, "", "id=$1", *volume.NodeID)

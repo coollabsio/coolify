@@ -2,7 +2,6 @@ package clusterapplications
 
 import (
 	"errors"
-	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -11,7 +10,7 @@ import (
 	"app/models"
 )
 
-func volumeRow(c *apiwrite.Call, volume *models.NodeVolume) (*apiwrite.Map, error) {
+func volumeRow(c *apiwrite.Call, volume workload.Mounted) (*apiwrite.Map, error) {
 	var node *models.Node
 	if volume.NodeID != nil {
 		var err error
@@ -32,38 +31,29 @@ func volumeRow(c *apiwrite.Call, volume *models.NodeVolume) (*apiwrite.Map, erro
 	if node != nil {
 		serverUUID, serverName = node.UUID, node.Name
 	}
-	var mountPath any
-	if volume.MountPath != nil {
-		mountPath = *volume.MountPath
-	}
 	return apiwrite.M(
-		"uuid", volume.UUID, "name", volume.Name, "mount_path", mountPath, "read_only", false,
-		"shared", volume.NodeStackID != nil, "detached", volume.DetachedAt != nil,
+		"uuid", volume.UUID, "name", volume.Name, "mount_path", volume.Path, "read_only", volume.ReadOnly,
+		"shared", volume.Shared(), "detached", volume.DetachedAt != nil,
 		"server_uuid", serverUUID, "server_name", serverName,
-		"status", workload.VolumeInventoryStatus(volume, node, c.Unit.Now()), "backup_schedule_uuid", backup,
+		"status", workload.VolumeInventoryStatus(volume.NodeVolume, node, c.Unit.Now()), "backup_schedule_uuid", backup,
 	), nil
 }
 
-// Volumes lists the volumes of a cluster application.
+// Volumes lists the volumes of a cluster application or of a service of a stack. Without a service, it lists the ones that services share.
 func Volumes(c *apiwrite.Call) (*apiwrite.Response, error) {
+	if stack, err := wholeStack(c, clusternode.Read); err != nil {
+		return nil, err
+	} else if stack != nil {
+		return sharedVolumes(c, stack)
+	}
 	found, err := find(c, clusternode.Read)
 	if err != nil {
 		return nil, err
 	}
-	list, err := models.List[models.NodeVolume](c.Ctx, "id", "node_workload_id=$1", found.ID)
+	list, err := workload.MountedVolumes(c.Unit, found)
 	if err != nil {
 		return nil, err
 	}
-	slices.SortStableFunc(list, func(a, b *models.NodeVolume) int {
-		ap, bp := "", ""
-		if a.MountPath != nil {
-			ap = *a.MountPath
-		}
-		if b.MountPath != nil {
-			bp = *b.MountPath
-		}
-		return strings.Compare(ap, bp)
-	})
 	result := []any{}
 	for _, volume := range list {
 		row, err := volumeRow(c, volume)
@@ -81,7 +71,7 @@ func CreateVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	in, err := c.All()
+	in, err := settings(c)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +89,7 @@ func CreateVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, actionError(err)
 	}
-	row, err := volumeRow(c, volume)
+	row, err := volumeRow(c, workload.Mounted{NodeVolume: volume, Path: *volume.MountPath})
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +109,7 @@ func UpdateVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if volume == nil {
 		return nil, apiwrite.FailMessage(404, "Volume not found.")
 	}
-	in, err := c.All()
+	in, err := settings(c)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +146,7 @@ func UpdateVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, actionError(err)
 	}
-	row, err := volumeRow(c, updated)
+	row, err := volumeRow(c, *updated)
 	if err != nil {
 		return nil, err
 	}
@@ -165,6 +155,11 @@ func UpdateVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // DeleteVolume removes a volume from a cluster application, and its data with delete_data.
 func DeleteVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
+	if stack, err := wholeStack(c, clusternode.Delete); err != nil {
+		return nil, err
+	} else if stack != nil {
+		return deleteSharedVolume(c, stack)
+	}
 	found, err := find(c, clusternode.Write)
 	if err != nil {
 		return nil, err
@@ -176,7 +171,7 @@ func DeleteVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if volume == nil {
 		return nil, apiwrite.FailMessage(404, "Volume not found.")
 	}
-	in, err := c.All()
+	in, err := settings(c)
 	if err != nil {
 		return nil, err
 	}
@@ -190,8 +185,7 @@ func DeleteVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, apiwrite.Denied("")
 		}
 	}
-	uuid := volume.UUID
-	outcome, err := workload.RemoveVolume(c.Unit, found.ID, uuid)
+	outcome, err := workload.RemoveVolume(c.Unit, found.ID, volume.UUID)
 	if err != nil {
 		return nil, actionError(err)
 	}
@@ -205,7 +199,11 @@ func DeleteVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Commit(); err != nil {
 		return nil, err
 	}
-	_, err = workload.DeleteVolumeData(c.Ctx, c.Acting(), clusternode.Link(), found.ID, uuid)
+	if volume.Shared() {
+		_, err = workload.DeleteStackVolumeData(c.Ctx, c.Acting(), clusternode.Link(), *volume.NodeStackID, volume.UUID)
+	} else {
+		_, err = workload.DeleteVolumeData(c.Ctx, c.Acting(), clusternode.Link(), found.ID, volume.UUID)
+	}
 	if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
 		return apiwrite.JSON(400, apiwrite.M("message", "Volume removed from the configuration, but its data stays: "+refusal.Message))
 	} else if err != nil {

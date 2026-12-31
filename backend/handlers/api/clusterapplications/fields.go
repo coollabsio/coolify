@@ -1,6 +1,8 @@
 package clusterapplications
 
 import (
+	"strings"
+
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/workload"
@@ -12,6 +14,8 @@ const mib = 1 << 20
 // related has the UUIDs of the records that an application belongs to or uses.
 type related struct {
 	Workload    int64   `db:"id"`
+	Stack       *string `db:"stack"`
+	StackLabel  *string `db:"stack_label"`
 	Project     *string `db:"project"`
 	Environment *string `db:"environment"`
 	Credential  *string `db:"credential"`
@@ -43,9 +47,10 @@ func present(c *apiwrite.Call, workloads []*models.NodeWorkload) ([]any, error) 
 	for i, w := range workloads {
 		ids[i] = w.ID
 	}
-	rows, err := models.Select[related](c.Ctx, `SELECT w.id, p.uuid AS project, e.uuid AS environment, r.uuid AS credential, gh.uuid AS github,
+	rows, err := models.Select[related](c.Ctx, `SELECT w.id, s.uuid AS stack, s.dns_label AS stack_label, p.uuid AS project, e.uuid AS environment, r.uuid AS credential, gh.uuid AS github,
  gl.uuid AS gitlab, gt.uuid AS gitea, k.uuid AS private_key
 FROM node_workloads w
+LEFT JOIN node_stacks s ON s.id = w.node_stack_id
 LEFT JOIN projects p ON p.id = w.project_id
 LEFT JOIN environments e ON e.id = w.environment_id
 LEFT JOIN registry_credentials r ON r.id = w.registry_credential_id
@@ -148,6 +153,9 @@ func fields(c *apiwrite.Call, w *models.NodeWorkload, link *related, placed []*r
 	if name := w.InternalDNSName; name != nil && *name != "" {
 		hostname = *name + workload.DNSSuffix
 	}
+	if link.StackLabel != nil && w.StackService != nil {
+		hostname = strings.ToLower(*w.StackService) + "." + workload.StackSearchDomain(*link.StackLabel)
+	}
 	servers, counts := []any{}, map[string]*apiwrite.Map{}
 	for i, p := range placed {
 		if i == 0 {
@@ -173,7 +181,7 @@ func fields(c *apiwrite.Call, w *models.NodeWorkload, link *related, placed []*r
 	}
 
 	row := apiwrite.M(
-		"uuid", w.UUID, "name", w.Name, "description", w.Description, "type", "application", "status", status,
+		"uuid", w.UUID, "name", w.Name, "description", w.Description, "type", typeOf(w), "status", status,
 		"desired_state", w.DesiredState, "build_pack", w.SourceType, "database_type", w.DatabaseType, "image", image,
 		"git_repository", w.GitRepository, "git_branch", w.GitBranch, "base_directory", w.BaseDirectory,
 		"dockerfile_location", w.DockerfileLocation, "publish_directory", w.PublishDirectory,
@@ -198,13 +206,23 @@ func fields(c *apiwrite.Call, w *models.NodeWorkload, link *related, placed []*r
 		"is_auto_cancel_building_deployments_enabled", w.IsAutoCancelBuildingDeploymentsEnabled, "watch_paths", w.WatchPaths,
 		"is_git_submodules_enabled", w.IsGitSubmodulesEnabled, "is_git_lfs_enabled", w.IsGitLfsEnabled, "is_git_shallow_clone_enabled", w.IsGitShallowCloneEnabled,
 		"replicas", max(1, w.Replicas), "selected_server_uuids", selected, "preview_deployments_enabled", w.PreviewDeploymentsEnabled,
-		"stack_uuid", nil, "stack_service", w.StackService, "project_uuid", link.Project, "environment_uuid", link.Environment,
+		"stack_uuid", link.Stack, "stack_service", w.StackService, "project_uuid", link.Project, "environment_uuid", link.Environment,
 		"cluster_uuid", cluster, "servers", servers, "created_at", models.JSONTime(w.CreatedAt), "updated_at", models.JSONTime(w.UpdatedAt),
 	)
 	if workload.IsDatabase(w) {
 		return row, addDatabase(c, w, row, sensitive)
 	}
 	return row, nil
+}
+
+func typeOf(w *models.NodeWorkload) string {
+	switch {
+	case w.NodeStackID != nil:
+		return "stack-service"
+	case w.PreviewOfID != nil:
+		return "preview"
+	}
+	return "application"
 }
 
 func gitSource(w *models.NodeWorkload) any {

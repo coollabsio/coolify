@@ -9,7 +9,7 @@ import (
 
 // Resources sets the CPU and memory limits and reservations of a cluster application.
 func Resources(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Write)
+	found, err := findAny(c, clusternode.Write)
 	if err != nil {
 		return nil, err
 	}

@@ -15,6 +15,13 @@ import (
 	"app/models"
 )
 
+func init() {
+	apiwrite.RegisterHook("node_stack", "deleted", func(u *apiwrite.Unit, stack *apiwrite.Record) error {
+		_, err := u.Tx.ExecContext(u.Ctx, "DELETE FROM taggables WHERE taggable_type=$1 AND taggable_id=$2", stack.Model.Class, stack.ID())
+		return err
+	})
+}
+
 // QueueDelete starts DeleteNodeStackJob. It ends a running deployment of the stack, which starts no more services then.
 //
 // The caller loads the stack with the team of the user and checks clusternode.AllowsStack with the level Delete.
@@ -84,9 +91,6 @@ func Delete(ctx context.Context, s *apiwrite.Service, link nodelink.Link, id int
 		}
 		stored, err := models.Lock[models.NodeStack](u.Ctx, id)
 		if err != nil || stored == nil {
-			return err
-		}
-		if _, err := u.Tx.ExecContext(u.Ctx, "DELETE FROM taggables WHERE taggable_type=$1 AND taggable_id=$2", `App\Models\NodeStack`, id); err != nil {
 			return err
 		}
 		if err := models.Delete(u.Ctx, stored); err != nil {

@@ -416,6 +416,7 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'uuid', type: 'string'),
                 new OA\Property(property: 'name', type: 'string'),
                 new OA\Property(property: 'template', type: 'string', nullable: true),
+                new OA\Property(property: 'status', type: 'string', description: 'The state of the containers, for example `running:healthy`.'),
                 new OA\Property(property: 'deploy_status', type: 'string', nullable: true),
                 new OA\Property(property: 'deploy_error', type: 'string', nullable: true),
                 new OA\Property(property: 'git_repository', type: 'string', nullable: true),

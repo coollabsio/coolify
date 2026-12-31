@@ -1,5 +1,5 @@
-// Package clusterapplications has the API routes of the applications and the databases that run on the servers of a cluster. The routes of
-// both have the same handlers where they do the same.
+// Package clusterapplications has the API routes of the applications, the databases and the stacks that run on the servers of a cluster.
+// Their routes have the same handlers where they do the same.
 package clusterapplications
 
 import (
@@ -62,12 +62,15 @@ func Show(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.JSON(200, list[0])
 }
 
-// find loads the application or the database of the path, see findIn.
+// find loads the application or the database of the path, see findIn. For a stack it is the service with the name in the field service.
 func find(c *apiwrite.Call, level string) (*models.NodeWorkload, error) {
+	if isStack(c) {
+		return findService(c, level)
+	}
 	return findIn(c, level, kindOf(c))
 }
 
-// findAny also finds the services of a stack and preview deployments.
+// findAny also finds the services of a stack and preview deployments by their own UUID.
 func findAny(c *apiwrite.Call, level string) (*models.NodeWorkload, error) {
 	return findIn(c, level, kind{"true", kindOf(c).label})
 }

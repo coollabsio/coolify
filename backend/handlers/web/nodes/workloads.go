@@ -236,7 +236,7 @@ func workloadLinks(c *webauth.Context, item *models.NodeWorkload, certificates m
 	if item.NodeStackID != nil {
 		stack, err := models.FirstOwned[models.NodeStack](c, item.TeamID, "", "id=$2", *item.NodeStackID)
 		if err == nil && stack != nil && item.StackService != nil {
-			text := strings.ToLower(*item.StackService) + "." + stack.DNSLabel + ".coolify.internal"
+			text := strings.ToLower(*item.StackService) + "." + workload.StackSearchDomain(stack.DNSLabel)
 			rows = append(rows, linkProps("Stack", text, "", false, true, nil))
 		}
 	}

@@ -13837,6 +13837,9 @@
                                     "properties": {
                                         "message": {
                                             "type": "string"
+                                        },
+                                        "deployment_uuid": {
+                                            "type": "string"
                                         }
                                     },
                                     "type": "object"
@@ -13972,6 +13975,9 @@
                                 "schema": {
                                     "properties": {
                                         "message": {
+                                            "type": "string"
+                                        },
+                                        "deployment_uuid": {
                                             "type": "string"
                                         }
                                     },
@@ -45824,6 +45830,10 @@
                             "string",
                             "null"
                         ]
+                    },
+                    "status": {
+                        "description": "The state of the containers, for example `running:healthy`.",
+                        "type": "string"
                     },
                     "deploy_status": {
                         "type": [

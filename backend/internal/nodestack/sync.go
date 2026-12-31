@@ -26,8 +26,9 @@ type Changes struct {
 	KeptVolumes             []string // "<service>: <path>" of the volumes that left the file. Their data stays.
 }
 
-func (c *Changes) columns(u *apiwrite.Unit) *apiwrite.Map {
-	return apiwrite.M("commit_sha", c.Commit, "synced_at", u.Now().UTC().Format("2006-01-02T15:04:05+00:00"), "added", list(c.Added), "changed", list(c.Changed),
+// Columns is the stored and shown form.
+func (c *Changes) Columns(u *apiwrite.Unit) *apiwrite.Map {
+	return apiwrite.M("commit_sha", optional(c.Commit), "synced_at", u.Now().UTC().Format("2006-01-02T15:04:05+00:00"), "added", list(c.Added), "changed", list(c.Changed),
 		"removed", list(c.Removed), "kept_volumes", list(c.KeptVolumes))
 }
 
@@ -319,7 +320,7 @@ func (c *change) run(id int64, source, commit string, file *File, architectures 
 	}
 	changes.KeptVolumes = c.kept
 
-	columns := apiwrite.M("compose_raw", source, "compose_mapping_version", int64(mappingVersion), "variables", stringMap(values), "compose_changes", changes.columns(c.Unit))
+	columns := apiwrite.M("compose_raw", source, "compose_mapping_version", int64(mappingVersion), "variables", stringMap(values), "compose_changes", changes.Columns(c.Unit))
 	if err := file.store(columns); err != nil {
 		return nil, err
 	}
