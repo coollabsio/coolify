@@ -113,6 +113,19 @@ func extensions(public *ecdsa.PublicKey, names []string) ([]pkix.Extension, erro
 	return out, nil
 }
 
+// keyIdentifier is method 1 of RFC 5280, Section 4.2.1.2: the SHA-1 hash of the subjectPublicKey BIT STRING.
+func keyIdentifier(rawSubjectPublicKeyInfo []byte) ([]byte, error) {
+	var info struct {
+		Algorithm        pkix.AlgorithmIdentifier
+		SubjectPublicKey asn1.BitString
+	}
+	if _, err := asn1.Unmarshal(rawSubjectPublicKeyInfo, &info); err != nil {
+		return nil, err
+	}
+	hash := sha1.Sum(info.SubjectPublicKey.Bytes)
+	return hash[:], nil
+}
+
 // generate makes a P-384 server certificate that ca signs, or with a nil ca a P-521 CA certificate that signs itself.
 func generate(commonName string, names []string, days int, ca *Pair) (*Pair, error) {
 	if !validCommonName.MatchString(commonName) {
@@ -154,8 +167,14 @@ func generate(commonName string, names []string, days int, ca *Pair) (*Pair, err
 		if parent.PublicKeyAlgorithm == x509.RSA {
 			template.SignatureAlgorithm = x509.SHA512WithRSA
 		}
-		// SslHelper asks for no authority key identifier.
-		parent.SubjectKeyId = nil
+		template.AuthorityKeyId = parent.SubjectKeyId
+		if len(template.AuthorityKeyId) == 0 {
+			// An older CA certificate can lack a subject key identifier. RFC 5280, Section 4.2.1.1 uses a key
+			// identifier derived from the issuer public key when the CA has none.
+			if template.AuthorityKeyId, err = keyIdentifier(parent.RawSubjectPublicKeyInfo); err != nil {
+				return nil, err
+			}
+		}
 	}
 	raw, err := x509.CreateCertificate(rand.Reader, template, parent, &key.PublicKey, signer)
 	if err != nil {
