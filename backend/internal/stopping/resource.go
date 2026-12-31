@@ -31,11 +31,11 @@ func LoadResource(ctx context.Context, db *sql.DB, model string, id int64, on *S
 	}
 	r := &Resource{Class: `App\Models\` + model, Table: table, ID: id}
 	var server, team sql.NullInt64
-	err := db.QueryRowContext(ctx, `SELECT r.uuid, r.name, coalesce((to_jsonb(r)->>'is_public')::boolean, false), coalesce(d.server_id, w.server_id), p.team_id
+	err := db.QueryRowContext(ctx, `SELECT r.uuid, r.name, coalesce(d.server_id, w.server_id), p.team_id
  FROM `+table+` r LEFT JOIN environments e ON e.id=r.environment_id LEFT JOIN projects p ON p.id=e.project_id
  LEFT JOIN standalone_dockers d ON d.id=r.destination_id AND r.destination_type='App\Models\StandaloneDocker'
  LEFT JOIN swarm_dockers w ON w.id=r.destination_id AND r.destination_type='App\Models\SwarmDocker'
- WHERE r.id=$1`, id).Scan(&r.UUID, &r.Name, &r.Public, &server, &team)
+ WHERE r.id=$1`, id).Scan(&r.UUID, &r.Name, &server, &team)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
