@@ -179,7 +179,7 @@ func SaveDatabase(u *apiwrite.Unit, id int64, change DatabaseChange) error {
 	if change.Image == nil {
 		return nil
 	}
-	image, err := qualifiedImage(*change.Image)
+	image, err := QualifiedImage(*change.Image)
 	if err != nil {
 		return err
 	}

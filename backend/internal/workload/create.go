@@ -54,7 +54,7 @@ func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, input 
 	}
 	if input.Build == nil {
 		var err error
-		if image, err = qualifiedImage(input.Image); err != nil {
+		if image, err = QualifiedImage(input.Image); err != nil {
 			return nil, err
 		}
 	}

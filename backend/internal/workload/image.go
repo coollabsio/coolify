@@ -14,11 +14,14 @@ import (
 // parsedImage has the parts of an image name as the registry needs them.
 type parsedImage struct{ registry, repository, reference string }
 
-// qualifiedImage adds what Podman does not add itself: the registry docker.io and the tag latest.
-func qualifiedImage(image string) (string, error) {
+// QualifiedImage adds what Podman does not add itself: the registry docker.io and the tag latest.
+func QualifiedImage(image string) (string, error) {
 	image = strings.TrimSpace(image)
 	if image == "" {
 		return "", refuse("The Docker image is required.")
+	}
+	if name, digest, found := strings.Cut(image, "@"); found { // The digest wins over a tag.
+		image = withoutTag(name) + "@" + digest
 	}
 	if failed := apiwrite.DockerImageFormat(nil, "", image); len(failed) > 0 {
 		return "", refuse("%s", strings.ReplaceAll(failed[0], ":attribute", "image"))

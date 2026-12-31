@@ -142,7 +142,7 @@ func RegistryCredentialForImage(u *apiwrite.Unit, team int64, uuid, image string
 // The caller loads the workload with the team of the user and checks clusternode.AllowsWorkload with the level Write. Errors for the
 // user are a *Refusal or an *Invalid.
 func SaveConfiguration(u *apiwrite.Unit, id int64, wanted Configuration, allowTeamCredentials bool) error {
-	image, err := qualifiedImage(joinImage(wanted.ImageName, wanted.ImageTag))
+	image, err := QualifiedImage(joinImage(wanted.ImageName, wanted.ImageTag))
 	if err != nil {
 		return err
 	}
