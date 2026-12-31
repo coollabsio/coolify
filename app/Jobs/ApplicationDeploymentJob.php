@@ -2292,6 +2292,31 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
+     * The same check for the Dockerfile of an application. A missing file fails in the build.
+     *
+     * @throws DeploymentException
+     */
+    private function ensureForkDockerfileInsideRepository(): void
+    {
+        if (! $this->previewMayComeFromFork()) {
+            return;
+        }
+        $this->execute_remote_command([
+            executeInDocker($this->deployment_uuid, ComposeBuildPaths::outsideScript($this->basedir, $this->workdir, [".{$this->dockerfile_location}"])),
+            'hidden' => true,
+            'ignore_errors' => true,
+            'save' => 'dockerfile_path_location',
+        ]);
+        if (trim((string) $this->saved_outputs->get('dockerfile_path_location')) === 'inside') {
+            return;
+        }
+        $message = "Deployment stopped: the Dockerfile {$this->dockerfile_location} leads to a place outside of the repository, or it cannot be resolved. A pull request that can come from a fork builds only from paths inside the repository.";
+        $this->application_deployment_queue->addLogEntry($message, 'stderr');
+
+        throw DeploymentException::alreadyLogged($message);
+    }
+
+    /**
      * The custom build and start commands run in the checkout, which is the pull request. For a preview that can
      * come from a fork, each must be one `docker compose` command that reads only the Compose file and the .env
      * file that Coolify passes to it, or the fork would supply the Compose configuration.
@@ -3921,6 +3946,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         $this->check_git_if_build_needed();
         $this->clone_repository();
         $this->cleanup_git();
+        if ($this->application->build_pack === 'dockerfile') {
+            $this->ensureForkDockerfileInsideRepository();
+        }
         $this->validateDeploymentEnvironmentVariableKeys(buildsImage: true);
         if ($this->application->build_pack === 'nixpacks') {
             $this->generate_nixpacks_confs();
