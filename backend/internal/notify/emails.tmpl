@@ -20,20 +20,32 @@ Manage your API tokens [here]({{e .manageUrl}}).
 
 The image scan blocked the deployment of {{e .name}}. See the Vulnerabilities page of the application for the results.
 @else if eq .pull_request_id 0
+@if .fqdn
 Failed to deploy a new version of {{e .name}} at [{{e .fqdn}}]({{e .fqdn}}) .
 @else
+Failed to deploy a new version of {{e .name}}.
+@end
+@else if .fqdn
 Failed to deploy a pull request #{{e .pull_request_id}} of {{e .name}} at
 [{{e .fqdn}}]({{e .fqdn}}).
+@else
+Failed to deploy a pull request #{{e .pull_request_id}} of {{e .name}}.
 @end
 
 {{.commit}}[View Deployment Logs]({{e .deployment_url}})
 
 == application-deployment-success
 @if eq .pull_request_id 0
+@if .fqdn
 A new version of {{e .name}} is available at [{{e .fqdn}}]({{e .fqdn}}) .
 @else
+A new version of {{e .name}} is deployed.
+@end
+@else if .fqdn
 Pull request #{{e .pull_request_id}} of {{e .name}} deployed successfully
 [{{e .fqdn}}]({{e .fqdn}}).
+@else
+Pull request #{{e .pull_request_id}} of {{e .name}} deployed successfully.
 @end
 
 {{.commit}}[View Deployment Logs]({{e .deployment_url}})
