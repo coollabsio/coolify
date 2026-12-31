@@ -13,16 +13,26 @@ import (
 
 // Available tells whether a deploy of a local image finds it (decision 0030): every server of the application ran the image and the image
 // cleanup keeps it there, or an online server of the cluster that built or ran it keeps it and can serve it to the others.
+// A server where the last deploy of the image failed does not count, because the image can be gone there.
 func Available(ctx context.Context, workload *models.NodeWorkload, image string) (bool, error) {
 	nodes, err := models.ListOwned[models.Node](ctx, workload.TeamID, "id",
 		"id IN (SELECT node_id FROM node_workload_nodes WHERE node_workload_id=$2)", workload.ID)
 	if err != nil || len(nodes) == 0 {
 		return false, err
 	}
-	ran, err := models.Pluck[models.NodeOperation, int64](ctx, "node_id", "id", `node_workload_id=$1 AND command_type IN ('workload.deploy.v1','workload.move.v1')
-		AND status='succeeded' AND node_workload_revision_id IN (SELECT id FROM node_workload_revisions WHERE node_workload_id=$1 AND image=$2)`, workload.ID, image)
+	latest, err := models.List[models.NodeOperation](ctx, "id", `id IN (SELECT MAX(id) FROM node_operations WHERE node_workload_id=$1
+		AND command_type IN ('workload.deploy.v1','workload.move.v1') AND status IN ('succeeded','failed')
+		AND node_workload_revision_id IN (SELECT id FROM node_workload_revisions WHERE node_workload_id=$1 AND image=$2) GROUP BY node_id)`, workload.ID, image)
 	if err != nil {
 		return false, err
+	}
+	var ran, failed []int64
+	for _, operation := range latest {
+		if operation.Status == clusternode.Succeeded {
+			ran = append(ran, operation.NodeID)
+		} else {
+			failed = append(failed, operation.NodeID)
+		}
 	}
 	keep := map[int64]bool{}
 	keeps := func(node *models.Node) (bool, error) {
@@ -75,7 +85,7 @@ func Available(ctx context.Context, workload *models.NodeWorkload, image string)
 		return false, err
 	}
 	for _, source := range sources {
-		if !nodenetwork.Connected(source) {
+		if slices.Contains(failed, source.ID) || !nodenetwork.Connected(source) {
 			continue
 		}
 		if supported, _ := clusternode.Supports(source, protocol.CapabilityImageServe); !supported {
