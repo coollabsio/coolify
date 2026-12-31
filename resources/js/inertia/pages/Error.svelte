@@ -27,12 +27,13 @@
         419: { title: 'This page is definitely old, not like you!', description: 'Your session has expired. Please log in again to continue.' },
         429: { title: 'Woah, slow down there!', description: "You're making too many requests. Please wait a few seconds before trying again." },
         500: { title: 'Wait, this is not cool...', description: 'There has been an error with the following error message:' },
+        501: { title: 'Not available yet', description: 'This page is not available yet in this version of Coolify.' },
         503: { title: 'We are working on serious things.', description: 'Service unavailable. Be right back. Thanks for your patience.' },
     };
 
     const page = $derived(pages[status] ?? pages[500]);
     // errors/400.blade.php shows the message of the exception as the description.
-    const description = $derived(status === 400 && message ? message : page.description);
+    const description = $derived((status === 400 || status === 501) && message ? message : page.description);
     const sessionExpired = $derived(status === 419);
 </script>
 

@@ -28,6 +28,7 @@ var errorTexts = map[int]errorText{
 	419: {"This page is definitely old, not like you!", "Your session has expired. Please log in again to continue."},
 	429: {"Woah, slow down there!", "You're making too many requests. Please wait a few seconds before trying again."},
 	500: {"Wait, this is not cool...", "An error occurred. The log of the Coolify container has the reason."},
+	501: {"Not available yet", "This page is not available yet in this version of Coolify."},
 	503: {"We are working on serious things.", "Service unavailable. Be right back. Thanks for your patience."},
 }
 
@@ -62,13 +63,30 @@ func (c *Context) broken() *Response {
 	return c.App.standalone(&Abort{Status: http.StatusInternalServerError})
 }
 
+const pendingRouteMessage = "This page is not available yet in this version of Coolify."
+
 // cannot answers a request that Go cannot serve: PHP gets it, or without PHP it fails.
 func (c *Context) cannot(reason string) *Response {
 	if !nophp.On() {
 		return Unported(reason)
 	}
 	_ = nophp.Refused(c.R.Method+" /"+c.path, reason)
+	if reason == "route" {
+		return c.pendingRoute()
+	}
 	response := c.broken()
+	response.intact = true
+	return response
+}
+
+// pendingRoute answers a known route that Go does not serve yet.
+func (c *Context) pendingRoute() *Response {
+	abort := &Abort{Status: http.StatusNotImplemented, Message: pendingRouteMessage}
+	response, err := c.refused(abort)
+	if err != nil {
+		LogError("render unavailable page", err)
+		response = c.App.standalone(abort)
+	}
 	response.intact = true
 	return response
 }

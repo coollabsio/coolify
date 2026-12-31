@@ -20,7 +20,7 @@ func (c *Context) Render(component string, props inertia.Props) (*Response, erro
 // errorPage renders the Svelte page Error. An error before HandleInertiaRequests has no shared props.
 func (c *Context) errorPage(e *Abort, shared bool) (*Response, error) {
 	props := inertia.P("title", "Coolify", "status", e.Status, "message", nil, "contactUrl", c.App.Table.ContactURL)
-	if (e.Status == http.StatusBadRequest || e.Status == http.StatusInternalServerError) && e.Message != "" {
+	if (e.Status == http.StatusBadRequest || e.Status == http.StatusInternalServerError || e.Status == http.StatusNotImplemented) && e.Message != "" {
 		props = props.With("message", e.Message)
 	}
 	var all inertia.Props
