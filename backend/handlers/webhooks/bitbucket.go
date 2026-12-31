@@ -32,9 +32,10 @@ type bitbucketBranch struct {
 
 // bitbucketEvent is BitbucketWebhookContext.
 type bitbucketEvent struct {
-	action string // push, deploy or close
-	branch string // Target branch of a pull request.
-	pushed []bitbucketBranch
+	action       string // push, deploy or close
+	branch       string // Target branch of a pull request.
+	sourceBranch string
+	pushed       []bitbucketBranch
 	request
 }
 
@@ -115,6 +116,12 @@ func bitbucketManual(d *delivery) (*apiwrite.Response, error) {
 				}
 			}
 		}
+	} else {
+		for _, name := range names {
+			if err := d.startManualClusterPreviews(event.clusterPull(), name, check); err != nil {
+				return nil, err
+			}
+		}
 	}
 	apps := []*models.Application{}
 	for _, name := range names {
@@ -133,10 +140,7 @@ func bitbucketManual(d *delivery) (*apiwrite.Response, error) {
 		}
 	}
 	if len(apps) == 0 {
-		if event.action == "push" {
-			return d.clusterOnlyManualResponse(d.attempt(signature))
-		}
-		return refuseManual()
+		return d.clusterOnlyManualResponse(d.attempt(signature))
 	}
 	for _, app := range apps {
 		ok, err := d.checkSecret("bitbucket", app, apiwrite.M("repository", label, "event", key), check)
@@ -206,7 +210,7 @@ func readCloudEvent(p payload, key string) (*bitbucketEvent, error) {
 		action = "close"
 	}
 	return readBitbucketRequest(p, action, bitbucketPaths{
-		root: "pullrequest", branch: "destination.branch.name", commit: "source.commit.hash", url: "links.html.href",
+		root: "pullrequest", branch: "destination.branch.name", from: "source.branch.name", commit: "source.commit.hash", url: "links.html.href",
 		source: "source.repository.uuid", target: "destination.repository.uuid", webhook: "repository.uuid",
 	})
 }
@@ -221,7 +225,7 @@ func readCenterEvent(p payload, key string) (*bitbucketEvent, error) {
 		}, func(any) bool { return skip })
 	}
 	return readBitbucketRequest(p, centerEvents[key], bitbucketPaths{
-		root: "pullRequest", branch: "toRef.displayId", commit: "fromRef.latestCommit", url: "links.self.0.href",
+		root: "pullRequest", branch: "toRef.displayId", from: "fromRef.displayId", commit: "fromRef.latestCommit", url: "links.self.0.href",
 		source: "fromRef.repository.id", target: "toRef.repository.id", webhook: "pullRequest.toRef.repository.id",
 	})
 }
@@ -245,11 +249,11 @@ func readPushedBranches(p payload, path, namePath, commitPath string, isBranch, 
 	return event, nil
 }
 
-type bitbucketPaths struct{ root, branch, commit, url, source, target, webhook string }
+type bitbucketPaths struct{ root, branch, from, commit, url, source, target, webhook string }
 
 func readBitbucketRequest(p payload, action string, at bitbucketPaths) (*bitbucketEvent, error) {
 	in := func(path string) string { return at.root + "." + path }
-	event := &bitbucketEvent{action: action, branch: gitevents.Text(p.get(in(at.branch)))}
+	event := &bitbucketEvent{action: action, branch: gitevents.Text(p.get(in(at.branch))), sourceBranch: gitevents.Text(p.get(in(at.from)))}
 	if event.branch == "" {
 		return nil, nil
 	}

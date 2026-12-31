@@ -18,12 +18,39 @@ func Publish(u *apiwrite.Unit, workload *models.NodeWorkload, image string) (*mo
 	if err != nil {
 		return nil, err
 	}
+	if workload.PreviewOfID != nil {
+		return publishPreview(u, workload, image)
+	}
 	if current == nil {
 		if _, err := createRevision(u, workload.ID, image, apiwrite.M("restart_policy", "unless-stopped"), nil, nil); err != nil {
 			return nil, err
 		}
 	}
 	return prepareRevision(u, u.Crypt, workload, &image)
+}
+
+// publishPreview makes the revision of a preview. It has the latest configuration of its application at each build (decision 0025),
+// but its own mounts, health check and variables.
+func publishPreview(u *apiwrite.Unit, preview *models.NodeWorkload, image string) (*models.NodeWorkloadRevision, error) {
+	parent, err := latestRevision(u.Ctx, *preview.PreviewOfID)
+	if err != nil {
+		return nil, err
+	}
+	configuration := apiwrite.M()
+	if parent != nil {
+		if configuration, err = openMap(u.Crypt, &parent.Configuration); err != nil {
+			return nil, err
+		}
+	}
+	configuration.Delete("ports")
+	if configuration.Len() == 0 {
+		configuration.Set("restart_policy", "unless-stopped")
+	}
+	wanted, err := wantedFor(u, preview, image, configuration)
+	if err != nil {
+		return nil, err
+	}
+	return createRevision(u, preview.ID, wanted.image, wanted.configuration, wanted.environment, wanted.secrets)
 }
 
 // DeployBuilt deploys the revision of a build. Errors for the user are a *Refusal.

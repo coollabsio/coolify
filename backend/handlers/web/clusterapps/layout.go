@@ -13,6 +13,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/inertia"
 	"app/internal/nodebuild"
+	"app/internal/nodepreview"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/workload"
@@ -232,30 +233,37 @@ func (p *page) menu() (groups, search []inertia.Props) {
 		item(settings, showRoute, "General", "settings", p.route == showRoute,
 			card("details", "Application details"), card("access", "Access"), card("build", "Build & deploy"), card("container", "Container")),
 	}
-	if nodebuild.UsesGit(p.workload.SourceType) {
-		first = append(first, item(settings, gitRoute, "Git Source", "sources", p.route == gitRoute))
-	}
 	first = append(first,
 		item(settings, domainsRoute, "Domains", "globe", p.route == domainsRoute),
 		item(settings, portsRoute, "Published Ports", "network", p.route == portsRoute),
 		item(settings, envRoute, "Environment Variables", "variables", p.route == envRoute),
 		item(settings, storageRoute, "Persistent Storage", "storages", p.route == storageRoute))
-	if nodebuild.UsesGit(p.workload.SourceType) && p.stack == nil {
+	if nodepreview.CanHavePreviews(p.workload) {
 		first = append(first, item(settings, advancedRoute, "Advanced", "grid", p.route == advancedRoute, card("advanced-build-section", "Build & deploy")))
 	}
 	first = append(first, item(settings, healthRoute, "Healthcheck", "feedback", p.route == healthRoute))
-	const automation = "Automation"
 	groups = []inertia.Props{
 		inertia.P("group", settings, "items", first),
 		inertia.P("group", observe, "items", []inertia.Props{
 			item(observe, logsRoute, "Runtime Logs", "unordered-list", p.route == logsRoute),
 			item(observe, deploymentsRoute, "Deployment Logs", "time-back", p.route == deploymentsRoute || p.route == deploymentRoute || p.route == buildRoute),
 		}),
-		inertia.P("group", automation, "items", []inertia.Props{
-			item(automation, scheduledTasksRoute, "Scheduled Tasks", "calendar", p.route == scheduledTasksRoute),
-			item(automation, webhooksRoute, "Webhooks", "webhook", p.route == webhooksRoute),
-			item(automation, backupsRoute, "Backups", "database", p.route == backupsRoute || p.route == backupRoute),
-		}),
+	}
+	if nodebuild.UsesGit(p.workload.SourceType) {
+		source := []inertia.Props{item("Deploy", gitRoute, "Git Source", "sources", p.route == gitRoute)}
+		if nodepreview.CanHavePreviews(p.workload) {
+			source = append(source, item("Deploy", previewsRoute, "Previews", "eye", p.route == previewsRoute))
+		}
+		groups = append(groups, inertia.P("group", "Deploy", "items", source))
+	}
+	const automation = "Automation"
+	automated := []inertia.Props{item(automation, scheduledTasksRoute, "Scheduled Tasks", "calendar", p.route == scheduledTasksRoute)}
+	if !nodepreview.IsPreview(p.workload) {
+		automated = append(automated, item(automation, webhooksRoute, "Webhooks", "webhook", p.route == webhooksRoute))
+	}
+	automated = append(automated, item(automation, backupsRoute, "Backups", "database", p.route == backupsRoute || p.route == backupRoute))
+	groups = append(groups,
+		inertia.P("group", automation, "items", automated),
 		inertia.P("group", "Operations", "items", []inertia.Props{
 			item("Operations", limitsRoute, "Resource Limits", "cpu", p.route == limitsRoute,
 				card("cpu-limits", "CPU"), card("memory-limits", "Memory")),
@@ -264,7 +272,7 @@ func (p *page) menu() (groups, search []inertia.Props) {
 		inertia.P("group", "Danger Zone", "items", []inertia.Props{
 			item("Danger Zone", dangerRoute, "Danger Zone", "danger", p.route == dangerRoute),
 		}),
-	}
+	)
 	return groups, search
 }
 
@@ -375,12 +383,29 @@ func (p *page) live() (inertia.Props, error) {
 		return nil, err
 	}
 	links = append(links, p.domainLinks(members, nil)...)
+	preview, err := p.previewCallout()
+	if err != nil {
+		return nil, err
+	}
 	return inertia.P(
 		"status", status,
 		"isRunning", strings.HasPrefix(status, "running"), "containerPresent", present,
 		"barStatus", barStatus, "starred", starred, "deployingUrl", deploying, "links", links,
 		"checker", inertia.P("missingVariables", []string{}, "show", pending && p.workload.DesiredState == "running", "hash", phpvalue.OrNil(hash), "diff", []any{}, "canRestart", false),
-		"callouts", inertia.P("socketServers", sockets, "architecture", nil, "preview", nil)), nil
+		"callouts", inertia.P("socketServers", sockets, "architecture", nil, "preview", preview)), nil
+}
+
+// previewCallout links a preview to its pull request and its application.
+func (p *page) previewCallout() (any, error) {
+	if p.workload.PreviewOfID == nil {
+		return nil, nil
+	}
+	parent, err := models.FirstOwned[models.NodeWorkload](p.unit.Ctx, p.workload.TeamID, "", "id=$2", *p.workload.PreviewOfID)
+	if err != nil || parent == nil {
+		return nil, err
+	}
+	return inertia.P("number", p.workload.PullRequestID, "url", p.workload.PullRequestURL, "parentName", parent.Name,
+		"parentHref", p.Path(previewsRoute, p.at("workload_uuid", parent.UUID)...)), nil
 }
 
 func (p *page) hostname() string {

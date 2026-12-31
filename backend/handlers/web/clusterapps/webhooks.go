@@ -10,6 +10,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/inertia"
 	"app/internal/nodebuild"
+	"app/internal/nodepreview"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/models"
@@ -76,6 +77,9 @@ func (p *page) webhooks() (inertia.Props, error) {
 }
 
 var SaveWebhooks = opened(func(p *page) (*webauth.Response, error) {
+	if nodepreview.IsPreview(p.workload) { // The events of a pull request go to the application.
+		return nil, webauth.Missing("NodeWorkload")
+	}
 	if err := p.need(clusternode.Write); err != nil {
 		return nil, err
 	}
@@ -90,6 +94,9 @@ var SaveWebhooks = opened(func(p *page) (*webauth.Response, error) {
 })
 
 var GenerateWebhook = opened(func(p *page) (*webauth.Response, error) {
+	if nodepreview.IsPreview(p.workload) { // The events of a pull request go to the application.
+		return nil, webauth.Missing("NodeWorkload")
+	}
 	if err := p.need(clusternode.Write); err != nil {
 		return nil, err
 	}

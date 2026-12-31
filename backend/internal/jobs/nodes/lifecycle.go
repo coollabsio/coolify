@@ -10,8 +10,10 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/live"
+	"app/internal/nodebuild"
 	"app/internal/nodestack"
 	"app/internal/workload"
+	"app/models"
 )
 
 type deleteArgs struct {
@@ -73,7 +75,35 @@ func deleteWorkload(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 			return live.Release(15 * time.Second)
 		}
 	}
+	if deleted, err := deletePreview(ctx, d, args); err != nil {
+		return err
+	} else if deleted {
+		return live.Release(time.Second) // Each preview has the full time of the job.
+	}
 	return workload.Delete(ctx, d.Write, clusternode.Link(), args.WorkloadID, args.RequestedByID, args.DeleteFromCoolifyOnly, args.DeleteVolumes == nil || *args.DeleteVolumes)
+}
+
+// deletePreview deletes one preview of an application, with its volumes, so that no preview runs without its application. A preview that
+// cannot be deleted stops the deletion.
+func deletePreview(ctx context.Context, d *live.Deps, args deleteArgs) (bool, error) {
+	var preview *models.NodeWorkload
+	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
+		if preview, err = models.First[models.NodeWorkload](u.Ctx, "id", "preview_of_id=$1", args.WorkloadID); err != nil || preview == nil {
+			return err
+		}
+		if _, err := models.Lock[models.NodeWorkload](u.Ctx, preview.ID); err != nil {
+			return err
+		}
+		return nodebuild.CancelAll(u, preview.ID, "Cancelled because the application is deleted.")
+	})
+	if err != nil || preview == nil {
+		return false, err
+	}
+	err = workload.Delete(ctx, d.Write, clusternode.Link(), preview.ID, args.RequestedByID, args.DeleteFromCoolifyOnly, true)
+	if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
+		return false, &workload.Refusal{Message: "Preview " + preview.Name + ": " + refusal.Message}
+	}
+	return true, err
 }
 
 func deleteFailed(ctx context.Context, d *live.Deps, raw json.RawMessage, cause error) error {

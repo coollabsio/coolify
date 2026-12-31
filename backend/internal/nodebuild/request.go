@@ -62,8 +62,17 @@ func capabilities(ctx context.Context, w *models.NodeWorkload, build *models.Nod
 // GitOptions tell how a build fetches the repository.
 type GitOptions struct{ Submodules, LFS, Shallow bool }
 
-// gitOptions are the options of the application. A service uses the ones of its stack.
+// gitOptions are the options of the application. A service uses the ones of its stack, and a preview the ones of its application.
 func gitOptions(ctx context.Context, w *models.NodeWorkload) (GitOptions, error) {
+	if w.PreviewOfID != nil {
+		parent, err := models.First[models.NodeWorkload](ctx, "", "id=$1", *w.PreviewOfID)
+		if err != nil {
+			return GitOptions{}, err
+		}
+		if parent != nil {
+			w = parent
+		}
+	}
 	if w.NodeStackID != nil {
 		stack, err := models.First[models.NodeStack](ctx, "", "id=$1", *w.NodeStackID)
 		if err != nil {

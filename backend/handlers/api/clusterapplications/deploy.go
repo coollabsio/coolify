@@ -2,10 +2,12 @@ package clusterapplications
 
 import (
 	"errors"
+	"fmt"
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/nodebuild"
+	"app/internal/nodepreview"
 	"app/internal/nodestack"
 	"app/internal/workload"
 	"app/models"
@@ -68,7 +70,7 @@ func deployWorkload(c *apiwrite.Call, w *models.NodeWorkload, pullRequest int64,
 	case dockerTag:
 		return "Cluster applications do not support docker_tag.", nil, nil
 	case pullRequest != 0:
-		return "Cluster applications do not support pull requests in this version of Coolify yet.", nil, nil
+		return deployPreview(c, w, pullRequest)
 	}
 	c.SlowReply(slowTime)
 	if err := c.Commit(); err != nil {
@@ -96,6 +98,36 @@ func deployWorkload(c *apiwrite.Call, w *models.NodeWorkload, pullRequest int64,
 	}
 	return message, deployment, c.Audit("api.deployment.triggered", apiwrite.M("resource_type", "cluster-application",
 		"workload_uuid", w.UUID, "workload_name", w.Name, "deployment_uuid", deployment))
+}
+
+func deployPreview(c *apiwrite.Call, w *models.NodeWorkload, pullRequest int64) (message string, deployment any, err error) {
+	ref, err := nodepreview.ManualRef(w, pullRequest)
+	if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
+		return refusal.Message, nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	c.SlowReply(slowTime)
+	if err := c.Commit(); err != nil {
+		return "", nil, err
+	}
+	deployed, err := nodepreview.Deploy(c.Ctx, c.Acting(), w, nodepreview.DeployOptions{PullRequestID: pullRequest, Ref: ref, Actor: c.P, Requester: &c.P.UserID})
+	if refusal, ok := errors.AsType[*workload.Refusal](err); ok && refusal.Denied {
+		return "Unauthorized to create a preview of this application.", nil, nil
+	}
+	if reason := nodepreview.Reason(err); err != nil && reason != "" {
+		return reason, nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	message = fmt.Sprintf("Preview of pull request #%d of %s queued.", pullRequest, w.Name)
+	if !deployed.BuildCreated {
+		message = fmt.Sprintf("A build of pull request #%d is already running.", pullRequest)
+	}
+	return message, deployed.Build.UUID, c.Audit("api.deployment.triggered", apiwrite.M("resource_type", "cluster-application",
+		"workload_uuid", w.UUID, "workload_name", w.Name, "pull_request_id", pullRequest, "deployment_uuid", deployed.Build.UUID))
 }
 
 // DeployTag deploys the applications, databases and stacks of a tag that the token can see. A tagged service deploys its stack.

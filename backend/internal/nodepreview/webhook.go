@@ -77,7 +77,7 @@ type WebhookResult struct {
 func HandlePullRequest(ctx context.Context, s *apiwrite.Service, parent *models.NodeWorkload, event PullRequestWebhook, changedFiles func() ([]string, bool)) (WebhookResult, error) {
 	result := WebhookResult{PullRequestID: event.Number}
 	contextMap := func(preview *models.NodeWorkload) *apiwrite.Map {
-		m := apiwrite.M("provider", event.Provider, "mode", event.Mode, "workload_uuid", parent.UUID, "pull_request_id", event.Number)
+		m := apiwrite.M("team_id", parent.TeamID, "provider", event.Provider, "mode", event.Mode, "workload_uuid", parent.UUID, "pull_request_id", event.Number)
 		if preview != nil {
 			m.Set("preview_uuid", preview.UUID)
 		}

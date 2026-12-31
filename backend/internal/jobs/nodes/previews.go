@@ -3,10 +3,17 @@ package nodes
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"app/internal/live"
 	"app/internal/nodepreview"
 )
+
+func init() {
+	live.Register("UpdateNodePreviewCommentJob", updatePreviewComment, live.Options{Tries: 1})
+	live.Register("DeleteNodePreviewCommentJob", deletePreviewComment, live.Options{Tries: 3})
+	live.Register("RemoveClosedNodePreviewsJob", removeClosedPreviews, live.Options{Tries: 1, Timeout: 10 * time.Minute})
+}
 
 type updatePreviewCommentArgs struct {
 	PreviewID    int64   `json:"previewId"`
@@ -37,12 +44,6 @@ func deletePreviewComment(ctx context.Context, d *live.Deps, raw json.RawMessage
 	return nodepreview.DeletePreviewComment(ctx, d, args.GithubAppID, args.Repository, args.CommentID)
 }
 
-func removeClosedPreviews(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
-	if len(raw) > 0 && string(raw) != "null" && string(raw) != "[]" && string(raw) != "{}" {
-		var ignored map[string]any
-		if err := json.Unmarshal(raw, &ignored); err != nil {
-			return err
-		}
-	}
+func removeClosedPreviews(ctx context.Context, d *live.Deps, _ json.RawMessage) error {
 	return nodepreview.RemoveClosedPreviews(ctx, d)
 }

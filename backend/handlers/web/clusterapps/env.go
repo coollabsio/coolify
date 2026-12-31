@@ -18,6 +18,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/envvars"
 	"app/internal/inertia"
+	"app/internal/nodepreview"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/workload"
@@ -329,6 +330,17 @@ func (p *page) envDevText(t *envTable) (string, error) {
 }
 
 func (p *page) environmentVariables() (inertia.Props, error) {
+	if nodepreview.IsPreview(p.workload) { // Its application has the settings of these variables.
+		variables, err := models.List[models.EnvironmentVariable](p.unit.Ctx, "key", "resourceable_type=$1 AND resourceable_id=$2", class, p.workload.ID)
+		if err != nil {
+			return nil, err
+		}
+		list := []inertia.Props{}
+		for _, variable := range variables {
+			list = append(list, inertia.P("key", variable.Key, "isBuildtime", variable.IsBuildtime, "isRuntime", variable.IsRuntime))
+		}
+		return inertia.P("kind", "preview", "variables", list), nil
+	}
 	panel, err := p.envPanel("env_")
 	return inertia.P("kind", "workload", "panel", panel), err
 }
@@ -401,6 +413,9 @@ func (p *page) envPanel(prefix string) (inertia.Props, error) {
 // envMutation wraps a cluster application environment action that requires manageEnvironment (Write).
 func envMutation(fn func(*page, apiwrite.Input) (*webauth.Response, error)) webauth.Handler {
 	return opened(func(p *page) (*webauth.Response, error) {
+		if nodepreview.IsPreview(p.workload) {
+			return nil, webauth.Missing("NodeWorkload")
+		}
 		if err := p.need(clusternode.Write); err != nil {
 			return nil, err
 		}
@@ -417,6 +432,9 @@ type envCall struct {
 
 func envOnVariable(level string, fn func(*envCall) (*webauth.Response, error)) webauth.Handler {
 	return opened(func(p *page) (*webauth.Response, error) {
+		if nodepreview.IsPreview(p.workload) {
+			return nil, webauth.Missing("NodeWorkload")
+		}
 		if err := p.need(level); err != nil {
 			return nil, err
 		}

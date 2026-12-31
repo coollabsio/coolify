@@ -18,7 +18,6 @@ import (
 	"app/internal/compose"
 	"app/internal/domains"
 	"app/internal/envvars"
-	"app/internal/gitsource"
 	"app/internal/handoff"
 	"app/internal/nodebuild"
 	"app/internal/nodenetwork"
@@ -33,10 +32,10 @@ const DefaultURLTemplate = "{{pr_id}}.{{domain}}"
 
 const workloadClass = `App\Models\NodeWorkload`
 
-// copiedColumns are DeployNodePreview::COPIED_COLUMNS, in their order.
+// copiedColumns are DeployNodePreview::COPIED_COLUMNS, and the SSH host keys, so that a preview trusts no other key than its application.
 var copiedColumns = []string{
 	"team_id", "project_id", "environment_id",
-	"source_type", "git_repository", "git_branch", "github_app_id", "gitlab_app_id", "gitea_app_id", "private_key_id",
+	"source_type", "git_repository", "git_branch", "github_app_id", "gitlab_app_id", "gitea_app_id", "private_key_id", "git_ssh_known_hosts",
 	"base_directory", "publish_directory", "dockerfile_location", "build_target", "registry_credential_id",
 	"include_coolify_default_variables", "redact_all_env_values_in_logs", "is_env_sorting_enabled",
 	"health_check_enabled", "health_check_type", "health_check_command", "health_check_method",
@@ -725,23 +724,7 @@ func Remove(ctx context.Context, s *apiwrite.Service, preview *models.NodeWorklo
 			return err
 		}
 	}
-	return s.InTx(ctx, func(u *apiwrite.Unit) error {
-		if _, err := models.Lock[models.NodeWorkload](u.Ctx, preview.ID); err != nil {
-			return err
-		}
-		if err := nodebuild.CancelAll(u, preview.ID, "Cancelled because the preview is removed."); err != nil {
-			return err
-		}
-		if preview.GitHubAppID != nil && preview.PullRequestCommentID != nil {
-			u.Dispatch(handoff.Job{Class: `App\Jobs\DeleteNodePreviewCommentJob`, Queue: "high", Args: handoff.Args{
-				"githubAppId": *preview.GitHubAppID, "repository": gitsource.Slug(text(preview.GitRepository)), "commentId": *preview.PullRequestCommentID,
-			}})
-		}
-		u.Dispatch(handoff.Job{Class: `App\Jobs\DeleteNodeWorkloadJob`, Queue: "high", Args: handoff.Args{
-			"workloadId": preview.ID, "requestedById": requester, "deleteFromCoolifyOnly": false, "deleteVolumes": true,
-		}})
-		return nil
-	})
+	return s.InTx(ctx, func(u *apiwrite.Unit) error { return nodebuild.RemovePreview(u, preview, requester) })
 }
 
 // Redeploy is ClusterPreviews::redeploy().

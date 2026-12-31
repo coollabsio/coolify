@@ -110,6 +110,8 @@ GET,/api/v1/cluster-applications/{uuid}/logs,ClusterApplicationSettingsControlle
 GET,/api/v1/cluster-applications/{uuid}/ports,ClusterApplicationSettingsController::ports,201,yes,PHP,domain review,read
 POST,/api/v1/cluster-applications/{uuid}/ports,ClusterApplicationSettingsController::publishPort,202,yes,PHP,domain review,write
 DELETE,/api/v1/cluster-applications/{uuid}/ports/{port_uuid},ClusterApplicationSettingsController::removePort,203,yes,PHP,domain review,delete
+GET,/api/v1/cluster-applications/{uuid}/previews,ClusterApplicationPreviewsController::index,197,yes,PHP,domain review,read
+POST,/api/v1/cluster-applications/{uuid}/previews,ClusterApplicationPreviewsController::deploy,198,yes,PHP,domain review,deploy
 PATCH,/api/v1/cluster-applications/{uuid}/resources,ClusterApplicationSettingsController::resources,200,yes,PHP,domain review,write
 POST,/api/v1/cluster-applications/{uuid}/restart,ClusterApplicationsController::restart,229,yes,PHP,domain review,deploy
 GET,/api/v1/cluster-applications/{uuid}/revisions,ClusterApplicationsController::revisions,230,yes,PHP,domain review,read

@@ -10,6 +10,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/inertia"
 	"app/internal/nodebuild"
+	"app/internal/nodepreview"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/workload"
@@ -30,6 +31,13 @@ func (p *page) gitSource() (inertia.Props, error) {
 	w := p.workload
 	if !nodebuild.UsesGit(w.SourceType) {
 		return nil, webauth.NotFound
+	}
+	if nodepreview.IsPreview(w) { // The repository is a setting of the application.
+		ref := w.GitBranch
+		if phpvalue.OrEmpty(w.PullRequestRef) != "" {
+			ref = w.PullRequestRef
+		}
+		return inertia.P("parent", inertia.P("isPreview", true, "repository", w.GitRepository, "ref", ref)), nil
 	}
 	if p.stack != nil { // The repository is a setting of the stack.
 		return inertia.P("parent", inertia.P("isPreview", false, "repository", w.GitRepository, "ref", w.GitBranch)), nil
@@ -97,7 +105,7 @@ func SaveGitSource(c *webauth.Context) (*webauth.Response, error) {
 	wanted := nodebuild.GitSource{Repository: in.Text("gitRepository"), Branch: in.Text("gitBranch"), Commit: in.Text("gitCommitSha"),
 		HostKeys: in.Text("gitSshKnownHosts")}
 	_, err := within(c, c.Params["workload_uuid"], func(p *page) (*webauth.Response, error) {
-		if !p.owns(c.Params) || !nodebuild.UsesGit(p.workload.SourceType) || p.stack != nil {
+		if !p.owns(c.Params) || !nodepreview.CanHavePreviews(p.workload) {
 			return nil, webauth.Missing("NodeWorkload")
 		}
 		loaded, acting = p, (&apiwrite.Call{Unit: p.unit}).Acting()

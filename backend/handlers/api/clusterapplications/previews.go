@@ -1,7 +1,6 @@
 package clusterapplications
 
 import (
-	"net/http"
 	"strconv"
 
 	"app/internal/apiwrite"
@@ -52,14 +51,6 @@ func Previews(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // DeployPreview builds and deploys the preview of a pull request, like Deploy on the Previews page.
 func DeployPreview(c *apiwrite.Call) (*apiwrite.Response, error) {
-	if !c.P.HasAbility("deploy") {
-		return nil, apiwrite.FailMessage(http.StatusForbidden, "Missing required permissions: deploy")
-	}
-	if enabled, err := clusternode.Enabled(c.Ctx); err != nil {
-		return nil, err
-	} else if !enabled {
-		return nil, apiwrite.FailMessage(http.StatusNotFound, "Not found.")
-	}
 	parent, err := find(c, clusternode.Write)
 	if err != nil {
 		return nil, err
@@ -76,6 +67,7 @@ func DeployPreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, answer(err)
 	}
+	c.SlowReply(slowTime)
 	if err := c.Commit(); err != nil {
 		return nil, err
 	}

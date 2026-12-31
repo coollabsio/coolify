@@ -18,6 +18,7 @@ use App\Jobs\ReconcileGithubRunnersJob;
 use App\Jobs\RecoverStaleNodeOperationsJob;
 use App\Jobs\RefreshConnectedNodesJob;
 use App\Jobs\RegenerateSslCertJob;
+use App\Jobs\RemoveClosedNodePreviewsJob;
 use App\Jobs\RevalidateUnusableS3StoragesJob;
 use App\Jobs\ServerManagerJob;
 use App\Jobs\UpdateCoolifyJob;
@@ -45,6 +46,7 @@ final class LaravelGoScheduler
         RecoverStaleNodeOperationsJob::class,
         NotifyNodeHealthJob::class,
         DeleteExpiredNodeVolumeCopiesJob::class,
+        RemoveClosedNodePreviewsJob::class,
         CleanupInstanceStuffsJob::class,
         CheckHelperImageJob::class,
         ServerManagerJob::class,

@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/inertia"
+	"app/internal/nodepreview"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/webplace"
@@ -18,8 +19,6 @@ import (
 const (
 	kind  = "cluster-application" // The type of the resource in the routes and the props.
 	class = `App\Models\NodeWorkload`
-
-	workloads = "preview_of_id IS NULL" // Also the services of a stack.
 
 	showRoute        = "project.cluster-application.show"
 	deploymentsRoute = "project.cluster-application.deployments"
@@ -39,6 +38,7 @@ const (
 	backupsRoute     = "project.cluster-application.backups"
 	backupRoute      = "project.cluster-application.backup.show"
 	importRoute      = "project.cluster-application.database-import."
+	previewsRoute    = "project.cluster-application.previews"
 )
 
 // frame is one request for a resource of a cluster, in the transaction that loaded it.
@@ -110,7 +110,7 @@ func (f *frame) contains(params map[string]string) bool {
 func open(c *webauth.Context, u *apiwrite.Unit, uuid string) (*page, error) {
 	p := &page{frame: newFrame(c, u)}
 	for _, team := range c.User.OpenTeams() {
-		workload, err := models.FirstOwned[models.NodeWorkload](u.Ctx, team.ID, "", "uuid=$2 AND "+workloads, uuid)
+		workload, err := models.FirstOwned[models.NodeWorkload](u.Ctx, team.ID, "", "uuid=$2", uuid)
 		if err != nil {
 			return nil, err
 		}
@@ -221,6 +221,7 @@ var sections = map[string]section[*page]{
 	webhooksRoute:    {"Webhooks", "Webhooks", (*page).webhooks},
 	backupsRoute:     {"Backups", "ClusterBackups", (*page).backups},
 	backupRoute:      {"Backups", "ClusterBackups", (*page).backups},
+	previewsRoute:    {"Previews", "ClusterPreviews", (*page).previews},
 
 	scheduledTasksRoute: {"Scheduled Tasks", "ScheduledTasks", (*page).scheduledTasks},
 	tagApplicationRoute: {"Tags", "Tags", (*page).tags},
@@ -232,7 +233,13 @@ func (p *page) shown() (section[*page], bool) {
 	if !ok {
 		return section[*page]{}, false
 	}
-	if p.route == advancedRoute && p.stack != nil { // The stack has these settings.
+	switch p.route {
+	case previewsRoute, advancedRoute: // A stack has the settings of its services, and an application the ones of its previews.
+		ok = nodepreview.CanHavePreviews(p.workload)
+	case webhooksRoute: // The events of a pull request go to the application.
+		ok = !nodepreview.IsPreview(p.workload)
+	}
+	if !ok {
 		return section[*page]{}, false
 	}
 	if !p.isDatabase() {

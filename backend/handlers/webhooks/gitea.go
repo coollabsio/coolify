@@ -8,6 +8,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/gitevents"
+	"app/internal/nodepreview"
 	"app/internal/phpvalue"
 	"app/models"
 )
@@ -65,6 +66,9 @@ func gitea(d *delivery) (*apiwrite.Response, error) {
 	}
 	pr, err := readGiteaRequest(d.payload)
 	if err != nil {
+		return nil, err
+	}
+	if err := d.startSourceAppClusterPreviews(giteaClusterPull(pr, base), source.ID, source.HTMLURL, gitevents.Text(d.payload.get("repository.full_name"))); err != nil {
 		return nil, err
 	}
 	// Unlike GitLab, a closed pull request also needs the branch of the application.
@@ -165,11 +169,18 @@ func giteaManual(d *delivery) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
+	var pull *nodepreview.PullRequestWebhook
+	if event == "pull_request" {
+		pull = giteaClusterPull(pr, base)
+		if err := d.startManualClusterPreviews(pull, name, check); err != nil {
+			return nil, err
+		}
+	}
 	if len(apps) == 0 {
 		if event == "push" {
 			return d.clusterOnlyManualResponse(d.attempt(signature))
 		}
-		return refuseManual()
+		return d.noManualApplications(pull, pr.action, d.attempt(signature))
 	}
 	for _, app := range apps {
 		ok, err := d.checkSecret("gitea", app, apiwrite.M("repository", name, "event", event), check)

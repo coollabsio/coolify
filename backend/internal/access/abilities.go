@@ -76,7 +76,7 @@ func routeAbilities(r *http.Request) []string {
 			is("cluster-applications/*/stop"), is("cluster-applications/*/restart"),
 			is("cluster-stacks/*/deploy"), is("cluster-stacks/*/start"), is("cluster-stacks/*/stop"), is("cluster-stacks/*/restart"),
 			is("cluster-databases/*/start"), is("cluster-databases/*/stop"), is("cluster-databases/*/restart"), is("applications/*/destinations/*/deploy"),
-			is("applications/*/previews"), is("*/*/scheduled-tasks/*/execute"), deploymentControl(uri):
+			is("applications/*/previews"), is("cluster-applications/*/previews"), is("*/*/scheduled-tasks/*/execute"), deploymentControl(uri):
 			return []string{"deploy"}
 		}
 	}

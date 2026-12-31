@@ -16,6 +16,7 @@ import (
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/gitsource"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/workload"
@@ -256,6 +257,25 @@ func CancelAll(u *apiwrite.Unit, workload int64, reason string) error {
 			return err
 		}
 	}
+	return nil
+}
+
+// RemovePreview cancels the builds of a preview and queues its removal, with its volumes. The caller checks the level Delete.
+func RemovePreview(u *apiwrite.Unit, preview *models.NodeWorkload, requester *int64) error {
+	if _, err := models.Lock[models.NodeWorkload](u.Ctx, preview.ID); err != nil {
+		return err
+	}
+	if err := CancelAll(u, preview.ID, "Cancelled because the preview is removed."); err != nil {
+		return err
+	}
+	if preview.GitHubAppID != nil && preview.PullRequestCommentID != nil {
+		u.Dispatch(handoff.Job{Class: `App\Jobs\DeleteNodePreviewCommentJob`, Queue: "high", Args: handoff.Args{
+			"githubAppId": *preview.GitHubAppID, "repository": gitsource.Slug(text(preview.GitRepository)), "commentId": *preview.PullRequestCommentID,
+		}})
+	}
+	u.Dispatch(handoff.Job{Class: `App\Jobs\DeleteNodeWorkloadJob`, Queue: "high", Args: handoff.Args{
+		"workloadId": preview.ID, "requestedById": requester, "deleteFromCoolifyOnly": false, "deleteVolumes": true,
+	}})
 	return nil
 }
 

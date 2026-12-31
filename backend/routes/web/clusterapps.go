@@ -68,6 +68,18 @@ func webClusterApplicationRoutes(app *webauth.App) {
 	app.Handle("project.cluster-application.ports.remove", clusterapps.RemovePort)
 	app.Handle("project.cluster-application.ports.outbound", clusterapps.SaveOutbound)
 
+	app.Handle("project.cluster-application.previews", clusterapps.Show)
+	app.Handle("project.cluster-application.previews.settings", clusterapps.PreviewsSaveSettings)
+	app.Handle("project.cluster-application.previews.template", clusterapps.PreviewsSaveTemplate)
+	app.Handle("project.cluster-application.previews.domains", clusterapps.PreviewsSaveDomains)
+	app.HandleSlow("project.cluster-application.previews.deploy", clusterapps.PreviewsDeploy)
+	app.HandleSlow("project.cluster-application.previews.pull-requests", clusterapps.PreviewsLoadPullRequests) // It asks the Git provider.
+	app.HandleSlow("project.cluster-application.previews.pull-requests.deploy", clusterapps.PreviewsDeployPullRequest)
+	app.HandleSlow("project.cluster-application.previews.redeploy", clusterapps.PreviewsRedeploy)
+	app.HandleSlow("project.cluster-application.previews.stop", clusterapps.PreviewsStop)
+	app.HandleSlow("project.cluster-application.previews.start", clusterapps.PreviewsStart)
+	app.HandleSlow("project.cluster-application.previews.delete", clusterapps.PreviewsDelete)
+
 	app.Handle("project.cluster-application.environment-variables", clusterapps.Show)
 	app.Handle("project.cluster-application.environment-variables.settings", clusterapps.SaveEnvSettings)
 	app.Handle("project.cluster-application.environment-variables.add", clusterapps.AddEnv)

@@ -230,23 +230,8 @@ func compareRevision(u *apiwrite.Unit, key *crypt.Encrypter, workload *models.No
 	if current == nil {
 		return nil, nil, refuse("The resource has no image to deploy.")
 	}
-	environment, secrets, err := runtimeVariables(u, workload)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := validateRuntime(environment, secrets); err != nil {
-		return nil, nil, err
-	}
-	if problem, err := filesProblem(u, workload); err != nil {
-		return nil, nil, err
-	} else if problem != "" {
-		return nil, nil, refuse("%s", problem)
-	}
 	configuration, err := openMap(key, &current.Configuration)
 	if err != nil {
-		return nil, nil, err
-	}
-	if configuration, err = withWorkloadSettings(u, workload, configuration); err != nil {
 		return nil, nil, err
 	}
 	if image == nil {
@@ -255,22 +240,46 @@ func compareRevision(u *apiwrite.Unit, key *crypt.Encrypter, workload *models.No
 	if image == nil {
 		return nil, nil, refuse("The resource has no image to deploy.")
 	}
-	sameEnvironment, err := sameSecretMap(key, current.Environment, environment)
+	wanted, err := wantedFor(u, workload, *image, configuration)
 	if err != nil {
 		return nil, nil, err
 	}
-	sameSecrets, err := sameSecretMap(key, current.Secrets, secrets)
+	sameEnvironment, err := sameSecretMap(key, current.Environment, wanted.environment)
 	if err != nil {
 		return nil, nil, err
 	}
-	sameConfiguration, err := sameSecretMap(key, &current.Configuration, configuration)
+	sameSecrets, err := sameSecretMap(key, current.Secrets, wanted.secrets)
+	if err != nil {
+		return nil, nil, err
+	}
+	sameConfiguration, err := sameSecretMap(key, &current.Configuration, wanted.configuration)
 	if err != nil {
 		return nil, nil, err
 	}
 	if *image == text(current.Image) && sameEnvironment && sameSecrets && sameConfiguration {
 		return nil, current, nil
 	}
-	return &wantedRevision{image: *image, configuration: configuration, environment: environment, secrets: secrets}, nil, nil
+	return wanted, nil, nil
+}
+
+// wantedFor puts the current settings of the workload on a configuration.
+func wantedFor(u *apiwrite.Unit, workload *models.NodeWorkload, image string, configuration *apiwrite.Map) (*wantedRevision, error) {
+	environment, secrets, err := runtimeVariables(u, workload)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateRuntime(environment, secrets); err != nil {
+		return nil, err
+	}
+	if problem, err := filesProblem(u, workload); err != nil {
+		return nil, err
+	} else if problem != "" {
+		return nil, refuse("%s", problem)
+	}
+	if configuration, err = withWorkloadSettings(u, workload, configuration); err != nil {
+		return nil, err
+	}
+	return &wantedRevision{image: image, configuration: configuration, environment: environment, secrets: secrets}, nil
 }
 
 // sameSecretMap compares two maps in PHP array order, where nil and an empty map are equal.
@@ -322,7 +331,6 @@ func unsupported(ctx context.Context, key *crypt.Encrypter, workload *models.Nod
 			found = append(found, name)
 		}
 	}
-	add("a preview deployment", workload.PreviewOfID != nil)
 	add("custom Docker options", text(workload.CustomDockerRunOptions) != "")
 	add("custom labels", text(workload.CustomLabels) != "")
 	add("a GPU", workload.IsGPUEnabled)

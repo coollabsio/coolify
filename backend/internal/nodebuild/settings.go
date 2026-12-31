@@ -199,6 +199,17 @@ func SaveGitSource(ctx context.Context, s *apiwrite.Service, w *models.NodeWorkl
 		if err != nil {
 			return err
 		}
+		if text(current.GitRepository) != wanted.Repository { // The pull requests belong to the old repository.
+			previews, err := models.List[models.NodeWorkload](u.Ctx, "id", "preview_of_id=$1 AND desired_state<>'removed'", current.ID)
+			if err != nil {
+				return err
+			}
+			for _, preview := range previews {
+				if err := RemovePreview(u, preview, nil); err != nil {
+					return err
+				}
+			}
+		}
 		return models.Update(u.Ctx, current, apiwrite.M("git_repository", wanted.Repository, "git_branch", wanted.Branch, "git_commit_sha", optional(wanted.Commit),
 			"git_ssh_known_hosts", optional(strings.Join(hosts, "\n")),
 			"github_app_id", wanted.Source.GithubApp, "gitlab_app_id", wanted.Source.GitlabApp, "gitea_app_id", wanted.Source.GiteaApp, "private_key_id", wanted.Source.PrivateKey))

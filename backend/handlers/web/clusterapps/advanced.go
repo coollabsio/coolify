@@ -6,6 +6,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/inertia"
 	"app/internal/nodebuild"
+	"app/internal/nodepreview"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -37,7 +38,7 @@ var SaveDeploymentSettings = opened(func(p *page) (*webauth.Response, error) {
 	if err := p.need(clusternode.Write); err != nil {
 		return nil, err
 	}
-	if !nodebuild.UsesGit(p.workload.SourceType) || p.stack != nil {
+	if !nodepreview.CanHavePreviews(p.workload) {
 		return nil, webauth.NotFound
 	}
 	in := p.Form()
@@ -62,7 +63,7 @@ var SaveGitOptions = opened(func(p *page) (*webauth.Response, error) {
 	if err := p.need(clusternode.Write); err != nil {
 		return nil, err
 	}
-	if !nodebuild.UsesGit(p.workload.SourceType) || p.stack != nil {
+	if !nodepreview.CanHavePreviews(p.workload) {
 		return nil, webauth.NotFound
 	}
 	in := p.Form()

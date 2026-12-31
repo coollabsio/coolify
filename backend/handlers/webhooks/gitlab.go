@@ -8,6 +8,7 @@ import (
 	"app/internal/cryptreader"
 	"app/internal/deployqueue"
 	"app/internal/gitevents"
+	"app/internal/nodepreview"
 	"app/internal/phpvalue"
 	"app/internal/previews"
 	"app/models"
@@ -71,6 +72,9 @@ func gitlab(d *delivery) (*apiwrite.Response, error) {
 	}
 	mr, err := readMergeRequest(d.payload)
 	if err != nil {
+		return nil, err
+	}
+	if err := d.startSourceAppClusterPreviews(gitlabClusterPull(mr, base), source.ID, source.HTMLURL, gitevents.Text(d.payload.get("project.path_with_namespace"))); err != nil {
 		return nil, err
 	}
 	where, args := "", []any{source.ID, gitlabApp, project}
@@ -322,11 +326,18 @@ func gitlabManual(d *delivery) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
+	var pull *nodepreview.PullRequestWebhook
+	if event == "merge_request" {
+		pull = gitlabClusterPull(mr, base)
+		if err := d.startManualClusterPreviews(pull, name, check); err != nil {
+			return nil, err
+		}
+	}
 	if len(apps) == 0 {
 		if event == "push" {
 			return d.clusterOnlyManualResponse("token:" + token)
 		}
-		return refuseManual()
+		return d.noManualApplications(pull, mr.action, "token:"+token)
 	}
 	for _, app := range apps {
 		ok, err := d.checkSecret("gitlab", app, apiwrite.M("repository", name, "event", event), check)

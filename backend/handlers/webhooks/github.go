@@ -8,6 +8,7 @@ import (
 	"app/internal/gitevents"
 	"app/internal/gitsource"
 	"app/internal/handoff"
+	"app/internal/nodepreview"
 	"app/internal/phpvalue"
 	"app/models"
 )
@@ -146,11 +147,18 @@ func githubManual(d *delivery) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
+	var pull *nodepreview.PullRequestWebhook
+	if event == "pull_request" {
+		pull = githubClusterPull(pr)
+		if err := d.startManualClusterPreviews(pull, name, check); err != nil {
+			return nil, err
+		}
+	}
 	if len(apps) == 0 {
 		if event == "push" {
 			return d.clusterOnlyManualResponse(d.attempt(signature))
 		}
-		return refuseManual()
+		return d.noManualApplications(pull, pr.action, d.attempt(signature))
 	}
 	targets, err := d.byServer(apps)
 	if err != nil {
@@ -298,8 +306,13 @@ func github(d *delivery) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
+	if event == "pull_request" {
+		if err := d.startGithubAppClusterPreviews(githubClusterPull(pr), source, name); err != nil {
+			return nil, err
+		}
+	}
 	if len(apps) == 0 {
-		if event == "push" && len(d.replies) > 0 {
+		if len(d.replies) > 0 {
 			return d.sendReplies()
 		}
 		return say("Nothing to do. No applications found with branch '" + branch + "'.")

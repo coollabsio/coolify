@@ -128,17 +128,21 @@ func sourceRepositoryPath(sourceURL, repository string) string {
 
 // clusterWorkloads are the cluster applications of one repository and branch.
 // A webhook has no user, so the query crosses teams; the secret or the App
-// decides. sourceColumn limits it to one Git App.
+// decides. sourceColumn limits it to one Git App. Without a branch, each branch matches.
 func (d *delivery) clusterWorkloads(name, branch, sourceColumn string, sourceID int64, sourceURL string) ([]*models.NodeWorkload, error) {
-	if name == "" || branch == "" {
+	if name == "" {
 		return nil, nil
 	}
 	enabled, err := clusternode.Enabled(d.Ctx)
 	if err != nil || !enabled {
 		return nil, err
 	}
-	args := []any{branch}
-	condition := "database_type IS NULL AND preview_of_id IS NULL AND git_branch=$1"
+	args := []any{}
+	condition := "database_type IS NULL AND preview_of_id IS NULL"
+	if branch != "" {
+		args = append(args, branch)
+		condition += " AND git_branch=$1"
+	}
 	if sourceColumn != "" {
 		args = append(args, sourceID)
 		condition += " AND " + sourceColumn + "=$" + strconv.Itoa(len(args))
@@ -253,6 +257,12 @@ func (d *delivery) startClusterBuild(w *models.NodeWorkload, commit string, skip
 		d.replyCluster(w, "failed", "This application is not placed on any server.", "")
 		return nil
 	}
+	if commit != "" && (!commitPattern.MatchString(commit) || zeros.MatchString(commit)) {
+		commit = ""
+	}
+	if w.NodeStackID != nil {
+		return d.deployClusterStack(w, *w.NodeStackID, commit, provider, mode)
+	}
 	if !w.IsAutoDeployEnabled {
 		d.replyCluster(w, "skipped", "Deployments disabled.", "")
 		return nil
@@ -267,12 +277,6 @@ func (d *delivery) startClusterBuild(w *models.NodeWorkload, commit string, skip
 			d.replyCluster(w, "skipped", "Changed files do not match watch paths.", "")
 			return nil
 		}
-	}
-	if commit != "" && (!commitPattern.MatchString(commit) || zeros.MatchString(commit)) {
-		commit = ""
-	}
-	if w.NodeStackID != nil {
-		return d.deployClusterStack(w, *w.NodeStackID, commit, provider, mode)
 	}
 	before, at := clusterPushOrder(d.payload, commit)
 	if err := d.Commit(); err != nil {

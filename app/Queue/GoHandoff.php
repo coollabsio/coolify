@@ -87,6 +87,7 @@ use App\Jobs\DatabaseBackupJob;
 use App\Jobs\DatabaseStartJob;
 use App\Jobs\DeleteExpiredNodeVolumeCopiesJob;
 use App\Jobs\DeleteFileDownloadJob;
+use App\Jobs\DeleteNodePreviewCommentJob;
 use App\Jobs\DeleteNodeStackJob;
 use App\Jobs\DeleteNodeWorkloadJob;
 use App\Jobs\DeleteResourceJob;
@@ -133,6 +134,7 @@ use App\Jobs\RefreshNodeInformationJob;
 use App\Jobs\RegenerateSslCertJob;
 use App\Jobs\ReleaseManagedDnsRecordsJob;
 use App\Jobs\ReleaseRemovedDnsHostnamesJob;
+use App\Jobs\RemoveClosedNodePreviewsJob;
 use App\Jobs\RemoveContainerJob;
 use App\Jobs\RemoveRotatedAuthorizedKeyJob;
 use App\Jobs\RenewNodeDatabaseSslCertificatesJob;
@@ -169,6 +171,7 @@ use App\Jobs\SubscriptionInvoiceFailedJob;
 use App\Jobs\SyncGithubDeploymentJob;
 use App\Jobs\SyncNodeWorkloadSetJob;
 use App\Jobs\UpdateCoolifyJob;
+use App\Jobs\UpdateNodePreviewCommentJob;
 use App\Jobs\UpdateStripeCustomerEmailJob;
 use App\Jobs\UpgradeClusterSentinelJob;
 use App\Jobs\UpgradeNodeSentinelJob;
@@ -352,6 +355,9 @@ final class GoHandoff
         NotifyNodeHealthJob::class,
         NotifyNodeWorkloadStoppedJob::class,
         DeleteExpiredNodeVolumeCopiesJob::class,
+        UpdateNodePreviewCommentJob::class,
+        DeleteNodePreviewCommentJob::class,
+        RemoveClosedNodePreviewsJob::class,
         ReleaseManagedDnsRecordsJob::class,
         ReleaseRemovedDnsHostnamesJob::class,
         DnsRecordConfigurationFinished::class,

@@ -12,6 +12,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/nodebuild"
 	"app/internal/nodenetwork"
+	"app/internal/nodepreview"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/workload"
@@ -48,7 +49,7 @@ func (p *page) general() (inertia.Props, error) {
 	}
 	return inertia.P("pollInterval", 10000, "canUpdate", update, "details", details,
 		"domains", inertia.P("primary", primary, "additional", max(0, len(hosts)-1), "href", p.link(domainsRoute)),
-		"internalHostname", phpvalue.OrNil(p.hostname()), "source", source, "hasWatchPaths", nodebuild.UsesGit(p.workload.SourceType), "configuration", configuration,
+		"internalHostname", phpvalue.OrNil(p.hostname()), "source", source, "hasWatchPaths", nodepreview.CanHavePreviews(p.workload), "configuration", configuration,
 		"buildPackOptions", buildPacks, "registryCredentialOptions", credentialOptions, "runtimeOptions", nil,
 		"urls", inertia.P("details", p.link("project.cluster-application.general.details"),
 			"configuration", p.link("project.cluster-application.general.configuration"), "runtimeOptions", "")), nil
@@ -133,7 +134,7 @@ var SaveConfiguration = saved("Configuration saved. Redeploy to apply it.", (*pa
 		if err := p.saveBuildConfiguration(); err != nil {
 			return err
 		}
-		if nodebuild.UsesGit(p.workload.SourceType) {
+		if nodepreview.CanHavePreviews(p.workload) {
 			in := p.Form()
 			if errs := in.Validate(nil, apiwrite.F("watchPaths", "nullable|string|max:65535")); errs.Any() {
 				return webauth.Errors(errs)

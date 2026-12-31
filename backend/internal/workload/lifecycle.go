@@ -298,31 +298,19 @@ func ChangeStopped(ctx context.Context, s *apiwrite.Service, id int64) error {
 	})
 }
 
-// HasActiveOperation tells whether a deployment or an action of the application is not finished.
+// HasActiveOperation tells whether a deployment or an action of the application or of one of its previews is not finished.
 func HasActiveOperation(ctx context.Context, s *apiwrite.Service, workload int64) (active bool, err error) {
 	err = s.InTx(ctx, func(u *apiwrite.Unit) error {
 		active, err = models.Exists[models.NodeOperation](u.Ctx,
-			"node_workload_id=$1 AND command_type IN ($2,$3,'workload.move.v1') AND status IN ('queued','dispatched','running','verifying','uncertain')",
+			"node_workload_id IN (SELECT id FROM node_workloads WHERE id=$1 OR preview_of_id=$1) AND command_type IN ($2,$3,'workload.move.v1') AND status IN ('queued','dispatched','running','verifying','uncertain')",
 			workload, deployCommand, lifecycleCommand)
 		return err
 	})
 	return active, err
 }
 
-// Deletable refuses an application with a part that this version of Coolify cannot delete yet.
-func Deletable(ctx context.Context, workload *models.NodeWorkload) error {
-	previews, err := models.Exists[models.NodeWorkload](ctx, "preview_of_id=$1", workload.ID)
-	if err == nil && previews {
-		err = refuse("The resource uses preview deployments. This version of Coolify cannot delete that from a cluster yet.")
-	}
-	return err
-}
-
 // QueueDelete starts DeleteNodeWorkloadJob. The caller checks the level Delete.
 func QueueDelete(u *apiwrite.Unit, workload *models.NodeWorkload, requester int64, coolifyOnly, volumes bool) error {
-	if err := Deletable(u.Ctx, workload); err != nil {
-		return err
-	}
 	u.Dispatch(handoff.Job{Class: `App\Jobs\DeleteNodeWorkloadJob`, Args: handoff.Args{
 		"workloadId": workload.ID, "requestedById": requester, "deleteFromCoolifyOnly": coolifyOnly, "deleteVolumes": volumes,
 	}})
@@ -330,14 +318,12 @@ func QueueDelete(u *apiwrite.Unit, workload *models.NodeWorkload, requester int6
 }
 
 // Delete is DeleteNodeWorkloadJob. It removes the containers, and deletes the application only when each server did that. With
-// coolifyOnly it does not wait for the servers. An application that no longer exists is no error.
+// coolifyOnly it does not wait for the servers. An application that no longer exists is no error. The caller deletes the previews first.
 func Delete(ctx context.Context, s *apiwrite.Service, link nodelink.Link, id int64, requester *int64, coolifyOnly, volumes bool) error {
 	var workload *models.NodeWorkload
 	err := s.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		if workload, err = models.First[models.NodeWorkload](u.Ctx, "", "id=$1", id); err != nil || workload == nil {
-			return err
-		}
-		return Deletable(u.Ctx, workload)
+		workload, err = models.First[models.NodeWorkload](u.Ctx, "", "id=$1", id)
+		return err
 	})
 	if err != nil || workload == nil {
 		return err

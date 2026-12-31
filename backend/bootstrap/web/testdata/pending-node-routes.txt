@@ -40,17 +40,6 @@ project.cluster-application.maintenance.reset
 project.cluster-application.maintenance.save
 project.cluster-application.maintenance.toggle
 project.cluster-application.metrics
-project.cluster-application.previews
-project.cluster-application.previews.delete
-project.cluster-application.previews.deploy
-project.cluster-application.previews.domains
-project.cluster-application.previews.pull-requests
-project.cluster-application.previews.pull-requests.deploy
-project.cluster-application.previews.redeploy
-project.cluster-application.previews.settings
-project.cluster-application.previews.start
-project.cluster-application.previews.stop
-project.cluster-application.previews.template
 project.cluster-application.resource-operations
 project.cluster-application.resource-operations.clone
 project.cluster-application.resource-operations.move
