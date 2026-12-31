@@ -47,11 +47,18 @@ test('uses ports_exposes from the request', function () {
     expect($application->ports_exposes)->toBe('4000,4001');
 });
 
-test('uses the EXPOSE port of the Dockerfile without ports_exposes', function () {
-    $application = createDockerfileApplicationPorts("FROM node:22\nEXPOSE 3000\n");
+test('uses the first EXPOSE port regardless of instruction case', function (string $dockerfile) {
+    $application = createDockerfileApplicationPorts($dockerfile);
 
-    expect($application->ports_exposes)->toBe('3000');
-});
+    $this->withToken($this->token)
+        ->getJson("/api/v1/applications/{$application->uuid}")
+        ->assertOk()
+        ->assertJsonPath('ports_exposes', '8723');
+})->with([
+    'uppercase' => "FROM scratch\nEXPOSE 8723\n",
+    'lowercase' => "FROM scratch\nexpose 8723\n",
+    'mixed case' => "FROM scratch\n  ExPoSe\t8723/tcp 9000\nEXPOSE 8080\n",
+]);
 
 test('uses port 80 without ports_exposes and EXPOSE', function () {
     $application = createDockerfileApplicationPorts("FROM nginx:alpine\n");
