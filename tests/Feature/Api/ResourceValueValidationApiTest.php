@@ -54,7 +54,7 @@ beforeEach(function () {
     $token = $user->tokens()->create([
         'name' => 'value-validation-test',
         'token' => hash('sha256', $plainTextToken),
-        'abilities' => ['write'],
+        'abilities' => ['read', 'write'],
         'team_id' => $this->team->id,
     ]);
     $this->headers = ['Authorization' => 'Bearer '.$token->getKey().'|'.$plainTextToken];
@@ -76,6 +76,31 @@ test('database update saves a numeric CPU limit', function (string $cpus) {
 
     expect($this->database->fresh()->limits_cpus)->toBe($cpus);
 })->with(['0', '0.5', '2']);
+
+test('docker image application creation saves the expected tag', function (array $tag, string $expected) {
+    $uuid = $this->withHeaders($this->headers)
+        ->postJson('/api/v1/applications/dockerimage', [
+            'project_uuid' => $this->project->uuid,
+            'environment_uuid' => $this->environment->uuid,
+            'server_uuid' => $this->server->uuid,
+            'docker_registry_image_name' => 'localhost:5000/team/web',
+            ...$tag,
+            'ports_exposes' => '8723',
+            'autogenerate_domain' => false,
+        ])
+        ->assertCreated()
+        ->json('uuid');
+
+    $this->withHeaders($this->headers)
+        ->getJson("/api/v1/applications/{$uuid}")
+        ->assertOk()
+        ->assertJsonPath('docker_registry_image_name', 'localhost:5000/team/web')
+        ->assertJsonPath('docker_registry_image_tag', $expected);
+})->with([
+    'zero tag' => [['docker_registry_image_tag' => '0'], '0'],
+    'omitted tag' => [[], 'latest'],
+    'empty tag' => [['docker_registry_image_tag' => ''], 'latest'],
+]);
 
 test('docker image application create rejects an exposed port outside 1-65535', function (string $ports) {
     $this->withHeaders($this->headers)

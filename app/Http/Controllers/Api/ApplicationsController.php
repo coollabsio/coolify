@@ -2694,7 +2694,7 @@ class ApplicationsController extends Controller
             $dockerImageTag = $request->docker_registry_image_tag;
 
             // Build the full Docker image string for parsing
-            if ($dockerImageTag) {
+            if ($dockerImageTag !== null) {
                 $dockerImageString = $dockerImageName.':'.$dockerImageTag;
             } else {
                 $dockerImageString = $dockerImageName;
