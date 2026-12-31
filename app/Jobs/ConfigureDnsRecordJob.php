@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Events\DnsRecordConfigurationFinished;
 use App\Exceptions\DnsRecordConflictException;
+use App\Exceptions\StaleDnsRecordContentException;
 use App\Models\ApplicationPreview;
 use App\Models\DnsProviderZone;
 use App\Services\Dns\CloudflareDnsProvider;
@@ -69,7 +70,10 @@ class ConfigureDnsRecordJob implements ShouldQueue
 
         try {
             try {
-                $provider->createRecord($zone, $this->hostname, $this->content, $resource, onlyUnusedHostname: $this->onlyUnusedHostname);
+                $provider->createRecord(
+                    $zone, $this->hostname, $this->content, $resource,
+                    onlyUnusedHostname: $this->onlyUnusedHostname, onlyCurrentAddress: true,
+                );
                 $message = "DNS record added for {$this->hostname}.";
             } catch (DnsRecordConflictException $conflict) {
                 if ($resource === null || ! app(ManagedDnsRecordCleanup::class)->isUnusedCoolifyRecord(
@@ -85,7 +89,7 @@ class ConfigureDnsRecordJob implements ShouldQueue
 
                 $provider->replaceRecord(
                     $zone, $conflict->providerRecordId, $this->hostname, $this->content, $resource, $conflict->currentValue,
-                    onlyUnusedCoolifyRecord: true,
+                    onlyUnusedCoolifyRecord: true, onlyCurrentAddress: true,
                 );
                 $message = "DNS record replaced for {$this->hostname}. It pointed to {$conflict->currentValue}, which no other resource uses.";
             }
@@ -98,6 +102,9 @@ class ConfigureDnsRecordJob implements ShouldQueue
 
             $this->finished($zone, false, 'Another DNS change for this hostname is still in progress. Try again later.');
 
+            return;
+        } catch (StaleDnsRecordContentException) {
+            // The server got another address while the job waited. A result here could hide the one of a newer job.
             return;
         } catch (Throwable $exception) {
             $this->finished($zone, false, $exception->getMessage());

@@ -22,6 +22,7 @@ use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\ManagedDnsHostnameLock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Http\Client\Request;
@@ -223,6 +224,58 @@ test('a preview domain that is replaced while its dns record is created keeps no
         ->and(ManagedDnsRecord::count())->toBe(0);
     Event::assertNotDispatched(DnsRecordConfigurationFinished::class);
 });
+
+test('a delayed dns job does not point the preview back at the old server address', function () {
+    $staleJob = new ConfigureDnsRecordJob(
+        $this->team->id, DnsProviderZone::sole()->id, $this->preview->getMorphClass(), $this->preview->id, '7.app.example.com', '203.0.113.10',
+    );
+    $this->server->update(['ip' => '203.0.113.20']);
+    deployPreviewForDns($this->application->fresh());
+    $statuses = $this->preview->fresh()->domain_dns_statuses;
+
+    $staleJob->handle(app(CloudflareDnsProvider::class));
+
+    expect($this->records)->toHaveCount(1)
+        ->and($this->records['record-1']['content'])->toBe('203.0.113.20')
+        ->and($this->preview->fresh()->domain_dns_statuses)->toBe($statuses);
+});
+
+test('a dns job writes nothing when the server address changes while it waits for the hostname', function (bool $recordExists) {
+    $this->preview->update(['fqdn' => 'https://7.app.example.com']);
+    if ($recordExists) {
+        deployPreviewForDns($this->application);
+        $this->records['record-1']['content'] = '203.0.113.30';
+    }
+    $recordsBefore = $this->records;
+    $changesAfterLocks = $recordExists ? 1 : 0;
+    app()->instance(ManagedDnsHostnameLock::class, new class($this->server, $changesAfterLocks) extends ManagedDnsHostnameLock
+    {
+        public function __construct(private Server $server, private int $locksBeforeChange)
+        {
+            parent::__construct();
+        }
+
+        public function run(int $teamId, string $hostname, callable $callback): mixed
+        {
+            if ($this->locksBeforeChange-- === 0) {
+                $this->server->update(['ip' => '203.0.113.20']);
+            }
+
+            return parent::run($teamId, $hostname, $callback);
+        }
+    });
+    app()->forgetInstance(CloudflareDnsProvider::class);
+
+    (new ConfigureDnsRecordJob(
+        $this->team->id, DnsProviderZone::sole()->id, $this->preview->getMorphClass(), $this->preview->id, '7.app.example.com', '203.0.113.10',
+    ))->handle(app(CloudflareDnsProvider::class));
+
+    expect($this->server->fresh()->ip)->toBe('203.0.113.20')
+        ->and($this->records)->toBe($recordsBefore);
+})->with([
+    'before the create' => [false],
+    'between the conflict and the replacement' => [true],
+]);
 
 test('generating a new preview domain removes the dns record of the replaced domain', function () {
     $user = User::factory()->create();
