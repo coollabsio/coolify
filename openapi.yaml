@@ -26630,6 +26630,168 @@ paths:
       security:
         -
           bearerAuth: []
+  /registry-credentials:
+    get:
+      tags:
+        - 'Registry Credentials'
+      summary: 'List registry credentials'
+      description: 'List the registry logins that the applications of a cluster can use. Passwords are never returned. Only an admin or owner of the team can use it.'
+      operationId: list-registry-credentials
+      responses:
+        '200':
+          description: 'Registry credentials of the team.'
+          content:
+            application/json:
+              schema: { type: array, items: { required: [uuid, name, registry, username], properties: { uuid: { type: string }, name: { type: string }, registry: { description: 'Host of the registry, for example `ghcr.io`. Docker Hub is `docker.io`.', type: string }, username: { type: string } }, type: object } }
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: 'The token does not have the ability, or the user is not an admin of the team.'
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+    post:
+      tags:
+        - 'Registry Credentials'
+      summary: 'Create registry credential'
+      description: 'Save a registry login. An application in a cluster uses it with `registry_credential_uuid`. Only an admin or owner of the team can use it.'
+      operationId: create-registry-credential
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required: [name, registry, username, password]
+              properties:
+                name: { type: string, maxLength: 255 }
+                registry: { description: 'Host of the registry, for example `ghcr.io`. Docker Hub is `docker.io`.', type: string }
+                username: { type: string }
+                password: { description: 'Password or access token of the registry.', type: string }
+              type: object
+              additionalProperties: false
+      responses:
+        '201':
+          description: 'The credential was created.'
+          content:
+            application/json:
+              schema: { required: [uuid, name, registry, username], properties: { uuid: { type: string }, name: { type: string }, registry: { description: 'Host of the registry, for example `ghcr.io`. Docker Hub is `docker.io`.', type: string }, username: { type: string } }, type: object }
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: 'The token does not have the ability, or the user is not an admin of the team.'
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          $ref: '#/components/responses/422'
+      security:
+        -
+          bearerAuth: []
+  '/registry-credentials/{uuid}':
+    get:
+      tags:
+        - 'Registry Credentials'
+      summary: 'Get registry credential'
+      description: 'Get a registry login. The password is never returned. Only an admin or owner of the team can use it.'
+      operationId: get-registry-credential
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the registry credential.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The registry credential.'
+          content:
+            application/json:
+              schema: { required: [uuid, name, registry, username], properties: { uuid: { type: string }, name: { type: string }, registry: { description: 'Host of the registry, for example `ghcr.io`. Docker Hub is `docker.io`.', type: string }, username: { type: string } }, type: object }
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: 'The token does not have the ability, or the user is not an admin of the team.'
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+    patch:
+      tags:
+        - 'Registry Credentials'
+      summary: 'Update registry credential'
+      description: 'Change a registry login. A field that you do not send keeps its value. The next deployment uses the new login. Only an admin or owner of the team can use it.'
+      operationId: update-registry-credential
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the registry credential.'
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                name: { type: string, maxLength: 255 }
+                registry: { description: 'Host of the registry, for example `ghcr.io`. Docker Hub is `docker.io`.', type: string }
+                username: { type: string }
+                password: { description: 'Leave it out to keep the saved password.', type: string }
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: 'The credential was changed.'
+          content:
+            application/json:
+              schema: { required: [uuid, name, registry, username], properties: { uuid: { type: string }, name: { type: string }, registry: { description: 'Host of the registry, for example `ghcr.io`. Docker Hub is `docker.io`.', type: string }, username: { type: string } }, type: object }
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: 'The token does not have the ability, or the user is not an admin of the team.'
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          $ref: '#/components/responses/422'
+      security:
+        -
+          bearerAuth: []
+    delete:
+      tags:
+        - 'Registry Credentials'
+      summary: 'Delete registry credential'
+      description: 'Delete a registry login that no application and no cluster uses. Only an admin or owner of the team can use it.'
+      operationId: delete-registry-credential
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the registry credential.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The credential was deleted.'
+          content:
+            application/json:
+              schema: { properties: { message: { type: string } }, type: object }
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: 'The token does not have the ability, or the user is not an admin of the team.'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          description: 'An application or a cluster uses the credential.'
+      security:
+        -
+          bearerAuth: []
 components:
   schemas:
     DatabaseImportRequest:

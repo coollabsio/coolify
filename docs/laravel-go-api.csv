@@ -270,6 +270,11 @@ POST,/api/v1/projects/{uuid}/envs,SharedEnvironmentVariablesController::project_
 DELETE,/api/v1/projects/{uuid}/envs/{env_id},SharedEnvironmentVariablesController::project_delete_env,127,yes,PHP,domain review,delete
 PATCH,/api/v1/projects/{uuid}/envs/{env_id},SharedEnvironmentVariablesController::project_update_env,126,yes,PHP,domain review,write
 GET,/api/v1/projects/{uuid}/{environment_name_or_uuid},ProjectController::environment_details,132,yes,PHP,domain review,read
+GET,/api/v1/registry-credentials,registrycredentials.Index,,yes,Go,domain review,read
+POST,/api/v1/registry-credentials,registrycredentials.Create,,yes,Go,domain review,write
+DELETE,/api/v1/registry-credentials/{uuid},registrycredentials.Delete,,yes,Go,domain review,delete
+GET,/api/v1/registry-credentials/{uuid},registrycredentials.Show,,yes,Go,domain review,read
+PATCH,/api/v1/registry-credentials/{uuid},registrycredentials.Update,,yes,Go,domain review,write
 GET,/api/v1/resources,ResourcesController::resources,271,yes,PHP,domain review,read
 GET,/api/v1/s3-storages,S3StoragesController::index,168,yes,PHP,domain review,read
 POST,/api/v1/s3-storages,S3StoragesController::store,169,yes,PHP,domain review,write

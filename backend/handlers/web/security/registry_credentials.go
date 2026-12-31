@@ -73,7 +73,7 @@ func saveRegistryCredential(c *webauth.Context, uuid string) (*webauth.Response,
 				return err
 			}
 		}
-		_, errs, err = registrylogins.SaveCredential(u, c.Team.ID, credential, in)
+		_, errs, err = registrylogins.SaveCredential(u, "ui", c.Team.ID, credential, in)
 		return err
 	})
 	if err != nil {
@@ -94,7 +94,7 @@ func DeleteRegistryCredential(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		return registrylogins.DeleteCredential(u, credential)
+		return registrylogins.DeleteCredential(u, "ui", credential)
 	})
 	if refused, ok := errors.AsType[registrylogins.Refusal](err); ok {
 		return c.JSON(200, inertia.P("toast", webshell.Toast("error", refused.Error())))

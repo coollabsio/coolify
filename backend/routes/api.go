@@ -39,6 +39,7 @@ func API(r *api.Router) {
 	cloudProviderRoutes(r)
 	clusterRoutes(r)
 	nodeRoutes(r)
+	registryCredentialRoutes(r)
 	clusterApplicationRoutes(r)
 	configRoutes(r)
 	credentialRoutes(r)

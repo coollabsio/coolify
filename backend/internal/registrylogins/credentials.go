@@ -42,7 +42,8 @@ func ForImage(ctx context.Context, key *crypt.Encrypter, team int64, credential 
 }
 
 // SaveCredential creates the credential of a team, or changes it when it is not nil. An empty password keeps the old one.
-func SaveCredential(u *apiwrite.Unit, team int64, credential *models.RegistryCredential, in apiwrite.Input) (*models.RegistryCredential, *apiwrite.Errors, error) {
+// source is the start of the audit event: "ui" or "api".
+func SaveCredential(u *apiwrite.Unit, source string, team int64, credential *models.RegistryCredential, in apiwrite.Input) (*models.RegistryCredential, *apiwrite.Errors, error) {
 	password := "required"
 	if credential != nil {
 		password = "nullable"
@@ -76,11 +77,11 @@ func SaveCredential(u *apiwrite.Unit, team int64, credential *models.RegistryCre
 	if err != nil {
 		return nil, errs, err
 	}
-	return credential, errs, auditCredential(u, action, credential)
+	return credential, errs, auditCredential(u, source, action, credential)
 }
 
 // DeleteCredential refuses a credential that an application or a cluster uses.
-func DeleteCredential(u *apiwrite.Unit, credential *models.RegistryCredential) error {
+func DeleteCredential(u *apiwrite.Unit, source string, credential *models.RegistryCredential) error {
 	// The lock stops a request that selects the credential now.
 	credential, err := models.Lock[models.RegistryCredential](u.Ctx, credential.ID)
 	if err != nil || credential == nil {
@@ -103,7 +104,7 @@ func DeleteCredential(u *apiwrite.Unit, credential *models.RegistryCredential) e
 	if err := models.Delete(u.Ctx, credential); err != nil {
 		return err
 	}
-	return auditCredential(u, "deleted", credential)
+	return auditCredential(u, source, "deleted", credential)
 }
 
 func counted(count int, noun string) string {
@@ -113,6 +114,6 @@ func counted(count int, noun string) string {
 	return fmt.Sprintf("%d %s", count, noun)
 }
 
-func auditCredential(u *apiwrite.Unit, action string, credential *models.RegistryCredential) error {
-	return u.Audit("ui.registry_credential."+action, apiwrite.M("team_id", credential.TeamID, "registry_credential_uuid", credential.UUID, "registry", credential.Registry))
+func auditCredential(u *apiwrite.Unit, source, action string, credential *models.RegistryCredential) error {
+	return u.Audit(source+".registry_credential."+action, apiwrite.M("team_id", credential.TeamID, "registry_credential_uuid", credential.UUID, "registry", credential.Registry))
 }
