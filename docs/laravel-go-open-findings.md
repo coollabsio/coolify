@@ -29,7 +29,6 @@ These are known problems, copied code and missing proof in `backend/` and in the
 | S4 | The access check for shared variables in a move and a migration covers only the environment and the project. The clone of an application checks all shared variables, as in PHP. | `internal/envvars/references.go:91`, `internal/cloneresource` | Decide the rule for server variables, then use it in PHP and Go. | Confirmed |
 | S6 | The access tests for IDs in the request body are off by default, because they take half an hour for each actor. No run is known since the new structure of the code. | `tests/Feature/LaravelGoAccessTest.php:393` | Run them once now, and then on a schedule. | Confirmed |
 | S7 | The build pack `dockerfile` reads and writes the Dockerfile without a check for symbolic links. | `internal/deploy/dockerfile.go:131` | Check if this has an effect outside the helper container. | Reported |
-| S8 | The number of WebSocket connections has no limit. | `internal/realtime/connection.go:81` | Add a limit for each address. | Confirmed |
 | S9 | A limited member can attach an existing tag of the team that the member does not see. | `internal/tags/tags.go:17` | Fix or accept it. | Confirmed |
 | S10 | The import of a server does not check the Docker run options of a database. | `internal/databases/rules.go:47` | Fix or accept it. | Confirmed |
 | S11 | A build can use a variable that changed immediately after the approval check. | `internal/deploy/servers.go:95` | Fix or accept it. | Reported |

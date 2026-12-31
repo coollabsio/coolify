@@ -16,6 +16,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"app/internal/access"
+
 	"github.com/gorilla/websocket"
 )
 
@@ -33,6 +35,7 @@ type connection struct {
 	controlFrames bool // The client uses WebSocket pings, so it gets them too. A browser cannot send them.
 	finished      bool
 	closeCode     int
+	address       string // Empty when the connection is not counted.
 }
 
 // message is a frame. Data is a text with JSON, except in the event of a client.
@@ -80,13 +83,54 @@ func failure(code int, text string) frame {
 	}{code, text})})
 }
 
+// limitAddress gives the key that counts a connection, or "" for an address that is not limited.
+// Private and loopback addresses can be shared by a proxy, such as Nginx in this container or a container
+// in the local Docker network, when its forwarded headers are missing. Limiting them would lock out all users.
+func (s *Server) limitAddress(r *http.Request) string {
+	trusted := ""
+	if s.config.DB != nil {
+		if err := s.config.DB.QueryRowContext(r.Context(), "SELECT COALESCE(trusted_proxies,'') FROM instance_settings WHERE id=0").Scan(&trusted); err != nil {
+			trusted = ""
+		}
+	}
+	addr := access.ClientIP(r, trusted, s.config.Cloud).Unmap()
+	if !addr.IsValid() || addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || !addr.IsGlobalUnicast() {
+		return ""
+	}
+	if addr.Is6() { // One client can have all addresses of its network.
+		if network, err := addr.WithZone("").Prefix(64); err == nil {
+			return network.String()
+		}
+	}
+	return addr.String()
+}
+
+func (s *Server) releaseAddress(address string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.release(address)
+}
+
 func (s *Server) connect(w http.ResponseWriter, r *http.Request) {
+	address := s.limitAddress(r)
+	if address != "" {
+		s.mu.Lock()
+		if s.addresses[address] >= maxConnectionsPerAddress {
+			s.mu.Unlock()
+			http.Error(w, "Too many connections.", http.StatusTooManyRequests)
+			return
+		}
+		s.addresses[address]++
+		s.mu.Unlock()
+	}
 	socket, err := s.upgrader.Upgrade(w, r, nil)
 	if err != nil {
+		s.releaseAddress(address)
 		return // The upgrader sent the answer.
 	}
 	defer socket.Close()
 	if r.PathValue("key") != s.config.Key {
+		s.releaseAddress(address)
 		socket.SetWriteDeadline(time.Now().Add(writeTimeout))
 		socket.WritePreparedMessage(failure(4001, "Application does not exist").message)
 		return
@@ -94,7 +138,7 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request) {
 	socket.SetReadLimit(maxMessageBytes)
 	c := &connection{
 		id: fmt.Sprintf("%d.%d", 1+rand.IntN(1_000_000_000), 1+rand.IntN(1_000_000_000)), socket: socket,
-		wake: make(chan struct{}, 1), channels: map[string]string{}, lastSeen: time.Now(),
+		wake: make(chan struct{}, 1), channels: map[string]string{}, lastSeen: time.Now(), address: address,
 	}
 	control := func() {
 		s.mu.Lock()
@@ -107,6 +151,7 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request) {
 	socket.SetPongHandler(func(string) error { control(); return nil })
 
 	if !s.open(c) {
+		s.releaseAddress(address)
 		return
 	}
 	go s.write(c)
