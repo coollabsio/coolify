@@ -164,6 +164,29 @@ func TrustBundleVersion(ctx context.Context, installed *int64) (int64, error) {
 	return current, nil
 }
 
+// RenewCertificate replaces the active certificate of this server now, signed by the current certificate authority. Run it in a
+// unit transaction, so a failure changes nothing. The running server reads the active certificate again on its minute refresh and
+// swaps it into the TLS handshake; existing connections and streams stay open, and the server writes no files and restarts no
+// process.
+func RenewCertificate(ctx context.Context, key *crypt.Encrypter) (*models.FluxCertificate, error) {
+	address, err := PublicURL(ctx)
+	if err != nil {
+		return nil, err
+	}
+	authority, err := EnsureAuthority(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := models.Lock[models.InstanceSettings](ctx, 0); err != nil {
+		return nil, err
+	}
+	current, err := models.First[models.FluxCertificate](ctx, "id DESC", "state='active'")
+	if err != nil {
+		return nil, err
+	}
+	return replaceCertificate(ctx, key, authority, current, address.Hostname())
+}
+
 // serverCertificate returns the certificate for the public address. It makes a new one when there is none, when the address changed,
 // or before the end.
 func serverCertificate(ctx context.Context, key *crypt.Encrypter) (*tls.Certificate, error) {

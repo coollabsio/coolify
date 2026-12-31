@@ -6,14 +6,16 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/registrylogins"
 	"app/models"
 )
 
 // Configuration is what the General page of an application from a Docker image shows and saves.
 type Configuration struct {
-	ImageName string
-	ImageTag  string // Without "sha256:" for a digest.
-	Command   []string
+	ImageName              string
+	ImageTag               string // Without "sha256:" for a digest.
+	Command                []string
+	RegistryCredentialUUID string // Empty removes the credential of the application.
 }
 
 // Placed is one replica of an application.
@@ -102,11 +104,44 @@ func ReadConfiguration(u *apiwrite.Unit, workload int64) (Configuration, error) 
 	return out, nil
 }
 
-// SaveConfiguration makes a new revision when the image or the command changes. The next deployment uses it.
+// RegistryCredentialUUID is the UUID of the registry credential that the workload uses now, or empty for none.
+func RegistryCredentialUUID(u *apiwrite.Unit, workload *models.NodeWorkload) (string, error) {
+	if workload.RegistryCredentialID == nil {
+		return "", nil
+	}
+	found, err := models.FirstOwned[models.RegistryCredential](u.Ctx, workload.TeamID, "", "id=$2", *workload.RegistryCredentialID)
+	if err != nil || found == nil {
+		return "", err
+	}
+	return found.UUID, nil
+}
+
+// RegistryCredentialForImage finds a credential of the team by UUID and checks that it is for the registry of the image.
+// An empty UUID is no credential. An error is an *Invalid with the field registry_credential_uuid.
+func RegistryCredentialForImage(u *apiwrite.Unit, team int64, uuid, image string) (*models.RegistryCredential, error) {
+	if uuid == "" {
+		return nil, nil
+	}
+	credential, err := models.FirstOwned[models.RegistryCredential](u.Ctx, team, "", "uuid=$2", uuid)
+	if err != nil {
+		return nil, err
+	}
+	if credential == nil {
+		return nil, invalid("registry_credential_uuid", "Select a registry credential of this team.")
+	}
+	registry := registrylogins.FromImage(image)
+	if credential.Registry != registry {
+		return nil, invalid("registry_credential_uuid", "This credential is for "+credential.Registry+", but the image is in "+registry+".")
+	}
+	return credential, nil
+}
+
+// SaveConfiguration makes a new revision when the image or the command changes, and saves the registry credential.
+// allowTeamCredentials is the team-wide Write level of the user, which a new credential needs.
 //
 // The caller loads the workload with the team of the user and checks clusternode.AllowsWorkload with the level Write. Errors for the
-// user are a *Refusal.
-func SaveConfiguration(u *apiwrite.Unit, id int64, wanted Configuration) error {
+// user are a *Refusal or an *Invalid.
+func SaveConfiguration(u *apiwrite.Unit, id int64, wanted Configuration, allowTeamCredentials bool) error {
 	image, err := qualifiedImage(joinImage(wanted.ImageName, wanted.ImageTag))
 	if err != nil {
 		return err
@@ -121,6 +156,26 @@ func SaveConfiguration(u *apiwrite.Unit, id int64, wanted Configuration) error {
 	// A new revision has only the settings that this version knows, so the others would be lost.
 	if err := unsupported(u.Ctx, u.Crypt, workload); err != nil {
 		return err
+	}
+	credential, err := RegistryCredentialForImage(u, workload.TeamID, wanted.RegistryCredentialUUID, image)
+	if err != nil {
+		return err
+	}
+	credentialChanged := (workload.RegistryCredentialID == nil) != (credential == nil)
+	if credential != nil && workload.RegistryCredentialID != nil && *workload.RegistryCredentialID == credential.ID {
+		credentialChanged = false
+	}
+	if credentialChanged && credential != nil && !allowTeamCredentials {
+		return &Refusal{Message: "You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages.", Denied: true}
+	}
+	if credentialChanged {
+		var credentialID any
+		if credential != nil {
+			credentialID = credential.ID
+		}
+		if err := models.Update(u.Ctx, workload, apiwrite.M("registry_credential_id", credentialID)); err != nil {
+			return err
+		}
 	}
 	latest, err := latestRevision(u.Ctx, id)
 	if err != nil {

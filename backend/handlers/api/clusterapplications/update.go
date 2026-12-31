@@ -49,11 +49,6 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if hasAny(in, []string{"git_branch", "build_pack", "base_directory", "dockerfile_location", "publish_directory", "dockerfile"}) {
 		return nil, apiwrite.FailMessage(422, "This application runs a Docker image. It has no Git or Dockerfile settings.")
 	}
-	if in.Has("registry_credential_uuid") && strings.TrimSpace(in.Text("registry_credential_uuid")) != "" {
-		errs := apiwrite.NewErrors()
-		errs.Add("registry_credential_uuid", "This field is not available for cluster applications in this version of Coolify yet.")
-		return nil, apiwrite.Invalid(errs)
-	}
 	if hasAny(in, unsupportedUpdate) {
 		errs := apiwrite.NewErrors()
 		for _, field := range unsupportedUpdate {
@@ -111,7 +106,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
-	if hasAny(in, []string{"docker_registry_image_name", "docker_registry_image_tag", "start_command"}) {
+	if hasAny(in, []string{"docker_registry_image_name", "docker_registry_image_tag", "registry_credential_uuid", "start_command"}) {
 		wanted, err := workload.ReadConfiguration(c.Unit, found.ID)
 		if err != nil {
 			return nil, err
@@ -121,6 +116,11 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 		if in.Has("docker_registry_image_tag") {
 			wanted.ImageTag = strings.TrimSpace(in.Text("docker_registry_image_tag"))
+		}
+		if in.Has("registry_credential_uuid") {
+			wanted.RegistryCredentialUUID = in.Text("registry_credential_uuid")
+		} else if wanted.RegistryCredentialUUID, err = workload.RegistryCredentialUUID(c.Unit, found); err != nil {
+			return nil, err
 		}
 		errs := (apiwrite.Input{Map: apiwrite.M("docker_registry_image_name", wanted.ImageName, "docker_registry_image_tag", wanted.ImageTag, "start_command", in.Get("start_command"))}).Validate(nil,
 			apiwrite.F("docker_registry_image_name", append([]any{"required"}, apiwrite.RulesOf("dockerImageNameRules()")[1:]...)...),
@@ -135,7 +135,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if errs.Any() {
 			return nil, apiwrite.Invalid(errs)
 		}
-		if err := workload.SaveConfiguration(c.Unit, found.ID, wanted); err != nil {
+		if err := workload.SaveConfiguration(c.Unit, found.ID, wanted, c.P.Allows("write", "", "", "")); err != nil {
 			return nil, actionError(err)
 		}
 	}

@@ -3,7 +3,7 @@ package clusterapplications
 import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
-	"app/internal/workload"
+	"app/internal/nodebuild"
 )
 
 // Deploy starts a deployment of the current configuration.
@@ -16,9 +16,16 @@ func Deploy(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Commit(); err != nil {
 		return nil, err
 	}
-	deployment, err := workload.Deploy(c.Ctx, c.Acting(), clusternode.Link(), found.ID, &c.P.UserID)
+	deployment, err := nodebuild.Deploy(c.Ctx, c.Acting(), clusternode.Link(), found, c.P, &c.P.UserID)
 	if err != nil {
 		return nil, answer(err)
+	}
+	if build := deployment.Build; build != nil {
+		message := "Build of " + found.Name + " queued. Coolify deploys it when the build ends."
+		if deployment.Again {
+			message = "A build of " + found.Name + " runs already. Coolify deploys it when the build ends."
+		}
+		return apiwrite.JSON(200, apiwrite.M("message", message, "deployment_uuid", nil, "build_uuid", build.UUID))
 	}
 	if deployment.Queued {
 		// The operation is the running one. The deployment of this request gets its own when that one ends.

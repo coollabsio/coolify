@@ -3,10 +3,12 @@ package nodes
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"app/internal/clusternode"
 	"app/internal/live"
+	"app/internal/nodeadmin"
 	"app/internal/workload"
 )
 
@@ -15,5 +17,5 @@ func init() {
 }
 
 func recoverStale(ctx context.Context, d *live.Deps, _ json.RawMessage) error {
-	return workload.RecoverStale(ctx, d.Write, clusternode.Link())
+	return errors.Join(workload.RecoverStale(ctx, d.Write, clusternode.Link()), nodeadmin.EndStaleImageCleanups(ctx, d.Write))
 }

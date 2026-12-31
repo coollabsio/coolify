@@ -20,6 +20,8 @@ func webNodeRoutes(app *webauth.App) {
 	app.HandleSlow("node.containers.refresh", nodes.ContainersRefresh)
 	app.Handle("node.sentinel", nodes.Sentinel)
 	app.HandleSlow("node.sentinel.actions", nodes.SentinelAction)
+	app.Handle("node.command", nodes.TerminalPage)
+	app.Handle("node.terminal.connect", nodes.TerminalConnect)
 	app.Handle("node.metrics", nodes.Metrics)
 	app.HandleSlow("node.metrics.toggle", nodes.MetricsToggle)
 	app.HandleSlow("node.metrics.data", nodes.MetricsData)

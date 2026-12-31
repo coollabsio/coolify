@@ -10,6 +10,7 @@ import (
 	"app/handlers/web/resources"
 	webservers "app/handlers/web/servers"
 	"app/internal/apiwrite"
+	"app/internal/clusternode"
 	"app/internal/inertia"
 	"app/internal/proxy"
 	"app/internal/remote"
@@ -17,6 +18,7 @@ import (
 	"app/internal/stopping"
 	"app/internal/webaction"
 	"app/internal/webauth"
+	"app/models"
 )
 
 // notAllowed is the text for denied and unknown targets, so that resources of other teams stay hidden.
@@ -116,7 +118,36 @@ func (r result) issue(c *webauth.Context, s *webservers.Server, container string
 	if err != nil {
 		return nil, err
 	}
-	if r.token, err = newToken(c, env.Cache, s, container, r.mode.(string)); err != nil {
+	if r.token, err = newToken(c, env.Cache, "server", s.UUID, container, r.mode.(string)); err != nil {
+		return nil, err
+	}
+	return r.answer(c)
+}
+
+// NodeConnect is NodeTerminalPage::connect() for a shell on a server of a cluster: the token of a host session on
+// the node. The user must be an admin of the team of the node and have access to the whole team, as canAccessTerminal
+// and the view policy of Node require.
+func NodeConnect(c *webauth.Context, node *models.Node) (*webauth.Response, error) {
+	if c.Team == nil || !c.Team.Admin() || node.TeamID != c.Team.ID {
+		return refused(c, notAllowed)
+	}
+	access, err := c.AccessTo(node.TeamID)
+	if err != nil {
+		return nil, err
+	}
+	team := c.User.TeamByID(node.TeamID)
+	if !clusternode.View(access) || team == nil || !team.Admin() {
+		return refused(c, notAllowed)
+	}
+	if !node.IsReachable || !node.IsUsable {
+		return refused(c, "Server is not ready.")
+	}
+	env, err := webaction.Environment(c)
+	if err != nil {
+		return nil, err
+	}
+	r := result{target: true, mode: "shell", attachPossible: false}
+	if r.token, err = newToken(c, env.Cache, "node", node.UUID, "", "shell"); err != nil {
 		return nil, err
 	}
 	return r.answer(c)

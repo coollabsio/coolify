@@ -74,6 +74,9 @@ func (s Deliveries) Fail(ctx context.Context, uuid, token string) error {
 	return err
 }
 
+// NodeImageCleanup is the schedule type of the image cleanup of a cluster server (decision 0027).
+const NodeImageCleanup = "node-image-cleanup"
+
 // Occurrence is a due time of a schedule.
 type Occurrence struct {
 	Key       string // For example scheduled-task:7.
@@ -187,6 +190,7 @@ var resources = map[string]struct{ table, model, class, argument string }{
 	"database-backup": {"scheduled_database_backups", "ScheduledDatabaseBackup", "DatabaseBackupJob", "backup"},
 	"volume-backup":   {"scheduled_volume_backups", "ScheduledVolumeBackup", "VolumeBackupJob", "backup"},
 	"docker-cleanup":  {"servers", "Server", "DockerCleanupJob", "server"},
+	NodeImageCleanup:  {"nodes", "Node", "CleanupNodeImagesJob", "nodeId"},
 }
 
 func (s Deliveries) publish(ctx context.Context, o delivery) (bool, error) {
@@ -217,6 +221,9 @@ func (s Deliveries) publish(ctx context.Context, o delivery) (bool, error) {
 		}
 		json.Unmarshal(o.payload, &options) // An empty payload is a JSON list.
 		args["manualCleanup"], args["deleteUnusedVolumes"], args["deleteUnusedNetworks"] = false, options.Volumes, options.Networks
+	}
+	if o.jobType == NodeImageCleanup {
+		args[resource.argument], args["operationId"] = o.resource, nil
 	}
 	if err := s.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\` + resource.class, Args: args}); err != nil {
 		return false, err
@@ -307,7 +314,7 @@ const missedMessage = "Skipped: the queued job did not start within 60 minutes."
 // reportMissed records a lost run as a failed execution and tells the team.
 func (s Deliveries) reportMissed(ctx context.Context, o delivery) error {
 	resource, known := resources[o.jobType]
-	if !known {
+	if !known || o.jobType == NodeImageCleanup { // Only a cleanup that started has a record.
 		return nil
 	}
 	var kind, event, eventClass, notification, failure string

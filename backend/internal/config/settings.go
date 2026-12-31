@@ -171,7 +171,13 @@ type Nodes struct {
 	ACMECAFile    string // ACME_CA_FILE: the only root CA that the issuer trusts for the directory, for a test CA. Empty for the system roots.
 	// IngressIP is where DNS sends the domains of a development instance, because its ingress servers have private addresses: DEV_SEED_IP.
 	IngressIP string
+	// BuilderImage is the container that Sentinel starts for a build (decision 0006).
+	BuilderImage string
+	BuildTime    time.Duration // NODE_BUILD_TIMEOUT_MINUTES
 }
+
+// builderImage is a release of coollabsio/coolify-builder. The digest pins it.
+const builderImage = "ghcr.io/coollabsio/coolify-builder:1.2.7@sha256:7dbf9dfd5ae2d3a3e2d4e285d80d9c6573f2cf1875563fe4b9381390a6f8d25e"
 
 const letsEncrypt = "https://acme-v02.api.letsencrypt.org/directory"
 
@@ -335,7 +341,8 @@ func read(variables []string) *Settings {
 	s.Terminal = Terminal{Protocol: e.text("TERMINAL_PROTOCOL", ""), Host: e.text("TERMINAL_HOST", ""), Port: e.text("TERMINAL_PORT", ""),
 		AuthHost: e.filled("TERMINAL_AUTH_HOST", "127.0.0.1"), Debug: e.is("TERMINAL_DEBUG", false)}
 	s.Nodes = Nodes{PublicURL: e.text("FLUX_PUBLIC_URL", ""), Port: int(e.number("FLUX_PORT", 7443)), Listen: "0.0.0.0:7443",
-		Socket: e.filled("COOLIFY_NODES_SOCKET", "/run/coolify/nodes.sock"), ACMEDirectory: e.text("ACME_DIRECTORY_URL", letsEncrypt), ACMECAFile: e.text("ACME_CA_FILE", "")}
+		Socket: e.filled("COOLIFY_NODES_SOCKET", "/run/coolify/nodes.sock"), ACMEDirectory: e.text("ACME_DIRECTORY_URL", letsEncrypt), ACMECAFile: e.text("ACME_CA_FILE", ""),
+		BuilderImage: e.filled("NODE_BUILDER_IMAGE", builderImage), BuildTime: time.Duration(e.number("NODE_BUILD_TIMEOUT_MINUTES", 30)) * time.Minute}
 	if s.Local() {
 		s.Nodes.ACMEDirectory, s.Nodes.IngressIP = e.text("ACME_DIRECTORY_URL", ""), e.filled("DEV_SEED_IP", "127.0.0.1")
 	}

@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/registrylogins"
 	"app/models"
 	"github.com/coollabsio/sentinel/protocol/controlv1"
 	"github.com/google/uuid"
@@ -46,12 +47,12 @@ func (set *desiredSet) loadLabels(u *apiwrite.Unit) error {
 	return nil
 }
 
-func (set *desiredSet) put(e *entry) (*controlv1.WorkloadSetEntry, error) {
+func (set *desiredSet) put(e *entry, login *registrylogins.Secret) (*controlv1.WorkloadSetEntry, error) {
 	desired := controlv1.WorkloadDesiredState_WORKLOAD_DESIRED_STATE_RUNNING
 	if e.row.DesiredState != running {
 		desired = controlv1.WorkloadDesiredState_WORKLOAD_DESIRED_STATE_STOPPED
 	}
-	container, err := set.container(e)
+	container, err := set.container(e, login)
 	put := &controlv1.WorkloadSetEntry{
 		WorkloadId: e.id, RevisionId: e.revision.UUID, ConfigurationHash: e.revision.ConfigurationHash, DesiredState: desired,
 		NetworkRevision: uint64(e.row.NetworkRevision), Deploy: container, Replaces: e.replaces(), OperationId: e.operation,
@@ -145,7 +146,7 @@ func (set *desiredSet) containerSecrets(e *entry) ([]*controlv1.WorkloadSecret, 
 	return secrets, nil
 }
 
-func (set *desiredSet) container(e *entry) (*controlv1.WorkloadDeployRequest, error) {
+func (set *desiredSet) container(e *entry, login *registrylogins.Secret) (*controlv1.WorkloadDeployRequest, error) {
 	environment, err := openMap(set.key, e.revision.Environment)
 	if err != nil {
 		return nil, err
@@ -160,6 +161,10 @@ func (set *desiredSet) container(e *entry) (*controlv1.WorkloadDeployRequest, er
 		Name: containerName(e.id, e.row.ContainerSlot), Image: *e.revision.Image, PullPolicy: e.row.PullPolicy,
 		RestartPolicy: apiwrite.String(e.configuration.Get("restart_policy")), NetworkName: "coolify-" + set.node.UUID,
 		NetworkSubnet: text(set.node.WorkloadCIDR), ContainerIp: e.place.address(e.row.ContainerSlot), DnsServer: text(set.node.WireGuardIP),
+	}
+	if login != nil {
+		request.RegistryUsername = login.Username
+		request.RegistryPassword = login.Password
 	}
 	if request.RestartPolicy == "" {
 		request.RestartPolicy = "unless-stopped"

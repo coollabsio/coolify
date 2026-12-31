@@ -85,6 +85,12 @@ PATCH,/api/v1/cloud-tokens/{uuid},CloudProviderTokensController::update,158,yes,
 POST,/api/v1/cloud-tokens/{uuid}/validate,CloudProviderTokensController::validateToken,160,yes,PHP,domain review,write
 GET,/api/v1/cluster-applications,ClusterApplicationsController::index,211,yes,PHP,domain review,read
 POST,/api/v1/cluster-applications/docker-image,ClusterApplicationsController::createDockerImage,213,yes,PHP,domain review,write
+POST,/api/v1/cluster-applications/dockerfile,ClusterApplicationsController::createDockerfile,223,yes,PHP,domain review,write
+POST,/api/v1/cluster-applications/private-deploy-key,ClusterApplicationsController::createPrivateDeployKey,218,yes,PHP,domain review,write
+POST,/api/v1/cluster-applications/private-gitea-app,ClusterApplicationsController::createPrivateGiteaApp,217,yes,PHP,domain review,write
+POST,/api/v1/cluster-applications/private-github-app,ClusterApplicationsController::createPrivateGithubApp,215,yes,PHP,domain review,write
+POST,/api/v1/cluster-applications/private-gitlab-app,ClusterApplicationsController::createPrivateGitlabApp,216,yes,PHP,domain review,write
+POST,/api/v1/cluster-applications/public,ClusterApplicationsController::createPublic,214,yes,PHP,domain review,write
 GET,/api/v1/cluster-applications/{uuid},ClusterApplicationsController::show,212,yes,PHP,domain review,read
 DELETE,/api/v1/cluster-applications/{uuid},ClusterApplicationsController::destroy,225,yes,PHP,domain review,delete
 PATCH,/api/v1/cluster-applications/{uuid},ClusterApplicationsController::update,224,yes,PHP,domain review,write
@@ -235,6 +241,8 @@ GET,/api/v1/nodes,ClustersController::nodes,340,yes,PHP,domain review,read
 GET,/api/v1/nodes/{uuid},ClustersController::node,341,yes,PHP,domain review,read
 DELETE,/api/v1/nodes/{uuid},ClustersController::destroyNode,342,yes,PHP,domain review,delete
 PATCH,/api/v1/nodes/{uuid}/roles,ClustersController::roles,343,yes,PHP,domain review,write
+PATCH,/api/v1/nodes/{uuid}/builds,ClustersController::builds,344,yes,PHP,domain review,write
+POST,/api/v1/nodes/{uuid}/image-cleanup,ClustersController::cleanupImages,345,yes,PHP,domain review,write
 POST,/api/v1/nodes/{uuid}/sentinel/upgrade,ClustersController::upgradeSentinel,346,yes,PHP,domain review,write
 GET,/api/v1/notifications/discord,NotificationsController::discord,97,yes,PHP,domain review,read
 PATCH,/api/v1/notifications/discord,NotificationsController::update_discord,98,yes,PHP,domain review,write

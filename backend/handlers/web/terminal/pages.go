@@ -25,6 +25,9 @@ func config() inertia.Props {
 	return inertia.P("protocol", settings.Get().Terminal.Protocol, "host", settings.Get().Terminal.Host, "port", settings.Get().Terminal.Port)
 }
 
+// Config is ContainerTerminalController::config() for the other terminal pages.
+func Config() inertia.Props { return config() }
+
 func title(name string) string { return phpvalue.Limit(name, 10) + " > Terminal | Coolify" }
 
 func options(servers []*webservers.Server) []inertia.Props {
@@ -190,6 +193,24 @@ func AuthIPs(c *webauth.Context) (*webauth.Response, error) {
 		}
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	nodes, err := c.App.DB.QueryContext(c, `SELECT ip FROM nodes WHERE team_id=$1 AND is_reachable AND is_usable ORDER BY id`, c.Team.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer nodes.Close()
+	for nodes.Next() {
+		var ip string
+		if err := nodes.Scan(&ip); err != nil {
+			return nil, err
+		}
+		if ip != "" && ip != "0" {
+			addresses = append(addresses, ip)
+		}
+	}
+	if err := nodes.Err(); err != nil {
 		return nil, err
 	}
 	if settings.Get().Local() {

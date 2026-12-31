@@ -8,6 +8,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/inertia"
 	"app/internal/nodeadmin"
+	"app/internal/nodelink"
 	"app/internal/nodesetup"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
@@ -240,7 +241,14 @@ func SentinelAction(c *webauth.Context) (*webauth.Response, error) {
 		if !c.User.InstanceAdmin() {
 			return nil, webauth.Forbidden
 		}
-		return actionAnswer(c, false, errorToast("This action is not available in this version of Coolify yet."))
+		err := c.Write(func(u *apiwrite.Unit) error {
+			_, err := nodelink.RenewCertificate(u.Ctx, u.Crypt)
+			return err
+		})
+		if err != nil {
+			return actionAnswer(c, false, errorToast(err.Error()))
+		}
+		return actionAnswer(c, true, successToast("Flux TLS certificate renewed."))
 	}
 	return nil, webauth.NotFound
 }

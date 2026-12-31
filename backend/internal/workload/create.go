@@ -19,10 +19,19 @@ type Input struct {
 	ClusterID     int64
 	NodeID        *int64 // Nil selects a server.
 	Image         string
-	Name          string // Empty takes it from the image.
+	Name          string // Empty takes it from the image or from Build.
+	// Build is the source of an application that Coolify builds, instead of Image. The caller checked it.
+	Build *Build
 	// MayPlace tells whether the user may place resources on a Node, see clusternode.PlaceResource. Nil allows every Node, for a user
 	// with write access to the whole team.
 	MayPlace func(ctx context.Context, node int64) (bool, error)
+}
+
+// Build is a new application from source. It has no revision until its first build ends.
+type Build struct {
+	Columns       *apiwrite.Map // The source columns of node_workloads.
+	DefaultName   string
+	Architectures []string // Of the builders. Nil means that every server fits.
 }
 
 func (i Input) mayPlace(ctx context.Context, node int64) (bool, error) {
@@ -36,9 +45,12 @@ func (i Input) mayPlace(ctx context.Context, node int64) (bool, error) {
 //
 // The caller checks that the user may create resources in the environment. Errors for the user are a *Refusal.
 func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, input Input) (*models.NodeWorkload, error) {
-	image, err := qualifiedImage(input.Image)
-	if err != nil {
-		return nil, err
+	var image string
+	if input.Build == nil {
+		var err error
+		if image, err = qualifiedImage(input.Image); err != nil {
+			return nil, err
+		}
 	}
 	name := strings.TrimSpace(input.Name)
 	if name != "" {
@@ -48,7 +60,7 @@ func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, input 
 	}
 	var nodes []*models.Node
 	var cluster *models.NodeCluster
-	err = s.InTx(ctx, func(u *apiwrite.Unit) (err error) {
+	err := s.InTx(ctx, func(u *apiwrite.Unit) (err error) {
 		if cluster, _, err = target(u.Ctx, input); err != nil {
 			return err
 		}
@@ -63,12 +75,17 @@ func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, input 
 		return nil, err
 	}
 
-	info, err := inspectImage(ctx, s, image)
+	var info imageInfo
+	if input.Build != nil {
+		info.architectures = input.Build.Architectures
+	} else {
+		info, err = inspectImage(ctx, s, image, nil)
+	}
 	switch {
 	case errors.Is(err, errImageMissing):
 		return nil, refuse("The image %s does not exist. Check its name and tag.", image)
 	case errors.Is(err, errImagePrivate):
-		return nil, refuse("The image %s does not exist, or it is private. Applications on a cluster cannot use private images yet.", image)
+		return nil, refuse("The image %s does not exist, or it is private. Create the application without a deployment, then select a registry credential in its settings.", image)
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
 	case err != nil:
@@ -96,17 +113,29 @@ func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, input 
 			return err
 		}
 		if name == "" {
-			if name, err = uniqueName(u.Ctx, environment.ID, defaultName(image)); err != nil {
+			base := ""
+			if input.Build != nil {
+				base = input.Build.DefaultName
+			} else {
+				base = defaultName(image)
+			}
+			if name, err = uniqueName(u.Ctx, environment.ID, base); err != nil {
 				return err
 			}
 		}
-		workload, err = models.Create[models.NodeWorkload](u.Ctx, apiwrite.M("team_id", cluster.TeamID, "project_id", environment.ProjectID,
-			"environment_id", environment.ID, "name", name, "desired_state", stopped))
-		if err != nil {
+		values := apiwrite.M("team_id", cluster.TeamID, "project_id", environment.ProjectID, "environment_id", environment.ID, "name", name, "desired_state", stopped)
+		if input.Build != nil {
+			for _, column := range input.Build.Columns.Keys() {
+				values.Set(column, input.Build.Columns.Get(column))
+			}
+		}
+		if workload, err = models.Create[models.NodeWorkload](u.Ctx, values); err != nil {
 			return err
 		}
-		if _, err := createRevision(u, workload.ID, image, apiwrite.M("restart_policy", "unless-stopped"), apiwrite.M(), nil); err != nil {
-			return err
+		if input.Build == nil {
+			if _, err := createRevision(u, workload.ID, image, apiwrite.M("restart_policy", "unless-stopped"), apiwrite.M(), nil); err != nil {
+				return err
+			}
 		}
 		now := u.Now()
 		if _, err := u.Tx.ExecContext(u.Ctx, "INSERT INTO node_workload_nodes (node_workload_id, node_id, instance, created_at, updated_at) VALUES ($1, $2, 1, $3, $3)",

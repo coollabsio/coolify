@@ -62,6 +62,9 @@ func Redact(text string, known, locked []string) string {
 // RedactKeepingEmails is redactText() of withoutEmailRedaction(), for the audit log.
 func RedactKeepingEmails(text string) string { return redact(text, nil, nil, true) }
 
+// HideSecrets hides only the given values, so the rest of a log stays as it is. Short values are hidden as whole words.
+func HideSecrets(text string, secrets []string) string { return replaceSecrets(text, nil, secrets) }
+
 func redact(text string, known, locked []string, keepEmails bool) string {
 	text = controlChar.ReplaceAllString(ansiEscape.ReplaceAllString(SanitizeUTF8(text), ""), "")
 	text = replaceSecrets(text, known, locked)

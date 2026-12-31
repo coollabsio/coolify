@@ -8,17 +8,13 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/nodebuild"
 	"app/internal/workload"
 	"app/models"
 )
 
 // slowTime covers the questions to the registry and to the servers before an answer.
 const slowTime = 2 * time.Minute
-
-var createFields = []string{
-	"project_uuid", "environment_uuid", "environment_name", "cluster_uuid", "server_uuid", "name", "description", "instant_deploy",
-	"docker_registry_image_name", "docker_registry_image_tag",
-}
 
 var digest = regexp.MustCompile(`(?i)^[a-f0-9]{64}$`)
 
@@ -28,8 +24,19 @@ func CreateDockerImage(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A setting that this route does not know is an error with its name, so no setting gets lost.
-	if errs := in.Validate(apiwrite.APIMessages(nil),
+	fields := []apiwrite.FieldRules{
+		apiwrite.F("docker_registry_image_name", "required", apiwrite.RulesOf("dockerImageNameRules()")),
+		apiwrite.F("docker_registry_image_tag", apiwrite.RulesOf("dockerImageTagRules()")),
+	}
+	return create(c, in, fields, func(input workload.Input) (*models.NodeWorkload, error) {
+		input.Image = image(in)
+		return workload.Create(c.Ctx, c.Acting(), clusternode.Link(), input)
+	})
+}
+
+// create checks the fields that each new application has and the ones of its source, stores it, and deploys it with instant_deploy.
+func create(c *apiwrite.Call, in apiwrite.Input, source []apiwrite.FieldRules, store func(workload.Input) (*models.NodeWorkload, error)) (*apiwrite.Response, error) {
+	fields := append([]apiwrite.FieldRules{
 		apiwrite.F("project_uuid", "required|string"),
 		apiwrite.F("environment_uuid", "required_without:environment_name|string|nullable"),
 		apiwrite.F("environment_name", "required_without:environment_uuid|string|nullable"),
@@ -38,9 +45,13 @@ func CreateDockerImage(c *apiwrite.Call) (*apiwrite.Response, error) {
 		apiwrite.F("name", "string|nullable|max:255"),
 		apiwrite.F("description", "string|nullable|max:255"),
 		apiwrite.F("instant_deploy", "boolean"),
-		apiwrite.F("docker_registry_image_name", "required", apiwrite.RulesOf("dockerImageNameRules()")),
-		apiwrite.F("docker_registry_image_tag", apiwrite.RulesOf("dockerImageTagRules()")),
-	).Extra(in, createFields...); errs.Any() {
+	}, source...)
+	names := make([]string, len(fields))
+	for i, field := range fields {
+		names[i] = field.Name
+	}
+	// A setting that this route does not know is an error with its name, so no setting gets lost.
+	if errs := in.Validate(apiwrite.APIMessages(nil), fields...).Extra(in, names...); errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
 	deploy := in.Boolean("instant_deploy", false)
@@ -57,19 +68,18 @@ func CreateDockerImage(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if deploy && !c.P.Allows(clusternode.Deploy, environment.Project, environment.UUID(), "") {
 		return nil, apiwrite.Denied("")
 	}
-	input.Image, input.Name = image(in), in.Text("name")
+	input.Name = in.Text("name")
 	input.MayPlace = workload.MayPlace(c.P)
 
 	c.SlowReply(slowTime)
 	if err := c.Commit(); err != nil {
 		return nil, err
 	}
-	service, link := c.Acting(), clusternode.Link()
-	created, err := workload.Create(c.Ctx, service, link, input)
+	created, err := store(input)
 	if err != nil {
 		return nil, answer(err)
 	}
-	if description := in.Text("description"); description != "" {
+	if description := strings.TrimSpace(in.Text("description")); description != "" {
 		stored, err := models.Lock[models.NodeWorkload](c.Ctx, created.ID)
 		if err != nil {
 			return nil, err
@@ -86,9 +96,9 @@ func CreateDockerImage(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Commit(); err != nil {
 		return nil, err
 	}
-	var deployment any
+	var deployment, build any
 	if deploy {
-		started, err := workload.Deploy(c.Ctx, service, link, created.ID, &c.P.UserID)
+		started, err := nodebuild.Deploy(c.Ctx, c.Acting(), clusternode.Link(), created, c.P, &c.P.UserID)
 		if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
 			// The application exists already, so the client must not create it again.
 			return nil, apiwrite.Fail(status(refusal), apiwrite.M("message", "The application is created, but it cannot be deployed: "+refusal.Message, "uuid", created.UUID))
@@ -96,9 +106,13 @@ func CreateDockerImage(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		deployment = started.Operation.UUID
+		if started.Build != nil {
+			build = started.Build.UUID
+		} else {
+			deployment = started.Operation.UUID
+		}
 	}
-	return apiwrite.JSON(201, apiwrite.M("uuid", created.UUID, "deployment_uuid", deployment, "build_uuid", nil))
+	return apiwrite.JSON(201, apiwrite.M("uuid", created.UUID, "deployment_uuid", deployment, "build_uuid", build))
 }
 
 // target finds the environment, the cluster and the server of the request in the team of the token.

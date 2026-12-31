@@ -93,7 +93,7 @@ func events(d *live.Deps, s settings) []event {
 	}
 	if s.nodes {
 		list = append(list, job("RefreshConnectedNodesJob", everyMinute), job("RecoverStaleNodeOperationsJob", "*/5 * * * *"), job("InspectNodeClusterNetworksJob", everyMinute),
-			job("AutoUpgradeSentinelJob", hourly))
+			job("AutoUpgradeSentinelJob", hourly), job("ProcessNodeBuildQueueJob", everyMinute))
 	}
 	list = append(list,
 		command("cleanup:redis --clear-locks", daily, false, cleanup.Redis),

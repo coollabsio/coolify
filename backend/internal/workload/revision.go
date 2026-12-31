@@ -312,8 +312,6 @@ func unsupported(ctx context.Context, key *crypt.Encrypter, workload *models.Nod
 	add("a stack", workload.NodeStackID != nil)
 	add("a database", text(workload.DatabaseType) != "")
 	add("a preview deployment", workload.PreviewOfID != nil)
-	add("a build from source", workload.SourceType != "image")
-	add("a private registry", workload.RegistryCredentialID != nil)
 	add("custom Docker options", text(workload.CustomDockerRunOptions) != "")
 	add("custom labels", text(workload.CustomLabels) != "")
 	add("a GPU", workload.IsGPUEnabled)

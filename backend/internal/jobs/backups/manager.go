@@ -1,6 +1,7 @@
 package backups
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,9 +9,11 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/clusternode"
 	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/nodeadmin"
 	"app/internal/phptime"
 	"app/internal/remote"
 	"app/internal/schedule"
@@ -32,7 +35,7 @@ const (
 // ScheduleTypes are the schedule types that run apart in the concurrent mode, in the order of PHP.
 var ScheduleTypes = []string{"backups", "tasks", "volume-backups", "docker-cleanups"}
 
-var deliveryTypes = map[string]string{"backups": "database-backup", "tasks": "scheduled-task", "volume-backups": "volume-backup", "docker-cleanups": "docker-cleanup"}
+var deliveryTypes = map[string][]string{"backups": {"database-backup"}, "tasks": {"scheduled-task"}, "volume-backups": {"volume-backup"}, "docker-cleanups": {"docker-cleanup", schedule.NodeImageCleanup}}
 
 func init() {
 	live.Register("ScheduledJobManager", func(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
@@ -56,7 +59,7 @@ func managerType(raw json.RawMessage) (string, error) {
 	if err := json.Unmarshal(raw, &args); err != nil || args.Type == nil {
 		return "", err
 	}
-	if deliveryTypes[*args.Type] == "" {
+	if deliveryTypes[*args.Type] == nil {
 		return "", fmt.Errorf("Unknown scheduled job type [%s].", *args.Type)
 	}
 	return *args.Type, nil
@@ -117,7 +120,7 @@ func manage(ctx context.Context, d *live.Deps, kind string) error {
 	m.started(ctx)
 	var types []string
 	if kind != "" {
-		types = []string{deliveryTypes[kind]}
+		types = deliveryTypes[kind]
 	}
 	m.step("recover lost occurrences", func() error { return m.RecoverStale(ctx, types) })
 	m.step("end interrupted occurrences", func() error { return m.FailInterrupted(ctx, types, workerTimeout()) })
@@ -140,6 +143,7 @@ func manage(ctx context.Context, d *live.Deps, kind string) error {
 			}
 			return m.dockerCleanups(ctx)
 		})
+		m.step("start image cleanups of cluster servers", func() error { return m.nodeImageCleanups(ctx) })
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -320,6 +324,47 @@ func (m *manager) dockerCleanups(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// nodeImageCleanups is processNodeImageCleanups(), the image cleanup of each cluster server (decision 0027).
+func (m *manager) nodeImageCleanups(ctx context.Context) error {
+	db := m.Write.Context(ctx)
+	if enabled, err := clusternode.Enabled(db); err != nil || !enabled {
+		return err
+	}
+	nodes, err := models.List[models.Node](db, "id", "is_usable")
+	if err != nil {
+		return err
+	}
+	for _, node := range nodes {
+		if err := m.nodeImageCleanup(ctx, node); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			log.Printf("backups: cannot start the image cleanup of cluster server %d", node.ID)
+		}
+	}
+	return nil
+}
+
+func (m *manager) nodeImageCleanup(ctx context.Context, node *models.Node) error {
+	t := &target{zone: time.UTC}
+	if settings, ok := node.Settings.Decode().(*apiwrite.Map); ok {
+		if zone := apiwrite.Timezone(apiwrite.String(settings.Get("server_timezone"))); zone != nil {
+			t.zone = zone
+		}
+	}
+	frequency := cmp.Or(node.ImageCleanupFrequency, "0 0 * * *")
+	if due, err := m.due(frequency, t); err != nil || !due {
+		return err
+	}
+	reason := ""
+	if supported, known := clusternode.Supports(node, nodeadmin.ImageCleanupCommand); !node.IsReachable {
+		reason = "node_offline"
+	} else if !known || !supported {
+		reason = "node_capability_missing"
+	}
+	return m.start(ctx, occurrenceOf(schedule.NodeImageCleanup, schedule.NodeImageCleanup, frequency, node.ID, t), reason)
 }
 
 func (m *manager) dockerCleanup(ctx context.Context, s *target) error {

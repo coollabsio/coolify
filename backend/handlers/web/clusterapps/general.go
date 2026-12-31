@@ -2,6 +2,7 @@ package clusterapps
 
 import (
 	"errors"
+	"net/http"
 	"strings"
 
 	"app/handlers/web/resources"
@@ -32,12 +33,39 @@ func (p *page) general() (inertia.Props, error) {
 	if len(hosts) > 0 {
 		primary = hosts[0]
 	}
+	credentialOptions, err := p.registryCredentialOptions()
+	if err != nil {
+		return nil, err
+	}
 	return inertia.P("pollInterval", 10000, "canUpdate", update, "details", details,
 		"domains", inertia.P("primary", primary, "additional", max(0, len(hosts)-1), "href", p.link(domainsRoute)),
 		"internalHostname", phpvalue.OrNil(p.hostname()), "source", "image", "hasWatchPaths", false, "configuration", configuration,
-		"buildPackOptions", []any{}, "registryCredentialOptions", []any{}, "runtimeOptions", nil,
+		"buildPackOptions", []any{}, "registryCredentialOptions", credentialOptions, "runtimeOptions", nil,
 		"urls", inertia.P("details", p.link("project.cluster-application.general.details"),
 			"configuration", p.link("project.cluster-application.general.configuration"), "runtimeOptions", "")), nil
+}
+
+// registryCredentialOptions lists the credentials of the team for a user who may use team credentials. Another user
+// sees only the credential that the application uses now, like ClusterGeneral::registryCredentialOptions().
+func (p *page) registryCredentialOptions() ([]inertia.Props, error) {
+	condition, args := "true", []any{}
+	if !p.access.Allows("write", "", "", "") {
+		id := int64(-1)
+		if p.workload.RegistryCredentialID != nil {
+			id = *p.workload.RegistryCredentialID
+		}
+		condition, args = "id=$2", []any{id}
+	}
+	credentials, err := models.ListOwned[models.RegistryCredential](p.unit.Ctx, p.workload.TeamID, "name", condition, args...)
+	if err != nil {
+		return nil, err
+	}
+	options := []inertia.Props{inertia.P("value", "", "label", "None", "description", "Public image, or a registry without a login")}
+	for _, credential := range credentials {
+		options = append(options, inertia.P("value", credential.UUID, "label", credential.Name,
+			"description", credential.Registry+" · "+credential.Username))
+	}
+	return options, nil
 }
 
 func (p *page) details() (inertia.Props, error) {
@@ -57,7 +85,11 @@ func (p *page) configuration() (inertia.Props, error) {
 	if sensitive {
 		command = workload.JoinCommand(stored.Command)
 	}
-	return inertia.P("registryCredentialUuid", "", "imageName", stored.ImageName, "imageTag", stored.ImageTag, "startCommand", command), nil
+	credential, err := workload.RegistryCredentialUUID(p.unit, p.workload)
+	if err != nil {
+		return nil, err
+	}
+	return inertia.P("registryCredentialUuid", credential, "imageName", stored.ImageName, "imageTag", stored.ImageTag, "startCommand", command), nil
 }
 
 // SaveDetails saves the name and the description. The internal hostname stays the same.
@@ -75,20 +107,36 @@ var SaveDetails = saved("Application updated.", (*page).details, func(p *page) e
 	return models.Update(p.unit.Ctx, workload, apiwrite.M("name", strings.TrimSpace(in.Text("name")), "description", phpvalue.OrNil(strings.TrimSpace(in.Text("description")))))
 })
 
-// SaveConfiguration saves the image and the start command as a new revision.
+// SaveConfiguration saves the image, the registry credential and the start command.
 var SaveConfiguration = saved("Configuration saved. Redeploy to apply it.", (*page).configuration, func(p *page) error {
 	in := p.Form()
 	if errs := in.Validate(nil, apiwrite.F("imageName", append([]any{"required"}, apiwrite.RulesOf("dockerImageNameRules()")[1:]...)...),
-		apiwrite.F("imageTag", apiwrite.RulesOf("dockerImageTagRules()")...), apiwrite.F("startCommand", "nullable", "string", "max:16384")); errs.Any() {
+		apiwrite.F("imageTag", apiwrite.RulesOf("dockerImageTagRules()")...), apiwrite.F("startCommand", "nullable", "string", "max:16384"),
+		apiwrite.F("registryCredentialUuid", "nullable", "string")); errs.Any() {
 		return webauth.Errors(errs)
 	}
 	command, err := workload.SplitCommand(in.Text("startCommand"))
 	if err != nil {
 		return webauth.Fail("startCommand", err.Error())
 	}
-	return workload.SaveConfiguration(p.unit, p.workload.ID, workload.Configuration{
+	err = workload.SaveConfiguration(p.unit, p.workload.ID, workload.Configuration{
 		ImageName: strings.TrimSpace(in.Text("imageName")), ImageTag: strings.TrimSpace(in.Text("imageTag")), Command: command,
-	})
+		RegistryCredentialUUID: in.Text("registryCredentialUuid"),
+	}, p.access.Allows("write", "", "", ""))
+	if invalid, ok := errors.AsType[*workload.Invalid](err); ok {
+		return mappedErrors(invalid, map[string]string{"registry_credential_uuid": "registryCredentialUuid"}, "")
+	}
+	if err != nil {
+		return err
+	}
+	updated, err := models.First[models.NodeWorkload](p.unit.Ctx, "", "id=$1", p.workload.ID)
+	if err != nil {
+		return err
+	}
+	if updated != nil {
+		p.workload = updated
+	}
+	return nil
 })
 
 // saved is the handler of a form. values are the stored values for the form.
@@ -110,6 +158,9 @@ func saved(text string, values func(*page) (inertia.Props, error), save func(*pa
 		response, err := run(c)
 		var refusal *workload.Refusal
 		if errors.As(err, &refusal) {
+			if refusal.Denied {
+				return nil, &webauth.Abort{Status: http.StatusForbidden, Message: refusal.Message}
+			}
 			return resources.Error(c, phpvalue.EscapeHTML(refusal.Message))
 		}
 		return response, err

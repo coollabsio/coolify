@@ -4840,7 +4840,7 @@
             "definition": {
                 "name": "manage_node",
                 "title": "Manage Node",
-                "description": "Show a server (Node) of the authenticated team, turn its ingress (public HTTP and HTTPS) on or off, upgrade Sentinel on it, or delete it from Coolify. Requires read ability for get, write ability for update_roles and upgrade_sentinel, and delete ability for delete. Every change needs the role admin or owner. Same validation and permissions as the REST API.",
+                "description": "Show a server (Node) of the authenticated team, turn its ingress (public HTTP and HTTPS) on or off, change its build limits, clean up its images, upgrade Sentinel on it, or delete it from Coolify. Requires read ability for get, write ability for update_roles, update_builds, cleanup_images and upgrade_sentinel, and delete ability for delete. Every change needs the role admin or owner. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Node",
                     "readOnlyHint": false,
@@ -4870,6 +4870,24 @@
                         }
                     ],
                     [
+                        "update_builds",
+                        {
+                            "method": "PATCH",
+                            "path": "nodes/{uuid}/builds",
+                            "ability": "write",
+                            "description": "change the build slots and the BuildKit limits of a server"
+                        }
+                    ],
+                    [
+                        "cleanup_images",
+                        {
+                            "method": "POST",
+                            "path": "nodes/{uuid}/image-cleanup",
+                            "ability": "write",
+                            "description": "remove unused images and build containers from the server"
+                        }
+                    ],
+                    [
                         "upgrade_sentinel",
                         {
                             "method": "POST",
@@ -4895,14 +4913,14 @@
                         "Server (Node) UUID."
                     ]
                 ],
-                "data": "Request body for update_roles, same fields as the REST API: is_ingress. Query parameter for delete: force (true also deletes a server that still has volume data; the data stays on the host)."
+                "data": "Request body for update_roles, same fields as the REST API: is_ingress. For update_builds: concurrent_builds, memory_limit_gb, cpu_limit, cache_gb (null removes a limit). Query parameter for delete: force (true also deletes a server that still has volume data; the data stays on the host)."
             }
         },
         {
             "definition": {
                 "name": "manage_cluster_application",
                 "title": "Manage Cluster Application",
-                "description": "List or show cluster applications of the authenticated team, create one from a Docker image, change its image, domains, proxy options, resource limits, published ports, environment variables, volumes and file mounts, deploy, stop, restart or delete one, or read its logs. Requires read ability for get and the list actions, write ability for the create, update and publish actions (instant_deploy also needs deploy), deploy ability for deploy, stop and restart, delete ability for the delete and remove actions, and read:sensitive ability for logs. Logs are redacted. Same validation and permissions as the REST API.",
+                "description": "List or show cluster applications of the authenticated team, create one from a Docker image, change its image, registry credential, domains, proxy options, resource limits, published ports, environment variables, volumes and file mounts, deploy, stop, restart or delete one, or read its logs. Requires read ability for get and the list actions, write ability for the create, update and publish actions (instant_deploy also needs deploy), deploy ability for deploy, stop and restart, delete ability for the delete and remove actions, and read:sensitive ability for logs. Logs are redacted. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Cluster Application",
                     "readOnlyHint": false,
@@ -4964,7 +4982,7 @@
                             "method": "PATCH",
                             "path": "cluster-applications/{uuid}",
                             "ability": "write",
-                            "description": "change the name, the image, the start command or the automatic deployment; deploy applies the image and the command"
+                            "description": "change the name, the image, the registry credential, the start command or the automatic deployment; deploy applies the image and the command; a new registry credential needs write access on the whole team"
                         }
                     ],
                     [
@@ -5161,7 +5179,7 @@
                         "Volume UUID for update_volume and delete_volume."
                     ]
                 ],
-                "data": "Request body for create_docker_image, same fields as the REST API: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, instant_deploy, docker_registry_image_name, docker_registry_image_tag. Request body for update_domains: domains (a list of URLs, which replaces the old list), force_https, www_redirect (both | www | non-www), permanent_redirect, and the options is_http_basic_auth_enabled, http_basic_auth_username, http_basic_auth_password, ingress_allowed_ips, ingress_request_headers, ingress_response_headers, is_gzip_enabled, is_stripprefix_enabled, is_sticky_session_enabled, sticky_session_cookie_name, sticky_session_max_age, is_maintenance_enabled, maintenance_page. update: name, description, internal_dns_name, docker_registry_image_name, docker_registry_image_tag, start_command, is_auto_deploy_enabled, is_auto_cancel_queued_deployments_enabled, is_auto_cancel_building_deployments_enabled. create_env and update_env: key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment. update_files: file_mounts, a list of path, content and mode. delete: delete_volumes (default true). Query parameters for logs: lines, server_uuid, instance."
+                "data": "Request body for create_docker_image, same fields as the REST API: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, instant_deploy, docker_registry_image_name, docker_registry_image_tag. Request body for update_domains: domains (a list of URLs, which replaces the old list), force_https, www_redirect (both | www | non-www), permanent_redirect, and the options is_http_basic_auth_enabled, http_basic_auth_username, http_basic_auth_password, ingress_allowed_ips, ingress_request_headers, ingress_response_headers, is_gzip_enabled, is_stripprefix_enabled, is_sticky_session_enabled, sticky_session_cookie_name, sticky_session_max_age, is_maintenance_enabled, maintenance_page. update: name, description, internal_dns_name, docker_registry_image_name, docker_registry_image_tag, registry_credential_uuid (a registry credential of the team for the registry of the image, or null to remove it), start_command, is_auto_deploy_enabled, is_auto_cancel_queued_deployments_enabled, is_auto_cancel_building_deployments_enabled. create_env and update_env: key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment. update_files: file_mounts, a list of path, content and mode. delete: delete_volumes (default true). Query parameters for logs: lines, server_uuid, instance."
             }
         }
     ]

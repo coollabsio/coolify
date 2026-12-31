@@ -76,6 +76,7 @@ use App\Jobs\CheckTransferFinishStepsJob;
 use App\Jobs\CleanupGithubRunnerJob;
 use App\Jobs\CleanupHelperContainersJob;
 use App\Jobs\CleanupInstanceStuffsJob;
+use App\Jobs\CleanupNodeImagesJob;
 use App\Jobs\CleanupOrphanedPreviewContainersJob;
 use App\Jobs\CloseServerDataDirectoryJob;
 use App\Jobs\CommentConfigPlanJob;
@@ -87,7 +88,9 @@ use App\Jobs\DatabaseStartJob;
 use App\Jobs\DeleteFileDownloadJob;
 use App\Jobs\DeleteNodeWorkloadJob;
 use App\Jobs\DeleteResourceJob;
+use App\Jobs\DeployDockerfileWorkloadJob;
 use App\Jobs\DeployNodeWorkloadJob;
+use App\Jobs\DeployRailpackWorkloadJob;
 use App\Jobs\DeregisterGithubRunnerJob;
 use App\Jobs\DockerCleanupJob;
 use App\Jobs\EndRedisSessionsJob;
@@ -106,6 +109,7 @@ use App\Jobs\PlanEnvironmentConfigJob;
 use App\Jobs\PrepareFileDownloadJob;
 use App\Jobs\PrepareImageScannerJob;
 use App\Jobs\ProcessGithubPullRequestWebhook;
+use App\Jobs\ProcessNodeBuildQueueJob;
 use App\Jobs\ProvisionGithubRunnerJob;
 use App\Jobs\PullChangelog;
 use App\Jobs\PullSentinelReportJob;
@@ -322,6 +326,10 @@ final class GoHandoff
         UpgradeClusterSentinelJob::class,
         CompleteNodeClusterLeaveJob::class,
         AutoUpgradeSentinelJob::class,
+        DeployDockerfileWorkloadJob::class,
+        DeployRailpackWorkloadJob::class,
+        ProcessNodeBuildQueueJob::class,
+        CleanupNodeImagesJob::class,
         ReleaseManagedDnsRecordsJob::class,
         ReleaseRemovedDnsHostnamesJob::class,
         DnsRecordConfigurationFinished::class,

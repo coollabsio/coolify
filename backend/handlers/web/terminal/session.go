@@ -9,6 +9,7 @@ import (
 	"app/handlers/web/servers"
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/clusternode"
 	settings "app/internal/config"
 	"app/internal/inertia"
 	"app/internal/phpserialize"
@@ -49,11 +50,12 @@ func mode(value string) string {
 	return "shell"
 }
 
-// newToken is TerminalSessionService::issue(). container is "" for a shell on the server.
-func newToken(c *webauth.Context, cache remote.RedisCache, s *servers.Server, container, mode string) (string, error) {
+// newToken is TerminalSessionService::issue(). container is "" for a shell on the server. targetType is "server" or
+// "node", so that a redeemed or live session can never use an identifier of the other table.
+func newToken(c *webauth.Context, cache remote.RedisCache, targetType, uuid, container, mode string) (string, error) {
 	token := str.Random(64)
 	return token, cache.PutValue(c, tokenKey(token), apiwrite.M(
-		"user_id", c.User.ID, "team_id", c.Team.ID, "server_uuid", s.UUID, "container", phpvalue.OrNil(container), "mode", mode,
+		"user_id", c.User.ID, "team_id", c.Team.ID, "server_uuid", uuid, "target_type", targetType, "container", phpvalue.OrNil(container), "mode", mode,
 		"client_ip", c.ClientIP(), "user_agent", phpvalue.OrNil(c.R.UserAgent())), tokenLifetime)
 }
 
@@ -85,6 +87,10 @@ func Redeem(c *webauth.Context) (*webauth.Response, error) {
 	uuid, isServer := payload.Get("server_uuid").Str()
 	if !isUser || !isTeam || !isServer || user != c.User.ID || team != c.Team.ID || !has(payload, "container") {
 		return nil, denied("Invalid or expired terminal token.")
+	}
+	targetType, _ := payload.Get("target_type").Str()
+	if targetType == "node" {
+		return redeemNode(c, env.Cache, payload)
 	}
 	s, err := servers.Find(c, uuid)
 	if err != nil {
@@ -136,6 +142,55 @@ func Redeem(c *webauth.Context) (*webauth.Response, error) {
 	return c.JSON(http.StatusOK, inertia.P("command", ssh, "session_id", id))
 }
 
+// redeemNode is TerminalSessionService::redeemNode() for a shell on a server of a cluster. The identifier is
+// looked up in the nodes table only, never in the servers table.
+func redeemNode(c *webauth.Context, cache remote.RedisCache, payload *phpserialize.Value) (*webauth.Response, error) {
+	if enabled, err := clusternode.Enabled(c); err != nil {
+		return nil, err
+	} else if !enabled {
+		return nil, denied("Terminal target is not authorized.")
+	}
+	uuid, _ := payload.Get("server_uuid").Str()
+	node, err := models.FirstOwned[models.Node](c, c.Team.ID, "", "uuid=$2", uuid)
+	if err != nil {
+		return nil, err
+	}
+	if node == nil {
+		return nil, webauth.Missing("Node")
+	}
+	if payload.Get("container").Kind() != phpserialize.Null {
+		return nil, denied("Terminal container is not authorized.")
+	}
+	team := c.User.TeamByID(node.TeamID)
+	if node.TeamID != c.Team.ID || team == nil || !team.Admin() || !node.IsReachable || !node.IsUsable || node.PrivateKeyID == 0 {
+		return nil, denied("Terminal target is not authorized.")
+	}
+	ownKey, err := models.ExistsOwned[models.PrivateKey](c, c.Team.ID, "id=$2", node.PrivateKeyID)
+	if err != nil {
+		return nil, err
+	}
+	if !ownKey {
+		return nil, denied("Terminal target is not authorized.")
+	}
+	ssh, err := c.App.Write.Remote.SessionCommand(c, clusternode.SSH(node), shellCommand)
+	if err != nil {
+		return nil, err
+	}
+	id := str.Random(64)
+	live := phpserialize.From(apiwrite.M("user_id", c.User.ID, "team_id", node.TeamID, "server_uuid", node.UUID,
+		"server_name", node.Name, "target_type", "node", "container", nil, "mode", "host",
+		"client_ip", payload.Get("client_ip"), "user_agent", payload.Get("user_agent"), "started_at", c.App.Now().Unix()))
+	if err := cache.PutValue(c, sessionKey(id), live, sessionLifetime); err != nil {
+		return nil, err
+	}
+	if err := c.Write(func(u *apiwrite.Unit) error {
+		return u.Audit("terminal.session.started", auditContext(live, "started"))
+	}); err != nil {
+		return nil, err
+	}
+	return c.JSON(http.StatusOK, inertia.P("command", ssh, "session_id", id))
+}
+
 // open tells whether terminals of the server are allowed at all, for any user.
 func open(c *webauth.Context, s *servers.Server) (bool, error) {
 	if !s.Is("is_terminal_enabled") || s.Is("force_disabled") || s.IsTransferredAway() {
@@ -176,6 +231,9 @@ func Check(c *webauth.Context) (*webauth.Response, error) {
 	if user, ok := live.Get("user_id").Integer(); !ok || user != c.User.ID {
 		return nil, denied("Terminal session is not active.")
 	}
+	if targetType, _ := live.Get("target_type").Str(); targetType == "node" {
+		return checkNodeSession(c, live)
+	}
 	refused := denied("Terminal session is no longer authorized.")
 	id, _ := live.Get("team_id").Integer()
 	uuid, _ := live.Get("server_uuid").Str()
@@ -192,6 +250,34 @@ func Check(c *webauth.Context) (*webauth.Response, error) {
 	}
 	if allowed, err := open(c, s); err != nil || !allowed {
 		return nil, cmp.Or(err, refused)
+	}
+	return c.JSON(http.StatusOK, inertia.P("active", true))
+}
+
+// checkNodeSession is the node branch of TerminalSessionService::check(). It reads the server from the nodes table by
+// the team and identifier of the live session.
+func checkNodeSession(c *webauth.Context, live *phpserialize.Value) (*webauth.Response, error) {
+	refused := denied("Terminal session is no longer authorized.")
+	id, _ := live.Get("team_id").Integer()
+	uuid, _ := live.Get("server_uuid").Str()
+	team := c.User.TeamByID(id)
+	if team == nil || !team.Admin() || team.TwoFactorRequired && !c.User.TwoFactor {
+		return nil, refused
+	}
+	if enabled, err := clusternode.Enabled(c); err != nil {
+		return nil, err
+	} else if !enabled {
+		return nil, refused
+	}
+	if live.Get("container").Kind() != phpserialize.Null {
+		return nil, refused
+	}
+	node, err := models.FirstOwned[models.Node](c, id, "", "uuid=$2", uuid)
+	if err != nil {
+		return nil, err
+	}
+	if node == nil || !node.IsReachable || !node.IsUsable {
+		return nil, refused
 	}
 	return c.JSON(http.StatusOK, inertia.P("active", true))
 }

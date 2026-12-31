@@ -57,14 +57,7 @@ PATCH /api/v1/cluster-stacks/{uuid}/scheduled-tasks/{task_uuid}
 PATCH /api/v1/cluster-stacks/{uuid}/services/{service}
 PATCH /api/v1/cluster-stacks/{uuid}/volume-backups/{backup_uuid}
 PATCH /api/v1/cluster-stacks/{uuid}/volumes/{volume_uuid}
-PATCH /api/v1/nodes/{uuid}/builds
 POST /api/v1/applications/{uuid}/move-to-cluster
-POST /api/v1/cluster-applications/dockerfile
-POST /api/v1/cluster-applications/private-deploy-key
-POST /api/v1/cluster-applications/private-gitea-app
-POST /api/v1/cluster-applications/private-github-app
-POST /api/v1/cluster-applications/private-gitlab-app
-POST /api/v1/cluster-applications/public
 POST /api/v1/cluster-applications/{uuid}/move
 POST /api/v1/cluster-applications/{uuid}/previews
 POST /api/v1/cluster-applications/{uuid}/rollback
@@ -101,5 +94,4 @@ POST /api/v1/cluster-stacks/{uuid}/volume-backups/{backup_uuid}/run
 POST /api/v1/cluster-stacks/{uuid}/volumes
 POST /api/v1/databases/{uuid}/move-to-cluster
 POST /api/v1/internal/sentinel/control/events
-POST /api/v1/nodes/{uuid}/image-cleanup
 POST /api/v1/services/{uuid}/move-to-cluster

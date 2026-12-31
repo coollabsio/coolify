@@ -14,6 +14,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/inertia"
+	"app/internal/nodeadmin"
 	"app/internal/nodelink"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
@@ -147,7 +148,7 @@ func overviewProps(node *models.Node) inertia.Props {
 
 // lastImageCleanup is NodeGeneralData::lastImageCleanup().
 func lastImageCleanup(c *webauth.Context, node *models.Node) (any, error) {
-	cleanup, err := models.First[models.NodeOperation](c, "id DESC", "node_id=$1 AND command_type=$2", node.ID, "image.prune.v1")
+	cleanup, err := models.First[models.NodeOperation](c, "id DESC", "node_id=$1 AND command_type=$2", node.ID, nodeadmin.ImageCleanupCommand)
 	if err != nil || cleanup == nil {
 		return nil, err
 	}
@@ -221,9 +222,14 @@ func GeneralAction(c *webauth.Context) (*webauth.Response, error) {
 		return validateNode(c, node)
 	case "refresh":
 		return refreshNode(c, node)
-	case "image-cleanup", "cleanup-images", "build-limits", "gpu":
-		// These settings need work that Go does not do yet: the image cleanup job, the builder limits, and GPU deploys.
-		return actionAnswer(c, false, errorToast("This action is not available in this version of Coolify yet."))
+	case "image-cleanup":
+		return saveImageCleanup(c, node)
+	case "cleanup-images":
+		return cleanupImagesNow(c, node)
+	case "build-limits":
+		return saveBuildLimits(c, node)
+	case "gpu":
+		return saveGpu(c, node)
 	}
 	return nil, webauth.NotFound
 }
@@ -357,4 +363,109 @@ func refreshNode(c *webauth.Context, node *models.Node) (*webauth.Response, erro
 		return actionError(c, err)
 	}
 	return actionAnswer(c, true, successToast("Server details refreshed."))
+}
+
+// saveImageCleanup is NodePageActions::saveImageCleanup().
+func saveImageCleanup(c *webauth.Context, node *models.Node) (*webauth.Response, error) {
+	in := c.Form()
+	if err := webaction.Validate(in, nil,
+		apiwrite.F("imageCleanup.frequency", "required", "string", "max:100"),
+		apiwrite.F("imageCleanup.threshold", "required", "integer", "min:1", "max:100"),
+	); err != nil {
+		return nodeActionError(c, err)
+	}
+	imageCleanup, _ := in.Get("imageCleanup").(*apiwrite.Map)
+	if imageCleanup == nil {
+		imageCleanup = apiwrite.M()
+	}
+	frequency := apiwrite.String(imageCleanup.Get("frequency"))
+	if !apiwrite.ValidateCron(frequency) {
+		return nodeActionError(c, nodeadmin.Refusal("The image cleanup frequency is not a valid cron expression."))
+	}
+	threshold := apiwrite.Int(imageCleanup.Get("threshold"))
+	err := c.Write(func(u *apiwrite.Unit) error {
+		current, err := models.Lock[models.Node](u.Ctx, node.ID)
+		if err != nil {
+			return err
+		}
+		if current == nil || current.TeamID != node.TeamID {
+			return webauth.Missing("Node")
+		}
+		return models.Update(u.Ctx, current, apiwrite.M("image_cleanup_frequency", frequency, "image_cleanup_threshold", threshold))
+	})
+	if err != nil {
+		return nodeActionError(c, err)
+	}
+	return actionAnswer(c, true, successToast("Image cleanup settings saved."))
+}
+
+// cleanupImagesNow is NodePageActions::cleanupImages().
+func cleanupImagesNow(c *webauth.Context, node *models.Node) (*webauth.Response, error) {
+	var operation *models.NodeOperation
+	var created bool
+	err := c.Write(func(u *apiwrite.Unit) error {
+		var err error
+		operation, created, err = nodeadmin.QueueImageCleanup(u, node, &c.User.ID, "manual")
+		if err != nil {
+			return err
+		}
+		if created {
+			u.Dispatch(nodeadmin.ImageCleanupJob(operation.ID))
+		}
+		return nil
+	})
+	if err != nil {
+		return nodeActionError(c, err)
+	}
+	text := "Image cleanup queued."
+	if !created {
+		text = "An image cleanup is already queued or running."
+	}
+	return actionAnswer(c, true, successToast(text))
+}
+
+// saveBuildLimits is NodePageActions::saveBuildLimits().
+func saveBuildLimits(c *webauth.Context, node *models.Node) (*webauth.Response, error) {
+	in := c.Form()
+	limits, _ := in.Get("buildLimits").(*apiwrite.Map)
+	if limits == nil {
+		limits = apiwrite.M()
+	}
+	err := c.Write(func(u *apiwrite.Unit) error {
+		_, _, errs, err := nodeadmin.SetBuildLimits(u, node, apiwrite.Input{Map: limits})
+		if err != nil {
+			return err
+		}
+		if errs != nil && errs.Any() {
+			return webaction.InvalidForm{Errors: errs}
+		}
+		return nil
+	})
+	if err != nil {
+		return nodeActionError(c, err)
+	}
+	return actionAnswer(c, true, successToast("Build settings saved."))
+}
+
+// saveGpu is NodePageActions::saveGpu().
+func saveGpu(c *webauth.Context, node *models.Node) (*webauth.Response, error) {
+	enabled := c.Form().Boolean("gpuEnabled", false)
+	err := c.Write(func(u *apiwrite.Unit) error {
+		current, err := models.Lock[models.Node](u.Ctx, node.ID)
+		if err != nil {
+			return err
+		}
+		if current == nil || current.TeamID != node.TeamID {
+			return webauth.Missing("Node")
+		}
+		return models.Update(u.Ctx, current, apiwrite.M("is_gpu_enabled", enabled))
+	})
+	if err != nil {
+		return nodeActionError(c, err)
+	}
+	text := "GPU workloads are allowed on this server."
+	if !enabled {
+		text = "GPU workloads are not allowed on this server. Running GPU containers keep running until their next deploy."
+	}
+	return actionAnswer(c, true, successToast(text))
 }

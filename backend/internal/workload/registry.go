@@ -3,6 +3,7 @@ package workload
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/outbound"
+	"app/internal/registrylogins"
 )
 
 const (
@@ -36,17 +38,19 @@ type imageInfo struct {
 }
 
 type registry struct {
-	http  *outbound.Client
-	image parsedImage
-	host  string
-	token string
+	http          *outbound.Client
+	image         parsedImage
+	host          string
+	login         *registrylogins.Secret
+	authorization string
 }
 
 // inspectImage asks the registry for the digest and the CPU architectures of an image. Call it without an open transaction.
-func inspectImage(ctx context.Context, s *apiwrite.Service, image string) (info imageInfo, err error) {
+// login is sent only to the registry host and to the token address of its challenge.
+func inspectImage(ctx context.Context, s *apiwrite.Service, image string, login *registrylogins.Secret) (info imageInfo, err error) {
 	ctx, cancel := context.WithTimeout(ctx, registryTime)
 	defer cancel()
-	r := &registry{http: s.HTTP, image: parseImage(image)}
+	r := &registry{http: s.HTTP, image: parseImage(image), login: login}
 	if r.host = r.image.registry; r.host == "docker.io" || r.host == "index.docker.io" {
 		r.host = "registry-1.docker.io"
 	}
@@ -105,9 +109,12 @@ func (r *registry) get(ctx context.Context, path, accept string) ([]byte, error)
 		if accept != "" {
 			request.Header = map[string]string{"Accept": accept}
 		}
-		own := target.Host == r.host // The storage behind a redirect must not get the token.
-		if own {
-			request.Token = r.token
+		own := target.Host == r.host // The storage behind a redirect must not get the login or the token.
+		if own && r.authorization != "" {
+			if request.Header == nil {
+				request.Header = map[string]string{}
+			}
+			request.Header["Authorization"] = r.authorization
 		}
 		response, err := r.http.Do(ctx, request)
 		if err != nil {
@@ -116,8 +123,8 @@ func (r *registry) get(ctx context.Context, path, accept string) ([]byte, error)
 		switch status := response.Status; {
 		case status == http.StatusOK:
 			return response.Body, nil
-		case status == http.StatusUnauthorized && own && r.token == "":
-			if err := r.login(ctx, response.Header.Get("WWW-Authenticate")); err != nil {
+		case status == http.StatusUnauthorized && own && r.authorization == "":
+			if err := r.authorize(ctx, response.Header.Get("WWW-Authenticate")); err != nil {
 				return nil, err
 			}
 		case status == http.StatusUnauthorized || status == http.StatusForbidden:
@@ -138,28 +145,45 @@ func (r *registry) get(ctx context.Context, path, accept string) ([]byte, error)
 	return nil, errors.New("the registry redirects too often")
 }
 
-var challengeParameter = regexp.MustCompile(`(realm|service)="([^"]*)"`)
+var challengeParameter = regexp.MustCompile(`(?i)(realm|service|scope)="([^"]*)"`)
 
-// login gets a token without an account.
-func (r *registry) login(ctx context.Context, challenge string) error {
+// authorize answers a 401 challenge with Basic auth, or with a token from the realm the registry names. The realm must
+// use HTTPS, and the request that asks it for a token follows no redirect.
+func (r *registry) authorize(ctx context.Context, challenge string) error {
+	challenge = strings.TrimSpace(challenge)
+	if strings.HasPrefix(strings.ToLower(challenge), "basic") {
+		if r.login == nil {
+			return errImagePrivate
+		}
+		r.authorization = basicAuth(*r.login)
+		return nil
+	}
 	if len(challenge) < 7 || !strings.EqualFold(challenge[:7], "Bearer ") {
 		return errImagePrivate
 	}
 	values := map[string]string{}
 	for _, match := range challengeParameter.FindAllStringSubmatch(challenge, -1) {
-		values[match[1]] = match[2]
+		values[strings.ToLower(match[1])] = match[2]
 	}
 	realm, err := url.Parse(values["realm"])
-	if err != nil || realm.Scheme != "https" {
+	if err != nil || realm.Scheme != "https" || realm.Host == "" {
 		return errors.New("the registry has no usable login address")
 	}
 	query := realm.Query()
-	query.Set("scope", "repository:"+r.image.repository+":pull")
+	scope := values["scope"]
+	if scope == "" {
+		scope = "repository:" + r.image.repository + ":pull"
+	}
+	query.Set("scope", scope)
 	if values["service"] != "" {
 		query.Set("service", values["service"])
 	}
 	realm.RawQuery = query.Encode()
-	response, err := r.http.Do(ctx, r.request(realm.String()))
+	request := r.request(realm.String())
+	if r.login != nil {
+		request.Header = map[string]string{"Authorization": basicAuth(*r.login)}
+	}
+	response, err := r.http.Do(ctx, request)
 	if err != nil {
 		return err
 	}
@@ -177,10 +201,16 @@ func (r *registry) login(ctx context.Context, challenge string) error {
 	if json.Unmarshal(response.Body, &answer) != nil || answer.Token == "" && answer.AccessToken == "" {
 		return errors.New("the registry gave no token")
 	}
-	if r.token = answer.Token; r.token == "" {
-		r.token = answer.AccessToken
+	token := answer.Token
+	if token == "" {
+		token = answer.AccessToken
 	}
+	r.authorization = "Bearer " + token
 	return nil
+}
+
+func basicAuth(login registrylogins.Secret) string {
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte(login.Username+":"+login.Password))
 }
 
 func (r *registry) request(address string) outbound.Request {

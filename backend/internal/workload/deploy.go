@@ -11,9 +11,12 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/handoff"
+	"app/internal/nodeimage"
 	"app/internal/nodelink"
 	"app/internal/nodenetwork"
+	"app/internal/registrylogins"
 	"app/models"
+	"github.com/coollabsio/sentinel/protocol"
 	"github.com/google/uuid"
 	"go.laravel.com/crypt"
 )
@@ -31,6 +34,8 @@ type Deployment struct {
 // the user. Errors for the user are a *Refusal.
 func Deploy(ctx context.Context, s *apiwrite.Service, link nodelink.Link, workload int64, requester *int64) (*Deployment, error) {
 	var image string
+	var login *registrylogins.Secret
+	pull := "newer"
 	var node *models.Node
 	var cluster *models.NodeCluster
 	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
@@ -46,9 +51,22 @@ func Deploy(ctx context.Context, s *apiwrite.Service, link nodelink.Link, worklo
 				return err
 			}
 		}
+		stored, err := models.First[models.NodeWorkload](u.Ctx, "", "id=$1", workload)
+		if err != nil {
+			return err
+		}
 		revision, err := latestRevision(u.Ctx, workload)
-		if revision != nil {
-			image = text(revision.Image)
+		if err != nil || stored == nil || revision == nil {
+			return err
+		}
+		if stored.SourceType != "image" {
+			pull = "missing" // The image of a build never changes, and it can be only on the servers.
+			return nil
+		}
+		image = text(revision.Image)
+		login, err = imageLogin(u, s.Crypt, node, stored, image)
+		if _, refused := refused(err); refused {
+			return nil // The deployment checks the credential again and tells the user why it cannot run.
 		}
 		return err
 	})
@@ -58,7 +76,7 @@ func Deploy(ctx context.Context, s *apiwrite.Service, link nodelink.Link, worklo
 	var info imageInfo
 	if image != "" {
 		// Sentinel pulls the image itself and tells when that fails, so a deployment also works without this answer.
-		if info, err = inspectImage(ctx, s, image); err != nil {
+		if info, err = inspectImage(ctx, s, image, login); err != nil {
 			log.Printf("workload: cannot read an image before its deployment: %v", err)
 		}
 	}
@@ -67,7 +85,7 @@ func Deploy(ctx context.Context, s *apiwrite.Service, link nodelink.Link, worklo
 	}
 	var deployment *Deployment
 	err = s.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		deployment, err = queueDeployment(u, s.Crypt, request{workload: workload, requester: requester, pull: "newer", image: info})
+		deployment, err = queueDeployment(u, s.Crypt, request{workload: workload, requester: requester, pull: pull, image: info})
 		return err
 	})
 	return deployment, err
@@ -116,6 +134,11 @@ func queueDeployment(u *apiwrite.Unit, key *crypt.Encrypter, r request) (*Deploy
 	}
 	if supported, known := clusternode.Supports(node, reconcileCapability); known && !supported {
 		return nil, refuse("Upgrade Sentinel on server %s to deploy applications.", node.Name)
+	}
+	if workload.RegistryCredentialID != nil && workload.SourceType == "image" {
+		if supported, known := clusternode.Supports(node, protocol.CapabilityWorkloadRegistryAuth); known && !supported {
+			return nil, refuse("Upgrade Sentinel on server %s to deploy applications.", node.Name)
+		}
 	}
 	if wrong := mismatch(node, r.image); wrong != "" {
 		return nil, refuse("%s Coolify does not emulate another CPU architecture.", wrong)
@@ -260,10 +283,21 @@ const (
 func Run(ctx context.Context, s *apiwrite.Service, link nodelink.Link, id int64) error {
 	var node *models.Node
 	var cluster *models.NodeCluster
+	var workload int64
+	var image string
 	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
 		operation, err := models.First[models.NodeOperation](u.Ctx, "", "id=$1 AND command_type=$2 AND status IN ('queued','dispatched')", id, deployCommand)
 		if err != nil || operation == nil {
 			return err
+		}
+		if operation.NodeWorkloadID != nil && operation.NodeWorkloadRevisionID != nil {
+			revision, err := models.First[models.NodeWorkloadRevision](u.Ctx, "", "id=$1", *operation.NodeWorkloadRevisionID)
+			if err != nil {
+				return err
+			}
+			if revision != nil {
+				workload, image = *operation.NodeWorkloadID, text(revision.Image)
+			}
 		}
 		if node, err = models.First[models.Node](u.Ctx, "", "id=$1", operation.NodeID); err != nil || node == nil || node.NodeClusterID == nil {
 			return err
@@ -281,6 +315,14 @@ func Run(ctx context.Context, s *apiwrite.Service, link nodelink.Link, id int64)
 			if err := applyNetwork(ctx, s, link, cluster.ID, node.ID); err != nil {
 				log.Printf("workload: the network of server %d is not current before a deployment: %v", node.ID, err)
 			}
+		}
+		// Sentinel cannot pull an image that only the servers of the cluster have.
+		err := nodeimage.Copy(ctx, s, link, node, workload, image)
+		if reason, ok := errors.AsType[nodeimage.Error](err); ok {
+			return fail(ctx, s, link, node.ID, id, string(reason))
+		}
+		if err != nil {
+			return err
 		}
 	}
 
@@ -376,6 +418,13 @@ func prepare(u *apiwrite.Unit, key *crypt.Encrypter, cluster *models.NodeCluster
 	revision, err := models.First[models.NodeWorkloadRevision](u.Ctx, "", "id=$1", *operation.NodeWorkloadRevisionID)
 	if err != nil || revision == nil {
 		return setChange{}, orRefuse(err, "The revision to deploy no longer exists.")
+	}
+	login, err := imageLogin(u, key, node, workload, text(revision.Image))
+	if err != nil {
+		return setChange{}, err
+	}
+	if supported, _ := clusternode.Supports(node, protocol.CapabilityWorkloadRegistryAuth); login != nil && !supported {
+		return setChange{}, refuse("Upgrade Sentinel on server %s to use a private registry.", node.Name)
 	}
 	configuration, err := openMap(key, &revision.Configuration)
 	if err != nil {

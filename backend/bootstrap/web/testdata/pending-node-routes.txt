@@ -13,8 +13,6 @@ GET node/{node_uuid}/sentinel
 GET node/{node_uuid}/terminal
 GET node/{node_uuid}/workloads
 GET settings/node-trust
-node.command
-node.terminal.connect
 project.application.domains.ingress.basic-auth
 project.application.domains.ingress.certificate-resolver
 project.application.domains.ingress.ip-allowlist

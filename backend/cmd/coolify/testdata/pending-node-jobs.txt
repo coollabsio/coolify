@@ -1,12 +1,9 @@
 CheckClusterMoveForwardsJob
 CleanUpNodeWorkloadMoveJob
-CleanupNodeImagesJob
 DeleteExpiredNodeVolumeCopiesJob
 DeleteNodePreviewCommentJob
 DeleteNodeStackJob
-DeployDockerfileWorkloadJob
 DeployNodeStackJob
-DeployRailpackWorkloadJob
 DistributeFluxTrustBundleJob
 FailOverNodeJob
 ImportNodeDatabaseJob
@@ -14,7 +11,6 @@ MoveNodeWorkloadJob
 MoveV4ResourceToClusterJob
 NotifyNodeHealthJob
 NotifyNodeWorkloadStoppedJob
-ProcessNodeBuildQueueJob
 PurgeMovedV4ResourcesJob
 RemoveClosedNodePreviewsJob
 RemoveNodeWorkloadReplicaJob

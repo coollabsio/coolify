@@ -14,6 +14,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/nodelink"
 	"app/internal/nodenetwork"
+	"app/internal/registrylogins"
 	"app/models"
 	"github.com/coollabsio/sentinel/protocol/controlv1"
 	"go.laravel.com/crypt"
@@ -148,7 +149,7 @@ func loadSet(u *apiwrite.Unit, key *crypt.Encrypter, node *models.Node) (*desire
 
 func (e *entry) isComplete(key *crypt.Encrypter) (bool, error) {
 	w := e.workload
-	if w.NodeStackID != nil || text(w.DatabaseType) != "" || w.RegistryCredentialID != nil || text(e.revision.Image) == "" {
+	if w.NodeStackID != nil || text(w.DatabaseType) != "" || text(e.revision.Image) == "" {
 		return false, nil
 	}
 	for _, name := range e.configuration.Keys() {
@@ -319,7 +320,7 @@ func sendSet(ctx context.Context, s *apiwrite.Service, link nodelink.Link, id, k
 				ids = append(ids, e.id)
 			}
 			generation := max(node.WorkloadSetGeneration, known) + 1
-			if request, err = set.request(generation, part, foreign); err != nil {
+			if request, err = set.request(u, generation, part, foreign); err != nil {
 				return err
 			}
 			if connected(node) {
@@ -352,8 +353,14 @@ func sendSet(ctx context.Context, s *apiwrite.Service, link nodelink.Link, id, k
 	return result, nil
 }
 
-// request makes the message for a part of the set, or for all of it when part is nil.
-func (set *desiredSet) request(generation int64, part *setChange, foreign []string) (*controlv1.WorkloadReconcileRequest, error) {
+// login reads the registry credential of an entry for its image. The login is read from the database for each send.
+func (set *desiredSet) login(u *apiwrite.Unit, e *entry) (*registrylogins.Secret, error) {
+	return imageLogin(u, set.key, set.node, e.workload, text(e.revision.Image))
+}
+
+// request makes the message for a part of the set, or for all of it when part is nil. The registry login of an entry is
+// read again here, inside the transaction that builds the message.
+func (set *desiredSet) request(u *apiwrite.Unit, generation int64, part *setChange, foreign []string) (*controlv1.WorkloadReconcileRequest, error) {
 	request := &controlv1.WorkloadReconcileRequest{Generation: uint64(generation), SetHash: set.hash, Full: part == nil, Removes: set.removed}
 	if part != nil {
 		request.Releases = part.releases
@@ -364,7 +371,8 @@ func (set *desiredSet) request(generation int64, part *setChange, foreign []stri
 		}
 	}
 	for _, e := range set.entries {
-		if part != nil && !slices.Contains(part.puts, e.id) {
+		targeted := part != nil && slices.Contains(part.puts, e.id)
+		if part != nil && !targeted {
 			continue
 		}
 		if !e.complete {
@@ -373,7 +381,21 @@ func (set *desiredSet) request(generation int64, part *setChange, foreign []stri
 			request.Full = false
 			continue
 		}
-		put, err := set.put(e)
+		login, err := set.login(u, e)
+		if err != nil {
+			// A missing or wrong credential of one application must not keep the set of the others from going out, and
+			// must not remove its running container. Only a deployment that targets it fails with the text.
+			if targeted {
+				return nil, err
+			}
+			var refusal *Refusal
+			if errors.As(err, &refusal) {
+				request.Full = false
+				continue
+			}
+			return nil, err
+		}
+		put, err := set.put(e, login)
 		if err != nil {
 			return nil, err
 		}

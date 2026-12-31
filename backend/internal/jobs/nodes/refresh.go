@@ -13,6 +13,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/nodeadmin"
 	"app/internal/nodelink"
 	"app/models"
 )
@@ -55,7 +56,11 @@ func refreshInformation(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 	if err != nil || node == nil {
 		return err
 	}
-	return unlessOffline(clusternode.RefreshInformation(ctx, d.Write, clusternode.Link(), node))
+	if err := clusternode.RefreshInformation(ctx, d.Write, clusternode.Link(), node); err != nil {
+		return unlessOffline(err)
+	}
+	_, err = nodeadmin.StartImageCleanupWhenAboveThreshold(ctx, d.Write, node.ID)
+	return err
 }
 
 // connected returns the Node of the job, or nil when there is nothing to read from it.
