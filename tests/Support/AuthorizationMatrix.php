@@ -5,12 +5,30 @@ use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
 use App\Models\EnvironmentConfigLink;
 use App\Models\EnvironmentConfigRevision;
+use App\Models\EnvironmentVariable;
 use App\Models\GiteaApp;
+use App\Models\GithubApp;
 use App\Models\GitlabApp;
+use App\Models\InstanceSettings;
 use App\Models\IntegrationToken;
 use App\Models\LocalPersistentVolume;
+use App\Models\Node;
+use App\Models\NodeBuild;
+use App\Models\NodeCluster;
+use App\Models\NodeFirewallRule;
+use App\Models\NodeOperation;
+use App\Models\NodePublishedPort;
+use App\Models\NodeStack;
+use App\Models\NodeStackDeployment;
+use App\Models\NodeVolume;
+use App\Models\NodeVolumeMount;
+use App\Models\NodeWorkload;
+use App\Models\NodeWorkloadRevision;
 use App\Models\PrivateKey;
 use App\Models\Project;
+use App\Models\ScheduledDatabaseBackup;
+use App\Models\ScheduledTask;
+use App\Models\ScheduledTaskExecution;
 use App\Models\ScheduledVolumeBackup;
 use App\Models\SecretManagerLink;
 use App\Models\Server;
@@ -24,6 +42,7 @@ use App\Models\Tag;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Yaml\Yaml;
 
@@ -49,6 +68,7 @@ function authzMatrix(): array
  */
 function authzMatrixBuildFixture(array $fixture): array
 {
+    InstanceSettings::unguarded(fn () => InstanceSettings::updateOrCreate(['id' => 0], ['is_nodes_enabled' => true]));
     $world = [];
     foreach ($fixture['teams'] as $name => $team) {
         $world["team:{$name}"] = Team::factory()->create(['name' => $team['name'], 'show_boarding' => false]);
@@ -94,6 +114,229 @@ function authzMatrixBuildRecord(string $name, array $record, array $world): mixe
             $environment->save();
 
             return $environment;
+
+        case 'node_cluster':
+            return NodeCluster::factory()->create([
+                'team_id' => $world["team:{$record['team']}"]->id,
+                'uuid' => $record['uuid'],
+                'name' => $name,
+                'network_status' => 'active',
+            ]);
+        case 'node':
+            $node = Node::factory()->create([
+                'team_id' => $world["team:{$record['team']}"]->id,
+                'node_cluster_id' => $world[$record['cluster']]->id,
+                'uuid' => $record['uuid'],
+                'name' => $name,
+                'is_reachable' => true,
+                'is_usable' => true,
+                'is_ingress' => true,
+                'is_builder' => true,
+                'network_status' => 'active',
+                'network_applied_revision' => 1,
+                'settings' => ['is_metrics_enabled' => true],
+                'metadata' => [
+                    'received_at' => now()->toIso8601String(),
+                    'cpu_usage_percent' => 10,
+                    'cpus' => 2,
+                    'memory_bytes' => 1073741824,
+                    'memory_used_bytes' => 107374182,
+                    'disk_total_bytes' => 10737418240,
+                    'disk_available_bytes' => 5368709120,
+                    'arch' => 'amd64',
+                ],
+            ]);
+
+            return $node;
+        case 'cluster_application':
+        case 'cluster_database':
+        case 'cluster_stack_service':
+            $environment = $world[$record['environment']];
+            $attributes = [
+                'team_id' => $world["team:{$record['team']}"]->id,
+                'project_id' => $environment->project_id,
+                'environment_id' => $environment->id,
+                'uuid' => $record['uuid'],
+                'name' => $name,
+                'source_type' => $record['source_type'] ?? ($record['type'] === 'cluster_application' ? 'dockerfile' : 'image'),
+            ];
+            if ($record['type'] === 'cluster_database') {
+                $attributes['database_type'] = 'postgresql';
+            }
+            if ($record['type'] === 'cluster_application') {
+                $attributes['git_repository'] = 'https://github.com/coollabsio/coolify-examples';
+                $attributes['git_branch'] = 'main';
+                $attributes['internal_dns_name'] = 'matrix-app';
+            }
+            if ($record['type'] === 'cluster_stack_service') {
+                $attributes['node_stack_id'] = $world[$record['stack']]->id;
+                $attributes['stack_service'] = $record['service'] ?? 'web';
+            }
+            $workload = NodeWorkload::factory()->create($attributes);
+            if (isset($record['node'])) {
+                $workload->nodes()->attach($world[$record['node']]->id, ['container_ip' => $record['container_ip'] ?? '198.18.0.10', 'instance' => 1]);
+            }
+
+            return $workload;
+        case 'cluster_preview':
+            $parent = $world[$record['application']];
+            $preview = NodeWorkload::factory()->previewOf($parent, 1)->create([
+                'uuid' => $record['uuid'],
+                'name' => $name,
+                'source_type' => 'dockerfile',
+            ]);
+            if (isset($record['node'])) {
+                $preview->nodes()->attach($world[$record['node']]->id, ['container_ip' => $record['container_ip'] ?? '198.18.0.20', 'instance' => 1]);
+            }
+
+            return $preview;
+        case 'cluster_stack':
+            return NodeStack::factory()->create([
+                'team_id' => $world["team:{$record['team']}"]->id,
+                'project_id' => $world[$record['environment']]->project_id,
+                'environment_id' => $world[$record['environment']]->id,
+                'node_cluster_id' => $world[$record['cluster']]->id,
+                'uuid' => $record['uuid'],
+                'name' => $name,
+                'dns_label' => 'matrix-stack',
+                'variables' => [],
+            ]);
+        case 'cluster_app_revision':
+            return NodeWorkloadRevision::factory()->create([
+                'uuid' => $record['uuid'],
+                'node_workload_id' => $world[$record['workload']]->id,
+                'configuration' => ['image' => 'nginx:alpine'],
+                'image' => 'nginx:alpine',
+            ]);
+        case 'cluster_stack_deployment':
+            return NodeStackDeployment::create([
+                'uuid' => $record['uuid'],
+                'node_stack_id' => $world[$record['stack']]->id,
+                'status' => NodeStackDeployment::DEPLOYED,
+            ]);
+        case 'cluster_build':
+            return NodeBuild::query()->forceCreate([
+                'uuid' => $record['uuid'],
+                'node_workload_id' => $world[$record['workload']]->id,
+                'node_id' => $world[$record['node']]->id,
+                'node_cluster_id' => $world[$record['cluster']]->id,
+                'source_type' => 'dockerfile',
+                'git_repository' => 'https://github.com/coollabsio/coolify-examples',
+                'git_branch' => 'main',
+                'status' => 'succeeded',
+            ]);
+        case 'node_volume':
+            $attributes = [
+                'uuid' => $record['uuid'],
+                'team_id' => $world["team:{$record['team']}"]->id,
+                'node_id' => isset($record['node']) ? $world[$record['node']]->id : null,
+                'name' => $name,
+                'mount_path' => $record['mount_path'] ?? '/data',
+            ];
+            if (isset($record['workload'])) {
+                $attributes['node_workload_id'] = $world[$record['workload']]->id;
+            }
+            if (isset($record['stack'])) {
+                $attributes['node_stack_id'] = $world[$record['stack']]->id;
+                $attributes['mount_path'] = $record['mount_path'] ?? null;
+            }
+
+            $volume = NodeVolume::create($attributes);
+            if (isset($record['mount'])) {
+                NodeVolumeMount::create([
+                    'node_volume_id' => $volume->id,
+                    'node_workload_id' => $world[$record['mount']]->id,
+                    'mount_path' => $record['mount_path'] ?? '/data',
+                    'read_only' => false,
+                ]);
+            }
+
+            return $volume;
+        case 'cluster_volume_backup':
+            return ScheduledVolumeBackup::create([
+                'uuid' => $record['uuid'],
+                'backupable_type' => $world[$record['volume']]->getMorphClass(),
+                'backupable_id' => $world[$record['volume']]->id,
+                'team_id' => $world["team:{$record['team']}"]->id,
+                'frequency' => 'daily',
+                'enabled' => true,
+                'save_s3' => false,
+                'timeout' => 3600,
+            ]);
+        case 'cluster_database_backup':
+            $workload = $world[$record['workload']];
+
+            return ScheduledDatabaseBackup::forceCreate([
+                'uuid' => $record['uuid'],
+                'team_id' => $world["team:{$record['team']}"]->id,
+                'frequency' => 'daily',
+                'enabled' => true,
+                'save_s3' => false,
+                'database_type' => $workload->getMorphClass(),
+                'database_id' => $workload->id,
+            ]);
+        case 'cluster_task':
+            return ScheduledTask::create([
+                'uuid' => $record['uuid'],
+                'team_id' => $world["team:{$record['team']}"]->id,
+                'name' => $name,
+                'command' => 'echo matrix',
+                'frequency' => '0 0 * * *',
+                'timeout' => 300,
+                'enabled' => true,
+                'node_workload_id' => $world[$record['workload']]->id,
+            ]);
+        case 'cluster_task_execution':
+            return ScheduledTaskExecution::create([
+                'scheduled_task_id' => $world[$record['task']]->id,
+                'status' => 'success',
+                'message' => 'matrix',
+            ]);
+        case 'cluster_firewall_rule':
+            return NodeFirewallRule::factory()->create([
+                'uuid' => $record['uuid'],
+                'node_cluster_id' => $world[$record['cluster']]->id,
+                'source_workload_id' => $world[$record['source']]->id,
+                'destination_workload_id' => $world[$record['destination']]->id,
+            ]);
+        case 'cluster_published_port':
+            return NodePublishedPort::factory()->create([
+                'uuid' => $record['uuid'],
+                'node_cluster_id' => $world[$record['cluster']]->id,
+                'node_workload_id' => $world[$record['workload']]->id,
+                'protocol' => 'tcp',
+                'host_port' => 18080,
+                'container_port' => 80,
+            ]);
+        case 'cluster_operation':
+            return NodeOperation::factory()->create([
+                'uuid' => $record['uuid'],
+                'node_id' => $world[$record['node']]->id,
+                'node_workload_id' => isset($record['workload']) ? $world[$record['workload']]->id : null,
+                'status' => 'uncertain',
+            ]);
+        case 'environment_variable':
+            $workload = $world[$record['workload']];
+
+            return EnvironmentVariable::create([
+                'uuid' => $record['uuid'],
+                'key' => $record['variable_key'] ?? 'MATRIX_VAR',
+                'value' => 'matrix',
+                'resourceable_type' => $workload->getMorphClass(),
+                'resourceable_id' => $workload->id,
+                'is_preview' => false,
+            ]);
+        case 'cluster_import':
+            Cache::put('node-database-import:'.$world[$record['workload']]->id, [
+                'import_id' => $record['uuid'],
+                'state' => 'succeeded',
+                'source' => 's3',
+                'bytes_done' => 1,
+                'bytes_total' => 1,
+                'updated_at' => now()->toIso8601String(),
+            ], now()->addHour());
+
+            return $record['uuid'];
         case 'application':
             $destination = $destinationOf($record['server']);
             $application = Application::factory()->create([
@@ -212,6 +455,31 @@ function authzMatrixBuildRecord(string $name, array $record, array $world): mixe
             }
 
             return $tag;
+        case 'private_key':
+            $teamId = $world["team:{$record['team']}"]->id;
+            $key = PrivateKey::query()->where('team_id', $teamId)->first();
+            if ($key !== null) {
+                $key->forceFill(['uuid' => $record['uuid']])->saveQuietly();
+
+                return $key;
+            }
+
+            return PrivateKey::factory()->create(['team_id' => $teamId, 'uuid' => $record['uuid'], 'name' => $name]);
+        case 'github_app':
+            $teamId = $world["team:{$record['team']}"]->id;
+
+            return GithubApp::forceCreate([
+                'uuid' => $record['uuid'],
+                'name' => $name,
+                'html_url' => 'https://github.com',
+                'api_url' => 'https://api.github.com',
+                'team_id' => $teamId,
+                'is_public' => false,
+                'is_system_wide' => false,
+                'app_id' => $record['app_id'] ?? null,
+                'installation_id' => $record['installation_id'] ?? null,
+                'private_key_id' => isset($record['app_id']) ? PrivateKey::query()->where('team_id', $teamId)->value('id') : null,
+            ]);
         case 'gitlab_app':
         case 'gitea_app':
             $model = $record['type'] === 'gitlab_app' ? GitlabApp::class : GiteaApp::class;
@@ -224,6 +492,9 @@ function authzMatrixBuildRecord(string $name, array $record, array $world): mixe
                 'custom_user' => 'git',
                 'custom_port' => 22,
                 'team_id' => $world["team:{$record['team']}"]->id,
+                'access_token' => $record['access_token'] ?? null,
+                'is_public' => false,
+                'is_system_wide' => false,
             ]);
         case 'failed_job':
             // The sync connection drops the payload of a retry.

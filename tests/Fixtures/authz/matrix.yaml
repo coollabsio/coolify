@@ -58,11 +58,47 @@ fixture:
     service_application: {type: service_application, service: service, key: id, uuid: mxserviceapp0000000000001, status: running:healthy, fqdn: https://app.matrix.example.com}
     service_database: {type: service_database, service: service, uuid: mxservicedb00000000000001, status: exited}
     service_volume: {type: volume, resource: service_application, uuid: mxvolume00000000000000002, backup_schedule: true}
+    node_cluster: {type: node_cluster, team: main, uuid: mxcluster00000000000000001}
+    node: {type: node, team: main, cluster: node_cluster, uuid: mxnode0000000000000000001}
+    cluster_application: {type: cluster_application, team: main, environment: production, node: node, container_ip: 198.18.0.10, uuid: mxclusterapp0000000000001}
+    cluster_database: {type: cluster_database, team: main, environment: production, node: node, container_ip: 198.18.0.11, uuid: mxclusterdb00000000000001}
+    cluster_stack: {type: cluster_stack, team: main, environment: production, cluster: node_cluster, uuid: mxclusterstack000000000001}
+    cluster_stack_service: {type: cluster_stack_service, team: main, environment: production, stack: cluster_stack, node: node, container_ip: 198.18.0.12, uuid: mxstackservice000000000001}
+    cluster_preview: {type: cluster_preview, team: main, application: cluster_application, node: node, container_ip: 198.18.0.20, uuid: mxclusterpreview000000001}
+    cluster_app_revision: {type: cluster_app_revision, workload: cluster_application, uuid: mxclusterrev0000000000001}
+    cluster_stack_deployment: {type: cluster_stack_deployment, stack: cluster_stack, uuid: mxstackdeploy000000000001}
+    cluster_build: {type: cluster_build, workload: cluster_application, node: node, cluster: node_cluster, uuid: mxclusterbuild00000000001}
+    cluster_app_volume: {type: node_volume, team: main, workload: cluster_application, node: node, uuid: mxappvolume00000000000001}
+    cluster_db_volume: {type: node_volume, team: main, workload: cluster_database, node: node, uuid: mxdbvolume000000000000001}
+    cluster_db_volume_backup: {type: cluster_volume_backup, team: main, volume: cluster_db_volume, uuid: mxdbvolbackup000000000001}
+    cluster_db_revision: {type: cluster_app_revision, workload: cluster_database, uuid: mxclusterdbrev000000000001}
+    cluster_stack_service_revision: {type: cluster_app_revision, workload: cluster_stack_service, uuid: mxstacksvcrev000000000001}
+    cluster_stack_volume: {type: node_volume, team: main, stack: cluster_stack, node: node, mount: cluster_stack_service, mount_path: /data, uuid: mxstackvolume000000000001}
+    cluster_app_backup: {type: cluster_volume_backup, team: main, volume: cluster_app_volume, uuid: mxappbackup00000000000001}
+    cluster_db_backup: {type: cluster_database_backup, team: main, workload: cluster_database, uuid: mxdbbackup000000000000001}
+    cluster_stack_backup: {type: cluster_volume_backup, team: main, volume: cluster_stack_volume, uuid: mxstackbackup0000000000001}
+    cluster_app_task: {type: cluster_task, team: main, workload: cluster_application, uuid: mxapptask000000000000001}
+    cluster_db_task: {type: cluster_task, team: main, workload: cluster_database, uuid: mxdbtask0000000000000001}
+    cluster_stack_task: {type: cluster_task, team: main, workload: cluster_stack_service, uuid: mxstacktask00000000000001}
+    cluster_task_execution: {type: cluster_task_execution, task: cluster_app_task, key: id}
+    firewall_rule: {type: cluster_firewall_rule, cluster: node_cluster, source: cluster_application, destination: cluster_database, uuid: mxfirewallrule0000000001}
+    published_port: {type: cluster_published_port, cluster: node_cluster, workload: cluster_application, uuid: mxpublishedport0000000001}
+    node_operation: {type: cluster_operation, node: node, workload: cluster_application, uuid: mxnodeoperation00000000001}
+    cluster_app_env: {type: environment_variable, workload: cluster_application, variable_key: MATRIX_API_APP, uuid: mxclusterappenv00000000001}
+    cluster_app_variable: {type: environment_variable, workload: cluster_application, variable_key: MATRIX_WEB_APP, uuid: mxclusterappvar00000000001, key: id}
+    cluster_db_env: {type: environment_variable, workload: cluster_database, variable_key: MATRIX_API_DB, uuid: mxclusterdbenv000000000001}
+    cluster_stack_env: {type: environment_variable, workload: cluster_stack_service, variable_key: MATRIX_API_STACK, uuid: mxclusterstackenv00000001}
+    cluster_import: {type: cluster_import, workload: cluster_database, uuid: 00000000-0000-4000-8000-0000000000c1}
+    github_source_ready: {type: github_app, team: main, uuid: mxgithubready00000000000001, app_id: 1, installation_id: 1}
+    gitlab_source_ready: {type: gitlab_app, team: main, uuid: mxgitlabready00000000000001, access_token: matrix-token}
+    gitea_source_ready: {type: gitea_app, team: main, uuid: mxgiteaready000000000000001, access_token: matrix-token}
     failed_job: {type: failed_job, uuid: 00000000-0000-4000-8000-00000000fa11}
     worker_host: {type: route_value, value: matrix-worker}
     service_hostname: {type: route_value, value: app.matrix.example.com}
     production_variable: {type: shared_variable, environment: production, key: id, name: MATRIX_ENV_VAR}
     server_variable: {type: shared_variable, server: server, key: id, name: MATRIX_SERVER_VAR}
+    private_key: {type: private_key, team: main, uuid: mxprivatekey0000000000001}
+    github_source: {type: github_app, team: main, uuid: mxgithub000000000000000001}
     gitlab_source: {type: gitlab_app, team: main, uuid: mxgitlab00000000000000001}
     gitea_source: {type: gitea_app, team: main, uuid: mxgitea000000000000000001}
     application_tag: {type: tag, team: main, resource: application, key: id, name: matrix-application}
@@ -2251,3 +2287,6016 @@ operations:
       grant_env_root: allow
       grant_env_deploy: allow
       grant_env_delete: 403
+  # Cluster and Node routes.
+  - operation: GET /api/v1/cluster-applications
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: allow
+      grant_staging_root: allow
+      other_team: allow
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: allow
+
+  - operation: POST /api/v1/cluster-applications/docker-image
+    allow: 201
+    body: {"project_uuid":"{project}","environment_uuid":"{production}","cluster_uuid":"{node_cluster}","name":"matrix-new-app","docker_registry_image_name":"nginx"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/dockerfile
+    allow: 201
+    body: {"project_uuid":"{project}","environment_uuid":"{production}","cluster_uuid":"{node_cluster}","name":"matrix-new-app","dockerfile":"FROM nginx:alpine"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/private-deploy-key
+    allow: 400
+    body: {"project_uuid":"{project}","environment_uuid":"{production}","cluster_uuid":"{node_cluster}","name":"matrix-new-app","git_repository":"git@github.com:owner/repo.git","git_branch":"main","build_pack":"railpack","private_key_uuid":"{private_key}"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/private-gitea-app
+    allow: 400
+    body: {"project_uuid":"{project}","environment_uuid":"{production}","cluster_uuid":"{node_cluster}","name":"matrix-new-app","git_repository":"owner/repo","git_branch":"main","build_pack":"railpack","gitea_app_uuid":"{gitea_source_ready}"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/private-github-app
+    allow: 400
+    body: {"project_uuid":"{project}","environment_uuid":"{production}","cluster_uuid":"{node_cluster}","name":"matrix-new-app","git_repository":"owner/repo","git_branch":"main","build_pack":"railpack","github_app_uuid":"{github_source_ready}"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/private-gitlab-app
+    allow: 400
+    body: {"project_uuid":"{project}","environment_uuid":"{production}","cluster_uuid":"{node_cluster}","name":"matrix-new-app","git_repository":"group/repo","git_branch":"main","build_pack":"railpack","gitlab_app_uuid":"{gitlab_source_ready}"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/public
+    allow: 400
+    body: {"project_uuid":"{project}","environment_uuid":"{production}","cluster_uuid":"{node_cluster}","name":"matrix-new-app","git_repository":"https://github.com/coollabsio/coolify-examples.git","git_branch":"main","build_pack":"railpack"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-applications/{cluster_application}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-applications/{cluster_application}
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-applications/{cluster_application}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/{cluster_application}/deploy
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-applications/{cluster_application}/domains
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-applications/{cluster_application}/envs
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/{cluster_application}/envs
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-applications/{cluster_application}/envs
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-applications/{cluster_application}/envs/bulk
+    allow: 400
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-applications/{cluster_application}/envs/{cluster_app_env}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-applications/{cluster_application}/logs
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: allow
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-applications/{cluster_application}/ports
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/{cluster_application}/ports
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-applications/{cluster_application}/ports/{published_port}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-applications/{cluster_application}/previews
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/{cluster_application}/previews
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-applications/{cluster_application}/resources
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/{cluster_application}/restart
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-applications/{cluster_application}/revisions
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/{cluster_application}/rollback
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-applications/{cluster_application}/scheduled-tasks
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/{cluster_application}/scheduled-tasks
+    allow: 201
+    body: {"name":"matrix-task","command":"echo matrix","frequency":"0 0 * * *"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-applications/{cluster_application}/scheduled-tasks/{cluster_app_task}
+    body: {"name":"matrix-task","command":"echo matrix","frequency":"0 0 * * *"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-applications/{cluster_application}/scheduled-tasks/{cluster_app_task}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/{cluster_application}/scheduled-tasks/{cluster_app_task}/execute
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-applications/{cluster_application}/scheduled-tasks/{cluster_app_task}/executions
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/{cluster_application}/start
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/{cluster_application}/stop
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-applications/{cluster_application}/volume-backups
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/{cluster_application}/volume-backups
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-applications/{cluster_application}/volume-backups/{cluster_app_backup}
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-applications/{cluster_application}/volume-backups/{cluster_app_backup}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-applications/{cluster_application}/volume-backups/{cluster_app_backup}/executions
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/{cluster_application}/volume-backups/{cluster_app_backup}/run
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-applications/{cluster_application}/volumes
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-applications/{cluster_application}/volumes
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-applications/{cluster_application}/volumes/{cluster_app_volume}
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-applications/{cluster_application}/volumes/{cluster_app_volume}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-databases
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: allow
+      grant_staging_root: allow
+      other_team: allow
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: allow
+
+  - operation: GET /api/v1/cluster-databases/{cluster_database}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-databases/{cluster_database}
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-databases/{cluster_database}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-databases/{cluster_database}/backups
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-databases/{cluster_database}/backups
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-databases/{cluster_database}/backups/{cluster_db_backup}
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-databases/{cluster_database}/backups/{cluster_db_backup}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-databases/{cluster_database}/backups/{cluster_db_backup}/executions
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-databases/{cluster_database}/backups/{cluster_db_backup}/run
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-databases/{cluster_database}/envs
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-databases/{cluster_database}/envs
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-databases/{cluster_database}/envs
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-databases/{cluster_database}/envs/bulk
+    allow: 400
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-databases/{cluster_database}/envs/{cluster_db_env}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-databases/{cluster_database}/imports
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-databases/{cluster_database}/imports/uploads
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-databases/{cluster_database}/imports/{cluster_import}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-databases/{cluster_database}/restart
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-databases/{cluster_database}/scheduled-tasks
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-databases/{cluster_database}/scheduled-tasks
+    allow: 201
+    body: {"name":"matrix-task","command":"echo matrix","frequency":"0 0 * * *"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-databases/{cluster_database}/scheduled-tasks/{cluster_db_task}
+    body: {"name":"matrix-task","command":"echo matrix","frequency":"0 0 * * *"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-databases/{cluster_database}/scheduled-tasks/{cluster_db_task}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-databases/{cluster_database}/scheduled-tasks/{cluster_db_task}/execute
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-databases/{cluster_database}/scheduled-tasks/{cluster_db_task}/executions
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-databases/{cluster_database}/start
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-databases/{cluster_database}/stop
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-databases/{cluster_database}/volume-backups
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-databases/{cluster_database}/volume-backups
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-databases/{cluster_database}/volume-backups/{cluster_db_volume_backup}
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-databases/{cluster_database}/volume-backups/{cluster_db_volume_backup}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-databases/{cluster_database}/volume-backups/{cluster_db_volume_backup}/executions
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-databases/{cluster_database}/volume-backups/{cluster_db_volume_backup}/run
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-databases/{cluster_database}/volumes
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-databases/{cluster_database}/volumes
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-databases/{cluster_database}/volumes/{cluster_db_volume}
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-databases/{cluster_database}/volumes/{cluster_db_volume}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-stacks
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: allow
+      grant_staging_root: allow
+      other_team: allow
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: allow
+
+  - operation: POST /api/v1/cluster-stacks/git
+    allow: 400
+    body: {"project_uuid":"{project}","environment_uuid":"{production}","cluster_uuid":"{node_cluster}","git_repository":"https://github.com/coollabsio/coolify-examples.git","git_branch":"main","name":"matrix-new-stack"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-stacks/template
+    allow: 201
+    body: {"project_uuid":"{project}","environment_uuid":"{production}","cluster_uuid":"{node_cluster}","type":"9router","name":"matrix-new-stack"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-stacks/{cluster_stack}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-stacks/{cluster_stack}
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-stacks/{cluster_stack}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-stacks/{cluster_stack}/deploy
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-stacks/{cluster_stack}/deployments
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-stacks/{cluster_stack}/envs?service=web
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-stacks/{cluster_stack}/envs?service=web
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-stacks/{cluster_stack}/envs?service=web
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-stacks/{cluster_stack}/envs/bulk?service=web
+    allow: 400
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-stacks/{cluster_stack}/envs/{cluster_stack_env}?service=web
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-stacks/{cluster_stack}/restart
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-stacks/{cluster_stack}/scheduled-tasks?service=web
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-stacks/{cluster_stack}/scheduled-tasks?service=web
+    allow: 201
+    body: {"name":"matrix-task","command":"echo matrix","frequency":"0 0 * * *"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-stacks/{cluster_stack}/scheduled-tasks/{cluster_stack_task}?service=web
+    body: {"name":"matrix-task","command":"echo matrix","frequency":"0 0 * * *"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-stacks/{cluster_stack}/scheduled-tasks/{cluster_stack_task}?service=web
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-stacks/{cluster_stack}/scheduled-tasks/{cluster_stack_task}/execute?service=web
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-stacks/{cluster_stack}/scheduled-tasks/{cluster_stack_task}/executions?service=web
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-stacks/{cluster_stack}/services
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-stacks/{cluster_stack}/start
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-stacks/{cluster_stack}/stop
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-stacks/{cluster_stack}/volume-backups?service=web
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-stacks/{cluster_stack}/volume-backups?service=web
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-stacks/{cluster_stack}/volume-backups/{cluster_stack_backup}?service=web
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-stacks/{cluster_stack}/volume-backups/{cluster_stack_backup}?service=web
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-stacks/{cluster_stack}/volume-backups/{cluster_stack_backup}/executions?service=web
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-stacks/{cluster_stack}/volume-backups/{cluster_stack_backup}/run?service=web
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/cluster-stacks/{cluster_stack}/volumes
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: POST /api/v1/cluster-stacks/{cluster_stack}/volumes?service=web
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: PATCH /api/v1/cluster-stacks/{cluster_stack}/volumes/{cluster_stack_volume}?service=web
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+
+  - operation: DELETE /api/v1/cluster-stacks/{cluster_stack}/volumes/{cluster_stack_volume}
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+
+  - operation: GET /api/v1/clusters
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: allow
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: POST /api/v1/clusters
+    allow: 201
+    body: {"name":"matrix-new-cluster"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: allow
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: GET /api/v1/clusters/{node_cluster}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: PATCH /api/v1/clusters/{node_cluster}
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: DELETE /api/v1/clusters/{node_cluster}
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 403
+
+  - operation: GET /api/v1/clusters/{node_cluster}/firewall-rules
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: POST /api/v1/clusters/{node_cluster}/firewall-rules
+    allow: 201
+    body: {"source_type":"workload","source_uuid":"{cluster_application}","destination_uuid":"{cluster_database}","protocol":"tcp","port":8080}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: DELETE /api/v1/clusters/{node_cluster}/firewall-rules/{firewall_rule}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 403
+
+  - operation: POST /api/v1/clusters/{node_cluster}/network/reconcile
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: POST /api/v1/clusters/{node_cluster}/network/repair
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: POST /api/v1/clusters/{node_cluster}/sentinel/upgrade
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: POST /api/v1/clusters/{node_cluster}/servers
+    allow: 422
+    body: {"server_uuid":"{node}"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: DELETE /api/v1/clusters/{node_cluster}/servers/{node}
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 403
+
+  - operation: GET /api/v1/nodes
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: allow
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: GET /api/v1/nodes/{node}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: DELETE /api/v1/nodes/{node}
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 403
+
+  - operation: PATCH /api/v1/nodes/{node}/builds
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: POST /api/v1/nodes/{node}/image-cleanup
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: PATCH /api/v1/nodes/{node}/roles
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: POST /api/v1/nodes/{node}/sentinel/upgrade
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+
+  - operation: GET /cluster-server/{node}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster-server/{node}/actions/applications/dns-name
+    body: {"workload":"{cluster_application}","name":"matrix-app"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster-server/{node}/actions/containers/refresh
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster-server/{node}/actions/general/gpu
+    body: {"gpuEnabled":false}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster-server/{node}/actions/sentinel/test
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster-server/{node}/activity
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster-server/{node}/activity/list
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster-server/{node}/activity/retry
+    body: {"operation":"{node_operation}"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster-server/{node}/applications
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster-server/{node}/containers
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster-server/{node}/danger
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: DELETE /cluster-server/{node}/danger
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster-server/{node}/internal-dns
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster-server/{node}/logs
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster-server/{node}/logs/events?source=sentinel&limit=50
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster-server/{node}/sentinel
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster/{node_cluster}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: DELETE /cluster/{node_cluster}/actions/cluster
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster/{node_cluster}/actions/failover
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster/{node_cluster}/actions/firewall-rules
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster/{node_cluster}/actions/firewall-rules/canvas
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: DELETE /cluster/{node_cluster}/actions/firewall-rules/{firewall_rule}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster/{node_cluster}/actions/image-storage
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster/{node_cluster}/actions/ingress-tls-key/rotate
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster/{node_cluster}/actions/network/reconcile
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster/{node_cluster}/actions/network/repair
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster/{node_cluster}/actions/pressure-policy
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster/{node_cluster}/actions/sentinel/upgrade
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster/{node_cluster}/actions/servers
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster/{node_cluster}/actions/servers/{node}/builder
+    body: {"enabled":true}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster/{node_cluster}/actions/servers/{node}/ingress
+    body: {"enabled":true}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster/{node_cluster}/actions/servers/{node}/tls-issuer
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster/{node_cluster}/actions/settings
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster/{node_cluster}/advanced
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster/{node_cluster}/danger
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster/{node_cluster}/firewall
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster/{node_cluster}/resources
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster/{node_cluster}/servers
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/advanced
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/advanced/deployment
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/advanced/git-options
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/backups
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/backups/database-schedules
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/backups/volume-schedules
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/backups/{cluster_app_backup}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/backups/{cluster_app_backup}/delete
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/backups/{cluster_app_backup}/executions/delete
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/backups/{cluster_db_backup}/executions/restore
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/backups/{cluster_app_backup}/run
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/backups/{cluster_app_backup}/save
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/backups/{cluster_app_backup}/toggle
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/builds/cancel
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/builds/{cluster_build}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/danger
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/danger/delete
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/danger/delete-from-coolify-only
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/database-import/check-s3
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/database-import/check-server
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/database-import/discard
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/database-import/start
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/database-import/uploaded
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/deployments
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/deployments/rollback
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/deployments/{node_operation}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/domains
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/domains/add
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/domains/generate
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/domains/internal-dns-name
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/domains/options
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/domains/options/password
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/domains/redirects
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/domains/remove
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/domains/update
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/environment-variables
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/environment-variables/add
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/environment-variables/availability
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/environment-variables/bulk
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/environment-variables/hardcoded-copy
+    body: {"key":"MATRIX_WEB_APP"}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/environment-variables/settings
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/environment-variables/vault-keys
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/environment-variables/{cluster_app_variable}/compose-default
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/environment-variables/{cluster_app_variable}/copy
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/environment-variables/{cluster_app_variable}/delete
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/environment-variables/{cluster_app_variable}/lock
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/environment-variables/{cluster_app_variable}/update
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/environment-variables/{cluster_app_variable}/values
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/general/config
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/general/configuration
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/general/database
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/general/details
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/general/init-scripts
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/general/init-scripts/delete
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/general/init-scripts/save
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/general/internal-dns-name
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/general/ssl
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/general/ssl/host-names
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/general/ssl/regenerate
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_database}/general/ssl/regenerate-ca
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/git-source
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/git-source
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/healthcheck
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/healthcheck
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/healthcheck/toggle
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/logs
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/ports
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/ports
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/ports/outbound
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/ports/remove
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/previews
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/previews/delete
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/previews/deploy
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/previews/domains
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/previews/pull-requests
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/previews/pull-requests/deploy
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/previews/redeploy
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/previews/settings
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/previews/start
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/previews/stop
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/previews/template
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/resource-limits
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/resource-limits
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/scheduled-tasks
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/scheduled-tasks
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/scheduled-tasks/{cluster_app_task}
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/scheduled-tasks/{cluster_app_task}/delete
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/scheduled-tasks/{cluster_app_task}/execute
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/scheduled-tasks/{cluster_app_task}/executions
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/scheduled-tasks/{cluster_app_task}/executions/{cluster_task_execution}/download
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/scheduled-tasks/{cluster_app_task}/toggle
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/storage
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/storage/file/add
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/storage/file/remove
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/storage/file/save
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/storage/volume/add
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/storage/volume/delete-copy
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/storage/volume/delete-data
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/storage/volume/remove
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/tags
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/tags
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/tags/attach
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/tags/detach
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/webhooks
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/webhooks
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/webhooks/generate
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-stack/{cluster_stack}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/backups
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/danger
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/danger/delete
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/deployments
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/domains
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/domains/dns-label
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/environment-variables
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/general/compose
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/general/git-options
+    body: {"isGitSubmodulesEnabled":true,"isGitLfsEnabled":true,"isGitShallowCloneEnabled":true}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/general/name
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/general/restart-service
+    body: {"service":"{cluster_stack_service}"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/logs
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/scheduled-tasks
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/storages
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/storages/delete-volume
+    body: {"volume":"{cluster_stack_volume}"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/tags
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/tags
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/tags/attach
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/tags/detach
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/webhooks
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: GET /servers/new/cluster-server
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+
+  - operation: POST /servers/new/cluster-server/connect
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+
+  - operation: POST /servers/new/cluster-server/{node}/image-storage
+    body: {"imageStorage":"local"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /servers/new/cluster-server/{node}/install
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /servers/new/cluster-server/{node}/retry
+    allow: 422
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  # Files, metrics, maintenance, terminal and logs of the clusters.
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/files
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/files/load
+    body: {"container":"{node}:coolify-x","path":"/","name":"a","kind":"file","newName":"b","mode":"644","content":"","ids":["00000000-0000-4000-8000-0000000000d1"]}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/files/downloads
+    body: {"container":"{node}:coolify-x","path":"/","name":"a","kind":"file","newName":"b","mode":"644","content":"","ids":["00000000-0000-4000-8000-0000000000d1"]}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/files/list
+    allow: 409
+    body: {"container":"{node}:coolify-x","path":"/","name":"a","kind":"file","newName":"b","mode":"644","content":"","ids":["00000000-0000-4000-8000-0000000000d1"]}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/files/create
+    allow: 409
+    body: {"container":"{node}:coolify-x","path":"/","name":"a","kind":"file","newName":"b","mode":"644","content":"","ids":["00000000-0000-4000-8000-0000000000d1"]}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/files/chmod
+    allow: 409
+    body: {"container":"{node}:coolify-x","path":"/","name":"a","kind":"file","newName":"b","mode":"644","content":"","ids":["00000000-0000-4000-8000-0000000000d1"]}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/files/rename
+    allow: 409
+    body: {"container":"{node}:coolify-x","path":"/","name":"a","kind":"file","newName":"b","mode":"644","content":"","ids":["00000000-0000-4000-8000-0000000000d1"]}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/files/delete
+    allow: 409
+    body: {"container":"{node}:coolify-x","path":"/","name":"a","kind":"file","newName":"b","mode":"644","content":"","ids":["00000000-0000-4000-8000-0000000000d1"]}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/files/read
+    allow: 409
+    body: {"container":"{node}:coolify-x","path":"/","name":"a","kind":"file","newName":"b","mode":"644","content":"","ids":["00000000-0000-4000-8000-0000000000d1"]}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/files/write
+    allow: 409
+    body: {"container":"{node}:coolify-x","path":"/","name":"a","kind":"file","newName":"b","mode":"644","content":"","ids":["00000000-0000-4000-8000-0000000000d1"]}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/files/download
+    allow: 409
+    body: {"container":"{node}:coolify-x","path":"/","name":"a","kind":"file","newName":"b","mode":"644","content":"","ids":["00000000-0000-4000-8000-0000000000d1"]}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/files/upload
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/metrics
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: GET /resources/cluster-metrics/{cluster_application}?placement={node}&interval=5
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/maintenance
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: allow
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/maintenance
+    body: {"maintenancePage":"<p>Back soon</p>"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/maintenance/reset
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /project/{project}/environment/{production}/cluster-application/{cluster_application}/maintenance/toggle
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-application/{cluster_application}/terminal
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: GET /project/{project}/environment/{production}/cluster-stack/{cluster_stack}/terminal
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /terminal/cluster-application/{cluster_application}/containers
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /terminal/cluster-stack/{cluster_stack}/containers
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /resources/cluster-logs/cluster-application/{cluster_application}/read
+    body: {"workload":"{cluster_application}","node":"{node}","instance":1}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /resources/cluster-logs/cluster-application/{cluster_application}/copy
+    allow: 422
+    body: {"workload":"{cluster_application}","node":"{node}","instance":1}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /resources/cluster-logs/cluster-application/{cluster_application}/download
+    allow: 422
+    body: {"workload":"{cluster_application}","node":"{node}","instance":1}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /resources/cluster-logs/cluster-stack/{cluster_stack}/read
+    body: {"workload":"{cluster_stack_service}","node":"{node}","instance":1}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /resources/cluster-logs/cluster-stack/{cluster_stack}/copy
+    allow: 422
+    body: {"workload":"{cluster_stack_service}","node":"{node}","instance":1}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: POST /resources/cluster-logs/cluster-stack/{cluster_stack}/download
+    allow: 422
+    body: {"workload":"{cluster_stack_service}","node":"{node}","instance":1}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster-server/{node}/metrics
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster-server/{node}/metrics/data?interval=5
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /cluster-server/{node}/metrics/toggle
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+
+  - operation: GET /cluster-server/{node}/terminal
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+
+  - operation: POST /servers/clusters
+    body: {"name":"matrix-new"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login

@@ -105,6 +105,9 @@ function authzMatrixSendPage(string $method, string $path, array $body, array $a
     if ($actor['user'] !== null) {
         test()->actingAs($actor['user']);
         session(['currentTeam' => $actor['team']]);
+        if ($method !== 'GET') {
+            return test()->json($method, $path, $body);
+        }
     }
 
     return test()->call($method, $path, $body);
