@@ -70,7 +70,6 @@ First decide which rule is correct. Then move it into one package that both use,
 
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
-| R30 | An environment page loads the security data of the full team. | `internal/vulnerabilities/markers.go:30` | Filter in SQL. | Reported |
 | R33 | The API lists of backup and task executions have no default limit. | `api/databases/backup_executions.go`, `api/tasks/show.go:124` | Decide on a limit, because it changes the API. | Confirmed |
 | R35 | The search for the last run of a cron expression goes back minute by minute: 2 ms for a monthly one, 70 ms for 29 February. | `internal/schedule/cron.go:278` | Low priority. Go back by day or month. | Confirmed |
 

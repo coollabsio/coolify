@@ -3,7 +3,6 @@ package vulnerabilities
 import (
 	"database/sql"
 	"net/http"
-	"slices"
 	"strings"
 
 	"app/internal/phpvalue"
@@ -27,11 +26,10 @@ func Markers(r *http.Request, db *sql.DB, team int64, environment string) (map[s
 		return nil, err
 	}
 	defer l.tx.Rollback()
-	all, err := l.resources("", "")
+	all, err := l.environmentResources(environment)
 	if err != nil {
 		return nil, err
 	}
-	all = slices.DeleteFunc(all, func(r *resource) bool { return environment != "" && r.environment != environment })
 	if err := l.owners(all, false); err != nil {
 		return nil, err
 	}
