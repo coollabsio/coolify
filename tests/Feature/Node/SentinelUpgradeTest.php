@@ -140,6 +140,7 @@ it('decides whether an upgrade is available', function (?string $running, bool $
 ]);
 
 it('stores the Sentinel version from a connected event', function () {
+    $this->freezeSecond();
     config()->set('constants.flux.internal_token', 'internal-secret');
     config()->set('constants.flux.public_url', 'http://flux:7443');
     config()->set('constants.flux.development_allow_plaintext', true);
