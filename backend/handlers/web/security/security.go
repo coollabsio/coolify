@@ -4,9 +4,11 @@ package security
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/clusternode"
 	"app/internal/dns"
 	"app/internal/inertia"
 	"app/internal/outbound"
@@ -24,6 +26,13 @@ func layout(c *webauth.Context) (inertia.Props, error) {
 	if c.Team.Admin() {
 		links = append(links, webform.Link{Label: "Cloud Tokens", Route: "security.cloud-tokens"}, webform.Link{Label: "Integration Tokens", Route: "security.integration-tokens"},
 			webform.Link{Label: "Cloud-Init Scripts", Route: "security.cloud-init-scripts"})
+		nodes, err := clusternode.Enabled(c)
+		if err != nil {
+			return nil, err
+		}
+		if nodes {
+			links = slices.Insert(links, len(links)-1, webform.Link{Label: "Registry Credentials", Route: "security.registry-credentials"})
+		}
 	}
 	items, err := webform.SearchItems(c, "Keys & Tokens", links)
 	return inertia.P("searchItems", items), err

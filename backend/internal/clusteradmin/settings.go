@@ -181,7 +181,7 @@ func SaveImageStorage(u *apiwrite.Unit, cluster *models.NodeCluster, in apiwrite
 			if credential == nil {
 				return false, invalidField("image_registry_credential_uuid", "Select a registry credential of this team.")
 			}
-			if registry := registryFromImage(text); credential.Registry != registry {
+			if registry := registrylogins.FromImage(text); credential.Registry != registry {
 				return false, invalidField("image_registry_credential_uuid", "This credential is for "+credential.Registry+", but the repository is in "+registry+".")
 			}
 			credentialID = credential.ID
@@ -198,17 +198,4 @@ func SaveImageStorage(u *apiwrite.Unit, cluster *models.NodeCluster, in apiwrite
 	}
 	changed := previous != nil && *previous != apiwrite.String(storage)
 	return changed, nil
-}
-
-// registryFromImage is DockerRegistryLogins::registryFromImage().
-func registryFromImage(image string) string {
-	image = strings.TrimSpace(image)
-	first, _, found := strings.Cut(image, "/")
-	if image == "" || !found {
-		return registrylogins.DockerHub
-	}
-	if strings.ContainsAny(first, ".:") || first == "localhost" {
-		return registrylogins.Normalize(first)
-	}
-	return registrylogins.DockerHub
 }

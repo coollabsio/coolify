@@ -36,9 +36,9 @@ func Normalize(key string) string {
 // Valid tells whether a normalized name is a registry host.
 func Valid(registry string) bool { return valid.MatchString(registry) }
 
-// fromImage follows the rule of Docker: the first path part is a registry
+// FromImage follows the rule of Docker: the first path part is a registry
 // only if it has a dot or a port, or is "localhost".
-func fromImage(image string) string {
+func FromImage(image string) string {
 	first, _, found := strings.Cut(phpvalue.Trim(image), "/")
 	if found && (strings.ContainsAny(first, ".:") || first == "localhost") {
 		return Normalize(first)

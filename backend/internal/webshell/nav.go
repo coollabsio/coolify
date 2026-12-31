@@ -1,6 +1,7 @@
 package webshell
 
 import (
+	"app/internal/clusternode"
 	"app/internal/inertia"
 	"app/internal/webauth"
 )
@@ -109,6 +110,12 @@ func navigationLinks(c *webauth.Context) ([]link, error) {
 			return nil, err
 		}
 	}
+	nodes := false
+	if wide && admin {
+		if nodes, err = clusternode.Enabled(c); err != nil {
+			return nil, err
+		}
+	}
 	weak := false
 	if wide {
 		if weak, err = weakKeys(c); err != nil {
@@ -172,6 +179,7 @@ func navigationLinks(c *webauth.Context) ([]link, error) {
 				{label: "API Tokens", icon: "code", route: "security.api-tokens", active: []string{"security/api-tokens"}},
 				{label: "Cloud Tokens", icon: "cloud", route: "security.cloud-tokens", active: []string{"security/cloud-tokens*"}, hidden: !wide || !admin, section: true},
 				{label: "Integration Tokens", icon: "network", route: "security.integration-tokens", active: []string{"security/integration-tokens"}, hidden: !wide || !admin},
+				{label: "Registry Credentials", icon: "keys", route: "security.registry-credentials", active: []string{"security/registry-credentials"}, hidden: !wide || !admin || !nodes},
 				{label: "Cloud-Init Scripts", icon: "file-content", route: "security.cloud-init-scripts", active: []string{"security/cloud-init-scripts*"}, hidden: !wide || !admin, section: true},
 			}},
 			{label: "Subscription", icon: "subscription", route: "subscription.show", active: []string{"subscription*"}, hidden: !wide || !admin || !c.Cloud()},

@@ -149,10 +149,6 @@ project.service.resource-operations.cluster.move-back
 project.service.resource-operations.cluster.stop-forwarding
 resource.cluster-metrics
 resource.cluster-move.status
-security.registry-credentials
-security.registry-credentials.destroy
-security.registry-credentials.store
-security.registry-credentials.update
 settings.advanced.flux-url
 settings.advanced.nodes
 settings.node-trust

@@ -27,7 +27,7 @@ func newUser(by *By, image, label, name, path, project, environment, uuid string
 	if project != "" {
 		link = by.URL("/project/" + project + "/environment/" + environment + "/" + path + "/" + uuid)
 	}
-	return User{fromImage(image), apiwrite.M("type", label, "name", name, "link", link)}
+	return User{FromImage(image), apiwrite.M("type", label, "name", name, "link", link)}
 }
 
 // users is DockerRegistryLogins::usersOf() without the builds.
