@@ -106,12 +106,18 @@ it('keeps the saved host directory with a warning until its storage entry is del
         ->and($owner()->fileStorages()->count())->toBe(0);
 })->with(['application', 'service']);
 
-it('keeps the saved named volume of a long-syntax volume without a source', function (string $kind) {
+it('warns how to switch from a saved named volume to anonymous volumes', function (string $kind) {
     ['parse' => $parse, 'owner' => $owner, 'uuid' => $uuid] = anonymousVolumeResource($kind, "      - type: volume\n        target: /data\n");
     $parse();
-    $owner()->persistentStorages()->create(['name' => "{$uuid}_", 'mount_path' => '/data']);
+    $storage = $owner()->persistentStorages()->create(['name' => "{$uuid}_", 'mount_path' => '/data']);
 
-    expect($parse()[0]['source'])->toBe("{$uuid}_");
+    expect($parse()[0]['source'])->toBe("{$uuid}_")
+        ->and(implode("\n", test()->warnings))->toContain("{$uuid}_", 'separate anonymous volumes', 'Persistent Storage', 'redeploy');
+
+    $storage->delete();
+
+    expect($parse())->toBe([['type' => 'volume', 'target' => '/data']])
+        ->and(test()->warnings)->toBe([]);
 })->with(['application', 'service']);
 
 it('refuses shell characters in a volume with only a container path', function (string $kind) {

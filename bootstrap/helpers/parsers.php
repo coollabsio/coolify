@@ -573,7 +573,13 @@ function useComposeAnonymousVolumeAsWritten(string|array $volume, string $uuid, 
         return false;
     }
     if (is_array($volume)) {
-        return ! $owner->persistentStorages()->where('name', "{$uuid}_")->exists();
+        $name = "{$uuid}_";
+        if (! $owner->persistentStorages()->where('name', $name)->exists()) {
+            return true;
+        }
+        $resource->addComposeVolumeWarning("Coolify keeps the shared volume {$name} to preserve its data. To use separate anonymous volumes, copy the data you need, delete the storage entry {$name} in Persistent Storage, and redeploy.");
+
+        return false;
     }
     if ($savedStorage === null) {
         return true;
