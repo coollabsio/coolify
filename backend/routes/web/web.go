@@ -333,6 +333,9 @@ func webProjectRoutes(app *webauth.App) {
 	app.Handle("project.resource.create.choose", create.Choose)
 	app.HandleSlow("project.resource.create.application", create.StoreApplication) // It can wait for a registry and a Node.
 	app.Handle("project.resource.create.cluster.choose", create.ChooseCluster)
+	app.HandleSlow("project.resource.create.cluster.application", create.StoreClusterApplication)
+	app.Handle("project.resource.create.cluster.repositories", create.ClusterRepositories)
+	app.Handle("project.resource.create.cluster.branches", create.ClusterBranches)
 	app.Handle("project.resource.create.static-archive.prepare-s3", create.PrepareArchive)
 	app.Handle("project.resource.create.public", create.CheckPublic)
 	app.Handle("project.resource.create.repositories", create.Repositories)

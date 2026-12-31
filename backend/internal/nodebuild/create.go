@@ -29,22 +29,21 @@ type Input struct {
 // MaxDockerfile is the size that Sentinel accepts.
 const MaxDockerfile = 131_072
 
+const wrongDockerfile = "The Dockerfile is empty, too large, or not text."
+
+func validDockerfile(content string) bool {
+	return strings.TrimSpace(content) != "" && len(content) <= MaxDockerfile && !strings.Contains(content, "\x00")
+}
+
 // Create stores an application that Coolify builds. It stays stopped until Deploy.
 //
 // The caller checks that the user may create resources in the environment. Errors for the user are a *workload.Refusal.
 func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, target workload.Input, source Input) (*models.NodeWorkload, error) {
 	columns, name := apiwrite.M("source_type", source.SourceType), "dockerfile"
-	directory := func(value string) any {
-		value = strings.Trim(value, " /")
-		if value == "." {
-			value = ""
-		}
-		return optional(value)
-	}
 	switch {
 	case source.SourceType == Inline:
-		if strings.TrimSpace(source.Dockerfile) == "" || len(source.Dockerfile) > MaxDockerfile || strings.Contains(source.Dockerfile, "\x00") {
-			return nil, refuse("The Dockerfile is empty, too large, or not text.")
+		if !validDockerfile(source.Dockerfile) {
+			return nil, refuse(wrongDockerfile)
 		}
 		columns.Set("dockerfile", source.Dockerfile)
 	case UsesGit(source.SourceType):
@@ -55,8 +54,8 @@ func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, target
 		if cluster == nil {
 			return nil, refuse("The environment or the cluster no longer exists.")
 		}
-		// This also asks the source for a credential, so a source that lost its access gives its reason now.
-		if _, err := credentialFor(ctx, s, cluster.TeamID, source.Source, source.Repository); err != nil {
+		// A missing access or branch shows now, and not in the first build.
+		if err := reachable(ctx, s, cluster.TeamID, GitSource{Repository: source.Repository, Branch: source.Branch, Source: source.Source}); err != nil {
 			return nil, err
 		}
 		address, err := repositoryURL(source.Repository)
@@ -68,7 +67,7 @@ func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, target
 		columns.Set("git_branch", source.Branch)
 		columns.Set("base_directory", directory(source.BaseDirectory))
 		if source.SourceType == Dockerfile {
-			columns.Set("dockerfile_location", optional(strings.TrimLeft(strings.TrimSpace(source.DockerfilePath), "/")))
+			columns.Set("dockerfile_location", filePath(source.DockerfilePath))
 		}
 		if source.SourceType == Static {
 			columns.Set("publish_directory", directory(source.PublishDirectory))

@@ -13,14 +13,23 @@ import (
 )
 
 var (
-	CreatePublic            = fromGit("", "")
-	CreatePrivateGithubApp  = fromGit("github_app_uuid", "GitHub App")
-	CreatePrivateGitlabApp  = fromGit("gitlab_app_uuid", "GitLab App")
-	CreatePrivateGiteaApp   = fromGit("gitea_app_uuid", "Gitea / Forgejo App")
-	CreatePrivateDeployKey  = fromGit("private_key_uuid", "Private key")
-	pathRules               = []any{"nullable", "string", "max:512", `regex:/^\/?[A-Za-z0-9._\/-]*$/`, `not_regex:/(^|\/)\.\.(\/|$)/`}
+	CreatePublic            = fromGit("", "", "")
+	CreatePrivateGithubApp  = fromGit("github-app", "github_app_uuid", "GitHub App")
+	CreatePrivateGitlabApp  = fromGit("gitlab-app", "gitlab_app_uuid", "GitLab App")
+	CreatePrivateGiteaApp   = fromGit("gitea-app", "gitea_app_uuid", "Gitea / Forgejo App")
+	CreatePrivateDeployKey  = fromGit("deploy-key", "private_key_uuid", "Private key")
 	providerRepositoryRules = []any{"required", "string", "max:1024", `regex:/^[a-zA-Z0-9\-_\.]+(\/[a-zA-Z0-9\-_\.]+)+$/`, `not_regex:/(^|\/)\.{1,2}(\/|$)/`}
 )
+
+// dockerfileOf reads a Dockerfile that is text or base64.
+func dockerfileOf(in apiwrite.Input) string {
+	dockerfile := in.Text("dockerfile")
+	compact := strings.Join(strings.Fields(dockerfile), "")
+	if decoded, err := base64.StdEncoding.DecodeString(compact); err == nil && len(decoded) > 0 && utf8.Valid(decoded) {
+		return string(decoded)
+	}
+	return dockerfile
+}
 
 // CreateDockerfile creates an application from a Dockerfile in the request, as text or base64.
 func CreateDockerfile(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -28,11 +37,7 @@ func CreateDockerfile(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	dockerfile := in.Text("dockerfile")
-	compact := strings.Join(strings.Fields(dockerfile), "")
-	if decoded, err := base64.StdEncoding.DecodeString(compact); err == nil && len(decoded) > 0 && utf8.Valid(decoded) {
-		dockerfile = string(decoded)
-	}
+	dockerfile := dockerfileOf(in)
 	return create(c, in, []apiwrite.FieldRules{apiwrite.F("dockerfile", "required|string")}, func(input workload.Input) (*models.NodeWorkload, error) {
 		return nodebuild.Create(c.Ctx, c.Acting(), clusternode.Link(), input, nodebuild.Input{SourceType: nodebuild.Inline, Dockerfile: dockerfile})
 	})
@@ -40,7 +45,7 @@ func CreateDockerfile(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // fromGit creates an application from a repository: a public one, or one that a Git source of the team opens. field has the UUID of
 // that source.
-func fromGit(field, label string) apiwrite.Handler {
+func fromGit(kind, field, label string) apiwrite.Handler {
 	return func(c *apiwrite.Call) (*apiwrite.Response, error) {
 		in, err := c.All()
 		if err != nil {
@@ -58,7 +63,7 @@ func fromGit(field, label string) apiwrite.Handler {
 			apiwrite.F("git_repository", repository...),
 			apiwrite.F("git_branch", "required", "string", "max:255", apiwrite.RuleFunc(apiwrite.GitBranch)),
 			apiwrite.F("build_pack", "required|in:railpack,static,dockerfile"),
-			apiwrite.F("base_directory", pathRules...), apiwrite.F("dockerfile_location", pathRules...), apiwrite.F("publish_directory", pathRules...),
+			apiwrite.F("base_directory", nodebuild.PathRules...), apiwrite.F("dockerfile_location", nodebuild.PathRules...), apiwrite.F("publish_directory", nodebuild.PathRules...),
 		}
 		if field != "" {
 			fields = append(fields, apiwrite.F(field, "required|string"))
@@ -70,56 +75,20 @@ func fromGit(field, label string) apiwrite.Handler {
 				if err := c.AuthorizeTeam("write", "You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages."); err != nil {
 					return nil, err
 				}
-				if err := privateSource(c, field, label, in.Text(field), &source); err != nil {
+				found, page, ok, err := nodebuild.FindSource(c.Ctx, c.P.TeamID, kind, "uuid", in.Text(field))
+				if err != nil {
 					return nil, err
+				}
+				if !ok {
+					return nil, apiwrite.NotFound(label)
+				}
+				if source.Source = found; page != "" {
+					source.Repository = strings.TrimRight(page, "/") + "/" + source.Repository
+				} else {
+					source.Repository = nodebuild.SSHURL(source.Repository)
 				}
 			}
 			return nodebuild.Create(c.Ctx, c.Acting(), clusternode.Link(), input, source)
 		})
 	}
-}
-
-// privateSource finds the Git source in the team of the token, or a system-wide one, and makes the full URL of the repository.
-// nodebuild checks that the source is connected.
-func privateSource(c *apiwrite.Call, field, label, uuid string, source *nodebuild.Input) error {
-	const usable = "uuid=$1 AND (team_id=$2 OR is_system_wide) AND NOT is_public"
-	missing := apiwrite.NotFound(label)
-	var page *string
-	switch field {
-	case "github_app_uuid":
-		app, err := models.First[models.GithubApp](c.Ctx, "", usable, uuid, c.P.TeamID)
-		if err != nil || app == nil {
-			return orMissing(err, missing)
-		}
-		source.Source.GithubApp, page = &app.ID, &app.HTMLURL
-	case "gitlab_app_uuid":
-		app, err := models.First[models.GitlabApp](c.Ctx, "", usable, uuid, c.P.TeamID)
-		if err != nil || app == nil {
-			return orMissing(err, missing)
-		}
-		source.Source.GitlabApp, page = &app.ID, &app.HTMLURL
-	case "gitea_app_uuid":
-		app, err := models.First[models.GiteaApp](c.Ctx, "", usable, uuid, c.P.TeamID)
-		if err != nil || app == nil {
-			return orMissing(err, missing)
-		}
-		source.Source.GiteaApp, page = &app.ID, &app.HTMLURL
-	default:
-		key, err := models.FirstOwned[models.PrivateKey](c.Ctx, c.P.TeamID, "", "uuid=$2", uuid)
-		if err != nil || key == nil {
-			return orMissing(err, missing)
-		}
-		source.Source.PrivateKey = &key.ID
-		source.Repository = nodebuild.SSHURL(source.Repository)
-		return nil
-	}
-	source.Repository = strings.TrimRight(*page, "/") + "/" + source.Repository
-	return nil
-}
-
-func orMissing(err, missing error) error {
-	if err != nil {
-		return err
-	}
-	return missing
 }

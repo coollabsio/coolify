@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/inertia"
+	"app/internal/nodebuild"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/models"
@@ -30,20 +31,43 @@ func (p *page) deployment(operation *models.NodeOperation) (inertia.Props, error
 	if node != nil {
 		server = node.Name
 	}
+	build, err := p.buildOf(revision)
+	if err != nil {
+		return nil, err
+	}
+	var step any
+	if build != nil {
+		if step, err = p.buildStep(build, false); err != nil {
+			return nil, err
+		}
+	}
 	label, badge := statusTexts(operation.Status)
-	return inertia.P("uuid", operation.UUID, "build", nil, "status", label, "deployStatus", label, "statusType", badge, "isActive", active(operation.Status),
-		"duration", p.took(operation), "deployStarted", true, "deployOpen", true, "deployNote", nil, "lines", logLines(operation, revision, server)), nil
+	return inertia.P("uuid", operation.UUID, "build", step, "status", label, "deployStatus", label, "statusType", badge, "isActive", active(operation.Status),
+		"duration", p.took(operation), "deployStarted", true, "deployOpen", true, "deployNote", nil, "lines", logLines(operation, revision, build, server)), nil
 }
 
-func logLines(operation *models.NodeOperation, revision *models.NodeWorkloadRevision, server string) []inertia.Props {
+func logLine(at time.Time, text string, wrong bool) inertia.Props {
+	return inertia.P("timestamp", at.UTC().Format("2006-Jan-02 15:04:05"), "line", text, "stderr", wrong)
+}
+
+func logLines(operation *models.NodeOperation, revision *models.NodeWorkloadRevision, build *models.NodeBuild, server string) []inertia.Props {
 	lines := []inertia.Props{}
 	add := func(at time.Time, text string, wrong bool) {
-		lines = append(lines, inertia.P("timestamp", at.UTC().Format("2006-Jan-02 15:04:05"), "line", text, "stderr", wrong))
+		lines = append(lines, logLine(at, text, wrong))
 	}
 	created, updated := moment(operation.CreatedAt), moment(operation.UpdatedAt)
 	add(created, "Deployment queued.", false)
 	if revision != nil {
 		add(created, fmt.Sprintf("Revision %s uses image %s.", revision.UUID, phpvalue.OrEmpty(revision.Image)), false)
+		switch {
+		case build == nil:
+		case !nodebuild.UsesGit(build.SourceType):
+			add(created, "The image was built from the Dockerfile of the application.", false)
+		case phpvalue.OrEmpty(build.CommitSha) != "":
+			add(created, fmt.Sprintf("The image was built from commit %s of branch %s.", *build.CommitSha, phpvalue.OrEmpty(build.GitBranch)), false)
+		default:
+			add(created, fmt.Sprintf("The image was built from branch %s.", phpvalue.OrEmpty(build.GitBranch)), false)
+		}
 	}
 	request, _ := operation.Request.Decode().(*apiwrite.Map)
 	switch apiwrite.String(request.Get("pull_policy")) {

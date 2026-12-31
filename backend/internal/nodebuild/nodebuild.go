@@ -150,10 +150,15 @@ func clusterOf(ctx context.Context, workload int64) (int64, error) {
 // The caller loads the build through its workload and checks clusternode.AllowsWorkload with the level Deploy.
 func Cancel(ctx context.Context, s *apiwrite.Service, id int64) (cancelled bool, err error) {
 	err = s.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		cancelled, err = end(u, id, Cancelled, "Cancelled by a user.")
+		cancelled, err = CancelIn(u, id)
 		return err
 	})
 	return cancelled, err
+}
+
+// CancelIn is Cancel in the transaction of the caller.
+func CancelIn(u *apiwrite.Unit, id int64) (cancelled bool, err error) {
+	return end(u, id, Cancelled, "Cancelled by a user.")
 }
 
 // end stores the final state, unless the build has one. The next builds can start then.

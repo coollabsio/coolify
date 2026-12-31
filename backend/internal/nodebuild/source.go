@@ -107,15 +107,11 @@ func credentialFor(ctx context.Context, s *apiwrite.Service, team int64, source 
 	case source.PrivateKey != nil && https:
 		return none, refuse("A deploy key needs an SSH repository URL.")
 	case source.PrivateKey != nil:
-		key, err := models.FirstOwned[models.PrivateKey](s.Context(ctx), team, "", "id=$2", *source.PrivateKey)
+		key, err := deployKey(s.Context(ctx), team, "id", *source.PrivateKey)
 		if err != nil {
 			return none, err
 		}
 		if key == nil {
-			return none, gone
-		}
-		// Key 0 is the key of the Coolify host.
-		if key.ID == 0 && os.Getenv("APP_ENV") != "local" {
 			return none, gone
 		}
 		opened, err := key.PrivateKey.Open(s.Crypt)
@@ -326,4 +322,44 @@ func git(ctx context.Context, client *outbound.Client, repository string, login 
 		hint += " Git said: " + clusternode.Limit(reason, 500)
 	}
 	return "", refuse("Coolify cannot read the repository. %s", hint)
+}
+
+// Label is the name of a source type for the user.
+func Label(sourceType string) string {
+	switch sourceType {
+	case Dockerfile:
+		return "Dockerfile"
+	case Railpack:
+		return "Railpack"
+	case Static:
+		return "Static"
+	case Inline:
+		return "Dockerfile without Git"
+	}
+	return "Docker image"
+}
+
+// WebURL is the page of a repository, without a login. It is "" when the address has no page.
+func WebURL(repository string) string {
+	repository = strings.TrimSpace(repository)
+	address, err := url.Parse(cmp.Or(gitsource.HTTPSURL(repository), repository))
+	if err != nil || address.Host == "" || address.Scheme != "http" && address.Scheme != "https" {
+		return ""
+	}
+	address.User = nil
+	return strings.TrimRight(strings.TrimSuffix(strings.TrimRight(address.String(), "/"), ".git"), "/")
+}
+
+var commitPattern = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
+
+// CommitURL is the page of the commit of a build, or "".
+func CommitURL(build *models.NodeBuild) string {
+	page := WebURL(text(build.GitRepository))
+	if page == "" || !commitPattern.MatchString(text(build.CommitSha)) {
+		return ""
+	}
+	if strings.Contains(page, "bitbucket") {
+		return page + "/commits/" + *build.CommitSha
+	}
+	return page + "/commit/" + *build.CommitSha
 }

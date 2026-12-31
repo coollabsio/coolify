@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/inertia"
+	"app/internal/nodebuild"
 	"app/internal/nodenetwork"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
@@ -25,6 +26,13 @@ func (p *page) general() (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
+	source, buildPacks := "image", []inertia.Props{}
+	switch {
+	case nodebuild.UsesGit(p.workload.SourceType):
+		source, buildPacks = "git", nodebuild.BuildPacks()
+	case nodebuild.Builds(p.workload):
+		source = "dockerfile"
+	}
 	details, err := p.details()
 	if err != nil {
 		return nil, err
@@ -39,8 +47,8 @@ func (p *page) general() (inertia.Props, error) {
 	}
 	return inertia.P("pollInterval", 10000, "canUpdate", update, "details", details,
 		"domains", inertia.P("primary", primary, "additional", max(0, len(hosts)-1), "href", p.link(domainsRoute)),
-		"internalHostname", phpvalue.OrNil(p.hostname()), "source", "image", "hasWatchPaths", false, "configuration", configuration,
-		"buildPackOptions", []any{}, "registryCredentialOptions", credentialOptions, "runtimeOptions", nil,
+		"internalHostname", phpvalue.OrNil(p.hostname()), "source", source, "hasWatchPaths", false, "configuration", configuration,
+		"buildPackOptions", buildPacks, "registryCredentialOptions", credentialOptions, "runtimeOptions", nil,
 		"urls", inertia.P("details", p.link("project.cluster-application.general.details"),
 			"configuration", p.link("project.cluster-application.general.configuration"), "runtimeOptions", "")), nil
 }
@@ -73,6 +81,9 @@ func (p *page) details() (inertia.Props, error) {
 }
 
 func (p *page) configuration() (inertia.Props, error) {
+	if nodebuild.Builds(p.workload) {
+		return p.buildConfiguration()
+	}
 	stored, err := workload.ReadConfiguration(p.unit, p.workload.ID)
 	if err != nil {
 		return nil, err
@@ -107,8 +118,11 @@ var SaveDetails = saved("Application updated.", (*page).details, func(p *page) e
 	return models.Update(p.unit.Ctx, workload, apiwrite.M("name", strings.TrimSpace(in.Text("name")), "description", phpvalue.OrNil(strings.TrimSpace(in.Text("description")))))
 })
 
-// SaveConfiguration saves the image, the registry credential and the start command.
+// SaveConfiguration saves how the application is built, or its image, and the start command.
 var SaveConfiguration = saved("Configuration saved. Redeploy to apply it.", (*page).configuration, func(p *page) error {
+	if nodebuild.Builds(p.workload) {
+		return p.saveBuildConfiguration()
+	}
 	in := p.Form()
 	if errs := in.Validate(nil, apiwrite.F("imageName", append([]any{"required"}, apiwrite.RulesOf("dockerImageNameRules()")[1:]...)...),
 		apiwrite.F("imageTag", apiwrite.RulesOf("dockerImageTagRules()")...), apiwrite.F("startCommand", "nullable", "string", "max:16384"),
@@ -118,6 +132,18 @@ var SaveConfiguration = saved("Configuration saved. Redeploy to apply it.", (*pa
 	command, err := workload.SplitCommand(in.Text("startCommand"))
 	if err != nil {
 		return webauth.Fail("startCommand", err.Error())
+	}
+	if len(command) == 0 {
+		// The form hides the command from a user without this level, so an empty value is no change.
+		if sensitive, err := p.may(clusternode.ReadSensitive); err != nil {
+			return err
+		} else if !sensitive {
+			stored, err := workload.ReadConfiguration(p.unit, p.workload.ID)
+			if err != nil {
+				return err
+			}
+			command = stored.Command
+		}
 	}
 	err = workload.SaveConfiguration(p.unit, p.workload.ID, workload.Configuration{
 		ImageName: strings.TrimSpace(in.Text("imageName")), ImageTag: strings.TrimSpace(in.Text("imageTag")), Command: command,
@@ -129,14 +155,7 @@ var SaveConfiguration = saved("Configuration saved. Redeploy to apply it.", (*pa
 	if err != nil {
 		return err
 	}
-	updated, err := models.First[models.NodeWorkload](p.unit.Ctx, "", "id=$1", p.workload.ID)
-	if err != nil {
-		return err
-	}
-	if updated != nil {
-		p.workload = updated
-	}
-	return nil
+	return p.reload()
 })
 
 // saved is the handler of a form. values are the stored values for the form.

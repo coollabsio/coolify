@@ -240,22 +240,22 @@ type browsed struct {
 	github *gitsource.Github
 	oauth  *gitsource.OAuth
 	groups string
+	source *apiwrite.Record
 }
 
-func browse(c *webauth.Context, in apiwrite.Input) (*browsed, error) {
+func browse(c *webauth.Context, provider string, id int64) (*browsed, error) {
 	if _, err := places.Find(c, false); err != nil {
 		return nil, err
 	}
 	b := &browsed{client: gitClient(c)}
-	provider := in.Text("provider")
-	var source *apiwrite.Record
 	err := c.Write(func(u *apiwrite.Unit) (err error) {
-		source, err = findSource(c, u, provider, apiwrite.Int(in.Get("app_id")))
+		b.source, err = findSource(c, u, provider, id)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
+	source := b.source
 	switch provider {
 	case "github":
 		b.github, err = b.client.Github(c, source.ID())
@@ -270,21 +270,33 @@ func browse(c *webauth.Context, in apiwrite.Input) (*browsed, error) {
 
 var providerRules = []apiwrite.FieldRules{apiwrite.F("provider", "required|string|in:github,gitlab,gitea"), apiwrite.F("app_id", "required|integer")}
 
+func (b *browsed) repositories(c *webauth.Context) ([]any, error) {
+	if b.github != nil {
+		return b.client.GithubRepositories(c, b.github)
+	}
+	return b.client.OAuthRepositories(c, b.oauth, b.groups)
+}
+
+func (b *browsed) branches(c *webauth.Context, in apiwrite.Input) ([]any, error) {
+	switch {
+	case b.github != nil:
+		return b.client.GithubBranches(c, b.github, in.Text("owner"), in.Text("repository"))
+	case b.oauth.Kind == "gitlab":
+		return b.client.OAuthBranches(c, b.oauth, strconv.FormatInt(apiwrite.Int(in.Get("repository_id")), 10))
+	}
+	return b.client.OAuthBranches(c, b.oauth, in.Text("path"))
+}
+
 func Repositories(c *webauth.Context) (*webauth.Response, error) {
 	in := c.Form()
 	if errs := in.Validate(nil, providerRules...); errs.Any() {
 		return nil, webauth.Errors(errs)
 	}
-	b, err := browse(c, in)
+	b, err := browse(c, in.Text("provider"), apiwrite.Int(in.Get("app_id")))
 	if err != nil {
 		return nil, err
 	}
-	var list []any
-	if b.github != nil {
-		list, err = b.client.GithubRepositories(c, b.github)
-	} else {
-		list, err = b.client.OAuthRepositories(c, b.oauth, b.groups)
-	}
+	list, err := b.repositories(c)
 	if err != nil {
 		return failedToast(c, webauth.Refusal(err.Error()), nil)
 	}
@@ -313,22 +325,20 @@ func Branches(c *webauth.Context) (*webauth.Response, error) {
 	if errs := in.Validate(nil, rules...); errs.Any() {
 		return nil, webauth.Errors(errs)
 	}
-	b, err := browse(c, in)
+	b, err := browse(c, in.Text("provider"), apiwrite.Int(in.Get("app_id")))
 	if err != nil {
 		return nil, err
 	}
-	var list []any
-	switch {
-	case b.github != nil && (apiwrite.Blank(in.Get("owner")) || apiwrite.Blank(in.Get("repository"))):
+	if b.github != nil && (apiwrite.Blank(in.Get("owner")) || apiwrite.Blank(in.Get("repository"))) {
 		const text = "Select a repository first."
 		return c.JSON(http.StatusUnprocessableEntity, inertia.P("errors", inertia.P("selected_repository_id", []string{text}), "toast", webshell.Toast("error", text)))
-	case b.github != nil:
-		list, err = b.client.GithubBranches(c, b.github, in.Text("owner"), in.Text("repository"))
-	case b.oauth.Kind == "gitlab":
-		list, err = b.client.OAuthBranches(c, b.oauth, strconv.FormatInt(apiwrite.Int(in.Get("repository_id")), 10))
-	default:
-		list, err = b.client.OAuthBranches(c, b.oauth, in.Text("path"))
 	}
+	return b.branchList(c, in)
+}
+
+// branchList has the names of the branches, and the one that the form selects.
+func (b *browsed) branchList(c *webauth.Context, in apiwrite.Input) (*webauth.Response, error) {
+	list, err := b.branches(c, in)
 	if err != nil {
 		return failedToast(c, webauth.Refusal(err.Error()), nil)
 	}

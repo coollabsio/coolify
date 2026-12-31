@@ -446,5 +446,5 @@ func (t Trail) Props(c *webauth.Context, u *apiwrite.Unit) (inertia.Props, error
 	}), nil
 }
 
-// ClusterApplication is the condition for the workloads that have pages: applications from a Docker image.
-const ClusterApplication = "node_stack_id IS NULL AND database_type IS NULL AND preview_of_id IS NULL AND source_type='image'"
+// ClusterApplication is the condition for the workloads that have pages: the applications outside of a stack.
+const ClusterApplication = "node_stack_id IS NULL AND database_type IS NULL AND preview_of_id IS NULL"

@@ -4920,7 +4920,7 @@
             "definition": {
                 "name": "manage_cluster_application",
                 "title": "Manage Cluster Application",
-                "description": "List or show cluster applications of the authenticated team, create one from a Docker image, change its image, registry credential, domains, proxy options, resource limits, published ports, environment variables, volumes and file mounts, deploy, stop, restart or delete one, or read its logs. Requires read ability for get and the list actions, write ability for the create, update and publish actions (instant_deploy also needs deploy), deploy ability for deploy, stop and restart, delete ability for the delete and remove actions, and read:sensitive ability for logs. Logs are redacted. Same validation and permissions as the REST API.",
+                "description": "List or show cluster applications of the authenticated team, create one from a Docker image, a Dockerfile or a Git repository, change its image, build settings, Git source, registry credential, domains, proxy options, resource limits, published ports, environment variables, volumes and file mounts, deploy, stop, restart or delete one, or read its logs. Requires read ability for get and the list actions, write ability for the create, update and publish actions (instant_deploy also needs deploy), deploy ability for deploy, stop and restart, delete ability for the delete and remove actions, and read:sensitive ability for logs. Logs are redacted. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Cluster Application",
                     "readOnlyHint": false,
@@ -4959,6 +4959,60 @@
                         }
                     ],
                     [
+                        "create_dockerfile",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/dockerfile",
+                            "ability": "write",
+                            "description": "create an application from a Dockerfile (data: the target fields, dockerfile as text or base64)"
+                        }
+                    ],
+                    [
+                        "create_public",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/public",
+                            "ability": "write",
+                            "description": "create an application from a public Git repository (data: the target fields, git_repository, git_branch, build_pack)"
+                        }
+                    ],
+                    [
+                        "create_private_github_app",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/private-github-app",
+                            "ability": "write",
+                            "description": "create an application from a private Git repository (data: the target fields, github_app_uuid, git_repository, git_branch, build_pack); needs write access on the whole team"
+                        }
+                    ],
+                    [
+                        "create_private_gitlab_app",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/private-gitlab-app",
+                            "ability": "write",
+                            "description": "create an application from a private Git repository (data: the target fields, gitlab_app_uuid, git_repository, git_branch, build_pack); needs write access on the whole team"
+                        }
+                    ],
+                    [
+                        "create_private_gitea_app",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/private-gitea-app",
+                            "ability": "write",
+                            "description": "create an application from a private Git repository (data: the target fields, gitea_app_uuid, git_repository, git_branch, build_pack); needs write access on the whole team"
+                        }
+                    ],
+                    [
+                        "create_private_deploy_key",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/private-deploy-key",
+                            "ability": "write",
+                            "description": "create an application from a private Git repository (data: the target fields, private_key_uuid, git_repository, git_branch, build_pack); needs write access on the whole team"
+                        }
+                    ],
+                    [
                         "deploy",
                         {
                             "method": "POST",
@@ -4982,7 +5036,7 @@
                             "method": "PATCH",
                             "path": "cluster-applications/{uuid}",
                             "ability": "write",
-                            "description": "change the name, the image, the registry credential, the start command or the automatic deployment; deploy applies the image and the command; a new registry credential needs write access on the whole team"
+                            "description": "change the name, the image, the build settings, the Git source, the registry credential, the start command or the automatic deployment; deploy applies the change; a new registry credential or Git source needs write access on the whole team"
                         }
                     ],
                     [
@@ -5164,7 +5218,7 @@
                 "params": [
                     [
                         "uuid",
-                        "Cluster application UUID (all actions except list and create_docker_image)."
+                        "Cluster application UUID (all actions except list and the create actions)."
                     ],
                     [
                         "port_uuid",
@@ -5179,7 +5233,78 @@
                         "Volume UUID for update_volume and delete_volume."
                     ]
                 ],
-                "data": "Request body for create_docker_image, same fields as the REST API: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, instant_deploy, docker_registry_image_name, docker_registry_image_tag. Request body for update_domains: domains (a list of URLs, which replaces the old list), force_https, www_redirect (both | www | non-www), permanent_redirect, and the options is_http_basic_auth_enabled, http_basic_auth_username, http_basic_auth_password, ingress_allowed_ips, ingress_request_headers, ingress_response_headers, is_gzip_enabled, is_stripprefix_enabled, is_sticky_session_enabled, sticky_session_cookie_name, sticky_session_max_age, is_maintenance_enabled, maintenance_page. update: name, description, internal_dns_name, docker_registry_image_name, docker_registry_image_tag, registry_credential_uuid (a registry credential of the team for the registry of the image, or null to remove it), start_command, is_auto_deploy_enabled, is_auto_cancel_queued_deployments_enabled, is_auto_cancel_building_deployments_enabled. create_env and update_env: key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment. update_files: file_mounts, a list of path, content and mode. delete: delete_volumes (default true). Query parameters for logs: lines, server_uuid, instance."
+                "data": "Request body, same fields as the REST API. Target fields of every create action: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, instant_deploy. create_docker_image: docker_registry_image_name, docker_registry_image_tag. Git create actions: git_repository (an https:// URL for a public repository, owner/name for a Git App), git_branch, build_pack (railpack | static | dockerfile), base_directory, dockerfile_location, publish_directory. Request body for update_domains: domains (a list of URLs, which replaces the old list), force_https, www_redirect (both | www | non-www), permanent_redirect, and the options is_http_basic_auth_enabled, http_basic_auth_username, http_basic_auth_password, ingress_allowed_ips, ingress_request_headers, ingress_response_headers, is_gzip_enabled, is_stripprefix_enabled, is_sticky_session_enabled, sticky_session_cookie_name, sticky_session_max_age, is_maintenance_enabled, maintenance_page. update: name, description, internal_dns_name, docker_registry_image_name, docker_registry_image_tag, registry_credential_uuid (a registry credential of the team for the registry of the image, or null to remove it), start_command, build_pack, base_directory, dockerfile_location, publish_directory, dockerfile, git_repository, git_branch, git_commit_sha (empty builds the newest commit), git_source (public | github-app | gitlab-app | gitea-app | deploy-key), git_source_uuid, is_auto_deploy_enabled, is_auto_cancel_queued_deployments_enabled, is_auto_cancel_building_deployments_enabled. create_env and update_env: key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment. update_files: file_mounts, a list of path, content and mode. delete: delete_volumes (default true). Query parameters for logs: lines, server_uuid, instance."
+            }
+        },
+        {
+            "definition": {
+                "name": "manage_registry_credential",
+                "title": "Manage Registry Credential",
+                "description": "List, get, add, update, or delete the registry logins that cluster applications of the authenticated team use for private images. Passwords are never returned. Only an admin or owner of the team can use it. Requires read ability for list/get, write ability for create/update, delete ability for delete. Same validation and permissions as the REST API.",
+                "annotations": {
+                    "title": "Manage Registry Credential",
+                    "readOnlyHint": false,
+                    "destructiveHint": true
+                }
+            },
+            "team_level": true,
+            "server_scope": false,
+            "rest": {
+                "actions": [
+                    [
+                        "list",
+                        {
+                            "method": "GET",
+                            "path": "registry-credentials",
+                            "ability": "read",
+                            "description": "registry credentials of the team (no passwords)"
+                        }
+                    ],
+                    [
+                        "get",
+                        {
+                            "method": "GET",
+                            "path": "registry-credentials/{uuid}",
+                            "ability": "read",
+                            "description": "one registry credential (no password)"
+                        }
+                    ],
+                    [
+                        "create",
+                        {
+                            "method": "POST",
+                            "path": "registry-credentials",
+                            "ability": "write",
+                            "description": "add a registry credential (data: name, registry, username, password)"
+                        }
+                    ],
+                    [
+                        "update",
+                        {
+                            "method": "PATCH",
+                            "path": "registry-credentials/{uuid}",
+                            "ability": "write",
+                            "description": "update a registry credential (data: name, registry, username, password)"
+                        }
+                    ],
+                    [
+                        "delete",
+                        {
+                            "method": "DELETE",
+                            "path": "registry-credentials/{uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete a registry credential that is not in use"
+                        }
+                    ]
+                ],
+                "params": [
+                    [
+                        "uuid",
+                        "Registry credential UUID (get, update, delete)."
+                    ]
+                ],
+                "data": "Request body, same fields as the REST API: name, registry (host, for example ghcr.io; Docker Hub is docker.io), username, password."
             }
         }
     ]

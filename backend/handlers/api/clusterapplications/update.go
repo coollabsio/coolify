@@ -5,6 +5,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/nodebuild"
+	"app/internal/phpvalue"
 	"app/internal/workload"
 	"app/models"
 )
@@ -23,9 +25,13 @@ var unsupportedUpdate = []string{
 	"custom_docker_run_options", "custom_labels", "is_gpu_enabled", "gpu_count", "gpu_device_ids",
 	"pre_deployment_command", "post_deployment_command", "deployment_command_timeout", "watch_paths",
 	"is_git_submodules_enabled", "is_git_lfs_enabled", "is_git_shallow_clone_enabled", "replicas", "selected_server_uuids",
-	"git_repository", "git_commit_sha", "git_source", "git_source_uuid", "git_branch", "build_pack", "base_directory",
-	"dockerfile_location", "publish_directory", "dockerfile",
 }
+
+var (
+	gitFields   = []string{"git_repository", "git_commit_sha", "git_source", "git_source_uuid"}
+	buildFields = []string{"build_pack", "base_directory", "dockerfile_location", "publish_directory", "dockerfile"}
+	imageFields = []string{"docker_registry_image_name", "docker_registry_image_tag", "registry_credential_uuid", "start_command"}
+)
 
 func hasAny(in apiwrite.Input, fields []string) bool {
 	for _, field := range fields {
@@ -36,7 +42,61 @@ func hasAny(in apiwrite.Input, fields []string) bool {
 	return false
 }
 
-// Update changes the settings of a cluster application from a Docker image.
+// updateGitSource saves the repository, the branch, the commit and the Git source. It reads the repository, so it ends the transaction
+// of the request first.
+func updateGitSource(c *apiwrite.Call, in apiwrite.Input, found *models.NodeWorkload) error {
+	if !nodebuild.UsesGit(found.SourceType) {
+		return apiwrite.FailMessage(422, "This application has no Git repository. Create a Git application instead.")
+	}
+	old := func(field string, stored *string) string {
+		if in.Has(field) {
+			return in.Text(field)
+		}
+		return phpvalue.OrEmpty(stored)
+	}
+	wanted := nodebuild.GitSource{Repository: old("git_repository", found.GitRepository), Branch: old("git_branch", found.GitBranch),
+		Commit: old("git_commit_sha", found.GitCommitSha), Source: nodebuild.SourceOf(found)}
+	if kind := in.Text("git_source"); kind == "public" {
+		wanted.Source = nodebuild.Source{}
+	} else if kind != "" {
+		source, _, ok, err := nodebuild.FindSource(c.Ctx, found.TeamID, kind, "uuid", in.Text("git_source_uuid"))
+		if err != nil {
+			return err
+		}
+		if !ok {
+			errs := apiwrite.NewErrors()
+			errs.Add("git_source_uuid", "No source of this kind with this UUID is available to the team.")
+			return apiwrite.Invalid(errs)
+		}
+		wanted.Source = source
+	}
+	c.SlowReply(slowTime)
+	if err := c.Commit(); err != nil {
+		return err
+	}
+	return actionError(nodebuild.SaveGitSource(c.Ctx, c.Acting(), found, wanted, c.P.Allows("write", "", "", "")))
+}
+
+// updateBuild saves the settings of the next build.
+func updateBuild(c *apiwrite.Call, in apiwrite.Input, found *models.NodeWorkload) error {
+	wanted, err := nodebuild.ReadSettings(c.Unit, found)
+	if err != nil {
+		return err
+	}
+	for field, value := range map[string]*string{"build_pack": &wanted.BuildPack, "base_directory": &wanted.BaseDirectory, "dockerfile_location": &wanted.DockerfileLocation,
+		"publish_directory": &wanted.PublishDirectory, "docker_registry_image_name": &wanted.PushImage, "docker_registry_image_tag": &wanted.PushTag,
+		"registry_credential_uuid": &wanted.RegistryCredentialUUID, "start_command": &wanted.StartCommand} {
+		if in.Has(field) {
+			*value = in.Text(field)
+		}
+	}
+	if in.Has("dockerfile") {
+		wanted.Dockerfile = dockerfileOf(in)
+	}
+	return actionError(nodebuild.SaveSettings(c.Unit, found.ID, wanted, c.P.Allows("write", "", "", "")))
+}
+
+// Update changes the settings of a cluster application.
 func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	found, err := find(c, clusternode.Write, isApplication)
 	if err != nil {
@@ -46,7 +106,11 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if hasAny(in, []string{"git_branch", "build_pack", "base_directory", "dockerfile_location", "publish_directory", "dockerfile"}) {
+	built := nodebuild.Builds(found)
+	if hasAny(in, gitFields) && !nodebuild.UsesGit(found.SourceType) {
+		return nil, apiwrite.FailMessage(422, "This application has no Git repository. Create a Git application instead.")
+	}
+	if !built && (hasAny(in, buildFields) || in.Has("git_branch")) {
 		return nil, apiwrite.FailMessage(422, "This application runs a Docker image. It has no Git or Dockerfile settings.")
 	}
 	if hasAny(in, unsupportedUpdate) {
@@ -64,9 +128,18 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		apiwrite.F("start_command", "string|nullable"), apiwrite.F("registry_credential_uuid", "string|nullable"),
 		apiwrite.F("is_auto_deploy_enabled", "boolean"), apiwrite.F("is_auto_cancel_queued_deployments_enabled", "boolean"),
 		apiwrite.F("is_auto_cancel_building_deployments_enabled", "boolean"),
+		apiwrite.F("git_source", "in:public,github-app,gitlab-app,gitea-app,deploy-key"), apiwrite.F("git_source_uuid", "string|nullable"),
+	}
+	for _, field := range append([]string{"git_repository", "git_branch", "build_pack", "dockerfile"}, "git_commit_sha", "base_directory", "dockerfile_location", "publish_directory") {
+		rules = append(rules, apiwrite.F(field, "string|nullable"))
 	}
 	if err := validate(in, updateFields, rules...); err != nil {
 		return nil, err
+	}
+	if hasAny(in, gitFields) || in.Has("git_branch") {
+		if err := updateGitSource(c, in, found); err != nil {
+			return nil, err
+		}
 	}
 	if in.Has("internal_dns_name") {
 		if _, err := workload.RenameDNS(c.Unit, found.ID, in.Text("internal_dns_name")); err != nil {
@@ -106,7 +179,12 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
-	if hasAny(in, []string{"docker_registry_image_name", "docker_registry_image_tag", "registry_credential_uuid", "start_command"}) {
+	if built && (hasAny(in, imageFields) || hasAny(in, buildFields)) {
+		if err := updateBuild(c, in, found); err != nil {
+			return nil, err
+		}
+	}
+	if !built && hasAny(in, imageFields) {
 		wanted, err := workload.ReadConfiguration(c.Unit, found.ID)
 		if err != nil {
 			return nil, err

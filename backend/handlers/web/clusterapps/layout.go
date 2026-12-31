@@ -11,6 +11,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/inertia"
+	"app/internal/nodebuild"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/workload"
@@ -100,26 +101,26 @@ func action(c *webauth.Context) (*webauth.Response, error) {
 	if !known && !deploys {
 		return nil, webauth.NotFound
 	}
-	var id int64
+	var loaded *page
 	var acting *apiwrite.Service
 	err := c.Write(func(u *apiwrite.Unit) error {
 		p, err := open(c, u, c.Params["uuid"])
 		if err != nil {
 			return err
 		}
-		id, acting = p.workload.ID, (&apiwrite.Call{Unit: u}).Acting()
+		loaded, acting = p, (&apiwrite.Call{Unit: u}).Acting()
 		return p.need(clusternode.Deploy)
 	})
 	if err != nil {
 		return nil, err
 	}
 	// An action asks the registry or changes each server on its own, so it runs outside the transaction above.
-	var deployment *workload.Deployment
+	var deployed *nodebuild.Deployed
 	var changed *workload.Changed
 	if deploys {
-		deployment, err = workload.Deploy(c, acting, clusternode.Link(), id, &c.User.ID)
+		deployed, err = nodebuild.Deploy(c, acting, clusternode.Link(), loaded.workload, loaded.access, &c.User.ID)
 	} else {
-		changed, err = change.run(c, acting, id, &c.User.ID)
+		changed, err = change.run(c, acting, loaded.workload.ID, &c.User.ID)
 	}
 	var refusal *workload.Refusal
 	if err != nil && !errors.As(err, &refusal) {
@@ -142,9 +143,11 @@ func action(c *webauth.Context) (*webauth.Response, error) {
 			for _, failure := range changed.Failures {
 				toasts = append(toasts, resources.Toast{Type: "error", Title: "Error", Text: phpvalue.EscapeHTML(failure)})
 			}
-		case deployment.Created:
-			data = data.With("redirect", p.link(deploymentRoute, "deployment_uuid", deployment.Operation.UUID))
-		case deployment.Queued:
+		case deployed.Build != nil:
+			data = data.With("redirect", p.link(buildRoute, "build_uuid", deployed.Build.UUID))
+		case deployed.Created:
+			data = data.With("redirect", p.link(deploymentRoute, "deployment_uuid", deployed.Operation.UUID))
+		case deployed.Queued:
 			toasts = append(toasts, resources.Toast{Type: "info", Title: "Info", Text: "Deployment queued. It starts after the running operation."})
 		default:
 			toasts = append(toasts, resources.Toast{Type: "info", Title: "Info", Text: "This application already has an active operation."})
@@ -160,7 +163,7 @@ func (p *page) layout(update, deploy bool) (inertia.Props, error) {
 	}
 	menu, search := p.menu()
 	at := []string{"type", kind, "uuid", p.workload.UUID}
-	return inertia.P("type", kind, "uuid", p.workload.UUID, "name", p.workload.Name, "kind", "application", "inStack", false, "hasGitSource", false,
+	return inertia.P("type", kind, "uuid", p.workload.UUID, "name", p.workload.Name, "kind", "application", "inStack", false, "hasGitSource", nodebuild.UsesGit(p.workload.SourceType),
 		"menu", inertia.P("label", "Cluster application sections", "starredMenu", kind, "backToStack", nil, "groups", menu),
 		"stackMenu", nil, "searchItems", search, "canDeploy", deploy, "canUpdate", update, "live", live, "move", nil,
 		"urls", inertia.P("status", p.Path("resource.layout.status", at...), "section", p.Path("resource.layout.section", at...),
@@ -185,19 +188,24 @@ func (p *page) menu() (groups, search []inertia.Props) {
 			"sections", append([]inertia.Props{}, cards...), "showSections", route != showRoute)
 	}
 	const settings, observe = "Settings", "Observe & troubleshoot"
+	first := []inertia.Props{
+		item(settings, showRoute, "General", "settings", p.route == showRoute,
+			card("details", "Application details"), card("access", "Access"), card("build", "Build & deploy"), card("container", "Container")),
+	}
+	if nodebuild.UsesGit(p.workload.SourceType) {
+		first = append(first, item(settings, gitRoute, "Git Source", "sources", p.route == gitRoute))
+	}
 	groups = []inertia.Props{
-		inertia.P("group", settings, "items", []inertia.Props{
-			item(settings, showRoute, "General", "settings", p.route == showRoute,
-				card("details", "Application details"), card("access", "Access"), card("build", "Build & deploy"), card("container", "Container")),
+		inertia.P("group", settings, "items", append(first,
 			item(settings, domainsRoute, "Domains", "globe", p.route == domainsRoute),
 			item(settings, portsRoute, "Published Ports", "network", p.route == portsRoute),
 			item(settings, envRoute, "Environment Variables", "variables", p.route == envRoute),
 			item(settings, storageRoute, "Persistent Storage", "storages", p.route == storageRoute),
 			item(settings, healthRoute, "Healthcheck", "feedback", p.route == healthRoute),
-		}),
+		)),
 		inertia.P("group", observe, "items", []inertia.Props{
 			item(observe, logsRoute, "Runtime Logs", "unordered-list", p.route == logsRoute),
-			item(observe, deploymentsRoute, "Deployment Logs", "time-back", p.route == deploymentsRoute || p.route == deploymentRoute),
+			item(observe, deploymentsRoute, "Deployment Logs", "time-back", p.route == deploymentsRoute || p.route == deploymentRoute || p.route == buildRoute),
 		}),
 		inertia.P("group", "Operations", "items", []inertia.Props{
 			item("Operations", limitsRoute, "Resource Limits", "cpu", p.route == limitsRoute,
@@ -232,6 +240,10 @@ func (p *page) live() (inertia.Props, error) {
 	var deploying any
 	if active != nil {
 		deploying = p.link(deploymentRoute, "deployment_uuid", active.UUID)
+	} else if build, err := models.First[models.NodeBuild](p.unit.Ctx, "id DESC", "node_workload_id=$1 AND status IN ('queued','running')", p.workload.ID); err != nil {
+		return nil, err
+	} else if build != nil {
+		deploying = p.link(buildRoute, "build_uuid", build.UUID)
 	}
 	pending, hash, err := workload.Pending(p.unit, p.workload)
 	if err != nil {

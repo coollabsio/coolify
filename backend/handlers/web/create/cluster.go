@@ -22,7 +22,6 @@ import (
 )
 
 const (
-	// dockerImage is the only type that Go creates on a cluster.
 	dockerImage           = "docker-image"
 	notOnClusters         = "Not available on clusters yet."
 	servicesNotOnClusters = "One-click services are not available on clusters yet."
@@ -110,7 +109,7 @@ func queryTarget(c *webauth.Context) string {
 
 // imageFlow has the targets of the form for a Docker image: the clusters, and the Docker server of the address. With Nodes off, the
 // form has no choice.
-func imageFlow(c *webauth.Context, u *apiwrite.Unit, p *places.Place) (any, error) {
+func imageFlow(c *webauth.Context, u *apiwrite.Unit, p *places.Place) (inertia.Props, error) {
 	value, destination := queryTarget(c), c.Query("destination")
 	if destination != "" && value == "" {
 		value = "destination:" + destination
@@ -193,7 +192,7 @@ func ChooseCluster(c *webauth.Context) (*webauth.Response, error) {
 	switch {
 	case at < 0:
 		return nil, webauth.NotFound
-	case in.Text("type") != dockerImage:
+	case in.Text("type") != dockerImage && !slices.Contains(clusterBuilds, in.Text("type")):
 		return refuse(notOnClusters)
 	case len(targets[at].nodes) == 0:
 		return refuse(targets[at].notReady())
@@ -202,7 +201,7 @@ func ChooseCluster(c *webauth.Context) (*webauth.Response, error) {
 	if kind == "node" {
 		name = "server"
 	}
-	return c.JSON(http.StatusOK, inertia.P("redirect", c.Path("project.resource.create", p.Params()...)+"?type="+dockerImage+"&"+name+"="+url.QueryEscape(uuid)))
+	return c.JSON(http.StatusOK, inertia.P("redirect", c.Path("project.resource.create", p.Params()...)+"?type="+in.Text("type")+"&"+name+"="+url.QueryEscape(uuid)))
 }
 
 // findTarget finds the cluster, and the server when the user selected one. Both belong to the team of the project.
@@ -231,32 +230,41 @@ func findTarget(ctx context.Context, team int64, target string) (cluster int64, 
 // onCluster creates an application from an image on a cluster. It asks the registry and can wait for a server, so it runs outside of
 // a transaction.
 func (f *applicationForm) onCluster(target, image, name string, values inertia.Props) (*webauth.Response, error) {
-	c := f.c
-	enabled, err := clusternode.Enabled(c)
+	input, err := f.clusterInput(target)
 	if err != nil {
 		return nil, err
+	}
+	input.Image, input.Name = image, name
+	created, err := workload.Create(f.c, f.c.Acting(), clusternode.Link(), input)
+	return f.onClusterDone(created, err, "imageName", values)
+}
+
+// clusterInput has the environment of the page and the target of the form, for a user who can create resources here.
+func (f *applicationForm) clusterInput(target string) (workload.Input, error) {
+	enabled, err := clusternode.Enabled(f.c)
+	if err != nil {
+		return workload.Input{}, err
 	}
 	if !enabled {
-		return nil, webauth.NotFound
+		return workload.Input{}, webauth.NotFound
 	}
-	p, err := creating(c)
-	if err != nil {
-		return nil, err
+	if f.place, err = creating(f.c); err != nil {
+		return workload.Input{}, err
 	}
-	cluster, node, err := findTarget(c, p.Team, target)
-	if err != nil {
-		return nil, err
-	}
-	created, err := workload.Create(c, c.Acting(), clusternode.Link(), workload.Input{EnvironmentID: p.Environment.ID, ClusterID: cluster, NodeID: node,
-		Image: image, Name: name, MayPlace: workload.MayPlace(p.Access)})
+	cluster, node, err := findTarget(f.c, f.place.Team, target)
+	return workload.Input{EnvironmentID: f.place.Environment.ID, ClusterID: cluster, NodeID: node, MayPlace: workload.MayPlace(f.place.Access)}, err
+}
+
+// onClusterDone gives the page of the new application, or the reason of a refusal below field.
+func (f *applicationForm) onClusterDone(created *models.NodeWorkload, err error, field string, values inertia.Props) (*webauth.Response, error) {
 	if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
 		errs := apiwrite.NewErrors()
-		errs.Add("imageName", refusal.Message)
+		errs.Add(field, refusal.Message)
 		return f.failed(errs, values)
 	}
 	if err != nil {
 		return nil, webauth.Translated(err)
 	}
-	f.location = c.RouteURL("project.cluster-application.show", append(p.Params(), "workload_uuid", created.UUID)...)
+	f.location = f.c.RouteURL("project.cluster-application.show", append(f.place.Params(), "workload_uuid", created.UUID)...)
 	return f.answer(nil)
 }

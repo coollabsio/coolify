@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/inertia"
+	"app/internal/nodebuild"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
@@ -36,6 +37,15 @@ func (p *page) deployments() (inertia.Props, error) {
 			return nil, err
 		}
 	}
+	if uuid := p.params["build_uuid"]; uuid != "" {
+		props, running, err := p.buildLog(uuid)
+		if err != nil {
+			return nil, err
+		}
+		if selected = props; running {
+			interval = 2000
+		}
+	}
 	history, err := p.history()
 	if err != nil {
 		return nil, err
@@ -53,8 +63,8 @@ func (p *page) deployments() (inertia.Props, error) {
 		"filterOptions", inertia.P("status", []inertia.Props{option("status:success", "Success"), option("status:failed", "Failed"),
 			option("status:active", "In progress"), option("status:other", "Cancelled or uncertain")}, "server", servers),
 		"selected", selected, "canDeploy", deploy,
-		// A rollback and a build do not exist here, so no row offers them.
-		"urls", inertia.P("rollback", "", "cancelBuild", "")), nil
+		// A rollback does not exist here, so no row offers it.
+		"urls", inertia.P("rollback", "", "cancelBuild", p.link("project.cluster-application.builds.cancel"))), nil
 }
 
 func (p *page) servers() ([]inertia.Props, error) {
@@ -72,14 +82,18 @@ func (p *page) servers() ([]inertia.Props, error) {
 	return out, nil
 }
 
-// The deployments, and what Sentinel did without one. $2 and $4 turn the filters by status and server on. A status filter or a
+// The deployments, the builds that no deployment uses, and what Sentinel did without a deployment. $2 and $4 turn the filters by status and server on. A status filter or a
 // search hides the events.
 const (
 	timeline = ` FROM (
  SELECT 'deployment' AS kind, o.id AS id, o.created_at AS at FROM node_operations o JOIN nodes n ON n.id=o.node_id
- LEFT JOIN node_workload_revisions r ON r.id=o.node_workload_revision_id
+ LEFT JOIN node_workload_revisions r ON r.id=o.node_workload_revision_id LEFT JOIN node_builds b ON b.node_workload_revision_id=r.id
  WHERE o.node_workload_id=$1 AND o.command_type='workload.deploy.v1' AND (NOT $2 OR o.status=ANY($3)) AND (NOT $4 OR n.uuid=ANY($5))
- AND ($6='' OR o.uuid LIKE $6 OR r.uuid LIKE $6 OR r.image LIKE $7 OR n.name LIKE $7)
+ AND ($6='' OR o.uuid LIKE $6 OR r.uuid LIKE $6 OR r.image LIKE $7 OR n.name LIKE $7 OR b.commit_sha LIKE $6 OR b.git_branch LIKE $7)
+ UNION ALL
+ SELECT 'build' AS kind, b.id AS id, b.created_at AS at FROM node_builds b
+ WHERE b.node_workload_id=$1 AND (NOT $2 OR b.status=ANY($3)) AND NOT $4 AND ($6='' OR b.uuid LIKE $6 OR b.commit_sha LIKE $6 OR b.git_branch LIKE $7)
+ AND NOT EXISTS (SELECT 1 FROM node_operations o WHERE o.node_workload_revision_id=b.node_workload_revision_id AND o.command_type='workload.deploy.v1')
  UNION ALL
  SELECT 'event' AS kind, e.id AS id, e.observed_at AS at FROM node_workload_events e JOIN nodes n ON n.id=e.node_id
  WHERE e.node_workload_id=$1 AND NOT $2 AND $6='' AND (NOT $4 OR n.uuid=ANY($5))) t`
@@ -134,11 +148,14 @@ func (p *page) history() (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	var operationIDs, eventIDs, nodeIDs, revisionIDs []int64
+	var operationIDs, eventIDs, buildIDs, nodeIDs, revisionIDs []int64
 	for _, e := range entries {
-		if e.Kind == "event" {
+		switch e.Kind {
+		case "event":
 			eventIDs = append(eventIDs, e.ID)
-		} else {
+		case "build":
+			buildIDs = append(buildIDs, e.ID)
+		default:
 			operationIDs = append(operationIDs, e.ID)
 		}
 	}
@@ -147,6 +164,10 @@ func (p *page) history() (inertia.Props, error) {
 		return nil, err
 	}
 	events, err := models.Related[models.NodeWorkloadEvent](p.unit.Ctx, eventIDs)
+	if err != nil {
+		return nil, err
+	}
+	builds, err := models.Related[models.NodeBuild](p.unit.Ctx, buildIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +200,19 @@ func (p *page) history() (inertia.Props, error) {
 	rows := []inertia.Props{}
 	for _, e := range entries {
 		if operation := operations[e.ID]; e.Kind == "deployment" && operation != nil {
-			rows = append(rows, p.deploymentRow(operation, nodes[operation.NodeID], revisionOf(operation.NodeWorkloadRevisionID)))
+			revision := revisionOf(operation.NodeWorkloadRevisionID)
+			build, err := p.buildOf(revision)
+			if err != nil {
+				return nil, err
+			}
+			rows = append(rows, p.deploymentRow(operation, nodes[operation.NodeID], revision, build))
+		}
+		if build := builds[e.ID]; e.Kind == "build" && build != nil {
+			row, err := p.buildRow(build)
+			if err != nil {
+				return nil, err
+			}
+			rows = append(rows, row)
 		}
 		if event := events[e.ID]; e.Kind == "event" && event != nil {
 			rows = append(rows, p.eventRow(event, nodes[event.NodeID], revisionOf(event.NodeWorkloadRevisionID)))
@@ -192,7 +225,7 @@ func (p *page) history() (inertia.Props, error) {
 	return inertia.P("rows", rows, "total", total, "currentPage", current, "lastPage", last, "from", from, "to", min(skip+len(rows), total)), nil
 }
 
-func (p *page) deploymentRow(operation *models.NodeOperation, node *models.Node, revision *models.NodeWorkloadRevision) inertia.Props {
+func (p *page) deploymentRow(operation *models.NodeOperation, node *models.Node, revision *models.NodeWorkloadRevision, build *models.NodeBuild) inertia.Props {
 	source := "Automatic"
 	if operation.RequestedByID != nil {
 		source = "Manual"
@@ -213,10 +246,17 @@ func (p *page) deploymentRow(operation *models.NodeOperation, node *models.Node,
 			title = title.(string) + "@" + digest
 		}
 	}
+	var commit any
+	if build != nil {
+		image, commit = sourceLabel(build), phpvalue.OrNil(nodebuild.CommitURL(build))
+		if sha := shortCommit(build); sha != nil {
+			short = sha
+		}
+	}
 	created := moment(operation.CreatedAt)
 	label, badge := statusTexts(operation.Status)
 	return inertia.P("kind", "deployment", "uuid", operation.UUID, "href", p.link(deploymentRoute, "deployment_uuid", operation.UUID), "status", label,
-		"statusType", badge, "source", source, "revision", short, "commitUrl", nil, "image", image, "imageTitle", title, "createdAt", phptime.DateTime(created),
+		"statusType", badge, "source", source, "revision", short, "commitUrl", commit, "image", image, "imageTitle", title, "createdAt", phptime.DateTime(created),
 		"duration", duration, "node", nodeName(node), "age", phptime.Short(created, p.unit.Now()), "rollbackDeploymentUuid", nil)
 }
 

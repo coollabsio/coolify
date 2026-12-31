@@ -34,8 +34,6 @@ project.cluster-application.backups.create-database
 project.cluster-application.backups.create-volume
 project.cluster-application.backup.show
 project.cluster-application.backup.toggle
-project.cluster-application.builds.cancel
-project.cluster-application.build.show
 project.cluster-application.database-import.check-s3
 project.cluster-application.database-import.check-server
 project.cluster-application.database-import.discard
@@ -66,8 +64,6 @@ project.cluster-application.general.ssl
 project.cluster-application.general.ssl.host-names
 project.cluster-application.general.ssl.regenerate
 project.cluster-application.general.ssl.regenerate-ca
-project.cluster-application.git-source
-project.cluster-application.git-source.save
 project.cluster-application.maintenance
 project.cluster-application.maintenance.reset
 project.cluster-application.maintenance.save
@@ -137,9 +133,6 @@ project.database.resource-operations.cluster.check
 project.database.resource-operations.cluster.move
 project.database.resource-operations.cluster.move-back
 project.database.resource-operations.cluster.stop-forwarding
-project.resource.create.cluster.application
-project.resource.create.cluster.branches
-project.resource.create.cluster.repositories
 project.resource.create.cluster.store
 project.service.resource-operations.cluster.check
 project.service.resource-operations.cluster.move

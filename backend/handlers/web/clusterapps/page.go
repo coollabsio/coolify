@@ -21,6 +21,7 @@ const (
 	showRoute        = "project.cluster-application.show"
 	deploymentsRoute = "project.cluster-application.deployments"
 	deploymentRoute  = "project.cluster-application.deployment.show"
+	buildRoute       = "project.cluster-application.build.show"
 	logsRoute        = "project.cluster-application.logs"
 	dangerRoute      = "project.cluster-application.danger"
 	domainsRoute     = "project.cluster-application.domains"
@@ -28,6 +29,7 @@ const (
 	envRoute         = "project.cluster-application.environment-variables"
 	storageRoute     = "project.cluster-application.storage"
 	healthRoute      = "project.cluster-application.healthcheck"
+	gitRoute         = "project.cluster-application.git-source"
 	limitsRoute      = "project.cluster-application.resource-limits"
 )
 
@@ -149,6 +151,7 @@ var sections = map[string]section{
 	showRoute:        {"General", "ClusterGeneral", (*page).general},
 	deploymentsRoute: {"Deployment Logs", "ClusterDeployments", (*page).deployments},
 	deploymentRoute:  {"Deployment", "ClusterDeployments", (*page).deployments},
+	buildRoute:       {"Build", "ClusterDeployments", (*page).deployments},
 	logsRoute:        {"Runtime Logs", "ClusterLogs", (*page).logs},
 	domainsRoute:     {"Domains", "ClusterDomains", (*page).domains},
 	dangerRoute:      {"Danger Zone", "ClusterDanger", (*page).danger},
@@ -156,6 +159,7 @@ var sections = map[string]section{
 	envRoute:         {"Environment Variables", "ClusterEnvironmentVariables", (*page).environmentVariables},
 	storageRoute:     {"Persistent Storage", "ClusterStorage", (*page).storage},
 	healthRoute:      {"Healthcheck", "HealthCheck", (*page).healthcheck},
+	gitRoute:         {"Git Source", "ClusterGitSource", (*page).gitSource},
 	limitsRoute:      {"Resource Limits", "ClusterResourceLimits", (*page).resources},
 }
 

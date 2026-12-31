@@ -114,6 +114,11 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	err = c.Write(func(u *apiwrite.Unit) error {
+		if slices.Contains(clusterBuilds, kind) && queryTarget(c) != "" && len(clusters) > 0 {
+			flow, err := clusterFlow(c, u, p, kind)
+			props = props.With("mode", "cluster-"+kind).With("flow", flow)
+			return err
+		}
 		if kind == dockerImage && queryTarget(c) != "" {
 			flow, err := imageFlow(c, u, p)
 			props = props.With("mode", kind).With("flow", flow)
@@ -173,7 +178,8 @@ func createProps(c *webauth.Context, p *places.Place) (inertia.Props, error) {
 	}
 	urls := inertia.Props{}
 	for _, route := range [][2]string{{"page", ""}, {"store", ".store"}, {"choose", ".choose"}, {"chooseCluster", ".cluster.choose"}, {"checkPublic", ".public"}, {"scan", ".scan"}, {"configPlan", ".config-plan"},
-		{"configCreate", ".config-create"}, {"repositories", ".repositories"}, {"branches", ".branches"}, {"storeApplication", ".application"}} {
+		{"configCreate", ".config-create"}, {"repositories", ".repositories"}, {"branches", ".branches"}, {"storeApplication", ".application"},
+		{"clusterRepositories", ".cluster.repositories"}, {"clusterBranches", ".cluster.branches"}, {"storeClusterApplication", ".cluster.application"}} {
 		urls = urls.With(route[0], c.Path("project.resource.create"+route[1], p.Params()...))
 	}
 	urls = urls.With("staticArchiveUpload", c.Path("upload.static-archive")).
@@ -236,9 +242,9 @@ func selectProps(c *webauth.Context, u *apiwrite.Unit, clusters []*clusterTarget
 			return nil, err
 		}
 	}
-	// No Git repository, Dockerfile or database runs on a cluster yet. The page tells that for a type outside of these lists.
+	// No database runs on a cluster yet. The page tells that for a type outside of these lists.
 	return inertia.P("servers", offered, "buildServers", builds, "onlyBuildServerAvailable", len(servers) == 0 && len(builders) > 0,
-		"clusters", clusterOptions(clusters), "clusterTypes", []string{}, "clusterDatabaseTypes", []string{}, "initialStep", step), nil
+		"clusters", clusterOptions(clusters), "clusterTypes", clusterBuilds, "clusterDatabaseTypes", []string{}, "initialStep", step), nil
 }
 
 // targetStep opens a link with a type on the step that selects the target. It is nil for an unknown type.
@@ -359,14 +365,17 @@ const (
 	devDockerfile = "FROM nginx\nEXPOSE 80\nCMD [\"nginx\", \"-g\", \"daemon off;\"]\n"
 )
 
+// devOnly is an example that a form starts with in development.
+func devOnly(c *webauth.Context, value string) string {
+	if c.App.Env == "local" {
+		return value
+	}
+	return ""
+}
+
 // flowProps are the values that an application form starts with.
 func flowProps(c *webauth.Context, u *apiwrite.Unit, p *places.Place, kind string) (any, error) {
-	dev := func(value string) string {
-		if c.App.Env == "local" {
-			return value
-		}
-		return ""
-	}
+	dev := func(value string) string { return devOnly(c, value) }
 	switch kind {
 	case dockerImage:
 		return imageFlow(c, u, p)

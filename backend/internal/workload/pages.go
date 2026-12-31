@@ -184,6 +184,29 @@ func SaveConfiguration(u *apiwrite.Unit, id int64, wanted Configuration, allowTe
 	if latest == nil {
 		return refuse("The application has no image to deploy.")
 	}
+	return revise(u, latest, image, wanted.Command)
+}
+
+// SaveCommand makes a new revision when the start command of an application changes. The caller holds the lock of the workload.
+func SaveCommand(u *apiwrite.Unit, workload *models.NodeWorkload, command []string) error {
+	latest, err := latestRevision(u.Ctx, workload.ID)
+	if err != nil {
+		return err
+	}
+	if latest == nil {
+		if len(command) > 0 {
+			return invalid("start_command", "Deploy the application once before you set a start command.")
+		}
+		return nil
+	}
+	if err := unsupported(u.Ctx, u.Crypt, workload); err != nil {
+		return err
+	}
+	return revise(u, latest, text(latest.Image), command)
+}
+
+// revise makes a revision with another image or command, unless both stay the same.
+func revise(u *apiwrite.Unit, latest *models.NodeWorkloadRevision, image string, command []string) error {
 	configuration, err := openMap(u.Crypt, &latest.Configuration)
 	if err != nil {
 		return err
@@ -201,19 +224,19 @@ func SaveConfiguration(u *apiwrite.Unit, id int64, wanted Configuration, allowTe
 	if newName, newTag := splitImage(image); name == newName && tag == newTag {
 		image = text(latest.Image)
 	}
-	if image == text(latest.Image) && slices.Equal(arguments(configuration), wanted.Command) {
+	if image == text(latest.Image) && slices.Equal(arguments(configuration), command) {
 		return nil
 	}
-	if len(wanted.Command) == 0 {
+	if len(command) == 0 {
 		configuration.Delete("command")
 	} else {
-		command := make([]any, len(wanted.Command))
-		for i, argument := range wanted.Command {
-			command[i] = argument
+		list := make([]any, len(command))
+		for i, argument := range command {
+			list[i] = argument
 		}
-		configuration.Set("command", command)
+		configuration.Set("command", list)
 	}
-	_, err = createRevision(u, id, image, configuration, environment, secrets)
+	_, err = createRevision(u, latest.NodeWorkloadID, image, configuration, environment, secrets)
 	return err
 }
 
