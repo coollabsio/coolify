@@ -306,7 +306,7 @@ class Change extends Component
             'client_id' => $this->clientId,
             'redirect_uri' => $this->redirectUri,
             'response_type' => 'code',
-            'scope' => 'api read_user read_repository',
+            'scope' => 'read_api read_user read_repository',
             'state' => $this->oauthState ??= $this->createOAuthState(),
         ]);
 

@@ -30,7 +30,6 @@ These are known problems, copied code and missing proof in `backend/` and in the
 | S9 | A limited member can attach an existing tag of the team that the member does not see. | `internal/tags/tags.go:17` | Fix or accept it. | Confirmed |
 | S10 | The import of a server does not check the Docker run options of a database. | `internal/databases/rules.go:47` | Fix or accept it. | Confirmed |
 | S11 | A build can use a variable that changed immediately after the approval check. | `internal/deploy/servers.go:95` | Fix or accept it. | Reported |
-| S12 | The GitLab connection asks for the wide scope `api`. | `resources/js/inertia/pages/Source/GitOAuth.svelte:99` | Find out if a smaller scope is sufficient. | Confirmed |
 | S14 | A member with an access grant can change the repository of an application and still use its deploy key. This is a decision, but `SECURITY.md` does not say it. | `SECURITY.md` | Add it to "Intended behavior". | Reported |
 
 ## Different rules in the API and on the pages

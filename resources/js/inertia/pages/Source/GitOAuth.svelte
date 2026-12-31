@@ -96,7 +96,7 @@
             step3Description: 'Authorize Coolify with your GitLab instance. The redirect URI must match the Callback URL configured in GitLab.',
             connect: 'Connect to GitLab',
             authorizePath: '/oauth/authorize',
-            scope: 'api read_user read_repository',
+            scope: 'read_api read_user read_repository',
         }
         : {
             app: 'Gitea / Forgejo App',
@@ -378,7 +378,7 @@
                         </li>
                         {#if kind === 'gitlab'}
                             <li>
-                                Enable scopes: <code class={codeClass}>api</code>,
+                                Enable scopes: <code class={codeClass}>read_api</code>,
                                 <code class={codeClass}>read_user</code>,
                                 <code class={codeClass}>read_repository</code>
                             </li>
