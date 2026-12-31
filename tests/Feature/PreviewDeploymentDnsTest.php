@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ApplicationDeploymentStatus;
+use App\Events\DnsRecordConfigurationFinished;
 use App\Jobs\ApplicationDeploymentJob;
 use App\Jobs\ConfigureDnsRecordJob;
 use App\Jobs\ReleaseManagedDnsRecordsJob;
@@ -13,6 +14,7 @@ use App\Models\DnsProviderZone;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\IntegrationToken;
+use App\Models\ManagedDnsRecord;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\Server;
@@ -21,8 +23,10 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Dns\CloudflareDnsProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Http\Client\Request;
 use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
@@ -186,6 +190,38 @@ test('a preview that is deleted before its queued dns job runs gets no record', 
     ))->handle(app(CloudflareDnsProvider::class));
 
     expect($this->records)->toBe([]);
+});
+
+test('a preview domain that is replaced before its queued dns job runs gets no record', function () {
+    $this->preview->update(['fqdn' => 'https://custom.example.com']);
+
+    (new ConfigureDnsRecordJob(
+        $this->team->id, DnsProviderZone::sole()->id, $this->preview->getMorphClass(), $this->preview->id, '7.app.example.com', '203.0.113.10',
+    ))->handle(app(CloudflareDnsProvider::class));
+
+    expect($this->records)->toBe([])
+        ->and(ManagedDnsRecord::count())->toBe(0);
+});
+
+test('a preview domain that is replaced while its dns record is created keeps no record', function () {
+    Event::fake([DnsRecordConfigurationFinished::class]);
+    $this->preview->update(['fqdn' => 'https://7.app.example.com']);
+    $created = [];
+    Event::listen(function (ResponseReceived $event) use (&$created): void {
+        if ($event->request->method() === 'POST') {
+            $created[] = $event->request->data()['name'];
+            $this->preview->update(['fqdn' => 'https://custom.example.com']);
+        }
+    });
+
+    (new ConfigureDnsRecordJob(
+        $this->team->id, DnsProviderZone::sole()->id, $this->preview->getMorphClass(), $this->preview->id, '7.app.example.com', '203.0.113.10',
+    ))->handle(app(CloudflareDnsProvider::class));
+
+    expect($created)->toBe(['7.app.example.com'])
+        ->and($this->records)->toBe([])
+        ->and(ManagedDnsRecord::count())->toBe(0);
+    Event::assertNotDispatched(DnsRecordConfigurationFinished::class);
 });
 
 test('generating a new preview domain removes the dns record of the replaced domain', function () {

@@ -63,6 +63,9 @@ class ConfigureDnsRecordJob implements ShouldQueue
             // The resource was deleted while the job waited, for example the preview of a closed pull request.
             return;
         }
+        if ($this->previewDroppedHostname($resource)) {
+            return;
+        }
 
         try {
             try {
@@ -102,7 +105,21 @@ class ConfigureDnsRecordJob implements ShouldQueue
             return;
         }
 
+        if ($this->previewDroppedHostname($resource)) {
+            // The domain changed before the record had its reference, so that change found no record to release.
+            app(ManagedDnsRecordCleanup::class)->queueReleaseOfRemovedHostnames($resource, [$this->hostname], $this->teamId);
+
+            return;
+        }
+
         $this->finished($zone, true, $message);
+    }
+
+    /** True when the domains of the preview changed after the job was queued and no longer include the hostname. */
+    private function previewDroppedHostname(?Model $resource): bool
+    {
+        return $resource instanceof ApplicationPreview
+            && app(ManagedDnsRecordCleanup::class)->removedHostnames($resource, [$this->hostname]) !== [];
     }
 
     /** @param  array{zone_id: int, record_id: string, current: string, proposed: string}|null  $conflict */
