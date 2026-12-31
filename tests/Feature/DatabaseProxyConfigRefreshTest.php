@@ -170,7 +170,7 @@ it('labels a new TCP proxy with the current configuration and removes the old on
 
     StartDatabaseProxy::run($this->database->fresh());
 
-    $script = collect($scripts)->first(fn (string $script) => str_contains($script, 'docker-compose.yaml pull'));
+    $script = implode("\n", $scripts);
     preg_match("/echo '([A-Za-z0-9+\/=]+)' \| base64 -d \| tee [^ ]+docker-compose\.yaml/", $script, $matches);
     $compose = Yaml::parse(base64_decode($matches[1]));
     $pull = strpos($script, 'docker-compose.yaml pull');
@@ -182,3 +182,34 @@ it('labels a new TCP proxy with the current configuration and removes the old on
         ->and($remove)->toBeGreaterThan($pull)
         ->and($up)->toBeGreaterThan($remove);
 });
+
+it('keeps a private port closed when a stale start runs after stop', function () {
+    fakeRemoteProcesses([]);
+    $stale = $this->database->fresh();
+    $this->database->update(['is_public' => false]);
+    StopDatabaseProxy::run($this->database);
+
+    StartDatabaseProxy::run($stale);
+
+    expect($this->database->fresh()->public_port)->toEqual(54321);
+    Process::assertDidntRun(fn ($process) => str_contains(remoteProcessScript($process), 'docker compose'));
+});
+
+it('does not publish a revoked port during the image pull', function (array $changes) {
+    $this->server->update(['user' => 'deploy']);
+    fakeRemoteProcesses([
+        '*docker-compose.yaml pull*' => function () use ($changes) {
+            $this->database->update($changes);
+
+            return Process::result();
+        },
+    ]);
+
+    StartDatabaseProxy::run($this->database->fresh());
+
+    expect($this->database->fresh()->only(array_keys($changes)))->toEqual($changes);
+    Process::assertDidntRun(fn ($process) => str_contains(remoteProcessScript($process), 'docker-compose.yaml up -d'));
+})->with([
+    'database became private' => [['is_public' => false]],
+    'public port changed' => [['public_port' => 54322]],
+]);

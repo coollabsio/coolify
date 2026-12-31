@@ -15,6 +15,7 @@ use App\Models\StandaloneRedis;
 use App\Notifications\Container\ContainerRestarted;
 use App\Support\ValidationPatterns;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Lorisleiva\Actions\Decorators\JobDecorator;
 use Symfony\Component\Yaml\Yaml;
@@ -53,7 +54,12 @@ class StartDatabaseProxy
     {
         // Without a public port there is nothing to publish. The server status checks run this for
         // every database marked public, so a row without a port must not fail them.
-        if (blank($database->public_port)) {
+        $publicDatabase = $database->newQuery()
+            ->whereKey($database->getKey())
+            ->where('is_public', true)
+            ->where('public_port', $database->public_port);
+
+        if (blank($database->public_port) || ! $publicDatabase->exists()) {
             return;
         }
 
@@ -163,10 +169,19 @@ class StartDatabaseProxy
                 "echo '{$dockercompose_base64}' | base64 -d | tee $configuration_dir/docker-compose.yaml > /dev/null",
                 // Pass -f so Compose uses only the file that Coolify wrote.
                 "docker compose --project-directory {$configuration_dir} -f {$configuration_dir}/docker-compose.yaml pull",
-                // Remove the old proxy only after the pull, so a failed pull keeps it running.
-                dockerRemoveCommand($proxyContainerName),
-                "docker compose --project-directory {$configuration_dir} -f {$configuration_dir}/docker-compose.yaml up -d",
             ], $server);
+
+            // Stop takes the same row lock. Keep it from the final visibility check through Compose startup.
+            DB::transaction(function () use ($publicDatabase, $server, $proxyContainerName, $configuration_dir) {
+                if (! $publicDatabase->lockForUpdate()->first(['id'])) {
+                    return;
+                }
+
+                instant_remote_process([
+                    dockerRemoveCommand($proxyContainerName),
+                    "docker compose --project-directory {$configuration_dir} -f {$configuration_dir}/docker-compose.yaml up -d",
+                ], $server);
+            });
         } catch (\RuntimeException $e) {
             if ($this->isNonTransientError($e->getMessage())) {
                 $database->update(['is_public' => false]);
