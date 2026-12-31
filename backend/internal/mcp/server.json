@@ -4920,7 +4920,7 @@
             "definition": {
                 "name": "manage_cluster_application",
                 "title": "Manage Cluster Application",
-                "description": "List or show cluster applications of the authenticated team, create one from a Docker image, a Dockerfile or a Git repository, change its image, build settings, Git source, registry credential, domains, proxy options, resource limits, published ports, environment variables, volumes, file mounts and volume backups, deploy, stop, restart, roll back or delete one, or read its logs. Requires read ability for get and the list actions, write ability for the create, update and publish actions (instant_deploy also needs deploy), deploy ability for deploy, stop, restart and rollback, delete ability for the delete and remove actions, and read:sensitive ability for logs. Logs are redacted. Same validation and permissions as the REST API.",
+                "description": "List or show cluster applications of the authenticated team, create one from a Docker image, a Dockerfile or a Git repository, change its image, build settings, Git source, registry credential, domains, proxy options, resource limits, published ports, environment variables, volumes, file mounts, volume backups and scheduled tasks, deploy, stop, restart, roll back or delete one, or read its logs. Requires read ability for get and the list actions, write ability for the create, update and publish actions (instant_deploy also needs deploy), deploy ability for deploy, stop, restart, rollback and running a scheduled task, delete ability for the delete and remove actions, and read:sensitive ability for logs. Logs are redacted. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Cluster Application",
                     "readOnlyHint": false,
@@ -5270,6 +5270,62 @@
                         }
                     ],
                     [
+                        "list_scheduled_tasks",
+                        {
+                            "method": "GET",
+                            "path": "cluster-applications/{uuid}/scheduled-tasks",
+                            "ability": "read",
+                            "description": "the scheduled tasks; the commands need read:sensitive ability"
+                        }
+                    ],
+                    [
+                        "list_scheduled_task_executions",
+                        {
+                            "method": "GET",
+                            "path": "cluster-applications/{uuid}/scheduled-tasks/{task_uuid}/executions",
+                            "ability": "read",
+                            "description": "the runs of a scheduled task, newest first; the output needs read:sensitive ability"
+                        }
+                    ],
+                    [
+                        "create_scheduled_task",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/{uuid}/scheduled-tasks",
+                            "ability": "write",
+                            "description": "create a scheduled task that runs a command in the container (data: name, command, frequency, timeout, use_shell, enabled); an enabled task also needs deploy ability"
+                        }
+                    ],
+                    [
+                        "update_scheduled_task",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-applications/{uuid}/scheduled-tasks/{task_uuid}",
+                            "ability": "write",
+                            "description": "change a scheduled task; fields that are not in data stay; an enabled task also needs deploy ability"
+                        }
+                    ],
+                    [
+                        "delete_scheduled_task",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-applications/{uuid}/scheduled-tasks/{task_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete the scheduled task and its runs"
+                        }
+                    ],
+                    [
+                        "execute_scheduled_task",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/{uuid}/scheduled-tasks/{task_uuid}/execute",
+                            "ability": "deploy",
+                            "confirm": true,
+                            "description": "run the scheduled task now"
+                        }
+                    ],
+                    [
                         "list_files",
                         {
                             "method": "GET",
@@ -5353,9 +5409,13 @@
                     [
                         "execution_uuid",
                         "UUID of the backup run for delete_volume_backup_execution."
+                    ],
+                    [
+                        "task_uuid",
+                        "Scheduled task UUID for update_scheduled_task, delete_scheduled_task, execute_scheduled_task and list_scheduled_task_executions."
                     ]
                 ],
-                "data": "Request body, same fields as the REST API. Target fields of every create action: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, instant_deploy. create_docker_image: docker_registry_image_name, docker_registry_image_tag. Git create actions: git_repository (an https:// URL for a public repository, owner/name for a Git App), git_branch, build_pack (railpack | static | dockerfile), base_directory, dockerfile_location, publish_directory. Request body for update_domains: domains (a list of URLs, which replaces the old list), force_https, www_redirect (both | www | non-www), permanent_redirect, and the options is_http_basic_auth_enabled, http_basic_auth_username, http_basic_auth_password, ingress_allowed_ips, ingress_request_headers, ingress_response_headers, is_gzip_enabled, is_stripprefix_enabled, is_sticky_session_enabled, sticky_session_cookie_name, sticky_session_max_age, is_maintenance_enabled, maintenance_page. update: name, description, internal_dns_name, docker_registry_image_name, docker_registry_image_tag, registry_credential_uuid (a registry credential of the team for the registry of the image, or null to remove it), start_command, build_pack, base_directory, dockerfile_location, publish_directory, dockerfile, git_repository, git_branch, git_commit_sha (empty builds the newest commit), git_source (public | github-app | gitlab-app | gitea-app | deploy-key), git_source_uuid, is_auto_deploy_enabled, is_auto_cancel_queued_deployments_enabled, is_auto_cancel_building_deployments_enabled, watch_paths (one glob for each line, ! excludes), is_git_submodules_enabled, is_git_lfs_enabled, is_git_shallow_clone_enabled. rollback: revision_uuid or deployment_uuid. create_env and update_env: key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment. update_files: file_mounts, a list of path, content and mode. delete: delete_volumes (default true). Query parameters for logs: lines, server_uuid, instance. Volume backups: create_volume_backup: volume_uuid, frequency, s3_storage_uuid. update_volume_backup: frequency, enabled, stop_during_backup, s3_storage_uuid, retention_amount_s3, retention_days_s3, retention_max_storage_s3, timeout, missing_backup_notification_days; stop_during_backup needs deploy ability; delete_s3 for delete_volume_backup."
+                "data": "Request body, same fields as the REST API. Target fields of every create action: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, instant_deploy. create_docker_image: docker_registry_image_name, docker_registry_image_tag. Git create actions: git_repository (an https:// URL for a public repository, owner/name for a Git App), git_branch, build_pack (railpack | static | dockerfile), base_directory, dockerfile_location, publish_directory. Request body for update_domains: domains (a list of URLs, which replaces the old list), force_https, www_redirect (both | www | non-www), permanent_redirect, and the options is_http_basic_auth_enabled, http_basic_auth_username, http_basic_auth_password, ingress_allowed_ips, ingress_request_headers, ingress_response_headers, is_gzip_enabled, is_stripprefix_enabled, is_sticky_session_enabled, sticky_session_cookie_name, sticky_session_max_age, is_maintenance_enabled, maintenance_page. update: name, description, internal_dns_name, docker_registry_image_name, docker_registry_image_tag, registry_credential_uuid (a registry credential of the team for the registry of the image, or null to remove it), start_command, build_pack, base_directory, dockerfile_location, publish_directory, dockerfile, git_repository, git_branch, git_commit_sha (empty builds the newest commit), git_source (public | github-app | gitlab-app | gitea-app | deploy-key), git_source_uuid, is_auto_deploy_enabled, is_auto_cancel_queued_deployments_enabled, is_auto_cancel_building_deployments_enabled, watch_paths (one glob for each line, ! excludes), is_git_submodules_enabled, is_git_lfs_enabled, is_git_shallow_clone_enabled. rollback: revision_uuid or deployment_uuid. create_env and update_env: key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment. update_files: file_mounts, a list of path, content and mode. delete: delete_volumes (default true). Query parameters for logs: lines, server_uuid, instance. Volume backups: create_volume_backup: volume_uuid, frequency, s3_storage_uuid. update_volume_backup: frequency, enabled, stop_during_backup, s3_storage_uuid, retention_amount_s3, retention_days_s3, retention_max_storage_s3, timeout, missing_backup_notification_days; stop_during_backup needs deploy ability; delete_s3 for delete_volume_backup. create_scheduled_task and update_scheduled_task: name, command, frequency (a cron expression or for example hourly), timeout (seconds, up to 36000), use_shell, enabled."
             }
         },
         {
@@ -5433,7 +5493,7 @@
             "definition": {
                 "name": "manage_cluster_database",
                 "title": "Manage Cluster Database",
-                "description": "List or show cluster databases of the authenticated team, create one for a database engine, change its name, description, image, credentials, SSL settings or internal DNS name, its configuration file and init scripts, resource limits, published ports, environment variables and volumes, deploy, start, stop, restart or delete one, read its logs, list its deployments, manage its dump backups and volume backups (list, create, update, run, delete, executions), and restore a backup from S3 or read an import. Requires read ability for the list, get, deployments, files, ports, envs, volumes, backup, volume backup and import state actions, write ability for the create, update, resources, files, ports, envs, volumes, backup and volume backup actions, deploy ability for deploy, start, stop, restart, backup runs, volume backup runs and imports, delete ability for the delete and remove actions, and read:sensitive ability for logs. Credentials, environment variable values, file contents and logs need read:sensitive. Same validation and permissions as the REST API.",
+                "description": "List or show cluster databases of the authenticated team, create one for a database engine, change its name, description, image, credentials, SSL settings or internal DNS name, its configuration file and init scripts, resource limits, published ports, environment variables and volumes, deploy, start, stop, restart or delete one, read its logs, list its deployments, manage its dump backups and volume backups (list, create, update, run, delete, executions) and its scheduled tasks, and restore a backup from S3 or read an import. Requires read ability for the list, get, deployments, files, ports, envs, volumes, backup, volume backup and import state actions, write ability for the create, update, resources, files, ports, envs, volumes, backup and volume backup actions, deploy ability for deploy, start, stop, restart, backup runs, volume backup runs, imports and running a scheduled task, delete ability for the delete and remove actions, and read:sensitive ability for logs. Credentials, environment variable values, file contents and logs need read:sensitive. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Cluster Database",
                     "readOnlyHint": false,
@@ -5832,6 +5892,62 @@
                         }
                     ],
                     [
+                        "list_scheduled_tasks",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases/{uuid}/scheduled-tasks",
+                            "ability": "read",
+                            "description": "the scheduled tasks; the commands need read:sensitive ability"
+                        }
+                    ],
+                    [
+                        "list_scheduled_task_executions",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases/{uuid}/scheduled-tasks/{task_uuid}/executions",
+                            "ability": "read",
+                            "description": "the runs of a scheduled task, newest first; the output needs read:sensitive ability"
+                        }
+                    ],
+                    [
+                        "create_scheduled_task",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{uuid}/scheduled-tasks",
+                            "ability": "write",
+                            "description": "create a scheduled task that runs a command in the container (data: name, command, frequency, timeout, use_shell, enabled); an enabled task also needs deploy ability"
+                        }
+                    ],
+                    [
+                        "update_scheduled_task",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-databases/{uuid}/scheduled-tasks/{task_uuid}",
+                            "ability": "write",
+                            "description": "change a scheduled task; fields that are not in data stay; an enabled task also needs deploy ability"
+                        }
+                    ],
+                    [
+                        "delete_scheduled_task",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-databases/{uuid}/scheduled-tasks/{task_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete the scheduled task and its runs"
+                        }
+                    ],
+                    [
+                        "execute_scheduled_task",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{uuid}/scheduled-tasks/{task_uuid}/execute",
+                            "ability": "deploy",
+                            "confirm": true,
+                            "description": "run the scheduled task now"
+                        }
+                    ],
+                    [
                         "create_import",
                         {
                             "method": "POST",
@@ -5883,16 +5999,20 @@
                     [
                         "import_id",
                         "Import ID for get_import."
+                    ],
+                    [
+                        "task_uuid",
+                        "Scheduled task UUID for update_scheduled_task, delete_scheduled_task, execute_scheduled_task and list_scheduled_task_executions."
                     ]
                 ],
-                "data": "Request body, same fields as the REST API. create: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, image, instant_deploy. update: name, description, internal_dns_name, image, credentials (keyed by credential name, for example POSTGRES_PASSWORD), enable_ssl, ssl_mode, ssl_host_names. update_resources: cpu_limit, cpu_reservation, memory_limit_mb, memory_reservation_mb; null removes a value. publish_port: container_port, host_port, protocol, source_cidrs. create_env and update_env: key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment. update_envs_bulk: data, a list of variables. create_volume and update_volume: name, mount_path. update_files: file_mounts (a list of path, content and mode), database_config, database_init_scripts (a list of filename and content). create_backup: frequency, s3_storage_uuid. update_backup: frequency, enabled, s3_storage_uuid, databases_to_backup, dump_all, database_backup_retention_amount_s3, database_backup_retention_days_s3, database_backup_retention_max_storage_s3, timeout, missing_backup_notification_days. create_volume_backup: volume_uuid, frequency, s3_storage_uuid. update_volume_backup: frequency, enabled, stop_during_backup, s3_storage_uuid, retention_amount_s3, retention_days_s3, retention_max_storage_s3, timeout, missing_backup_notification_days; stop_during_backup needs deploy ability. create_import: source=s3, s3_storage_uuid, path, dump_all. Query parameters for delete: delete_volumes (default true). Query parameters for delete_volume: delete_data. For delete_backup, delete_volume_backup and delete_volume: delete_s3 (where supported). For logs: lines, server_uuid, instance."
+                "data": "Request body, same fields as the REST API. create: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, image, instant_deploy. update: name, description, internal_dns_name, image, credentials (keyed by credential name, for example POSTGRES_PASSWORD), enable_ssl, ssl_mode, ssl_host_names. update_resources: cpu_limit, cpu_reservation, memory_limit_mb, memory_reservation_mb; null removes a value. publish_port: container_port, host_port, protocol, source_cidrs. create_env and update_env: key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment. update_envs_bulk: data, a list of variables. create_volume and update_volume: name, mount_path. update_files: file_mounts (a list of path, content and mode), database_config, database_init_scripts (a list of filename and content). create_backup: frequency, s3_storage_uuid. update_backup: frequency, enabled, s3_storage_uuid, databases_to_backup, dump_all, database_backup_retention_amount_s3, database_backup_retention_days_s3, database_backup_retention_max_storage_s3, timeout, missing_backup_notification_days. create_volume_backup: volume_uuid, frequency, s3_storage_uuid. update_volume_backup: frequency, enabled, stop_during_backup, s3_storage_uuid, retention_amount_s3, retention_days_s3, retention_max_storage_s3, timeout, missing_backup_notification_days; stop_during_backup needs deploy ability. create_import: source=s3, s3_storage_uuid, path, dump_all. Query parameters for delete: delete_volumes (default true). Query parameters for delete_volume: delete_data. For delete_backup, delete_volume_backup and delete_volume: delete_s3 (where supported). For logs: lines, server_uuid, instance. create_scheduled_task and update_scheduled_task: name, command, frequency (a cron expression or for example hourly), timeout (seconds, up to 36000), use_shell, enabled."
             }
         },
         {
             "definition": {
                 "name": "manage_cluster_stack",
                 "title": "Manage Cluster Stack",
-                "description": "List or show cluster stacks (Docker Compose stacks on the servers of a cluster) of the authenticated team, list their services, create one from a one-click template or a Git repository, change its name, DNS label, Compose file, Git options, environment variables, volumes and volume backups, deploy, stop, restart or delete one, or list its deployments. For the domains, resource limits, published ports and logs of one service, use manage_cluster_application with the UUID of the service. Requires read ability for get and the list actions, write ability for the create and update actions (instant_deploy also needs deploy), deploy ability for deploy, stop, restart and volume backup runs, and delete ability for the delete actions. The Compose file and environment variable values need read:sensitive. Same validation and permissions as the REST API.",
+                "description": "List or show cluster stacks (Docker Compose stacks on the servers of a cluster) of the authenticated team, list their services, create one from a one-click template or a Git repository, change its name, DNS label, Compose file, Git options, environment variables, volumes, volume backups and scheduled tasks, deploy, stop, restart or delete one, or list its deployments. For the domains, resource limits, published ports and logs of one service, use manage_cluster_application with the UUID of the service. Requires read ability for get and the list actions, write ability for the create and update actions (instant_deploy also needs deploy), deploy ability for deploy, stop, restart, volume backup runs and running a scheduled task, and delete ability for the delete actions. The Compose file and environment variable values need read:sensitive. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Cluster Stack",
                     "readOnlyHint": false,
@@ -6124,6 +6244,62 @@
                         }
                     ],
                     [
+                        "list_scheduled_tasks",
+                        {
+                            "method": "GET",
+                            "path": "cluster-stacks/{uuid}/scheduled-tasks",
+                            "ability": "read",
+                            "description": "the scheduled tasks of a service (data: service); the commands need read:sensitive ability"
+                        }
+                    ],
+                    [
+                        "list_scheduled_task_executions",
+                        {
+                            "method": "GET",
+                            "path": "cluster-stacks/{uuid}/scheduled-tasks/{task_uuid}/executions",
+                            "ability": "read",
+                            "description": "the runs of a scheduled task, newest first (data: service); the output needs read:sensitive ability"
+                        }
+                    ],
+                    [
+                        "create_scheduled_task",
+                        {
+                            "method": "POST",
+                            "path": "cluster-stacks/{uuid}/scheduled-tasks",
+                            "ability": "write",
+                            "description": "create a scheduled task that runs a command in the container (data: service, name, command, frequency, timeout, use_shell, enabled); an enabled task also needs deploy ability"
+                        }
+                    ],
+                    [
+                        "update_scheduled_task",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-stacks/{uuid}/scheduled-tasks/{task_uuid}",
+                            "ability": "write",
+                            "description": "change a scheduled task (data: service); fields that are not in data stay; an enabled task also needs deploy ability"
+                        }
+                    ],
+                    [
+                        "delete_scheduled_task",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-stacks/{uuid}/scheduled-tasks/{task_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete the scheduled task and its runs (data: service)"
+                        }
+                    ],
+                    [
+                        "execute_scheduled_task",
+                        {
+                            "method": "POST",
+                            "path": "cluster-stacks/{uuid}/scheduled-tasks/{task_uuid}/execute",
+                            "ability": "deploy",
+                            "confirm": true,
+                            "description": "run the scheduled task now (data: service)"
+                        }
+                    ],
+                    [
                         "stop",
                         {
                             "method": "POST",
@@ -6172,9 +6348,13 @@
                     [
                         "execution_uuid",
                         "UUID of the backup run for delete_volume_backup_execution."
+                    ],
+                    [
+                        "task_uuid",
+                        "Scheduled task UUID for update_scheduled_task, delete_scheduled_task, execute_scheduled_task and list_scheduled_task_executions."
                     ]
                 ],
-                "data": "Request body, same fields as the REST API. Target fields of the create actions: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, spread (true puts the services on several servers; only with cluster_uuid), instant_deploy. create_template: type. create_git: git_repository (an https:// URL for a public repository, owner/name for a Git App, an SSH URL for a private key), git_branch, base_directory, docker_compose_location (default /docker-compose.yaml), github_app_uuid, gitlab_app_uuid, gitea_app_uuid, private_key_uuid. update: name, dns_label (services are reachable at <service>.<dns_label>.coolify.internal), docker_compose_raw (plain text or base64; not for a stack from Git), and for a stack from Git is_git_submodules_enabled, is_git_lfs_enabled, is_git_shallow_clone_enabled, git_ssh_known_hosts (lines of known_hosts; empty trusts the next key of the Git server). service: the name of the service in the Compose file; required for every environment variable, volume and volume backup action except list_envs, list_volumes and the deletion of a shared volume. create_env and update_env: service, key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment. update_envs_bulk: service, data (a list of variables without service). create_volume and update_volume: service, name, mount_path. create_volume_backup: service, volume_uuid, frequency, s3_storage_uuid. update_volume_backup: service, frequency, enabled, stop_during_backup, s3_storage_uuid, retention_amount_s3, retention_days_s3, retention_max_storage_s3, timeout, missing_backup_notification_days; stop_during_backup needs deploy ability. delete: delete_volumes (default true). delete_volume: service, delete_data. delete_volume_backup and delete_volume_backup_execution: service, delete_s3."
+                "data": "Request body, same fields as the REST API. Target fields of the create actions: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, spread (true puts the services on several servers; only with cluster_uuid), instant_deploy. create_template: type. create_git: git_repository (an https:// URL for a public repository, owner/name for a Git App, an SSH URL for a private key), git_branch, base_directory, docker_compose_location (default /docker-compose.yaml), github_app_uuid, gitlab_app_uuid, gitea_app_uuid, private_key_uuid. update: name, dns_label (services are reachable at <service>.<dns_label>.coolify.internal), docker_compose_raw (plain text or base64; not for a stack from Git), and for a stack from Git is_git_submodules_enabled, is_git_lfs_enabled, is_git_shallow_clone_enabled, git_ssh_known_hosts (lines of known_hosts; empty trusts the next key of the Git server). service: the name of the service in the Compose file; required for every environment variable, volume, volume backup and scheduled task action except list_envs, list_volumes and the deletion of a shared volume. create_env and update_env: service, key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment. update_envs_bulk: service, data (a list of variables without service). create_volume and update_volume: service, name, mount_path. create_volume_backup: service, volume_uuid, frequency, s3_storage_uuid. update_volume_backup: service, frequency, enabled, stop_during_backup, s3_storage_uuid, retention_amount_s3, retention_days_s3, retention_max_storage_s3, timeout, missing_backup_notification_days; stop_during_backup needs deploy ability. delete: delete_volumes (default true). delete_volume: service, delete_data. delete_volume_backup and delete_volume_backup_execution: service, delete_s3. create_scheduled_task and update_scheduled_task: service, name, command, frequency (a cron expression or for example hourly), timeout (seconds, up to 36000), use_shell, enabled."
             }
         }
     ]

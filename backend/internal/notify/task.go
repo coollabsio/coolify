@@ -27,6 +27,10 @@ func (b *builder) task() task {
 	}
 	if t.about != nil {
 		t.url = t.about.page(b.base) + "/tasks/" + t.UUID
+	} else if id := t.NodeWorkloadID; id != nil {
+		if place := b.place(b.one("node_workload", "id=$1", *id)); place != nil {
+			t.url = place.page(b.base) + "/scheduled-tasks?task_uuid=" + t.UUID
+		}
 	}
 	return t
 }

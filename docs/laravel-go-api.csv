@@ -127,6 +127,12 @@ DELETE,/api/v1/cluster-applications/{uuid}/volume-backups/{backup_uuid},ClusterV
 POST,/api/v1/cluster-applications/{uuid}/volume-backups/{backup_uuid}/run,ClusterVolumesController::runBackup,305,yes,PHP,domain review,write and deploy
 GET,/api/v1/cluster-applications/{uuid}/volume-backups/{backup_uuid}/executions,ClusterVolumesController::backupExecutions,306,yes,PHP,domain review,read
 DELETE,/api/v1/cluster-applications/{uuid}/volume-backups/{backup_uuid}/executions/{execution_uuid},clusterapplications.DeleteVolumeBackupRun,,yes,Go,domain review,delete
+GET,/api/v1/cluster-applications/{uuid}/scheduled-tasks,ScheduledTasksController::clusterTasks,307,yes,PHP,domain review,read
+POST,/api/v1/cluster-applications/{uuid}/scheduled-tasks,ScheduledTasksController::createClusterTask,308,yes,PHP,domain review,write
+PATCH,/api/v1/cluster-applications/{uuid}/scheduled-tasks/{task_uuid},ScheduledTasksController::updateClusterTask,309,yes,PHP,domain review,write
+DELETE,/api/v1/cluster-applications/{uuid}/scheduled-tasks/{task_uuid},ScheduledTasksController::deleteClusterTask,310,yes,PHP,domain review,delete
+GET,/api/v1/cluster-applications/{uuid}/scheduled-tasks/{task_uuid}/executions,ScheduledTasksController::clusterTaskExecutions,311,yes,PHP,domain review,read
+POST,/api/v1/cluster-applications/{uuid}/scheduled-tasks/{task_uuid}/execute,ScheduledTasksController::executeClusterTask,312,yes,PHP,domain review,deploy
 GET,/api/v1/cluster-databases,ClusterDatabasesController::index,232,yes,PHP,domain review,read
 POST,/api/v1/cluster-databases/{engine},ClusterDatabasesController::store,234,yes,PHP,domain review,write
 GET,/api/v1/cluster-databases/{uuid},ClusterDatabasesController::show,233,yes,PHP,domain review,read
@@ -171,6 +177,12 @@ DELETE,/api/v1/cluster-databases/{uuid}/volume-backups/{backup_uuid},ClusterVolu
 POST,/api/v1/cluster-databases/{uuid}/volume-backups/{backup_uuid}/run,ClusterVolumesController::runBackup,305,yes,PHP,domain review,write and deploy
 GET,/api/v1/cluster-databases/{uuid}/volume-backups/{backup_uuid}/executions,ClusterVolumesController::backupExecutions,306,yes,PHP,domain review,read
 DELETE,/api/v1/cluster-databases/{uuid}/volume-backups/{backup_uuid}/executions/{execution_uuid},clusterapplications.DeleteVolumeBackupRun,,yes,Go,domain review,delete
+GET,/api/v1/cluster-databases/{uuid}/scheduled-tasks,ScheduledTasksController::clusterTasks,307,yes,PHP,domain review,read
+POST,/api/v1/cluster-databases/{uuid}/scheduled-tasks,ScheduledTasksController::createClusterTask,308,yes,PHP,domain review,write
+PATCH,/api/v1/cluster-databases/{uuid}/scheduled-tasks/{task_uuid},ScheduledTasksController::updateClusterTask,309,yes,PHP,domain review,write
+DELETE,/api/v1/cluster-databases/{uuid}/scheduled-tasks/{task_uuid},ScheduledTasksController::deleteClusterTask,310,yes,PHP,domain review,delete
+GET,/api/v1/cluster-databases/{uuid}/scheduled-tasks/{task_uuid}/executions,ScheduledTasksController::clusterTaskExecutions,311,yes,PHP,domain review,read
+POST,/api/v1/cluster-databases/{uuid}/scheduled-tasks/{task_uuid}/execute,ScheduledTasksController::executeClusterTask,312,yes,PHP,domain review,deploy
 GET,/api/v1/cluster-stacks/{uuid}/envs,ClusterEnvironmentVariablesController::index,257,yes,PHP,domain review,read
 POST,/api/v1/cluster-stacks/{uuid}/envs,ClusterEnvironmentVariablesController::store,266,yes,PHP,domain review,write
 PATCH,/api/v1/cluster-stacks/{uuid}/envs,ClusterEnvironmentVariablesController::update,275,yes,PHP,domain review,write
@@ -199,6 +211,12 @@ POST,/api/v1/cluster-stacks/{uuid}/deploy,ClusterStacksController::deploy,323,ye
 POST,/api/v1/cluster-stacks/{uuid}/start,ClusterStacksController::start,324,yes,PHP,domain review,deploy
 POST,/api/v1/cluster-stacks/{uuid}/stop,ClusterStacksController::stop,325,yes,PHP,domain review,deploy
 POST,/api/v1/cluster-stacks/{uuid}/restart,ClusterStacksController::restart,326,yes,PHP,domain review,deploy
+GET,/api/v1/cluster-stacks/{uuid}/scheduled-tasks,ScheduledTasksController::clusterTasks,307,yes,PHP,domain review,read
+POST,/api/v1/cluster-stacks/{uuid}/scheduled-tasks,ScheduledTasksController::createClusterTask,308,yes,PHP,domain review,write
+PATCH,/api/v1/cluster-stacks/{uuid}/scheduled-tasks/{task_uuid},ScheduledTasksController::updateClusterTask,309,yes,PHP,domain review,write
+DELETE,/api/v1/cluster-stacks/{uuid}/scheduled-tasks/{task_uuid},ScheduledTasksController::deleteClusterTask,310,yes,PHP,domain review,delete
+GET,/api/v1/cluster-stacks/{uuid}/scheduled-tasks/{task_uuid}/executions,ScheduledTasksController::clusterTaskExecutions,311,yes,PHP,domain review,read
+POST,/api/v1/cluster-stacks/{uuid}/scheduled-tasks/{task_uuid}/execute,ScheduledTasksController::executeClusterTask,312,yes,PHP,domain review,deploy
 GET,/api/v1/clusters,ClustersController::index,327,yes,PHP,domain review,read
 POST,/api/v1/clusters,ClustersController::store,329,yes,PHP,domain review,write
 GET,/api/v1/clusters/{uuid},ClustersController::show,328,yes,PHP,domain review,read

@@ -252,6 +252,7 @@ func (p *page) menu() (groups, search []inertia.Props) {
 			item(observe, deploymentsRoute, "Deployment Logs", "time-back", p.route == deploymentsRoute || p.route == deploymentRoute || p.route == buildRoute),
 		}),
 		inertia.P("group", automation, "items", []inertia.Props{
+			item(automation, scheduledTasksRoute, "Scheduled Tasks", "calendar", p.route == scheduledTasksRoute),
 			item(automation, webhooksRoute, "Webhooks", "webhook", p.route == webhooksRoute),
 			item(automation, backupsRoute, "Backups", "database", p.route == backupsRoute || p.route == backupRoute),
 		}),
@@ -297,6 +298,7 @@ func (p *page) databaseMenu() (groups, search []inertia.Props) {
 			item(observe, deploymentsRoute, "Deployment Logs", "time-back", p.route == deploymentsRoute || p.route == deploymentRoute || p.route == buildRoute),
 		}),
 		inertia.P("group", "Automation", "items", []inertia.Props{
+			item("Automation", scheduledTasksRoute, "Scheduled Tasks", "calendar", p.route == scheduledTasksRoute),
 			item("Automation", webhooksRoute, "Webhooks", "webhook", p.route == webhooksRoute),
 			item("Automation", backupsRoute, "Backups", "database", p.route == backupsRoute || p.route == backupRoute),
 		}),

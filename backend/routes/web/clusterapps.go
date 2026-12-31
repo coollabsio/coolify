@@ -99,12 +99,21 @@ func webClusterApplicationRoutes(app *webauth.App) {
 	app.Handle("project.cluster-application.resource-limits", clusterapps.Show)
 	app.Handle("project.cluster-application.resource-limits.save", clusterapps.SaveResources)
 
+	app.Handle("project.cluster-application.scheduled-tasks", clusterapps.Show)
+	app.Handle("project.cluster-application.scheduled-tasks.add", clusterapps.AddScheduledTask)
+	app.Handle("project.cluster-application.scheduled-tasks.update", clusterapps.UpdateScheduledTask)
+	app.Handle("project.cluster-application.scheduled-tasks.toggle", clusterapps.ToggleScheduledTask)
+	app.Handle("project.cluster-application.scheduled-tasks.execute", clusterapps.ExecuteScheduledTask)
+	app.Handle("project.cluster-application.scheduled-tasks.delete", clusterapps.DeleteScheduledTask)
+	app.Handle("project.cluster-application.scheduled-tasks.executions", clusterapps.ScheduledTaskExecutions)
+	app.Handle("project.cluster-application.scheduled-tasks.download", clusterapps.DownloadScheduledTaskLog)
+
 	app.Handle("project.cluster-application.tags", clusterapps.Show)
 	app.Handle("project.cluster-application.tags.add", clusterapps.AddTags)
 	app.Handle("project.cluster-application.tags.attach", clusterapps.AttachTag)
 	app.Handle("project.cluster-application.tags.detach", clusterapps.DetachTag)
 
-	for _, page := range []string{"show", "domains", "environment-variables", "storages", "backups", "logs", "webhooks", "deployments", "tags", "danger"} {
+	for _, page := range []string{"show", "domains", "environment-variables", "storages", "backups", "logs", "webhooks", "deployments", "scheduled-tasks", "tags", "danger"} {
 		app.Handle("project.cluster-stack."+page, clusterapps.ShowStack)
 	}
 	app.Handle("project.cluster-stack.general.name", clusterapps.SaveStackName)

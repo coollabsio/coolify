@@ -54,14 +54,6 @@ project.cluster-application.previews.template
 project.cluster-application.resource-operations
 project.cluster-application.resource-operations.clone
 project.cluster-application.resource-operations.move
-project.cluster-application.scheduled-tasks
-project.cluster-application.scheduled-tasks.add
-project.cluster-application.scheduled-tasks.delete
-project.cluster-application.scheduled-tasks.download
-project.cluster-application.scheduled-tasks.execute
-project.cluster-application.scheduled-tasks.executions
-project.cluster-application.scheduled-tasks.toggle
-project.cluster-application.scheduled-tasks.update
 project.cluster-application.servers
 project.cluster-application.servers.failover
 project.cluster-application.servers.load-balancer
@@ -71,7 +63,6 @@ project.cluster-stack.general.failover
 project.cluster-stack.resource-operations
 project.cluster-stack.resource-operations.clone
 project.cluster-stack.resource-operations.move
-project.cluster-stack.scheduled-tasks
 project.cluster-stack.terminal
 project.database.resource-operations.cluster.check
 project.database.resource-operations.cluster.move

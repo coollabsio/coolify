@@ -130,7 +130,6 @@ type taskRun struct {
 	redact    taskRedactor
 	team      *int64
 	execution int64
-	output    *string
 }
 
 func (t *taskRecord) runJob(ctx context.Context, d *live.Deps) error {
@@ -154,14 +153,10 @@ func (t *taskRecord) runJob(ctx context.Context, d *live.Deps) error {
 		return ctx.Err()
 	}
 	if err != nil {
-		message := redact(err.Error())
-		if run.output != nil {
-			message = *run.output
-		}
-		if updateErr := run.update(ctx, apiwrite.M("status", "failed", "message", message)); updateErr != nil {
+		err = errors.New(redact(err.Error()))
+		if updateErr := run.update(ctx, apiwrite.M("status", "failed", "message", err.Error())); updateErr != nil {
 			return updateErr
 		}
-		err = errors.New(redact(err.Error()))
 	} else if t.occurrence != nil {
 		if completeErr := deliveries.Complete(ctx, *t.occurrence, live.ID(ctx)); completeErr != nil {
 			return completeErr
@@ -247,7 +242,6 @@ func (r *taskRun) run(ctx context.Context) error {
 		raw += "\n\n[... Output truncated at 1MB limit ...]"
 	}
 	text := r.redact(raw)
-	r.output = &text
 	if result.exitCode != nil && *result.exitCode == 0 && !result.timedOut {
 		if err := r.update(ctx, apiwrite.M("status", "success", "message", text)); err != nil {
 			return err

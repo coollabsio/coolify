@@ -222,6 +222,7 @@ var sections = map[string]section[*page]{
 	backupsRoute:     {"Backups", "ClusterBackups", (*page).backups},
 	backupRoute:      {"Backups", "ClusterBackups", (*page).backups},
 
+	scheduledTasksRoute: {"Scheduled Tasks", "ScheduledTasks", (*page).scheduledTasks},
 	tagApplicationRoute: {"Tags", "Tags", (*page).tags},
 }
 

@@ -16,6 +16,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/nodetask"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/remote"
@@ -98,6 +99,9 @@ func loadTask(ctx context.Context, d *live.Deps, raw json.RawMessage) (*task, oc
 }
 
 func scheduledTask(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
+	if handled, err := nodetask.RunIfWorkload(ctx, d, raw); err != nil || handled {
+		return err
+	}
 	t, due, err := loadTask(ctx, d, raw)
 	if err != nil {
 		return err
@@ -466,6 +470,9 @@ func (t *task) recordFailure(ctx context.Context, d *live.Deps) (disabled bool, 
 }
 
 func scheduledTaskFailed(ctx context.Context, d *live.Deps, raw json.RawMessage, cause error) error {
+	if handled, err := nodetask.FailedIfWorkload(ctx, d, raw, cause); err != nil || handled {
+		return err
+	}
 	t, due, err := loadTask(ctx, d, raw)
 	if errors.Is(err, live.ErrMissingModel) {
 		return nil

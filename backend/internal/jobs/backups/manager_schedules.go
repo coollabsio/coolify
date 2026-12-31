@@ -64,8 +64,10 @@ var backupsSQL = `SELECT b.id, b.frequency, b.database_type, b.database_id,
 	LEFT JOIN node_workloads n ON b.database_type = 'App\Models\NodeWorkload' AND n.id = b.database_id
 	WHERE b.enabled AND ($1::bigint IS NULL OR b.id > $1) ORDER BY b.id LIMIT $2`
 
-var tasksSQL = `SELECT t.id, t.frequency, '', 0, a.id IS NOT NULL OR s.id IS NOT NULL, r.server, a.status, s.uuid, 0, false
+var tasksSQL = `SELECT t.id, t.frequency, CASE WHEN t.node_workload_id IS NOT NULL THEN 'App\Models\NodeWorkload' ELSE '' END, COALESCE(t.node_workload_id, 0),
+		a.id IS NOT NULL OR s.id IS NOT NULL OR n.id IS NOT NULL, r.server, a.status, s.uuid, t.team_id, false
 	FROM scheduled_tasks t LEFT JOIN applications a ON a.id = t.application_id AND a.deleted_at IS NULL LEFT JOIN services s ON s.id = t.service_id AND s.deleted_at IS NULL
+	LEFT JOIN node_workloads n ON n.id = t.node_workload_id
 	LEFT JOIN (` + resourcesSQL + `) r ON r.class = CASE WHEN a.id IS NOT NULL THEN 'App\Models\Application' ELSE 'App\Models\Service' END AND r.id = COALESCE(a.id, s.id)
 	WHERE t.enabled AND ($1::bigint IS NULL OR t.id > $1) ORDER BY t.id LIMIT $2`
 
@@ -94,16 +96,11 @@ func (m *manager) backupsAndTasks(ctx context.Context) error {
 		if n := len(tasks); n > 0 {
 			lastTask = &tasks[n-1].id
 		}
-		var nodeBackups, localBackups []*scheduled
-		for _, backup := range backups {
-			if backup.kind == `App\Models\NodeWorkload` {
-				nodeBackups = append(nodeBackups, backup)
-			} else {
-				localBackups = append(localBackups, backup)
-			}
-		}
+		nodeBackups, localBackups := split(backups)
+		nodeTasks, localTasks := split(tasks)
 		m.nodeDatabaseSchedules(ctx, nodeBackups)
-		dueBackups, dueTasks := m.dueSchedules(ctx, "backup", localBackups, m.removeBackup), m.dueSchedules(ctx, "task", tasks, m.removeTask)
+		m.nodeTaskSchedules(ctx, nodeTasks)
+		dueBackups, dueTasks := m.dueSchedules(ctx, "backup", localBackups, m.removeBackup), m.dueSchedules(ctx, "task", localTasks, m.removeTask)
 		for i := range max(len(dueBackups), len(dueTasks)) {
 			if i < len(dueBackups) {
 				m.each("backup", dueBackups[i], func(b *scheduled) error {
@@ -118,6 +115,18 @@ func (m *manager) backupsAndTasks(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+}
+
+// split separates the schedules of cluster resources.
+func split(list []*scheduled) (node, local []*scheduled) {
+	for _, s := range list {
+		if s.kind == `App\Models\NodeWorkload` {
+			node = append(node, s)
+		} else {
+			local = append(local, s)
+		}
+	}
+	return node, local
 }
 
 func (m *manager) each(kind string, s *scheduled, run func(*scheduled) error) {

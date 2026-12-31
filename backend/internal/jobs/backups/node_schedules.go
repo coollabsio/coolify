@@ -5,9 +5,13 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/clusternode"
 	"app/internal/nodebackup"
+	"app/internal/nodetask"
 	wk "app/internal/workload"
 	"app/models"
+
+	"github.com/coollabsio/sentinel/protocol"
 )
 
 func (m *manager) instanceZone(ctx context.Context) *time.Location {
@@ -83,6 +87,54 @@ func (m *manager) nodeDatabaseSchedule(ctx context.Context, b *scheduled) error 
 	}
 	target := &target{zone: m.instanceZone(ctx)}
 	return m.start(ctx, occurrenceOf("scheduled-backup", "database-backup", b.frequency, b.id, target), reason)
+}
+
+func (m *manager) nodeTaskSchedules(ctx context.Context, list []*scheduled) {
+	for _, t := range list {
+		m.each("task", t, func(t *scheduled) error { return m.nodeTaskSchedule(ctx, t) })
+	}
+}
+
+func (m *manager) nodeTaskSchedule(ctx context.Context, t *scheduled) error {
+	read := m.Write.Context(ctx)
+	workload, err := models.First[models.NodeWorkload](read, "", "id=$1", t.resource)
+	if err != nil {
+		return err
+	}
+	if workload == nil {
+		return m.removeTask(ctx, t)
+	}
+	enabled, err := clusternode.Enabled(read)
+	if err != nil {
+		return err
+	}
+	node, _, err := nodetask.RunningContainer(read, workload)
+	if err != nil {
+		return err
+	}
+	reason := ""
+	switch {
+	case !enabled:
+		reason = "nodes_disabled"
+	case node == nil:
+		reason = "application_not_running"
+	case !node.IsReachable:
+		reason = "node_offline"
+	default:
+		if supported, _ := clusternode.Supports(node, protocol.CapabilityWorkloadExec); !supported {
+			reason = "node_capability_missing"
+		}
+	}
+	if reason == "" {
+		paid, err := m.teamPaid(ctx, t.team)
+		if err != nil {
+			return err
+		}
+		if !paid {
+			reason = "subscription_unpaid"
+		}
+	}
+	return m.start(ctx, occurrenceOf("scheduled-task", "scheduled-task", t.frequency, t.id, &target{zone: m.instanceZone(ctx)}), reason)
 }
 
 func (m *manager) nodeVolumeSchedule(ctx context.Context, b *scheduled) error {

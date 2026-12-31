@@ -129,4 +129,15 @@ func clusterApplicationRoutes(r *api.Router) {
 	r.Write("POST "+stacks+"/volume-backups/{backup_uuid}/run", nodes.InUse(clusterapplications.RunVolumeBackup))
 	r.Write("GET "+stacks+"/volume-backups/{backup_uuid}/executions", nodes.InUse(clusterapplications.VolumeBackupExecutions))
 	r.Write("DELETE "+stacks+"/volume-backups/{backup_uuid}/executions/{execution_uuid}", nodes.InUse(clusterapplications.DeleteVolumeBackupRun))
+
+	// The scheduled tasks are the same for each kind. A task of a stack names its service.
+	for _, kind := range []string{"applications", "databases", "stacks"} {
+		tasks := "/cluster-" + kind + "/{uuid}/scheduled-tasks"
+		r.Write("GET "+tasks, nodes.InUse(clusterapplications.ListScheduledTasks))
+		r.Write("POST "+tasks, nodes.Enabled(clusterapplications.CreateScheduledTask))
+		r.Write("PATCH "+tasks+"/{task_uuid}", nodes.InUse(clusterapplications.UpdateScheduledTask))
+		r.Write("DELETE "+tasks+"/{task_uuid}", nodes.InUse(clusterapplications.DeleteScheduledTask))
+		r.Write("GET "+tasks+"/{task_uuid}/executions", nodes.InUse(clusterapplications.ScheduledTaskExecutions))
+		r.Write("POST "+tasks+"/{task_uuid}/execute", nodes.InUse(clusterapplications.ExecuteScheduledTask))
+	}
 }

@@ -39,16 +39,17 @@ type stackPage struct {
 }
 
 var stackSections = map[string]section[*stackPage]{
-	stackShowRoute:        {"General", "ClusterStackGeneral", (*stackPage).general},
-	stackDomainsRoute:     {"Domains", "ClusterStackDomains", (*stackPage).domains},
-	stackEnvRoute:         {"Environment Variables", "ClusterEnvironmentVariables", (*stackPage).environmentVariables},
-	stackStoragesRoute:    {"Persistent Storage", "ClusterStackStorages", (*stackPage).storages},
-	stackLogsRoute:        {"Runtime Logs", "ClusterLogs", (*stackPage).logs},
-	stackDeploymentsRoute: {"Deployment Logs", "ClusterStackDeployments", (*stackPage).deployments},
-	stackWebhooksRoute:    {"Webhooks", "ClusterStackWebhooks", (*stackPage).webhooks},
-	stackBackupsRoute:     {"Backups", "ClusterStackBackups", (*stackPage).backups},
-	tagStackRoute:         {"Tags", "Tags", (*stackPage).tags},
-	stackDangerRoute:      {"Danger Zone", "ClusterDanger", (*stackPage).danger},
+	stackShowRoute:           {"General", "ClusterStackGeneral", (*stackPage).general},
+	stackDomainsRoute:        {"Domains", "ClusterStackDomains", (*stackPage).domains},
+	stackEnvRoute:            {"Environment Variables", "ClusterEnvironmentVariables", (*stackPage).environmentVariables},
+	stackStoragesRoute:       {"Persistent Storage", "ClusterStackStorages", (*stackPage).storages},
+	stackLogsRoute:           {"Runtime Logs", "ClusterLogs", (*stackPage).logs},
+	stackDeploymentsRoute:    {"Deployment Logs", "ClusterStackDeployments", (*stackPage).deployments},
+	stackWebhooksRoute:       {"Webhooks", "ClusterStackWebhooks", (*stackPage).webhooks},
+	stackBackupsRoute:        {"Backups", "ClusterStackBackups", (*stackPage).backups},
+	scheduledStackTasksRoute: {"Scheduled Tasks", "ClusterStackScheduledTasks", (*stackPage).scheduledTasks},
+	tagStackRoute:            {"Tags", "Tags", (*stackPage).tags},
+	stackDangerRoute:         {"Danger Zone", "ClusterDanger", (*stackPage).danger},
 }
 
 // openStack loads the stack from the teams of the user. It answers 404 for a stack that the user cannot see.
@@ -225,6 +226,7 @@ func (p *stackPage) menu(active string) (inertia.Props, error) {
 			item(stackDeploymentsRoute, "Deployment Logs", "time-back"),
 		}),
 		inertia.P("group", "Automation", "items", []inertia.Props{
+			item(scheduledStackTasksRoute, "Scheduled Tasks", "calendar"),
 			item(stackWebhooksRoute, "Webhooks", "webhook"),
 			item(stackBackupsRoute, "Backups", "database"),
 		}),
