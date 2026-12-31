@@ -89,6 +89,28 @@ describe('PATCH /api/v1/projects/{uuid}/environments/{environment_name_or_uuid}'
             ]);
     });
 
+    test('rejects a blank environment name without changing the environment', function (?string $name) {
+        $project = "/api/v1/projects/{$this->project->uuid}";
+        $uuid = $this->environment->uuid;
+
+        $this->withToken($this->bearerToken)
+            ->patchJson("$project/environments/$uuid", ['name' => $name, 'description' => 'Must not change'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['name']);
+
+        $this->withToken($this->bearerToken)
+            ->getJson("$project/$uuid")
+            ->assertOk()
+            ->assertJsonPath('name', $this->environment->name)
+            ->assertJsonPath('description', $this->environment->description);
+    })->with(['empty' => [''], 'whitespace' => ['  '], 'null' => [null]]);
+
+    test('requires authentication to update an environment', function () {
+        $this->patchJson("/api/v1/projects/{$this->project->uuid}/environments/{$this->environment->uuid}", [
+            'name' => 'staging',
+        ])->assertUnauthorized();
+    });
+
     test('requires a write token', function () {
         $readOnlyToken = environmentUpdateApiToken($this->user, $this->team, ['read']);
 

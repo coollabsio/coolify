@@ -751,7 +751,7 @@ class ProjectController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'name' => ValidationPatterns::nameRules(required: false),
+            'name' => ['sometimes', ...ValidationPatterns::nameRules()],
             'description' => ValidationPatterns::descriptionRules(),
         ], ValidationPatterns::combinedMessages());
 
