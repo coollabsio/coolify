@@ -54,7 +54,8 @@ class StopDatabase
                 ]);
             }
 
-            if ($database->is_public) {
+            // Also for a private database: its proxy can still run when an earlier removal failed. SQLite never has one.
+            if (! $database instanceof StandaloneSqlite) {
                 StopDatabaseProxy::run($database);
             }
 

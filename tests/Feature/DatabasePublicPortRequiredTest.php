@@ -1,8 +1,10 @@
 <?php
 
 use App\Actions\Database\StartDatabaseProxy;
+use App\Actions\Database\StopDatabase;
 use App\Actions\Database\StopDatabaseProxy;
 use App\Actions\Docker\GetContainersStatus;
+use App\Jobs\DeleteResourceJob;
 use App\Livewire\Project\Database\Clickhouse\General as ClickhouseGeneral;
 use App\Livewire\Project\Database\Dragonfly\General as DragonflyGeneral;
 use App\Livewire\Project\Database\Keydb\General as KeydbGeneral;
@@ -536,3 +538,42 @@ test('the API renames a public database that shares its stored port with another
 
     expect($database->fresh()->description)->toBe('still editable');
 })->with('public port API endpoints');
+
+/**
+ * @return ArrayObject<int, string> the names of the containers that the server is told to remove
+ */
+function recordRemovedContainers(): ArrayObject
+{
+    $removed = new ArrayObject;
+    fakeRemoteProcesses(['*' => function ($process) use ($removed) {
+        preg_match_all('/docker rm -f [\'"\\\\]*([\w-]+)/', remoteProcessScript($process), $matches);
+        foreach ($matches[1] as $container) {
+            $removed->append($container);
+        }
+
+        return Process::result();
+    }]);
+
+    return $removed;
+}
+
+test('a stop or delete of a database removes its proxy, also when the database is private', function (bool $isPublic, Closure $act) {
+    $removed = recordRemovedContainers();
+    $database = create_standalone_postgresql($this->environment->id, $this->destination);
+    $database->update(['status' => 'running:healthy', 'is_public' => $isPublic, 'public_port' => 25432]);
+
+    $act($database->fresh());
+
+    expect($removed->getArrayCopy())->toBe(["{$database->uuid}-proxy", $database->uuid]);
+})->with(['public' => true, 'private' => false])->with([
+    'stop' => [fn ($database) => expect(StopDatabase::run($database, dockerCleanup: false))->toBeNull()],
+    'delete' => [fn ($database) => (new DeleteResourceJob($database, dockerCleanup: false))->handle()],
+]);
+
+test('a stop of a SQLite database, which has no proxy, removes only its container', function () {
+    $removed = recordRemovedContainers();
+    $database = create_standalone_sqlite($this->environment->id, $this->destination);
+
+    expect(StopDatabase::run($database->fresh(), dockerCleanup: false))->toBeNull()
+        ->and($removed->getArrayCopy())->toBe([$database->uuid]);
+});
