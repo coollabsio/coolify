@@ -481,7 +481,7 @@ func prepare(u *apiwrite.Unit, key *crypt.Encrypter, cluster *models.NodeCluster
 	if err != nil {
 		return setChange{}, err
 	}
-	named, err := ensureDNSName(u.Ctx, cluster.ID, workload)
+	named, err := EnsureDNSName(u.Ctx, cluster.ID, workload)
 	if err != nil {
 		return setChange{}, err
 	}

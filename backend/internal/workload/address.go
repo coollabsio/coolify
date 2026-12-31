@@ -52,8 +52,8 @@ func ensureAddress(u *apiwrite.Unit, node *models.Node, p *placement, slot strin
 	return false, refuse("No workload address is available on this server.")
 }
 
-// ensureDNSName gives the workload its name in the network of the cluster. The caller holds the lock of the cluster.
-func ensureDNSName(ctx context.Context, cluster int64, workload *models.NodeWorkload) (assigned bool, err error) {
+// EnsureDNSName gives the workload its name in the network of the cluster. The caller holds the lock of the cluster.
+func EnsureDNSName(ctx context.Context, cluster int64, workload *models.NodeWorkload) (assigned bool, err error) {
 	if text(workload.InternalDNSName) != "" {
 		return false, nil
 	}

@@ -25,6 +25,10 @@ const StackGroup = "stack:"
 // because it reads the Compose file. The caller holds the lock of LockDomains.
 var OnStackDomains func(u *apiwrite.Unit, service *models.NodeWorkload, previous []nodenetwork.Route) error
 
+// OnStackServiceDeleted removes a deleted service from the Compose file of its stack. Package nodestack sets it, because it reads the
+// Compose file. The caller runs it in the transaction of deleteRecords, after the locks of the clusters and before the lock of the workload.
+var OnStackServiceDeleted func(u *apiwrite.Unit, id int64) error
+
 // ContinueStack starts the next step of the stack deployment that waits for a service.
 func ContinueStack(u *apiwrite.Unit, service int64) error {
 	stacks, err := models.Pluck[models.NodeStackDeployment, int64](u.Ctx, "node_stack_id", "id",
@@ -110,7 +114,7 @@ func Place(u *apiwrite.Unit, cluster, workload int64, node *models.Node) error {
 	if err != nil {
 		return err
 	}
-	_, err = ensureDNSName(u.Ctx, cluster, stored)
+	_, err = EnsureDNSName(u.Ctx, cluster, stored)
 	return err
 }
 

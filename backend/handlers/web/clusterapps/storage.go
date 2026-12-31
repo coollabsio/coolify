@@ -12,6 +12,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/inertia"
+	"app/internal/nodestack"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
@@ -201,9 +202,10 @@ var AddVolume = answered(clusternode.Write, false, func(p *page, in apiwrite.Inp
 		if errs := workload.ValidateVolumeName(in.Text("newVolumeName")); errs.Any() {
 			return nil, mappedErrors(&workload.Invalid{Errors: errs}, fields, "")
 		}
-		return nil, p.editCompose(func(file *composeFile) error {
-			return file.addVolume(in.Text("newVolumeName"), in.Text("newVolumeMountPath"))
+		err := p.editCompose(func(file *nodestack.ComposeFile) error {
+			return file.AddVolume(in.Text("newVolumeName"), in.Text("newVolumeMountPath"))
 		}, saying("Volume added to the Compose file. Deploy the stack to mount it."))
+		return nil, mappedErrors(err, fields, "newVolumeMountPath")
 	}
 	_, err := workload.CreateVolume(p.unit, p.workload.ID, in.Text("newVolumeName"), in.Text("newVolumeMountPath"))
 	if err != nil {
@@ -227,8 +229,8 @@ var RemoveVolume = answered(clusternode.Write, false, func(p *page, in apiwrite.
 	}
 	if p.writesCompose() {
 		inFile, id := false, p.workload.ID
-		err := p.editCompose(func(file *composeFile) error {
-			inFile = file.removeVolume(volume.Path)
+		err := p.editCompose(func(file *nodestack.ComposeFile) error {
+			inFile = file.RemoveVolume(volume.Path)
 			return nil
 		}, func(ctx context.Context, s *apiwrite.Service) (message string, err error) {
 			err = s.InTx(ctx, func(u *apiwrite.Unit) error {
@@ -346,8 +348,9 @@ var AddFile = answered(clusternode.Write, true, func(p *page, in apiwrite.Input)
 		return nil, webauth.Errors(errs)
 	}
 	if p.writesCompose() {
-		return nil, p.editCompose(func(file *composeFile) error { return file.saveFile("", in.Text("path"), exactContent(p)) },
+		err := p.editCompose(func(file *nodestack.ComposeFile) error { return file.SaveFile("", in.Text("path"), exactContent(p)) },
 			saying("File added to the Compose file. Deploy the stack to mount it."))
+		return nil, mappedErrors(err, map[string]string{"path": "path", "content": "content"}, "path")
 	}
 	rows, err := workload.FileMountList(p.unit, p.workload, true)
 	if err != nil {
@@ -367,8 +370,11 @@ var SaveFile = answered(clusternode.Write, true, func(p *page, in apiwrite.Input
 		return nil, webauth.Errors(errs)
 	}
 	if previous := p.composeFilePath(in.Text("key")); previous != "" {
-		return nil, p.editCompose(func(file *composeFile) error { return file.saveFile(previous, in.Text("path"), exactContent(p)) },
+		err := p.editCompose(func(file *nodestack.ComposeFile) error {
+			return file.SaveFile(previous, in.Text("path"), exactContent(p))
+		},
 			saying("File saved in the Compose file. Deploy the stack to apply it."))
+		return nil, mappedErrors(err, map[string]string{"path": "path", "content": "content"}, "path")
 	}
 	rows, err := workload.FileMountList(p.unit, p.workload, true)
 	if err != nil {
@@ -399,7 +405,7 @@ var RemoveFile = answered(clusternode.Write, false, func(p *page, in apiwrite.In
 		return nil, webauth.Errors(errs)
 	}
 	if path := p.composeFilePath(in.Text("key")); path != "" {
-		return nil, p.editCompose(func(file *composeFile) error { file.removeFile(path); return nil },
+		return nil, p.editCompose(func(file *nodestack.ComposeFile) error { file.RemoveFile(path); return nil },
 			saying("File removed from the Compose file. The next deployment of the stack no longer mounts it."))
 	}
 	rows, err := workload.FileMountList(p.unit, p.workload, true)

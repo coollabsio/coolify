@@ -6,9 +6,60 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/nodestack"
 	"app/internal/workload"
 	"app/models"
 )
+
+const (
+	volumeMountPathError = "Enter an absolute path inside the container, for example /data. It cannot be /, contain .., a comma, or a null byte."
+	volumeGitRefusal     = "This stack reads its Compose file from Git at each deploy. Change the volumes in the file in the repository."
+	volumeGitPathRefusal = "This stack reads its Compose file from Git at each deploy. Change the mount path in the file in the repository."
+)
+
+func volumeInvalid(field, message string) error {
+	errs := apiwrite.NewErrors()
+	errs.Add(field, message)
+	return &workload.Invalid{Errors: errs}
+}
+
+// volumeStack is the stack of a service, or nil for an application or a database.
+func volumeStack(c *apiwrite.Call, w *models.NodeWorkload) (*models.NodeStack, error) {
+	if w.NodeStackID == nil || w.StackService == nil {
+		return nil, nil
+	}
+	stack, err := models.FirstOwned[models.NodeStack](c.Ctx, c.P.TeamID, "", "id=$2", *w.NodeStackID)
+	if err != nil {
+		return nil, err
+	}
+	if stack == nil {
+		return nil, errNoStack
+	}
+	return stack, nil
+}
+
+// volumeEditStack saves a new Compose file of a stack after the transaction of the request commits.
+func volumeEditStack(c *apiwrite.Call, stack *models.NodeStack, source string) error {
+	c.SlowReply(slowTime)
+	if err := c.Commit(); err != nil {
+		return err
+	}
+	_, err := nodestack.Edit(c.Ctx, c.Acting(), stack.ID, source, stackUser(c))
+	return actionError(err)
+}
+
+func volumeMountedAt(c *apiwrite.Call, w *models.NodeWorkload, path string) (*workload.Mounted, error) {
+	list, err := workload.MountedVolumes(c.Unit, w)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].Path == path && list[i].DetachedAt == nil {
+			return &list[i], nil
+		}
+	}
+	return nil, apiwrite.NotFound("Volume")
+}
 
 func volumeRow(c *apiwrite.Call, volume workload.Mounted) (*apiwrite.Map, error) {
 	var node *models.Node
@@ -85,6 +136,38 @@ func CreateVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs := in.Validate(apiwrite.APIMessages(nil), apiwrite.F("name", "required|string"), apiwrite.F("mount_path", "required|string|max:4096")); errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
+	stack, err := volumeStack(c, found)
+	if err != nil {
+		return nil, err
+	}
+	if stack != nil {
+		if nodestack.HasGit(stack) {
+			return nil, actionError(&workload.Refusal{Message: volumeGitRefusal})
+		}
+		path, err := workload.ValidateNewVolume(c.Unit, found.ID, in.Text("name"), in.Text("mount_path"))
+		if err != nil {
+			return nil, actionError(err)
+		}
+		file, err := nodestack.ParseCompose(stack.ComposeRaw, *found.StackService)
+		if err != nil {
+			return nil, actionError(err)
+		}
+		if err := file.AddVolume(in.Text("name"), path); err != nil {
+			return nil, actionError(err)
+		}
+		if err := volumeEditStack(c, stack, file.Dump()); err != nil {
+			return nil, err
+		}
+		volume, err := volumeMountedAt(c, found, path)
+		if err != nil {
+			return nil, err
+		}
+		row, err := volumeRow(c, *volume)
+		if err != nil {
+			return nil, err
+		}
+		return apiwrite.JSON(201, row)
+	}
 	volume, err := workload.CreateVolume(c.Unit, found.ID, in.Text("name"), in.Text("mount_path"))
 	if err != nil {
 		return nil, actionError(err)
@@ -142,9 +225,109 @@ func UpdateVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
 		value := in.Text("mount_path")
 		mountPath = &value
 	}
-	updated, err := workload.UpdateVolume(c.Unit, found.ID, volume.UUID, name, mountPath)
+	if name != nil {
+		if errs := workload.ValidateVolumeName(*name); errs.Any() {
+			return nil, apiwrite.Invalid(errs)
+		}
+	}
+	stack, err := volumeStack(c, found)
+	if err != nil {
+		return nil, err
+	}
+	if stack == nil {
+		return volumeUpdateResponse(c, found, volume, name, mountPath)
+	}
+	if mountPath == nil {
+		return volumeUpdateResponse(c, found, volume, name, nil)
+	}
+	path, ok := workload.NormalizeMountPath(*mountPath)
+	if !ok {
+		return nil, actionError(volumeInvalid("mount_path", volumeMountPathError))
+	}
+	if path == volume.Path {
+		return volumeUpdateResponse(c, found, volume, name, mountPath)
+	}
+	if nodestack.HasGit(stack) {
+		if volume.Shared() {
+			return nil, actionError(&workload.Refusal{Message: volumeGitPathRefusal})
+		}
+		return volumeUpdateResponse(c, found, volume, name, mountPath)
+	}
+	file, err := nodestack.ParseCompose(stack.ComposeRaw, *found.StackService)
 	if err != nil {
 		return nil, actionError(err)
+	}
+	if err := file.MoveVolume(volume.Path, path); err != nil {
+		return nil, actionError(err)
+	}
+	if volume.Shared() {
+		// The Compose file moves the mount. The row keeps the path until Edit runs.
+		if _, err := workload.UpdateVolume(c.Unit, found.ID, volume.UUID, name, nil); err != nil {
+			return nil, actionError(err)
+		}
+		list, err := workload.MountedVolumes(c.Unit, found)
+		if err != nil {
+			return nil, err
+		}
+		for _, other := range list {
+			if other.ID != volume.ID && other.DetachedAt == nil && other.Path == path {
+				return nil, actionError(volumeInvalid("mount_path", "Another volume is already mounted at "+path+"."))
+			}
+		}
+		if err := volumeEditStack(c, stack, file.Dump()); err != nil {
+			return nil, err
+		}
+		updated, err := workload.FindVolume(c.Unit, found, volume.UUID)
+		if err != nil {
+			return nil, err
+		}
+		if updated == nil {
+			return nil, apiwrite.FailMessage(404, "Volume not found.")
+		}
+		row, err := volumeRow(c, *updated)
+		if err != nil {
+			return nil, err
+		}
+		return apiwrite.JSON(200, row)
+	}
+	// An own volume changes its row first, so that Edit finds it at the new path and creates no second volume.
+	previous := volume.Path
+	if _, err := workload.UpdateVolume(c.Unit, found.ID, volume.UUID, name, mountPath); err != nil {
+		return nil, actionError(err)
+	}
+	if err := volumeEditStack(c, stack, file.Dump()); err != nil {
+		// The file still has the old path, so the volume keeps it too.
+		return nil, errors.Join(err, c.Acting().InTx(c.Ctx, func(u *apiwrite.Unit) error {
+			_, err := workload.UpdateVolume(u, found.ID, volume.UUID, nil, &previous)
+			return err
+		}))
+	}
+	updated, err := workload.FindVolume(c.Unit, found, volume.UUID)
+	if err != nil {
+		return nil, err
+	}
+	if updated == nil {
+		return nil, apiwrite.FailMessage(404, "Volume not found.")
+	}
+	row, err := volumeRow(c, *updated)
+	if err != nil {
+		return nil, err
+	}
+	return apiwrite.JSON(200, row)
+}
+
+// volumeUpdateResponse changes only the row of a volume, without a Compose file edit.
+func volumeUpdateResponse(c *apiwrite.Call, found *models.NodeWorkload, volume *workload.Mounted, name, mountPath *string) (*apiwrite.Response, error) {
+	_, err := workload.UpdateVolume(c.Unit, found.ID, volume.UUID, name, mountPath)
+	if err != nil {
+		return nil, actionError(err)
+	}
+	updated, err := workload.FindVolume(c.Unit, found, volume.UUID)
+	if err != nil {
+		return nil, err
+	}
+	if updated == nil {
+		return nil, apiwrite.FailMessage(404, "Volume not found.")
 	}
 	row, err := volumeRow(c, *updated)
 	if err != nil {
@@ -183,6 +366,21 @@ func DeleteVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 		if !allowed {
 			return nil, apiwrite.Denied("")
+		}
+	}
+	stack, err := volumeStack(c, found)
+	if err != nil {
+		return nil, err
+	}
+	if stack != nil && !nodestack.HasGit(stack) {
+		file, err := nodestack.ParseCompose(stack.ComposeRaw, *found.StackService)
+		if err != nil {
+			return nil, actionError(err)
+		}
+		if file.RemoveVolume(volume.Path) {
+			if err := volumeEditStack(c, stack, file.Dump()); err != nil {
+				return nil, err
+			}
 		}
 	}
 	outcome, err := workload.RemoveVolume(c.Unit, found.ID, volume.UUID)

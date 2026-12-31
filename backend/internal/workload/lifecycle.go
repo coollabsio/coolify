@@ -453,7 +453,8 @@ func deleteRecords(ctx context.Context, s *apiwrite.Service, id int64) error {
 		// The clusters whose Nodes know the application: its name and routes, firewall rules, and ports.
 		rows, err := models.Select[int64](u.Ctx, `SELECT node_cluster_id FROM nodes WHERE node_cluster_id IS NOT NULL AND id IN (SELECT node_id FROM node_workload_nodes WHERE node_workload_id=$1)
  UNION SELECT node_cluster_id FROM node_firewall_rules WHERE source_workload_id=$1 OR destination_workload_id=$1
- UNION SELECT node_cluster_id FROM node_published_ports WHERE node_workload_id=$1`, id)
+ UNION SELECT node_cluster_id FROM node_published_ports WHERE node_workload_id=$1
+ UNION SELECT s.node_cluster_id FROM node_stacks s JOIN node_workloads w ON w.node_stack_id=s.id WHERE w.id=$1`, id)
 		if err != nil {
 			return err
 		}
@@ -464,6 +465,11 @@ func deleteRecords(ctx context.Context, s *apiwrite.Service, id int64) error {
 		slices.Sort(clusters)
 		for _, cluster := range clusters {
 			if _, err := models.Lock[models.NodeCluster](u.Ctx, cluster); err != nil {
+				return err
+			}
+		}
+		if OnStackServiceDeleted != nil {
+			if err := OnStackServiceDeleted(u, id); err != nil {
 				return err
 			}
 		}

@@ -266,34 +266,39 @@ func Replicas(ctx context.Context, workload int64) (int, error) {
 	return len(placements), err
 }
 
-// CreateVolume is CreateNodeVolume::handle().
-func CreateVolume(u *apiwrite.Unit, workloadID int64, name, mountPath string) (*models.NodeVolume, error) {
+// ValidateNewVolume runs the checks of CreateVolume without the write, and returns the normalized mount path.
+func ValidateNewVolume(u *apiwrite.Unit, workloadID int64, name, mountPath string) (string, error) {
+	_, path, err := validateNewVolume(u, workloadID, name, mountPath)
+	return path, err
+}
+
+func validateNewVolume(u *apiwrite.Unit, workloadID int64, name, mountPath string) (*models.NodeWorkload, string, error) {
 	if errs := ValidateVolumeName(name); errs.Any() {
-		return nil, &Invalid{errs}
+		return nil, "", &Invalid{errs}
 	}
 	path, ok := NormalizeMountPath(mountPath)
 	if !ok {
-		return nil, invalid("mount_path", volumeMountPathError)
+		return nil, "", invalid("mount_path", volumeMountPathError)
 	}
 	workload, err := models.Lock[models.NodeWorkload](u.Ctx, workloadID)
 	if err != nil || workload == nil {
-		return nil, err
+		return nil, "", err
 	}
 	replicas, err := Replicas(u.Ctx, workload.ID)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if replicas > 1 || workload.Replicas > 1 {
-		return nil, invalid("mount_path", "This resource runs more than one replica. A volume lives on one server and has one writer, so set the replicas to 1 first.")
+		return nil, "", invalid("mount_path", "This resource runs more than one replica. A volume lives on one server and has one writer, so set the replicas to 1 first.")
 	}
 	if active, err := hasActiveMove(u, workload.ID); err != nil {
-		return nil, err
+		return nil, "", err
 	} else if active {
-		return nil, invalid("mount_path", "Wait until the move of this resource finishes.")
+		return nil, "", invalid("mount_path", "Wait until the move of this resource finishes.")
 	}
 	volumes, err := MountedVolumes(u, workload)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	active := []Mounted{}
 	for _, volume := range volumes {
@@ -302,12 +307,21 @@ func CreateVolume(u *apiwrite.Unit, workloadID int64, name, mountPath string) (*
 		}
 	}
 	if len(active) >= maxVolumesPerWorkload {
-		return nil, invalid("mount_path", fmt.Sprintf("A resource can have at most %d volumes.", maxVolumesPerWorkload))
+		return nil, "", invalid("mount_path", fmt.Sprintf("A resource can have at most %d volumes.", maxVolumesPerWorkload))
 	}
 	for _, volume := range active {
 		if volume.Path == path {
-			return nil, invalid("mount_path", "Another volume is already mounted at "+path+".")
+			return nil, "", invalid("mount_path", "Another volume is already mounted at "+path+".")
 		}
+	}
+	return workload, path, nil
+}
+
+// CreateVolume is CreateNodeVolume::handle().
+func CreateVolume(u *apiwrite.Unit, workloadID int64, name, mountPath string) (*models.NodeVolume, error) {
+	workload, path, err := validateNewVolume(u, workloadID, name, mountPath)
+	if err != nil {
+		return nil, err
 	}
 	return models.Create[models.NodeVolume](u.Ctx, apiwrite.M("team_id", workload.TeamID, "node_workload_id", workload.ID,
 		"name", strings.TrimSpace(name), "mount_path", path))
@@ -660,6 +674,11 @@ func DeleteVolumeCopy(ctx context.Context, s *apiwrite.Service, link nodelink.Li
 		}
 		if copy, err = models.Lock[models.NodeVolumeCopy](u.Ctx, copy.ID); err != nil || copy == nil {
 			return err
+		}
+		if active, err := hasActiveMove(u, workload.ID); err != nil {
+			return err
+		} else if active {
+			return refuse("Wait until the move of this application finishes.")
 		}
 		node, err := models.First[models.Node](u.Ctx, "", "id=$1", copy.NodeID)
 		if err != nil {
