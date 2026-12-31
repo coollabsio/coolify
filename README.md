@@ -172,7 +172,6 @@ Thank you for your support!
 | [Tigris](https://www.tigrisdata.com) | Modern S3 Alternative |
 | [Blacksmith](https://blacksmith.sh) | Infrastructure automation platform |
 | [JobsCollider](https://jobscollider.com/remote-jobs) | 30,000+ remote jobs for developers |
-| [Darweb](https://darweb.nl/?ref=coolify.io&utm_source=coolify.io) | Design. Develop. Deliver. Specialized in 3D CPQ Solutions for eCommerce. |
 | [Hostinger](https://www.hostinger.com/vps/coolify-hosting) | Web hosting and VPS solutions |
 | [Mobb](https://vibe.mobb.ai/) | Secure Your AI-Generated Code to Unlock Dev Productivity |
 | [Ubicloud](https://www.ubicloud.com) | Open source cloud infrastructure platform |
