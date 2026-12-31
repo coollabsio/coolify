@@ -14,6 +14,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/config"
+	"app/internal/gitclone"
 	"app/internal/nodeimage"
 	"app/internal/nodelink"
 	"app/internal/phpvalue"
@@ -85,12 +86,29 @@ func run(ctx context.Context, s *apiwrite.Service, link nodelink.Link, build *mo
 		if login, err = credentialFor(ctx, s, w.TeamID, SourceOf(w), repository); err != nil {
 			return err
 		}
-		if text(build.CommitSha) == "" {
+		if login.hosts != nil {
+			login.hosts.saved = gitclone.SavedHostKeys(text(w.GitSSHKnownHosts))
+		}
+		switch {
+		case text(build.CommitSha) == "":
 			commit, err := resolveCommit(ctx, s.HTTP, repository, text(build.GitBranch), login)
 			if err != nil {
 				return err
 			}
-			if err := s.InTx(ctx, func(u *apiwrite.Unit) error { return models.Update(u.Ctx, build, apiwrite.M("commit_sha", commit)) }); err != nil {
+			if err := s.InTx(ctx, func(u *apiwrite.Unit) error {
+				if err := models.Update(u.Ctx, build, apiwrite.M("commit_sha", commit)); err != nil {
+					return err
+				}
+				return saveHostKeys(u, w, login)
+			}); err != nil {
+				return err
+			}
+		case login.hosts != nil && build.NodeID == nil:
+			// The commit is known, but the host key is not checked yet.
+			if _, err := git(ctx, s.HTTP, repository, login, "ls-remote", "--", repository, "HEAD"); err != nil {
+				return err
+			}
+			if err := s.InTx(ctx, func(u *apiwrite.Unit) error { return saveHostKeys(u, w, login) }); err != nil {
 				return err
 			}
 		}
@@ -115,6 +133,18 @@ func run(ctx context.Context, s *apiwrite.Service, link nodelink.Link, build *mo
 		return b.reason(err)
 	}
 	return b.publish(ctx, digest)
+}
+
+// saveHostKeys keeps the host keys that Git trusted on first use. It does not change keys that a user saved during the build.
+func saveHostKeys(u *apiwrite.Unit, w *models.NodeWorkload, login credential) error {
+	if login.hosts == nil || slices.Equal(login.hosts.saved, gitclone.SavedHostKeys(text(w.GitSSHKnownHosts))) {
+		return nil
+	}
+	current, err := lockSource(u, w.ID)
+	if err != nil || text(current.GitSSHKnownHosts) != text(w.GitSSHKnownHosts) || text(current.GitRepository) != text(w.GitRepository) {
+		return err
+	}
+	return models.Update(u.Ctx, current, apiwrite.M("git_ssh_known_hosts", strings.Join(login.hosts.saved, "\n")))
 }
 
 // join puts the build in the queue of its cluster and gives the free builders to the queue. The build runs in the next job.

@@ -178,7 +178,7 @@ func fields(c *apiwrite.Call, w *models.NodeWorkload, link *related, placed []*r
 		"git_repository", w.GitRepository, "git_branch", w.GitBranch, "base_directory", w.BaseDirectory,
 		"dockerfile_location", w.DockerfileLocation, "publish_directory", w.PublishDirectory,
 		"docker_registry_image_name", w.DockerRegistryImageName, "docker_registry_image_tag", w.DockerRegistryImageTag,
-		"registry_credential_uuid", link.Credential, "git_commit_sha", w.GitCommitSha, "git_source", gitSource(w),
+		"registry_credential_uuid", link.Credential, "git_commit_sha", w.GitCommitSha, "git_ssh_known_hosts", w.GitSSHKnownHosts, "git_source", gitSource(w),
 		"github_app_uuid", link.GitHub, "gitlab_app_uuid", link.GitLab, "gitea_app_uuid", link.Gitea, "private_key_uuid", link.PrivateKey,
 		"start_command", secret(items(configuration.Get("command"))), "dockerfile", secret(w.Dockerfile),
 		"domains", urlsOf(w), "force_https", w.ForceHTTPS, "www_redirect", w.WwwRedirect, "permanent_redirect", w.PermanentRedirect,

@@ -96,6 +96,9 @@ func PublishedHosts() []string { return hostsOf(publishedHosts) }
 // PinnedHosts is gitPinnedHosts().
 func PinnedHosts() []string { return hostsOf(pinnedHostKeys) }
 
+// PinnedKeys are the known_hosts lines of these providers.
+func PinnedKeys() []string { return slices.Clone(pinnedHostKeys) }
+
 // ValidHostKey is isValidGitKnownHostsLine().
 func ValidHostKey(line string) bool { return knownHostsLine.MatchString(line) }
 

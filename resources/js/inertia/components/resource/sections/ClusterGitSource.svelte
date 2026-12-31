@@ -8,11 +8,12 @@
     import Input from '@/components/ui/Input.svelte';
     import Listbox, { type ListboxOption } from '@/components/ui/Listbox.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
+    import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { configurationChangedReload, sectionRequest, type SectionResource } from '../section';
 
     type SourceIdField = 'githubAppId' | 'gitlabAppId' | 'giteaAppId' | 'privateKeyId';
-    type Form = { gitRepository: string; gitBranch: string; gitCommitSha: string; sourceKind: string } & Record<SourceIdField, number | null>;
+    type Form = { gitRepository: string; gitBranch: string; gitCommitSha: string; gitSshKnownHosts: string; sourceKind: string } & Record<SourceIdField, number | null>;
     type Kind = { value: string; label: string; description: string; field: SourceIdField; options: ListboxOption[]; emptyText: string };
     type Props = { parent: { isPreview: boolean; repository: string | null; ref: string | null } } | {
         parent: null;
@@ -25,7 +26,7 @@
 
     let { sectionProps }: { resource: SectionResource; sectionProps: Props } = $props();
 
-    const emptyForm: Form = { gitRepository: '', gitBranch: '', gitCommitSha: '', sourceKind: 'public', githubAppId: null, gitlabAppId: null, giteaAppId: null, privateKeyId: null };
+    const emptyForm: Form = { gitRepository: '', gitBranch: '', gitCommitSha: '', gitSshKnownHosts: '', sourceKind: 'public', githubAppId: null, gitlabAppId: null, giteaAppId: null, privateKeyId: null };
     const savedForm = (): Form => ({ ...(sectionProps.parent ? emptyForm : sectionProps.form) });
     let form = $state<Form>(savedForm());
     let snapshot = $state<Form>(savedForm());
@@ -116,6 +117,14 @@
                             </div>
                         {/if}
                     {/each}
+                    {#if form.sourceKind === 'deploy-key' || form.gitSshKnownHosts}
+                        <div class="lg:col-span-2">
+                            <Textarea id="gitSshKnownHosts" rows={4} label="SSH host keys" disabled={!canUpdate}
+                                helper="One line for each key: host key-type key. Use [host]:port for a custom SSH port. Coolify saves the key of the first connection, and stops a build when the key changes. Empty the field to trust the next key. GitHub and Bitbucket Cloud use their published keys and cannot be added here."
+                                placeholder="[git.example.com]:2222 ssh-ed25519 AAAA..." bind:value={form.gitSshKnownHosts}
+                                dirty={isDirty('gitSshKnownHosts')} error={errors.gitSshKnownHosts} />
+                        </div>
+                    {/if}
                 </div>
             </SettingsSection>
         </form>

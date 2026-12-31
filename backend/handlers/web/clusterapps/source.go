@@ -37,7 +37,8 @@ func (p *page) gitSource() (inertia.Props, error) {
 	}
 	current, used := nodebuild.SourceOf(w), "public"
 	ids := []*int64{current.GithubApp, current.GitlabApp, current.GiteaApp, current.PrivateKey}
-	form := inertia.P("gitRepository", phpvalue.OrEmpty(w.GitRepository), "gitBranch", phpvalue.OrEmpty(w.GitBranch), "gitCommitSha", phpvalue.OrEmpty(w.GitCommitSha))
+	form := inertia.P("gitRepository", phpvalue.OrEmpty(w.GitRepository), "gitBranch", phpvalue.OrEmpty(w.GitBranch), "gitCommitSha", phpvalue.OrEmpty(w.GitCommitSha),
+		"gitSshKnownHosts", phpvalue.OrEmpty(w.GitSSHKnownHosts))
 	kinds := []inertia.Props{}
 	for i, kind := range gitKinds {
 		if ids[i] != nil && used == "public" {
@@ -75,13 +76,13 @@ func (p *page) gitSource() (inertia.Props, error) {
 		"url", p.link("project.cluster-application.git-source.save")), nil
 }
 
-var gitFormFields = map[string]string{"git_repository": "gitRepository", "git_branch": "gitBranch", "git_commit_sha": "gitCommitSha"}
+var gitFormFields = map[string]string{"git_repository": "gitRepository", "git_branch": "gitBranch", "git_commit_sha": "gitCommitSha", "git_ssh_known_hosts": "gitSshKnownHosts"}
 
 // SaveGitSource saves the Git Source page. It reads the repository, so it runs outside of a transaction.
 func SaveGitSource(c *webauth.Context) (*webauth.Response, error) {
 	in := c.Form()
 	rules := []apiwrite.FieldRules{apiwrite.F("gitRepository", "nullable", "string"), apiwrite.F("gitBranch", "nullable", "string"),
-		apiwrite.F("gitCommitSha", "nullable", "string"), apiwrite.F("sourceKind", "required", "string")}
+		apiwrite.F("gitCommitSha", "nullable", "string"), apiwrite.F("gitSshKnownHosts", "nullable", "string", "max:20000"), apiwrite.F("sourceKind", "required", "string")}
 	for _, kind := range gitKinds {
 		rules = append(rules, apiwrite.F(kind.Field, "nullable", "integer"))
 	}
@@ -90,7 +91,8 @@ func SaveGitSource(c *webauth.Context) (*webauth.Response, error) {
 	}
 	var loaded *page
 	var acting *apiwrite.Service
-	wanted := nodebuild.GitSource{Repository: in.Text("gitRepository"), Branch: in.Text("gitBranch"), Commit: in.Text("gitCommitSha")}
+	wanted := nodebuild.GitSource{Repository: in.Text("gitRepository"), Branch: in.Text("gitBranch"), Commit: in.Text("gitCommitSha"),
+		HostKeys: in.Text("gitSshKnownHosts")}
 	_, err := within(c, c.Params["workload_uuid"], func(p *page) (*webauth.Response, error) {
 		if !p.owns(c.Params) || !nodebuild.UsesGit(p.workload.SourceType) {
 			return nil, webauth.Missing("NodeWorkload")

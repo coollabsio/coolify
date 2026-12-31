@@ -55,7 +55,7 @@ func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, target
 			return nil, refuse("The environment or the cluster no longer exists.")
 		}
 		// A missing access or branch shows now, and not in the first build.
-		if err := reachable(ctx, s, cluster.TeamID, GitSource{Repository: source.Repository, Branch: source.Branch, Source: source.Source}); err != nil {
+		if _, err := reachable(ctx, s, cluster.TeamID, GitSource{Repository: source.Repository, Branch: source.Branch, Source: source.Source}); err != nil {
 			return nil, err
 		}
 		address, err := repositoryURL(source.Repository)

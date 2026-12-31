@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/gitclone"
 	"app/internal/inertia"
 	"app/internal/workload"
 	"app/models"
@@ -154,6 +155,7 @@ func lockSource(u *apiwrite.Unit, id int64) (*models.NodeWorkload, error) {
 // GitSource is where an application gets its code. An empty Commit builds the newest commit of the branch.
 type GitSource struct {
 	Repository, Branch, Commit string
+	HostKeys                   string // Lines of known_hosts. Without a line for the host, Coolify trusts the first key.
 	Source                     Source
 }
 
@@ -176,6 +178,12 @@ func SaveGitSource(ctx context.Context, s *apiwrite.Service, w *models.NodeWorkl
 	if wanted.Commit != "" && !fullCommit.MatchString(wanted.Commit) {
 		errs.Add("git_commit_sha", "Enter the full commit SHA (40 or 64 hexadecimal characters), or leave it empty to build the latest commit of the branch.")
 	}
+	for _, line := range strings.FieldsFunc(wanted.HostKeys, func(r rune) bool { return r == '\n' || r == '\r' }) {
+		if line = strings.TrimSpace(line); line != "" && len(gitclone.SavedHostKeys(line)) == 0 {
+			errs.Add("git_ssh_known_hosts", "Each line needs a host, a key type and a key, like git.example.com ssh-ed25519 AAAA... Coolify reads the keys of GitHub and Bitbucket Cloud itself.")
+			break
+		}
+	}
 	if errs.Any() {
 		return &workload.Invalid{Errors: errs}
 	}
@@ -183,7 +191,8 @@ func SaveGitSource(ctx context.Context, s *apiwrite.Service, w *models.NodeWorkl
 	if wanted.Source != (Source{}) && !allowTeamCredentials && (wanted.Repository != text(w.GitRepository) || !sameSource(wanted.Source, SourceOf(w))) {
 		return &workload.Refusal{Message: needsTeam, Denied: true}
 	}
-	if err := reachable(ctx, s, w.TeamID, wanted); err != nil {
+	hosts, err := reachable(ctx, s, w.TeamID, wanted)
+	if err != nil {
 		if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
 			errs.Add("git_repository", refusal.Message)
 			return &workload.Invalid{Errors: errs}
@@ -196,17 +205,25 @@ func SaveGitSource(ctx context.Context, s *apiwrite.Service, w *models.NodeWorkl
 			return err
 		}
 		return models.Update(u.Ctx, current, apiwrite.M("git_repository", wanted.Repository, "git_branch", wanted.Branch, "git_commit_sha", optional(wanted.Commit),
+			"git_ssh_known_hosts", optional(strings.Join(hosts, "\n")),
 			"github_app_id", wanted.Source.GithubApp, "gitlab_app_id", wanted.Source.GitlabApp, "gitea_app_id", wanted.Source.GiteaApp, "private_key_id", wanted.Source.PrivateKey))
 	})
 }
 
-// reachable checks that the source opens the repository and that the branch exists.
-func reachable(ctx context.Context, s *apiwrite.Service, team int64, source GitSource) error {
+// reachable checks that the source opens the repository and that the branch exists. It returns the SSH host keys to save.
+func reachable(ctx context.Context, s *apiwrite.Service, team int64, source GitSource) ([]string, error) {
+	saved := gitclone.SavedHostKeys(source.HostKeys)
 	login, err := credentialFor(ctx, s, team, source.Source, source.Repository)
-	if err == nil {
-		_, err = resolveCommit(ctx, s.HTTP, source.Repository, source.Branch, login)
+	if err != nil {
+		return nil, err
 	}
-	return err
+	if login.hosts != nil {
+		login.hosts.saved = saved
+	}
+	if _, err = resolveCommit(ctx, s.HTTP, source.Repository, source.Branch, login); err != nil || login.hosts == nil {
+		return saved, err
+	}
+	return login.hosts.saved, nil
 }
 
 func sameSource(a, b Source) bool {

@@ -18,6 +18,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/gitclone"
 	"app/internal/gitsource"
 	"app/internal/outbound"
 	"app/internal/remote"
@@ -46,10 +47,30 @@ func (s Source) label() string {
 }
 
 // credential opens one repository. It is made for each build and never stored.
-type credential struct{ user, token, key string }
+type credential struct {
+	user, token, key string
+	hosts            *hostKeys // Only with a key, because HTTPS has certificates.
+}
+
+// hostKeys are the SSH host keys that Git trusts. git adds the key of a new host to saved.
+type hostKeys struct{ published, saved []string }
 
 // secrets are the values that a log or an error must not show.
 func (c credential) secrets() []string { return []string{c.token, c.key} }
+
+// hostKeysFor has the keys that the providers publish, by the rules of the builds on v4 servers.
+func hostKeysFor(ctx context.Context, s *apiwrite.Service) (*hostKeys, error) {
+	cache, err := s.Cache()
+	if err != nil {
+		return nil, err
+	}
+	redis, ok := cache.(remote.RedisCache)
+	if !ok {
+		return &hostKeys{published: gitclone.PinnedKeys()}, nil
+	}
+	published, err := gitclone.ProviderHostKeys(ctx, redis)
+	return &hostKeys{published: published}, err
+}
 
 var scpURL = regexp.MustCompile(`^(?:([A-Za-z0-9._-]+)@)?([A-Za-z0-9][A-Za-z0-9.-]*):([^:\s][^\s]*)$`)
 
@@ -115,7 +136,11 @@ func credentialFor(ctx context.Context, s *apiwrite.Service, team int64, source 
 			return none, gone
 		}
 		opened, err := key.PrivateKey.Open(s.Crypt)
-		return credential{key: opened}, err
+		if err != nil {
+			return none, err
+		}
+		hosts, err := hostKeysFor(s.Context(ctx), s)
+		return credential{key: opened, hosts: hosts}, err
 	case !https:
 		return none, refuse("A %s needs an https:// repository URL.", label)
 	}
@@ -243,6 +268,9 @@ func resolveCommit(ctx context.Context, client *outbound.Client, repository, bra
 
 const gitTime = 30 * time.Second
 
+const hostKeyHint = "The Git server sent an SSH host key that is not the saved or published key. This can be an attack. Ask the administrator of the Git server if the key changed. " +
+	"If it did, replace the key in Git Source > SSH host keys. When you empty the field, Coolify trusts the next key that it gets."
+
 // git runs git in an empty directory of the Coolify server. The token is in an environment variable and the key in a file for this run,
 // so neither is in the arguments. Git connects only to the addresses that passed the check of the host.
 func git(ctx context.Context, client *outbound.Client, repository string, login credential, arguments ...string) (string, error) {
@@ -267,6 +295,7 @@ func git(ctx context.Context, client *outbound.Client, repository string, login 
 		return "", err
 	}
 	defer os.RemoveAll(directory)
+	knownHosts := path.Join(directory, "known_hosts")
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + directory, "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=/bin/false", "SSH_ASKPASS=/bin/false",
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ALLOW_PROTOCOL=https:ssh"}
 	var options []string
@@ -287,7 +316,20 @@ func git(ctx context.Context, client *outbound.Client, repository string, login 
 		if err := os.WriteFile(file, []byte(strings.TrimRight(login.key, "\r\n ")+"\n"), 0o600); err != nil {
 			return "", err
 		}
-		ssh := "ssh -F /dev/null -i " + remote.Quote(file) + " -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o BatchMode=yes -o ConnectTimeout=20"
+		if err := os.WriteFile(knownHosts, []byte(strings.Join(slices.Concat(login.hosts.published, login.hosts.saved), "\n")+"\n"), 0o600); err != nil {
+			return "", err
+		}
+		check := "accept-new"
+		if slices.Contains(gitclone.PinnedHosts(), strings.ToLower(address.Hostname())) {
+			check = "yes"
+		}
+		// Without the alias, SSH looks for the key of the IP address.
+		alias := strings.ToLower(address.Hostname())
+		if port != "" && port != "22" {
+			alias = "[" + alias + "]:" + port
+		}
+		ssh := "ssh -F /dev/null -i " + remote.Quote(file) + " -o IdentitiesOnly=yes -o StrictHostKeyChecking=" + check + " -o UserKnownHostsFile=" + remote.Quote(knownHosts) +
+			" -o HostKeyAlias=" + remote.Quote(alias) + " -o LogLevel=ERROR -o BatchMode=yes -o ConnectTimeout=20"
 		if len(ips) > 0 {
 			ssh += " -o HostName=" + remote.Quote(ips[0])
 		}
@@ -302,6 +344,13 @@ func git(ctx context.Context, client *outbound.Client, repository string, login 
 	command.Stdout, command.Stderr = &output, &problem
 	err = command.Run()
 	if err == nil {
+		if login.hosts != nil {
+			known, err := os.ReadFile(knownHosts)
+			if err != nil {
+				return "", err
+			}
+			login.hosts.saved = slices.DeleteFunc(gitclone.SavedHostKeys(string(known)), func(line string) bool { return slices.Contains(login.hosts.published, line) })
+		}
 		return output.String(), nil
 	}
 	if _, failed := errors.AsType[*exec.ExitError](err); !failed && ctx.Err() == nil {
@@ -313,6 +362,9 @@ func git(ctx context.Context, client *outbound.Client, repository string, login 
 		hint = "Check the URL and that the Git source can access the repository."
 	case login.key != "":
 		hint = "Check the URL and that the deploy key is added to the repository."
+	}
+	if text := problem.String(); login.hosts != nil && (strings.Contains(text, "Host key verification failed") || strings.Contains(text, "REMOTE HOST IDENTIFICATION HAS CHANGED")) {
+		hint = hostKeyHint
 	}
 	reason := strings.TrimSpace(remote.Redact(problem.String(), nil, login.secrets()))
 	if ctx.Err() != nil {

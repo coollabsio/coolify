@@ -9349,6 +9349,13 @@
                                             "null"
                                         ]
                                     },
+                                    "git_ssh_known_hosts": {
+                                        "description": "Only for a Git application with a deploy key. The SSH host keys of the Git server, one known_hosts line for each key. Coolify saves the key of the first connection. Empty trusts the next key.",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
                                     "git_source": {
                                         "description": "Only for a Git application. The credential that reads the repository. Coolify reads the branch with it before it saves.",
                                         "type": "string",

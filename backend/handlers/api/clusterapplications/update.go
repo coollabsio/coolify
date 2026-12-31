@@ -18,7 +18,7 @@ var updateFields = []string{
 	"is_auto_cancel_building_deployments_enabled", "custom_docker_run_options", "custom_labels", "is_gpu_enabled",
 	"gpu_count", "gpu_device_ids", "pre_deployment_command", "post_deployment_command", "deployment_command_timeout",
 	"watch_paths", "is_git_submodules_enabled", "is_git_lfs_enabled", "is_git_shallow_clone_enabled", "replicas",
-	"selected_server_uuids", "git_repository", "git_commit_sha", "git_source", "git_source_uuid", "git_branch", "build_pack",
+	"selected_server_uuids", "git_repository", "git_commit_sha", "git_source", "git_source_uuid", "git_ssh_known_hosts", "git_branch", "build_pack",
 	"base_directory", "dockerfile_location", "publish_directory", "dockerfile",
 }
 
@@ -28,7 +28,7 @@ var unsupportedUpdate = []string{
 }
 
 var (
-	gitFields   = []string{"git_repository", "git_commit_sha", "git_source", "git_source_uuid"}
+	gitFields   = []string{"git_repository", "git_commit_sha", "git_source", "git_source_uuid", "git_ssh_known_hosts"}
 	buildFields = []string{"build_pack", "base_directory", "dockerfile_location", "publish_directory", "dockerfile"}
 	imageFields = []string{"docker_registry_image_name", "docker_registry_image_tag", "registry_credential_uuid", "start_command"}
 )
@@ -55,7 +55,7 @@ func updateGitSource(c *apiwrite.Call, in apiwrite.Input, found *models.NodeWork
 		return phpvalue.OrEmpty(stored)
 	}
 	wanted := nodebuild.GitSource{Repository: old("git_repository", found.GitRepository), Branch: old("git_branch", found.GitBranch),
-		Commit: old("git_commit_sha", found.GitCommitSha), Source: nodebuild.SourceOf(found)}
+		Commit: old("git_commit_sha", found.GitCommitSha), HostKeys: old("git_ssh_known_hosts", found.GitSSHKnownHosts), Source: nodebuild.SourceOf(found)}
 	if kind := in.Text("git_source"); kind == "public" {
 		wanted.Source = nodebuild.Source{}
 	} else if kind != "" {
@@ -132,7 +132,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		apiwrite.F("is_git_lfs_enabled", "boolean"), apiwrite.F("is_git_shallow_clone_enabled", "boolean"),
 		apiwrite.F("git_source", "in:public,github-app,gitlab-app,gitea-app,deploy-key"), apiwrite.F("git_source_uuid", "string|nullable"),
 	}
-	for _, field := range append([]string{"git_repository", "git_branch", "build_pack", "dockerfile"}, "git_commit_sha", "base_directory", "dockerfile_location", "publish_directory") {
+	for _, field := range append([]string{"git_repository", "git_branch", "build_pack", "dockerfile"}, "git_commit_sha", "git_ssh_known_hosts", "base_directory", "dockerfile_location", "publish_directory") {
 		rules = append(rules, apiwrite.F(field, "string|nullable"))
 	}
 	if err := validate(in, updateFields, rules...); err != nil {

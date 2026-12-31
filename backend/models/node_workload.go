@@ -98,6 +98,7 @@ type NodeWorkload struct {
 	SSLHostNames                           *string    `db:"ssl_host_names" json:"ssl_host_names"`
 	IsFailoverEnabled                      bool       `db:"is_failover_enabled" json:"is_failover_enabled"`
 	GitCommitSha                           *string    `db:"git_commit_sha" json:"git_commit_sha"`
+	GitSSHKnownHosts                       *string    `db:"git_ssh_known_hosts" json:"git_ssh_known_hosts"`
 	FileMounts                             *Secret    `db:"file_mounts" json:"-"`
 	DatabaseConfig                         *Secret    `db:"database_config" json:"-"`
 	DatabaseInitScripts                    *Secret    `db:"database_init_scripts" json:"-"`
