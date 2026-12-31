@@ -81,7 +81,7 @@ First decide which rule is correct. Then move it into one package that both use,
 | T4 | About 290 direct `UPDATE` and `DELETE` statements skip the hooks, the audit events and the soft delete. Many are intended, but nobody reviewed them. | `backend/` | Review them for each table. | Reported |
 | T5 | Some short reads take no row lock since the typed models. | `web/servers`, `internal/jobs` | Test parallel requests. | Reported |
 | T6 | The terminal and the live updates were not tested in a browser since Go has one program. | `coolify start` | Test them in the VM of T1. | Reported |
-| T7 | The Go tests are slow. With the race detector, `TestNodesTakeTheJobsOfAKilledNode` takes 63 of about 80 seconds. | `internal/live` | Make the time limits of the test shorter. | Reported |
+| T7 | The tests of `internal/live` with PostgreSQL and Redis take about 64 seconds. | `internal/live` | Find the slow tests and make their waits shorter. | Reported |
 | T8 | The load test did not cover Git clones, Railpack and remote servers. | Test VM | Repeat it with these cases. | Reported |
 | T11 | The reliability fixes of 2026-12-29 were tested by hand on a development instance, but have no regression tests. | `internal/{live,stopping,databaseops,outbound,realtime}` | Add tests before the next release. | Confirmed |
 
