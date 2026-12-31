@@ -12,7 +12,6 @@ These are known problems, copied code and missing proof in `backend/` and in the
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
 | M2 | The comparisons have never run on GitHub. The workflow runs them each night on `next` or by hand, and GitHub knows both only when the file is on the default branch. A pull request checks only Go. | `.github/workflows/laravel-go.yaml` | Move the workflow to `main`, or run the scripts on a developer computer before a Go release. | Confirmed |
-| B1 | No workflow runs the Svelte type check. The JavaScript tests run only for `main` and `next`, and the paths of `laravel-go.yaml` do not include `resources/js/**`. | `.github/workflows/`, `package.json:9` | Add a job for `check:svelte` and `test:js`. The type check gave 0 errors and 16 warnings. | Confirmed |
 | B2 | About 200 places queue a job with a class name and arguments without types. In Go, a wrong argument name becomes an empty value without an error. Some handlers have no JSON tags, so a new field name breaks the job. | `internal/handoff`; `internal/jobs/misc/runners.go:165`, `delete_resource.go:33` | Add a test that compares the class and the names of each `handoff.Job` literal with `ALLOWED` and the PHP constructor. Then add constructors for the jobs with many callers. Keep the format of the queue. | Reported |
 
 ## After the merge of `main`
@@ -25,7 +24,7 @@ These are known problems, copied code and missing proof in `backend/` and in the
 
 | ID | Finding | Location | Next step | State |
 | --- | --- | --- | --- | --- |
-| S1 | The security review did not cover outgoing requests, SQL, HTML output, webhook signatures, secrets in logs, and dependencies. No workflow runs `govulncheck`. | `backend/` | A person reviews these areas. Add `govulncheck` to a workflow. | Confirmed |
+| S1 | The security review did not cover outgoing requests, SQL, HTML output, webhook signatures, and secrets in logs. | `backend/` | A person reviews these areas. | Confirmed |
 | S4 | The access check for shared variables in a move and a migration covers only the environment and the project. The clone of an application checks all shared variables, as in PHP. | `internal/envvars/references.go:91`, `internal/cloneresource` | Decide the rule for server variables, then use it in PHP and Go. | Confirmed |
 | S6 | The access tests for IDs in the request body are off by default, because they take half an hour for each actor. No run is known since the new structure of the code. | `tests/Feature/LaravelGoAccessTest.php:393` | Run them once now, and then on a schedule. | Confirmed |
 | S9 | A limited member can attach an existing tag of the team that the member does not see. | `internal/tags/tags.go:17` | Fix or accept it. | Confirmed |
