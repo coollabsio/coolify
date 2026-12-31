@@ -85,6 +85,12 @@ func splitSetID(id string) (uuid string, instance int64) {
 
 func containerName(setID, slot string) string { return "coolify-" + setID + "-" + slot }
 
+// ContainerNames are NodeWorkload::containerNames(): both slots of a replica, main first.
+func ContainerNames(workload *models.NodeWorkload, instance int64) []string {
+	id := setID(workload.UUID, instance)
+	return []string{containerName(id, mainSlot), containerName(id, nextSlot)}
+}
+
 // placement is a row of node_workload_nodes. It has no ID, so it has no model.
 type placement struct {
 	Workload int64   `db:"node_workload_id"`
@@ -164,3 +170,9 @@ func optional(value string) any {
 
 // IsDatabase tells whether a workload is a database.
 func IsDatabase(workload *models.NodeWorkload) bool { return text(workload.DatabaseType) != "" }
+
+// SupportsMaintenanceMode is NodeWorkload::supportsMaintenanceMode(): an application, not a database, a preview or a
+// service of a stack (decision 0052).
+func SupportsMaintenanceMode(workload *models.NodeWorkload) bool {
+	return !IsDatabase(workload) && workload.PreviewOfID == nil && workload.NodeStackID == nil
+}

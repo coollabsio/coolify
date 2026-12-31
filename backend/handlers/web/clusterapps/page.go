@@ -13,6 +13,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/internal/workload"
 	"app/models"
 )
 
@@ -39,6 +40,10 @@ const (
 	backupRoute      = "project.cluster-application.backup.show"
 	importRoute      = "project.cluster-application.database-import."
 	previewsRoute    = "project.cluster-application.previews"
+	maintenanceRoute = "project.cluster-application.maintenance"
+	metricsRoute     = "project.cluster-application.metrics"
+	filesRoute       = "project.cluster-application.files"
+	terminalRoute    = "project.cluster-application.terminal"
 )
 
 // frame is one request for a resource of a cluster, in the transaction that loaded it.
@@ -222,6 +227,10 @@ var sections = map[string]section[*page]{
 	backupsRoute:     {"Backups", "ClusterBackups", (*page).backups},
 	backupRoute:      {"Backups", "ClusterBackups", (*page).backups},
 	previewsRoute:    {"Previews", "ClusterPreviews", (*page).previews},
+	maintenanceRoute: {"Maintenance Mode", "ClusterMaintenance", (*page).maintenance},
+	metricsRoute:     {"Metrics", "ClusterMetrics", (*page).metrics},
+	filesRoute:       {"Files", "ClusterFiles", (*page).files},
+	terminalRoute:    {"Terminal", "ClusterTerminal", (*page).terminal},
 
 	scheduledTasksRoute: {"Scheduled Tasks", "ScheduledTasks", (*page).scheduledTasks},
 	tagApplicationRoute: {"Tags", "Tags", (*page).tags},
@@ -238,6 +247,8 @@ func (p *page) shown() (section[*page], bool) {
 		ok = nodepreview.CanHavePreviews(p.workload)
 	case webhooksRoute: // The events of a pull request go to the application.
 		ok = !nodepreview.IsPreview(p.workload)
+	case maintenanceRoute: // Maintenance mode is for an application, not a database, preview, or service of a stack (decision 0052).
+		ok = workload.SupportsMaintenanceMode(p.workload)
 	}
 	if !ok {
 		return section[*page]{}, false
@@ -248,7 +259,7 @@ func (p *page) shown() (section[*page], bool) {
 	switch p.route {
 	case showRoute:
 		shown.component, shown.props = "ClusterDatabaseGeneral", (*page).databaseGeneral
-	case domainsRoute, gitRoute, advancedRoute:
+	case domainsRoute, gitRoute, advancedRoute, maintenanceRoute:
 		return section[*page]{}, false
 	}
 	return shown, true

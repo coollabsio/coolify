@@ -19,7 +19,8 @@ import (
 )
 
 // POST /nodes/<uuid>/commands has a Command as Protobuf. The answer is 200 with the CommandResult, or another status with an error of
-// this package. PUT /nodes/<uuid>/files/<id> has the path of a file for Offer. The mode of the socket is the only access check.
+// this package. PUT /nodes/<uuid>/files/<id> has the path of a file for Offer. terminals.go has the
+// terminals. The mode of the socket is the only access check.
 
 // statuses are the errors that a Client gives to its caller again.
 var statuses = map[int]error{
@@ -53,6 +54,8 @@ func (s *Server) serveSocket(ctx context.Context, listener net.Listener) error {
 	routes := http.NewServeMux()
 	routes.HandleFunc("POST /nodes/{node}/commands", s.answer)
 	routes.HandleFunc("PUT /nodes/{node}/files/{id}", s.answerOffer)
+	routes.HandleFunc("POST /nodes/{node}/terminals/{id}", s.answerTerminal)
+	routes.HandleFunc("PUT /nodes/{node}/terminals/{id}", s.resizeTerminal)
 	server := &http.Server{Handler: routes, ReadHeaderTimeout: 5 * time.Second}
 	// The callers send their commands again after the restart, so they do not wait for the running ones.
 	defer context.AfterFunc(ctx, func() { server.Close() })()
@@ -78,6 +81,11 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(body)
 		return
 	}
+	refuse(w, err)
+}
+
+// refuse answers with an error of this package, so that the Client can give it to its caller.
+func refuse(w http.ResponseWriter, err error) {
 	code := http.StatusInternalServerError
 	for status, known := range statuses {
 		if errors.Is(err, known) {
@@ -88,10 +96,13 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 }
 
 // Client is the Link of the programs that do not have the streams.
-type Client struct{ http *http.Client }
+type Client struct {
+	http   *http.Client
+	socket string
+}
 
 func NewClient(socket string) *Client {
-	return &Client{&http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+	return &Client{socket: socket, http: &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socket)
 	}}}}
 }

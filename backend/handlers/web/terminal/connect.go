@@ -289,6 +289,9 @@ func runningParts(u *apiwrite.Unit, service int64, uuid string) ([]string, error
 
 // Containers is ContainerTerminalController::containers().
 func Containers(c *webauth.Context) (*webauth.Response, error) {
+	if isCluster(c.Params["type"]) {
+		return listClusterContainers(c)
+	}
 	resource, err := openResource(c, c.Params["type"], c.Params["uuid"])
 	if err != nil {
 		return nil, err
@@ -310,8 +313,11 @@ func ResourceConnect(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	connect := connectResource
-	if c.Params["type"] == "server" {
+	switch kind := c.Params["type"]; {
+	case kind == "server":
 		connect = connectServer
+	case isCluster(kind):
+		connect = connectCluster
 	}
 	response, err := connect(c)
 	if err != nil {
@@ -331,6 +337,21 @@ func connectServer(c *webauth.Context) (*webauth.Response, error) {
 	return issue(c, s.UUID, "", false, "")
 }
 
+// wrongTarget is the text for a target that is not "{server uuid}:{container name}", or "".
+func wrongTarget(target string) string {
+	if target == "" {
+		return "Please select a container."
+	}
+	name := target
+	if _, after, found := strings.Cut(target, ":"); found {
+		name = after
+	}
+	if !containerName.Match(name) {
+		return "Invalid container name format"
+	}
+	return ""
+}
+
 // connectResource starts a session in a container that Containers lists. issue checks that its server is in the session team.
 func connectResource(c *webauth.Context) (*webauth.Response, error) {
 	resource, err := openResource(c, c.Params["type"], c.Params["uuid"])
@@ -338,15 +359,8 @@ func connectResource(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	target := text(c, "target")
-	if target == "" {
-		return refused(c, "Please select a container.")
-	}
-	name := target
-	if _, after, found := strings.Cut(target, ":"); found {
-		name = after
-	}
-	if !containerName.Match(name) {
-		return refused(c, "Invalid container name format")
+	if problem := wrongTarget(target); problem != "" {
+		return refused(c, problem)
 	}
 	found, err := resource.choices(c)
 	if err != nil {

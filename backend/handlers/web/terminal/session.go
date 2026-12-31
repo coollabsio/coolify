@@ -159,7 +159,7 @@ func redeemNode(c *webauth.Context, cache remote.RedisCache, payload *phpseriali
 		return nil, webauth.Missing("Node")
 	}
 	if payload.Get("container").Kind() != phpserialize.Null {
-		return nil, denied("Terminal container is not authorized.")
+		return redeemNodeContainer(c, cache, payload, node)
 	}
 	team := c.User.TeamByID(node.TeamID)
 	if node.TeamID != c.Team.ID || team == nil || !team.Admin() || !node.IsReachable || !node.IsUsable || node.PrivateKeyID == 0 {
@@ -176,19 +176,25 @@ func redeemNode(c *webauth.Context, cache remote.RedisCache, payload *phpseriali
 	if err != nil {
 		return nil, err
 	}
-	id := str.Random(64)
-	live := phpserialize.From(apiwrite.M("user_id", c.User.ID, "team_id", node.TeamID, "server_uuid", node.UUID,
-		"server_name", node.Name, "target_type", "node", "container", nil, "mode", "host",
-		"client_ip", payload.Get("client_ip"), "user_agent", payload.Get("user_agent"), "started_at", c.App.Now().Unix()))
-	if err := cache.PutValue(c, sessionKey(id), live, sessionLifetime); err != nil {
-		return nil, err
-	}
-	if err := c.Write(func(u *apiwrite.Unit) error {
-		return u.Audit("terminal.session.started", auditContext(live, "started"))
-	}); err != nil {
+	id, err := startNodeSession(c, cache, payload, node, nil, "host")
+	if err != nil {
 		return nil, err
 	}
 	return c.JSON(http.StatusOK, inertia.P("command", ssh, "session_id", id))
+}
+
+// startNodeSession stores and audits a session. container is nil for a shell on the server.
+func startNodeSession(c *webauth.Context, cache remote.RedisCache, payload *phpserialize.Value, node *models.Node, container any, mode string) (id string, err error) {
+	id = str.Random(64)
+	live := phpserialize.From(apiwrite.M("user_id", c.User.ID, "team_id", node.TeamID, "server_uuid", node.UUID,
+		"server_name", node.Name, "target_type", "node", "container", container, "mode", mode,
+		"client_ip", payload.Get("client_ip"), "user_agent", payload.Get("user_agent"), "started_at", c.App.Now().Unix()))
+	if err := cache.PutValue(c, sessionKey(id), live, sessionLifetime); err != nil {
+		return "", err
+	}
+	return id, c.Write(func(u *apiwrite.Unit) error {
+		return u.Audit("terminal.session.started", auditContext(live, "started"))
+	})
 }
 
 // open tells whether terminals of the server are allowed at all, for any user.
@@ -269,15 +275,18 @@ func checkNodeSession(c *webauth.Context, live *phpserialize.Value) (*webauth.Re
 	} else if !enabled {
 		return nil, refused
 	}
-	if live.Get("container").Kind() != phpserialize.Null {
-		return nil, refused
-	}
 	node, err := models.FirstOwned[models.Node](c, id, "", "uuid=$2", uuid)
 	if err != nil {
 		return nil, err
 	}
 	if node == nil || !node.IsReachable || !node.IsUsable {
 		return nil, refused
+	}
+	if live.Get("container").Kind() != phpserialize.Null {
+		container, _ := live.Get("container").Str()
+		if allowed, err := clusterContainer(c, node, container); err != nil || !allowed {
+			return nil, cmp.Or(err, refused)
+		}
 	}
 	return c.JSON(http.StatusOK, inertia.P("active", true))
 }

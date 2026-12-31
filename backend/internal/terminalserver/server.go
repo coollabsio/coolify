@@ -1,8 +1,8 @@
 // Package terminalserver connects the terminal of a page with a shell on a server. It replaces the Node program in
 // docker/coolify-terminal and has the same messages.
 //
-// The page logs in with its cookies and then sends a token that works one time. Coolify gives the SSH command for the
-// token. The page never sends a command or an address itself.
+// The page logs in with its cookies and then sends a token that works one time. Coolify gives the SSH command or
+// the container of a Node for the token. The page never sends a command or an address itself.
 package terminalserver
 
 import (
@@ -253,7 +253,7 @@ func (c *session) receive(data []byte) *refusal {
 		case name == "resize":
 			var size struct{ Cols, Rows any }
 			json.Unmarshal(value, &size)
-			resize(c.process.terminal, dimension(size.Cols, defaultCols), dimension(size.Rows, defaultRows))
+			c.process.client.resize(dimension(size.Cols, defaultCols), dimension(size.Rows, defaultRows))
 		case name == "pause":
 			c.process.pause()
 		case name == "resume":
@@ -300,11 +300,15 @@ func (c *session) redeem(token string) *refusal {
 	}
 	var grant struct {
 		Command string `json:"command"`
-		ID      string `json:"session_id"`
+		Node    struct {
+			UUID      string `json:"uuid"`
+			Container string `json:"container"`
+		} `json:"node"` // In place of the command: a container of a Node.
+		ID string `json:"session_id"`
 	}
 	rejected := &refusal{tokenRefused, "Unauthorized: Terminal token was rejected"}
 	response, err := c.server.post(context.Background(), "/terminal/session", c.header, map[string]string{"token": token})
-	if err != nil || response.status != http.StatusOK || !response.decode(&grant) || grant.Command == "" || grant.ID == "" {
+	if err != nil || response.status != http.StatusOK || !response.decode(&grant) || (grant.Command == "") == (grant.Node.Container == "") || grant.ID == "" {
 		c.server.debug("Coolify refused a token.", "status", response.status, "error", err)
 		return rejected
 	}
@@ -314,6 +318,17 @@ func (c *session) redeem(token string) *refusal {
 		c.sendText("unprocessable")
 		return nil
 	}
+	if grant.Node.Container != "" {
+		err := c.start(grant.ID, func(onOutput func([]byte), onEnd func(string)) (*process, error) {
+			return startNode(grant.Node.UUID, grant.Node.Container, onOutput, onEnd)
+		})
+		if err != nil {
+			c.server.reportEnd(grant.ID, "rejected")
+			c.sendText("Terminal session ended: " + err.Error())
+			c.sendText("pty-exited")
+		}
+		return nil
+	}
 	args, err := sshArguments(grant.Command, c.hosts)
 	if err != nil {
 		c.server.debug("Refused a command.", "error", err)
@@ -321,7 +336,9 @@ func (c *session) redeem(token string) *refusal {
 		c.sendText(err.Error())
 		return nil
 	}
-	if err := c.start(args, grant.ID); err != nil {
+	if err := c.start(grant.ID, func(onOutput func([]byte), onEnd func(string)) (*process, error) {
+		return startSSH(args, onOutput, onEnd)
+	}); err != nil {
 		c.server.debug("Cannot start ssh.", "error", err)
 		c.server.reportEnd(grant.ID, "rejected")
 		return rejected
@@ -329,10 +346,10 @@ func (c *session) redeem(token string) *refusal {
 	return nil
 }
 
-func (c *session) start(args []string, id string) error {
+func (c *session) start(id string, open func(onOutput func([]byte), onEnd func(reason string)) (*process, error)) error {
 	ready := make(chan struct{}) // The page must get "pty-ready" before the output.
 	defer close(ready)
-	p, err := startSSH(args, func(output []byte) {
+	p, err := open(func(output []byte) {
 		<-ready
 		c.send(websocket.BinaryMessage, output)
 	}, func(reason string) {

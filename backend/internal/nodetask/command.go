@@ -6,19 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/clusternode"
 	"app/internal/live"
-	"app/internal/nodelink"
-	"app/internal/phpvalue"
+	"app/internal/nodeexec"
 	"app/models"
-	"github.com/coollabsio/sentinel/protocol"
-	"github.com/coollabsio/sentinel/protocol/controlv1"
-)
-
-const (
-	taskPollInterval = 2 * time.Second
-	taskPollTimeout  = 45 * time.Second
-	taskPollMargin   = 60 * time.Second
 )
 
 // taskExecResult is the WorkloadExecResult of one Sentinel command.
@@ -32,72 +22,13 @@ type taskExecResult struct {
 }
 
 // taskRunCommand runs argv in the container on the Node with workload.exec.v1.
-// Sentinel starts the command in the background and every poll gives its state.
 func taskRunCommand(ctx context.Context, d *live.Deps, node *models.Node, container string, argv []string, timeout time.Duration) (taskExecResult, error) {
-	if supported, _ := clusternode.Supports(node, protocol.CapabilityWorkloadExec); !supported {
-		return taskExecResult{}, errors.New("Upgrade Sentinel on this server to run commands in its containers.")
-	}
-	execID := phpvalue.UUID()
-	deadline := d.Now().Add(timeout + taskPollMargin)
-	timeoutSeconds := uint32(max(0, int64(timeout/time.Second)))
-	poll := func() (taskExecResult, error) {
-		pollCtx, cancel := context.WithTimeout(ctx, taskPollTimeout)
-		defer cancel()
-		result, err := nodelink.Send(pollCtx, clusternode.Link(), node.UUID, &controlv1.Command{
-			CommandType: protocol.CapabilityWorkloadExec,
-			Payload: &controlv1.Command_WorkloadExec{WorkloadExec: &controlv1.WorkloadExecRequest{
-				ExecId: execID, Container: container, Argv: argv, TimeoutSeconds: timeoutSeconds,
-			}},
-		})
-		if err != nil {
-			if errors.Is(err, nodelink.ErrUnsupported) {
-				return taskExecResult{}, errors.New("The server does not support " + protocol.CapabilityWorkloadExec + ". Upgrade Sentinel and try again.")
-			}
-			return taskExecResult{}, err
-		}
-		exec := result.GetWorkloadExec()
-		if exec == nil {
-			return taskExecResult{}, nil
-		}
-		value := taskExecResult{
-			state: exec.State, output: append([]byte(nil), exec.Output...), truncated: exec.Truncated,
-			timedOut: exec.TimedOut, runError: exec.Error,
-		}
-		if exec.ExitCode != nil {
-			code := int(*exec.ExitCode)
-			value.exitCode = &code
-		}
-		return value, nil
-	}
-	value, err := poll()
+	result, err := nodeexec.Run(ctx, d.Now, node, container, argv, timeout)
 	if err != nil {
 		return taskExecResult{}, err
 	}
-	lastError := ""
-	for value.state == "running" {
-		if d.Now().After(deadline) {
-			if lastError != "" {
-				return value, errors.New(lastError)
-			}
-			return value, errors.New("Sentinel did not report the end of the command.")
-		}
-		if err := phpvalue.Sleep(ctx, taskPollInterval); err != nil {
-			return value, err
-		}
-		next, err := poll()
-		if err != nil {
-			if ctx.Err() != nil {
-				return value, ctx.Err()
-			}
-			lastError = err.Error()
-			continue
-		}
-		value, lastError = next, ""
-	}
-	if value.state != "succeeded" && value.state != "failed" {
-		return value, errors.New("Sentinel returned an invalid command result.")
-	}
-	return value, nil
+	return taskExecResult{state: result.State, exitCode: result.ExitCode, output: result.Output, truncated: result.Truncated,
+		timedOut: result.TimedOut, runError: result.Error}, nil
 }
 
 // taskCommandArguments is ScheduledTask::commandArguments(): sh -c for a shell command, or the split arguments.

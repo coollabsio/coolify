@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"app/internal/apiwrite"
 	"app/models"
@@ -44,6 +45,9 @@ var optionSwitches = []string{"is_http_basic_auth_enabled", "is_gzip_enabled", "
 // checkOptions adds the columns of the changed options. Sentinel checks the same rules again. An empty password keeps the stored one.
 func checkOptions(u *apiwrite.Unit, workload *models.NodeWorkload, in apiwrite.Input, values *apiwrite.Map) error {
 	in = in.Only(OptionFields...)
+	if (in.Has("is_maintenance_enabled") || in.Has("maintenance_page")) && !SupportsMaintenanceMode(workload) {
+		return invalid("is_maintenance_enabled", "Maintenance mode is for an application, not for a preview or a service of a stack.")
+	}
 	switch apiwrite.String(in.Get("sticky_session_max_age")) {
 	case "", "0":
 		if in.Has("sticky_session_max_age") {
@@ -78,8 +82,10 @@ func checkOptions(u *apiwrite.Unit, workload *models.NodeWorkload, in apiwrite.I
 		apiwrite.F("is_maintenance_enabled", "sometimes|boolean"),
 		apiwrite.F("maintenance_page", "nullable|string"),
 	)
-	if len(in.Text("maintenance_page")) > maxMaintenancePage {
+	if page := in.Text("maintenance_page"); len(page) > maxMaintenancePage {
 		errs.Add("maintenance_page", "The maintenance page must not be larger than 256 KB.")
+	} else if page != "" && !utf8.ValidString(page) {
+		errs.Add("maintenance_page", "The maintenance page must be UTF-8 text.")
 	}
 
 	if in.Has("ingress_allowed_ips") && !errs.Has("ingress_allowed_ips") {
@@ -115,9 +121,16 @@ func checkOptions(u *apiwrite.Unit, workload *models.NodeWorkload, in apiwrite.I
 			values.Set(field, in.Boolean(field, false))
 		}
 	}
-	for _, field := range []string{"http_basic_auth_username", "sticky_session_cookie_name", "maintenance_page"} {
+	for _, field := range []string{"http_basic_auth_username", "sticky_session_cookie_name"} {
 		if in.Has(field) {
 			values.Set(field, optional(in.Text(field)))
+		}
+	}
+	if in.Has("maintenance_page") {
+		if page := in.Text("maintenance_page"); strings.TrimSpace(page) == "" {
+			values.Set("maintenance_page", nil)
+		} else {
+			values.Set("maintenance_page", page)
 		}
 	}
 	if in.Has("sticky_session_max_age") {

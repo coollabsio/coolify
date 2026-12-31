@@ -30,6 +30,7 @@ const (
 	stackWebhooksRoute    = "project.cluster-stack.webhooks"
 	stackBackupsRoute     = "project.cluster-stack.backups"
 	stackDangerRoute      = "project.cluster-stack.danger"
+	stackTerminalRoute    = "project.cluster-stack.terminal"
 )
 
 // stackPage is a request for a stack.
@@ -44,6 +45,7 @@ var stackSections = map[string]section[*stackPage]{
 	stackEnvRoute:            {"Environment Variables", "ClusterEnvironmentVariables", (*stackPage).environmentVariables},
 	stackStoragesRoute:       {"Persistent Storage", "ClusterStackStorages", (*stackPage).storages},
 	stackLogsRoute:           {"Runtime Logs", "ClusterLogs", (*stackPage).logs},
+	stackTerminalRoute:       {"Terminal", "ClusterTerminal", (*stackPage).terminal},
 	stackDeploymentsRoute:    {"Deployment Logs", "ClusterStackDeployments", (*stackPage).deployments},
 	stackWebhooksRoute:       {"Webhooks", "ClusterStackWebhooks", (*stackPage).webhooks},
 	stackBackupsRoute:        {"Backups", "ClusterStackBackups", (*stackPage).backups},
@@ -214,6 +216,13 @@ func (p *stackPage) menu(active string) (inertia.Props, error) {
 		return inertia.P("key", route, "label", label, "icon", icon, "href", p.link(route), "active", route == active, "experimental", false,
 			"sections", []inertia.Props{}, "showSections", route != stackShowRoute)
 	}
+	observe := []inertia.Props{
+		item(stackLogsRoute, "Runtime Logs", "unordered-list"),
+		item(stackDeploymentsRoute, "Deployment Logs", "time-back"),
+	}
+	if p.Team != nil && p.Team.Admin() {
+		observe = append(observe, item(stackTerminalRoute, "Terminal", "browser-terminal"))
+	}
 	groups := []inertia.Props{
 		inertia.P("group", "Settings", "items", []inertia.Props{
 			item(stackShowRoute, "General", "settings"),
@@ -221,10 +230,7 @@ func (p *stackPage) menu(active string) (inertia.Props, error) {
 			item(stackEnvRoute, "Environment Variables", "variables"),
 			item(stackStoragesRoute, "Persistent Storage", "storages"),
 		}),
-		inertia.P("group", "Observe & troubleshoot", "items", []inertia.Props{
-			item(stackLogsRoute, "Runtime Logs", "unordered-list"),
-			item(stackDeploymentsRoute, "Deployment Logs", "time-back"),
-		}),
+		inertia.P("group", "Observe & troubleshoot", "items", observe),
 		inertia.P("group", "Automation", "items", []inertia.Props{
 			item(scheduledStackTasksRoute, "Scheduled Tasks", "calendar"),
 			item(stackWebhooksRoute, "Webhooks", "webhook"),

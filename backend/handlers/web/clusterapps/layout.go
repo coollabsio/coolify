@@ -242,12 +242,18 @@ func (p *page) menu() (groups, search []inertia.Props) {
 		first = append(first, item(settings, advancedRoute, "Advanced", "grid", p.route == advancedRoute, card("advanced-build-section", "Build & deploy")))
 	}
 	first = append(first, item(settings, healthRoute, "Healthcheck", "feedback", p.route == healthRoute))
+	observeItems := []inertia.Props{
+		item(observe, logsRoute, "Runtime Logs", "unordered-list", p.route == logsRoute),
+		item(observe, deploymentsRoute, "Deployment Logs", "time-back", p.route == deploymentsRoute || p.route == deploymentRoute || p.route == buildRoute),
+	}
+	if p.Team != nil && p.Team.Admin() {
+		observeItems = append(observeItems, item(observe, terminalRoute, "Terminal", "browser-terminal", p.route == terminalRoute),
+			item(observe, filesRoute, "Files", "folder", p.route == filesRoute).With("experimental", true))
+	}
+	observeItems = append(observeItems, item(observe, metricsRoute, "Metrics", "graph", p.route == metricsRoute))
 	groups = []inertia.Props{
 		inertia.P("group", settings, "items", first),
-		inertia.P("group", observe, "items", []inertia.Props{
-			item(observe, logsRoute, "Runtime Logs", "unordered-list", p.route == logsRoute),
-			item(observe, deploymentsRoute, "Deployment Logs", "time-back", p.route == deploymentsRoute || p.route == deploymentRoute || p.route == buildRoute),
-		}),
+		inertia.P("group", observe, "items", observeItems),
 	}
 	if nodebuild.UsesGit(p.workload.SourceType) {
 		source := []inertia.Props{item("Deploy", gitRoute, "Git Source", "sources", p.route == gitRoute)}
@@ -262,13 +268,17 @@ func (p *page) menu() (groups, search []inertia.Props) {
 		automated = append(automated, item(automation, webhooksRoute, "Webhooks", "webhook", p.route == webhooksRoute))
 	}
 	automated = append(automated, item(automation, backupsRoute, "Backups", "database", p.route == backupsRoute || p.route == backupRoute))
+	operations := []inertia.Props{}
+	if workload.SupportsMaintenanceMode(p.workload) {
+		operations = append(operations, item("Operations", maintenanceRoute, "Maintenance Mode", "bandage", p.route == maintenanceRoute))
+	}
+	operations = append(operations,
+		item("Operations", limitsRoute, "Resource Limits", "cpu", p.route == limitsRoute,
+			card("cpu-limits", "CPU"), card("memory-limits", "Memory")),
+		item("Operations", tagApplicationRoute, "Tags", "tags", p.route == tagApplicationRoute))
 	groups = append(groups,
 		inertia.P("group", automation, "items", automated),
-		inertia.P("group", "Operations", "items", []inertia.Props{
-			item("Operations", limitsRoute, "Resource Limits", "cpu", p.route == limitsRoute,
-				card("cpu-limits", "CPU"), card("memory-limits", "Memory")),
-			item("Operations", tagApplicationRoute, "Tags", "tags", p.route == tagApplicationRoute),
-		}),
+		inertia.P("group", "Operations", "items", operations),
 		inertia.P("group", "Danger Zone", "items", []inertia.Props{
 			item("Danger Zone", dangerRoute, "Danger Zone", "danger", p.route == dangerRoute),
 		}),
@@ -292,6 +302,15 @@ func (p *page) databaseMenu() (groups, search []inertia.Props) {
 			"sections", append([]inertia.Props{}, cards...), "showSections", route != showRoute)
 	}
 	const settings, observe = "Settings", "Observe & troubleshoot"
+	databaseObserve := []inertia.Props{
+		item(observe, logsRoute, "Runtime Logs", "unordered-list", p.route == logsRoute),
+		item(observe, deploymentsRoute, "Deployment Logs", "time-back", p.route == deploymentsRoute || p.route == deploymentRoute || p.route == buildRoute),
+	}
+	if p.Team != nil && p.Team.Admin() {
+		databaseObserve = append(databaseObserve, item(observe, terminalRoute, "Terminal", "browser-terminal", p.route == terminalRoute),
+			item(observe, filesRoute, "Files", "folder", p.route == filesRoute).With("experimental", true))
+	}
+	databaseObserve = append(databaseObserve, item(observe, metricsRoute, "Metrics", "graph", p.route == metricsRoute))
 	groups = []inertia.Props{
 		inertia.P("group", settings, "items", []inertia.Props{
 			item(settings, showRoute, "General", "settings", p.route == showRoute,
@@ -301,10 +320,7 @@ func (p *page) databaseMenu() (groups, search []inertia.Props) {
 			item(settings, storageRoute, "Persistent Storage", "storages", p.route == storageRoute),
 			item(settings, healthRoute, "Healthcheck", "feedback", p.route == healthRoute),
 		}),
-		inertia.P("group", observe, "items", []inertia.Props{
-			item(observe, logsRoute, "Runtime Logs", "unordered-list", p.route == logsRoute),
-			item(observe, deploymentsRoute, "Deployment Logs", "time-back", p.route == deploymentsRoute || p.route == deploymentRoute || p.route == buildRoute),
-		}),
+		inertia.P("group", observe, "items", databaseObserve),
 		inertia.P("group", "Automation", "items", []inertia.Props{
 			item("Automation", scheduledTasksRoute, "Scheduled Tasks", "calendar", p.route == scheduledTasksRoute),
 			item("Automation", webhooksRoute, "Webhooks", "webhook", p.route == webhooksRoute),

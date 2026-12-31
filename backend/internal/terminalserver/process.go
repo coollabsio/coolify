@@ -2,6 +2,7 @@ package terminalserver
 
 import (
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"sync"
@@ -29,14 +30,22 @@ const (
 	detach   = "\x10\x11" // Ctrl-P, Ctrl-Q
 )
 
-// process is an ssh client in a pseudo-terminal.
+// client is the other side of a terminal: ssh in a pseudo-terminal, or the shell in a container of a Node.
+type client interface {
+	io.ReadWriteCloser
+	SetReadDeadline(time.Time) error
+	SetWriteDeadline(time.Time) error
+	resize(cols, rows uint16) error
+	signal(syscall.Signal) // Each signal ends the client.
+}
+
+// process is a client that runs.
 type process struct {
-	command  *exec.Cmd
-	terminal *os.File
-	attach   bool // The session shares the main process of the container, so it must detach and not kill.
-	exited   chan struct{}
-	over     chan struct{} // Closed after the last output and before the call of onEnd.
-	ended    chan struct{} // Closed after the call of onEnd.
+	client   client
+	attach   bool            // The session shares the main process of the container, so it must detach and not kill.
+	exited   <-chan struct{} // The client ended.
+	over     chan struct{}   // Closed after the last output and before the call of onEnd.
+	ended    chan struct{}   // Closed after the call of onEnd.
 	stopOnce sync.Once
 	wake     chan struct{} // Has room for one signal: input waits.
 
@@ -62,6 +71,16 @@ func environment(home string) []string {
 	return env
 }
 
+// sshClient is the terminal that ssh runs in.
+type sshClient struct {
+	*os.File
+	command *exec.Cmd
+}
+
+func (c sshClient) resize(cols, rows uint16) error { return resize(c.File, cols, rows) }
+
+func (c sshClient) signal(signal syscall.Signal) { syscall.Kill(-c.command.Process.Pid, signal) }
+
 // startSSH starts the client. onOutput gets each part of the output, and onEnd the reason after the last part.
 func startSSH(args []string, onOutput func([]byte), onEnd func(reason string)) (*process, error) {
 	home := os.Getenv("HOME")
@@ -71,26 +90,30 @@ func startSSH(args []string, onOutput func([]byte), onEnd func(reason string)) (
 	if err != nil {
 		return nil, err
 	}
-	p := &process{
-		command: command, terminal: terminal, attach: attachCommand.MatchString(args[len(args)-1]), exited: make(chan struct{}),
-		over: make(chan struct{}), ended: make(chan struct{}),
-		wake: make(chan struct{}, 1), lastActivity: time.Now(),
-	}
+	exited := make(chan struct{})
 	go func() {
 		command.Wait()
 		terminal.SetReadDeadline(time.Now()) // Wakes readOutput, which sets the last deadline after the channel closes.
-		close(p.exited)
+		close(exited)
 	}()
+	return run(sshClient{terminal, command}, exited, attachCommand.MatchString(args[len(args)-1]), onOutput, onEnd), nil
+}
+
+func run(client client, exited <-chan struct{}, attach bool, onOutput func([]byte), onEnd func(reason string)) *process {
+	p := &process{
+		client: client, attach: attach, exited: exited, over: make(chan struct{}), ended: make(chan struct{}),
+		wake: make(chan struct{}, 1), lastActivity: time.Now(),
+	}
 	go p.writeInput()
 	go func() {
 		p.readOutput(onOutput)
-		terminal.Close()
+		client.Close()
 		<-p.exited
 		close(p.over) // The page can ask for the state as soon as it knows the end.
 		onEnd(p.endReason())
 		close(p.ended)
 	}()
-	return p, nil
+	return p
 }
 
 func (p *process) readOutput(onOutput func([]byte)) {
@@ -101,10 +124,10 @@ func (p *process) readOutput(onOutput func([]byte)) {
 		select {
 		case <-p.exited:
 			draining = true
-			p.terminal.SetReadDeadline(time.Now().Add(lastOutputWait))
+			p.client.SetReadDeadline(time.Now().Add(lastOutputWait))
 		default:
 		}
-		n, err := p.terminal.Read(buffer)
+		n, err := p.client.Read(buffer)
 		if n > 0 {
 			p.touch()
 			onOutput(buffer[:n])
@@ -118,7 +141,7 @@ func (p *process) readOutput(onOutput func([]byte)) {
 				select {
 				case <-p.exited:
 				case <-time.After(hangupWait):
-					p.signal(syscall.SIGKILL)
+					p.kill(syscall.SIGKILL)
 				}
 			}
 			return
@@ -137,8 +160,8 @@ func (p *process) writeInput() {
 		data := p.input
 		p.input = nil
 		p.mu.Unlock()
-		p.terminal.SetWriteDeadline(time.Time{}) // end sets one to stop a waiting write.
-		if _, err := p.terminal.Write(data); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
+		p.client.SetWriteDeadline(time.Time{}) // end sets one to stop a waiting write.
+		if _, err := p.client.Write(data); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
 			return
 		}
 	}
@@ -226,11 +249,11 @@ func (p *process) endsWithin(wait time.Duration) bool {
 	}
 }
 
-func (p *process) signal(signal syscall.Signal) {
+func (p *process) kill(signal syscall.Signal) {
 	select {
 	case <-p.exited: // Another process can have the number now.
 	default:
-		syscall.Kill(-p.command.Process.Pid, signal)
+		p.client.signal(signal)
 	}
 }
 
@@ -259,7 +282,7 @@ func (p *process) end() {
 	p.mu.Lock()
 	p.input = nil
 	p.mu.Unlock()
-	p.terminal.SetWriteDeadline(time.Now())
+	p.client.SetWriteDeadline(time.Now())
 	p.resume()
 	for range attempts {
 		p.write(text)
@@ -268,9 +291,9 @@ func (p *process) end() {
 		}
 	}
 	// The end of the client makes the server hang up the session.
-	p.signal(syscall.SIGHUP)
+	p.kill(syscall.SIGHUP)
 	if !p.endsWithin(hangupWait) {
-		p.signal(syscall.SIGKILL)
+		p.kill(syscall.SIGKILL)
 		p.endsWithin(hangupWait)
 	}
 }

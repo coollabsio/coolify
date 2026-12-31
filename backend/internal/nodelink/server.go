@@ -40,8 +40,7 @@ const (
 	reconnectAfter = 5
 )
 
-// supported are the capabilities that Coolify accepts. These are missing until Coolify can answer Sentinel: the output of
-// "workload.terminal.v1", and the import of volumes.
+// supported are the capabilities that Coolify accepts. The import of volumes is missing until Coolify can answer Sentinel.
 var supported = slices.DeleteFunc(slices.Concat(
 	[]string{
 		protocol.CapabilitySystemPing, protocol.CapabilitySystemInfo, protocol.CapabilityContainerList, protocol.CapabilityWorkloadDeploy,
@@ -52,7 +51,7 @@ var supported = slices.DeleteFunc(slices.Concat(
 	protocol.NetworkCapabilities[:], protocol.BuildCapabilities[:], protocol.VolumeCapabilities[:], protocol.DatabaseCapabilities[:],
 	protocol.StackCapabilities[:], protocol.ExecCapabilities[:],
 ), func(capability string) bool {
-	return capability == protocol.CapabilityWorkloadTerminal || capability == protocol.CapabilityVolumeImport
+	return capability == protocol.CapabilityVolumeImport
 })
 
 // Server has the streams of the Sentinels. It is the Link of the program that it runs in.
@@ -62,6 +61,7 @@ type Server struct {
 	events      Events
 	connections connections
 	offers      offers
+	terminals   terminals
 	certificate atomic.Pointer[tls.Certificate]
 	stopping    context.Context
 	background  sync.WaitGroup
@@ -261,6 +261,8 @@ func (s *Server) receive(ctx context.Context, c *connection, id string, received
 				c.tell(event{runtime: true})
 			case *controlv1.AgentMessage_CommandResult:
 				c.finish(content.CommandResult.GetCommandId(), content.CommandResult)
+			case *controlv1.AgentMessage_TerminalOutput:
+				s.terminals.deliver(c.node, content.TerminalOutput)
 			case *controlv1.AgentMessage_Hello:
 				return false
 			}

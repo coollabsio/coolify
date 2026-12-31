@@ -7,10 +7,12 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/clusternode"
 	"app/internal/compose"
 	"app/internal/domains"
 	"app/internal/nodenetwork"
 	"app/models"
+	"github.com/coollabsio/sentinel/protocol"
 	"github.com/coollabsio/sentinel/protocol/controlv1"
 	"google.golang.org/protobuf/proto"
 )
@@ -57,6 +59,46 @@ type SettingsChange struct {
 	Sees func(domains.Place) (bool, error)
 }
 
+// supportsOptions refuses maintenance mode, basic auth and the IP allow list when a Sentinel of the cluster is too old: it would
+// serve the application without them (decisions 0031 and 0052). values has the columns that change.
+func supportsOptions(u *apiwrite.Unit, workload *models.NodeWorkload, values *apiwrite.Map) error {
+	enabled := func(column string, stored bool) bool {
+		if values.Has(column) {
+			return apiwrite.Bool(values.Get(column))
+		}
+		return stored
+	}
+	hash := text(workload.HTTPBasicAuthPasswordHash)
+	if values.Has("http_basic_auth_password_hash") {
+		hash = apiwrite.String(values.Get("http_basic_auth_password_hash"))
+	}
+	allowed, _ := workload.IngressAllowedIPs.Decode().([]any)
+	if values.Has("ingress_allowed_ips") {
+		allowed, _ = values.Get("ingress_allowed_ips").([]any)
+	}
+	for _, option := range []struct {
+		used                         bool
+		capability, key, description string
+	}{
+		{enabled("is_http_basic_auth_enabled", workload.IsHTTPBasicAuthEnabled) && hash != "" || len(allowed) > 0,
+			protocol.CapabilityIngressRouteOptions, "ingress", "Basic auth and the IP allow list need"},
+		{enabled("is_maintenance_enabled", workload.IsMaintenanceEnabled) && SupportsMaintenanceMode(workload),
+			protocol.CapabilityIngressMaintenance, "is_maintenance_enabled", "Maintenance mode needs"},
+	} {
+		if !option.used {
+			continue
+		}
+		old, err := clusternode.WithoutCapability(u.Ctx, workload.ID, option.capability)
+		if err != nil {
+			return err
+		}
+		if len(old) > 0 {
+			return invalid(option.key, option.description+" Sentinel with "+option.capability+" on every server of the cluster. Upgrade Sentinel on "+strings.Join(old, ", ")+" first.")
+		}
+	}
+	return nil
+}
+
 // SaveIngress saves the domains, the redirects and the proxy options of an application. The ingress servers apply them without a new
 // deployment. An *Invalid or a *Refusal saves nothing.
 //
@@ -101,6 +143,9 @@ func SaveIngress(u *apiwrite.Unit, id int64, change SettingsChange) error {
 			if err := checkOptions(u, workload, *change.Options, values); err != nil {
 				return err
 			}
+		}
+		if err := supportsOptions(u, workload, values); err != nil {
+			return err
 		}
 		previous := nodenetwork.Routes(workload)
 		if err := models.Update(u.Ctx, workload, values); err != nil {

@@ -226,6 +226,9 @@ func (f *Filesystem) exec(ctx context.Context, inner string) (string, error) {
 	return f.run(ctx, command, 30)
 }
 
+// ParseListing is parseListing() for callers with another command runner, such as a Node container.
+func ParseListing(raw string) []Entry { return parseListing(raw) }
+
 func parseListing(raw string) []Entry {
 	entries := []Entry{}
 	for line := range strings.SplitSeq(phpvalue.Trim(raw), "\n") {
