@@ -2782,6 +2782,30 @@ function markServicePartsRemovedFromCompose(Service $resource, Collection $usedP
     }
 }
 
+/**
+ * Service links read the published port before the first colon.
+ */
+function formatServicePorts(Collection $ports): string
+{
+    $mappings = [];
+    foreach ($ports as $port) {
+        if (is_string($port) || is_numeric($port)) {
+            $mappings[] = $port;
+        } elseif (is_array($port)) {
+            $mapping = $port['target'] ?? '';
+            if (($port['published'] ?? '') !== '') {
+                $mapping = $port['published'].':'.$mapping;
+            }
+            if (($port['protocol'] ?? '') !== '') {
+                $mapping .= '/'.$port['protocol'];
+            }
+            $mappings[] = $mapping;
+        }
+    }
+
+    return implode(',', $mappings);
+}
+
 function serviceParser(Service $resource): Collection
 {
     $resource->resetComposeVolumeWarnings();
@@ -3442,22 +3466,7 @@ function serviceParser(Service $resource): Collection
             }
         }
 
-        // Collect/create/update ports
-        $collectedPorts = collect([]);
-        if ($ports->count() > 0) {
-            foreach ($ports as $sport) {
-                if (is_string($sport) || is_numeric($sport)) {
-                    $collectedPorts->push($sport);
-                }
-                if (is_array($sport)) {
-                    $target = data_get($sport, 'target');
-                    $published = data_get($sport, 'published');
-                    $protocol = data_get($sport, 'protocol');
-                    $collectedPorts->push("$target:$published/$protocol");
-                }
-            }
-        }
-        $originalResource->ports = $collectedPorts->implode(',');
+        $originalResource->ports = formatServicePorts($ports);
         $originalResource->save();
 
         $networks_temp = collect();
