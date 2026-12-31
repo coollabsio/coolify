@@ -60,7 +60,6 @@ type Resource struct {
 	Name   string
 	Server *Server // Nil when the destination has no server anymore.
 	TeamID *int64
-	Public bool // A database with a public port.
 }
 
 // ErrNoServer is the Error that PHP throws for $destination->server->isFunctional() on null.
@@ -202,7 +201,8 @@ func (d Deps) stopDatabase(ctx context.Context, r *Resource, o DatabaseOptions) 
 			return err
 		}
 	}
-	if r.Public {
+	// Also for a private database: its proxy can still run when an earlier removal failed. SQLite never has one.
+	if r.Table != "standalone_sqlites" {
 		if err := d.DatabaseProxy(ctx, r.UUID, r.Server); err != nil {
 			return err
 		}

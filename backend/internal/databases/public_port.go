@@ -45,3 +45,23 @@ func CheckPublicPort(c *apiwrite.Call, server int64, port any, except *apiwrite.
 	}
 	return nil
 }
+
+// PublicValueChanged tells whether the request changes the stored public_port or public_port_timeout.
+func PublicValueChanged(in apiwrite.Input, record *apiwrite.Record, field string) bool {
+	number := func(value any) any {
+		if apiwrite.Blank(value) {
+			return nil
+		}
+		return apiwrite.Int(value)
+	}
+	return in.Has(field) && number(record.Get(field)) != number(in.Get(field))
+}
+
+// ProxyForbidden is the reply to a token without the deploy ability that changes the public proxy of a database.
+func ProxyForbidden(missing string, state bool) error {
+	reason := "Changing the public port or timeout of a public database restarts its proxy on the server"
+	if state {
+		reason = "Making a database public or private starts or stops its proxy on the server"
+	}
+	return apiwrite.FailMessage(403, missing+". "+reason+", so it needs a token with the deploy permission.")
+}

@@ -349,8 +349,9 @@ func UpdateDatabase(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if in.Has("is_public") {
 		public = apiwrite.Bool(in.Get("is_public"))
 	}
-	if public != wasPublic && !c.P.HasAbility("deploy") {
-		return nil, apiwrite.FailMessage(403, missingDeploy+". Making a database public or private starts or stops its proxy on the server, so it needs a token with the deploy permission.")
+	restart := public && wasPublic && (databases.PublicValueChanged(in, part.Record, "public_port") || databases.PublicValueChanged(in, part.Record, "public_port_timeout"))
+	if (public != wasPublic || restart) && !c.P.HasAbility("deploy") {
+		return nil, databases.ProxyForbidden(missingDeploy, public != wasPublic)
 	}
 	if apiwrite.Bool(in.Get("is_log_drain_enabled")) {
 		if err := part.needsLogDrain(c); err != nil {
@@ -364,7 +365,7 @@ func UpdateDatabase(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if public && !apiwrite.Bool(port) && (in.Has("is_public") || in.Has("public_port")) {
 		return nil, apiwrite.InvalidField("public_port", "A public port is required when the database is public.")
 	}
-	if public && apiwrite.Bool(port) {
+	if public && apiwrite.Bool(port) && (in.Has("is_public") || in.Has("public_port")) {
 		server, err := part.server(c)
 		if err != nil {
 			return nil, err
@@ -386,10 +387,10 @@ func UpdateDatabase(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Refresh(part.Record); err != nil {
 		return nil, err
 	}
-	if public != wasPublic {
-		class := `App\Actions\Database\StopDatabaseProxy`
-		if public {
-			class = `App\Actions\Database\StartDatabaseProxy`
+	if public != wasPublic || restart {
+		class := `App\Actions\Database\StartDatabaseProxy`
+		if !public {
+			class = `App\Actions\Database\StopDatabaseProxy`
 		}
 		c.Dispatch(handoff.Job{Class: class, Args: handoff.Args{"database": part.Record.Ref()}})
 	}

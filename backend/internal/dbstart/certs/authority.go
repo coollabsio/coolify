@@ -20,7 +20,7 @@ func CreateAuthority(u *apiwrite.Unit, server int64) (*Pair, error) {
 
 // ReplaceAuthority makes a new CA certificate for a server and deletes the old one.
 func ReplaceAuthority(u *apiwrite.Unit, server int64) (*Pair, error) {
-	ca, err := generate("Coolify CA Certificate", nil, caDays, nil, false)
+	ca, err := generate("Coolify CA Certificate", nil, caDays, nil)
 	if err != nil {
 		return nil, failed(err)
 	}
@@ -29,13 +29,13 @@ func ReplaceAuthority(u *apiwrite.Unit, server int64) (*Pair, error) {
 
 // NewCA makes the CA certificate of a cluster, with its last day.
 func NewCA(now time.Time) (*Pair, time.Time, error) {
-	pair, err := generate("Coolify CA Certificate", nil, caDays, nil, false)
+	pair, err := generate("Coolify CA Certificate", nil, caDays, nil)
 	return pair, now.AddDate(0, 0, caDays), err
 }
 
 // New makes a certificate for "DNS:<name>" and "IP:<address>" entries, with its last day.
 func New(commonName string, names []string, ca *Pair, now time.Time) (*Pair, time.Time, error) {
-	pair, err := generate(commonName, names, databaseDays, ca, true)
+	pair, err := generate(commonName, names, databaseDays, ca)
 	return pair, now.AddDate(0, 0, databaseDays), err
 }
 

@@ -11,10 +11,9 @@ import (
 // parsedVolume is "source:target:mode" of the short volume syntax.
 type parsedVolume struct{ source, target, mode string }
 
-// parseVolume is parseDockerVolumeString(). It also checks each part.
-func parseVolume(volume string) parsedVolume {
+// splitVolume splits the short volume syntax at each ":" outside a variable.
+func splitVolume(volume string) (parts []string) {
 	volume = phpvalue.Trim(volume)
-	var parts []string
 	start, depth := 0, 0
 	for i := 0; i < len(volume); i++ {
 		switch {
@@ -28,7 +27,24 @@ func parseVolume(volume string) parsedVolume {
 			start = i + 1
 		}
 	}
-	parts = append(parts, volume[start:])
+	return append(parts, volume[start:])
+}
+
+// isAnonymousVolume is isComposeAnonymousVolume(): the volume has a container path, but no volume name and no host path.
+func isAnonymousVolume(volume any) bool {
+	switch volume := volume.(type) {
+	case string:
+		parts := splitVolume(volume)
+		return len(parts) == 1 && isLocalPath(parts[0]) && hasAnyPrefix(parts[0], "/", "$")
+	case *php.Array:
+		return volume.Get("type") == "volume" && php.Blank(volume.Get("source"))
+	}
+	return false
+}
+
+// parseVolume is parseDockerVolumeString(). It also checks each part.
+func parseVolume(volume string) parsedVolume {
+	parts := splitVolume(volume)
 	for _, part := range parts {
 		if part == "" || len(parts) > 3 {
 			fail("Invalid Docker volume definition.")

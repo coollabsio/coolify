@@ -55,7 +55,7 @@ func EnsureCA(ctx context.Context, env *serverstate.Env, server *remote.Server) 
 		if ca, err = storedCA(u, server.ID); err != nil || ca != nil {
 			return err
 		}
-		if ca, err = generate("Coolify CA Certificate", nil, caDays, nil, false); err != nil {
+		if ca, err = generate("Coolify CA Certificate", nil, caDays, nil); err != nil {
 			return failed(err)
 		}
 		created = true
@@ -123,7 +123,7 @@ func (d Database) Create(u *apiwrite.Unit, server *remote.Server, ca *Pair) erro
 		names = append(names, serverName(address))
 	}
 	names = uniqueNames(names...)
-	pair, err := generate(common, names, databaseDays, ca, false)
+	pair, err := generate(common, names, databaseDays, ca)
 	if err != nil {
 		return failed(err)
 	}
