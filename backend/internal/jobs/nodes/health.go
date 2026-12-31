@@ -23,6 +23,11 @@ const (
 	nodeHealthNetworkUnhealthyKeyPrefix = "node-cluster-network-unhealthy-since:"
 )
 
+func init() {
+	live.Register("NotifyNodeHealthJob", nodeHealthJob, live.Options{Tries: 1, Timeout: time.Minute, Unique: &live.Unique{For: 2 * time.Minute}})
+	live.Register("NotifyNodeWorkloadStoppedJob", nodeStoppedWorkloadJob, live.Options{Tries: 1, Wait: 2 * time.Minute})
+}
+
 type nodeHealthNotification struct {
 	team  int64
 	class string
@@ -289,9 +294,6 @@ func nodeHealthCluster(ctx context.Context, d *live.Deps, id int64) error {
 			return err
 		})
 	}
-	if cluster.NetworkUnhealthyNotifiedAt == nil {
-		return nil
-	}
 	return nil
 }
 
@@ -332,7 +334,8 @@ func nodeStoppedWorkloadJob(ctx context.Context, d *live.Deps, raw json.RawMessa
 	}
 	entry, err := models.First[models.NodeWorkloadSetEntry](d.Write.Context(ctx), "",
 		"node_id=$1 AND node_workload_id=$2 AND instance=$3", args.NodeID, workload.ID, instance)
-	if err != nil || entry == nil || entry.Status == nil || *entry.Status != "failed" {
+	// Between two starts Sentinel reports "stopped". The user did not stop it, because the desired state is "running".
+	if err != nil || entry == nil || entry.Status == nil || *entry.Status != "failed" && *entry.Status != "stopped" {
 		return err
 	}
 	operations, err := models.List[models.NodeOperation](d.Write.Context(ctx), "id",

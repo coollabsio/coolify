@@ -165,12 +165,17 @@ func (b *builder) clusterDeployment() (d deployment, fqdn string) {
 	if workload == nil {
 		return d, "" // Each service of a stack has its own domains.
 	}
-	if routes, ok := workload.DomainRoutes.Decode().([]any); ok && len(routes) > 0 {
+	return d, routeURL(workload.DomainRoutes.Decode())
+}
+
+// routeURL is the first domain of a cluster application, or empty.
+func routeURL(stored any) string {
+	if routes, ok := stored.([]any); ok && len(routes) > 0 {
 		if route, ok := routes[0].(*apiwrite.Map); ok && route != nil {
-			fqdn = apiwrite.String(route.Get("scheme")) + "://" + apiwrite.String(route.Get("host")) + apiwrite.String(route.Get("path"))
+			return apiwrite.String(route.Get("scheme")) + "://" + apiwrite.String(route.Get("host")) + apiwrite.String(route.Get("path"))
 		}
 	}
-	return d, fqdn
+	return ""
 }
 
 func (d deployment) fields(n *Notification, logs string) {
@@ -379,6 +384,9 @@ func (s *subject) domain() any {
 	if fqdn, ok := s.Get("fqdn").(string); ok {
 		return firstDomain(fqdn)
 	}
+	if s.Model.Type == "node_workload" {
+		return phpvalue.OrNil(routeURL(s.Get("domain_routes")))
+	}
 	return nil
 }
 
@@ -413,6 +421,9 @@ func restartLimit(b *builder) *Notification {
 func statusChanged(b *builder) *Notification {
 	s := b.subject("resource")
 	name, url := s.title(), s.page(b.base)
+	if of := s.Raw("preview_of_id"); s.Model.Type == "node_workload" && of != nil {
+		name = sprint("%s PR #%d", text(b.one("node_workload", "id=$1", of), "name"), apiwrite.Int(s.Raw("pull_request_id")))
+	}
 	n := &Notification{event: "status_change", thread: "status_change", about: s, throttled: s.throttle(), minutes: 15}
 	n.alert(DiscordError, ":cross_mark: Resource stopped", name+" has stopped.\n\n["+pageOfResource+"]("+url+")",
 		"Resource stopped", name+" has stopped\n\n*Project:* "+apiwrite.String(s.projectName())+"\n*Environment:* "+apiwrite.String(s.environmentName())+"\n*Resource URL:* "+url)

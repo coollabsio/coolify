@@ -9,7 +9,9 @@ use App\Jobs\CheckMissingDatabaseBackupsJob;
 use App\Jobs\CheckMissingVolumeBackupsJob;
 use App\Jobs\CleanupInstanceStuffsJob;
 use App\Jobs\CleanupOrphanedPreviewContainersJob;
+use App\Jobs\DeleteExpiredNodeVolumeCopiesJob;
 use App\Jobs\InspectNodeClusterNetworksJob;
+use App\Jobs\NotifyNodeHealthJob;
 use App\Jobs\PullChangelog;
 use App\Jobs\PullTemplatesFromCDN;
 use App\Jobs\ReconcileGithubRunnersJob;
@@ -41,6 +43,8 @@ final class LaravelGoScheduler
         RefreshConnectedNodesJob::class,
         InspectNodeClusterNetworksJob::class,
         RecoverStaleNodeOperationsJob::class,
+        NotifyNodeHealthJob::class,
+        DeleteExpiredNodeVolumeCopiesJob::class,
         CleanupInstanceStuffsJob::class,
         CheckHelperImageJob::class,
         ServerManagerJob::class,

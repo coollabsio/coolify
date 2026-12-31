@@ -85,6 +85,7 @@ use App\Jobs\ConfigureDnsRecordJob;
 use App\Jobs\CoolifyTask;
 use App\Jobs\DatabaseBackupJob;
 use App\Jobs\DatabaseStartJob;
+use App\Jobs\DeleteExpiredNodeVolumeCopiesJob;
 use App\Jobs\DeleteFileDownloadJob;
 use App\Jobs\DeleteNodeStackJob;
 use App\Jobs\DeleteNodeWorkloadJob;
@@ -106,6 +107,8 @@ use App\Jobs\ImportNodeDatabaseJob;
 use App\Jobs\InspectNodeClusterNetworksJob;
 use App\Jobs\ManageNodeWorkloadJob;
 use App\Jobs\MigrateServerToInstanceJob;
+use App\Jobs\NotifyNodeHealthJob;
+use App\Jobs\NotifyNodeWorkloadStoppedJob;
 use App\Jobs\NotifyResourceStoppedJob;
 use App\Jobs\OnboardNodeJob;
 use App\Jobs\PlanEnvironmentConfigJob;
@@ -195,6 +198,10 @@ use App\Notifications\ImageScan\VulnerabilityDigest;
 use App\Notifications\Internal\GeneralNotification;
 use App\Notifications\Node\ClusterDeploymentFailed;
 use App\Notifications\Node\ClusterDeploymentSuccess;
+use App\Notifications\Node\ClusterNetworkRecovered;
+use App\Notifications\Node\ClusterNetworkUnhealthy;
+use App\Notifications\Node\Reachable as NodeReachable;
+use App\Notifications\Node\Unreachable as NodeUnreachable;
 use App\Notifications\ProjectConfig\ConfigApplyFailed;
 use App\Notifications\ProjectConfig\ConfigApprovalNeeded;
 use App\Notifications\ScheduledJobRecovered;
@@ -342,6 +349,9 @@ final class GoHandoff
         DeployRailpackWorkloadJob::class,
         ProcessNodeBuildQueueJob::class,
         CleanupNodeImagesJob::class,
+        NotifyNodeHealthJob::class,
+        NotifyNodeWorkloadStoppedJob::class,
+        DeleteExpiredNodeVolumeCopiesJob::class,
         ReleaseManagedDnsRecordsJob::class,
         ReleaseRemovedDnsHostnamesJob::class,
         DnsRecordConfigurationFinished::class,
@@ -438,6 +448,10 @@ final class GoHandoff
         ConfigApprovalNeeded::class,
         ClusterDeploymentFailed::class,
         ClusterDeploymentSuccess::class,
+        ClusterNetworkUnhealthy::class,
+        ClusterNetworkRecovered::class,
+        NodeReachable::class,
+        NodeUnreachable::class,
         AutomaticSecurityUpdatesFinished::class,
         DockerCleanupFailed::class,
         DockerCleanupSuccess::class,

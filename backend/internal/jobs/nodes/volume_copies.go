@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"time"
 
 	"app/internal/clusternode"
 	"app/internal/live"
@@ -12,6 +13,12 @@ import (
 	"app/internal/workload"
 	"app/models"
 )
+
+func init() {
+	live.Register("DeleteExpiredNodeVolumeCopiesJob", volumeCopiesJob, live.Options{
+		Tries: 1, Timeout: 15 * time.Minute, Unique: &live.Unique{},
+	})
+}
 
 // volumeCopiesJob is DeleteExpiredNodeVolumeCopiesJob::handle(). It deletes retained volume copies after their
 // retention, but keeps a copy while its Node or the Node of the live volume is not reachable.

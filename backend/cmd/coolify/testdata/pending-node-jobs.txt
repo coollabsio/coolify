@@ -1,13 +1,10 @@
 CheckClusterMoveForwardsJob
 CleanUpNodeWorkloadMoveJob
-DeleteExpiredNodeVolumeCopiesJob
 DeleteNodePreviewCommentJob
 DistributeFluxTrustBundleJob
 FailOverNodeJob
 MoveNodeWorkloadJob
 MoveV4ResourceToClusterJob
-NotifyNodeHealthJob
-NotifyNodeWorkloadStoppedJob
 PurgeMovedV4ResourcesJob
 RemoveClosedNodePreviewsJob
 RemoveNodeWorkloadReplicaJob

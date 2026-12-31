@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/handoff"
 	"app/internal/phptime"
 	"app/internal/remote"
 	"app/models"
@@ -87,8 +88,12 @@ func storeStatus(u *apiwrite.Unit, nodeID int64, status *controlv1.WorkloadStatu
 			return err
 		}
 		if status.Autonomous && status.EventId != "" {
-			if err := storeEvent(u.Ctx, node.ID, workload.ID, revision.ID, clusternode.Limit(status.EventId, 255), value, reason, at); err != nil {
+			created, err := storeEvent(u.Ctx, node.ID, workload.ID, revision.ID, clusternode.Limit(status.EventId, 255), value, reason, at)
+			if err != nil {
 				return err
+			}
+			if created && value == statusFailed { // The job checks after two minutes that it is still so.
+				u.Dispatch(handoff.Job{Class: `App\Jobs\NotifyNodeWorkloadStoppedJob`, Args: handoff.Args{"nodeId": node.ID, "workloadId": workload.ID, "instance": instance}})
 			}
 		}
 	}
@@ -117,14 +122,14 @@ func storeEntryStatus(u *apiwrite.Unit, node, workload, instance, revision int64
 }
 
 // storeEvent records what Sentinel did without an operation, for example a start after a crash.
-func storeEvent(ctx context.Context, node, workload, revision int64, id, value, reason string, at time.Time) error {
+func storeEvent(ctx context.Context, node, workload, revision int64, id, value, reason string, at time.Time) (created bool, err error) {
 	stored, err := models.Exists[models.NodeWorkloadEvent](ctx, "event_id=$1", id)
 	if err != nil || stored {
-		return err
+		return false, err
 	}
 	_, err = models.Create[models.NodeWorkloadEvent](ctx, apiwrite.M("node_id", node, "node_workload_id", workload, "node_workload_revision_id", revision,
 		"event_id", id, "status", value, "reason", optional(reason), "observed_at", at))
-	return err
+	return err == nil, err
 }
 
 // follow adds a line to the log of the operation and moves the operation. The caller holds the lock of the Node.

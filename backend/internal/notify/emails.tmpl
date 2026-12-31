@@ -390,6 +390,15 @@ Frequency: {{e .frequency}}
 Click [here]({{e .url}}) to open the resource.
 @end
 
+== node-health-changed
+{{e .description}}
+
+@if .details
+{{e .details}}
+
+@end
+[Open in Coolify]({{e .url}})
+
 == notification-channel-disabled
 
 Coolify could not send {{e .channel}} notifications for your team {{e .failures}} times in a row, so we disabled {{e .channel}} notifications.
