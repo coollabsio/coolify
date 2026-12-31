@@ -12,10 +12,11 @@
   const st = $derived(cv.runState[n.id]);
   const plan = $derived(planOf(cv.flow));
   // The logo of what the step creates (engine, template, build); a logo that fails to load
-  // shows its fallback, then the step's glyph.
+  // shows its fallback, then the step's glyph. Without a working dark logo, the light one shows in both themes.
   const logo = $derived(logoOf(n));
   let broken = $state({});
   const logoSrc = $derived(logo && (broken[logo.src] ? logo.fallback : logo.src));
+  const darkSrc = $derived(logo?.dark && !broken[logo.dark] ? logo.dark : null);
   const fields = $derived(t.fields.filter(f => !f.show || f.show(n.data)));
   // Start, Deploy and the first Server stay.
   const removable = $derived(n.type !== 'start' && n.type !== 'deploy' && n.id !== 'server');
@@ -55,8 +56,8 @@
   <div class="cv-node-head" onpointerdown={e => dragNode(n, e)}>
     <i class:cv-logo={logoSrc && !broken[logoSrc]} class:padded={logo?.padded}>
       {#if logoSrc && !broken[logoSrc]}
-        <img class:cv-light={logo.dark} alt="" src={logoSrc} onerror={() => (broken[logoSrc] = true)} />
-        {#if logo.dark}<img class="cv-dark-only" alt="" src={logo.dark} />{/if}
+        <img class:cv-light={darkSrc} alt="" src={logoSrc} onerror={() => (broken[logoSrc] = true)} />
+        {#if darkSrc}<img class="cv-dark-only" alt="" src={darkSrc} onerror={() => (broken[darkSrc] = true)} />{/if}
       {:else}
         <Icon name={t.icon} />
       {/if}
