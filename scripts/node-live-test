@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""Live test of cluster applications on a running Coolify, only through the REST API and HTTP.
+
+Usage:
+  scripts/node-live-test [--only <scenario>[,<scenario>]] [--list] [--keep]
+
+It creates its own applications (names start with "live-") in one environment, runs the scenarios at the
+same time, and deletes the applications at the end. --keep leaves them for a look in the interface.
+Exits with 1 when a scenario fails.
+
+Needs a cluster with a usable ingress server, and this computer must reach the ingress server on port 80.
+
+Env:
+  BASE_URL        Coolify, default: the dev instance of this checkout
+  API_TOKEN       token with the root ability, default: "root" (the seeded dev token)
+  API_TOKEN_FILE  file with the token, used instead of API_TOKEN
+  CLUSTER         UUID of the cluster, default: the first cluster with a usable ingress server
+  PROJECT         UUID of the project, default: the first project
+  TIMEOUT         seconds for one deployment, default: 240
+"""
+import argparse
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+
+TIMEOUT = int(os.environ.get("TIMEOUT", "240"))
+RUN = uuid.uuid4().hex[:6]
+NGINX = "nginx:alpine"
+GIT = {"git_repository": "https://github.com/coollabsio/coolify-examples", "git_branch": "main"}
+SCENARIOS = {}
+
+
+class Failed(Exception):
+    pass
+
+
+def scenario(function):
+    SCENARIOS[function.__name__.replace("_", "-")] = function
+    return function
+
+
+def check(condition, message):
+    if not condition:
+        raise Failed(message)
+
+
+def wait(description, probe, timeout=TIMEOUT):
+    """Calls probe until it returns a true value. A Failed error of the probe ends the wait."""
+    deadline = time.monotonic() + timeout
+    while True:
+        value = probe()
+        if value:
+            return value
+        if time.monotonic() > deadline:
+            raise Failed(f"timeout after {timeout} s: {description}")
+        time.sleep(2)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
+
+def fetch(method, url, headers=None, body=None, timeout=30):
+    request = urllib.request.Request(url, body, headers or {}, method=method)
+    try:
+        with OPENER.open(request, timeout=timeout) as response:
+            return response.status, response.read().decode(errors="replace")
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode(errors="replace")
+
+
+class Coolify:
+    def __init__(self, base, token):
+        self.base, self.token = base.rstrip("/"), token
+
+    def call(self, method, path, body=None, token=None):
+        headers = {"Accept": "application/json", "Content-Type": "application/json"}
+        token = self.token if token is None else token
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        data = None if body is None else json.dumps(body).encode()
+        status, text = fetch(method, f"{self.base}/api/v1{path}", headers, data, 90)
+        while status == 429:  # The API permits a number of requests each minute.
+            time.sleep(5)
+            status, text = fetch(method, f"{self.base}/api/v1{path}", headers, data, 90)
+        try:
+            return status, json.loads(text)
+        except ValueError:
+            return status, text
+
+    def ok(self, method, path, body=None):
+        status, answer = self.call(method, path, body)
+        check(status in (200, 201), f"{method} {path}: {status} {str(answer)[:300]}")
+        return answer
+
+
+class App:
+    """One cluster application of a scenario."""
+
+    def __init__(self, test, kind, name, server=None, **fields):
+        self.test, self.api = test, test.api
+        self.name = f"live-{name}-{RUN}"
+        place = {"server_uuid": server["uuid"]} if server else {"cluster_uuid": test.cluster["uuid"]}
+        self.uuid = self.api.ok("POST", f"/cluster-applications/{kind}", {
+            "name": self.name, "project_uuid": test.project, "environment_uuid": test.environment, **place, **fields})["uuid"]
+        self.path = "/cluster-applications/" + self.uuid
+        with test.lock:
+            test.created.append(self)
+
+    def show(self):
+        return self.api.ok("GET", self.path)
+
+    def revisions(self):
+        return self.api.ok("GET", self.path + "/revisions")
+
+    def patch(self, path="", **fields):
+        return self.api.ok("PATCH", self.path + path, fields)
+
+    def domain(self):
+        host = f"{self.name}.{self.test.domain_base}"
+        self.patch("/domains", domains=["http://" + host], force_https=False)
+        self.host = host
+
+    def deploy(self, action="deploy", **fields):
+        """Starts a deployment and waits until it succeeds."""
+        before = [r["uuid"] for r in self.revisions()]
+        started = self.api.ok("POST", f"{self.path}/{action}", fields)
+
+        def done():
+            revisions = self.revisions()
+            last = revisions and revisions[0]["last_deployment"]
+            if not last or not (last["uuid"] == started["deployment_uuid"] or revisions[0]["uuid"] not in before):
+                return None
+            check(last["status"] not in ("failed", "cancelled"), f"deployment of {self.name} ended as {last['status']}")
+            return revisions[0] if last["status"] == "succeeded" else None
+
+        build = started.get("build_uuid")
+        return wait(f"{action} of {self.name}" + (f" with build {build}, see the build log in the interface" if build else ""), done)
+
+    def act(self, action):
+        """Restart, stop or start, after the active operation of the application."""
+        def accepted():
+            status, answer = self.api.call("POST", f"{self.path}/{action}")
+            if status == 400 and "active operation" in str(answer):
+                return False
+            check(status == 200, f"{action} of {self.name}: {status} {answer}")
+            return True
+
+        wait(f"{action} of {self.name} is accepted", accepted, 60)
+
+    def http(self):
+        """The answer through the ingress server."""
+        try:
+            return fetch("GET", f"http://{self.test.ingress['ip']}/", {"Host": self.host}, timeout=5)
+        except OSError as error:
+            return 0, str(error)
+
+    def serves(self, text, status=200, timeout=45):
+        last = []
+
+        def probe():
+            last[:] = self.http()
+            return last[0] == status and text in last[1]
+
+        try:
+            wait("", probe, timeout)
+        except Failed:
+            raise Failed(f"{self.host} does not answer {status} with {text!r}, last answer: {last[0]} {last[1][:200]!r}") from None
+
+    def state(self, wanted):
+        wait(f"{self.name} is {wanted}", lambda: self.show()["status"].startswith(wanted), 60)
+
+    def delete(self):
+        status, answer = self.api.call("DELETE", self.path)
+        check(status in (200, 404), f"delete of {self.name}: {status} {answer}")
+        wait(f"{self.name} is deleted", lambda: self.api.call("GET", self.path)[0] == 404, 90)
+
+
+@scenario
+def lifecycle(test):
+    """image, domain, logs, restart, stop, start"""
+    app = App(test, "docker-image", "lifecycle", docker_registry_image_name="traefik/whoami", docker_registry_image_tag="latest")
+    app.domain()
+    app.deploy()
+    app.serves("Hostname:")
+    logs = json.dumps(app.api.ok("GET", app.path + "/logs?lines=50"))
+    check("Starting up" in logs, "the logs do not have the start message of the application")
+    app.act("restart")
+    app.serves("Hostname:")
+    app.act("stop")
+    app.state("stopped")
+    app.serves("", 503)
+    app.act("start")
+    app.serves("Hostname:", timeout=90)
+
+
+@scenario
+def settings(test):
+    """variables, files, a volume that keeps its data, a published port, limits"""
+    server = test.ingress
+    app = App(test, "docker-image", "settings", server, docker_registry_image_name="nginx", docker_registry_image_tag="alpine")
+    app.domain()
+    app.api.ok("POST", app.path + "/envs", {"key": "LIVE_MARK", "value": "one two $HOME", "is_literal": True})
+    app.api.ok("POST", app.path + "/volumes", {"name": "data", "mount_path": "/data"})
+    app.patch("/files", file_mounts=[{"path": "/docker-entrypoint.d/90-live.sh", "mode": "0755", "content":
+              '#!/bin/sh\necho start >> /data/starts\necho "mark=$LIVE_MARK starts=$(wc -l < /data/starts)." > /usr/share/nginx/html/index.html\n'}])
+    app.patch("/resources", memory_limit_mb=128)
+    port = app.api.ok("POST", app.path + "/ports", {"container_port": 80, "host_port": 20000 + int(RUN, 16) % 10000})["host_port"]
+    app.deploy()
+    app.serves("mark=one two $HOME starts=1.")
+
+    def published():
+        try:
+            return "starts=1." in fetch("GET", f"http://{server['ip']}:{port}/", timeout=5)[1]
+        except OSError:
+            return False
+
+    wait(f"the published port {port} answers", published, 45)
+    variable = app.api.ok("GET", app.path + "/envs")[0]
+    app.patch("/envs", key=variable["key"], value="three")
+    app.deploy()
+    app.serves("mark=three starts=2.")
+
+
+@scenario
+def build_and_rollback(test):
+    """build from a Dockerfile, change, rollback, and two builds in a row"""
+    def dockerfile(mark):
+        return f"FROM {NGINX}\nRUN echo {mark}-{RUN} > /usr/share/nginx/html/index.html\n"
+
+    app = App(test, "dockerfile", "build", dockerfile=dockerfile("first"))
+    app.domain()
+    first = app.deploy()
+    app.serves(f"first-{RUN}")
+    app.patch(dockerfile=dockerfile("second"))
+    app.deploy()
+    app.serves(f"second-{RUN}")
+    app.deploy("rollback", revision_uuid=first["uuid"])
+    app.serves(f"first-{RUN}")
+
+
+@scenario
+def git(test):
+    """build of a public Git repository"""
+    app = App(test, "public", "git", build_pack="static", base_directory="/static", **GIT)
+    app.domain()
+    revision = app.deploy()
+    check(re.fullmatch(r"[0-9a-f]{40}", revision["commit_sha"] or ""), "the revision has no commit")
+    app.serves("<html")
+
+
+@scenario
+def private_network(test):
+    """internal name and firewall rule between two applications, on two servers when the cluster has them"""
+    target_server = next((s for s in test.servers if s["uuid"] != test.ingress["uuid"]), test.ingress)
+    target = App(test, "docker-image", "target", target_server, docker_registry_image_name="traefik/whoami", docker_registry_image_tag="latest")
+    client = App(test, "docker-image", "client", test.ingress, docker_registry_image_name="nginx", docker_registry_image_tag="alpine")
+    client.domain()
+    client.patch("/files", file_mounts=[{"path": "/etc/nginx/conf.d/default.conf", "content":
+                 "server { listen 80; location / { proxy_connect_timeout 2s; proxy_pass http://%s; } }\n" % target.show()["internal_hostname"]}])
+    target.deploy()
+    client.deploy()
+    client.serves("504 Gateway Time-out", 504)
+    rules = f"/clusters/{test.cluster['uuid']}/firewall-rules"
+    rule = test.api.ok("POST", rules, {"source_type": "workload", "source_uuid": client.uuid,
+                                       "destination_uuid": target.uuid, "protocol": "tcp", "port": 80})
+    client.serves("Hostname:")
+    test.api.ok("DELETE", f"{rules}/{rule['uuid']}")
+    client.serves("504 Gateway Time-out", 504)
+
+
+@scenario
+def api_errors(test):
+    """errors of the REST API: no token, unknown application, wrong input"""
+    call = test.api.call
+    check(call("GET", "/cluster-applications", token="")[0] == 401, "a request without a token is not refused")
+    check(call("GET", "/cluster-applications/unknown")[0] == 404, "an unknown application does not give 404")
+    check(call("POST", "/cluster-applications/unknown/deploy")[0] == 404, "a deployment of an unknown application does not give 404")
+    status, answer = call("POST", "/cluster-applications/docker-image", {"name": "live-wrong"})
+    check(status == 422 and "docker_registry_image_name" in answer.get("errors", {}), f"wrong input gives {status} {answer}")
+
+
+class Test:
+    def __init__(self, api):
+        self.api, self.created, self.lock = api, [], threading.Lock()
+        nodes = {node["uuid"]: node for node in api.ok("GET", "/nodes") if node["is_usable"] and node["is_reachable"]}
+        for cluster in api.ok("GET", "/clusters"):
+            servers = [nodes[server["uuid"]] for server in cluster["servers"] if server["uuid"] in nodes]
+            ingress = [server for server in servers if server["is_ingress"]]
+            if ingress and os.environ.get("CLUSTER", cluster["uuid"]) == cluster["uuid"]:
+                self.cluster, self.servers, self.ingress = cluster, servers, ingress[0]
+                break
+        else:
+            raise Failed("no cluster with a usable ingress server")
+        self.domain_base = cluster["generated_domain_base"] or self.ingress["ip"] + ".sslip.io"
+        self.project = os.environ.get("PROJECT") or api.ok("GET", "/projects")[0]["uuid"]
+        self.environment = api.ok("GET", f"/projects/{self.project}/environments")[0]["uuid"]
+
+
+def dev_url():
+    root = pathlib.Path(__file__).resolve().parent
+    container = subprocess.run([root / "dev", "container"], capture_output=True, text=True, check=True).stdout.strip()
+    port = subprocess.run(["docker", "port", container, "8080"], capture_output=True, text=True, check=True).stdout.split()[0]
+    return "http://127.0.0.1:" + port.rsplit(":", 1)[1]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage=argparse.SUPPRESS)
+    parser.add_argument("--only", default=",".join(SCENARIOS))
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--keep", action="store_true")
+    options = parser.parse_args()
+    if options.list:
+        for name, function in SCENARIOS.items():
+            print(f"{name:20} {function.__doc__}")
+        return 0
+    names = options.only.split(",")
+    if unknown := [name for name in names if name not in SCENARIOS]:
+        parser.error("unknown scenario: " + ", ".join(unknown))
+
+    token_file = os.environ.get("API_TOKEN_FILE")
+    token = pathlib.Path(token_file).read_text().strip() if token_file else os.environ.get("API_TOKEN", "root")
+    test = Test(Coolify(os.environ.get("BASE_URL") or dev_url(), token))
+    print(f"{test.api.base}, cluster {test.cluster['name']}, {len(test.servers)} servers, run {RUN}")
+
+    def run(name):
+        start = time.monotonic()
+        try:
+            SCENARIOS[name](test)
+            result, reason = "PASS", ""
+        except Exception as error:  # Every scenario must report, and the applications must go.
+            result, reason = "FAIL", f": {error}" if isinstance(error, Failed) else f": {type(error).__name__}: {error}"
+        print(f"{result} {name} ({time.monotonic() - start:.0f} s){reason}", flush=True)
+        return result == "PASS"
+
+    def remove(app):
+        try:
+            app.delete()
+            return True
+        except Exception as error:
+            print(f"FAIL delete of {app.name}: {error}", flush=True)
+            return False
+
+    with ThreadPoolExecutor(8) as pool:
+        try:
+            passed = list(pool.map(run, names))
+        finally:
+            removed = [] if options.keep else list(pool.map(remove, test.created))
+    if removed and all(removed):
+        print(f"PASS delete of {len(removed)} applications")
+    return 0 if all(passed) and all(removed) else 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Failed as error:
+        sys.exit(f"FAIL {error}")
