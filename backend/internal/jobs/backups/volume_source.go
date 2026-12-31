@@ -28,7 +28,7 @@ type volumeSchedule struct {
 	*live.Deps
 	id, targetID                                   int64
 	uuid, targetClass                              string
-	team                                           sql.NullInt64
+	team, storage                                  sql.NullInt64
 	enabled, saveS3, disableLocal, stopsContainers bool
 	timeout                                        int64 // Seconds.
 	local, remote                                  limits
@@ -46,10 +46,10 @@ func volumeArgs(raw json.RawMessage) (args volumeArguments, err error) {
 
 func loadVolumeSchedule(ctx context.Context, d *live.Deps, id int64) (*volumeSchedule, error) {
 	b := &volumeSchedule{Deps: d, id: id}
-	err := d.DB.QueryRowContext(ctx, `SELECT uuid, team_id, enabled, save_s3, disable_local_backup, stop_during_backup, COALESCE(timeout, $2::bigint), backupable_type, backupable_id,
+	err := d.DB.QueryRowContext(ctx, `SELECT uuid, team_id, enabled, save_s3, disable_local_backup, stop_during_backup, COALESCE(timeout, $2::bigint), backupable_type, backupable_id, s3_storage_id,
 			retention_amount_locally, retention_days_locally, retention_max_storage_locally::float8, retention_amount_s3, retention_days_s3, retention_max_storage_s3::float8
 		FROM scheduled_volume_backups WHERE id = $1`, id, defaultVolumeTimeout).
-		Scan(&b.uuid, &b.team, &b.enabled, &b.saveS3, &b.disableLocal, &b.stopsContainers, &b.timeout, &b.targetClass, &b.targetID,
+		Scan(&b.uuid, &b.team, &b.enabled, &b.saveS3, &b.disableLocal, &b.stopsContainers, &b.timeout, &b.targetClass, &b.targetID, &b.storage,
 			&b.local.amount, &b.local.days, &b.local.gigabytes, &b.remote.amount, &b.remote.days, &b.remote.gigabytes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, live.ErrMissingModel

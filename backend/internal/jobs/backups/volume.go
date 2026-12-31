@@ -16,6 +16,7 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/nodebackup"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/remote"
@@ -95,6 +96,9 @@ func volumeBackup(ctx context.Context, d *live.Deps, raw json.RawMessage) error 
 		if claimed, err := deliveries.Claim(ctx, *args.UUID, live.ID(ctx)); err != nil || !claimed {
 			return err
 		}
+	}
+	if b.targetClass == nodebackup.NodeVolumeClass() {
+		return nodeVolumeBackup(ctx, d, b, args)
 	}
 	r := &volumeRun{volumeSchedule: b}
 	if err := r.start(ctx, args.ExecutionUUID); err != nil {
@@ -534,6 +538,9 @@ func volumeBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMessag
 	}
 	if err != nil || movedToOtherNode(ctx, d, "volume_backup", b.id) {
 		return err
+	}
+	if b.targetClass == nodebackup.NodeVolumeClass() {
+		return nodeVolumeBackupFailed(ctx, d, b, cause)
 	}
 	message := reason(cause)
 	running, err := models.List[models.ScheduledVolumeBackupExecution](d.Write.Context(ctx), "created_at DESC, id DESC", "scheduled_volume_backup_id = $1 AND status = 'running'", b.id)

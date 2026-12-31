@@ -67,7 +67,8 @@ func routeAbilities(r *http.Request) []string {
 		case uri == "servers/import", is("servers/*/docker-cleanup/run"),
 			is("servers/*/registries"), is("servers/*/registries/*/check"),
 			is("config/links/*/apply"), is("config/revisions/*/retry"),
-			is("applications/*/previews/*/approve"), is("*/*/storages/*/backups/run"):
+			is("applications/*/previews/*/approve"), is("*/*/storages/*/backups/run"),
+			is("cluster-applications/*/volume-backups/*/run"), is("cluster-databases/*/volume-backups/*/run"), is("cluster-databases/*/backups/*/run"):
 			return []string{"write", "deploy"}
 		case uri == "deploy", is("deployments/*/cancel"), is("servers/*/proxy/restart"),
 			is("applications/*/rollback"), is("cluster-applications/*/deploy"), is("cluster-applications/*/rollback"), is("cluster-applications/*/start"),

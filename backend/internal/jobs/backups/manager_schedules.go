@@ -58,8 +58,10 @@ func (m *manager) chunk(ctx context.Context, after *int64, query string) (list [
 	return list, rows.Err()
 }
 
-var backupsSQL = `SELECT b.id, b.frequency, b.database_type, b.database_id, r.id IS NOT NULL, r.server, NULL, NULL, 0, false
+var backupsSQL = `SELECT b.id, b.frequency, b.database_type, b.database_id,
+		(r.id IS NOT NULL OR (b.database_type = 'App\Models\NodeWorkload' AND n.id IS NOT NULL)), r.server, NULL, NULL, 0, false
 	FROM scheduled_database_backups b LEFT JOIN (` + resourcesSQL + `) r ON r.class = b.database_type AND r.id = b.database_id
+	LEFT JOIN node_workloads n ON b.database_type = 'App\Models\NodeWorkload' AND n.id = b.database_id
 	WHERE b.enabled AND ($1::bigint IS NULL OR b.id > $1) ORDER BY b.id LIMIT $2`
 
 var tasksSQL = `SELECT t.id, t.frequency, '', 0, a.id IS NOT NULL OR s.id IS NOT NULL, r.server, a.status, s.uuid, 0, false
@@ -92,7 +94,16 @@ func (m *manager) backupsAndTasks(ctx context.Context) error {
 		if n := len(tasks); n > 0 {
 			lastTask = &tasks[n-1].id
 		}
-		dueBackups, dueTasks := m.dueSchedules(ctx, "backup", backups, m.removeBackup), m.dueSchedules(ctx, "task", tasks, m.removeTask)
+		var nodeBackups, localBackups []*scheduled
+		for _, backup := range backups {
+			if backup.kind == `App\Models\NodeWorkload` {
+				nodeBackups = append(nodeBackups, backup)
+			} else {
+				localBackups = append(localBackups, backup)
+			}
+		}
+		m.nodeDatabaseSchedules(ctx, nodeBackups)
+		dueBackups, dueTasks := m.dueSchedules(ctx, "backup", localBackups, m.removeBackup), m.dueSchedules(ctx, "task", tasks, m.removeTask)
 		for i := range max(len(dueBackups), len(dueTasks)) {
 			if i < len(dueBackups) {
 				m.each("backup", dueBackups[i], func(b *scheduled) error {
@@ -255,7 +266,8 @@ func (m *manager) waitsForServer(ctx context.Context, execution int64) (bool, er
 
 const volumesSQL = `SELECT b.id, b.frequency, b.backupable_type, b.backupable_id,
 		CASE b.backupable_type WHEN 'App\Models\LocalPersistentVolume' THEN EXISTS (SELECT 1 FROM local_persistent_volumes v WHERE v.id = b.backupable_id)
-			WHEN 'App\Models\LocalFileVolume' THEN EXISTS (SELECT 1 FROM local_file_volumes v WHERE v.id = b.backupable_id) ELSE false END, NULL::bigint, NULL, NULL, b.team_id,
+			WHEN 'App\Models\LocalFileVolume' THEN EXISTS (SELECT 1 FROM local_file_volumes v WHERE v.id = b.backupable_id)
+			WHEN 'App\Models\NodeVolume' THEN EXISTS (SELECT 1 FROM node_volumes v WHERE v.id = b.backupable_id) ELSE false END, NULL::bigint, NULL, NULL, b.team_id,
 		EXISTS (SELECT 1 FROM scheduled_volume_backup_executions x WHERE x.scheduled_volume_backup_id = b.id AND x.stop_recovery_pending)
 	FROM scheduled_volume_backups b WHERE b.enabled AND ($1::bigint IS NULL OR b.id > $1) ORDER BY b.id LIMIT $2`
 
@@ -277,6 +289,9 @@ func (m *manager) volumeBackups(ctx context.Context) error {
 }
 
 func (m *manager) volumeBackup(ctx context.Context, b *scheduled) error {
+	if b.kind == `App\Models\NodeVolume` {
+		return m.nodeVolumeSchedule(ctx, b)
+	}
 	if b.recovering {
 		m.skip("volume backup", "stopped_container_recovery_pending", b.id)
 		return nil

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Live test of cluster applications on a running Coolify, only through the REST API and HTTP.
+"""Live test of cluster applications and databases on a running Coolify, only through the REST API and HTTP.
 
 Usage:
   scripts/node-live-test [--only <scenario>[,<scenario>]] [--list] [--keep]
 
-It creates its own applications (names start with "live-") in one environment, runs the scenarios at the
-same time, and deletes the applications at the end. --keep leaves them for a look in the interface.
+It creates its own applications and databases (names start with "live-") in one environment, runs the
+scenarios at the same time, and deletes them at the end. --keep leaves them for a look in the interface.
 Exits with 1 when a scenario fails.
 
-Needs a cluster with a usable ingress server, and this computer must reach the ingress server on port 80.
+Needs a cluster with a usable ingress server, and this computer must reach the ingress server on port 80
+and the published ports of the databases.
 
 Env:
   BASE_URL        Coolify, default: the dev instance of this checkout
@@ -16,6 +17,8 @@ Env:
   API_TOKEN_FILE  file with the token, used instead of API_TOKEN
   CLUSTER         UUID of the cluster, default: the first cluster with a usable ingress server
   PROJECT         UUID of the project, default: the first project
+  S3_STORAGE      UUID of an S3 storage of the team that the Nodes can reach; without it the
+                  database-backup scenario is skipped
   TIMEOUT         seconds for one deployment, default: 240
 """
 import argparse
@@ -23,6 +26,9 @@ import json
 import os
 import pathlib
 import re
+import socket
+import ssl
+import struct
 import subprocess
 import sys
 import threading
@@ -38,9 +44,18 @@ RUN = uuid.uuid4().hex[:6]
 NGINX = "nginx:alpine"
 GIT = {"git_repository": "https://github.com/coollabsio/coolify-examples", "git_branch": "main"}
 SCENARIOS = {}
+DEPLOY_LIMIT = threading.Semaphore(3)
 
 
 class Failed(Exception):
+    pass
+
+
+class Skipped(Exception):
+    pass
+
+
+class RedisError(Exception):
     pass
 
 
@@ -54,7 +69,7 @@ def check(condition, message):
         raise Failed(message)
 
 
-def wait(description, probe, timeout=TIMEOUT):
+def wait(description, probe, timeout=TIMEOUT, interval=2):
     """Calls probe until it returns a true value. A Failed error of the probe ends the wait."""
     deadline = time.monotonic() + timeout
     while True:
@@ -63,7 +78,7 @@ def wait(description, probe, timeout=TIMEOUT):
             return value
         if time.monotonic() > deadline:
             raise Failed(f"timeout after {timeout} s: {description}")
-        time.sleep(2)
+        time.sleep(interval)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -190,6 +205,149 @@ class App:
         wait(f"{self.name} is deleted", lambda: self.api.call("GET", self.path)[0] == 404, 90)
 
 
+class Database:
+    """One cluster database of a scenario."""
+
+    def __init__(self, test, engine, name):
+        self.test, self.api, self.engine = test, test.api, engine
+        self.name = f"live-{name}-{RUN}"
+        self.uuid = self.api.ok("POST", f"/cluster-databases/{engine}", {
+            "name": self.name, "project_uuid": test.project, "environment_uuid": test.environment,
+            "cluster_uuid": test.cluster["uuid"]})["uuid"]
+        self.path = "/cluster-databases/" + self.uuid
+        self.backups, self.volume_backups = [], []
+        with test.lock:
+            test.created.append(self)
+
+    def show(self):
+        return self.api.ok("GET", self.path)
+
+    def patch(self, path="", **fields):
+        return self.api.ok("PATCH", self.path + path, fields)
+
+    def files(self):
+        return self.api.ok("GET", self.path + "/files")
+
+    def publish(self, container_port, host_port):
+        return self.api.ok("POST", self.path + "/ports", {"container_port": container_port, "host_port": host_port})
+
+    def deployments(self):
+        return self.api.ok("GET", self.path + "/deployments")
+
+    def deploy(self, action="start", timeout=TIMEOUT):
+        """Starts a deployment and waits until it succeeds. At most 3 database deployments at a time."""
+        with DEPLOY_LIMIT:
+            started = self.api.ok("POST", f"{self.path}/{action}")
+            deployment = started.get("deployment_uuid")
+            check(deployment, f"{action} of {self.name} did not return a deployment_uuid: {started}")
+
+            def done():
+                found = next((row for row in self.deployments() if row["uuid"] == deployment), None)
+                if not found:
+                    return None
+                if found["status"] in ("failed", "cancelled", "timed_out", "uncertain"):
+                    raise Failed(f"{action} of {self.name} ended as {found['status']}: {found.get('error') or 'no error message'}")
+                return found if found["status"] == "succeeded" else None
+
+            return wait(f"{action} of {self.name}", done, timeout, 3)
+
+    def act(self, action, timeout=60):
+        """Queues stop or restart, after the active operation of the database."""
+        def accepted():
+            status, answer = self.api.call("POST", f"{self.path}/{action}")
+            if status == 400 and "active operation" in str(answer):
+                return False
+            check(status == 200, f"{action} of {self.name}: {status} {answer}")
+            check(not answer.get("failures"), f"{action} of {self.name}: {answer.get('failures')}")
+            return answer
+
+        wait(f"{action} of {self.name} is accepted", accepted, timeout, 3)
+
+    def stopped(self, timeout=60):
+        def probe():
+            status = self.show()["status"]
+            return status if status.startswith(("stopped", "exited")) else None
+
+        wait(f"{self.name} is stopped", probe, timeout, 3)
+
+    def delete(self):
+        for backup in self.backups:
+            status, answer = self.api.call("DELETE", f"{self.path}/backups/{backup}?delete_s3=true")
+            check(status in (200, 404), f"delete of a backup of {self.name}: {status} {answer}")
+        for backup in self.volume_backups:
+            status, answer = self.api.call("DELETE", f"{self.path}/volume-backups/{backup}?delete_s3=true")
+            check(status in (200, 404), f"delete of a volume backup of {self.name}: {status} {answer}")
+        status, answer = self.api.call("DELETE", self.path)
+        check(status in (200, 404), f"delete of {self.name}: {status} {answer}")
+        wait(f"{self.name} is deleted", lambda: self.api.call("GET", self.path)[0] == 404, 120, 3)
+
+
+def redis_reply(reader):
+    line = reader.readline()
+    if not line:
+        raise ConnectionError("Redis closed the connection")
+    kind, rest = line[:1], line[1:].rstrip(b"\r\n")
+    if kind == b"+":
+        return rest.decode()
+    if kind == b"-":
+        return RedisError(rest.decode(errors="replace"))
+    if kind == b":":
+        return int(rest)
+    if kind == b"$":
+        length = int(rest)
+        if length < 0:
+            return None
+        data = reader.read(length + 2)
+        if len(data) != length + 2:
+            raise ConnectionError("Redis closed the connection")
+        return data[:-2].decode(errors="replace")
+    if kind == b"*":
+        count = int(rest)
+        if count < 0:
+            return None
+        return [redis_reply(reader) for _ in range(count)]
+    raise ValueError(f"unexpected Redis reply: {line!r}")
+
+
+def redis(host, port, *parts, password=None, timeout=5):
+    commands = [parts] if password is None else [("AUTH", password), parts]
+    body = b""
+    for command in commands:
+        body += b"*%d\r\n" % len(command)
+        for part in command:
+            raw = str(part).encode()
+            body += b"$%d\r\n%s\r\n" % (len(raw), raw)
+    with socket.create_connection((host, port), timeout=timeout) as sock:
+        sock.settimeout(timeout)
+        sock.sendall(body)
+        reader = sock.makefile("rb")
+        try:
+            replies = [redis_reply(reader) for _ in commands]
+        finally:
+            reader.close()
+    for reply in replies:
+        if isinstance(reply, RedisError):
+            raise reply
+    return replies[-1]
+
+
+def postgres_ssl_check(host, port, ca_certificate, server_name):
+    sock = socket.create_connection((host, port), timeout=10)
+    try:
+        sock.settimeout(10)
+        sock.sendall(struct.pack("!II", 8, 80877103))
+        answer = sock.recv(1)
+        if answer != b"S":
+            raise Failed(f"PostgreSQL on {host}:{port} answered {answer!r} to SSLRequest")
+        context = ssl.create_default_context(cadata=ca_certificate)
+        context.check_hostname = True
+        context.verify_mode = ssl.CERT_REQUIRED
+        with context.wrap_socket(sock, server_hostname=server_name) as tls:
+            return answer, tls.version(), tls.getpeercert()
+    finally:
+        sock.close()
+
+
 @scenario
 def lifecycle(test):
     """image, domain, logs, restart, stop, start"""
@@ -284,6 +442,141 @@ def private_network(test):
 
 
 @scenario
+def database_redis(test):
+    """Redis over a published port: AUTH, SET, GET, stop and start keep the data, and a redeploy changes the password"""
+    host = test.ingress["ip"]
+    db = Database(test, "redis", "redis")
+    port = db.publish(6379, 30000 + int(RUN, 16) % 10000)["host_port"]
+    db.deploy()
+    password = db.show()["credentials"]["REDIS_PASSWORD"]
+    check(password, f"{db.name} has no REDIS_PASSWORD")
+
+    def answers(secret):
+        try:
+            return redis(host, port, "PING", password=secret) == "PONG"
+        except (OSError, RedisError, ValueError):
+            return False
+
+    wait(f"Redis of {db.name} answers on port {port}", lambda: answers(password), 90, 3)
+    key, value = "live:" + RUN, "first-" + RUN
+    check(redis(host, port, "AUTH", password) == "OK", "AUTH failed")
+    check(redis(host, port, "SET", key, value, password=password) == "OK", "SET failed")
+    check(redis(host, port, "GET", key, password=password) == value, "GET after SET did not return the value")
+
+    db.act("stop")
+    db.stopped()
+    db.deploy("start")
+    wait(f"Redis of {db.name} answers after start", lambda: answers(password), 90, 3)
+    check(redis(host, port, "GET", key, password=password) == value, "the data did not stay after stop and start")
+
+    new_password = "new-" + RUN
+    db.patch(credentials={"REDIS_PASSWORD": new_password})
+    check(db.show()["credentials"]["REDIS_PASSWORD"] == new_password, "the new password was not saved")
+    db.deploy("start")
+    wait(f"Redis of {db.name} answers with the new password", lambda: answers(new_password), 90, 3)
+    check(not answers(password), "the old password still works after the redeploy")
+    check(redis(host, port, "AUTH", new_password) == "OK", "AUTH with the new password failed")
+    check(redis(host, port, "GET", key, password=new_password) == value, "the data did not stay after the redeploy with the new password")
+
+
+@scenario
+def database_postgresql_ssl(test):
+    """PostgreSQL with SSL on a published port, CA verification, a config file and an init script"""
+    host = test.ingress["ip"]
+    db = Database(test, "postgresql", "postgresql-ssl")
+    port = db.publish(5432, 31000 + int(RUN, 16) % 10000)["host_port"]
+    config = "max_connections = 42"
+    script = "CREATE TABLE live_postgresql (id integer);"
+    accepted = db.patch("/files", database_config=config,
+                        database_init_scripts=[{"filename": "01-live.sql", "content": script}])
+    check(accepted.get("database_config") == config, f"the database_config was not accepted: {accepted}")
+    check(any(item.get("filename") == "01-live.sql" and item.get("content") == script
+              for item in accepted.get("database_init_scripts", [])), f"the init script was not accepted: {accepted}")
+    db.patch(enable_ssl=True, ssl_mode="verify-full", ssl_host_names=host)
+    fields = db.show()
+    check(fields["enable_ssl"] is True and fields["ssl_mode"] == "verify-full",
+          f"the SSL settings were not saved: {fields['enable_ssl']} {fields['ssl_mode']}")
+    check(host in fields["ssl_host_names"], f"{host} is not in ssl_host_names: {fields['ssl_host_names']}")
+    check(fields["ca_certificate"], "the API returned no ca_certificate")
+    files = db.files()
+    check(files.get("database_config") == config, "the database_config is not in the files")
+    check(any(item.get("filename") == "01-live.sql" and item.get("content") == script
+              for item in files.get("database_init_scripts", [])), "the init script is not in the files")
+    db.deploy()
+
+    last = []
+
+    def probe():
+        try:
+            return postgres_ssl_check(host, port, fields["ca_certificate"], host)
+        except (OSError, ssl.SSLError) as error:
+            last[:] = [f"{type(error).__name__}: {error}"]
+            return None
+
+    try:
+        answer, version, certificate = wait(f"the TLS check of {db.name} on port {port}", probe, 90, 3)
+    except Failed:
+        raise Failed(f"the TLS check of {db.name} failed, last error: {'; '.join(last)}") from None
+    check(answer == b"S" and version and certificate, "the TLS check returned no certificate")
+
+
+@scenario
+def database_engines(test):
+    """create, deploy and delete MySQL, MariaDB, MongoDB, KeyDB, Dragonfly and ClickHouse (3 deployments at a time)"""
+    engines = ["mysql", "mariadb", "mongodb", "keydb", "dragonfly", "clickhouse"]
+
+    def one(engine):
+        db = Database(test, engine, engine)
+        db.deploy()
+        check(db.show()["database_type"] == engine, f"{db.name} has another database type")
+        return db
+
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(one, engines))
+
+
+@scenario
+def database_backup(test):
+    """PostgreSQL dump to S3, restore through /imports; needs S3_STORAGE (UUID of a team S3 storage that the Nodes can reach)"""
+    s3 = os.environ.get("S3_STORAGE")
+    if not s3:
+        raise Skipped("set S3_STORAGE to the UUID of an S3 storage of the team that the Nodes can reach")
+    db = Database(test, "postgresql", "backup")
+    db.deploy()
+    backup = db.api.ok("POST", db.path + "/backups", {"frequency": "daily", "s3_storage_uuid": s3})
+    check(backup.get("uuid"), f"the backup schedule has no UUID: {backup}")
+    db.backups.append(backup["uuid"])
+    db.api.ok("POST", f"{db.path}/backups/{backup['uuid']}/run")
+
+    def execution_done():
+        executions = db.api.ok("GET", f"{db.path}/backups/{backup['uuid']}/executions")
+        if not executions:
+            return None
+        latest = executions[0]
+        if latest["status"] == "failed":
+            raise Failed(f"the backup of {db.name} failed: {latest.get('message')}")
+        return latest if latest["status"] == "success" else None
+
+    execution = wait(f"the backup of {db.name} succeeds", execution_done, TIMEOUT, 3)
+    path = execution.get("filename")
+    check(path, f"the backup execution of {db.name} has no filename: {execution}")
+    status, queued = db.api.call("POST", db.path + "/imports",
+                                 {"source": "s3", "s3_storage_uuid": s3, "path": path})
+    check(status == 202, f"the import of {db.name}: {status} {str(queued)[:300]}")
+    import_id = queued.get("id")
+    check(import_id, f"the import of {db.name} has no id: {queued}")
+
+    def import_done():
+        state = db.api.ok("GET", f"{db.path}/imports/{import_id}")
+        if state["status"] == "failed":
+            raise Failed(f"the import of {db.name} failed: {state.get('error')}")
+        return state if state["status"] == "succeeded" else None
+
+    state = wait(f"the import of {db.name} succeeds", import_done, TIMEOUT, 3)
+    check(state.get("source") == "s3", f"the import of {db.name} has another source: {state}")
+
+
+@scenario
 def api_errors(test):
     """errors of the REST API: no token, unknown application, wrong input"""
     call = test.api.call
@@ -342,10 +635,12 @@ def main():
         try:
             SCENARIOS[name](test)
             result, reason = "PASS", ""
-        except Exception as error:  # Every scenario must report, and the applications must go.
+        except Skipped as error:
+            result, reason = "SKIP", f": {error}"
+        except Exception as error:  # Every scenario must report, and the resources must go.
             result, reason = "FAIL", f": {error}" if isinstance(error, Failed) else f": {type(error).__name__}: {error}"
         print(f"{result} {name} ({time.monotonic() - start:.0f} s){reason}", flush=True)
-        return result == "PASS"
+        return result != "FAIL"
 
     def remove(app):
         try:
@@ -361,7 +656,7 @@ def main():
         finally:
             removed = [] if options.keep else list(pool.map(remove, test.created))
     if removed and all(removed):
-        print(f"PASS delete of {len(removed)} applications")
+        print(f"PASS delete of {len(removed)} resources")
     return 0 if all(passed) and all(removed) else 1
 
 

@@ -13,11 +13,14 @@ import (
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/cloneresource"
+	"app/internal/clusternode"
 	composephp "app/internal/compose/php"
 	"app/internal/config"
 	"app/internal/databases"
 	"app/internal/inertia"
 	"app/internal/newresource"
+	"app/internal/nodeengine"
+	"app/internal/phpserialize"
 	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/webauth"
@@ -67,18 +70,70 @@ func loadInFull(c *webauth.Context) *webauth.Response {
 	return c.Location(location)
 }
 
+// creationKey is CreatePendingResource::creationKey().
+func creationKey(project, environment string, values map[string]string) [][2]string {
+	value := func(name string) string {
+		switch name {
+		case "project_uuid":
+			return project
+		case "environment_uuid":
+			return environment
+		}
+		return values[name]
+	}
+	key := [][2]string{}
+	for _, name := range []string{"project_uuid", "environment_uuid", "type", "destination", "database_image", "cluster", "server", "placement"} {
+		key = append(key, [2]string{name, value(name)})
+	}
+	return key
+}
+
+// queryCreationKey is creationKey() from the query of the page.
+func queryCreationKey(c *webauth.Context, project, environment string) [][2]string {
+	values := map[string]string{}
+	for _, name := range []string{"type", "destination", "database_image", "cluster", "server", "placement"} {
+		values[name] = c.Query(name)
+	}
+	return creationKey(project, environment, values)
+}
+
+// rememberChosen is CreatePendingResource::rememberChosenCreation().
+func rememberChosen(c *webauth.Context, key [][2]string) {
+	list := phpserialize.List()
+	for _, item := range key {
+		list.Set(item[0], phpserialize.Text(item[1]))
+	}
+	c.Session.Put(chosenCreation, list)
+}
+
 // wasChosen tells that the user selected this resource in the search already, so the page creates it at once.
 func wasChosen(c *webauth.Context, key [][2]string) bool {
 	chosen := c.Session.Pull(chosenCreation).Items()
 	if len(chosen) != len(key) {
 		return false
 	}
-	for i, item := range chosen {
-		if value, ok := item.Value.Str(); !ok || item.Key.String() != key[i][0] || value != key[i][1] {
+	values := map[string]string{}
+	for _, item := range chosen {
+		value, ok := item.Value.Str()
+		if !ok {
+			return false
+		}
+		values[item.Key.String()] = value
+	}
+	for _, item := range key {
+		if value, ok := values[item[0]]; !ok || value != item[1] {
 			return false
 		}
 	}
 	return true
+}
+
+// clusterDatabaseImageStep opens the image step of PostgreSQL for a cluster target.
+func clusterDatabaseImageTarget(c *webauth.Context) string {
+	if c.Query("type") != "postgresql" {
+		return ""
+	}
+	return queryTarget(c)
 }
 
 func Show(c *webauth.Context) (*webauth.Response, error) {
@@ -86,8 +141,6 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 	if c.R.Header.Get("Purpose") == "prefetch" && c.Session.Has(chosenCreation) {
 		return loadInFull(c), nil
 	}
-	chosen := wasChosen(c, [][2]string{{"project_uuid", c.Params["project_uuid"]}, {"environment_uuid", c.Params["environment_uuid"]}, {"type", kind},
-		{"destination", uuid}, {"database_image", image}})
 	if image != "" {
 		in := apiwrite.Input{Map: apiwrite.M("database_image", image)}
 		if in.Validate(nil, apiwrite.F("database_image", apiwrite.RuleFunc(apiwrite.DockerImageFormat))).Any() {
@@ -101,6 +154,7 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	chosen := wasChosen(c, queryCreationKey(c, p.Project.UUID, p.Environment.UUID))
 	if !p.Allows("write") {
 		return nil, webauth.Forbidden
 	}
@@ -113,16 +167,50 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = c.Write(func(u *apiwrite.Unit) error {
-		if slices.Contains(clusterBuilds, kind) && queryTarget(c) != "" && len(clusters) > 0 {
-			flow, err := clusterFlow(c, u, p, kind)
-			props = props.With("mode", "cluster-"+kind).With("flow", flow)
+	selectPage := func(u *apiwrite.Unit) error {
+		selection, err := selectProps(c, u, clusters)
+		if err != nil {
 			return err
 		}
-		if kind == dockerImage && queryTarget(c) != "" {
+		props = props.With("select", selection).With("catalog", inertia.Defer(func() (any, error) { return resourceCatalog(c, len(clusters) > 0) }))
+		return nil
+	}
+	err = c.Write(func(u *apiwrite.Unit) error {
+		target := queryTarget(c)
+		if kind == dockerImage && target != "" {
 			flow, err := imageFlow(c, u, p)
 			props = props.With("mode", kind).With("flow", flow)
 			return err
+		}
+		if target != "" {
+			enabled, err := clusternode.Enabled(u.Ctx)
+			if err != nil {
+				return err
+			}
+			if enabled {
+				if slices.Contains(clusterBuilds, kind) {
+					flow, err := clusterFlow(c, u, p, kind)
+					props = props.With("mode", "cluster-"+kind).With("flow", flow)
+					return err
+				}
+				if engine := nodeengine.Find(kind); engine != nil {
+					if engine.Type == "postgresql" && strings.TrimSpace(image) == "" {
+						return selectPage(u)
+					}
+					if _, _, err := findTarget(u.Ctx, p.Team, target); err != nil {
+						return err
+					}
+					var shownImage any
+					if image != "" {
+						shownImage = image
+					}
+					spread := strings.HasPrefix(target, "cluster:") && c.Query("placement") == "spread"
+					props = props.With("mode", "pending").With("pending", inertia.P(
+						"type", kind, "target", target, "spread", spread, "databaseImage", shownImage, "createOnLoad", chosen,
+						"pendingName", apiwrite.Headline(kind), "pendingLogo", nil))
+					return nil
+				}
+			}
 		}
 		if uuid != "" {
 			at, err := findPlacement(newresource.Call(c, u), uuid)
@@ -155,12 +243,7 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 				return nil
 			}
 		}
-		selection, err := selectProps(c, u, clusters)
-		if err != nil {
-			return err
-		}
-		props = props.With("select", selection).With("catalog", inertia.Defer(func() (any, error) { return resourceCatalog(c, len(clusters) > 0) }))
-		return nil
+		return selectPage(u)
 	})
 	if err != nil {
 		return nil, err
@@ -177,7 +260,7 @@ func createProps(c *webauth.Context, p *places.Place) (inertia.Props, error) {
 		return nil, err
 	}
 	urls := inertia.Props{}
-	for _, route := range [][2]string{{"page", ""}, {"store", ".store"}, {"choose", ".choose"}, {"chooseCluster", ".cluster.choose"}, {"checkPublic", ".public"}, {"scan", ".scan"}, {"configPlan", ".config-plan"},
+	for _, route := range [][2]string{{"page", ""}, {"store", ".store"}, {"choose", ".choose"}, {"chooseCluster", ".cluster.choose"}, {"storeCluster", ".cluster.store"}, {"checkPublic", ".public"}, {"scan", ".scan"}, {"configPlan", ".config-plan"},
 		{"configCreate", ".config-create"}, {"repositories", ".repositories"}, {"branches", ".branches"}, {"storeApplication", ".application"},
 		{"clusterRepositories", ".cluster.repositories"}, {"clusterBranches", ".cluster.branches"}, {"storeClusterApplication", ".cluster.application"}} {
 		urls = urls.With(route[0], c.Path("project.resource.create"+route[1], p.Params()...))
@@ -209,6 +292,14 @@ func selectProps(c *webauth.Context, u *apiwrite.Unit, clusters []*clusterTarget
 	}
 	offered, builds := []inertia.Props{}, []inertia.Props{}
 	var step any
+	if target := clusterDatabaseImageTarget(c); target != "" {
+		if enabled, err := clusternode.Enabled(u.Ctx); err != nil {
+			return nil, err
+		} else if enabled {
+			step = inertia.P("step", "select-postgresql-type", "type", c.Query("type"), "serverId", nil, "destination", "",
+				"clusterTarget", target, "unavailable", nil)
+		}
+	}
 	for _, s := range servers {
 		standalone, swarm, err := networksOf(u, s.ID)
 		if err != nil {
@@ -228,7 +319,7 @@ func selectProps(c *webauth.Context, u *apiwrite.Unit, clusters []*clusterTarget
 		offered = append(offered, inertia.P("id", s.ID, "name", s.Name, "description", description, "isSwarm", s.Swarm(), "onlyStandalone", !s.Swarm(),
 			"standaloneDockers", dockers, "swarmDockers", swarms))
 		// A link from the global search opens on the step of the image.
-		if image := newresource.ImageSteps[c.Query("type")]; image != "" && c.Query("server_id") == strconv.FormatInt(s.ID, 10) &&
+		if image := newresource.ImageSteps[c.Query("type")]; step == nil && image != "" && c.Query("server_id") == strconv.FormatInt(s.ID, 10) &&
 			(slices.ContainsFunc(standalone, func(network *models.StandaloneDocker) bool { return network.UUID == c.Query("destination") }) ||
 				slices.ContainsFunc(swarm, func(network *models.SwarmDocker) bool { return network.UUID == c.Query("destination") })) {
 			step = inertia.P("step", image, "type", c.Query("type"), "serverId", s.ID, "destination", c.Query("destination"), "clusterTarget", nil, "unavailable", nil)
@@ -242,9 +333,12 @@ func selectProps(c *webauth.Context, u *apiwrite.Unit, clusters []*clusterTarget
 			return nil, err
 		}
 	}
-	// No database runs on a cluster yet. The page tells that for a type outside of these lists.
+	databaseTypes := []string{}
+	for _, engine := range nodeengine.Engines {
+		databaseTypes = append(databaseTypes, engine.Type)
+	}
 	return inertia.P("servers", offered, "buildServers", builds, "onlyBuildServerAvailable", len(servers) == 0 && len(builders) > 0,
-		"clusters", clusterOptions(clusters), "clusterTypes", clusterBuilds, "clusterDatabaseTypes", []string{}, "initialStep", step), nil
+		"clusters", clusterOptions(clusters), "clusterTypes", clusterBuilds, "clusterDatabaseTypes", databaseTypes, "initialStep", step), nil
 }
 
 // targetStep opens a link with a type on the step that selects the target. It is nil for an unknown type.

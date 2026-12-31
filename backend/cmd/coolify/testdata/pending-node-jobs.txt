@@ -6,7 +6,6 @@ DeleteNodeStackJob
 DeployNodeStackJob
 DistributeFluxTrustBundleJob
 FailOverNodeJob
-ImportNodeDatabaseJob
 MoveNodeWorkloadJob
 MoveV4ResourceToClusterJob
 NotifyNodeHealthJob
@@ -14,7 +13,6 @@ NotifyNodeWorkloadStoppedJob
 PurgeMovedV4ResourcesJob
 RemoveClosedNodePreviewsJob
 RemoveNodeWorkloadReplicaJob
-RestoreNodeDatabaseJob
 RunNodePostDeploymentCommandJob
 SyncNodeClusterDnsRecordsJob
 UpdateNodePreviewCommentJob

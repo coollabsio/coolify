@@ -226,12 +226,31 @@ func (b *builder) volumeBackup(backup *models.ScheduledVolumeBackup) volumeBacku
 			} else {
 				v.target = "Volume " + volume.Text("name")
 			}
-			if v.about = b.place(b.resourceOf(volume.Text("resource_type"), volume.Raw("resource_id"))); v.about != nil {
+			var owner *apiwrite.Record
+			if volume.Model.Type == "node_volume" {
+				var workloadID any = volume.Raw("node_workload_id")
+				if volume.Raw("node_stack_id") != nil {
+					mounts, err := b.List("node_volume_mount", "node_workload_id", "node_volume_id=$1", volume.ID())
+					check(err)
+					if len(mounts) > 0 {
+						workloadID = mounts[0].Raw("node_workload_id")
+					}
+				}
+				if workloadID != nil {
+					owner = b.one("node_workload", "id=$1", workloadID)
+				}
+			} else {
+				owner = b.resourceOf(volume.Text("resource_type"), volume.Raw("resource_id"))
+			}
+			if v.about = b.place(owner); v.about != nil {
 				if v.about.Raw("name") != nil {
 					v.resource = v.about.Text("name")
 				}
 				if v.about.project != nil {
 					v.url = strings.TrimRight(b.base, "/") + v.about.page("")
+					if volume.Model.Type == "node_volume" {
+						v.url += "/backups"
+					}
 				}
 			}
 		}

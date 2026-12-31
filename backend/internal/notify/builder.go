@@ -301,6 +301,8 @@ func (s *subject) kind() string {
 		return "application"
 	case "service", "service_application", "service_database":
 		return "service"
+	case "node_workload":
+		return "cluster-application"
 	}
 	return "database"
 }

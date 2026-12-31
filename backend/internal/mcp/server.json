@@ -4920,7 +4920,7 @@
             "definition": {
                 "name": "manage_cluster_application",
                 "title": "Manage Cluster Application",
-                "description": "List or show cluster applications of the authenticated team, create one from a Docker image, a Dockerfile or a Git repository, change its image, build settings, Git source, registry credential, domains, proxy options, resource limits, published ports, environment variables, volumes and file mounts, deploy, stop, restart, roll back or delete one, or read its logs. Requires read ability for get and the list actions, write ability for the create, update and publish actions (instant_deploy also needs deploy), deploy ability for deploy, stop, restart and rollback, delete ability for the delete and remove actions, and read:sensitive ability for logs. Logs are redacted. Same validation and permissions as the REST API.",
+                "description": "List or show cluster applications of the authenticated team, create one from a Docker image, a Dockerfile or a Git repository, change its image, build settings, Git source, registry credential, domains, proxy options, resource limits, published ports, environment variables, volumes, file mounts and volume backups, deploy, stop, restart, roll back or delete one, or read its logs. Requires read ability for get and the list actions, write ability for the create, update and publish actions (instant_deploy also needs deploy), deploy ability for deploy, stop, restart and rollback, delete ability for the delete and remove actions, and read:sensitive ability for logs. Logs are redacted. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Cluster Application",
                     "readOnlyHint": false,
@@ -5205,6 +5205,61 @@
                         }
                     ],
                     [
+                        "list_volume_backups",
+                        {
+                            "method": "GET",
+                            "path": "cluster-applications/{uuid}/volume-backups",
+                            "ability": "read",
+                            "description": "the volume backup schedules"
+                        }
+                    ],
+                    [
+                        "create_volume_backup",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/{uuid}/volume-backups",
+                            "ability": "write",
+                            "description": "create a volume backup schedule of a volume to an S3 storage of the team (data: volume_uuid, frequency, s3_storage_uuid); a new storage needs write access on the whole team"
+                        }
+                    ],
+                    [
+                        "update_volume_backup",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-applications/{uuid}/volume-backups/{backup_uuid}",
+                            "ability": "write",
+                            "description": "change a volume backup schedule; fields that are not in data stay"
+                        }
+                    ],
+                    [
+                        "delete_volume_backup",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-applications/{uuid}/volume-backups/{backup_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete the volume backup schedule and its runs (data: delete_s3=true also deletes the files in S3)"
+                        }
+                    ],
+                    [
+                        "run_volume_backup",
+                        {
+                            "method": "POST",
+                            "path": "cluster-applications/{uuid}/volume-backups/{backup_uuid}/run",
+                            "ability": "deploy",
+                            "description": "run the volume backup now; needs write and deploy ability"
+                        }
+                    ],
+                    [
+                        "list_volume_backup_executions",
+                        {
+                            "method": "GET",
+                            "path": "cluster-applications/{uuid}/volume-backups/{backup_uuid}/executions",
+                            "ability": "read",
+                            "description": "the runs of a volume backup schedule, newest first"
+                        }
+                    ],
+                    [
                         "list_files",
                         {
                             "method": "GET",
@@ -5280,9 +5335,13 @@
                     [
                         "volume_uuid",
                         "Volume UUID for update_volume and delete_volume."
+                    ],
+                    [
+                        "backup_uuid",
+                        "Volume backup schedule UUID for update_volume_backup, delete_volume_backup, run_volume_backup and list_volume_backup_executions."
                     ]
                 ],
-                "data": "Request body, same fields as the REST API. Target fields of every create action: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, instant_deploy. create_docker_image: docker_registry_image_name, docker_registry_image_tag. Git create actions: git_repository (an https:// URL for a public repository, owner/name for a Git App), git_branch, build_pack (railpack | static | dockerfile), base_directory, dockerfile_location, publish_directory. Request body for update_domains: domains (a list of URLs, which replaces the old list), force_https, www_redirect (both | www | non-www), permanent_redirect, and the options is_http_basic_auth_enabled, http_basic_auth_username, http_basic_auth_password, ingress_allowed_ips, ingress_request_headers, ingress_response_headers, is_gzip_enabled, is_stripprefix_enabled, is_sticky_session_enabled, sticky_session_cookie_name, sticky_session_max_age, is_maintenance_enabled, maintenance_page. update: name, description, internal_dns_name, docker_registry_image_name, docker_registry_image_tag, registry_credential_uuid (a registry credential of the team for the registry of the image, or null to remove it), start_command, build_pack, base_directory, dockerfile_location, publish_directory, dockerfile, git_repository, git_branch, git_commit_sha (empty builds the newest commit), git_source (public | github-app | gitlab-app | gitea-app | deploy-key), git_source_uuid, is_auto_deploy_enabled, is_auto_cancel_queued_deployments_enabled, is_auto_cancel_building_deployments_enabled, watch_paths (one glob for each line, ! excludes), is_git_submodules_enabled, is_git_lfs_enabled, is_git_shallow_clone_enabled. rollback: revision_uuid or deployment_uuid. create_env and update_env: key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment. update_files: file_mounts, a list of path, content and mode. delete: delete_volumes (default true). Query parameters for logs: lines, server_uuid, instance."
+                "data": "Request body, same fields as the REST API. Target fields of every create action: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, instant_deploy. create_docker_image: docker_registry_image_name, docker_registry_image_tag. Git create actions: git_repository (an https:// URL for a public repository, owner/name for a Git App), git_branch, build_pack (railpack | static | dockerfile), base_directory, dockerfile_location, publish_directory. Request body for update_domains: domains (a list of URLs, which replaces the old list), force_https, www_redirect (both | www | non-www), permanent_redirect, and the options is_http_basic_auth_enabled, http_basic_auth_username, http_basic_auth_password, ingress_allowed_ips, ingress_request_headers, ingress_response_headers, is_gzip_enabled, is_stripprefix_enabled, is_sticky_session_enabled, sticky_session_cookie_name, sticky_session_max_age, is_maintenance_enabled, maintenance_page. update: name, description, internal_dns_name, docker_registry_image_name, docker_registry_image_tag, registry_credential_uuid (a registry credential of the team for the registry of the image, or null to remove it), start_command, build_pack, base_directory, dockerfile_location, publish_directory, dockerfile, git_repository, git_branch, git_commit_sha (empty builds the newest commit), git_source (public | github-app | gitlab-app | gitea-app | deploy-key), git_source_uuid, is_auto_deploy_enabled, is_auto_cancel_queued_deployments_enabled, is_auto_cancel_building_deployments_enabled, watch_paths (one glob for each line, ! excludes), is_git_submodules_enabled, is_git_lfs_enabled, is_git_shallow_clone_enabled. rollback: revision_uuid or deployment_uuid. create_env and update_env: key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment. update_files: file_mounts, a list of path, content and mode. delete: delete_volumes (default true). Query parameters for logs: lines, server_uuid, instance. Volume backups: create_volume_backup: volume_uuid, frequency, s3_storage_uuid. update_volume_backup: frequency, enabled, stop_during_backup, s3_storage_uuid, retention_amount_s3, retention_days_s3, retention_max_storage_s3, timeout, missing_backup_notification_days; stop_during_backup needs deploy ability; delete_s3 for delete_volume_backup."
             }
         },
         {
@@ -5354,6 +5413,422 @@
                     ]
                 ],
                 "data": "Request body, same fields as the REST API: name, registry (host, for example ghcr.io; Docker Hub is docker.io), username, password."
+            }
+        },
+        {
+            "definition": {
+                "name": "manage_cluster_database",
+                "title": "Manage Cluster Database",
+                "description": "List or show cluster databases of the authenticated team, create one for a database engine, change its name, description, image, credentials, SSL settings or internal DNS name, its configuration file and init scripts, resource limits, published ports, environment variables and volumes, deploy, start, stop, restart or delete one, read its logs, list its deployments, manage its dump backups and volume backups (list, create, update, run, delete, executions), and restore a backup from S3 or read an import. Requires read ability for the list, get, deployments, files, ports, envs, volumes, backup, volume backup and import state actions, write ability for the create, update, resources, files, ports, envs, volumes, backup and volume backup actions, deploy ability for deploy, start, stop, restart, backup runs, volume backup runs and imports, delete ability for the delete and remove actions, and read:sensitive ability for logs. Credentials, environment variable values, file contents and logs need read:sensitive. Same validation and permissions as the REST API.",
+                "annotations": {
+                    "title": "Manage Cluster Database",
+                    "readOnlyHint": false,
+                    "destructiveHint": true
+                }
+            },
+            "team_level": false,
+            "server_scope": false,
+            "rest": {
+                "actions": [
+                    [
+                        "list",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases",
+                            "ability": "read",
+                            "description": "the cluster databases of the team with their status, engine, image, project, environment and servers"
+                        }
+                    ],
+                    [
+                        "get",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases/{uuid}",
+                            "ability": "read",
+                            "description": "one cluster database and its settings; credentials and the internal URL need read:sensitive ability"
+                        }
+                    ],
+                    [
+                        "create",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{engine}",
+                            "ability": "write",
+                            "description": "create a database for an engine: postgresql, mysql, mariadb, mongodb, redis, keydb, dragonfly or clickhouse (data: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, image, instant_deploy; instant_deploy needs deploy ability)"
+                        }
+                    ],
+                    [
+                        "update",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-databases/{uuid}",
+                            "ability": "write",
+                            "description": "change the name, description, internal_dns_name, image, credentials, enable_ssl, ssl_mode or ssl_host_names; fields that are not in data stay; credentials are keyed by credential name and apply at the next deploy"
+                        }
+                    ],
+                    [
+                        "update_resources",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-databases/{uuid}/resources",
+                            "ability": "write",
+                            "description": "change the CPU and memory limits and reservations (data: cpu_limit, cpu_reservation, memory_limit_mb, memory_reservation_mb; null removes a value)"
+                        }
+                    ],
+                    [
+                        "list_ports",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases/{uuid}/ports",
+                            "ability": "read",
+                            "description": "the published ports"
+                        }
+                    ],
+                    [
+                        "publish_port",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{uuid}/ports",
+                            "ability": "write",
+                            "description": "publish a port on every server of the cluster (data: container_port, host_port, protocol, source_cidrs)"
+                        }
+                    ],
+                    [
+                        "remove_port",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-databases/{uuid}/ports/{port_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "stop publishing a port"
+                        }
+                    ],
+                    [
+                        "list_envs",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases/{uuid}/envs",
+                            "ability": "read",
+                            "description": "the environment variables; values need read:sensitive ability"
+                        }
+                    ],
+                    [
+                        "create_env",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{uuid}/envs",
+                            "ability": "write",
+                            "description": "add an environment variable (data: key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment)"
+                        }
+                    ],
+                    [
+                        "update_env",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-databases/{uuid}/envs",
+                            "ability": "write",
+                            "description": "change an environment variable by its key"
+                        }
+                    ],
+                    [
+                        "update_envs_bulk",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-databases/{uuid}/envs/bulk",
+                            "ability": "write",
+                            "description": "add or change several environment variables (data: data, a list of variables)"
+                        }
+                    ],
+                    [
+                        "delete_env",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-databases/{uuid}/envs/{env_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete an environment variable"
+                        }
+                    ],
+                    [
+                        "list_volumes",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases/{uuid}/volumes",
+                            "ability": "read",
+                            "description": "the volumes"
+                        }
+                    ],
+                    [
+                        "create_volume",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{uuid}/volumes",
+                            "ability": "write",
+                            "description": "add a volume (data: name, mount_path)"
+                        }
+                    ],
+                    [
+                        "update_volume",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-databases/{uuid}/volumes/{volume_uuid}",
+                            "ability": "write",
+                            "description": "change a volume (data: name, mount_path)"
+                        }
+                    ],
+                    [
+                        "delete_volume",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-databases/{uuid}/volumes/{volume_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete a volume (data: delete_data=true also deletes its data)"
+                        }
+                    ],
+                    [
+                        "list_files",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases/{uuid}/files",
+                            "ability": "read",
+                            "description": "the file mounts, the custom configuration file and the init scripts; contents need read:sensitive ability"
+                        }
+                    ],
+                    [
+                        "update_files",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-databases/{uuid}/files",
+                            "ability": "write",
+                            "description": "replace the file mounts and change the custom configuration file and init scripts (data: file_mounts, database_config, database_init_scripts); needs root or read:sensitive ability"
+                        }
+                    ],
+                    [
+                        "deploy",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{uuid}/start",
+                            "ability": "deploy",
+                            "description": "deploy or start the database with its current configuration"
+                        }
+                    ],
+                    [
+                        "start",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{uuid}/start",
+                            "ability": "deploy",
+                            "description": "start the database; like deploy, it deploys it"
+                        }
+                    ],
+                    [
+                        "stop",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{uuid}/stop",
+                            "ability": "deploy",
+                            "description": "stop the database; data stays"
+                        }
+                    ],
+                    [
+                        "restart",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{uuid}/restart",
+                            "ability": "deploy",
+                            "description": "restart the database"
+                        }
+                    ],
+                    [
+                        "delete",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-databases/{uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete the database and remove its container from every server (data: delete_volumes, default true)"
+                        }
+                    ],
+                    [
+                        "logs",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases/{uuid}/logs",
+                            "ability": "read:sensitive",
+                            "description": "the latest log lines of the container on one server, redacted (query: lines 1 to 10000 default 100, server_uuid, instance default 1)"
+                        }
+                    ],
+                    [
+                        "list_deployments",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases/{uuid}/deployments",
+                            "ability": "read",
+                            "description": "the latest 50 deployments, newest first, with the state, the error and the server"
+                        }
+                    ],
+                    [
+                        "list_backups",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases/{uuid}/backups",
+                            "ability": "read",
+                            "description": "the dump backup schedules"
+                        }
+                    ],
+                    [
+                        "create_backup",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{uuid}/backups",
+                            "ability": "write",
+                            "description": "create a dump backup schedule to an S3 storage of the team (data: frequency, s3_storage_uuid); a new storage needs write access on the whole team"
+                        }
+                    ],
+                    [
+                        "update_backup",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-databases/{uuid}/backups/{backup_uuid}",
+                            "ability": "write",
+                            "description": "change a dump backup schedule; fields that are not in data stay"
+                        }
+                    ],
+                    [
+                        "delete_backup",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-databases/{uuid}/backups/{backup_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete the dump backup schedule and its runs (data: delete_s3=true also deletes the files in S3)"
+                        }
+                    ],
+                    [
+                        "run_backup",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{uuid}/backups/{backup_uuid}/run",
+                            "ability": "deploy",
+                            "description": "run a dump backup schedule now; needs write and deploy ability"
+                        }
+                    ],
+                    [
+                        "list_backup_executions",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases/{uuid}/backups/{backup_uuid}/executions",
+                            "ability": "read",
+                            "description": "the runs of a dump backup schedule, newest first"
+                        }
+                    ],
+                    [
+                        "list_volume_backups",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases/{uuid}/volume-backups",
+                            "ability": "read",
+                            "description": "the volume backup schedules"
+                        }
+                    ],
+                    [
+                        "create_volume_backup",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{uuid}/volume-backups",
+                            "ability": "write",
+                            "description": "create a volume backup schedule of a volume to an S3 storage of the team (data: volume_uuid, frequency, s3_storage_uuid); a new storage needs write access on the whole team"
+                        }
+                    ],
+                    [
+                        "update_volume_backup",
+                        {
+                            "method": "PATCH",
+                            "path": "cluster-databases/{uuid}/volume-backups/{backup_uuid}",
+                            "ability": "write",
+                            "description": "change a volume backup schedule; fields that are not in data stay"
+                        }
+                    ],
+                    [
+                        "delete_volume_backup",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-databases/{uuid}/volume-backups/{backup_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete the volume backup schedule and its runs (data: delete_s3=true also deletes the files in S3)"
+                        }
+                    ],
+                    [
+                        "run_volume_backup",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{uuid}/volume-backups/{backup_uuid}/run",
+                            "ability": "deploy",
+                            "description": "run the volume backup now; needs write and deploy ability"
+                        }
+                    ],
+                    [
+                        "list_volume_backup_executions",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases/{uuid}/volume-backups/{backup_uuid}/executions",
+                            "ability": "read",
+                            "description": "the runs of a volume backup schedule, newest first"
+                        }
+                    ],
+                    [
+                        "create_import",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{uuid}/imports",
+                            "ability": "deploy",
+                            "confirm": true,
+                            "description": "restore a backup from an S3 storage of the team into the database (data: source s3, s3_storage_uuid, path, dump_all); can overwrite data; needs write and deploy ability; file uploads are not supported"
+                        }
+                    ],
+                    [
+                        "get_import",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases/{uuid}/imports/{import_id}",
+                            "ability": "read",
+                            "description": "the state of an import: queued, running, succeeded or failed"
+                        }
+                    ]
+                ],
+                "params": [
+                    [
+                        "uuid",
+                        "Cluster database UUID (all actions except list and create)."
+                    ],
+                    [
+                        "engine",
+                        "Database engine for create: postgresql, mysql, mariadb, mongodb, redis, keydb, dragonfly or clickhouse."
+                    ],
+                    [
+                        "port_uuid",
+                        "Port UUID for remove_port."
+                    ],
+                    [
+                        "env_uuid",
+                        "Environment variable UUID for delete_env."
+                    ],
+                    [
+                        "volume_uuid",
+                        "Volume UUID for update_volume and delete_volume."
+                    ],
+                    [
+                        "backup_uuid",
+                        "Backup schedule UUID for update_backup, delete_backup, run_backup, list_backup_executions, update_volume_backup, delete_volume_backup, run_volume_backup and list_volume_backup_executions."
+                    ],
+                    [
+                        "import_id",
+                        "Import ID for get_import."
+                    ]
+                ],
+                "data": "Request body, same fields as the REST API. create: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, image, instant_deploy. update: name, description, internal_dns_name, image, credentials (keyed by credential name, for example POSTGRES_PASSWORD), enable_ssl, ssl_mode, ssl_host_names. update_resources: cpu_limit, cpu_reservation, memory_limit_mb, memory_reservation_mb; null removes a value. publish_port: container_port, host_port, protocol, source_cidrs. create_env and update_env: key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment. update_envs_bulk: data, a list of variables. create_volume and update_volume: name, mount_path. update_files: file_mounts (a list of path, content and mode), database_config, database_init_scripts (a list of filename and content). create_backup: frequency, s3_storage_uuid. update_backup: frequency, enabled, s3_storage_uuid, databases_to_backup, dump_all, database_backup_retention_amount_s3, database_backup_retention_days_s3, database_backup_retention_max_storage_s3, timeout, missing_backup_notification_days. create_volume_backup: volume_uuid, frequency, s3_storage_uuid. update_volume_backup: frequency, enabled, stop_during_backup, s3_storage_uuid, retention_amount_s3, retention_days_s3, retention_max_storage_s3, timeout, missing_backup_notification_days; stop_during_backup needs deploy ability. create_import: source=s3, s3_storage_uuid, path, dump_all. Query parameters for delete: delete_volumes (default true). Query parameters for delete_volume: delete_data. For delete_backup, delete_volume_backup and delete_volume: delete_s3 (where supported). For logs: lines, server_uuid, instance."
             }
         }
     ]

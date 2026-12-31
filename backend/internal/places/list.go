@@ -11,9 +11,9 @@ import (
 var ResourceTables = []string{"applications", "services", "standalone_postgresqls", "standalone_redis", "standalone_keydbs", "standalone_dragonflies",
 	"standalone_clickhouses", "standalone_influxdbs", "standalone_mongodbs", "standalone_mysqls", "standalone_mariadbs", "standalone_sqlites"}
 
-// ClusterApplications limits node_workloads r to what the lists show: not the services of a stack, the previews and the databases, which
-// Go does not have yet.
-const ClusterApplications = "r.node_stack_id IS NULL AND r.preview_of_id IS NULL AND r.database_type IS NULL"
+// ClusterApplications limits node_workloads r to the applications and databases that the lists show: not the services of a stack
+// and the previews.
+const ClusterApplications = "r.node_stack_id IS NULL AND r.preview_of_id IS NULL"
 
 // VisibleResources selects the resources of environments ($1) that the user can see: all when $2 is true, else those of the
 // granted projects ($3) and environments ($4) and the granted ones ($5).

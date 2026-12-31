@@ -126,6 +126,9 @@ var SaveDetails = saved("Application updated.", (*page).details, func(p *page) e
 
 // SaveConfiguration saves how the application is built, or its image, and the start command.
 var SaveConfiguration = saved("Configuration saved. Redeploy to apply it.", (*page).configuration, func(p *page) error {
+	if p.isDatabase() {
+		return webauth.Missing("NodeWorkload")
+	}
 	if nodebuild.Builds(p.workload) {
 		if err := p.saveBuildConfiguration(); err != nil {
 			return err

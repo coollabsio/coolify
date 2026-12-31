@@ -22,6 +22,9 @@ import (
 // same stream is not sent again: both callers get its result.
 type Link interface {
 	Do(ctx context.Context, node string, command *controlv1.Command) (*controlv1.CommandResult, error)
+	// Offer lets the Node download an uploaded file one time in the next hour. path is relative to the directory of the uploads, and
+	// id is the transfer ID of the command that needs the file.
+	Offer(ctx context.Context, node, id, path string) error
 }
 
 var (

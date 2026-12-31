@@ -18,6 +18,8 @@ const (
 	kind  = "cluster-application" // The type of the resource in the routes and the props.
 	class = `App\Models\NodeWorkload`
 
+	workloads = "node_stack_id IS NULL AND preview_of_id IS NULL" // Applications and databases, not stack services or previews.
+
 	showRoute        = "project.cluster-application.show"
 	deploymentsRoute = "project.cluster-application.deployments"
 	deploymentRoute  = "project.cluster-application.deployment.show"
@@ -53,7 +55,7 @@ type page struct {
 func open(c *webauth.Context, u *apiwrite.Unit, uuid string) (*page, error) {
 	p := &page{Context: c, unit: u, route: c.Route.Name, params: c.Params, query: c.R.URL.Query()}
 	for _, team := range c.User.OpenTeams() {
-		workload, err := models.FirstOwned[models.NodeWorkload](u.Ctx, team.ID, "", "uuid=$2 AND "+resources.ClusterApplication, uuid)
+		workload, err := models.FirstOwned[models.NodeWorkload](u.Ctx, team.ID, "", "uuid=$2 AND "+workloads, uuid)
 		if err != nil {
 			return nil, err
 		}
@@ -153,7 +155,7 @@ var sections = map[string]section{
 	showRoute:        {"General", "ClusterGeneral", (*page).general},
 	deploymentsRoute: {"Deployment Logs", "ClusterDeployments", (*page).deployments},
 	deploymentRoute:  {"Deployment", "ClusterDeployments", (*page).deployments},
-	buildRoute:       {"Build", "ClusterDeployments", (*page).deployments},
+	buildRoute:       {"Deployment", "ClusterDeployments", (*page).deployments},
 	logsRoute:        {"Runtime Logs", "ClusterLogs", (*page).logs},
 	domainsRoute:     {"Domains", "ClusterDomains", (*page).domains},
 	dangerRoute:      {"Danger Zone", "ClusterDanger", (*page).danger},
@@ -167,9 +169,30 @@ var sections = map[string]section{
 	webhooksRoute:    {"Webhooks", "Webhooks", (*page).webhooks},
 }
 
+// shown is the section of the route, with the database General page and the pages that a database does not have.
+func (p *page) shown() (section, bool) {
+	shown, ok := sections[p.route]
+	if !ok {
+		return section{}, false
+	}
+	if !p.isDatabase() {
+		return shown, true
+	}
+	switch p.route {
+	case showRoute:
+		shown.component, shown.props = "ClusterDatabaseGeneral", (*page).databaseGeneral
+	case domainsRoute, gitRoute, advancedRoute:
+		return section{}, false
+	}
+	return shown, true
+}
+
 // Show is the handler of every page.
 var Show = opened(func(p *page) (*webauth.Response, error) {
-	shown := sections[p.route]
+	shown, ok := p.shown()
+	if !ok {
+		return nil, webauth.Missing("NodeWorkload")
+	}
 	update, err := p.may(clusternode.Write)
 	if err != nil {
 		return nil, err

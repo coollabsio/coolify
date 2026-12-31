@@ -41,7 +41,7 @@ const (
 )
 
 // supported are the capabilities that Coolify accepts. These are missing until Coolify can answer Sentinel: the output of
-// "workload.terminal.v1", and the file downloads of the imports.
+// "workload.terminal.v1", and the import of volumes.
 var supported = slices.DeleteFunc(slices.Concat(
 	[]string{
 		protocol.CapabilitySystemPing, protocol.CapabilitySystemInfo, protocol.CapabilityContainerList, protocol.CapabilityWorkloadDeploy,
@@ -52,7 +52,7 @@ var supported = slices.DeleteFunc(slices.Concat(
 	protocol.NetworkCapabilities[:], protocol.BuildCapabilities[:], protocol.VolumeCapabilities[:], protocol.DatabaseCapabilities[:],
 	protocol.StackCapabilities[:], protocol.ExecCapabilities[:],
 ), func(capability string) bool {
-	return capability == protocol.CapabilityWorkloadTerminal || capability == protocol.CapabilityDatabaseImport || capability == protocol.CapabilityVolumeImport
+	return capability == protocol.CapabilityWorkloadTerminal || capability == protocol.CapabilityVolumeImport
 })
 
 // Server has the streams of the Sentinels. It is the Link of the program that it runs in.
@@ -61,6 +61,7 @@ type Server struct {
 	service     *apiwrite.Service
 	events      Events
 	connections connections
+	offers      offers
 	certificate atomic.Pointer[tls.Certificate]
 	stopping    context.Context
 	background  sync.WaitGroup

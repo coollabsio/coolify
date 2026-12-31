@@ -83,6 +83,9 @@ func databaseBackup(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 			return err
 		}
 	}
+	if b.model == "NodeWorkload" {
+		return nodeDatabaseBackup(ctx, d, b, due)
+	}
 	r := &databaseRun{databaseSchedule: b, deadline: d.Now().Add(seconds(b.timeout)), trigger: due.trigger()}
 	err = r.run(ctx)
 	if ctx.Err() != nil {
@@ -924,6 +927,9 @@ func databaseBackupJobFailed(ctx context.Context, d *live.Deps, raw json.RawMess
 		if err := (schedule.Deliveries{Deps: d}).Fail(ctx, *due.UUID, live.ID(ctx)); err != nil {
 			return err
 		}
+	}
+	if b.model == "NodeWorkload" {
+		return nodeDatabaseBackupFailed(ctx, d, b, due, cause)
 	}
 	source, err := b.source(ctx)
 	if err != nil {

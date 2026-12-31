@@ -30,12 +30,13 @@ func (p *page) danger() (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
+	label := p.kindLabel()
 	checkboxes := []inertia.Props{}
 	if volumes {
 		checkboxes = append(checkboxes, inertia.P("id", deleteVolumes, "checked", true,
-			"label", "Permanently delete the persistent volumes of this application and their retained copies on every server."))
+			"label", "Permanently delete the persistent volumes of this "+label+" and their retained copies on every server."))
 	}
-	return inertia.P("label", "application", "name", p.workload.Name, "canDelete", deletes, "checkboxes", checkboxes,
+	return inertia.P("label", label, "name", p.workload.Name, "canDelete", deletes, "checkboxes", checkboxes,
 		"unreachableServers", append([]string{}, unreachable...),
 		"urls", inertia.P("delete", p.link(dangerRoute+".delete"), "deleteFromCoolifyOnly", p.link(dangerRoute+".delete-from-coolify-only"))), nil
 }

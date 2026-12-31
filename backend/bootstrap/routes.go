@@ -30,7 +30,8 @@ func Router(a *api.App) (_ *routing.Router, err error) {
 		}
 	}
 	all := routing.New()
-	r := api.NewRouter(a, all)
+	// Each handler limits its own body. The default of 2 MB would refuse larger uploads, webhooks and server transfers first.
+	r := api.NewRouter(a, all.Limits(web.Limits{Body: web.NoLimit, Uploads: web.NoLimit}))
 	routes.API(r)
 	routes.Webhooks(r)
 	routes.MCP(r)

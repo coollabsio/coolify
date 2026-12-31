@@ -49,17 +49,7 @@ project.cluster-application.files.read
 project.cluster-application.files.rename
 project.cluster-application.files.upload
 project.cluster-application.files.write
-project.cluster-application.general.config
-project.cluster-application.general.database
-project.cluster-application.general.init-scripts.add
-project.cluster-application.general.init-scripts.delete
-project.cluster-application.general.init-scripts.save
-project.cluster-application.general.internal-dns-name
 project.cluster-application.general.runtime-options
-project.cluster-application.general.ssl
-project.cluster-application.general.ssl.host-names
-project.cluster-application.general.ssl.regenerate
-project.cluster-application.general.ssl.regenerate-ca
 project.cluster-application.maintenance
 project.cluster-application.maintenance.reset
 project.cluster-application.maintenance.save
@@ -126,7 +116,6 @@ project.database.resource-operations.cluster.check
 project.database.resource-operations.cluster.move
 project.database.resource-operations.cluster.move-back
 project.database.resource-operations.cluster.stop-forwarding
-project.resource.create.cluster.store
 project.service.resource-operations.cluster.check
 project.service.resource-operations.cluster.move
 project.service.resource-operations.cluster.move-back

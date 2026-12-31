@@ -13,6 +13,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/inertia"
 	"app/internal/newresource"
+	"app/internal/nodeengine"
 	"app/internal/nodenetwork"
 	"app/internal/places"
 	"app/internal/webauth"
@@ -168,40 +169,149 @@ func orNil(text string) any {
 	return text
 }
 
-// ChooseCluster is the end of the picker for a cluster or one of its servers: it opens the form of the type.
+// ChooseCluster is ClusterResourceCreateController::choose(): checks the target, opens the form of the type, or the page that
+// creates the database. PostgreSQL first picks its image.
 func ChooseCluster(c *webauth.Context) (*webauth.Response, error) {
 	in := c.Form()
-	if errs := in.Validate(nil, apiwrite.F("type", "required|string|max:255"), apiwrite.F("target", "required", "string", clusterRule)); errs.Any() {
+	if errs := in.Validate(nil, apiwrite.F("type", "required|string|max:255"),
+		apiwrite.F("target", "required", "string", clusterRule), apiwrite.F("spread", "boolean"), databaseImageRules); errs.Any() {
 		return nil, webauth.Errors(errs)
 	}
 	p, err := creating(c)
 	if err != nil {
 		return nil, err
 	}
-	targets, err := clusterTargets(c, p)
-	if err != nil {
-		return nil, err
-	}
-	kind, uuid, _ := strings.Cut(in.Text("target"), ":")
-	at := slices.IndexFunc(targets, func(t *clusterTarget) bool {
-		return kind == "cluster" && t.UUID == uuid || kind == "node" && slices.ContainsFunc(t.nodes, func(node *models.Node) bool { return node.UUID == uuid })
-	})
+	kind, target := in.Text("type"), in.Text("target")
+	by, uuid, _ := strings.Cut(target, ":")
 	refuse := func(text string) (*webauth.Response, error) {
 		return c.JSON(http.StatusUnprocessableEntity, inertia.P("toast", webshell.Toast("error", text)))
 	}
-	switch {
-	case at < 0:
-		return nil, webauth.NotFound
-	case in.Text("type") != dockerImage && !slices.Contains(clusterBuilds, in.Text("type")):
-		return refuse(notOnClusters)
-	case len(targets[at].nodes) == 0:
-		return refuse(targets[at].notReady())
+	runs := func() bool {
+		return kind == dockerImage || slices.Contains(clusterBuilds, kind) || nodeengine.Find(kind) != nil
 	}
-	name := "cluster"
-	if kind == "node" {
-		name = "server"
+	if by == "node" {
+		found, err := models.FirstOwned[models.Node](c, p.Team, "", "uuid=$2 AND is_usable AND role IN ('worker','controller-worker')", uuid)
+		if err != nil {
+			return nil, err
+		}
+		if found == nil {
+			return nil, webauth.Missing("Node")
+		}
+		if allowed, err := clusternode.PlaceResource(c, p.Access, found.ID); err != nil {
+			return nil, err
+		} else if !allowed {
+			return nil, &webauth.Abort{Status: http.StatusForbidden, Message: "You cannot place resources on this server."}
+		}
+		if found.NodeClusterID == nil {
+			return nil, webauth.Missing("NodeCluster")
+		}
+		cluster, err := models.First[models.NodeCluster](c, "", "id=$1", *found.NodeClusterID)
+		if err != nil {
+			return nil, err
+		}
+		if cluster == nil {
+			return nil, webauth.Missing("NodeCluster")
+		}
+		if !nodenetwork.Deployable(cluster, found) {
+			return refuse((&clusterTarget{NodeCluster: cluster}).notReady())
+		}
+		if !runs() {
+			return refuse(notOnClusters)
+		}
+	} else {
+		cluster, err := models.FirstOwned[models.NodeCluster](c, p.Team, "", "uuid=$2", uuid)
+		if err != nil {
+			return nil, err
+		}
+		if cluster == nil {
+			return nil, webauth.Missing("NodeCluster")
+		}
+		nodes, err := models.List[models.Node](c, "id", "node_cluster_id=$1 AND is_usable AND role IN ('worker','controller-worker')", cluster.ID)
+		if err != nil {
+			return nil, err
+		}
+		placeable, deployable := false, false
+		for _, member := range nodes {
+			allowed, err := clusternode.PlaceResource(c, p.Access, member.ID)
+			if err != nil {
+				return nil, err
+			}
+			placeable = placeable || allowed
+			deployable = deployable || nodenetwork.Deployable(cluster, member)
+		}
+		if !placeable {
+			return nil, &webauth.Abort{Status: http.StatusForbidden, Message: "You cannot place resources on a server of this cluster."}
+		}
+		if !deployable {
+			return refuse((&clusterTarget{NodeCluster: cluster}).notReady())
+		}
+		if !runs() {
+			return refuse(notOnClusters)
+		}
 	}
-	return c.JSON(http.StatusOK, inertia.P("redirect", c.Path("project.resource.create", p.Params()...)+"?type="+in.Text("type")+"&"+name+"="+url.QueryEscape(uuid)))
+	if kind == "postgresql" && strings.TrimSpace(in.Text("database_image")) == "" {
+		return c.JSON(http.StatusOK, inertia.P("step", "select-postgresql-type"))
+	}
+	values := map[string]string{"type": kind}
+	key := "cluster"
+	if by == "node" {
+		key = "server"
+		values["server"] = uuid
+	} else {
+		values["cluster"] = uuid
+	}
+	placement := ""
+	if by == "cluster" && in.Boolean("spread", false) && strings.HasPrefix(kind, newresource.OneClick) {
+		placement = "spread"
+		values["placement"] = placement
+	}
+	image := ""
+	if kind == "postgresql" {
+		image = in.Text("database_image")
+		values["database_image"] = image
+	}
+	rememberChosen(c, creationKey(p.Project.UUID, p.Environment.UUID, values))
+	location := c.Path("project.resource.create", p.Params()...) + "?type=" + url.QueryEscape(kind) + "&" + key + "=" + url.QueryEscape(uuid)
+	if placement != "" {
+		location += "&placement=" + url.QueryEscape(placement)
+	}
+	if kind == "postgresql" {
+		location += "&database_image=" + url.QueryEscape(image)
+	}
+	return c.JSON(http.StatusOK, inertia.P("redirect", location))
+}
+
+// StoreCluster is ClusterResourceCreateController::store(): creates the database of the pending page on its cluster target.
+func StoreCluster(c *webauth.Context) (*webauth.Response, error) {
+	in := c.Form()
+	if errs := in.Validate(nil, apiwrite.F("type", "required|string|max:255"),
+		apiwrite.F("target", "required", "string", clusterRule), apiwrite.F("spread", "boolean"), databaseImageRules); errs.Any() {
+		return nil, webauth.Errors(errs)
+	}
+	p, err := creating(c)
+	if err != nil {
+		return nil, err
+	}
+	kind, image := in.Text("type"), in.Text("database_image")
+	engine := nodeengine.Find(kind)
+	if engine == nil || engine.Type == "postgresql" && strings.TrimSpace(image) == "" {
+		return nil, &webauth.Abort{Status: http.StatusUnprocessableEntity}
+	}
+	cluster, node, err := findTarget(c, p.Team, in.Text("target"))
+	if err != nil {
+		return nil, err
+	}
+	created, err := workload.Create(c, c.Acting(), clusternode.Link(), workload.Input{
+		EnvironmentID: p.Environment.ID, ClusterID: cluster, NodeID: node, Engine: engine, Image: image, MayPlace: workload.MayPlace(p.Access),
+	})
+	if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
+		return c.JSON(http.StatusOK, inertia.P("clusterError", inertia.P("title", "The database could not be created", "message", refusal.Message)))
+	}
+	if err != nil {
+		return nil, err
+	}
+	location := c.RouteURL("project.cluster-application.show", append(p.Params(), "workload_uuid", created.UUID)...)
+	return c.JSON(http.StatusOK, inertia.P("redirect", location))
 }
 
 // findTarget finds the cluster, and the server when the user selected one. Both belong to the team of the project.

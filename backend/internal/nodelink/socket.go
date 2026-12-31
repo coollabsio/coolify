@@ -18,8 +18,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// The socket has one request: POST /nodes/<uuid>/commands with a Command as Protobuf. The answer is 200 with the CommandResult, or
-// another status with an error of this package. The mode of the socket is the only access check.
+// POST /nodes/<uuid>/commands has a Command as Protobuf. The answer is 200 with the CommandResult, or another status with an error of
+// this package. PUT /nodes/<uuid>/files/<id> has the path of a file for Offer. The mode of the socket is the only access check.
 
 // statuses are the errors that a Client gives to its caller again.
 var statuses = map[int]error{
@@ -52,6 +52,7 @@ func listenSocket(path string) (net.Listener, error) {
 func (s *Server) serveSocket(ctx context.Context, listener net.Listener) error {
 	routes := http.NewServeMux()
 	routes.HandleFunc("POST /nodes/{node}/commands", s.answer)
+	routes.HandleFunc("PUT /nodes/{node}/files/{id}", s.answerOffer)
 	server := &http.Server{Handler: routes, ReadHeaderTimeout: 5 * time.Second}
 	// The callers send their commands again after the restart, so they do not wait for the running ones.
 	defer context.AfterFunc(ctx, func() { server.Close() })()

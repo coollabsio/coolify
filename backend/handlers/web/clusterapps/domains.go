@@ -41,6 +41,9 @@ func (p *page) generated(cluster *models.NodeCluster, members []*models.Node) (s
 }
 
 func (p *page) domains() (inertia.Props, error) {
+	if p.isDatabase() {
+		return nil, webauth.Missing("NodeWorkload")
+	}
 	update, err := p.may(clusternode.Write)
 	if err != nil {
 		return nil, err
@@ -141,6 +144,9 @@ func changing(fn func(*page, apiwrite.Input) (*webauth.Response, error)) webauth
 	run := opened(func(p *page) (*webauth.Response, error) {
 		if err := p.need(clusternode.Write); err != nil {
 			return nil, err
+		}
+		if p.isDatabase() {
+			return nil, webauth.Missing("NodeWorkload")
 		}
 		return fn(p, p.Form())
 	})

@@ -100,6 +100,7 @@ use App\Jobs\HostPathCloneJob;
 use App\Jobs\ImageRescanJob;
 use App\Jobs\ImageScanAlertCheckJob;
 use App\Jobs\ImageScanDigestJob;
+use App\Jobs\ImportNodeDatabaseJob;
 use App\Jobs\InspectNodeClusterNetworksJob;
 use App\Jobs\ManageNodeWorkloadJob;
 use App\Jobs\MigrateServerToInstanceJob;
@@ -132,6 +133,7 @@ use App\Jobs\RemoveRotatedAuthorizedKeyJob;
 use App\Jobs\RenewNodeDatabaseSslCertificatesJob;
 use App\Jobs\RenewTraefikCertificateJob;
 use App\Jobs\RestartProxyJob;
+use App\Jobs\RestoreNodeDatabaseJob;
 use App\Jobs\RevalidateUnusableS3StoragesJob;
 use App\Jobs\RotatePrivateKeyJob;
 use App\Jobs\ScanHostPackagesJob;
@@ -314,6 +316,8 @@ final class GoHandoff
         ProvisionGithubRunnerJob::class,
         RegenerateSslCertJob::class,
         RenewNodeDatabaseSslCertificatesJob::class,
+        RestoreNodeDatabaseJob::class,
+        ImportNodeDatabaseJob::class,
         ReconcileGithubRunnersJob::class,
         RecoverStaleNodeOperationsJob::class,
         RefreshNodeContainersJob::class,

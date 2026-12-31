@@ -429,6 +429,10 @@ func Exists(ctx context.Context, db *sql.DB, model string, id int64) (found bool
 	if model == "ServiceDatabase" {
 		table, ok = "service_databases", true
 	}
+	if model == "NodeWorkload" {
+		err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM node_workloads WHERE id = $1)`, id).Scan(&found)
+		return found, err
+	}
 	if !ok {
 		return false, nil
 	}

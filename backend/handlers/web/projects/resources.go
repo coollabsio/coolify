@@ -329,12 +329,36 @@ func clusterRows(c *webauth.Context, p *places.Place) ([]inertia.Props, error) {
 		if own == nil {
 			own = []inertia.Props{}
 		}
-		out = append(out, inertia.P("uuid", w.UUID, "name", w.Name, "type", "cluster-application", "typeLabel", "Cluster application", "updateAvailable", false, "fqdn", nil,
+		kind, label, icon := "cluster-application", "Cluster application", "browser-code"
+		var logo any
+		if workload.IsDatabase(w) {
+			kind, label, icon = "cluster-database", "Cluster database", "database"
+			logo = clusterEngineLogo(c, phpvalue.OrEmpty(w.DatabaseType))
+		}
+		out = append(out, inertia.P("uuid", w.UUID, "name", w.Name, "type", kind, "typeLabel", label, "updateAvailable", false, "fqdn", nil,
 			"description", images[w.ID], "status", statuses[w.ID], "restartLimitReached", false, "restartCount", 0, "maxRestartCount", 0, "server_status", nil,
 			"hrefLink", c.Path("project.cluster-application.show", append(p.Params(), "workload_uuid", w.UUID)...),
-			"destination", inertia.P("server", inertia.P("name", clusters[w.ID])), "tags", own, "security", nil, "managed", false, "logo", nil, "icon", "browser-code"))
+			"destination", inertia.P("server", inertia.P("name", clusters[w.ID])), "tags", own, "security", nil, "managed", false, "logo", logo, "icon", icon))
 	}
 	return out, nil
+}
+
+func clusterEngineLogo(c *webauth.Context, kind string) any {
+	name, dark := "", false
+	switch kind {
+	case "postgresql":
+		name = "postgres"
+	case "mysql", "mariadb", "mongodb", "redis", "clickhouse":
+		name = kind
+	case "keydb":
+		name, dark = "keydb", true
+	case "dragonfly":
+		name, dark = "dragonfly", true
+	}
+	if name == "" {
+		return nil
+	}
+	return logos.File(c, name, dark, nil)
 }
 
 // outdatedTemplate is TemplateUpdateChecker::showBadge().

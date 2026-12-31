@@ -3,6 +3,7 @@ package clusterapps
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -68,11 +69,11 @@ func poll(p *page) (*webauth.Response, error) {
 	if route == nil || !p.owns(params) {
 		return nil, webauth.NotFound
 	}
-	shown, ok := sections[route.Name]
+	p.route, p.params, p.query = route.Name, params, address.Query()
+	shown, ok := p.shown()
 	if !ok {
 		return nil, webauth.NotFound
 	}
-	p.route, p.params, p.query = route.Name, params, address.Query()
 	props, err := shown.props(p)
 	if err != nil {
 		return nil, err
@@ -84,15 +85,12 @@ func poll(p *page) (*webauth.Response, error) {
 	return p.JSON(http.StatusOK, inertia.P("sectionProps", props, "live", live))
 }
 
-// changes are the actions of the header next to "deploy", with the message after they started.
-var changes = map[string]struct {
-	run  func(context.Context, *apiwrite.Service, int64, *int64) (*workload.Changed, error)
-	done resources.Toast
-}{
-	"stop":             {workload.Stop, resources.Toast{Type: "info", Title: "Info", Text: "Gracefully stopping application.<br/>It could take a while depending on the application."}},
-	"start":            {workload.Start, resources.Toast{Type: "success", Title: "Success", Text: "Start command queued."}},
-	"restart":          {workload.Restart, resources.Toast{Type: "success", Title: "Success", Text: "Restart command queued."}},
-	"remove-container": {workload.RemoveContainer, resources.Toast{Type: "info", Title: "Info", Text: "Removing the application container."}},
+// changes are the actions of the header next to "deploy".
+var changes = map[string]func(context.Context, *apiwrite.Service, int64, *int64) (*workload.Changed, error){
+	"stop":             workload.Stop,
+	"start":            workload.Start,
+	"restart":          workload.Restart,
+	"remove-container": workload.RemoveContainer,
 }
 
 func action(c *webauth.Context) (*webauth.Response, error) {
@@ -120,7 +118,7 @@ func action(c *webauth.Context) (*webauth.Response, error) {
 	if deploys {
 		deployed, err = nodebuild.Deploy(c, acting, clusternode.Link(), loaded.workload, loaded.access, &c.User.ID)
 	} else {
-		changed, err = change.run(c, acting, loaded.workload.ID, &c.User.ID)
+		changed, err = change(c, acting, loaded.workload.ID, &c.User.ID)
 	}
 	var refusal *workload.Refusal
 	if err != nil && !errors.As(err, &refusal) {
@@ -138,7 +136,17 @@ func action(c *webauth.Context) (*webauth.Response, error) {
 			toasts = append(toasts, resources.Toast{Type: "error", Title: "Error", Text: phpvalue.EscapeHTML(refusal.Message)})
 		case !deploys:
 			if len(changed.Operations) > 0 {
-				toasts = append(toasts, change.done)
+				label := p.kindLabel()
+				done := resources.Toast{Type: "success", Title: "Success", Text: "Restart command queued."}
+				switch c.Params["action"] {
+				case "stop":
+					done = resources.Toast{Type: "info", Title: "Info", Text: fmt.Sprintf("Gracefully stopping %s.<br/>It could take a while depending on the %s.", label, label)}
+				case "start":
+					done = resources.Toast{Type: "success", Title: "Success", Text: "Start command queued."}
+				case "remove-container":
+					done = resources.Toast{Type: "info", Title: "Info", Text: fmt.Sprintf("Removing the %s container.", label)}
+				}
+				toasts = append(toasts, done)
 			}
 			for _, failure := range changed.Failures {
 				toasts = append(toasts, resources.Toast{Type: "error", Title: "Error", Text: phpvalue.EscapeHTML(failure)})
@@ -150,7 +158,7 @@ func action(c *webauth.Context) (*webauth.Response, error) {
 		case deployed.Queued:
 			toasts = append(toasts, resources.Toast{Type: "info", Title: "Info", Text: "Deployment queued. It starts after the running operation."})
 		default:
-			toasts = append(toasts, resources.Toast{Type: "info", Title: "Info", Text: "This application already has an active operation."})
+			toasts = append(toasts, resources.Toast{Type: "info", Title: "Info", Text: "This " + p.kindLabel() + " already has an active operation."})
 		}
 		return resources.Toasts(c, data, toasts...)
 	})
@@ -163,8 +171,12 @@ func (p *page) layout(update, deploy bool) (inertia.Props, error) {
 	}
 	menu, search := p.menu()
 	at := []string{"type", kind, "uuid", p.workload.UUID}
-	return inertia.P("type", kind, "uuid", p.workload.UUID, "name", p.workload.Name, "kind", "application", "inStack", false, "hasGitSource", nodebuild.UsesGit(p.workload.SourceType),
-		"menu", inertia.P("label", "Cluster application sections", "starredMenu", kind, "backToStack", nil, "groups", menu),
+	menuLabel, starredMenu, hasGit := "Cluster application sections", kind, nodebuild.UsesGit(p.workload.SourceType)
+	if p.isDatabase() {
+		menuLabel, starredMenu, hasGit = "Cluster database sections", "cluster-database", false
+	}
+	return inertia.P("type", kind, "uuid", p.workload.UUID, "name", p.workload.Name, "kind", p.kindLabel(), "inStack", false, "hasGitSource", hasGit,
+		"menu", inertia.P("label", menuLabel, "starredMenu", starredMenu, "backToStack", nil, "groups", menu),
 		"stackMenu", nil, "searchItems", search, "canDeploy", deploy, "canUpdate", update, "live", live, "move", nil,
 		"urls", inertia.P("status", p.Path("resource.layout.status", at...), "section", p.Path("resource.layout.section", at...),
 			"star", p.Path("resource.layout.star", at...), "action", p.Path("resource.layout.action", append(at, "action", "__action__")...))), nil
@@ -172,6 +184,9 @@ func (p *page) layout(update, deploy bool) (inertia.Props, error) {
 
 // menu has only the pages that exist here.
 func (p *page) menu() (groups, search []inertia.Props) {
+	if p.isDatabase() {
+		return p.databaseMenu()
+	}
 	card := func(id, label string) inertia.Props {
 		return inertia.P("id", "cluster-application-"+id, "label", label)
 	}
@@ -217,6 +232,49 @@ func (p *page) menu() (groups, search []inertia.Props) {
 		inertia.P("group", "Operations", "items", []inertia.Props{
 			item("Operations", limitsRoute, "Resource Limits", "cpu", p.route == limitsRoute,
 				card("cpu-limits", "CPU"), card("memory-limits", "Memory")),
+		}),
+		inertia.P("group", "Danger Zone", "items", []inertia.Props{
+			item("Danger Zone", dangerRoute, "Danger Zone", "danger", p.route == dangerRoute),
+		}),
+	}
+	return groups, search
+}
+
+// databaseMenu is the menu of a cluster database. Backups is left out until its section exists here.
+func (p *page) databaseMenu() (groups, search []inertia.Props) {
+	add := func(label, breadcrumb, href string) {
+		search = append(search, inertia.P("label", label, "breadcrumb", breadcrumb, "search_text", label+" "+breadcrumb, "href", p.URL(href), "navigate", true))
+	}
+	card := func(id, label string) inertia.Props { return inertia.P("id", id, "label", label) }
+	item := func(group, route, label, icon string, active bool, cards ...inertia.Props) inertia.Props {
+		href := p.link(route)
+		add(label, group, href)
+		for _, card := range cards {
+			add(card.Get("label").(string), group+" · "+label, href+"#"+card.Get("id").(string))
+		}
+		return inertia.P("key", route, "label", label, "icon", icon, "href", href, "active", active, "experimental", false,
+			"sections", append([]inertia.Props{}, cards...), "showSections", route != showRoute)
+	}
+	const settings, observe = "Settings", "Observe & troubleshoot"
+	groups = []inertia.Props{
+		inertia.P("group", settings, "items", []inertia.Props{
+			item(settings, showRoute, "General", "settings", p.route == showRoute,
+				card("database-details-section", "Database details"), card("access-section", "Access")),
+			item(settings, portsRoute, "Published Ports", "network", p.route == portsRoute),
+			item(settings, envRoute, "Environment Variables", "variables", p.route == envRoute),
+			item(settings, storageRoute, "Persistent Storage", "storages", p.route == storageRoute),
+			item(settings, healthRoute, "Healthcheck", "feedback", p.route == healthRoute),
+		}),
+		inertia.P("group", observe, "items", []inertia.Props{
+			item(observe, logsRoute, "Runtime Logs", "unordered-list", p.route == logsRoute),
+			item(observe, deploymentsRoute, "Deployment Logs", "time-back", p.route == deploymentsRoute || p.route == deploymentRoute || p.route == buildRoute),
+		}),
+		inertia.P("group", "Automation", "items", []inertia.Props{
+			item("Automation", webhooksRoute, "Webhooks", "webhook", p.route == webhooksRoute),
+		}),
+		inertia.P("group", "Operations", "items", []inertia.Props{
+			item("Operations", limitsRoute, "Resource Limits", "cpu", p.route == limitsRoute,
+				card("cluster-application-cpu-limits", "CPU"), card("cluster-application-memory-limits", "Memory")),
 		}),
 		inertia.P("group", "Danger Zone", "items", []inertia.Props{
 			item("Danger Zone", dangerRoute, "Danger Zone", "danger", p.route == dangerRoute),

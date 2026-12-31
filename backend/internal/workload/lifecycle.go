@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/backupstorage"
 	"app/internal/clusternode"
 	"app/internal/handoff"
+	"app/internal/live"
 	"app/internal/nodelink"
 	"app/internal/nodenetwork"
 	"app/internal/phpvalue"
@@ -320,13 +322,6 @@ func Deletable(ctx context.Context, workload *models.NodeWorkload) error {
 	if previews {
 		found = append(found, "preview deployments")
 	}
-	backups, err := models.Exists[models.ScheduledVolumeBackup](ctx, "backupable_type=$1 AND backupable_id IN (SELECT id FROM node_volumes WHERE node_workload_id=$2)", `App\Models\NodeVolume`, workload.ID)
-	if err != nil {
-		return err
-	}
-	if backups {
-		found = append(found, "volume backups")
-	}
 	if len(found) > 0 {
 		return refuse("The resource uses %s. This version of Coolify cannot delete that from a cluster yet.", strings.Join(found, ", "))
 	}
@@ -379,6 +374,9 @@ func Delete(ctx context.Context, s *apiwrite.Service, link nodelink.Link, id int
 				return err
 			}
 		}
+	}
+	if err := deleteWorkloadBackupSchedules(ctx, s, id, volumes && !coolifyOnly); err != nil {
+		return err
 	}
 	return deleteRecords(ctx, s, id)
 }
@@ -495,6 +493,69 @@ func deleteRecords(ctx context.Context, s *apiwrite.Service, id int64) error {
 		}
 		for _, cluster := range clusters {
 			if _, err := nodenetwork.Queue(u, cluster); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// deleteWorkloadBackupSchedules removes the database and volume backup schedules of a workload. When the volumes
+// are deleted too, the S3 archives go with them; otherwise only the schedules go.
+func deleteWorkloadBackupSchedules(ctx context.Context, s *apiwrite.Service, workloadID int64, deleteArchives bool) error {
+	var databases, volumes []int64
+	if err := s.InTx(ctx, func(u *apiwrite.Unit) error {
+		var err error
+		if databases, err = models.Pluck[models.ScheduledDatabaseBackup, int64](u.Ctx, "id", "id",
+			"database_type=$1 AND database_id=$2", `App\Models\NodeWorkload`, workloadID); err != nil {
+			return err
+		}
+		if volumes, err = models.Pluck[models.ScheduledVolumeBackup, int64](u.Ctx, "id", "id",
+			"backupable_type=$1 AND backupable_id IN (SELECT id FROM node_volumes WHERE node_workload_id=$2)", `App\Models\NodeVolume`, workloadID); err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if len(databases) == 0 && len(volumes) == 0 {
+		return nil
+	}
+	if deleteArchives {
+		d := &live.Deps{DB: s.Effects.Writer, HTTP: s.HTTP, Write: s, Key: s.Crypt, Now: s.Clock}
+		for _, id := range databases {
+			executions, err := models.Pluck[models.ScheduledDatabaseBackupExecution, int64](s.Context(ctx), "id", "id",
+				"scheduled_database_backup_id=$1", id)
+			if err != nil {
+				return err
+			}
+			for _, execution := range executions {
+				if err := backupstorage.Database.DeleteCopies(ctx, d, execution); err != nil {
+					log.Printf("workload: cannot delete the S3 copies of database backup execution %d: %v", execution, err)
+				}
+			}
+		}
+		for _, id := range volumes {
+			executions, err := models.Pluck[models.ScheduledVolumeBackupExecution, int64](s.Context(ctx), "id", "id",
+				"scheduled_volume_backup_id=$1", id)
+			if err != nil {
+				return err
+			}
+			for _, execution := range executions {
+				if err := backupstorage.Volume.DeleteCopies(ctx, d, execution); err != nil {
+					log.Printf("workload: cannot delete the S3 copies of volume backup execution %d: %v", execution, err)
+				}
+			}
+		}
+	}
+	return s.InTx(ctx, func(u *apiwrite.Unit) error {
+		for _, id := range databases {
+			if _, err := models.DeleteWhere[models.ScheduledDatabaseBackup](u.Ctx, "id=$1", id); err != nil {
+				return err
+			}
+		}
+		for _, id := range volumes {
+			if _, err := models.DeleteWhere[models.ScheduledVolumeBackup](u.Ctx, "id=$1", id); err != nil {
 				return err
 			}
 		}
