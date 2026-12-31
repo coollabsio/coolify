@@ -54,7 +54,7 @@ beforeEach(function () {
     $token = $user->tokens()->create([
         'name' => 'value-validation-test',
         'token' => hash('sha256', $plainTextToken),
-        'abilities' => ['write'],
+        'abilities' => ['read', 'write'],
         'team_id' => $this->team->id,
     ]);
     $this->headers = ['Authorization' => 'Bearer '.$token->getKey().'|'.$plainTextToken];
@@ -145,3 +145,51 @@ test('persistent storage update rejects a mount path with a ".." segment', funct
 
     expect($storage->fresh()->mount_path)->toBe('/data');
 });
+
+test('docker image creation rejects a separate tag for a versioned image', function (string $image, string $tag) {
+    $this->withHeaders($this->headers)
+        ->postJson('/api/v1/applications/dockerimage', [
+            'project_uuid' => $this->project->uuid,
+            'environment_uuid' => $this->environment->uuid,
+            'server_uuid' => $this->server->uuid,
+            'docker_registry_image_name' => $image,
+            'docker_registry_image_tag' => $tag,
+            'ports_exposes' => '8080',
+            'autogenerate_domain' => false,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('docker_registry_image_tag');
+
+    expect(Application::query()->count())->toBe(1);
+})->with([
+    'inline tag' => ['localhost:5000/testbench:1.27', '1.28'],
+    'digest' => ['localhost:5000/testbench@sha256:'.str_repeat('a', 64), '1.28'],
+    'explicit latest' => ['nginx:latest', '0'],
+    'variable' => ['nginx:${TAG:-latest}', 'latest'],
+]);
+
+test('docker image creation keeps one version and the registry port', function (string $suffix, ?string $tag, string $expectedSuffix, string $expectedTag) {
+    $image = 'localhost:5000/testbench';
+    $uuid = $this->withHeaders($this->headers)
+        ->postJson('/api/v1/applications/dockerimage', [
+            'project_uuid' => $this->project->uuid,
+            'environment_uuid' => $this->environment->uuid,
+            'server_uuid' => $this->server->uuid,
+            'docker_registry_image_name' => $image.$suffix,
+            'docker_registry_image_tag' => $tag,
+            'ports_exposes' => '8080',
+            'autogenerate_domain' => false,
+        ])
+        ->assertCreated()->json('uuid');
+
+    $this->getJson("/api/v1/applications/{$uuid}")
+        ->assertOk()
+        ->assertJsonPath('docker_registry_image_name', $image.$expectedSuffix)
+        ->assertJsonPath('docker_registry_image_tag', $expectedTag);
+})->with([
+    'separate tag' => ['', '1.28', '', '1.28'],
+    'zero tag' => ['', '0', '', '0'],
+    'inline variable' => [':${TAG:-latest}', null, '', '${TAG:-latest}'],
+    'inline digest' => ['@sha256:'.str_repeat('a', 64), null, '@sha256', str_repeat('a', 64)],
+    'default' => ['', null, '', 'latest'],
+]);

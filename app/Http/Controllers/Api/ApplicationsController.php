@@ -2689,20 +2689,18 @@ class ApplicationsController extends Controller
             if ($return instanceof JsonResponse) {
                 return $return;
             }
-            // Process docker image name and tag using DockerImageParser
-            $dockerImageName = $request->docker_registry_image_name;
-            $dockerImageTag = $request->docker_registry_image_tag;
-
-            // Build the full Docker image string for parsing
-            if ($dockerImageTag) {
-                $dockerImageString = $dockerImageName.':'.$dockerImageTag;
-            } else {
-                $dockerImageString = $dockerImageName;
+            $image = $request->docker_registry_image_name;
+            if ($request->filled('docker_registry_image_tag')) {
+                if (! ValidationPatterns::isValidDockerImageName($image)) {
+                    return response()->json([
+                        'message' => 'Validation failed.',
+                        'errors' => ['docker_registry_image_tag' => ['Omit docker_registry_image_tag when docker_registry_image_name already contains a tag or digest.']],
+                    ], 422);
+                }
+                $image .= ':'.$request->docker_registry_image_tag;
             }
 
-            // Parse using DockerImageParser to normalize the image reference
-            $parser = new DockerImageParser;
-            $parser->parse($dockerImageString);
+            $parser = (new DockerImageParser)->parse($image);
 
             // Get normalized image name and tag
             $normalizedImageName = $parser->getFullImageNameWithoutTag();
