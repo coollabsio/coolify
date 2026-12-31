@@ -128,6 +128,7 @@
         "App\\Jobs\\ReleaseRemovedDnsHostnamesJob": {"self_hosted":"default","cloud":"default","arguments":["resourceType","resourceId","teamId","hostnames"]},
         "App\\Jobs\\RemoveContainerJob": {"self_hosted":"default","cloud":"default","arguments":["serverId","containerName"]},
         "App\\Jobs\\RemoveRotatedAuthorizedKeyJob": {"self_hosted":"default","cloud":"default","arguments":["serverId","oldPrivateKeyId","oldPrivateKeyUuid","oldPublicKeyBody"]},
+        "App\\Jobs\\RenewNodeDatabaseSslCertificatesJob": {"self_hosted":"default","cloud":"default","arguments":[]},
         "App\\Jobs\\RenewTraefikCertificateJob": {"self_hosted":"default","cloud":"default","arguments":["server","certificateId"]},
         "App\\Jobs\\RestartProxyJob": {"self_hosted":"high","cloud":"deployments","arguments":["server"]},
         "App\\Jobs\\RevalidateUnusableS3StoragesJob": {"self_hosted":"default","cloud":"default","arguments":[]},

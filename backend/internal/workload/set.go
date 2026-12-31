@@ -149,7 +149,7 @@ func loadSet(u *apiwrite.Unit, key *crypt.Encrypter, node *models.Node) (*desire
 
 func (e *entry) isComplete(key *crypt.Encrypter) (bool, error) {
 	w := e.workload
-	if w.NodeStackID != nil || text(w.DatabaseType) != "" || text(e.revision.Image) == "" {
+	if w.NodeStackID != nil || text(e.revision.Image) == "" {
 		return false, nil
 	}
 	for _, name := range e.configuration.Keys() {

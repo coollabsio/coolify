@@ -86,7 +86,7 @@ func SaveResources(u *apiwrite.Unit, workloadID int64, resources *apiwrite.Map) 
 		return err
 	}
 	if latest == nil {
-		return refuse("The application has no image to deploy.")
+		return refuse("The resource has no image to deploy.")
 	}
 	current, err := models.Lock[models.NodeWorkloadRevision](u.Ctx, latest.ID)
 	if err != nil || current == nil {

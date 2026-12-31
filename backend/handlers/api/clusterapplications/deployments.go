@@ -15,7 +15,7 @@ const newest = "id DESC LIMIT 50"
 // Deployments lists the latest deployments of a cluster application, newest first. A build that never reached a server has no deployment:
 // Builds lists it.
 func Deployments(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Read, isApplication)
+	found, err := find(c, clusternode.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func Deployments(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // Builds lists the latest builds of a cluster application, newest first, without their logs.
 func Builds(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Read, isApplication)
+	found, err := find(c, clusternode.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +81,7 @@ func Builds(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // Build gives one build. Its log needs the ability read:sensitive, as the log of a deployment on a server.
 func Build(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Read, isApplication)
+	found, err := find(c, clusternode.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +154,8 @@ func Deployment(c *apiwrite.Call) (*apiwrite.Response, error) {
 	} else if !ok {
 		return nil, missing
 	}
-	operation, err := models.First[models.NodeOperation](c.Ctx, "", "uuid=$1 AND command_type='workload.deploy.v1' AND node_workload_id IS NOT NULL", c.Param("uuid"))
+	operation, err := models.FirstOwned[models.NodeOperation](c.Ctx, c.P.TeamID, "",
+		"uuid=$2 AND command_type='workload.deploy.v1' AND node_workload_id IS NOT NULL", c.Param("uuid"))
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +166,7 @@ func Deployment(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if operation.NodeWorkloadRevisionID != nil {
 			build, err = models.First[models.NodeBuild](c.Ctx, "id DESC", "node_workload_revision_id=$1 AND node_workload_id=$2", *operation.NodeWorkloadRevisionID, workloadID)
 		}
-	} else if build, err = models.First[models.NodeBuild](c.Ctx, "", "uuid=$1", c.Param("uuid")); build != nil {
+	} else if build, err = models.FirstOwned[models.NodeBuild](c.Ctx, c.P.TeamID, "", "uuid=$2", c.Param("uuid")); build != nil {
 		workloadID = build.NodeWorkloadID
 	}
 	if err != nil {
@@ -201,7 +202,11 @@ func Deployment(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
-	return apiwrite.JSON(200, apiwrite.M("deployment_uuid", uuid, "status", serverStatus(status), "error", reason, "resource_type", "cluster-application",
+	kind := "cluster-application"
+	if workload.DatabaseType != nil {
+		kind = "cluster-database"
+	}
+	return apiwrite.JSON(200, apiwrite.M("deployment_uuid", uuid, "status", serverStatus(status), "error", reason, "resource_type", kind,
 		"resource_uuid", workload.UUID, "application_name", workload.Name, "server_name", serverName(nodes, node), "commit", commit,
 		"created_at", created, "deploy_started_at", started, "finished_at", finished))
 }

@@ -46,7 +46,7 @@ func volumeRow(c *apiwrite.Call, volume *models.NodeVolume) (*apiwrite.Map, erro
 
 // Volumes lists the volumes of a cluster application.
 func Volumes(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Read, isApplication)
+	found, err := find(c, clusternode.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func Volumes(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // CreateVolume adds a volume to a cluster application.
 func CreateVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Write, isApplication)
+	found, err := find(c, clusternode.Write)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +108,7 @@ func CreateVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // UpdateVolume renames a volume or changes its mount path.
 func UpdateVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Write, isApplication)
+	found, err := find(c, clusternode.Write)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +165,7 @@ func UpdateVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // DeleteVolume removes a volume from a cluster application, and its data with delete_data.
 func DeleteVolume(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Write, isApplication)
+	found, err := find(c, clusternode.Write)
 	if err != nil {
 		return nil, err
 	}

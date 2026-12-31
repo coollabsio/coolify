@@ -79,7 +79,7 @@ func Restart(ctx context.Context, s *apiwrite.Service, workload int64, requester
 	return changed, err
 }
 
-var errNotDeployed = refuse("The application is not deployed. Deploy it first.")
+var errNotDeployed = refuse("The resource is not deployed. Deploy it first.")
 
 func change(ctx context.Context, s *apiwrite.Service, workload int64, action string, requester *int64) (*Changed, error) {
 	placed, err := placedOn(ctx, s, workload)
@@ -114,7 +114,7 @@ func placedOn(ctx context.Context, s *apiwrite.Service, workload int64) (list []
 			return err
 		}
 		if len(placed) == 0 {
-			return refuse("The application is not placed on a server.")
+			return refuse("The resource is not placed on a server.")
 		}
 		ids := make([]int64, len(placed))
 		for i, p := range placed {
@@ -144,7 +144,7 @@ func setEntry(ctx context.Context, p *placement) (*models.NodeWorkloadSetEntry, 
 func idle(ctx context.Context, p *placement) error {
 	active, err := activeOperation(ctx, p.Node, p.Workload, p.Instance)
 	if err == nil && active != nil {
-		err = refuse("This application already has an active operation.")
+		err = refuse("This resource already has an active operation.")
 	}
 	return err
 }
@@ -161,7 +161,7 @@ func queueChange(ctx context.Context, s *apiwrite.Service, p *placement, action 
 			return err
 		}
 		if node == nil || workload == nil || workload.TeamID != node.TeamID {
-			return refuse("The application is not placed on this server.")
+			return refuse("The resource is not placed on this server.")
 		}
 		if err := idle(u.Ctx, p); err != nil {
 			return err
@@ -313,9 +313,6 @@ func Deletable(ctx context.Context, workload *models.NodeWorkload) error {
 	if workload.NodeStackID != nil {
 		found = append(found, "a stack")
 	}
-	if text(workload.DatabaseType) != "" {
-		found = append(found, "a database")
-	}
 	previews, err := models.Exists[models.NodeWorkload](ctx, "preview_of_id=$1", workload.ID)
 	if err != nil {
 		return err
@@ -331,7 +328,7 @@ func Deletable(ctx context.Context, workload *models.NodeWorkload) error {
 		found = append(found, "volume backups")
 	}
 	if len(found) > 0 {
-		return refuse("The application uses %s. This version of Coolify cannot delete that from a cluster yet.", strings.Join(found, ", "))
+		return refuse("The resource uses %s. This version of Coolify cannot delete that from a cluster yet.", strings.Join(found, ", "))
 	}
 	return nil
 }

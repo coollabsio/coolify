@@ -198,7 +198,7 @@ func healthCheckHTTP(method, scheme, host string, port int64, path string) (stri
 	return check + " || exit 1", description
 }
 
-// workloadHealthCheck is NodeWorkload::healthCheck() for an application.
+// workloadHealthCheck is NodeWorkload::healthCheck().
 func workloadHealthCheck(w *models.NodeWorkload, u *apiwrite.Unit) (*apiwrite.Map, error) {
 	if !w.HealthCheckEnabled {
 		return nil, nil
@@ -209,6 +209,9 @@ func workloadHealthCheck(w *models.NodeWorkload, u *apiwrite.Unit) (*apiwrite.Ma
 	}
 	var checkCommand, description string
 	if command != "" {
+		if engine := Engine(w); engine != nil && w.EnableSSL {
+			command = engine.WithSSLHealthCheck(command, text(w.SSLMode))
+		}
 		checkCommand, description = command, command
 	} else {
 		port := int64(0)

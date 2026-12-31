@@ -129,6 +129,7 @@ use App\Jobs\ReleaseManagedDnsRecordsJob;
 use App\Jobs\ReleaseRemovedDnsHostnamesJob;
 use App\Jobs\RemoveContainerJob;
 use App\Jobs\RemoveRotatedAuthorizedKeyJob;
+use App\Jobs\RenewNodeDatabaseSslCertificatesJob;
 use App\Jobs\RenewTraefikCertificateJob;
 use App\Jobs\RestartProxyJob;
 use App\Jobs\RevalidateUnusableS3StoragesJob;
@@ -312,6 +313,7 @@ final class GoHandoff
         ProcessGithubPullRequestWebhook::class,
         ProvisionGithubRunnerJob::class,
         RegenerateSslCertJob::class,
+        RenewNodeDatabaseSslCertificatesJob::class,
         ReconcileGithubRunnersJob::class,
         RecoverStaleNodeOperationsJob::class,
         RefreshNodeContainersJob::class,

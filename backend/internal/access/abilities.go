@@ -31,7 +31,7 @@ func routeAbilities(r *http.Request) []string {
 		case is("servers/*/transfer"):
 			return []string{"read,write"}
 		case is("servers/*/registries"), is("applications/*/logs"), is("services/*/logs"), is("databases/*/logs"),
-			is("applications/*/previews/*/logs"), is("cluster-applications/*/logs"),
+			is("applications/*/previews/*/logs"), is("cluster-applications/*/logs"), is("cluster-databases/*/logs"),
 			is("services/*/applications/*/logs"), is("services/*/databases/*/logs"):
 			return []string{"read:sensitive"}
 		case uri == "deploy", deploymentControl(uri):
@@ -71,7 +71,8 @@ func routeAbilities(r *http.Request) []string {
 			return []string{"write", "deploy"}
 		case uri == "deploy", is("deployments/*/cancel"), is("servers/*/proxy/restart"),
 			is("applications/*/rollback"), is("cluster-applications/*/deploy"), is("cluster-applications/*/rollback"), is("cluster-applications/*/start"),
-			is("cluster-applications/*/stop"), is("cluster-applications/*/restart"), is("applications/*/destinations/*/deploy"),
+			is("cluster-applications/*/stop"), is("cluster-applications/*/restart"),
+			is("cluster-databases/*/start"), is("cluster-databases/*/stop"), is("cluster-databases/*/restart"), is("applications/*/destinations/*/deploy"),
 			is("applications/*/previews"), is("*/*/scheduled-tasks/*/execute"), deploymentControl(uri):
 			return []string{"deploy"}
 		}

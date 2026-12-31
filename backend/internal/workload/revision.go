@@ -25,7 +25,7 @@ import (
 const workloadClass = `App\Models\NodeWorkload`
 
 // The settings that a deployment has here. A revision with another one needs a part that does not exist yet.
-var knownSettings = []string{"command", "restart_policy", "resources", "volumes", "health_check", "file_mounts", "cluster_ca"}
+var knownSettings = []string{"command", "restart_policy", "resources", "volumes", "health_check", "file_mounts", "cluster_ca", "ssl", "database_config"}
 
 // fileMount is a file mount of the workload.
 type fileMount struct {
@@ -78,6 +78,13 @@ func workloadFiles(u *apiwrite.Unit, workload *models.NodeWorkload) ([]*apiwrite
 	for _, mount := range mounts {
 		files = append(files, apiwrite.M("path", mount.Path, "content_base64", base64.StdEncoding.EncodeToString([]byte(mount.Content)),
 			"mode", mount.Mode, "directory", false))
+	}
+	own, err := databaseFiles(u, workload)
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range own {
+		files = append(files, apiwrite.M("path", file.Path, "content_base64", base64.StdEncoding.EncodeToString([]byte(file.Content)), "mode", "", "directory", false))
 	}
 	slices.SortStableFunc(files, func(a, b *apiwrite.Map) int {
 		return strings.Compare(apiwrite.String(a.Get("path")), apiwrite.String(b.Get("path")))
@@ -142,13 +149,13 @@ func revisionFileContents(u *apiwrite.Unit, workloadID int64, configuration *api
 	if err != nil || workload == nil {
 		return nil, err
 	}
-	currentFiles, err := fileMounts(u, workload)
+	currentFiles, err := workloadFiles(u, workload)
 	if err != nil {
 		return nil, err
 	}
 	current := map[string]string{}
-	for _, mount := range currentFiles {
-		current[mount.Path] = base64.StdEncoding.EncodeToString([]byte(mount.Content))
+	for _, file := range currentFiles {
+		current[apiwrite.String(file.Get("path"))] = apiwrite.String(file.Get("content_base64"))
 	}
 	previous := map[string]string{}
 	if latest, err := latestRevision(u.Ctx, workloadID); err != nil {
@@ -200,6 +207,10 @@ type wantedRevision struct {
 // prepareRevision is PrepareNodeWorkloadRevision: it records the current environment, secrets, volumes, health check and
 // file mounts on a new revision when they changed. The caller holds the lock of the workload.
 func prepareRevision(u *apiwrite.Unit, key *crypt.Encrypter, workload *models.NodeWorkload, image *string) (*models.NodeWorkloadRevision, error) {
+	// A name of the database changed, or its certificate ends soon.
+	if err := ensureCertificate(u, workload); err != nil {
+		return nil, err
+	}
 	wanted, current, err := compareRevision(u, key, workload, image)
 	if err != nil || wanted == nil {
 		return current, err
@@ -215,7 +226,7 @@ func compareRevision(u *apiwrite.Unit, key *crypt.Encrypter, workload *models.No
 		return nil, nil, err
 	}
 	if current == nil {
-		return nil, nil, refuse("The application has no image to deploy.")
+		return nil, nil, refuse("The resource has no image to deploy.")
 	}
 	environment, secrets, err := runtimeVariables(u, workload)
 	if err != nil {
@@ -240,7 +251,7 @@ func compareRevision(u *apiwrite.Unit, key *crypt.Encrypter, workload *models.No
 		image = current.Image
 	}
 	if image == nil {
-		return nil, nil, refuse("The application has no image to deploy.")
+		return nil, nil, refuse("The resource has no image to deploy.")
 	}
 	sameEnvironment, err := sameSecretMap(key, current.Environment, environment)
 	if err != nil {
@@ -310,7 +321,6 @@ func unsupported(ctx context.Context, key *crypt.Encrypter, workload *models.Nod
 		}
 	}
 	add("a stack", workload.NodeStackID != nil)
-	add("a database", text(workload.DatabaseType) != "")
 	add("a preview deployment", workload.PreviewOfID != nil)
 	add("custom Docker options", text(workload.CustomDockerRunOptions) != "")
 	add("custom labels", text(workload.CustomLabels) != "")
@@ -333,23 +343,19 @@ func unsupported(ctx context.Context, key *crypt.Encrypter, workload *models.Nod
 		}
 	}
 	if len(found) > 0 {
-		return refuse("The application uses %s. This version of Coolify cannot deploy that to a cluster yet.", strings.Join(found, ", "))
+		return refuse("The resource uses %s. This version of Coolify cannot deploy that to a cluster yet.", strings.Join(found, ", "))
 	}
 	return nil
 }
 
-// withWorkloadSettings is NodeWorkload::withWorkloadSettings() for an application: the current volumes, health check, cluster
-// CA certificate, runtime option keys, and file mounts. A key is absent when it has no value.
+// withWorkloadSettings is NodeWorkload::withWorkloadSettings(): the current volumes, health check, SSL or cluster CA certificate,
+// runtime option keys, and file mounts. A key is absent when it has no value.
 func withWorkloadSettings(u *apiwrite.Unit, workload *models.NodeWorkload, configuration *apiwrite.Map) (*apiwrite.Map, error) {
 	volumes, err := volumeMounts(u, workload)
 	if err != nil {
 		return nil, err
 	}
 	health, err := workloadHealthCheck(workload, u)
-	if err != nil {
-		return nil, err
-	}
-	ca, err := clusterCA(u, workload)
 	if err != nil {
 		return nil, err
 	}
@@ -380,12 +386,26 @@ func withWorkloadSettings(u *apiwrite.Unit, workload *models.NodeWorkload, confi
 	} else {
 		settings = append(settings, setting{"health_check", health, false})
 	}
-	if ca == "" {
-		settings = append(settings, setting{"cluster_ca", nil, true})
+	if engine := Engine(workload); engine != nil {
+		ssl := apiwrite.M()
+		if mode := engine.Mode(text(workload.SSLMode)); mode != "" {
+			ssl.Set("mode", mode)
+		}
+		ssl.Set("enabled", true)
+		config, err := openText(u.Crypt, workload.DatabaseConfig)
+		if err != nil {
+			return nil, err
+		}
+		settings = append(settings, setting{"ssl", ssl, !workload.EnableSSL},
+			setting{"database_config", apiwrite.M("enabled", true), config == "" || engine.ConfigPath == ""})
 	} else {
-		settings = append(settings, setting{"cluster_ca", apiwrite.M("certificate", ca), false})
+		ca, err := clusterCA(u, workload)
+		if err != nil {
+			return nil, err
+		}
+		settings = append(settings, setting{"cluster_ca", apiwrite.M("certificate", ca), ca == ""})
 	}
-	if workload.NodeStackID == nil && text(workload.DatabaseType) == "" {
+	if workload.NodeStackID == nil && !IsDatabase(workload) {
 		settings = append(settings, setting{"runtime_options", nil, true}, setting{"user_labels", nil, true}, setting{"gpu", nil, true})
 	}
 	settings = append(settings, setting{"file_mounts", fileSettings, len(fileSettings) == 0})
@@ -479,6 +499,19 @@ func runtimeVariables(u *apiwrite.Unit, workload *models.NodeWorkload) (environm
 			}
 		}
 	}
+	if engine := Engine(workload); engine != nil {
+		for _, variable := range variables {
+			if _, login := engine.Credential(variable.Key); login && variable.IsFileSecret && !stored[variable.Key+"_FILE"] {
+				plain[variable.Key+"_FILE"] = "/run/secrets/" + variable.Key
+			}
+		}
+		// The SSL files replace a variable with the same name.
+		ssl, err := certificateFiles(u, workload)
+		if err != nil {
+			return nil, nil, err
+		}
+		maps.Copy(files, ssl)
+	}
 	return sorted(plain), sorted(files), nil
 }
 
@@ -521,7 +554,7 @@ var secretName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,255}$`)
 func validateRuntime(environment, secrets *apiwrite.Map) error {
 	for _, key := range environment.Keys() {
 		if key == "" || strings.Contains(key, "=") || strings.Contains(key, "\x00") {
-			return refuse("The environment variable %s cannot be used in a cluster application. The name cannot be empty or contain = or a null byte.", key)
+			return refuse("The environment variable %s cannot be used in a cluster resource. The name cannot be empty or contain = or a null byte.", key)
 		}
 		if strings.Contains(apiwrite.String(environment.Get(key)), "\x00") {
 			return refuse("The value of the environment variable %s contains a null byte.", key)
@@ -545,7 +578,7 @@ func validateRuntime(environment, secrets *apiwrite.Map) error {
 		}
 	}
 	if count > 128 {
-		return refuse("A cluster application can have at most 128 secret files.")
+		return refuse("A cluster resource can have at most 128 secret files.")
 	}
 	return nil
 }

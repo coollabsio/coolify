@@ -71,7 +71,7 @@ func Logs(ctx context.Context, s *apiwrite.Service, link nodelink.Link, workload
 			return err
 		}
 		if node == nil {
-			return refuse("The application is not placed on this server.")
+			return refuse("The resource is not placed on this server.")
 		}
 		if o.Export || o.Redact {
 			locked, err = logSecrets(u, workload)

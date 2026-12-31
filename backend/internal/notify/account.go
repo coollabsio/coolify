@@ -115,7 +115,11 @@ func certificatesRenewed(b *builder) *Notification {
 		s := b.place(b.ref(ref))
 		name := s.Text("name")
 		names = append(names, name)
-		at := namedURL{name, s.environmentURL(b.base) + "/database/" + s.id()}
+		page := "/database/"
+		if ref.Model == "NodeWorkload" || strings.HasSuffix(ref.Model, `\NodeWorkload`) {
+			page = "/cluster-application/"
+		}
+		at := namedURL{name, s.environmentURL(b.base) + page + s.id()}
 		// Two resources with one name share a link, because PHP uses the name as the key.
 		if i, found := index[name]; found {
 			urls[i] = at

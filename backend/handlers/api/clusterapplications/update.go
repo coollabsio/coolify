@@ -98,7 +98,7 @@ func updateBuild(c *apiwrite.Call, in apiwrite.Input, found *models.NodeWorkload
 
 // Update changes the settings of a cluster application.
 func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Write, isApplication)
+	found, err := find(c, clusternode.Write)
 	if err != nil {
 		return nil, err
 	}

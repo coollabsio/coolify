@@ -22,7 +22,7 @@ func portRow(port *models.NodePublishedPort) *apiwrite.Map {
 
 // Ports lists the published ports of a cluster application.
 func Ports(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Read, isApplication)
+	found, err := find(c, clusternode.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +39,7 @@ func Ports(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // PublishPort publishes a TCP or UDP port of a cluster application.
 func PublishPort(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Write, isApplication)
+	found, err := find(c, clusternode.Write)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +73,7 @@ func PublishPort(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // RemovePort closes a published port of a cluster application.
 func RemovePort(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Write, isApplication)
+	found, err := find(c, clusternode.Write)
 	if err != nil {
 		return nil, err
 	}

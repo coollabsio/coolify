@@ -1,20 +1,34 @@
-// Package clusterapplications has the API routes of the applications that run on the servers of a cluster.
+// Package clusterapplications has the API routes of the applications and the databases that run on the servers of a cluster. The routes of
+// both have the same handlers where they do the same.
 package clusterapplications
 
 import (
+	"strings"
+
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/models"
 )
 
-// isApplication leaves out databases, the services of a stack and preview deployments.
-const isApplication = "database_type IS NULL AND node_stack_id IS NULL AND preview_of_id IS NULL"
+const (
+	// isApplication leaves out databases, the services of a stack and preview deployments.
+	isApplication = "database_type IS NULL AND node_stack_id IS NULL AND preview_of_id IS NULL"
+	isDatabase    = "database_type IS NOT NULL AND node_stack_id IS NULL AND preview_of_id IS NULL"
+)
 
-var errNotFound = apiwrite.NotFound("Cluster application")
+// kind is what the routes below one path are for.
+type kind struct{ condition, label string }
 
-// Index lists the cluster applications that the token can see.
+func kindOf(c *apiwrite.Call) kind {
+	if strings.HasPrefix(c.R.URL.Path, "/api/v1/cluster-databases") {
+		return kind{isDatabase, "Cluster database"}
+	}
+	return kind{isApplication, "Cluster application"}
+}
+
+// Index lists the cluster applications or databases that the token can see.
 func Index(c *apiwrite.Call) (*apiwrite.Response, error) {
-	workloads, err := models.ListOwned[models.NodeWorkload](c.Ctx, c.P.TeamID, "name, id", isApplication)
+	workloads, err := models.ListOwned[models.NodeWorkload](c.Ctx, c.P.TeamID, "name, id", kindOf(c).condition)
 	if err != nil {
 		return nil, err
 	}
@@ -35,9 +49,9 @@ func Index(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.JSON(200, list)
 }
 
-// Show gives one cluster application.
+// Show gives one cluster application or database.
 func Show(c *apiwrite.Call) (*apiwrite.Response, error) {
-	workload, err := find(c, clusternode.Read, isApplication)
+	workload, err := find(c, clusternode.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -48,9 +62,20 @@ func Show(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.JSON(200, list[0])
 }
 
-// find loads the workload of the path. One that the caller cannot see does not exist for them. One that they can only see gives a 403.
-func find(c *apiwrite.Call, level, kind string) (*models.NodeWorkload, error) {
-	workload, err := models.FirstOwned[models.NodeWorkload](c.Ctx, c.P.TeamID, "", "uuid=$2 AND "+kind, c.Param("uuid"))
+// find loads the application or the database of the path, see findIn.
+func find(c *apiwrite.Call, level string) (*models.NodeWorkload, error) {
+	return findIn(c, level, kindOf(c))
+}
+
+// findAny also finds the services of a stack and preview deployments.
+func findAny(c *apiwrite.Call, level string) (*models.NodeWorkload, error) {
+	return findIn(c, level, kind{"true", kindOf(c).label})
+}
+
+// findIn loads the workload of the path. One that the caller cannot see does not exist for them. One that they can only see gives a 403.
+func findIn(c *apiwrite.Call, level string, kind kind) (*models.NodeWorkload, error) {
+	errNotFound := apiwrite.NotFound(kind.label)
+	workload, err := models.FirstOwned[models.NodeWorkload](c.Ctx, c.P.TeamID, "", "uuid=$2 AND "+kind.condition, c.Param("uuid"))
 	if err != nil {
 		return nil, err
 	}

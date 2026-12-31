@@ -101,7 +101,7 @@ func create(c *apiwrite.Call, in apiwrite.Input, source []apiwrite.FieldRules, s
 		started, err := nodebuild.Deploy(c.Ctx, c.Acting(), clusternode.Link(), created, c.P, &c.P.UserID)
 		if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
 			// The application exists already, so the client must not create it again.
-			return nil, apiwrite.Fail(status(refusal), apiwrite.M("message", "The application is created, but it cannot be deployed: "+refusal.Message, "uuid", created.UUID))
+			return nil, apiwrite.Fail(status(refusal), apiwrite.M("message", "The resource is created, but it cannot be deployed: "+refusal.Message, "uuid", created.UUID))
 		}
 		if err != nil {
 			return nil, err

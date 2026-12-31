@@ -172,7 +172,7 @@ func fields(c *apiwrite.Call, w *models.NodeWorkload, link *related, placed []*r
 		timeout = 300
 	}
 
-	return apiwrite.M(
+	row := apiwrite.M(
 		"uuid", w.UUID, "name", w.Name, "description", w.Description, "type", "application", "status", status,
 		"desired_state", w.DesiredState, "build_pack", w.SourceType, "database_type", w.DatabaseType, "image", image,
 		"git_repository", w.GitRepository, "git_branch", w.GitBranch, "base_directory", w.BaseDirectory,
@@ -200,7 +200,11 @@ func fields(c *apiwrite.Call, w *models.NodeWorkload, link *related, placed []*r
 		"replicas", max(1, w.Replicas), "selected_server_uuids", selected, "preview_deployments_enabled", w.PreviewDeploymentsEnabled,
 		"stack_uuid", nil, "stack_service", w.StackService, "project_uuid", link.Project, "environment_uuid", link.Environment,
 		"cluster_uuid", cluster, "servers", servers, "created_at", models.JSONTime(w.CreatedAt), "updated_at", models.JSONTime(w.UpdatedAt),
-	), nil
+	)
+	if workload.IsDatabase(w) {
+		return row, addDatabase(c, w, row, sensitive)
+	}
+	return row, nil
 }
 
 func gitSource(w *models.NodeWorkload) any {

@@ -264,7 +264,7 @@ func PublishPort(u *apiwrite.Unit, workloadID int64, protocol, containerPort, ho
 		return nil, err
 	}
 	if cluster == nil {
-		return nil, invalid("container_port", "Place the application on a server of a cluster first.")
+		return nil, invalid("container_port", "Place the resource on a server of a cluster first.")
 	}
 	replicas, err := Replicas(u.Ctx, workloadID)
 	if err != nil {
@@ -275,7 +275,7 @@ func PublishPort(u *apiwrite.Unit, workloadID int64, protocol, containerPort, ho
 		return nil, err
 	}
 	if replicas > 1 || workload.Replicas > 1 {
-		return nil, invalid("container_port", "An application with more than 1 replica cannot publish a port. Set the replicas to 1 first.")
+		return nil, invalid("container_port", "A resource with more than 1 replica cannot publish a port. Set the replicas to 1 first.")
 	}
 	spec, err := ParsePort(protocol, containerPort, hostPort, sources)
 	if err != nil {

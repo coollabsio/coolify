@@ -32,14 +32,67 @@ func filesResponse(c *apiwrite.Call, row *models.NodeWorkload) (*apiwrite.Map, e
 		}
 		list = append(list, apiwrite.M("path", mount.Path, "mode", mode, "content", content))
 	}
-	return apiwrite.M("file_mounts", list), nil
+	out := apiwrite.M("file_mounts", list)
+	if !workload.IsDatabase(row) {
+		return out, nil
+	}
+	config, err := workload.DatabaseConfig(c.Unit, row)
+	if err != nil {
+		return nil, err
+	}
+	scripts, err := workload.InitScripts(c.Unit, row)
+	if err != nil {
+		return nil, err
+	}
+	hidden := func(value string) any {
+		if sensitive && value != "" {
+			return value
+		}
+		return nil
+	}
+	shown := []any{}
+	for _, script := range scripts {
+		shown = append(shown, apiwrite.M("filename", script.Filename, "content", hidden(script.Content)))
+	}
+	out.Set("database_config", hidden(config))
+	out.Set("database_init_scripts", shown)
+	return out, nil
+}
+
+// updateDatabaseFiles saves the configuration file and the init scripts of a database.
+func updateDatabaseFiles(c *apiwrite.Call, in apiwrite.Input, id int64) error {
+	if in.Has("database_config") {
+		if err := workload.SaveDatabaseConfig(c.Unit, id, in.Text("database_config")); err != nil {
+			return actionError(err)
+		}
+	}
+	if !in.Has("database_init_scripts") {
+		return nil
+	}
+	list, _ := in.Get("database_init_scripts").([]any)
+	scripts, errs := make([]workload.InitScript, len(list)), apiwrite.NewErrors()
+	for i, item := range list {
+		field := "database_init_scripts." + strconv.Itoa(i)
+		entry, ok := item.(*apiwrite.Map)
+		if !ok || entry == nil {
+			errs.Add(field, "The init script must be an object.")
+			continue
+		}
+		(apiwrite.Input{Map: entry}).Validate(apiwrite.APIMessages(nil), apiwrite.F("filename", "required|string"), apiwrite.F("content", "required|string")).
+			Extra(apiwrite.Input{Map: entry}, "filename", "content").All(func(name, message string) { errs.Add(field+"."+name, message) })
+		scripts[i] = workload.InitScript{Filename: apiwrite.String(entry.Get("filename")), Content: apiwrite.String(entry.Get("content"))}
+	}
+	if errs.Any() {
+		return apiwrite.Invalid(errs)
+	}
+	return actionError(workload.ChangeInitScripts(c.Unit, id, func([]workload.InitScript) ([]workload.InitScript, error) { return scripts, nil }))
 }
 
 func phpvalueFilled(value string) bool { return strings.TrimSpace(value) != "" }
 
 // Files gives the file mounts of a cluster application.
 func Files(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Read, isApplication)
+	found, err := find(c, clusternode.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +105,7 @@ func Files(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // UpdateFiles replaces the file mounts of a cluster application.
 func UpdateFiles(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Write, isApplication)
+	found, err := find(c, clusternode.Write)
 	if err != nil {
 		return nil, err
 	}
@@ -67,15 +120,16 @@ func UpdateFiles(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if errs := in.Validate(apiwrite.APIMessages(nil), apiwrite.F("file_mounts", "sometimes")); errs.Any() {
-		return nil, apiwrite.Invalid(errs)
+	allowed := []string{"file_mounts"}
+	if workload.IsDatabase(found) {
+		allowed = append(allowed, "database_config", "database_init_scripts")
 	}
-	for _, key := range in.Keys() {
-		if key != "file_mounts" {
-			errs := apiwrite.NewErrors()
-			errs.Add(key, "This field is not allowed.")
-			return nil, apiwrite.Invalid(errs)
-		}
+	if err := validate(in, allowed, apiwrite.F("file_mounts", "sometimes"), apiwrite.F("database_config", "sometimes|nullable|string|max:1048576"),
+		apiwrite.F("database_init_scripts", "sometimes|nullable|array")); err != nil {
+		return nil, err
+	}
+	if err := updateDatabaseFiles(c, in, found.ID); err != nil {
+		return nil, err
 	}
 	if in.Has("file_mounts") {
 		raw, ok := in.Get("file_mounts").([]any)
@@ -131,10 +185,9 @@ func UpdateFiles(c *apiwrite.Call) (*apiwrite.Response, error) {
 			}
 			return nil, actionError(err)
 		}
-		found, err = models.First[models.NodeWorkload](c.Ctx, "", "id=$1", found.ID)
-		if err != nil || found == nil {
-			return nil, err
-		}
+	}
+	if found, err = models.First[models.NodeWorkload](c.Ctx, "", "id=$1", found.ID); err != nil || found == nil {
+		return nil, err
 	}
 	body, err := filesResponse(c, found)
 	if err != nil {

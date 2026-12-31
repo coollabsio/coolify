@@ -101,7 +101,7 @@ func Envs(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // openEnvs loads an application and the owner of its variables.
 func openEnvs(c *apiwrite.Call, level string) (*models.NodeWorkload, *envvars.Owner, error) {
-	found, err := find(c, level, isApplication)
+	found, err := find(c, level)
 	if err != nil {
 		return nil, nil, err
 	}

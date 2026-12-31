@@ -8,18 +8,21 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/nodeengine"
 	"app/internal/nodelink"
 	"app/internal/nodenetwork"
 	"app/models"
 )
 
-// Input is a new application. The IDs come from rows that the caller loaded with the team of the user.
+// Input is a new application or database. The IDs come from rows that the caller loaded with the team of the user.
 type Input struct {
 	EnvironmentID int64
 	ClusterID     int64
 	NodeID        *int64 // Nil selects a server.
 	Image         string
 	Name          string // Empty takes it from the image or from Build.
+	// Engine makes a database. Image is optional then.
+	Engine *nodeengine.Engine
 	// Build is the source of an application that Coolify builds, instead of Image. The caller checked it.
 	Build *Build
 	// MayPlace tells whether the user may place resources on a Node, see clusternode.PlaceResource. Nil allows every Node, for a user
@@ -41,11 +44,14 @@ func (i Input) mayPlace(ctx context.Context, node int64) (bool, error) {
 	return i.MayPlace(ctx, node)
 }
 
-// Create stores an application from a Docker image and places it on a server. It stays stopped until Deploy.
+// Create stores an application from a Docker image, or a database, and places it on a server. It stays stopped until Deploy.
 //
 // The caller checks that the user may create resources in the environment. Errors for the user are a *Refusal.
 func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, input Input) (*models.NodeWorkload, error) {
 	var image string
+	if input.Engine != nil && strings.TrimSpace(input.Image) == "" {
+		input.Image = input.Engine.Image
+	}
 	if input.Build == nil {
 		var err error
 		if image, err = qualifiedImage(input.Image); err != nil {
@@ -114,9 +120,12 @@ func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, input 
 		}
 		if name == "" {
 			base := ""
-			if input.Build != nil {
+			switch {
+			case input.Engine != nil:
+				base = input.Engine.Type + "-database"
+			case input.Build != nil:
 				base = input.Build.DefaultName
-			} else {
+			default:
 				base = defaultName(image)
 			}
 			if name, err = uniqueName(u.Ctx, environment.ID, base); err != nil {
@@ -124,16 +133,30 @@ func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, input 
 			}
 		}
 		values := apiwrite.M("team_id", cluster.TeamID, "project_id", environment.ProjectID, "environment_id", environment.ID, "name", name, "desired_state", stopped)
+		columns, configuration := apiwrite.M(), apiwrite.M()
 		if input.Build != nil {
-			for _, column := range input.Build.Columns.Keys() {
-				values.Set(column, input.Build.Columns.Get(column))
+			columns = input.Build.Columns
+		} else if input.Engine != nil {
+			columns = input.Engine.HealthCheck()
+			columns.Set("database_type", input.Engine.Type)
+			if len(input.Engine.Command) > 0 {
+				configuration.Set("command", input.Engine.Command)
 			}
+		}
+		for _, column := range columns.Keys() {
+			values.Set(column, columns.Get(column))
 		}
 		if workload, err = models.Create[models.NodeWorkload](u.Ctx, values); err != nil {
 			return err
 		}
 		if input.Build == nil {
-			if _, err := createRevision(u, workload.ID, image, apiwrite.M("restart_policy", "unless-stopped"), apiwrite.M(), nil); err != nil {
+			configuration.Set("restart_policy", "unless-stopped")
+			if _, err := createRevision(u, workload.ID, image, configuration, apiwrite.M(), nil); err != nil {
+				return err
+			}
+		}
+		if input.Engine != nil {
+			if err := prepareDatabase(u, workload, input.Engine, image); err != nil {
 				return err
 			}
 		}

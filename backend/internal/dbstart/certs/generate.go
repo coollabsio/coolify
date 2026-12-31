@@ -114,7 +114,8 @@ func extensions(public *ecdsa.PublicKey, names []string) ([]pkix.Extension, erro
 }
 
 // generate makes a P-384 server certificate that ca signs, or with a nil ca a P-521 CA certificate that signs itself.
-func generate(commonName string, names []string, days int, ca *Pair) (*Pair, error) {
+// authorityID adds the key identifier of the CA, which strict clients need (Python 3.13). SslHelper adds none.
+func generate(commonName string, names []string, days int, ca *Pair, authorityID bool) (*Pair, error) {
 	if !validCommonName.MatchString(commonName) {
 		return nil, errors.New("Invalid certificate common name.")
 	}
@@ -154,8 +155,9 @@ func generate(commonName string, names []string, days int, ca *Pair) (*Pair, err
 		if parent.PublicKeyAlgorithm == x509.RSA {
 			template.SignatureAlgorithm = x509.SHA512WithRSA
 		}
-		// SslHelper asks for no authority key identifier.
-		parent.SubjectKeyId = nil
+		if !authorityID {
+			parent.SubjectKeyId = nil
+		}
 	}
 	raw, err := x509.CreateCertificate(rand.Reader, template, parent, &key.PublicKey, signer)
 	if err != nil {

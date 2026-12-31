@@ -169,9 +169,13 @@ func (set *desiredSet) container(e *entry, login *registrylogins.Secret) (*contr
 	if request.RestartPolicy == "" {
 		request.RestartPolicy = "unless-stopped"
 	}
-	if command, ok := e.configuration.Get("command").([]any); ok {
-		for _, word := range command {
-			request.Command = append(request.Command, apiwrite.String(word))
+	request.Command = arguments(e.configuration)
+	if engine := Engine(e.workload); engine != nil {
+		if e.configuration.Get("database_config") != nil {
+			request.Command = engine.WithConfigFile(request.Command)
+		}
+		if e.configuration.Get("ssl") != nil {
+			request.Command = engine.WithSSL(request.Command, apiwrite.String(child(e.configuration, "ssl").Get("mode")))
 		}
 	}
 	for _, name := range sortedKeys(environment) {

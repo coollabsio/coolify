@@ -12,7 +12,7 @@ import (
 
 // Domains saves the domains, the redirects and the proxy options. An error in one of them saves nothing.
 func Domains(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Write, isApplication)
+	found, err := find(c, clusternode.Write)
 	if err != nil {
 		return nil, err
 	}

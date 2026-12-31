@@ -12,7 +12,7 @@ import (
 
 // Deploy starts a deployment of the current configuration.
 func Deploy(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Deploy, isApplication)
+	found, err := find(c, clusternode.Deploy)
 	if err != nil {
 		return nil, err
 	}

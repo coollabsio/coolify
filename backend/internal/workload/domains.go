@@ -70,7 +70,7 @@ func SaveIngress(u *apiwrite.Unit, id int64, change SettingsChange) error {
 		if workload == nil {
 			return errGone
 		}
-		if text(workload.DatabaseType) != "" {
+		if IsDatabase(workload) {
 			return invalid("domains", "A database cannot have a domain.")
 		}
 		before, values := nodenetwork.Served(workload), apiwrite.M()
@@ -116,7 +116,7 @@ func SaveIngress(u *apiwrite.Unit, id int64, change SettingsChange) error {
 	return err
 }
 
-var errGone = &Refusal{Message: "The application no longer exists."}
+var errGone = &Refusal{Message: "The resource no longer exists."}
 
 func listOrNil[T any](list []T) any {
 	if len(list) == 0 {
@@ -317,7 +317,7 @@ func RenameDNS(u *apiwrite.Unit, id int64, name string) (renamed bool, err error
 		return false, err
 	}
 	if len(clusters) == 0 {
-		return false, refuse("The internal DNS name is assigned when the application is placed on a server.")
+		return false, refuse("The internal DNS name is assigned when the resource is placed on a server.")
 	}
 	if text(workload.InternalDNSName) == name {
 		return false, nil

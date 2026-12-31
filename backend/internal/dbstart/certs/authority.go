@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"strings"
+	"time"
 
 	"app/internal/apiwrite"
 )
@@ -19,11 +20,33 @@ func CreateAuthority(u *apiwrite.Unit, server int64) (*Pair, error) {
 
 // ReplaceAuthority makes a new CA certificate for a server and deletes the old one.
 func ReplaceAuthority(u *apiwrite.Unit, server int64) (*Pair, error) {
-	ca, err := generate("Coolify CA Certificate", nil, caDays, nil)
+	ca, err := generate("Coolify CA Certificate", nil, caDays, nil, false)
 	if err != nil {
 		return nil, failed(err)
 	}
 	return ca, store(u, ca, server, caDays, apiwrite.M("is_ca_certificate", true, "common_name", "Coolify CA Certificate", "subject_alternative_names", []any{}))
+}
+
+// NewCA makes the CA certificate of a cluster, with its last day.
+func NewCA(now time.Time) (*Pair, time.Time, error) {
+	pair, err := generate("Coolify CA Certificate", nil, caDays, nil, false)
+	return pair, now.AddDate(0, 0, caDays), err
+}
+
+// New makes a certificate for "DNS:<name>" and "IP:<address>" entries, with its last day.
+func New(commonName string, names []string, ca *Pair, now time.Time) (*Pair, time.Time, error) {
+	pair, err := generate(commonName, names, databaseDays, ca, true)
+	return pair, now.AddDate(0, 0, databaseDays), err
+}
+
+// SignedBy tells whether the CA signed the certificate.
+func (p *Pair) SignedBy(ca *Pair) bool {
+	certificate, err := x509.ParseCertificate(find(p.Certificate, "CERTIFICATE"))
+	if err != nil {
+		return false
+	}
+	parent, err := x509.ParseCertificate(find(ca.Certificate, "CERTIFICATE"))
+	return err == nil && certificate.CheckSignatureFrom(parent) == nil
 }
 
 // ReadCertificate is openssl_x509_read() and openssl_x509_export() for the first certificate of a PEM text. readable is

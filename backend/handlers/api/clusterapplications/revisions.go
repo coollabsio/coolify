@@ -10,7 +10,7 @@ import (
 
 // Revisions lists the latest revisions of a cluster application, newest first, without environment variables or secrets.
 func Revisions(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Read, isApplication)
+	found, err := find(c, clusternode.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +93,7 @@ func differentImage(a, b *string) bool {
 
 // Rollback rolls a cluster application back to the image of an earlier revision or deployment.
 func Rollback(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Deploy, isApplication)
+	found, err := find(c, clusternode.Deploy)
 	if err != nil {
 		return nil, err
 	}

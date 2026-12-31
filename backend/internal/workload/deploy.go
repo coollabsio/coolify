@@ -99,9 +99,9 @@ func onlyPlacement(ctx context.Context, workload int64) (*placement, error) {
 	case err != nil:
 		return nil, err
 	case len(placed) == 0:
-		return nil, refuse("The application is not placed on a server.")
+		return nil, refuse("The resource is not placed on a server.")
 	case len(placed) > 1:
-		return nil, refuse("The application has more than one replica. This version of Coolify cannot deploy that to a cluster yet.")
+		return nil, refuse("The resource has more than one replica. This version of Coolify cannot deploy that to a cluster yet.")
 	}
 	return placed[0], nil
 }
@@ -129,17 +129,17 @@ func queueDeployment(u *apiwrite.Unit, key *crypt.Encrypter, r request) (*Deploy
 		return nil, err
 	}
 	if node == nil || workload == nil || node.TeamID != workload.TeamID {
-		return nil, refuse("The application is not placed on a server.")
+		return nil, refuse("The resource is not placed on a server.")
 	}
 	if err := unsupported(u.Ctx, key, workload); err != nil {
 		return nil, err
 	}
 	if supported, known := clusternode.Supports(node, reconcileCapability); known && !supported {
-		return nil, refuse("Upgrade Sentinel on server %s to deploy applications.", node.Name)
+		return nil, refuse("Upgrade Sentinel on server %s to deploy resources.", node.Name)
 	}
 	if workload.RegistryCredentialID != nil && workload.SourceType == "image" {
 		if supported, known := clusternode.Supports(node, protocol.CapabilityWorkloadRegistryAuth); known && !supported {
-			return nil, refuse("Upgrade Sentinel on server %s to deploy applications.", node.Name)
+			return nil, refuse("Upgrade Sentinel on server %s to deploy resources.", node.Name)
 		}
 	}
 	if wrong := mismatch(node, r.image); wrong != "" {
@@ -352,7 +352,7 @@ func sent(ctx context.Context, s *apiwrite.Service, link nodelink.Link, node, id
 	case errors.As(err, &failure):
 		return fail(ctx, s, link, node, id, "Sentinel refused the change: "+failure.Message)
 	case errors.Is(err, nodelink.ErrUnsupported):
-		return fail(ctx, s, link, node, id, "Upgrade Sentinel on this server to deploy applications.")
+		return fail(ctx, s, link, node, id, "Upgrade Sentinel on this server to deploy resources.")
 	case err != nil:
 		return err
 	case !result.sent:
@@ -408,7 +408,7 @@ func prepare(u *apiwrite.Unit, key *crypt.Encrypter, cluster *models.NodeCluster
 		return setChange{}, err
 	}
 	if len(placed) == 0 || workload.TeamID != node.TeamID {
-		return setChange{}, refuse("The application is not placed on this server.")
+		return setChange{}, refuse("The resource is not placed on this server.")
 	}
 	if err := unsupported(u.Ctx, key, workload); err != nil {
 		return setChange{}, err
@@ -417,7 +417,7 @@ func prepare(u *apiwrite.Unit, key *crypt.Encrypter, cluster *models.NodeCluster
 		return setChange{}, err
 	}
 	if supported, _ := clusternode.Supports(node, reconcileCapability); !supported {
-		return setChange{}, refuse("Upgrade Sentinel on server %s to deploy applications.", node.Name)
+		return setChange{}, refuse("Upgrade Sentinel on server %s to deploy resources.", node.Name)
 	}
 	if !nodenetwork.Deployable(cluster, node) {
 		return setChange{}, refuse("The cluster network of server %s is not ready. %s", node.Name, text(node.NetworkError))

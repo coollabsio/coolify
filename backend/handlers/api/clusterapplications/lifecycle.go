@@ -15,7 +15,7 @@ var (
 
 func changing(title, action string, run func(context.Context, *apiwrite.Service, int64, *int64) (*workload.Changed, error)) func(*apiwrite.Call) (*apiwrite.Response, error) {
 	return func(c *apiwrite.Call) (*apiwrite.Response, error) {
-		found, err := find(c, clusternode.Deploy, isApplication)
+		found, err := find(c, clusternode.Deploy)
 		if err != nil {
 			return nil, err
 		}
@@ -43,7 +43,7 @@ func changing(title, action string, run func(context.Context, *apiwrite.Service,
 
 // Delete removes the containers from each server and then deletes the application, in the background.
 func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Delete, isApplication)
+	found, err := find(c, clusternode.Delete)
 	if err != nil {
 		return nil, err
 	}
@@ -57,5 +57,5 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Audit("api.cluster.workload_deleted", apiwrite.M("team_id", found.TeamID, "workload_uuid", found.UUID, "workload_name", found.Name)); err != nil {
 		return nil, err
 	}
-	return apiwrite.JSON(200, apiwrite.M("message", "Cluster application deletion request queued."))
+	return apiwrite.JSON(200, apiwrite.M("message", kindOf(c).label+" deletion request queued."))
 }

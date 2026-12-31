@@ -46,7 +46,7 @@ func ValidFilePath(path string) bool {
 	return true
 }
 
-// filesProblem is UpdateNodeWorkloadFiles::problem() for an application.
+// filesProblem is UpdateNodeWorkloadFiles::problem().
 func filesProblem(u *apiwrite.Unit, workload *models.NodeWorkload) (string, error) {
 	files, err := workloadFiles(u, workload)
 	if err != nil || len(files) == 0 {
@@ -63,7 +63,7 @@ func filesProblem(u *apiwrite.Unit, workload *models.NodeWorkload) (string, erro
 		composeFiles, _ = configuration.Get("files").([]any)
 	}
 	reserved := 0
-	if text(workload.DatabaseType) == "" {
+	if !IsDatabase(workload) {
 		ca, err := clusterCA(u, workload)
 		if err != nil {
 			return "", err

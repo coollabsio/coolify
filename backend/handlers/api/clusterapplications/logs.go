@@ -18,7 +18,7 @@ var cutNotice = regexp.MustCompile(`(?:\n\n\[\.\.\. Output truncated (?:by Senti
 // Logs gives the last lines of the container on one server. The route needs read:sensitive, and the user write access on the
 // application, because logs can have secrets.
 func Logs(c *apiwrite.Call) (*apiwrite.Response, error) {
-	found, err := find(c, clusternode.Write, "true")
+	found, err := findAny(c, clusternode.Write)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +52,7 @@ WHERE x.node_workload_id = $1 AND x.instance = $2 AND ($3 = '' OR n.uuid = $4) O
 		return nil, err
 	}
 	if container == nil {
-		return nil, apiwrite.FailMessage(400, "The application has no container on this server.")
+		return nil, apiwrite.FailMessage(400, "The resource has no container on this server.")
 	}
 	if err := c.Commit(); err != nil {
 		return nil, err

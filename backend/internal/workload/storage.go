@@ -84,7 +84,7 @@ func pinVolumes(u *apiwrite.Unit, node *models.Node, workload *models.NodeWorklo
 		normalized, ok := NormalizeMountPath(path)
 		volume := volumes[uuid]
 		if volume == nil || podmanName(volume) != apiwrite.String(mount.Get("volume_name")) || !ok || normalized != path {
-			return refuse("The volume mounted at %s no longer exists. Deploy the application again to use its current storage.", path)
+			return refuse("The volume mounted at %s no longer exists. Deploy the resource again to use its current storage.", path)
 		}
 		if volume.NodeID == nil {
 			if err := models.Update(u.Ctx, volume, apiwrite.M("node_id", node.ID)); err != nil {
@@ -99,7 +99,7 @@ func pinVolumes(u *apiwrite.Unit, node *models.Node, workload *models.NodeWorklo
 			if server != nil {
 				name = server.Name
 			}
-			return refuse("The volume %s is on server %s. Move the application instead.", volume.Name, name)
+			return refuse("The volume %s is on server %s. Move the resource instead.", volume.Name, name)
 		}
 	}
 	return nil
@@ -229,12 +229,12 @@ func CreateVolume(u *apiwrite.Unit, workloadID int64, name, mountPath string) (*
 		return nil, err
 	}
 	if replicas > 1 || workload.Replicas > 1 {
-		return nil, invalid("mount_path", "This application runs more than one replica. A volume lives on one server and has one writer, so set the replicas to 1 first.")
+		return nil, invalid("mount_path", "This resource runs more than one replica. A volume lives on one server and has one writer, so set the replicas to 1 first.")
 	}
 	if active, err := hasActiveMove(u, workload.ID); err != nil {
 		return nil, err
 	} else if active {
-		return nil, invalid("mount_path", "Wait until the move of this application finishes.")
+		return nil, invalid("mount_path", "Wait until the move of this resource finishes.")
 	}
 	volumes, err := volumesOfWorkload(u, workload.ID)
 	if err != nil {
@@ -247,7 +247,7 @@ func CreateVolume(u *apiwrite.Unit, workloadID int64, name, mountPath string) (*
 		}
 	}
 	if len(active) >= maxVolumesPerWorkload {
-		return nil, invalid("mount_path", fmt.Sprintf("An application can have at most %d volumes.", maxVolumesPerWorkload))
+		return nil, invalid("mount_path", fmt.Sprintf("A resource can have at most %d volumes.", maxVolumesPerWorkload))
 	}
 	for _, volume := range active {
 		if text(volume.MountPath) == path {
@@ -293,7 +293,7 @@ func RemoveVolume(u *apiwrite.Unit, workloadID int64, volumeUUID string) (string
 	if active, err := hasActiveMove(u, workload.ID); err != nil {
 		return "", err
 	} else if active {
-		return "", refuse("Wait until the move of this application finishes.")
+		return "", refuse("Wait until the move of this resource finishes.")
 	}
 	if volume.NodeID == nil {
 		mounted, err := latestRevisionMounts(u, workload.ID, volume.UUID)
@@ -342,10 +342,10 @@ func UpdateVolume(u *apiwrite.Unit, workloadID int64, volumeUUID string, name, m
 	if active, err := hasActiveMove(u, workload.ID); err != nil {
 		return nil, err
 	} else if active {
-		return nil, invalid("mount_path", "Wait until the move of this application finishes.")
+		return nil, invalid("mount_path", "Wait until the move of this resource finishes.")
 	}
 	if volume.NodeWorkloadID == nil || *volume.NodeWorkloadID != workload.ID || volume.DetachedAt != nil {
-		return nil, invalid("volume", "This application does not mount the volume.")
+		return nil, invalid("volume", "This resource does not mount the volume.")
 	}
 	if mountPath != nil {
 		others, err := volumesOfWorkload(u, workload.ID)
@@ -424,12 +424,12 @@ func DeleteVolumeData(ctx context.Context, s *apiwrite.Service, link nodelink.Li
 			return err
 		}
 		if volume.DetachedAt == nil {
-			return refuse("Remove the volume from the application first.")
+			return refuse("Remove the volume from the resource first.")
 		}
 		if active, err := hasActiveMove(u, workload.ID); err != nil {
 			return err
 		} else if active {
-			return refuse("Wait until the move of this application finishes.")
+			return refuse("Wait until the move of this resource finishes.")
 		}
 		if backups, err := models.Exists[models.ScheduledVolumeBackup](u.Ctx, "backupable_type=$1 AND backupable_id=$2", `App\Models\NodeVolume`, volume.ID); err != nil {
 			return err
@@ -441,7 +441,7 @@ func DeleteVolumeData(ctx context.Context, s *apiwrite.Service, link nodelink.Li
 			return err
 		}
 		if mounted {
-			return refuse("Redeploy first. The current configuration of the application still mounts this volume.")
+			return refuse("Redeploy first. The current configuration of the resource still mounts this volume.")
 		}
 		if volume.NodeID != nil {
 			node, err = models.First[models.Node](u.Ctx, "", "id=$1", *volume.NodeID)

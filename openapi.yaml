@@ -26721,6 +26721,260 @@ paths:
       security:
         -
           bearerAuth: []
+  '/cluster-databases/{uuid}/deployments':
+    get:
+      tags:
+        - 'Cluster Databases'
+      summary: 'List Deployments'
+      description: 'List the latest 50 deployments of a cluster database, newest first.'
+      operationId: list-cluster-database-deployments
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the cluster database.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The deployments of the cluster database.'
+          content:
+            application/json:
+              schema: { type: array, items: { properties: { uuid: { type: string }, status: { type: string, enum: [queued, dispatched, running, verifying, succeeded, failed, timed_out, uncertain, cancelled] }, error: { type: [string, 'null'] }, server: { type: [string, 'null'] }, revision_uuid: { type: [string, 'null'] }, image: { type: [string, 'null'] }, build_uuid: { type: [string, 'null'] }, commit_sha: { type: [string, 'null'] }, created_at: { type: [string, 'null'], format: date-time }, finished_at: { type: [string, 'null'], format: date-time } }, type: object } }
+        '401':
+          $ref: '#/components/responses/401'
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+  '/cluster-databases/{uuid}/logs':
+    get:
+      tags:
+        - 'Cluster Databases'
+      summary: 'Get Logs'
+      description: 'Get the latest log lines of the container of a cluster database on one server. Logs can contain secrets, so the token needs `read:sensitive`, and the user needs write access on the database, like the Logs page.'
+      operationId: get-cluster-database-logs
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the cluster database.'
+          required: true
+          schema:
+            type: string
+        -
+          name: lines
+          in: query
+          description: 'Number of lines, from 1 to 10000.'
+          required: false
+          schema:
+            type: integer
+            default: 100
+        -
+          name: server_uuid
+          in: query
+          description: 'The server. Default: the first server of the database.'
+          required: false
+          schema:
+            type: string
+        -
+          name: instance
+          in: query
+          description: 'The replica on the server, when the server runs more than one (decision 0042).'
+          required: false
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+      responses:
+        '200':
+          description: 'The logs.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  logs: { type: string }
+                  truncated: { type: boolean }
+                type: object
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+  '/cluster-databases/{uuid}/ports':
+    get:
+      tags:
+        - 'Cluster Databases'
+      summary: 'List Published Ports'
+      description: 'List the TCP and UDP ports that every server of the cluster publishes for this database.'
+      operationId: list-cluster-database-ports
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the cluster database.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The published ports.'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ClusterPublishedPort'
+        '401':
+          $ref: '#/components/responses/401'
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+    post:
+      tags:
+        - 'Cluster Databases'
+      summary: 'Publish Port'
+      description: 'Publish a TCP or UDP port of the container on every server of the cluster. The servers open it without a redeploy.'
+      operationId: create-cluster-database-port
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the cluster database.'
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required:
+                - container_port
+              properties:
+                protocol:
+                  type: string
+                  default: tcp
+                  enum: [tcp, udp]
+                container_port:
+                  type: integer
+                host_port:
+                  description: 'Default: the container port.'
+                  type: integer
+                source_cidrs:
+                  description: 'IPv4 addresses or CIDRs that may connect. Empty allows every source.'
+                  type: array
+                  items: { type: string }
+              type: object
+      responses:
+        '201':
+          description: 'The port is published.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterPublishedPort'
+        '401':
+          $ref: '#/components/responses/401'
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          $ref: '#/components/responses/422'
+      security:
+        -
+          bearerAuth: []
+  '/cluster-databases/{uuid}/ports/{port_uuid}':
+    delete:
+      tags:
+        - 'Cluster Databases'
+      summary: 'Remove Published Port'
+      description: 'Close a published port on every server of the cluster.'
+      operationId: delete-cluster-database-port
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the cluster database.'
+          required: true
+          schema:
+            type: string
+        -
+          name: port_uuid
+          in: path
+          description: 'UUID of the published port.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The port is removed.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+  '/cluster-databases/{uuid}/resources':
+    patch:
+      tags:
+        - 'Cluster Databases'
+      summary: 'Update Resource Limits'
+      description: 'Set the CPU and memory limits and reservations of a cluster database. Null removes a value. A redeploy applies them.'
+      operationId: update-cluster-database-resources
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the cluster database.'
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                cpu_limit:
+                  description: 'CPUs, for example 0.5.'
+                  type: [number, 'null']
+                cpu_reservation:
+                  type: [number, 'null']
+                memory_limit_mb:
+                  type: [integer, 'null']
+                memory_reservation_mb:
+                  type: [integer, 'null']
+              type: object
+      responses:
+        '200':
+          description: 'The updated cluster database.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterDatabase'
+        '401':
+          $ref: '#/components/responses/401'
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          $ref: '#/components/responses/422'
+      security:
+        -
+          bearerAuth: []
   /registry-credentials:
     get:
       tags:
