@@ -70,7 +70,6 @@ First decide which rule is correct. Then move it into one package that both use,
 
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
-| R25 | Each refresh of a deployment log sends all lines to the browser again. The server keeps the redacted lines. | `web/deployments/logs.go` | Send only the new lines. | Confirmed |
 | R29 | The template bundle of 1.5 MB comes from Redis on each use. | `internal/composestore/templates.go:99` | Read a small version key first. | Reported |
 | R30 | An environment page loads the security data of the full team. | `internal/vulnerabilities/markers.go:30` | Filter in SQL. | Reported |
 | R33 | The API lists of backup and task executions have no default limit. | `api/databases/backup_executions.go`, `api/tasks/show.go:124` | Decide on a limit, because it changes the API. | Confirmed |

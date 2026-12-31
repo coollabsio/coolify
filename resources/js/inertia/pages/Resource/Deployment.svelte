@@ -22,16 +22,20 @@
 
     const stateUrl = (uuid: string): string => urls.deployment.replace('__deployment__', encodeURIComponent(uuid));
 
+    let selectSeq = 0;
     async function select(uuid: string): Promise<void> {
+        const seq = ++selectSeq;
         selecting = true;
         try {
             const next = await requestJson<DeploymentState>(stateUrl(uuid));
-            if (next) {
+            if (next && seq === selectSeq && next.uuid === uuid) {
                 current = next;
                 window.history.replaceState(window.history.state, '', next.url);
             }
         } finally {
-            selecting = false;
+            if (seq === selectSeq) {
+                selecting = false;
+            }
         }
     }
 </script>
