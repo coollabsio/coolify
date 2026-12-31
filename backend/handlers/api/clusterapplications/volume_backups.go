@@ -253,15 +253,12 @@ func VolumeBackupExecutions(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	executions, err := models.List[models.ScheduledVolumeBackupExecution](c.Ctx, "id DESC", "scheduled_volume_backup_id=$1", backup.ID)
+	executions, err := models.List[models.ScheduledVolumeBackupExecution](c.Ctx, "id DESC LIMIT 100", "scheduled_volume_backup_id=$1", backup.ID)
 	if err != nil {
 		return nil, err
 	}
 	list := []any{}
-	for i, execution := range executions {
-		if i >= 100 {
-			break
-		}
+	for _, execution := range executions {
 		var message, filename, uploaded any
 		if execution.Message != nil {
 			message = *execution.Message

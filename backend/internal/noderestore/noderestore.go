@@ -176,7 +176,7 @@ type RestoreState struct {
 	State         string
 	ExecutionUUID string
 	Database      string
-	RequestedBy   int64
+	RequestedBy   *int64 // nil without a user. The root user has the ID 0.
 	BytesDone     int64
 	BytesTotal    int64
 	Error         string
@@ -190,7 +190,7 @@ type ImportStateData struct {
 	State       string
 	Source      string
 	File        string
-	RequestedBy int64
+	RequestedBy *int64 // nil without a user. The root user has the ID 0.
 	BytesDone   int64
 	BytesTotal  int64
 	Error       string
@@ -220,6 +220,13 @@ func valueInt(v *phpserialize.Value, key string) int64 {
 	return number
 }
 
+func valueID(v *phpserialize.Value, key string) *int64 {
+	if number, ok := v.Get(key).Integer(); ok {
+		return &number
+	}
+	return nil
+}
+
 // ReadRestoreState reads the state of the last restore of the database.
 func ReadRestoreState(ctx context.Context, cache remote.Cache, workloadID int64) (RestoreState, error) {
 	value, err := readValue(ctx, cache, restoreKey(workloadID))
@@ -228,7 +235,7 @@ func ReadRestoreState(ctx context.Context, cache remote.Cache, workloadID int64)
 	}
 	return RestoreState{
 		Exists: true, State: valueText(value, "state"), ExecutionUUID: valueText(value, "execution_uuid"),
-		Database: valueText(value, "database"), RequestedBy: valueInt(value, "requested_by"),
+		Database: valueText(value, "database"), RequestedBy: valueID(value, "requested_by"),
 		BytesDone: valueInt(value, "bytes_done"), BytesTotal: valueInt(value, "bytes_total"),
 		Error: valueText(value, "error"), UpdatedAt: valueText(value, "updated_at"),
 	}, nil
@@ -242,7 +249,7 @@ func ReadImportState(ctx context.Context, cache remote.Cache, workloadID int64) 
 	}
 	return ImportStateData{
 		Exists: true, ImportID: valueText(value, "import_id"), State: valueText(value, "state"),
-		Source: valueText(value, "source"), File: valueText(value, "file"), RequestedBy: valueInt(value, "requested_by"),
+		Source: valueText(value, "source"), File: valueText(value, "file"), RequestedBy: valueID(value, "requested_by"),
 		BytesDone: valueInt(value, "bytes_done"), BytesTotal: valueInt(value, "bytes_total"),
 		Error: valueText(value, "error"), UpdatedAt: valueText(value, "updated_at"),
 	}, nil

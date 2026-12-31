@@ -76,6 +76,12 @@ func QueueImport(u *apiwrite.Unit, w *models.NodeWorkload, source Source, reques
 			return "", err
 		}
 		label = key
+	case "server":
+		// The caller already checked the file with InspectHostFile, and the job checks it again.
+		if err := checkHostPath(source.Path, mayUseTeamCredentials); err != nil {
+			return "", err
+		}
+		label = source.Path
 	default:
 		return "", fail(http.StatusBadRequest, "The import source is invalid.")
 	}
@@ -127,15 +133,15 @@ func requestDatabase(ctx context.Context, s *apiwrite.Service, w *models.NodeWor
 	return database, nil
 }
 
-func mayUseTeamCredentials(ctx context.Context, w *models.NodeWorkload, userID int64) (bool, error) {
-	if userID == 0 {
+func mayUseTeamCredentials(ctx context.Context, w *models.NodeWorkload, user *int64) (bool, error) {
+	if user == nil {
 		return false, nil
 	}
 	type row struct {
 		Role   string  `db:"role"`
 		Access *string `db:"access"`
 	}
-	rows, err := models.Select[row](ctx, "SELECT role, access FROM team_user WHERE user_id=$1 AND team_id=$2 ORDER BY id LIMIT 1", userID, w.TeamID)
+	rows, err := models.Select[row](ctx, "SELECT role, access FROM team_user WHERE user_id=$1 AND team_id=$2 ORDER BY id LIMIT 1", *user, w.TeamID)
 	if err != nil || len(rows) == 0 {
 		return false, err
 	}
@@ -143,7 +149,7 @@ func mayUseTeamCredentials(ctx context.Context, w *models.NodeWorkload, userID i
 	if rows[0].Access != nil {
 		grants = []byte(*rows[0].Access)
 	}
-	return access.Member(userID, w.TeamID, rows[0].Role, grants).CanUseTeamCredentials(), nil
+	return access.Member(*user, w.TeamID, rows[0].Role, grants).CanUseTeamCredentials(), nil
 }
 
 func hashFile(path string) (string, error) {
@@ -190,13 +196,14 @@ func RunImport(ctx context.Context, s *apiwrite.Service, link nodelink.Link, w *
 	if err != nil {
 		return err
 	}
-	var requester *int64
-	if state.RequestedBy > 0 {
-		value := state.RequestedBy
-		requester = &value
+
+	// The access of the user can change while the job waits.
+	canUse, err := mayUseTeamCredentials(ctx, w, state.RequestedBy)
+	if err != nil {
+		return err
 	}
 
-	transferID := ""
+	transferID, hostPath := "", ""
 	stagedDirectory := ""
 	defer func() {
 		if stagedDirectory != "" {
@@ -237,14 +244,12 @@ func RunImport(ctx context.Context, s *apiwrite.Service, link nodelink.Link, w *
 		if err := link.Offer(ctx, node.UUID, transferID, strings.TrimPrefix(relative, "upload/imports/")+"/restore"); err != nil {
 			return fail(http.StatusBadRequest, "Coolify could not prepare the file for the server. Try again.")
 		}
-	case "s3":
-		canUse := false
-		if state.RequestedBy > 0 {
-			canUse, err = mayUseTeamCredentials(ctx, w, state.RequestedBy)
-			if err != nil {
-				return err
-			}
+	case "server":
+		hostPath = source.Path
+		if fileInfo, size, err = InspectHostFile(ctx, s, link, w, hostPath, canUse); err != nil {
+			return err
 		}
+	case "s3":
 		var row *models.S3Storage
 		var key string
 		err = s.InTx(ctx, func(u *apiwrite.Unit) error {
@@ -271,7 +276,7 @@ func RunImport(ctx context.Context, s *apiwrite.Service, link nodelink.Link, w *
 		return fail(http.StatusBadRequest, "The import source is invalid.")
 	}
 
-	if err := EnsureRestorableStartCommand(ctx, s, link, w.ID, engine, deadline, requester); err != nil {
+	if err := EnsureRestorableStartCommand(ctx, s, link, w.ID, engine, deadline, state.RequestedBy); err != nil {
 		return err
 	}
 	container, err := nodebackup.ContainerNameOn(ctx, w, node)
@@ -292,6 +297,7 @@ func RunImport(ctx context.Context, s *apiwrite.Service, link nodelink.Link, w *
 		TransferId:    transferID,
 		Compression:   fileInfo.Compression,
 		Format:        fileInfo.Format,
+		HostPath:      hostPath,
 	}
 	if err := UpdateImport(ctx, cache, w.ID, map[string]any{"state": "running", "bytes_total": size}, nowOf(s)); err != nil {
 		return err
@@ -353,6 +359,9 @@ func sendImport(ctx context.Context, link nodelink.Link, node *models.Node, requ
 	command := &controlv1.Command{
 		CommandType: protocol.CapabilityDatabaseImport,
 		Payload:     &controlv1.Command_DatabaseRestore{DatabaseRestore: payload},
+	}
+	if request.HostPath != "" {
+		command.CommandType = protocol.CapabilityDatabaseImportHostFile
 	}
 	return sendDatabaseCommand(ctx, link, node, command, "database.import")
 }

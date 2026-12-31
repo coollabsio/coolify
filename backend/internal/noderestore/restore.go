@@ -146,12 +146,7 @@ func RunRestore(ctx context.Context, s *apiwrite.Service, link nodelink.Link, w 
 	if err != nil {
 		return err
 	}
-	var requester *int64
-	if state.RequestedBy > 0 {
-		value := state.RequestedBy
-		requester = &value
-	}
-	if err := EnsureRestorableStartCommand(ctx, s, link, w.ID, engine, deadline, requester); err != nil {
+	if err := EnsureRestorableStartCommand(ctx, s, link, w.ID, engine, deadline, state.RequestedBy); err != nil {
 		return err
 	}
 	container, err := nodebackup.ContainerNameOn(ctx, w, node)

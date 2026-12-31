@@ -302,15 +302,12 @@ func DatabaseBackupExecutions(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	executions, err := models.List[models.ScheduledDatabaseBackupExecution](c.Ctx, "id DESC", "scheduled_database_backup_id=$1", backup.ID)
+	executions, err := models.List[models.ScheduledDatabaseBackupExecution](c.Ctx, "id DESC LIMIT 100", "scheduled_database_backup_id=$1", backup.ID)
 	if err != nil {
 		return nil, err
 	}
 	list := []any{}
-	for i, execution := range executions {
-		if i >= 100 {
-			break
-		}
+	for _, execution := range executions {
 		var size any
 		if execution.Size != nil {
 			if n, err := strconv.ParseInt(strings.TrimSpace(*execution.Size), 10, 64); err == nil {

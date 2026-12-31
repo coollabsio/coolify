@@ -21,21 +21,6 @@ project.application.resource-operations.cluster.check
 project.application.resource-operations.cluster.move
 project.application.resource-operations.cluster.move-back
 project.application.resource-operations.cluster.stop-forwarding
-project.cluster-application.backup.delete
-project.cluster-application.backup.executions.delete
-project.cluster-application.backup.executions.restore
-project.cluster-application.backup.run
-project.cluster-application.backups
-project.cluster-application.backup.save
-project.cluster-application.backups.create-database
-project.cluster-application.backups.create-volume
-project.cluster-application.backup.show
-project.cluster-application.backup.toggle
-project.cluster-application.database-import.check-s3
-project.cluster-application.database-import.check-server
-project.cluster-application.database-import.discard
-project.cluster-application.database-import.start
-project.cluster-application.database-import.uploaded
 project.cluster-application.domains.dns-records
 project.cluster-application.files
 project.cluster-application.files.chmod
@@ -126,4 +111,3 @@ settings.advanced.flux-url
 settings.advanced.nodes
 settings.node-trust
 settings.node-trust.step
-upload.cluster-database

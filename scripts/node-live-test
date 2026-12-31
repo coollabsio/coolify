@@ -537,7 +537,7 @@ def database_engines(test):
 
 @scenario
 def database_backup(test):
-    """PostgreSQL dump to S3, restore through /imports; needs S3_STORAGE (UUID of a team S3 storage that the Nodes can reach)"""
+    """PostgreSQL dump to S3, restore of it, deletion of the run; needs S3_STORAGE (UUID of a team S3 storage that the Nodes can reach)"""
     s3 = os.environ.get("S3_STORAGE")
     if not s3:
         raise Skipped("set S3_STORAGE to the UUID of an S3 storage of the team that the Nodes can reach")
@@ -558,22 +558,19 @@ def database_backup(test):
         return latest if latest["status"] == "success" else None
 
     execution = wait(f"the backup of {db.name} succeeds", execution_done, TIMEOUT, 3)
-    path = execution.get("filename")
-    check(path, f"the backup execution of {db.name} has no filename: {execution}")
-    status, queued = db.api.call("POST", db.path + "/imports",
-                                 {"source": "s3", "s3_storage_uuid": s3, "path": path})
-    check(status == 202, f"the import of {db.name}: {status} {str(queued)[:300]}")
-    import_id = queued.get("id")
-    check(import_id, f"the import of {db.name} has no id: {queued}")
+    run = f"{db.path}/backups/{backup['uuid']}/executions/{execution['uuid']}"
+    status, queued = db.api.call("POST", run + "/restore")
+    check(status == 202, f"the restore of {db.name}: {status} {str(queued)[:300]}")
 
-    def import_done():
-        state = db.api.ok("GET", f"{db.path}/imports/{import_id}")
+    def restored():
+        state = db.api.ok("GET", run + "/restore")
         if state["status"] == "failed":
-            raise Failed(f"the import of {db.name} failed: {state.get('error')}")
-        return state if state["status"] == "succeeded" else None
+            raise Failed(f"the restore of {db.name} failed: {state.get('error')}")
+        return state["status"] == "succeeded"
 
-    state = wait(f"the import of {db.name} succeeds", import_done, TIMEOUT, 3)
-    check(state.get("source") == "s3", f"the import of {db.name} has another source: {state}")
+    wait(f"the restore of {db.name} succeeds", restored, TIMEOUT, 3)
+    db.api.ok("DELETE", run, {"delete_s3": True})
+    check(db.api.ok("GET", f"{db.path}/backups/{backup['uuid']}/executions") == [], "the deleted backup execution is still in the list")
 
 
 @scenario

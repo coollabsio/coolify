@@ -246,7 +246,8 @@ func finish(u *apiwrite.Unit, id int64, to string, columns *apiwrite.Map) error 
 		return err
 	}
 	next := request{workload: *operation.NodeWorkloadID, revision: &revision, pull: apiwrite.String(pending.Get("pull_policy")), group: apiwrite.String(pending.Get("notification_group"))}
-	if user := apiwrite.Int(pending.Get("requested_by")); user > 0 {
+	if pending.Get("requested_by") != nil { // The root user has the ID 0.
+		user := apiwrite.Int(pending.Get("requested_by"))
 		next.requester = &user
 	}
 	err = u.Savepoint(func() error {

@@ -228,6 +228,7 @@ func (p *page) menu() (groups, search []inertia.Props) {
 		}),
 		inertia.P("group", automation, "items", []inertia.Props{
 			item(automation, webhooksRoute, "Webhooks", "webhook", p.route == webhooksRoute),
+			item(automation, backupsRoute, "Backups", "database", p.route == backupsRoute || p.route == backupRoute),
 		}),
 		inertia.P("group", "Operations", "items", []inertia.Props{
 			item("Operations", limitsRoute, "Resource Limits", "cpu", p.route == limitsRoute,
@@ -240,7 +241,7 @@ func (p *page) menu() (groups, search []inertia.Props) {
 	return groups, search
 }
 
-// databaseMenu is the menu of a cluster database. Backups is left out until its section exists here.
+// databaseMenu is the menu of a cluster database.
 func (p *page) databaseMenu() (groups, search []inertia.Props) {
 	add := func(label, breadcrumb, href string) {
 		search = append(search, inertia.P("label", label, "breadcrumb", breadcrumb, "search_text", label+" "+breadcrumb, "href", p.URL(href), "navigate", true))
@@ -271,6 +272,7 @@ func (p *page) databaseMenu() (groups, search []inertia.Props) {
 		}),
 		inertia.P("group", "Automation", "items", []inertia.Props{
 			item("Automation", webhooksRoute, "Webhooks", "webhook", p.route == webhooksRoute),
+			item("Automation", backupsRoute, "Backups", "database", p.route == backupsRoute || p.route == backupRoute),
 		}),
 		inertia.P("group", "Operations", "items", []inertia.Props{
 			item("Operations", limitsRoute, "Resource Limits", "cpu", p.route == limitsRoute,

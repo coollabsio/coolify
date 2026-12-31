@@ -35,6 +35,9 @@ const (
 	limitsRoute      = "project.cluster-application.resource-limits"
 	advancedRoute    = "project.cluster-application.advanced"
 	webhooksRoute    = "project.cluster-application.webhooks"
+	backupsRoute     = "project.cluster-application.backups"
+	backupRoute      = "project.cluster-application.backup.show"
+	importRoute      = "project.cluster-application.database-import."
 )
 
 // page is one request for an application, in the transaction that loaded it.
@@ -167,6 +170,8 @@ var sections = map[string]section{
 	limitsRoute:      {"Resource Limits", "ClusterResourceLimits", (*page).resources},
 	advancedRoute:    {"Advanced", "ClusterAdvanced", (*page).advanced},
 	webhooksRoute:    {"Webhooks", "Webhooks", (*page).webhooks},
+	backupsRoute:     {"Backups", "ClusterBackups", (*page).backups},
+	backupRoute:      {"Backups", "ClusterBackups", (*page).backups},
 }
 
 // shown is the section of the route, with the database General page and the pages that a database does not have.

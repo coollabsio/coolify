@@ -5260,6 +5260,16 @@
                         }
                     ],
                     [
+                        "delete_volume_backup_execution",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-applications/{uuid}/volume-backups/{backup_uuid}/executions/{execution_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete one finished run of a volume backup schedule (data: delete_s3=true also deletes its file in S3)"
+                        }
+                    ],
+                    [
                         "list_files",
                         {
                             "method": "GET",
@@ -5338,7 +5348,11 @@
                     ],
                     [
                         "backup_uuid",
-                        "Volume backup schedule UUID for update_volume_backup, delete_volume_backup, run_volume_backup and list_volume_backup_executions."
+                        "Volume backup schedule UUID for update_volume_backup, delete_volume_backup, run_volume_backup and list_volume_backup_executions, and for delete_volume_backup_execution."
+                    ],
+                    [
+                        "execution_uuid",
+                        "UUID of the backup run for delete_volume_backup_execution."
                     ]
                 ],
                 "data": "Request body, same fields as the REST API. Target fields of every create action: project_uuid, environment_uuid or environment_name, cluster_uuid or server_uuid, name, description, instant_deploy. create_docker_image: docker_registry_image_name, docker_registry_image_tag. Git create actions: git_repository (an https:// URL for a public repository, owner/name for a Git App), git_branch, build_pack (railpack | static | dockerfile), base_directory, dockerfile_location, publish_directory. Request body for update_domains: domains (a list of URLs, which replaces the old list), force_https, www_redirect (both | www | non-www), permanent_redirect, and the options is_http_basic_auth_enabled, http_basic_auth_username, http_basic_auth_password, ingress_allowed_ips, ingress_request_headers, ingress_response_headers, is_gzip_enabled, is_stripprefix_enabled, is_sticky_session_enabled, sticky_session_cookie_name, sticky_session_max_age, is_maintenance_enabled, maintenance_page. update: name, description, internal_dns_name, docker_registry_image_name, docker_registry_image_tag, registry_credential_uuid (a registry credential of the team for the registry of the image, or null to remove it), start_command, build_pack, base_directory, dockerfile_location, publish_directory, dockerfile, git_repository, git_branch, git_commit_sha (empty builds the newest commit), git_source (public | github-app | gitlab-app | gitea-app | deploy-key), git_source_uuid, is_auto_deploy_enabled, is_auto_cancel_queued_deployments_enabled, is_auto_cancel_building_deployments_enabled, watch_paths (one glob for each line, ! excludes), is_git_submodules_enabled, is_git_lfs_enabled, is_git_shallow_clone_enabled. rollback: revision_uuid or deployment_uuid. create_env and update_env: key, value, is_literal, is_multiline, is_shown_once, is_buildtime, is_runtime, comment. update_files: file_mounts, a list of path, content and mode. delete: delete_volumes (default true). Query parameters for logs: lines, server_uuid, instance. Volume backups: create_volume_backup: volume_uuid, frequency, s3_storage_uuid. update_volume_backup: frequency, enabled, stop_during_backup, s3_storage_uuid, retention_amount_s3, retention_days_s3, retention_max_storage_s3, timeout, missing_backup_notification_days; stop_during_backup needs deploy ability; delete_s3 for delete_volume_backup."
@@ -5724,6 +5738,35 @@
                         }
                     ],
                     [
+                        "delete_backup_execution",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-databases/{uuid}/backups/{backup_uuid}/executions/{execution_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete one finished run of a dump backup schedule (data: delete_s3=true also deletes its file in S3)"
+                        }
+                    ],
+                    [
+                        "restore_backup",
+                        {
+                            "method": "POST",
+                            "path": "cluster-databases/{uuid}/backups/{backup_uuid}/executions/{execution_uuid}/restore",
+                            "ability": "deploy",
+                            "confirm": true,
+                            "description": "restore a finished dump into the running database; overwrites data; needs write and deploy ability"
+                        }
+                    ],
+                    [
+                        "get_restore",
+                        {
+                            "method": "GET",
+                            "path": "cluster-databases/{uuid}/backups/{backup_uuid}/executions/{execution_uuid}/restore",
+                            "ability": "read",
+                            "description": "the state of the last restore of this dump: queued, running, succeeded or failed"
+                        }
+                    ],
+                    [
                         "list_volume_backups",
                         {
                             "method": "GET",
@@ -5779,6 +5822,16 @@
                         }
                     ],
                     [
+                        "delete_volume_backup_execution",
+                        {
+                            "method": "DELETE",
+                            "path": "cluster-databases/{uuid}/volume-backups/{backup_uuid}/executions/{execution_uuid}",
+                            "ability": "delete",
+                            "confirm": true,
+                            "description": "delete one finished run of a volume backup schedule (data: delete_s3=true also deletes its file in S3)"
+                        }
+                    ],
+                    [
                         "create_import",
                         {
                             "method": "POST",
@@ -5821,7 +5874,11 @@
                     ],
                     [
                         "backup_uuid",
-                        "Backup schedule UUID for update_backup, delete_backup, run_backup, list_backup_executions, update_volume_backup, delete_volume_backup, run_volume_backup and list_volume_backup_executions."
+                        "Backup schedule UUID for update_backup, delete_backup, run_backup, list_backup_executions, update_volume_backup, delete_volume_backup, run_volume_backup and list_volume_backup_executions, and for delete_backup_execution, restore_backup, get_restore and delete_volume_backup_execution."
+                    ],
+                    [
+                        "execution_uuid",
+                        "UUID of the backup run for delete_backup_execution, restore_backup, get_restore and delete_volume_backup_execution."
                     ],
                     [
                         "import_id",

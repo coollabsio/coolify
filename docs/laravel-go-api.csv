@@ -126,6 +126,7 @@ PATCH,/api/v1/cluster-applications/{uuid}/volume-backups/{backup_uuid},ClusterVo
 DELETE,/api/v1/cluster-applications/{uuid}/volume-backups/{backup_uuid},ClusterVolumesController::deleteBackup,304,yes,PHP,domain review,delete
 POST,/api/v1/cluster-applications/{uuid}/volume-backups/{backup_uuid}/run,ClusterVolumesController::runBackup,305,yes,PHP,domain review,write and deploy
 GET,/api/v1/cluster-applications/{uuid}/volume-backups/{backup_uuid}/executions,ClusterVolumesController::backupExecutions,306,yes,PHP,domain review,read
+DELETE,/api/v1/cluster-applications/{uuid}/volume-backups/{backup_uuid}/executions/{execution_uuid},clusterapplications.DeleteVolumeBackupRun,,yes,Go,domain review,delete
 GET,/api/v1/cluster-databases,ClusterDatabasesController::index,232,yes,PHP,domain review,read
 POST,/api/v1/cluster-databases/{engine},ClusterDatabasesController::store,234,yes,PHP,domain review,write
 GET,/api/v1/cluster-databases/{uuid},ClusterDatabasesController::show,233,yes,PHP,domain review,read
@@ -160,12 +161,16 @@ PATCH,/api/v1/cluster-databases/{uuid}/backups/{backup_uuid},ClusterDatabasesCon
 DELETE,/api/v1/cluster-databases/{uuid}/backups/{backup_uuid},ClusterDatabasesController::deleteBackup,245,yes,PHP,domain review,delete
 POST,/api/v1/cluster-databases/{uuid}/backups/{backup_uuid}/run,ClusterDatabasesController::runBackup,246,yes,PHP,domain review,write and deploy
 GET,/api/v1/cluster-databases/{uuid}/backups/{backup_uuid}/executions,ClusterDatabasesController::backupExecutions,247,yes,PHP,domain review,read
+DELETE,/api/v1/cluster-databases/{uuid}/backups/{backup_uuid}/executions/{execution_uuid},clusterapplications.DeleteDatabaseBackupRun,,yes,Go,domain review,delete
+GET,/api/v1/cluster-databases/{uuid}/backups/{backup_uuid}/executions/{execution_uuid}/restore,clusterapplications.ShowDatabaseRestore,,yes,Go,domain review,read
+POST,/api/v1/cluster-databases/{uuid}/backups/{backup_uuid}/executions/{execution_uuid}/restore,clusterapplications.RestoreDatabaseBackup,,yes,Go,domain review,write and deploy
 GET,/api/v1/cluster-databases/{uuid}/volume-backups,ClusterVolumesController::listBackups,301,yes,PHP,domain review,read
 POST,/api/v1/cluster-databases/{uuid}/volume-backups,ClusterVolumesController::createBackup,302,yes,PHP,domain review,write
 PATCH,/api/v1/cluster-databases/{uuid}/volume-backups/{backup_uuid},ClusterVolumesController::updateBackup,303,yes,PHP,domain review,write
 DELETE,/api/v1/cluster-databases/{uuid}/volume-backups/{backup_uuid},ClusterVolumesController::deleteBackup,304,yes,PHP,domain review,delete
 POST,/api/v1/cluster-databases/{uuid}/volume-backups/{backup_uuid}/run,ClusterVolumesController::runBackup,305,yes,PHP,domain review,write and deploy
 GET,/api/v1/cluster-databases/{uuid}/volume-backups/{backup_uuid}/executions,ClusterVolumesController::backupExecutions,306,yes,PHP,domain review,read
+DELETE,/api/v1/cluster-databases/{uuid}/volume-backups/{backup_uuid}/executions/{execution_uuid},clusterapplications.DeleteVolumeBackupRun,,yes,Go,domain review,delete
 GET,/api/v1/clusters,ClustersController::index,327,yes,PHP,domain review,read
 POST,/api/v1/clusters,ClustersController::store,329,yes,PHP,domain review,write
 GET,/api/v1/clusters/{uuid},ClustersController::show,328,yes,PHP,domain review,read
