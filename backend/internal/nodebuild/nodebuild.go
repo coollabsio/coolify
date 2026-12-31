@@ -237,9 +237,6 @@ func StartPreview(ctx context.Context, s *apiwrite.Service, id int64, commit str
 				return nil, err
 			}
 		}
-		if ref := text(w.PullRequestRef); ref != "" {
-			values.Set("git_branch", ref) // The git_branch of a preview is the base branch.
-		}
 		values.Set("commit_sha", optional(commit))
 		values.Set("requested_by_user_id", requester)
 		return values, nil
@@ -342,7 +339,14 @@ func sourceValues(w *models.NodeWorkload) (*apiwrite.Map, error) {
 	case w.SourceType == Inline && text(w.Dockerfile) == "":
 		return nil, refuse("This application has no Dockerfile to build.")
 	}
-	return apiwrite.M("source_type", w.SourceType, "git_repository", w.GitRepository, "git_branch", w.GitBranch, "commit_sha", w.GitCommitSha,
+	branch, commit := w.GitBranch, w.GitCommitSha
+	if w.PreviewOfID != nil { // Its git_branch is the base branch, and it has no pinned commit.
+		commit = nil
+		if text(w.PullRequestRef) != "" {
+			branch = w.PullRequestRef
+		}
+	}
+	return apiwrite.M("source_type", w.SourceType, "git_repository", w.GitRepository, "git_branch", branch, "commit_sha", commit,
 		"base_directory", w.BaseDirectory, "dockerfile_location", w.DockerfileLocation, "dockerfile", w.Dockerfile), nil
 }
 

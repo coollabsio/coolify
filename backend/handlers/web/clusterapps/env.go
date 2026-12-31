@@ -80,7 +80,7 @@ type envTable struct {
 	filters             []string
 	services            []string
 	page, perPage       int
-	variables           []*models.EnvironmentVariable
+	variables, previews []*models.EnvironmentVariable
 	canView             bool
 	owner               *envvars.Owner
 }
@@ -108,6 +108,11 @@ func (p *page) envTable(prefix string) (*envTable, error) {
 	if t.variables, err = t.owner.List(false); err != nil {
 		return nil, err
 	}
+	if nodepreview.CanHavePreviews(p.workload) {
+		if t.previews, err = t.owner.List(true); err != nil {
+			return nil, err
+		}
+	}
 	if t.canView, err = p.may(clusternode.ReadSensitive); err != nil {
 		return nil, err
 	}
@@ -122,11 +127,28 @@ func (t *envTable) reallyRequired(variable *models.EnvironmentVariable) (bool, e
 	return value == nil || *value == "", err
 }
 
+// rows are the variables of the table: production before preview.
 func (t *envTable) rows() ([]*models.EnvironmentVariable, error) {
-	if t.scope == "preview" {
-		return nil, nil
+	list := []*models.EnvironmentVariable{}
+	if t.scope != "preview" {
+		rows, err := t.sorted(t.variables)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, rows...)
 	}
-	all := slices.Clone(t.variables)
+	if t.scope != "production" {
+		rows, err := t.sorted(t.previews)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, rows...)
+	}
+	return list, nil
+}
+
+func (t *envTable) sorted(variables []*models.EnvironmentVariable) ([]*models.EnvironmentVariable, error) {
+	all := slices.Clone(variables)
 	magic := map[int64]bool{}
 	missing := map[int64]bool{}
 	for _, variable := range all {
@@ -241,7 +263,7 @@ func (p *page) envRow(t *envTable, variable *models.EnvironmentVariable, canMana
 	}
 	return inertia.P(
 		"id", variable.ID, "key", variable.Key, "comment", variable.Comment,
-		"isPreview", false, "isMultiline", variable.IsMultiline, "isLiteral", variable.IsLiteral,
+		"isPreview", variable.IsPreview, "isMultiline", variable.IsMultiline, "isLiteral", variable.IsLiteral,
 		"isRuntime", variable.IsRuntime, "isBuildtime", variable.IsBuildtime,
 		"isRequired", variable.IsRequired, "isReallyRequired", required, "isLocked", variable.IsShownOnce, "isMagic", isMagic,
 		"isRedisCredential", false, "isValueHidden", !t.canView,
@@ -286,8 +308,8 @@ func (p *page) envAutocomplete() (inertia.Props, error) {
 			"environment", environmentURL, "server", p.Path("shared-variables.server.index"), "default", p.Path("shared-variables.index"))), nil
 }
 
-func (p *page) envDevText(t *envTable) (string, error) {
-	list := slices.Clone(t.variables)
+func (p *page) envDevText(t *envTable, variables []*models.EnvironmentVariable) (string, error) {
+	list := slices.Clone(variables)
 	slices.SortStableFunc(list, func(a, b *models.EnvironmentVariable) int {
 		missing := func(v *models.EnvironmentVariable) int {
 			if v.IsRequired && v.Value == nil {
@@ -371,7 +393,11 @@ func (p *page) envPanel(prefix string) (inertia.Props, error) {
 			if err != nil {
 				return nil, err
 			}
-			pageRows = append(pageRows, inertia.P("kind", "managed", "scope", "production", "env", row))
+			scope := "production"
+			if variable.IsPreview {
+				scope = "preview"
+			}
+			pageRows = append(pageRows, inertia.P("kind", "managed", "scope", scope, "env", row))
 		}
 	}
 	from, to := 0, 0
@@ -379,14 +405,21 @@ func (p *page) envPanel(prefix string) (inertia.Props, error) {
 		from = start + 1
 		to = end
 	}
+	withPreviews := nodepreview.CanHavePreviews(p.workload)
 	view, devView := "normal", any(nil)
 	if canManage && p.query.Get(prefix+"view") == "dev" {
 		view = "dev"
-		text, err := p.envDevText(t)
+		text, err := p.envDevText(t, t.variables)
 		if err != nil {
 			return nil, err
 		}
-		devView = inertia.P("variables", text, "variablesPreview", nil)
+		var previewText any
+		if withPreviews {
+			if previewText, err = p.envDevText(t, t.previews); err != nil {
+				return nil, err
+			}
+		}
+		devView = inertia.P("variables", text, "variablesPreview", previewText)
 	}
 	autocomplete, err := p.envAutocomplete()
 	if err != nil {
@@ -397,7 +430,7 @@ func (p *page) envPanel(prefix string) (inertia.Props, error) {
 	}
 	return inertia.P(
 		"canManage", canManage, "canUpdate", canManage, "isApplication", false, "isClusterWorkload", true, "queryPrefix", prefix,
-		"isDockerCompose", false, "showPreview", false, "canLeavePreviewValueEmpty", false,
+		"isDockerCompose", false, "showPreview", withPreviews, "canLeavePreviewValueEmpty", false,
 		"settings", inertia.P("isEnvSortingEnabled", p.workload.IsEnvSortingEnabled, "useBuildSecrets", false,
 			"includeCoolifyDefaultVariables", p.workload.IncludeCoolifyDefaultVariables, "hasLogRedactionSetting", true,
 			"redactAllEnvValuesInLogs", p.workload.RedactAllEnvValuesInLogs),
@@ -495,7 +528,8 @@ var AddEnv = envMutation(func(p *page, in apiwrite.Input) (*webauth.Response, er
 	if err != nil {
 		return nil, err
 	}
-	variables, err := owner.List(false)
+	preview := in.Boolean("is_preview", false) && nodepreview.CanHavePreviews(p.workload)
+	variables, err := owner.List(preview)
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +541,7 @@ var AddEnv = envMutation(func(p *page, in apiwrite.Input) (*webauth.Response, er
 	}
 	attributes := apiwrite.M(
 		"key", in.Text("key"), "value", in.Get("value"), "is_multiline", in.Boolean("is_multiline", false), "is_literal", in.Boolean("is_literal", false),
-		"is_runtime", in.Boolean("is_runtime", true), "is_buildtime", in.Boolean("is_buildtime", true), "is_preview", false,
+		"is_runtime", in.Boolean("is_runtime", true), "is_buildtime", in.Boolean("is_buildtime", true), "is_preview", preview,
 		"is_shown_once", false, "comment", in.Get("comment"), "order", order+1,
 	)
 	if _, err := owner.Create(attributes); errors.Is(err, envvars.ErrExists) {
@@ -542,13 +576,40 @@ var saveEnvBulk = envMutation(func(p *page, in apiwrite.Input) (*webauth.Respons
 	if err != nil {
 		return envRefused(p, err.Error())
 	}
+	withPreviews := nodepreview.CanHavePreviews(p.workload)
+	var previewLines []envvars.Line
+	if withPreviews {
+		if previewLines, err = envvars.ParseDevView(in.Text("variablesPreview"), false); err != nil {
+			return envRefused(p, "Preview deployments: "+err.Error())
+		}
+	}
 	owner, err := workload.Variables(p.unit, p.workload)
 	if err != nil {
 		return nil, err
 	}
-	stored, err := owner.List(false)
+	changed, err := p.syncVariables(owner, lines, false)
 	if err != nil {
 		return nil, err
+	}
+	if withPreviews {
+		previewsChanged, err := p.syncVariables(owner, previewLines, true)
+		if err != nil {
+			return nil, err
+		}
+		changed = changed || previewsChanged
+	}
+	toasts := []resources.Toast{}
+	if changed {
+		toasts = append(toasts, resourcepage.Success("Environment variables updated."))
+	}
+	return resources.Toasts(p.Context, inertia.P("saved", true), toasts...)
+})
+
+// syncVariables makes the stored variables equal to the lines of the developer view.
+func (p *page) syncVariables(owner *envvars.Owner, lines []envvars.Line, preview bool) (bool, error) {
+	stored, err := owner.List(preview)
+	if err != nil {
+		return false, err
 	}
 	changed := false
 	known := map[string]bool{}
@@ -557,7 +618,7 @@ var saveEnvBulk = envMutation(func(p *page, in apiwrite.Input) (*webauth.Respons
 		if line < 0 {
 			if !hasPrefix(variable.Key, protected) {
 				if err := owner.Delete(variable); err != nil {
-					return nil, err
+					return false, err
 				}
 				changed = true
 			}
@@ -566,7 +627,7 @@ var saveEnvBulk = envMutation(func(p *page, in apiwrite.Input) (*webauth.Respons
 		known[variable.Key] = true
 		value, err := envvars.Value(p.unit, variable)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 		attributes := apiwrite.M("order", line+1)
 		// The text has only a placeholder for the other values.
@@ -583,14 +644,14 @@ var saveEnvBulk = envMutation(func(p *page, in apiwrite.Input) (*webauth.Respons
 		}
 		record, err := owner.Edit(variable)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 		if err := record.Fill(attributes); err != nil {
-			return nil, err
+			return false, err
 		}
 		changed = changed || len(slices.DeleteFunc(record.Dirty(), func(field string) bool { return field == "order" })) > 0
 		if err := owner.Save(record); err != nil {
-			return nil, err
+			return false, err
 		}
 	}
 	for i, line := range lines {
@@ -598,7 +659,7 @@ var saveEnvBulk = envMutation(func(p *page, in apiwrite.Input) (*webauth.Respons
 			continue
 		}
 		known[line.Key], changed = true, true
-		attributes := apiwrite.M("key", line.Key, "value", line.Value, "comment", nil, "is_multiline", false, "is_preview", false, "order", i+1)
+		attributes := apiwrite.M("key", line.Key, "value", line.Value, "comment", nil, "is_multiline", false, "is_preview", preview, "order", i+1)
 		if line.Comment != nil {
 			attributes.Set("comment", *line.Comment)
 		}
@@ -606,15 +667,11 @@ var saveEnvBulk = envMutation(func(p *page, in apiwrite.Input) (*webauth.Respons
 			attributes.Set(field, line.Settings.Get(field))
 		}
 		if _, err := owner.Create(attributes); err != nil {
-			return nil, err
+			return false, err
 		}
 	}
-	toasts := []resources.Toast{}
-	if changed {
-		toasts = append(toasts, resourcepage.Success("Environment variables updated."))
-	}
-	return resources.Toasts(p.Context, inertia.P("saved", true), toasts...)
-})
+	return changed, nil
+}
 
 // SaveEnvAvailability is EnvironmentVariableController::availability().
 var SaveEnvAvailability = envMutation(func(p *page, in apiwrite.Input) (*webauth.Response, error) {
@@ -643,6 +700,13 @@ var SaveEnvAvailability = envMutation(func(p *page, in apiwrite.Input) (*webauth
 	variables, err := owner.List(false)
 	if err != nil {
 		return nil, err
+	}
+	if nodepreview.CanHavePreviews(p.workload) {
+		previews, err := owner.List(true)
+		if err != nil {
+			return nil, err
+		}
+		variables = append(variables, previews...)
 	}
 	updated := 0
 	for _, variable := range variables {
