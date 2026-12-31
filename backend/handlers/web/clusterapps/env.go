@@ -377,7 +377,7 @@ func (p *page) environmentVariables() (inertia.Props, error) {
 	link := func(action string) string {
 		return p.link("project.cluster-application.environment-variables." + action)
 	}
-	return inertia.P(
+	return inertia.P("kind", "workload", "panel", inertia.P(
 		"canManage", canManage, "canUpdate", canManage, "isApplication", false, "isClusterWorkload", true, "queryPrefix", "env_",
 		"isDockerCompose", false, "showPreview", false, "canLeavePreviewValueEmpty", false,
 		"settings", inertia.P("isEnvSortingEnabled", p.workload.IsEnvSortingEnabled, "useBuildSecrets", false,
@@ -389,7 +389,7 @@ func (p *page) environmentVariables() (inertia.Props, error) {
 			"perPage", t.perPage, "from", from, "to", to, "rows", pageRows),
 		"autocomplete", autocomplete, "problematicVariables", problematicVariables, "secretManager", nil,
 		"urls", inertia.P("settings", link("settings"), "add", link("add"), "bulk", link("bulk"), "availability", link("availability")),
-	), nil
+	)), nil
 }
 
 // envMutation wraps a cluster application environment action that requires manageEnvironment (Write).

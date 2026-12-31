@@ -99,7 +99,7 @@ func UpdateFiles(c *apiwrite.Call) (*apiwrite.Response, error) {
 			input := apiwrite.Input{Map: item}
 			if itemErrs := input.Validate(apiwrite.APIMessages(nil),
 				apiwrite.F("path", "required|string|max:4096"),
-				apiwrite.F("content", "present|string|max:1048576"),
+				apiwrite.F("content", "present|nullable|string|max:1048576"),
 				apiwrite.F("mode", "sometimes|nullable|string", `regex:/\A0?[0-7]{3}\z/`),
 			); itemErrs.Any() {
 				itemErrs.All(func(field, message string) {

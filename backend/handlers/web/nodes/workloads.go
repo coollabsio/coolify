@@ -33,8 +33,7 @@ func Workloads(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func workloadRows(c *webauth.Context, node *models.Node, canUpdate bool) ([]inertia.Props, error) {
-	list, err := models.Select[models.NodeWorkload](c, `SELECT DISTINCT w.* FROM node_workloads w JOIN node_workload_nodes p ON p.node_workload_id=w.id
- WHERE p.node_id=$1 AND w.team_id=$2 ORDER BY w.name, w.id`, node.ID, node.TeamID)
+	list, err := models.ListOwned[models.NodeWorkload](c, node.TeamID, "name, id", "id IN (SELECT node_workload_id FROM node_workload_nodes WHERE node_id=$2)", node.ID)
 	if err != nil {
 		return nil, err
 	}

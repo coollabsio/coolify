@@ -132,7 +132,7 @@ func ValidateHealthCheck(in apiwrite.Input) (*apiwrite.Map, *apiwrite.Errors) {
 		}
 		values.Set(name, value)
 	}
-	return values, nil
+	return values, errs
 }
 
 // SaveHealthCheck is SaveResourceHealthCheck::handle(). The caller authorized update and validated the fields.

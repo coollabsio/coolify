@@ -151,14 +151,16 @@ func (c *Call) merge(fields *Map) (Input, error) {
 // transfer and coolify.json. See AppServiceProvider::configureServerTransferImport().
 var keepsText = regexp.MustCompile(`(?s)^api/v1/(servers/import|environments/.*/config/.*|config/.*)$`)
 
-// clean applies TrimStrings, with its $except list, and ConvertEmptyStringsToNull.
+// clean applies TrimStrings, with its $except list, and ConvertEmptyStringsToNull. The content of a mounted file stays exact.
 func clean(path string, value any) any {
 	switch v := value.(type) {
 	case string:
 		switch path {
 		case "current_password", "password", "password_confirmation", "value":
 		default:
-			if !strings.HasPrefix(path, "data.") || !strings.HasSuffix(path, ".value") {
+			variable := strings.HasPrefix(path, "data.") && strings.HasSuffix(path, ".value")
+			file := strings.HasPrefix(path, "file_mounts.") && strings.HasSuffix(path, ".content")
+			if !variable && !file {
 				v = phpvalue.StrTrim(v)
 			}
 		}

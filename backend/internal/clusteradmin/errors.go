@@ -2,11 +2,7 @@
 // the cluster, and queues the network work. The callers check the access of the user or the token.
 package clusteradmin
 
-import (
-	"fmt"
-
-	"app/internal/apiwrite"
-)
+import "app/internal/apiwrite"
 
 // FieldError is one message of a form field, with the snake_case field name of the actions.
 type FieldError struct{ Field, Message string }
@@ -27,8 +23,6 @@ func (e *Invalid) Error() string {
 type Refusal string
 
 func (r Refusal) Error() string { return string(r) }
-
-func refuse(format string, args ...any) error { return Refusal(fmt.Sprintf(format, args...)) }
 
 func invalidField(field, message string) error {
 	return &Invalid{Errors: []FieldError{{field, message}}}

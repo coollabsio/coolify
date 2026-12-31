@@ -29,8 +29,6 @@ const defaultImage = "ghcr.io/coollabsio/sentinel-host:1.2.7@sha256:bec26825cacd
 // connectTime is the time for Sentinel to connect after its installation.
 const connectTime = 2 * time.Minute
 
-const defaultVersion = "1.2.7"
-
 var (
 	validToken = regexp.MustCompile(`\A[a-zA-Z0-9._\-+=/]+\z`)
 	validImage = regexp.MustCompile(`\A[a-zA-Z0-9][a-zA-Z0-9._:/-]*(@sha256:[a-f0-9]{64})?\z`)
@@ -39,8 +37,14 @@ var (
 // SentinelImage is the image that InstallSentinel installs.
 func SentinelImage() string { return cmp.Or(os.Getenv("SENTINEL_HOST_IMAGE"), defaultImage) }
 
-// SentinelVersion is the version that the binary of SentinelImage reports.
-func SentinelVersion() string { return cmp.Or(os.Getenv("SENTINEL_HOST_VERSION"), defaultVersion) }
+// SentinelVersion is the version that the binary of SentinelImage reports. Another image without SENTINEL_HOST_VERSION has it in its tag.
+func SentinelVersion() string {
+	if version := os.Getenv("SENTINEL_HOST_VERSION"); version != "" {
+		return version
+	}
+	name, _, _ := strings.Cut(SentinelImage(), "@")
+	return name[strings.LastIndex(name, ":")+1:]
+}
 
 // trustBundle returns the CA certificates that the Node must trust, with their version. During a rotation, these are two.
 func TrustBundle(ctx context.Context) (version int64, certificates string, err error) {

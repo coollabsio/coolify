@@ -51,7 +51,7 @@ func ResourceInput(input *apiwrite.Map) (*apiwrite.Map, *apiwrite.Errors) {
 	if memoryReservation != nil {
 		resources.Set("memory_reservation_bytes", apiwrite.Int(memoryReservation)*mib)
 	}
-	return resources, nil
+	return resources, errs
 }
 
 // ResourceForm is UpdateNodeWorkloadResources::toInput() for the form.

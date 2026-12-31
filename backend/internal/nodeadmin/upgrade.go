@@ -99,6 +99,7 @@ func Job(operation int64) handoff.Job {
 
 // Upgrade runs a queued upgrade operation to a final state.
 func Upgrade(ctx context.Context, s *apiwrite.Service, link nodelink.Link, operationID int64) error {
+	ctx = s.Context(ctx)
 	var operation *models.NodeOperation
 	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
 		var err error
@@ -311,6 +312,7 @@ func ClusterVersionFailedRecently(ctx context.Context, clusterID int64, version 
 
 // UpgradeCluster upgrades the Nodes of a cluster one at a time and stops at the first failure.
 func UpgradeCluster(ctx context.Context, s *apiwrite.Service, link nodelink.Link, clusterID int64, userID *int64) error {
+	ctx = s.Context(ctx)
 	var cluster *models.NodeCluster
 	allowed := true
 	err := s.InTx(ctx, func(u *apiwrite.Unit) error {

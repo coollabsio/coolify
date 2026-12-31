@@ -2,7 +2,9 @@ package clusterapps
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/url"
 	"slices"
 	"strings"
@@ -283,6 +285,18 @@ func saveMounts(p *page, mounts []*apiwrite.Map) error {
 	return err
 }
 
+// exactContent is the content as the browser sent it. The input has no spaces and line breaks at its ends.
+func exactContent(p *page) string {
+	var body struct {
+		Content string `json:"content"`
+	}
+	raw, err := io.ReadAll(p.R.Body)
+	if err != nil || json.Unmarshal(raw, &body) != nil {
+		return p.Input.String("content")
+	}
+	return body.Content
+}
+
 var AddFile = answered(clusternode.Write, true, func(p *page, in apiwrite.Input) (*string, error) {
 	if errs := in.Validate(nil, apiwrite.F("path", "nullable|string"), apiwrite.F("content", "nullable|string"), apiwrite.F("mode", "nullable|string")); errs.Any() {
 		return nil, webauth.Errors(errs)
@@ -292,7 +306,7 @@ var AddFile = answered(clusternode.Write, true, func(p *page, in apiwrite.Input)
 		return nil, err
 	}
 	mounts := mountsFromRows(rows)
-	mounts = append(mounts, apiwrite.M("path", in.Text("path"), "content", in.Text("content"), "mode", in.Text("mode")))
+	mounts = append(mounts, apiwrite.M("path", in.Text("path"), "content", exactContent(p), "mode", in.Text("mode")))
 	if err := saveMounts(p, mounts); err != nil {
 		return nil, err
 	}
@@ -313,7 +327,7 @@ var SaveFile = answered(clusternode.Write, true, func(p *page, in apiwrite.Input
 	for _, row := range rows {
 		if row.Key == in.Text("key") {
 			found = true
-			mounts = append(mounts, apiwrite.M("path", in.Text("path"), "content", in.Text("content"), "mode", in.Text("mode")))
+			mounts = append(mounts, apiwrite.M("path", in.Text("path"), "content", exactContent(p), "mode", in.Text("mode")))
 			continue
 		}
 		mounts = append(mounts, apiwrite.M("path", row.Path, "content", row.Content, "mode", row.Mode))
