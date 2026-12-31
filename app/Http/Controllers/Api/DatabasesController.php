@@ -607,8 +607,8 @@ class DatabasesController extends Controller
                         'description' => ['type' => 'string', 'description' => 'Description of the database'],
                         'image' => ['type' => 'string', 'description' => 'Docker Image of the database'],
                         'is_public' => ['type' => 'boolean', 'description' => 'Is the database public? Changing it starts or stops the database proxy, so it needs a token with the deploy permission.'],
-                        'public_port' => ['type' => 'integer', 'description' => 'Public port of the database (1024-65535)'],
-                        'public_port_timeout' => ['type' => 'integer', 'description' => 'Public port timeout in seconds (default: 3600)'],
+                        'public_port' => ['type' => 'integer', 'description' => 'Public port of the database (1024-65535). A change while the database is public restarts the database proxy, so it needs a token with the deploy permission.'],
+                        'public_port_timeout' => ['type' => 'integer', 'description' => 'Public port timeout in seconds (default: 3600). A change while the database is public restarts the database proxy, so it needs a token with the deploy permission.'],
                         'limits_memory' => ['type' => 'string', 'description' => 'Memory limit of the database'],
                         'limits_memory_swap' => ['type' => 'string', 'description' => 'Memory swap limit of the database'],
                         'limits_memory_swappiness' => ['type' => 'integer', 'description' => 'Memory swappiness of the database'],
@@ -677,7 +677,7 @@ class DatabasesController extends Controller
             ),
             new OA\Response(
                 response: 403,
-                description: 'The token needs the deploy permission to change is_public or to use instant_deploy.',
+                description: 'The token needs the deploy permission to change is_public, to change public_port or public_port_timeout of a public database, or to use instant_deploy.',
             ),
             new OA\Response(
                 response: 404,
@@ -757,11 +757,10 @@ class DatabasesController extends Controller
             ], 422);
         }
 
-        if ($request->has('is_public') && (bool) $request->is_public !== (bool) $database->is_public) {
-            $forbidden = $this->deployAbilityForbiddenResponse($request, 'Making a database public or private starts or stops its proxy on the server, so it needs a token with the deploy permission.');
-            if ($forbidden) {
-                return $forbidden;
-            }
+        $proxyChange = $this->publicProxyChange($request->all(), $database);
+        $forbidden = $this->publicProxyForbiddenResponse($request, $proxyChange, $database);
+        if ($forbidden) {
+            return $forbidden;
         }
 
         // Check the state that the update leaves behind, so a public database always keeps its port. Only a change of
@@ -1030,13 +1029,6 @@ class DatabasesController extends Controller
                 return response()->json(['message' => ResourceStartActivity::DATABASE_OPERATION_IN_PROGRESS_MESSAGE], 409);
             }
         }
-        $whatToDoWithDatabaseProxy = null;
-        if ($request->is_public === false && $database->is_public === true) {
-            $whatToDoWithDatabaseProxy = 'stop';
-        }
-        if ($request->is_public === true && $request->public_port && $database->is_public === false) {
-            $whatToDoWithDatabaseProxy = 'start';
-        }
 
         // Only update database fields, not backup configuration
         if ($redactAllEnvValuesInLogs !== null) {
@@ -1057,9 +1049,9 @@ class DatabasesController extends Controller
             );
         }
 
-        if ($whatToDoWithDatabaseProxy === 'start') {
+        if ($proxyChange === 'start') {
             StartDatabaseProxy::dispatch($database);
-        } elseif ($whatToDoWithDatabaseProxy === 'stop') {
+        } elseif ($proxyChange === 'stop') {
             StopDatabaseProxy::dispatch($database);
         }
         if ($restartReservation !== null) {
