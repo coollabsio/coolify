@@ -175,6 +175,7 @@ go run ./cmd/coolify api --port 8081
 - Go answers `503` when all large requests together need more than 256 MiB: pages, webhooks, the API and the MCP server. In PHP, each request has its own limit.
 - The realtime server accepts 500 connections from each public client address, or from each `/64` network with IPv6. It refuses more with `429`.
 - A Sentinel report changes `updated_at` of an application only when its status changes. PHP changes it with each complete report.
+- A deployment to several servers skips a server that was removed from the application after the deployment started, and writes this to its log.
 - When the database refuses a value, Go shows and stores the reason without the SQL statement.
 - Go keeps the SSH host key that it saw during a failed claim of a server.
 - Go looks up DNS records for each request. PHP keeps the answers for 60 seconds.

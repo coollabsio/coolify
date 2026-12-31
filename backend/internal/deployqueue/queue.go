@@ -40,6 +40,7 @@ type Request struct {
 	Rollback       bool
 	SkipLimits     bool // no_questions_asked: also starts when the server is busy.
 	OnlyThisServer bool
+	WhileAttached  bool // Gives ErrDetached when the application no longer uses the destination.
 	RejectBusy     bool // reject_if_server_busy
 	GitType        *string
 	ImageTag       *string // docker_registry_image_tag
@@ -142,6 +143,11 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 	}
 	if err := lockApplicationAndServer(u, app.ID, place.server); err != nil {
 		return Result{}, err
+	}
+	if r.WhileAttached {
+		if err := lockAttached(u, app.ID, place.destination); err != nil {
+			return Result{}, err
+		}
 	}
 	if refused, err := admission(u, r, commit, place.server); err != nil || refused != nil {
 		if err == nil {
@@ -304,6 +310,24 @@ func destinationOf(u *apiwrite.Unit, app *models.Application) (*apiwrite.Record,
 		return nil, err
 	}
 	return found[0], nil
+}
+
+// ErrDetached refuses a deployment to a server that was removed from the application.
+var ErrDetached = errors.New("The server was removed from the application.")
+
+// lockAttached needs the lock of the application. The removal of the server waits for its lock too, and then cancels the new
+// deployment. The destination can have become the primary one.
+func lockAttached(u *apiwrite.Unit, app, destination int64) error {
+	var id int64
+	err := u.Tx.QueryRowContext(u.Ctx, "SELECT id FROM additional_destinations WHERE application_id=$1 AND standalone_docker_id=$2 FOR UPDATE", app, destination).Scan(&id)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	primary, err := models.Exists[models.Application](u.Ctx, "id=$1 AND destination_id=$2 AND destination_type=$3", app, destination, apiwrite.ModelOf("standalone_docker").Class)
+	if err == nil && !primary {
+		err = ErrDetached
+	}
+	return err
 }
 
 // lockApplicationAndServer locks stable rows, because an empty deployment queue
