@@ -344,7 +344,8 @@
                                             <img class="h-full w-full object-contain p-2" :class="service.logo_dark && 'dark:hidden'" :src="service.logo" alt=""
                                                 x-on:error="if (!$el.dataset.cdnTried) { $el.dataset.cdnTried = 'true'; $el.src = service.logo_cdn_url; } else if (!$el.dataset.defaultTried) { $el.dataset.defaultTried = 'true'; $el.src = service.logo_default_url; }" />
                                             <template x-if="service.logo_dark">
-                                                <img class="hidden h-full w-full object-contain p-2 dark:block" :src="service.logo_dark" alt="" />
+                                                <img class="hidden h-full w-full object-contain p-2 dark:block" :src="service.logo_dark" alt=""
+                                                    x-on:error="service.logo_dark = null" />
                                             </template>
                                         </div>
                                         <div class="min-w-0 flex-1">
