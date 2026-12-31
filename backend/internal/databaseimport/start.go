@@ -125,6 +125,14 @@ func (t Target) sqliteTarget(s source) (string, error) {
 }
 
 // Start answers a request for an import. The caller found the database and checked that the user can update it.
+// auditText is the value of an optional option in the audit log.
+func auditText(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+
 // statusURL gets the ID of the import appended.
 func Start(c *apiwrite.Call, t Target, statusURL string) (*apiwrite.Response, error) {
 	s, err := parse(c)
@@ -136,7 +144,7 @@ func Start(c *apiwrite.Call, t Target, statusURL string) (*apiwrite.Response, er
 		return nil, err
 	}
 	err = c.Audit("api.database.import_started", apiwrite.M("team_id", c.P.TeamID, "database_uuid", t.Database.UUID(), "database_name", t.Database.Get("name"),
-		"source", s.kind, "replace_existing", s.replaceExisting, "keep_owners", s.keepOwners, "restore_mysql_users", s.restoreMySQLUsers, "postgres_database", s.postgresDatabase, "create_database", s.createDatabase, "activity_id", id))
+		"source", s.kind, "replace_existing", s.replaceExisting, "keep_owners", s.keepOwners, "restore_mysql_users", s.restoreMySQLUsers, "postgres_database", auditText(s.postgresDatabase), "create_database", s.createDatabase, "activity_id", id))
 	if err != nil {
 		return nil, err
 	}
