@@ -211,6 +211,9 @@ func (d *deployment) deployPullRequest() {
 	d.checkGit()
 	d.cloneRepository()
 	d.cleanupGit()
+	if d.buildPack == "dockerfile" {
+		d.ensureForkDockerfileInRepository()
+	}
 	d.validateEnvironmentVariableKeys(true)
 	if d.buildPack == "nixpacks" {
 		d.generateNixpacksConfiguration()
