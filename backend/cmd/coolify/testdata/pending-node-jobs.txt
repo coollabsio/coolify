@@ -2,8 +2,6 @@ CheckClusterMoveForwardsJob
 CleanUpNodeWorkloadMoveJob
 DeleteExpiredNodeVolumeCopiesJob
 DeleteNodePreviewCommentJob
-DeleteNodeStackJob
-DeployNodeStackJob
 DistributeFluxTrustBundleJob
 FailOverNodeJob
 MoveNodeWorkloadJob

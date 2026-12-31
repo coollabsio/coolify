@@ -86,9 +86,11 @@ use App\Jobs\CoolifyTask;
 use App\Jobs\DatabaseBackupJob;
 use App\Jobs\DatabaseStartJob;
 use App\Jobs\DeleteFileDownloadJob;
+use App\Jobs\DeleteNodeStackJob;
 use App\Jobs\DeleteNodeWorkloadJob;
 use App\Jobs\DeleteResourceJob;
 use App\Jobs\DeployDockerfileWorkloadJob;
+use App\Jobs\DeployNodeStackJob;
 use App\Jobs\DeployNodeWorkloadJob;
 use App\Jobs\DeployRailpackWorkloadJob;
 use App\Jobs\DeregisterGithubRunnerJob;
@@ -325,6 +327,8 @@ final class GoHandoff
         DeployNodeWorkloadJob::class,
         ManageNodeWorkloadJob::class,
         DeleteNodeWorkloadJob::class,
+        DeployNodeStackJob::class,
+        DeleteNodeStackJob::class,
         InspectNodeClusterNetworksJob::class,
         ReconcileNodeClusterNetworkJob::class,
         OnboardNodeJob::class,
