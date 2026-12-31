@@ -320,9 +320,6 @@ func Deletable(ctx context.Context, workload *models.NodeWorkload) error {
 
 // QueueDelete starts DeleteNodeWorkloadJob. The caller checks the level Delete.
 func QueueDelete(u *apiwrite.Unit, workload *models.NodeWorkload, requester int64, coolifyOnly, volumes bool) error {
-	if workload.NodeStackID != nil {
-		return refuse("This is a service of a stack. Remove it from the Compose file, or delete the stack.")
-	}
 	if err := Deletable(u.Ctx, workload); err != nil {
 		return err
 	}
@@ -363,12 +360,12 @@ func Delete(ctx context.Context, s *apiwrite.Service, link nodelink.Link, id int
 			return refuse("%s", strings.Join(failures, " "))
 		}
 		if volumes {
-			if err := deleteWorkloadVolumes(ctx, s, link, id, workload.TeamID, workload.Name); err != nil {
+			if err := deleteVolumes(ctx, s, link, ofWorkload, id, workload.TeamID, "The volumes of the deleted application '"+workload.Name+"'"); err != nil {
 				return err
 			}
 		}
 	}
-	if err := deleteWorkloadBackupSchedules(ctx, s, id, volumes && !coolifyOnly); err != nil {
+	if err := deleteBackupSchedules(ctx, s, ofWorkload, id, volumes && !coolifyOnly); err != nil {
 		return err
 	}
 	return deleteRecords(ctx, s, id)
@@ -493,18 +490,20 @@ func deleteRecords(ctx context.Context, s *apiwrite.Service, id int64) error {
 	})
 }
 
-// deleteWorkloadBackupSchedules removes the database and volume backup schedules of a workload. When the volumes
+// deleteBackupSchedules removes the database and volume backup schedules of a workload or a stack. When the volumes
 // are deleted too, the S3 archives go with them; otherwise only the schedules go.
-func deleteWorkloadBackupSchedules(ctx context.Context, s *apiwrite.Service, workloadID int64, deleteArchives bool) error {
+func deleteBackupSchedules(ctx context.Context, s *apiwrite.Service, owner string, id int64, deleteArchives bool) error {
 	var databases, volumes []int64
 	if err := s.InTx(ctx, func(u *apiwrite.Unit) error {
 		var err error
-		if databases, err = models.Pluck[models.ScheduledDatabaseBackup, int64](u.Ctx, "id", "id",
-			"database_type=$1 AND database_id=$2", `App\Models\NodeWorkload`, workloadID); err != nil {
-			return err
+		if owner == ofWorkload {
+			if databases, err = models.Pluck[models.ScheduledDatabaseBackup, int64](u.Ctx, "id", "id",
+				"database_type=$1 AND database_id=$2", `App\Models\NodeWorkload`, id); err != nil {
+				return err
+			}
 		}
 		if volumes, err = models.Pluck[models.ScheduledVolumeBackup, int64](u.Ctx, "id", "id",
-			"backupable_type=$1 AND backupable_id IN (SELECT id FROM node_volumes WHERE node_workload_id=$2)", `App\Models\NodeVolume`, workloadID); err != nil {
+			"backupable_type=$1 AND backupable_id IN (SELECT id FROM node_volumes WHERE "+owner+"=$2)", `App\Models\NodeVolume`, id); err != nil {
 			return err
 		}
 		return nil

@@ -9,6 +9,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/live"
 	"app/internal/nodebuild"
+	"app/internal/nodestack"
 )
 
 type buildArgs struct {
@@ -40,5 +41,5 @@ func buildStopped(ctx context.Context, d *live.Deps, raw json.RawMessage, _ erro
 }
 
 func processBuildQueue(ctx context.Context, d *live.Deps, _ json.RawMessage) error {
-	return errors.Join(nodebuild.ProcessQueue(ctx, d.Write), nodebuild.StopUnused(ctx, d.Write, clusternode.Link()))
+	return errors.Join(nodebuild.ProcessQueue(ctx, d.Write), nodebuild.StopUnused(ctx, d.Write, clusternode.Link()), nodestack.ContinueAll(ctx, d.Write))
 }

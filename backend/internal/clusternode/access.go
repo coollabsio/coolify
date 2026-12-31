@@ -49,6 +49,16 @@ func AllowsWorkload(ctx context.Context, actor Actor, level string, workload int
 	return list[0].allows(actor, level), nil
 }
 
+// AllowsStack checks a level on a Docker Compose stack of a cluster.
+func AllowsStack(ctx context.Context, actor Actor, level string, stack int64) (bool, error) {
+	list, err := models.Select[location](ctx, `SELECT COALESCE(p.uuid, '') AS project, COALESCE(e.uuid, '') AS environment, s.uuid AS resource
+FROM node_stacks s LEFT JOIN environments e ON e.id = s.environment_id LEFT JOIN projects p ON p.id = e.project_id WHERE s.id=$1`, stack)
+	if err != nil || len(list) == 0 {
+		return false, err
+	}
+	return list[0].allows(actor, level), nil
+}
+
 func (l *location) allows(actor Actor, level string) bool {
 	if l.Resource == "" {
 		return false // A preview without its parent.

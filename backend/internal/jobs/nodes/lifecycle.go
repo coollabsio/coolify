@@ -10,6 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/live"
+	"app/internal/nodestack"
 	"app/internal/workload"
 )
 
@@ -18,6 +19,7 @@ type deleteArgs struct {
 	RequestedByID         *int64 `json:"requestedById"`
 	DeleteFromCoolifyOnly bool   `json:"deleteFromCoolifyOnly"`
 	DeleteVolumes         *bool  `json:"deleteVolumes"` // Without it, also the volumes.
+	LeftStack             bool   `json:"leftStack"`     // The Compose file of its stack does not have the service any more.
 }
 
 func init() {
@@ -56,6 +58,11 @@ func deleteWorkload(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 	var args deleteArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
+	}
+	if args.LeftStack {
+		if returned, err := nodestack.HasService(ctx, d.Write, args.WorkloadID); err != nil || returned {
+			return err
+		}
 	}
 	if !args.DeleteFromCoolifyOnly {
 		active, err := workload.HasActiveOperation(ctx, d.Write, args.WorkloadID)

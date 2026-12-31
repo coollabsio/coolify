@@ -598,16 +598,33 @@ func DeleteVolumeCopy(ctx context.Context, s *apiwrite.Service, link nodelink.Li
 	})
 }
 
-// deleteWorkloadVolumes removes the data of the volumes and copies of a deleted application from their Nodes, like
-// DeleteNodeWorkloadJob::deleteVolumes(). A Node that fails keeps an orphan volume and the team is told.
-func deleteWorkloadVolumes(ctx context.Context, s *apiwrite.Service, link nodelink.Link, workloadID, teamID int64, name string) error {
+// The owners of a volume: columns of node_volumes.
+const (
+	ofWorkload = "node_workload_id"
+	ofStack    = "node_stack_id"
+)
+
+// DeleteStackVolumes deletes the backup schedules of the volumes that the services of a stack shared and, with data, also their archives
+// and their data on each server. Call it after the services are gone.
+func DeleteStackVolumes(ctx context.Context, s *apiwrite.Service, link nodelink.Link, stack *models.NodeStack, data bool) error {
+	if data {
+		if err := deleteVolumes(ctx, s, link, ofStack, stack.ID, stack.TeamID, "The shared volumes of the deleted stack '"+stack.Name+"'"); err != nil {
+			return err
+		}
+	}
+	return deleteBackupSchedules(ctx, s, ofStack, stack.ID, data)
+}
+
+// deleteVolumes removes the data of the volumes and copies of a deleted resource from their Nodes. subject starts the text for the team when
+// a server keeps one.
+func deleteVolumes(ctx context.Context, s *apiwrite.Service, link nodelink.Link, owner string, id, teamID int64, subject string) error {
 	type group struct {
 		node  *models.Node
 		names []string
 	}
 	groups := map[int64]*group{}
 	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
-		volumes, err := models.List[models.NodeVolume](u.Ctx, "id", "node_workload_id=$1", workloadID)
+		volumes, err := models.List[models.NodeVolume](u.Ctx, "id", owner+"=$1", id)
 		if err != nil {
 			return err
 		}
@@ -654,7 +671,7 @@ func deleteWorkloadVolumes(ctx context.Context, s *apiwrite.Service, link nodeli
 	if len(failures) == 0 {
 		return nil
 	}
-	message := "The volumes of the deleted application '" + name + "' could not be deleted on every server. They remain as orphan volumes on the server page. Error: " + strings.Join(failures, " ")
+	message := subject + " could not be deleted on every server. They remain as orphan volumes on the server page. Error: " + strings.Join(failures, " ")
 	return s.InTx(ctx, func(u *apiwrite.Unit) error {
 		u.Dispatch(handoff.Job{Class: `App\Notifications\Internal\GeneralNotification`, Args: handoff.Args{
 			"notifiable": handoff.Model("Team", teamID), "success": false, "message": message,

@@ -58,11 +58,10 @@ func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, target
 		if _, err := reachable(ctx, s, cluster.TeamID, GitSource{Repository: source.Repository, Branch: source.Branch, Source: source.Source}); err != nil {
 			return nil, err
 		}
-		address, err := repositoryURL(source.Repository)
-		if err != nil {
+		if _, err := repositoryURL(source.Repository); err != nil {
 			return nil, err
 		}
-		name = cmp.Or(strings.TrimRight(clusternode.Limit(str.Slug(strings.TrimSuffix(path.Base(strings.TrimRight(address.Path, "/")), ".git")), 60), "-"), "app")
+		name = DefaultName(source.Repository)
 		columns.Set("git_repository", source.Repository)
 		columns.Set("git_branch", source.Branch)
 		columns.Set("base_directory", directory(source.BaseDirectory))
@@ -78,7 +77,7 @@ func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, target
 	default:
 		return nil, refuse("Select how Coolify builds the application.")
 	}
-	architectures, err := builderArchitectures(s.Context(ctx), target.ClusterID)
+	architectures, err := BuilderArchitectures(s.Context(ctx), target.ClusterID)
 	if err != nil {
 		return nil, err
 	}
@@ -86,8 +85,17 @@ func Create(ctx context.Context, s *apiwrite.Service, link nodelink.Link, target
 	return workload.Create(ctx, s, link, target)
 }
 
-// builderArchitectures are the CPU architectures that the cluster can build for (decision 0020), or nil when one is not known.
-func builderArchitectures(ctx context.Context, cluster int64) ([]string, error) {
+// DefaultName is the name of a resource from a repository.
+func DefaultName(repository string) string {
+	name := ""
+	if address, err := repositoryURL(repository); err == nil {
+		name = str.Slug(strings.TrimSuffix(path.Base(strings.TrimRight(address.Path, "/")), ".git"))
+	}
+	return cmp.Or(strings.TrimRight(clusternode.Limit(name, 60), "-"), "app")
+}
+
+// BuilderArchitectures are the CPU architectures that the cluster can build for (decision 0020), or nil when one is not known.
+func BuilderArchitectures(ctx context.Context, cluster int64) ([]string, error) {
 	nodes, err := models.List[models.Node](ctx, "id", "node_cluster_id=$1", cluster)
 	if err != nil {
 		return nil, err

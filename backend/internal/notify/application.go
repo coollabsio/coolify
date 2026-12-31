@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/gitsource"
+	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/models"
 )
@@ -144,13 +145,25 @@ func (b *builder) deployment() deployment {
 
 // clusterDeployment is deployment for an application on a cluster. A failed build has the same notification as a failed deployment.
 func (b *builder) clusterDeployment() (d deployment, fqdn string) {
-	workload := arg[models.NodeWorkload](b, "resource")
-	rec, err := models.Record(b.Ctx, workload)
+	var ref handoff.ModelRef
+	b.read("resource", &ref)
+	var rec *apiwrite.Record
+	var err error
+	var workload *models.NodeWorkload
+	if strings.HasSuffix(ref.Model, "NodeStack") {
+		rec, err = models.Record(b.Ctx, arg[models.NodeStack](b, "resource"))
+	} else {
+		workload = arg[models.NodeWorkload](b, "resource")
+		rec, err = models.Record(b.Ctx, workload)
+	}
 	check(err)
 	d = deployment{subject: b.place(rec), uuid: b.text("deployment_uuid"), url: b.text("deployment_url")}
-	d.name, d.project, d.place = workload.Name, apiwrite.String(d.projectName()), apiwrite.String(d.environmentName())
+	d.name, d.project, d.place = d.Text("name"), apiwrite.String(d.projectName()), apiwrite.String(d.environmentName())
 	if sha := b.text("commitSha"); shaText.MatchString(sha) && b.showsCommit() {
-		d.commit = commitLine(sha, "", phpvalue.OrEmpty(workload.GitBranch)) + "\n\n"
+		d.commit = commitLine(sha, "", d.Text("git_branch")) + "\n\n"
+	}
+	if workload == nil {
+		return d, "" // Each service of a stack has its own domains.
 	}
 	if routes, ok := workload.DomainRoutes.Decode().([]any); ok && len(routes) > 0 {
 		if route, ok := routes[0].(*apiwrite.Map); ok && route != nil {

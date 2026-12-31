@@ -141,6 +141,11 @@ func Revision(u *apiwrite.Unit, workload int64) (*models.NodeWorkloadRevision, *
 	return latest, configuration, err
 }
 
+// FirstRevision makes the first revision of a workload that has none.
+func FirstRevision(u *apiwrite.Unit, workload int64, image string, configuration *apiwrite.Map) (*models.NodeWorkloadRevision, error) {
+	return createRevision(u, workload, image, configuration, nil, nil)
+}
+
 // Revise makes a revision with another image or configuration, and with the variables of the latest one.
 func Revise(u *apiwrite.Unit, latest *models.NodeWorkloadRevision, image string, configuration *apiwrite.Map) error {
 	environment, err := openMap(u.Crypt, latest.Environment)
