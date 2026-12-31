@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"app/handlers/api/clusterapplications"
 	"app/internal/access"
 	"app/internal/api"
 	"app/internal/apipage"
@@ -107,7 +108,7 @@ func Index(c *api.Context) {
 	apipage.Write(c.W, 200, items)
 }
 
-// Show gives one deployment.
+// Show gives one deployment, of an application on a server or in a cluster.
 func Show(c *api.Context) {
 	uuid := c.R.PathValue("uuid")
 	if uuid == "" || uuid == "0" {
@@ -120,7 +121,7 @@ func Show(c *api.Context) {
 		return
 	}
 	if len(items) == 0 {
-		apipage.Message(c.W, 404, "Deployment not found.")
+		c.Write.Handle(clusterapplications.Deployment)(c.W, c.R, c.P)
 		return
 	}
 	apipage.Write(c.W, 200, items[0])

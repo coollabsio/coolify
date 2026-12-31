@@ -5022,6 +5022,33 @@
                         }
                     ],
                     [
+                        "list_deployments",
+                        {
+                            "method": "GET",
+                            "path": "cluster-applications/{uuid}/deployments",
+                            "ability": "read",
+                            "description": "the latest 50 deployments, newest first, with the state, the error and the server"
+                        }
+                    ],
+                    [
+                        "list_builds",
+                        {
+                            "method": "GET",
+                            "path": "cluster-applications/{uuid}/builds",
+                            "ability": "read",
+                            "description": "the latest 50 builds, newest first, with the state, the error, the commit and the deployment of each one"
+                        }
+                    ],
+                    [
+                        "get_build",
+                        {
+                            "method": "GET",
+                            "path": "cluster-applications/{uuid}/builds/{build_uuid}",
+                            "ability": "read",
+                            "description": "one build; the log needs the ability read:sensitive"
+                        }
+                    ],
+                    [
                         "list_revisions",
                         {
                             "method": "GET",
@@ -5241,6 +5268,10 @@
                     [
                         "port_uuid",
                         "Port UUID for remove_port."
+                    ],
+                    [
+                        "build_uuid",
+                        "Build UUID for get_build."
                     ],
                     [
                         "env_uuid",
