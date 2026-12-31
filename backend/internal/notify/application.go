@@ -18,6 +18,8 @@ func init() {
 	class(`Application\RestartLimitReached`, restartLimit)
 	class(`Application\StatusChanged`, statusChanged)
 	class(`Container\ContainerRestarted`, containerRestarted)
+	class(`Node\ClusterDeploymentFailed`, clusterDeploymentFailed)
+	class(`Node\ClusterDeploymentSuccess`, clusterDeploymentSuccess)
 }
 
 const (
@@ -30,19 +32,16 @@ func (b *builder) commit(app *apiwrite.Record, deployment *models.ApplicationDep
 	if deployment == nil {
 		return ""
 	}
-	if settings := first[models.EmailNotificationSettings](b, "team_id=$1", b.notified.ID()); settings == nil || !settings.DeploymentCommitDetailsEmailNotifications {
+	if !b.showsCommit() {
 		return ""
 	}
 	var parts []string
 	if sha := phpvalue.Trim(deployment.Commit); shaText.MatchString(sha) {
-		line := "**Commit:** " + e(sha[:7])
-		if url := b.commitURL(app, sha); url != "" {
-			line = "**Commit:** [" + e(sha[:7]) + "](" + e(url) + ")"
+		branch := ""
+		if preview == nil {
+			branch = app.Text("git_branch")
 		}
-		if branch := app.Text("git_branch"); preview == nil && phpvalue.Trim(branch) != "" {
-			line += " on " + e(escapeMarkdown(branch))
-		}
-		parts = append(parts, line)
+		parts = append(parts, commitLine(sha, b.commitURL(app, sha), branch))
 	}
 	if message := phpvalue.Shorten(phpvalue.Trim(strings.ToValidUTF8(phpvalue.OrEmpty(deployment.CommitMessage), "?")), 1000); message != "" && message != "0" {
 		var paragraphs []string
@@ -65,6 +64,22 @@ func (b *builder) commit(app *apiwrite.Record, deployment *models.ApplicationDep
 		return ""
 	}
 	return strings.Join(parts, "\n\n") + "\n\n"
+}
+
+func (b *builder) showsCommit() bool {
+	settings := first[models.EmailNotificationSettings](b, "team_id=$1", b.notified.ID())
+	return settings != nil && settings.DeploymentCommitDetailsEmailNotifications
+}
+
+func commitLine(sha, url, branch string) string {
+	line := "**Commit:** " + e(sha[:7])
+	if url != "" {
+		line = "**Commit:** [" + e(sha[:7]) + "](" + e(url) + ")"
+	}
+	if phpvalue.Trim(branch) != "" {
+		line += " on " + e(escapeMarkdown(branch))
+	}
+	return line
 }
 
 var (
@@ -127,6 +142,24 @@ func (b *builder) deployment() deployment {
 	return d
 }
 
+// clusterDeployment is deployment for an application on a cluster. A failed build has the same notification as a failed deployment.
+func (b *builder) clusterDeployment() (d deployment, fqdn string) {
+	workload := arg[models.NodeWorkload](b, "resource")
+	rec, err := models.Record(b.Ctx, workload)
+	check(err)
+	d = deployment{subject: b.place(rec), uuid: b.text("deployment_uuid"), url: b.text("deployment_url")}
+	d.name, d.project, d.place = workload.Name, apiwrite.String(d.projectName()), apiwrite.String(d.environmentName())
+	if sha := b.text("commitSha"); shaText.MatchString(sha) && b.showsCommit() {
+		d.commit = commitLine(sha, "", phpvalue.OrEmpty(workload.GitBranch)) + "\n\n"
+	}
+	if routes, ok := workload.DomainRoutes.Decode().([]any); ok && len(routes) > 0 {
+		if route, ok := routes[0].(*apiwrite.Map); ok && route != nil {
+			fqdn = apiwrite.String(route.Get("scheme")) + "://" + apiwrite.String(route.Get("host")) + apiwrite.String(route.Get("path"))
+		}
+	}
+	return d, fqdn
+}
+
 func (d deployment) fields(n *Notification, logs string) {
 	n.field("Project", d.project, true)
 	n.field("Environment", d.place, true)
@@ -186,8 +219,17 @@ func (b *builder) blocked(d deployment) (mail, chat string) {
 
 func deploymentFailed(b *builder) *Notification {
 	d := b.deployment()
-	fqdn := firstDomain(d.Text("fqdn"))
 	mailTitle, blocked := b.blocked(d)
+	return d.failed(firstDomain(d.Text("fqdn")), mailTitle, blocked)
+}
+
+func clusterDeploymentFailed(b *builder) *Notification {
+	d, fqdn := b.clusterDeployment()
+	return d.failed(fqdn, "", "")
+}
+
+// failed gets the titles of blocked().
+func (d deployment) failed(fqdn, mailTitle, blocked string) *Notification {
 	n := &Notification{event: "deployment_failure", thread: "deployment_failure", about: d.subject}
 
 	title, text, slack := "Deployment failed", "Deployment failed for "+d.name, ""
@@ -243,7 +285,15 @@ func deploymentFailed(b *builder) *Notification {
 
 func deploymentSuccess(b *builder) *Notification {
 	d := b.deployment()
-	fqdn := b.publicURL(d.Record)
+	return d.succeeded(b.publicURL(d.Record))
+}
+
+func clusterDeploymentSuccess(b *builder) *Notification {
+	d, fqdn := b.clusterDeployment()
+	return d.succeeded(fqdn)
+}
+
+func (d deployment) succeeded(fqdn string) *Notification {
 	n := &Notification{event: "deployment_success", thread: "deployment_success", about: d.subject}
 
 	title, text, slack := "New version successfully deployed", "New version successfully deployed of "+d.name, ""

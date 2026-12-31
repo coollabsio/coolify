@@ -188,6 +188,8 @@ use App\Notifications\Database\BackupSuccessWithS3Warning;
 use App\Notifications\ImageScan\ExploitedProblemFound;
 use App\Notifications\ImageScan\VulnerabilityDigest;
 use App\Notifications\Internal\GeneralNotification;
+use App\Notifications\Node\ClusterDeploymentFailed;
+use App\Notifications\Node\ClusterDeploymentSuccess;
 use App\Notifications\ProjectConfig\ConfigApplyFailed;
 use App\Notifications\ProjectConfig\ConfigApprovalNeeded;
 use App\Notifications\ScheduledJobRecovered;
@@ -424,6 +426,8 @@ final class GoHandoff
         VulnerabilityDigest::class,
         ConfigApplyFailed::class,
         ConfigApprovalNeeded::class,
+        ClusterDeploymentFailed::class,
+        ClusterDeploymentSuccess::class,
         AutomaticSecurityUpdatesFinished::class,
         DockerCleanupFailed::class,
         DockerCleanupSuccess::class,

@@ -184,6 +184,8 @@
         "App\\Notifications\\ImageScan\\ExploitedProblemFound": {"self_hosted":"high","cloud":"high","arguments":["owner","problems"]},
         "App\\Notifications\\ImageScan\\VulnerabilityDigest": {"self_hosted":"high","cloud":"high","arguments":["digest"]},
         "App\\Notifications\\Internal\\GeneralNotification": {"self_hosted":"high","cloud":"high","arguments":["message","success"]},
+        "App\\Notifications\\Node\\ClusterDeploymentFailed": {"self_hosted":"high","cloud":"high","arguments":["resource","deployment_uuid","deployment_url","commitSha"]},
+        "App\\Notifications\\Node\\ClusterDeploymentSuccess": {"self_hosted":"high","cloud":"high","arguments":["resource","deployment_uuid","deployment_url","commitSha"]},
         "App\\Notifications\\ProjectConfig\\ConfigApplyFailed": {"self_hosted":"high","cloud":"high","arguments":["revision"]},
         "App\\Notifications\\ProjectConfig\\ConfigApprovalNeeded": {"self_hosted":"high","cloud":"high","arguments":["revision"]},
         "App\\Notifications\\ScheduledJobRecovered": {"self_hosted":"high","cloud":"high","arguments":["failureEvent","title","webhookEvent","url","webhookData","resource"]},

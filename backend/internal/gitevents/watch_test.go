@@ -29,11 +29,11 @@ func TestMatchPaths(t *testing.T) {
 		{"docs/[z-a]", "docs/a", false},
 		{"docs/[unclosed", "docs/[unclosed", true},
 	} {
-		if got := matchPaths([]string{c.file}, strings.Split(parseWatchPaths(c.patterns), "\n")); got != c.want {
+		if got := matchPaths([]string{c.file}, strings.Split(NormalizeWatchPaths(c.patterns), "\n")); got != c.want {
 			t.Errorf("%q with %q: %v", c.patterns, c.file, got)
 		}
 	}
-	if got := parseWatchPaths(" /api/** \n\n! /docs/** "); got != "api/**\n!docs/**" {
+	if got := NormalizeWatchPaths(" /api/** \n\n! /docs/** "); got != "api/**\n!docs/**" {
 		t.Errorf("normalized to %q", got)
 	}
 }

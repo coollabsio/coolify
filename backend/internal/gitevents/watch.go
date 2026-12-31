@@ -15,16 +15,22 @@ import (
 // the normalized form of old watch paths. Call it only when the application has some.
 func WatchPaths(u *apiwrite.Unit, app *models.Application, files []string) (bool, error) {
 	stored := phpvalue.OrEmpty(app.WatchPaths)
-	normalized := parseWatchPaths(stored)
+	normalized := NormalizeWatchPaths(stored)
 	if normalized != stored {
 		if err := models.Update(u.Ctx, app, apiwrite.M("watch_paths", normalized)); err != nil {
 			return false, err
 		}
 	}
-	return matchPaths(files, strings.Split(normalized, "\n")), nil
+	return MatchesWatchPaths(files, normalized), nil
 }
 
-func parseWatchPaths(value string) string {
+// MatchesWatchPaths tells whether a changed file matches normalized watch paths.
+func MatchesWatchPaths(files []string, normalized string) bool {
+	return matchPaths(files, strings.Split(normalized, "\n"))
+}
+
+// NormalizeWatchPaths removes empty lines and slashes at the start.
+func NormalizeWatchPaths(value string) string {
 	kept := []string{}
 	for path := range strings.SplitSeq(value, "\n") {
 		path = phpvalue.Trim(path)

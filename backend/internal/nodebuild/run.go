@@ -426,17 +426,22 @@ func (b *builder) publish(ctx context.Context, digest string) error {
 			return err
 		}
 		u.Dispatch(queueJob())
-		return models.Update(u.Ctx, build, apiwrite.M("status", Succeeded, "finished_at", u.Now(), "error", nil, "image_digest", digest, "node_workload_revision_id", revision.ID))
+		err = models.Update(u.Ctx, build, apiwrite.M("status", Succeeded, "finished_at", u.Now(), "error", nil, "image_digest", digest, "node_workload_revision_id", revision.ID))
+		if err != nil {
+			return err
+		}
+		return startNext(u, w.ID)
 	})
 	if err != nil || build.SkipDeploy {
 		return err
 	}
-	err = workload.DeployBuilt(ctx, b.s, build.NodeWorkloadID, revision.ID, build.RequestedByUserID)
+	err = workload.DeployBuilt(ctx, b.s, build, revision.ID)
 	refusal, ok := errors.AsType[*workload.Refusal](err)
 	if !ok {
 		return err
 	}
 	return b.s.InTx(ctx, func(u *apiwrite.Unit) error {
+		workload.NotifyFailedBuild(u, build)
 		return models.Update(u.Ctx, build, apiwrite.M("status", Failed, "error", clusternode.Limit("The image is built, but its deployment did not start: "+refusal.Message, 2000)))
 	})
 }

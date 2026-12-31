@@ -1,6 +1,7 @@
 package workload
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -111,6 +112,7 @@ type request struct {
 	requester *int64
 	pull      string // "newer" pulls a changed tag again.
 	image     imageInfo
+	group     string // Of the notification. Empty makes a new one.
 }
 
 func queueDeployment(u *apiwrite.Unit, key *crypt.Encrypter, r request) (*Deployment, error) {
@@ -173,7 +175,8 @@ func queueDeployment(u *apiwrite.Unit, key *crypt.Encrypter, r request) (*Deploy
 		}
 		// Only the newest request waits. The first request of a revision keeps its user.
 		if apiwrite.Int(object(active.PendingDeployment).Get("revision_id")) != revision.ID {
-			pending := apiwrite.M("revision_id", revision.ID, "pull_policy", r.pull, "requested_by", plain(r.requester), "instance", placed.Instance)
+			pending := apiwrite.M("revision_id", revision.ID, "pull_policy", r.pull, "requested_by", plain(r.requester), "instance", placed.Instance,
+				"notification_group", optional(r.group))
 			if err := models.Update(u.Ctx, active, apiwrite.M("pending_deployment", pending)); err != nil {
 				return nil, err
 			}
@@ -197,7 +200,7 @@ func queueDeployment(u *apiwrite.Unit, key *crypt.Encrypter, r request) (*Deploy
 	if r.pull == "newer" && r.image.digest != "" {
 		values.Set("image_digest", r.image.digest) // A rollback to this deployment uses it, because a tag can move.
 	}
-	group := uuid.New().String()
+	group := cmp.Or(r.group, uuid.New().String())
 	operation, _, err := clusternode.CreateOperation(u.Ctx, clusternode.Operation{
 		Node: node.ID, Workload: &workload.ID, Revision: &revision.ID, Requester: r.requester, Command: deployCommand,
 		Key: fmt.Sprintf("deploy:%s:%s:%s", node.UUID, revision.UUID, uuid.New()), Request: values, Group: &group,
@@ -233,6 +236,7 @@ func finish(u *apiwrite.Unit, id int64, to string, columns *apiwrite.Map) error 
 	if err != nil {
 		return err
 	}
+	notifyEnd(u, operation)
 	pending := object(operation.PendingDeployment)
 	revision := apiwrite.Int(pending.Get("revision_id"))
 	if revision == 0 || operation.NodeWorkloadID == nil {
@@ -241,7 +245,7 @@ func finish(u *apiwrite.Unit, id int64, to string, columns *apiwrite.Map) error 
 	if err := models.Update(u.Ctx, operation, apiwrite.M("pending_deployment", nil)); err != nil {
 		return err
 	}
-	next := request{workload: *operation.NodeWorkloadID, revision: &revision, pull: apiwrite.String(pending.Get("pull_policy"))}
+	next := request{workload: *operation.NodeWorkloadID, revision: &revision, pull: apiwrite.String(pending.Get("pull_policy")), group: apiwrite.String(pending.Get("notification_group"))}
 	if user := apiwrite.Int(pending.Get("requested_by")); user > 0 {
 		next.requester = &user
 	}
@@ -258,15 +262,19 @@ func finish(u *apiwrite.Unit, id int64, to string, columns *apiwrite.Map) error 
 	if err != nil || !exists {
 		return err
 	}
+	group := cmp.Or(next.group, uuid.New().String())
 	failed, _, err := clusternode.CreateOperation(u.Ctx, clusternode.Operation{
 		Node: operation.NodeID, Workload: operation.NodeWorkloadID, Revision: &revision, Requester: next.requester, Command: deployCommand,
-		Key: fmt.Sprintf("deploy:pending:%s", operation.UUID), Request: apiwrite.M("pull_policy", next.pull, "instance", operationInstance(operation)),
+		Key: fmt.Sprintf("deploy:pending:%s", operation.UUID), Request: apiwrite.M("pull_policy", next.pull, "instance", operationInstance(operation)), Group: &group,
 	})
 	if err != nil {
 		return err
 	}
-	_, err = clusternode.Transition(u, failed.ID, clusternode.Failed, apiwrite.M("error", "The queued deployment did not start: "+refusal.Message))
-	return err
+	if failed, err = clusternode.Transition(u, failed.ID, clusternode.Failed, apiwrite.M("error", "The queued deployment did not start: "+refusal.Message)); err != nil {
+		return err
+	}
+	notifyEnd(u, failed)
+	return nil
 }
 
 // The states of the database that the job finds when it runs again after a stop of the worker.

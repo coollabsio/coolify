@@ -27,9 +27,9 @@ func Publish(u *apiwrite.Unit, workload *models.NodeWorkload, image string) (*mo
 }
 
 // DeployBuilt deploys the revision of a build. Errors for the user are a *Refusal.
-func DeployBuilt(ctx context.Context, s *apiwrite.Service, workload, revision int64, requester *int64) error {
+func DeployBuilt(ctx context.Context, s *apiwrite.Service, build *models.NodeBuild, revision int64) error {
 	return s.InTx(ctx, func(u *apiwrite.Unit) error {
-		_, err := queueDeployment(u, s.Crypt, request{workload: workload, revision: &revision, requester: requester, pull: "missing"})
+		_, err := queueDeployment(u, s.Crypt, request{workload: build.NodeWorkloadID, revision: &revision, requester: build.RequestedByUserID, pull: "missing", group: buildGroup + build.UUID})
 		return err
 	})
 }
