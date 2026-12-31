@@ -11,12 +11,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"maps"
 	"math/big"
 	"net/http"
+	"os/exec"
 	"runtime/debug"
 	"strings"
+	"syscall"
 	"time"
 
 	"app/internal/access"
@@ -165,10 +168,38 @@ func (s *Service) report(r *http.Request, err error) {
 	case s.Debug:
 		log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
 	case database.Code(err) != "":
-		log.Printf("%s %s failed: SQLSTATE %s", r.Method, r.Pattern, database.Code(err))
+		log.Printf("%s failed: SQLSTATE %s", route(r), database.Code(err))
 	default:
-		log.Printf("%s %s failed", r.Method, r.Pattern)
+		log.Printf("%s failed: %s", route(r), safeReason(err))
 	}
+}
+
+// route is the method and the pattern of a request, without the values of its path.
+func route(r *http.Request) string {
+	if strings.Contains(r.Pattern, " ") {
+		return r.Pattern
+	}
+	return r.Method + " " + r.Pattern
+}
+
+// safeReason is the text of an error of the system, and only the type of another error, because its text can have a secret.
+func safeReason(err error) string {
+	if failed, ok := errors.AsType[*exec.Error](err); ok {
+		return failed.Error()
+	}
+	if failed, ok := errors.AsType[*fs.PathError](err); ok {
+		return failed.Error()
+	}
+	if failed, ok := errors.AsType[syscall.Errno](err); ok {
+		return failed.Error()
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return context.DeadlineExceeded.Error()
+	}
+	for next := errors.Unwrap(err); next != nil; next = errors.Unwrap(err) {
+		err = next
+	}
+	return fmt.Sprintf("%T", err)
 }
 
 func respond(w http.ResponseWriter, result *Response) {
