@@ -114,3 +114,15 @@ it('keeps a container whose Compose file still mounts the host directory', funct
     'short syntax' => '/data:/data',
     'long syntax' => [['type' => 'bind', 'source' => '/data', 'target' => '/data']],
 ]);
+
+it('selects only containers that retain a deleted legacy volume at an anonymous target', function (string $name, array $storageNames, array $volume, array $expected) {
+    $projectMounts = inspectedComposeContainer('app', [], [namedVolumeMount($name, '/data')]);
+
+    expect(composeContainersWithRemovedVolumes($projectMounts, ['app' => ['volumes' => [$volume]]], 'abc123', $storageNames))
+        ->toBe($expected);
+})->with([
+    'deleted legacy volume' => ['abc123_', [], ['type' => 'volume', 'target' => '/data/'], ['app-abc123' => 'abc123_']],
+    'saved legacy volume' => ['abc123_', ['abc123_'], ['type' => 'volume', 'target' => '/data'], []],
+    'explicit mapping' => ['abc123_', [], ['type' => 'volume', 'source' => 'other', 'target' => '/data'], []],
+    'anonymous volume' => [str_repeat('a1', 32), [], ['type' => 'volume', 'target' => '/data'], []],
+]);
