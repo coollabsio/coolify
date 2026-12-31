@@ -23,6 +23,7 @@ use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
@@ -125,6 +126,47 @@ function gitlabRepositoryFlow(): Testable
         ->set('selected_repository_path', 'acme/web')
         ->set('selected_branch_name', 'main');
 }
+
+test('GitLab Smart Scan saves the Compose file and imports only confirmed variables', function (bool $confirm) {
+    $this->server->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $this->team->id])->id]);
+    $this->server->settings->forceFill(['is_reachable' => true, 'is_usable' => true])->save();
+    fakeRemoteProcesses(['*1.1.1.1/acme/web.git*' => Process::result(json_encode([
+        'dockerComposeFiles' => ['compose.yaml'],
+        'envFiles' => ['.env.example' => "APP_MODE=demo\nREGION=west"],
+    ]))]);
+
+    $form = gitlabRepositoryFlow()->call('detectRepository')->assertNotDispatched('error');
+    if ($confirm) {
+        $form->set('envExampleVars.APP_MODE', 'production')->call('confirmEnvImport');
+    }
+    $form->call('submit')->assertRedirect();
+
+    $app = Application::sole();
+    expect($app->build_pack)->toBe('dockercompose')
+        ->and($app->docker_compose_location)->toBe('/compose.yaml')
+        ->and($app->environment_variables()->orderBy('key')->pluck('value', 'key')->all())
+        ->toBe($confirm ? ['APP_MODE' => 'production', 'REGION' => 'west'] : []);
+})->with([true, false]);
+
+test('GitLab Smart Scan saves the selected Dockerfile and its port in a subdirectory', function () {
+    $this->server->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $this->team->id])->id]);
+    $this->server->settings->forceFill(['is_reachable' => true, 'is_usable' => true])->save();
+    fakeRemoteProcesses(['*1.1.1.1/acme/web.git*HEAD:apps/web*' => Process::result(json_encode([
+        'dockerfiles' => ['Dockerfile', 'Dockerfile.prod'],
+        'dockerfilePorts' => ['Dockerfile' => 8000, 'Dockerfile.prod' => 8080],
+    ]))]);
+
+    gitlabRepositoryFlow()
+        ->set('base_directory', '/apps/web')
+        ->call('detectRepository')
+        ->set('selectedDockerfile', 'Dockerfile.prod')
+        ->call('submit')->assertRedirect();
+
+    $app = Application::sole();
+    expect($app->build_pack)->toBe('dockerfile')
+        ->and($app->dockerfile_location)->toBe('/Dockerfile.prod')
+        ->and((string) $app->ports_exposes)->toBe('8080');
+});
 
 function giteaRepositoryFlow(): Testable
 {

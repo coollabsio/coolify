@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Rules\ValidGitBranch;
 use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
+use App\Traits\HasRepositoryDetection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
@@ -16,6 +17,7 @@ use Livewire\Component;
 class GitlabPrivateRepository extends Component
 {
     use AuthorizesRequests;
+    use HasRepositoryDetection;
 
     public $current_step = 'gitlab_apps';
 
@@ -162,6 +164,19 @@ class GitlabPrivateRepository extends Component
         } catch (\Throwable $e) {
             return $this->dispatch('error', $e->getMessage());
         }
+
+        if ($this->branches->isNotEmpty()) {
+            $this->js('$wire.detectRepository()');
+        }
+    }
+
+    protected function applicationForDetection(): Application
+    {
+        return $this->unsavedApplicationForDetection(
+            $this->selected_repository_path,
+            $this->selected_branch_name,
+            $this->getGitlabApp(),
+        );
     }
 
     public function submit()
@@ -201,7 +216,7 @@ class GitlabPrivateRepository extends Component
 
             $gitlab_app = $this->getGitlabApp();
 
-            $application = Application::create([
+            $attributes = [
                 'name' => generate_application_name($this->selected_repository_path, $this->selected_branch_name),
                 'repository_project_id' => $this->selected_project_id,
                 'git_repository' => $this->selected_repository_path,
@@ -215,7 +230,12 @@ class GitlabPrivateRepository extends Component
                 'destination_type' => $destination_class,
                 'source_id' => $gitlab_app->id,
                 'source_type' => $gitlab_app->getMorphClass(),
-            ]);
+            ];
+            if ($this->build_pack === 'dockerfile' && $dockerfileLocation = $this->selectedDockerfileLocation()) {
+                $attributes['dockerfile_location'] = $dockerfileLocation;
+            }
+
+            $application = Application::create($attributes);
             $application->settings->is_static = $this->is_static;
             $application->settings->save();
 
@@ -230,6 +250,8 @@ class GitlabPrivateRepository extends Component
             $application->name = generate_application_name($this->selected_repository_path, $this->selected_branch_name, $application->uuid);
             $application->save();
             app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
+
+            $this->importDetectedEnvironmentVariables($application);
 
             return redirect()->route('project.application.configuration', [
                 'application_uuid' => $application->uuid,
