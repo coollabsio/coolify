@@ -154,7 +154,7 @@ test('refusals with different verified subjects each get an audit row within the
         $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken(['sub' => $subject])])->assertUnauthorized();
     }
 
-    expect(AuditEvent::query()->where('event', 'api.trusted_publisher.token_rejected')->pluck('metadata')->pluck('detail')->all())->toBe([
+    expect(AuditEvent::query()->where('event', 'api.trusted_publisher.token_rejected')->orderBy('id')->pluck('metadata')->pluck('detail')->all())->toBe([
         'Verified subject: repo:acme/blog:ref:refs/heads/main',
         'Verified subject: repo:acme/docs:ref:refs/heads/main',
     ]);
@@ -165,7 +165,7 @@ test('refusals from different issuers each get an audit row within the deduplica
         $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken(['iss' => $issuer])])->assertUnauthorized();
     }
 
-    expect(AuditEvent::query()->where('event', 'api.trusted_publisher.token_rejected')->pluck('metadata')->pluck('issuer')->all())->toBe([
+    expect(AuditEvent::query()->where('event', 'api.trusted_publisher.token_rejected')->orderBy('id')->pluck('metadata')->pluck('issuer')->all())->toBe([
         'https://ci-one.example.com',
         'https://ci-two.example.com',
     ]);
