@@ -274,7 +274,14 @@ func publishedPorts(ports *php.Array) string {
 		case string, int, float64:
 			published = append(published, php.String(port))
 		case *php.Array:
-			published = append(published, getText(port, "target")+":"+getText(port, "published")+"/"+getText(port, "protocol"))
+			mapping := getText(port, "target")
+			if host := getText(port, "published"); host != "" {
+				mapping = host + ":" + mapping
+			}
+			if protocol := getText(port, "protocol"); protocol != "" {
+				mapping += "/" + protocol
+			}
+			published = append(published, mapping)
 		}
 	}
 	return strings.Join(published, ",")
