@@ -575,8 +575,8 @@ class DatabasesController extends Controller
                         'description' => ['type' => 'string', 'description' => 'Description of the database'],
                         'image' => ['type' => 'string', 'description' => 'Docker Image of the database'],
                         'is_public' => ['type' => 'boolean', 'description' => 'Is the database public? Changing it starts or stops the database proxy, so it needs a token with the deploy permission.'],
-                        'public_port' => ['type' => 'integer', 'description' => 'Public port of the database (1024-65535)'],
-                        'public_port_timeout' => ['type' => 'integer', 'description' => 'Public port timeout in seconds (default: 3600)'],
+                        'public_port' => ['type' => 'integer', 'description' => 'Public port of the database (1024-65535). Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.'],
+                        'public_port_timeout' => ['type' => 'integer', 'description' => 'Public port timeout in seconds (default: 3600). Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.'],
                         'limits_memory' => ['type' => 'string', 'description' => 'Memory limit of the database'],
                         'limits_memory_swap' => ['type' => 'string', 'description' => 'Memory swap limit of the database'],
                         'limits_memory_swappiness' => ['type' => 'integer', 'description' => 'Memory swappiness of the database'],
@@ -640,7 +640,7 @@ class DatabasesController extends Controller
             ),
             new OA\Response(
                 response: 403,
-                description: 'The token needs the deploy permission to change is_public or to use instant_deploy.',
+                description: 'The token needs the deploy permission to change is_public, to change public_port or public_port_timeout of a public database, or to use instant_deploy.',
             ),
             new OA\Response(
                 response: 404,
@@ -720,17 +720,28 @@ class DatabasesController extends Controller
             ], 422);
         }
 
-        if ($request->has('is_public') && (bool) $request->is_public !== (bool) $database->is_public) {
-            $forbidden = $this->deployAbilityForbiddenResponse($request, 'Making a database public or private starts or stops its proxy on the server, so it needs a token with the deploy permission.');
+        // Check the state that the update leaves behind, so a public database always keeps its port. Only a change of
+        // these fields is checked: older versions stored public databases without a port, and those must stay editable.
+        $normalizeNullableInt = static fn ($value): ?int => $value === null || $value === '' ? null : (int) $value;
+        $wasPublic = (bool) $database->is_public;
+        $isPublic = $request->has('is_public') ? (bool) $request->is_public : $wasPublic;
+        $publicPort = $request->has('public_port') ? $request->public_port : $database->public_port;
+        $publicPortTimeout = $request->has('public_port_timeout') ? $request->public_port_timeout : $database->public_port_timeout;
+        $publicStateChanged = $isPublic !== $wasPublic;
+        $publicProxySettingsChanged = $wasPublic && $isPublic
+            && ($normalizeNullableInt($publicPort) !== $normalizeNullableInt($database->public_port)
+                || $normalizeNullableInt($publicPortTimeout) !== $normalizeNullableInt($database->public_port_timeout));
+
+        if ($publicStateChanged || $publicProxySettingsChanged) {
+            $reason = $publicStateChanged
+                ? 'Making a database public or private starts or stops its proxy on the server, so it needs a token with the deploy permission.'
+                : 'Changing the public port or timeout of a public database restarts its proxy on the server, so it needs a token with the deploy permission.';
+            $forbidden = $this->deployAbilityForbiddenResponse($request, $reason);
             if ($forbidden) {
                 return $forbidden;
             }
         }
 
-        // Check the state that the update leaves behind, so a public database always keeps its port. Only a change of
-        // these fields is checked: older versions stored public databases without a port, and those must stay editable.
-        $isPublic = $request->has('is_public') ? (bool) $request->is_public : (bool) $database->is_public;
-        $publicPort = $request->has('public_port') ? $request->public_port : $database->public_port;
         $changesPublicAccess = $request->hasAny(['is_public', 'public_port']);
         if ($changesPublicAccess && $isPublic && ! $publicPort) {
             return response()->json([
@@ -739,8 +750,8 @@ class DatabasesController extends Controller
             ], 422);
         }
 
-        if ($request->is_public && $request->public_port) {
-            if (isPublicPortAlreadyUsed($database->destination->server, $request->public_port, $database->id)) {
+        if ($changesPublicAccess && $isPublic && $publicPort) {
+            if (isPublicPortAlreadyUsed($database->destination->server, (int) $publicPort, $database)) {
                 return response()->json(['message' => 'Public port already used by another database.'], 400);
             }
         }
@@ -974,11 +985,8 @@ class DatabasesController extends Controller
             }
         }
         $whatToDoWithDatabaseProxy = null;
-        if ($request->is_public === false && $database->is_public === true) {
-            $whatToDoWithDatabaseProxy = 'stop';
-        }
-        if ($request->is_public === true && $request->public_port && $database->is_public === false) {
-            $whatToDoWithDatabaseProxy = 'start';
+        if ($publicStateChanged || $publicProxySettingsChanged) {
+            $whatToDoWithDatabaseProxy = $isPublic ? 'start' : 'stop';
         }
 
         // Only update database fields, not backup configuration

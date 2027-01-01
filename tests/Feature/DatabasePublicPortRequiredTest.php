@@ -1,7 +1,10 @@
 <?php
 
 use App\Actions\Database\StartDatabaseProxy;
+use App\Actions\Database\StopDatabase;
+use App\Actions\Database\StopDatabaseProxy;
 use App\Actions\Docker\GetContainersStatus;
+use App\Jobs\DeleteResourceJob;
 use App\Livewire\Project\Database\Clickhouse\General as ClickhouseGeneral;
 use App\Livewire\Project\Database\Dragonfly\General as DragonflyGeneral;
 use App\Livewire\Project\Database\Keydb\General as KeydbGeneral;
@@ -50,13 +53,13 @@ beforeEach(function () {
     ]);
 });
 
-function publicPortTestApiHeaders(User $user, Team $team): array
+function publicPortTestApiHeaders(User $user, Team $team, array $abilities = ['*']): array
 {
     $plainTextToken = Str::random(40);
     $token = $user->tokens()->create([
         'name' => 'public-port-required-test',
         'token' => hash('sha256', $plainTextToken),
-        'abilities' => ['*'],
+        'abilities' => $abilities,
         'team_id' => $team->id,
     ]);
 
@@ -81,6 +84,24 @@ function publicPortTestServiceDatabase(object $context, array $attributes = []):
         'is_public' => false,
     ]);
 }
+
+function publicPortTestDatabaseEndpoint(object $context, string $endpoint, array $attributes): array
+{
+    if ($endpoint === 'service') {
+        $database = publicPortTestServiceDatabase($context, $attributes);
+
+        return [$database, "/api/v1/services/{$database->service->uuid}/databases/{$database->uuid}"];
+    }
+
+    $database = create_standalone_postgresql($context->environment->id, $context->destination, $attributes);
+
+    return [$database, "/api/v1/databases/{$database->uuid}"];
+}
+
+dataset('public port API endpoints', [
+    'database' => ['database'],
+    'service database' => ['service'],
+]);
 
 test('a database cannot be saved as public without a public port', function (string $component, string $createDatabase) {
     fakeRemoteProcesses([]);
@@ -280,4 +301,279 @@ test('a database becomes public when its public port is free', function () {
         ->assertDispatched('success', 'Database is now publicly accessible.');
 
     expect((bool) $database->fresh()->is_public)->toBeTrue();
+});
+
+test('the API starts or stops the database proxy for every boolean form of is_public', function (bool $storedPublic, ?int $storedPort, array $payload, bool $expectedPublic, string $job) {
+    $database = create_standalone_postgresql($this->environment->id, $this->destination);
+    $database->update(['is_public' => $storedPublic, 'public_port' => $storedPort]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson("/api/v1/databases/{$database->uuid}", $payload)
+        ->assertOk();
+
+    expect((bool) $database->fresh()->is_public)->toBe($expectedPublic);
+
+    if ($job === StartDatabaseProxy::class) {
+        StartDatabaseProxy::assertPushed(1);
+        StopDatabaseProxy::assertNotPushed();
+    } else {
+        StopDatabaseProxy::assertPushed(1);
+        StartDatabaseProxy::assertNotPushed();
+    }
+})->with([
+    'stops with false and request port' => [true, 25432, ['is_public' => false, 'public_port' => 25432], false, StopDatabaseProxy::class],
+    'stops with false and stored port' => [true, 25432, ['is_public' => false], false, StopDatabaseProxy::class],
+    'stops with 0 and request port' => [true, 25432, ['is_public' => 0, 'public_port' => 25432], false, StopDatabaseProxy::class],
+    'stops with 0 and stored port' => [true, 25432, ['is_public' => 0], false, StopDatabaseProxy::class],
+    'stops with "0" and request port' => [true, 25432, ['is_public' => '0', 'public_port' => 25432], false, StopDatabaseProxy::class],
+    'stops with "0" and stored port' => [true, 25432, ['is_public' => '0'], false, StopDatabaseProxy::class],
+    'starts with true and request port' => [false, null, ['is_public' => true, 'public_port' => 25432], true, StartDatabaseProxy::class],
+    'starts with true and stored port' => [false, 25432, ['is_public' => true], true, StartDatabaseProxy::class],
+    'starts with 1 and request port' => [false, null, ['is_public' => 1, 'public_port' => 25432], true, StartDatabaseProxy::class],
+    'starts with 1 and stored port' => [false, 25432, ['is_public' => 1], true, StartDatabaseProxy::class],
+    'starts with "1" and request port' => [false, null, ['is_public' => '1', 'public_port' => 25432], true, StartDatabaseProxy::class],
+    'starts with "1" and stored port' => [false, 25432, ['is_public' => '1'], true, StartDatabaseProxy::class],
+]);
+
+test('the API queues no proxy job when the public state does not change', function (bool $storedPublic, array $payload) {
+    $database = create_standalone_postgresql($this->environment->id, $this->destination);
+    $database->update(['is_public' => $storedPublic, 'public_port' => 25432]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson("/api/v1/databases/{$database->uuid}", $payload)
+        ->assertOk();
+
+    expect((bool) $database->fresh()->is_public)->toBe($storedPublic);
+    StartDatabaseProxy::assertNotPushed();
+    StopDatabaseProxy::assertNotPushed();
+})->with([
+    'private stays private with false' => [false, ['is_public' => false]],
+    'private stays private with 0' => [false, ['is_public' => 0]],
+    'public stays public with 1' => [true, ['is_public' => 1]],
+    'public stays public without is_public' => [true, ['name' => 'renamed']],
+    'private stays private without is_public' => [false, ['name' => 'renamed']],
+]);
+
+test('the API rejects a conflicting stored port when a database is made public without a port', function () {
+    $public = create_standalone_postgresql($this->environment->id, $this->destination);
+    $public->update(['is_public' => true, 'public_port' => 25432]);
+    $private = create_standalone_postgresql($this->environment->id, $this->destination);
+    $private->update(['is_public' => false, 'public_port' => 25432]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson("/api/v1/databases/{$private->uuid}", ['is_public' => true])
+        ->assertStatus(400)
+        ->assertJsonPath('message', 'Public port already used by another database.');
+
+    expect($private->fresh())
+        ->is_public->toBeFalse()
+        ->public_port->toBe(25432);
+    StartDatabaseProxy::assertNotPushed();
+    StopDatabaseProxy::assertNotPushed();
+});
+
+test('the API rejects a conflicting requested port when the database stays public', function () {
+    $public = create_standalone_postgresql($this->environment->id, $this->destination);
+    $public->update(['is_public' => true, 'public_port' => 25432]);
+    $database = create_standalone_postgresql($this->environment->id, $this->destination);
+    $database->update(['is_public' => true, 'public_port' => 25433]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson("/api/v1/databases/{$database->uuid}", ['public_port' => 25432])
+        ->assertStatus(400)
+        ->assertJsonPath('message', 'Public port already used by another database.');
+
+    expect($database->fresh()->public_port)->toBe(25433);
+});
+
+test('the API skips the public port conflict check when only other fields change', function () {
+    $public = create_standalone_postgresql($this->environment->id, $this->destination);
+    $public->update(['is_public' => true, 'public_port' => 25432]);
+    $private = create_standalone_postgresql($this->environment->id, $this->destination);
+    $private->update(['is_public' => false, 'public_port' => 25432]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson("/api/v1/databases/{$private->uuid}", ['name' => 'renamed'])
+        ->assertOk();
+
+    expect($private->fresh())
+        ->name->toBe('renamed')
+        ->is_public->toBeFalse();
+    StartDatabaseProxy::assertNotPushed();
+    StopDatabaseProxy::assertNotPushed();
+});
+
+test('the API restarts the proxy once when the public port of a public database changes', function (string $endpoint) {
+    [$database, $url] = publicPortTestDatabaseEndpoint($this, $endpoint, ['is_public' => true, 'public_port' => 25432]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson($url, ['public_port' => 25433])
+        ->assertOk();
+
+    expect($database->fresh()->public_port)->toBe(25433);
+    StartDatabaseProxy::assertPushed(1);
+    StopDatabaseProxy::assertNotPushed();
+})->with('public port API endpoints');
+
+test('the API restarts the proxy once when the public port timeout of a public database changes', function (string $endpoint) {
+    [$database, $url] = publicPortTestDatabaseEndpoint($this, $endpoint, ['is_public' => true, 'public_port' => 25432, 'public_port_timeout' => 60]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson($url, ['public_port_timeout' => 120])
+        ->assertOk();
+
+    expect($database->fresh()->public_port_timeout)->toBe(120);
+    StartDatabaseProxy::assertPushed(1);
+    StopDatabaseProxy::assertNotPushed();
+})->with('public port API endpoints');
+
+test('the API queues no proxy job when a public port or timeout keeps its stored value', function (string $endpoint, array $payload) {
+    [$database, $url] = publicPortTestDatabaseEndpoint($this, $endpoint, ['is_public' => true, 'public_port' => 25432, 'public_port_timeout' => 60]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson($url, $payload)
+        ->assertOk();
+
+    expect($database->fresh()->public_port)->toBe(25432);
+    StartDatabaseProxy::assertNotPushed();
+    StopDatabaseProxy::assertNotPushed();
+})->with('public port API endpoints')->with([
+    'same port as integer' => [['public_port' => 25432]],
+    'same port as string' => [['public_port' => '25432']],
+    'same timeout as string' => [['public_port_timeout' => '60']],
+]);
+
+test('the API queues no proxy job when the public port of a private database changes', function (string $endpoint) {
+    [$database, $url] = publicPortTestDatabaseEndpoint($this, $endpoint, ['is_public' => false, 'public_port' => 25432]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson($url, ['public_port' => 25433])
+        ->assertOk();
+
+    expect($database->fresh()->public_port)->toBe(25433);
+    StartDatabaseProxy::assertNotPushed();
+    StopDatabaseProxy::assertNotPushed();
+})->with('public port API endpoints');
+
+test('a write-only token cannot change the public port or timeout of a public database', function (string $endpoint, array $payload) {
+    [$database, $url] = publicPortTestDatabaseEndpoint($this, $endpoint, ['is_public' => true, 'public_port' => 25432, 'public_port_timeout' => 60]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team, ['read', 'write']))
+        ->patchJson($url, $payload)
+        ->assertForbidden()
+        ->assertJsonPath('message', 'Missing required permissions: deploy. Changing the public port or timeout of a public database restarts its proxy on the server, so it needs a token with the deploy permission.');
+
+    expect($database->fresh())
+        ->public_port->toBe(25432)
+        ->public_port_timeout->toBe(60);
+    StartDatabaseProxy::assertNotPushed();
+    StopDatabaseProxy::assertNotPushed();
+})->with('public port API endpoints')->with([
+    'port' => [['public_port' => 25433]],
+    'timeout' => [['public_port_timeout' => 120]],
+]);
+
+test('a write-only token can send unchanged public port and timeout values', function (string $endpoint) {
+    [$database, $url] = publicPortTestDatabaseEndpoint($this, $endpoint, ['is_public' => true, 'public_port' => 25432, 'public_port_timeout' => 60]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team, ['read', 'write']))
+        ->patchJson($url, ['public_port' => '25432', 'public_port_timeout' => 60, 'description' => 'unchanged proxy'])
+        ->assertOk();
+
+    expect($database->fresh()->description)->toBe('unchanged proxy');
+    StartDatabaseProxy::assertNotPushed();
+    StopDatabaseProxy::assertNotPushed();
+})->with('public port API endpoints');
+
+test('the API rejects a public port used by a database of another type with the same id', function () {
+    $postgresql = create_standalone_postgresql($this->environment->id, $this->destination, ['is_public' => true, 'public_port' => 25432]);
+    $mysql = create_standalone_mysql($this->environment->id, $this->destination, ['is_public' => true, 'public_port' => 25433]);
+    expect($mysql->id)->toBe($postgresql->id);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson("/api/v1/databases/{$mysql->uuid}", ['public_port' => 25432])
+        ->assertStatus(400)
+        ->assertJsonPath('message', 'Public port already used by another database.');
+
+    expect($mysql->fresh()->public_port)->toBe(25433);
+    StartDatabaseProxy::assertNotPushed();
+    StopDatabaseProxy::assertNotPushed();
+});
+
+test('the API rejects a public port used by a public service database on the same server', function () {
+    publicPortTestServiceDatabase($this, ['is_public' => true, 'public_port' => 25432]);
+    $database = create_standalone_postgresql($this->environment->id, $this->destination, ['is_public' => true, 'public_port' => 25433]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson("/api/v1/databases/{$database->uuid}", ['public_port' => 25432])
+        ->assertStatus(400)
+        ->assertJsonPath('message', 'Public port already used by another database.');
+
+    expect($database->fresh()->public_port)->toBe(25433);
+    StartDatabaseProxy::assertNotPushed();
+    StopDatabaseProxy::assertNotPushed();
+});
+
+test('the API does not treat a public port as a conflict with itself', function (string $endpoint) {
+    [$database, $url] = publicPortTestDatabaseEndpoint($this, $endpoint, ['is_public' => true, 'public_port' => 25432]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson($url, ['public_port' => 25432, 'description' => 'still the same port'])
+        ->assertOk();
+
+    expect($database->fresh())
+        ->public_port->toBe(25432)
+        ->description->toBe('still the same port');
+    StartDatabaseProxy::assertNotPushed();
+    StopDatabaseProxy::assertNotPushed();
+})->with('public port API endpoints');
+
+test('the API renames a public database that shares its stored port with another database', function (string $endpoint) {
+    create_standalone_mysql($this->environment->id, $this->destination, ['is_public' => true, 'public_port' => 25432]);
+    [$database, $url] = publicPortTestDatabaseEndpoint($this, $endpoint, ['is_public' => true, 'public_port' => 25432]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson($url, ['description' => 'still editable'])
+        ->assertOk();
+
+    expect($database->fresh()->description)->toBe('still editable');
+})->with('public port API endpoints');
+
+/**
+ * @return ArrayObject<int, string> the names of the containers that the server is told to remove
+ */
+function recordRemovedContainers(): ArrayObject
+{
+    $removed = new ArrayObject;
+    fakeRemoteProcesses(['*' => function ($process) use ($removed) {
+        preg_match_all('/docker rm -f [\'"\\\\]*([\w-]+)/', remoteProcessScript($process), $matches);
+        foreach ($matches[1] as $container) {
+            $removed->append($container);
+        }
+
+        return Process::result();
+    }]);
+
+    return $removed;
+}
+
+test('a stop or delete of a database removes its proxy, also when the database is private', function (bool $isPublic, Closure $act) {
+    $removed = recordRemovedContainers();
+    $database = create_standalone_postgresql($this->environment->id, $this->destination);
+    $database->update(['status' => 'running:healthy', 'is_public' => $isPublic, 'public_port' => 25432]);
+
+    $act($database->fresh());
+
+    expect($removed->getArrayCopy())->toBe(["{$database->uuid}-proxy", $database->uuid]);
+})->with(['public' => true, 'private' => false])->with([
+    'stop' => [fn ($database) => expect(StopDatabase::run($database, dockerCleanup: false))->toBeNull()],
+    'delete' => [fn ($database) => (new DeleteResourceJob($database, dockerCleanup: false))->handle()],
+]);
+
+test('a stop of a SQLite database, which has no proxy, removes only its container', function () {
+    $removed = recordRemovedContainers();
+    $database = create_standalone_sqlite($this->environment->id, $this->destination);
+
+    expect(StopDatabase::run($database->fresh(), dockerCleanup: false))->toBeNull()
+        ->and($removed->getArrayCopy())->toBe([$database->uuid]);
 });
