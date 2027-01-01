@@ -92,8 +92,6 @@ return [
         $call('POST', $path, $body, 422);
         $call->outside([['match' => 'ls-tree HEAD', 'stdout' => str_repeat('a', 40)."\n__COOLIFY_CONFIG_TOO_LARGE__\n"]]);
         $call('POST', $path, $body, 422);
-        // The SSH configuration has the random ID of the checkout in base64. LaravelGoLiveJobs/conf_config.php compares its text.
-        $call->random(['stdin']);
         $call->outside([$answer($template)]);
         $call('POST', $path, ['repository' => 'git@git.example.com:acme/shop.git', 'source_type' => 'deploy_key', 'source_uuid' => 'store-key'] + $body);
         EnvironmentConfigLink::query()->where('uuid', 'store-api')->update(['environment_id' => $f->environment->id]);
