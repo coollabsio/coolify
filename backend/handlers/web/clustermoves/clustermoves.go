@@ -16,6 +16,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
+	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webplace"
 	"app/internal/workload"
@@ -425,6 +426,17 @@ func userMessage(err error) (string, bool) {
 	return "", false
 }
 
+// shown gives the user a refusal or the error of a server. Any other error is a defect, whose text can have internal details.
+func shown(c *webauth.Context, err error) (*webauth.Response, error) {
+	if text, ok := userMessage(err); ok {
+		return toastError(c, text)
+	}
+	if text, ok := webaction.Message(err); ok {
+		return toastError(c, text)
+	}
+	return nil, err
+}
+
 func toast(c *webauth.Context, kind, title, text string) (*webauth.Response, error) {
 	list := []inertia.Props{inertia.P("type", kind, "title", title, "description", text)}
 	return c.JSON(200, inertia.P("toasts", list))
@@ -618,10 +630,7 @@ func MoveBack(c *webauth.Context) (*webauth.Response, error) {
 		return toastError(c, "This resource has no move.")
 	}
 	if err := clustermove.MoveBack(c, acting, move, &requester, actor); err != nil {
-		if text, ok := userMessage(err); ok {
-			return toastError(c, text)
-		}
-		return toastError(c, err.Error())
+		return shown(c, err)
 	}
 	return toastSuccess(c, "The v4 resource starts again.")
 }
@@ -649,7 +658,7 @@ func StopForwarding(c *webauth.Context) (*webauth.Response, error) {
 		return toastError(c, "The v4 proxy does not forward the domains of this resource.")
 	}
 	if err := clustermove.StopForwarding(c, acting, move, c.User.Name); err != nil {
-		return toastError(c, err.Error())
+		return shown(c, err)
 	}
 	return toastSuccess(c, "The v4 proxy no longer forwards the domains.")
 }

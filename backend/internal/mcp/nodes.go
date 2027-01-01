@@ -27,7 +27,7 @@ var clusterTables = map[string]string{
 	"node_workload":             "node_workloads WHERE preview_of_id IS NULL AND node_stack_id IS NULL",
 	"node_workload_application": "node_workloads WHERE preview_of_id IS NULL AND node_stack_id IS NULL AND database_type IS NULL",
 	"node_workload_database":    "node_workloads WHERE preview_of_id IS NULL AND node_stack_id IS NULL AND database_type IS NOT NULL",
-	"node_stack":                "(SELECT *,NULL::text AS database_type FROM node_stacks) s",
+	"node_stack":                "(SELECT *,NULL::text AS description,NULL::text AS database_type FROM node_stacks) s",
 }
 
 // clusterModel is the name of the record, which the filter of the tags uses.
