@@ -19,9 +19,20 @@ Env:
   PROJECT         UUID of the project, default: the first project
   S3_STORAGE      UUID of an S3 storage of the team that the Nodes can reach; without it the
                   database-backup scenario is skipped
+  V4_SERVER       UUID of a v4 server that can run a v4 application; without it the
+                  move-to-cluster scenario is skipped
+  HTTPS_INSECURE  set to 1 to accept an HTTPS certificate that is not trusted, for example
+                  from the test CA of a development installation
+  REGISTRY_IMAGE  image in a private registry, for example registry.example.com:5000/app:tag;
+                  with REGISTRY_USER and REGISTRY_PASSWORD the private-registry scenario runs,
+                  without them it is skipped
+  REGISTRY_USER   user of the private registry
+  REGISTRY_PASSWORD  password of the private registry
   TIMEOUT         seconds for one deployment, default: 240
 """
 import argparse
+import hashlib
+import hmac
 import json
 import os
 import pathlib
@@ -50,6 +61,38 @@ DEPLOY_LIMIT = threading.Semaphore(3)
 def test_port(number):
     """A published port of this run. All are in 30000-32767, a range that the firewall of a cloud provider can open."""
     return 30000 + 900 * number + int(RUN, 16) % 900
+
+
+def split_image(image):
+    """The repository, tag and registry host of an image reference."""
+    image = image.strip()
+    tag = "latest"
+    if "@sha256:" in image:
+        name, tag = image.rsplit("@sha256:", 1)
+    elif ":" in image.rsplit("/", 1)[-1]:
+        name, tag = image.rsplit(":", 1)
+    else:
+        name = image
+    first, _, found = name.partition("/")
+    registry = first.lower() if found and ("." in first or ":" in first or first == "localhost") else "docker.io"
+    return name, tag, registry
+
+
+def serves_host(ip, host, text, status=200, timeout=45):
+    """Waits until an IP with the Host header of a domain answers with text."""
+    last = []
+
+    def probe():
+        try:
+            last[:] = fetch_host(ip, host, timeout=5)
+        except OSError as error:
+            last[:] = 0, str(error)
+        return last[0] == status and text in last[1]
+
+    try:
+        wait("", probe, timeout)
+    except Failed:
+        raise Failed(f"{host} on {ip} does not answer {status} with {text!r}, last answer: {last[0]} {last[1][:200]!r}") from None
 
 
 class Failed(Exception):
@@ -94,13 +137,50 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 OPENER = urllib.request.build_opener(NoRedirect)
 
 
-def fetch(method, url, headers=None, body=None, timeout=30):
+def fetch_full(method, url, headers=None, body=None, timeout=30):
     request = urllib.request.Request(url, body, headers or {}, method=method)
     try:
         with OPENER.open(request, timeout=timeout) as response:
-            return response.status, response.read().decode(errors="replace")
+            return response.status, dict(response.headers), response.read().decode(errors="replace")
     except urllib.error.HTTPError as error:
-        return error.code, error.read().decode(errors="replace")
+        return error.code, dict(error.headers), error.read().decode(errors="replace")
+
+
+def fetch(method, url, headers=None, body=None, timeout=30):
+    status, _, text = fetch_full(method, url, headers, body, timeout)
+    return status, text
+
+
+def fetch_host(ip, host, path="/", headers=None, timeout=5):
+    """An HTTP request to an IP address with the Host header of a domain."""
+    return fetch("GET", f"http://{ip}{path}", {"Host": host, **(headers or {})}, timeout=timeout)
+
+
+def https_get(ip, host, path="/", verify=True, timeout=8):
+    """An HTTPS GET to an IP address with SNI and Host of a domain."""
+    context = ssl.create_default_context()
+    if not verify:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    with socket.create_connection((ip, 443), timeout=timeout) as raw:
+        with context.wrap_socket(raw, server_hostname=host) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
+            chunks = []
+            while True:
+                data = sock.recv(65536)
+                if not data:
+                    break
+                chunks.append(data)
+    head, _, body = b"".join(chunks).partition(b"\r\n\r\n")
+    lines = head.decode(errors="replace").split("\r\n")
+    status = int(lines[0].split()[1])
+    headers = {}
+    for line in lines[1:]:
+        if ":" in line:
+            name, value = line.split(":", 1)
+            headers[name.strip().lower()] = value.strip()
+    return status, headers, body.decode(errors="replace")
 
 
 class Coolify:
@@ -150,9 +230,9 @@ class App:
     def patch(self, path="", **fields):
         return self.api.ok("PATCH", self.path + path, fields)
 
-    def domain(self):
+    def domain(self, scheme="http", force_https=False):
         host = f"{self.name}.{self.test.domain_base}"
-        self.patch("/domains", domains=["http://" + host], force_https=False)
+        self.patch("/domains", domains=[scheme + "://" + host], force_https=force_https)
         self.host = host
 
     def deploy(self, action="deploy", **fields):
@@ -208,6 +288,97 @@ class App:
         status, answer = self.api.call("DELETE", self.path)
         check(status in (200, 404), f"delete of {self.name}: {status} {answer}")
         wait(f"{self.name} is deleted", lambda: self.api.call("GET", self.path)[0] == 404, 90)
+
+
+class V4App:
+    """One v4 application of a scenario, for a move to a cluster or a webhook."""
+
+    def __init__(self, test, kind, name, server, **fields):
+        self.test, self.api, self.server = test, test.api, server
+        self.name = f"live-{name}-{RUN}"
+        self.cluster_resource = None
+        self.uuid = self.api.ok("POST", f"/applications/{kind}", {
+            "name": self.name, "project_uuid": test.project, "environment_uuid": test.environment,
+            "server_uuid": server["uuid"], **fields})["uuid"]
+        self.path = "/applications/" + self.uuid
+        with test.lock:
+            test.created.append(self)
+
+    def show(self):
+        return self.api.ok("GET", self.path)
+
+    def patch(self, **fields):
+        return self.api.ok("PATCH", self.path, fields)
+
+    def storage(self, **fields):
+        return self.api.ok("POST", self.path + "/storages", fields)
+
+    def deployment(self, uuid):
+        def done():
+            row = self.api.ok("GET", f"/deployments/{uuid}")
+            check(row.get("status") not in ("failed", "cancelled", "cancelled-by-user"),
+                  f"deployment {uuid} of {self.name} ended as {row.get('status')}")
+            return row if row.get("status") == "finished" else None
+
+        return wait(f"deployment {uuid} of {self.name}", done, TIMEOUT, 3)
+
+    def start(self):
+        started = self.api.ok("POST", self.path + "/start")
+        deployment = started.get("deployment_uuid")
+        check(deployment, f"start of {self.name} returned no deployment_uuid: {started}")
+        return self.deployment(deployment)
+
+    def http(self):
+        try:
+            return fetch_host(self.server["ip"], self.host, timeout=5)
+        except OSError as error:
+            return 0, str(error)
+
+    def serves(self, text, status=200, timeout=45):
+        last = []
+
+        def probe():
+            last[:] = self.http()
+            return last[0] == status and text in last[1]
+
+        try:
+            wait("", probe, timeout)
+        except Failed:
+            raise Failed(f"{self.host} does not answer {status} with {text!r} on {self.server['ip']}, last answer: {last[0]} {last[1][:200]!r}") from None
+
+    def delete(self):
+        if self.cluster_resource:
+            resource = self.cluster_resource
+            status, answer = self.api.call("DELETE", "/cluster-applications/" + resource)
+            check(status in (200, 404), f"delete of cluster resource {resource} of {self.name}: {status} {answer}")
+            wait(f"cluster resource {resource} of {self.name} is deleted",
+                 lambda: self.api.call("GET", "/cluster-applications/" + resource)[0] == 404, 120, 3)
+        status, answer = self.api.call("DELETE", self.path + "?delete_volumes=true")
+        check(status in (200, 404), f"delete of {self.name}: {status} {answer}")
+        wait(f"{self.name} is deleted", lambda: self.api.call("GET", self.path)[0] == 404, 120, 3)
+
+
+class RegistryCredential:
+    """One registry login of a scenario, saved through the API."""
+
+    def __init__(self, test, registry, username, password):
+        self.test, self.api = test, test.api
+        self.name = f"live-registry-{RUN}"
+        self.uuid = self.api.ok("POST", "/registry-credentials", {
+            "name": self.name, "registry": registry, "username": username, "password": password})["uuid"]
+        with test.lock:
+            test.created.append(self)
+
+    def delete(self):
+        def removed():
+            status, answer = self.api.call("DELETE", "/registry-credentials/" + self.uuid)
+            if status == 409:  # An application still uses it.
+                return False
+            check(status in (200, 404), f"delete of {self.name}: {status} {answer}")
+            return True
+
+        wait(f"{self.name} is deleted", removed, 120, 2)
+        wait(f"{self.name} is gone", lambda: self.api.call("GET", "/registry-credentials/" + self.uuid)[0] == 404, 60, 2)
 
 
 class Database:
@@ -693,6 +864,214 @@ def database_backup(test):
 
 
 @scenario
+def replicas(test):
+    """two replicas on two selected servers, both answer through the domain"""
+    if len(test.servers) < 2:
+        raise Skipped("needs two usable and reachable servers in the cluster")
+    selected = [server["uuid"] for server in test.servers[:2]]
+    app = App(test, "docker-image", "replicas", test.servers[0],
+              docker_registry_image_name="traefik/whoami", docker_registry_image_tag="latest")
+    app.domain()
+    app.deploy()
+    app.serves("Hostname:")
+    app.patch(replicas=2, selected_server_uuids=selected)
+    check(app.show()["selected_server_uuids"] and sorted(app.show()["selected_server_uuids"]) == sorted(selected),
+          f"{app.name} did not keep the selected servers: {app.show()['selected_server_uuids']}")
+
+    def both():
+        hosts = set()
+        for _ in range(8):
+            status, body = app.http()
+            if status != 200:
+                return False
+            host = next((line.split(":", 1)[1].strip() for line in body.splitlines() if line.startswith("Hostname:")), None)
+            if host:
+                hosts.add(host)
+        return len(hosts) >= 2
+
+    wait(f"both replicas of {app.name} answer through {app.host}", both, 120)
+    shown = app.show()
+    check(shown["replicas"] == 2 and {server["uuid"] for server in shown["servers"]} == set(selected),
+          f"{app.name} runs on {shown['servers']} with {shown['replicas']} replicas")
+
+
+@scenario
+def server_move(test):
+    """an application with a volume moves to another server and keeps the data"""
+    if len(test.servers) < 2:
+        raise Skipped("needs two usable and reachable servers in the cluster")
+    source, target = test.servers[:2]
+    app = App(test, "docker-image", "move", source, docker_registry_image_name="nginx", docker_registry_image_tag="alpine")
+    app.domain()
+    app.api.ok("POST", app.path + "/volumes", {"name": "data", "mount_path": "/data"})
+    app.patch("/files", file_mounts=[{"path": "/docker-entrypoint.d/90-live.sh", "mode": "0755", "content":
+              '#!/bin/sh\n[ -e /data/id ] || hostname > /data/id\necho start >> /data/starts\necho "id=$(cat /data/id) starts=$(wc -l < /data/starts)." > /usr/share/nginx/html/index.html\n'}])
+    app.deploy()
+    app.serves("starts=1.")
+    before = app.http()[1].split()[0]
+    moved = app.api.ok("POST", app.path + "/move", {"target_server_uuid": target["uuid"]})
+    check(moved.get("message"), f"move of {app.name} returned no message: {moved}")
+    app.serves(before + " starts=2.", timeout=150)
+    wait(f"{app.name} runs on {target['name']}", lambda: {server["uuid"] for server in app.show()["servers"]} == {target["uuid"]}, 60)
+
+
+@scenario
+def move_to_cluster(test):
+    """a v4 application with a volume moves to the cluster, keeps its data and domain, and moves back; needs V4_SERVER"""
+    if not test.v4:
+        raise Skipped("set V4_SERVER to the UUID of a v4 server")
+    target = test.servers[0]
+    mark = "mark-" + RUN
+    script = ('#!/bin/sh\n'
+              '[ -e /data/id ] || hostname > /data/id\n'
+              'echo start >> /data/starts\n'
+              f'echo "{mark} id=$(cat /data/id) starts=$(wc -l < /data/starts)." > /usr/share/nginx/html/index.html\n')
+    app = V4App(test, "dockerimage", "v4move", test.v4, docker_registry_image_name="nginx", docker_registry_image_tag="alpine",
+                ports_exposes="80", instant_deploy=False, is_force_https_enabled=False)
+    app.host = f"{app.name}.{test.v4['ip']}.nip.io"
+    app.patch(domains="http://" + app.host)
+    app.storage(type="persistent", name="data", mount_path="/data")
+    app.storage(type="file", mount_path="/docker-entrypoint.d/90-live.sh", content=script)  # v4 makes it executable.
+    app.start()
+    app.serves(mark + " id=")
+    fields = app.http()[1].split()
+    check(len(fields) >= 3 and fields[2] == "starts=1.", f"{app.host} answered {app.http()[1][:100]!r} after the first start")
+    before = fields[1]
+    checked = app.api.ok("POST", f"/applications/{app.uuid}/move-to-cluster", {
+        "cluster_uuid": test.cluster["uuid"], "server_uuid": target["uuid"], "check_only": True})
+    check(checked.get("can_move") is True and checked.get("reasons") == [], f"the move check of {app.name} refused: {checked}")
+    moved = app.api.ok("POST", f"/applications/{app.uuid}/move-to-cluster", {
+        "cluster_uuid": test.cluster["uuid"], "server_uuid": target["uuid"]})
+    app.cluster_resource = moved.get("cluster_resource_uuid")
+    move_uuid = moved.get("uuid")
+    check(move_uuid, f"the move of {app.name} returned no UUID: {moved}")
+
+    def done():
+        state = app.api.ok("GET", f"/cluster-moves/{move_uuid}")
+        if state.get("cluster_resource_uuid"):
+            app.cluster_resource = state["cluster_resource_uuid"]
+        if state["status"] == "failed":
+            raise Failed(f"the move of {app.name} failed: {state.get('error')}")
+        return state if state["status"] == "completed" else None
+
+    wait(f"the move of {app.name} completes", done, 240, 3)
+    check(app.cluster_resource, f"the move of {app.name} has no cluster_resource_uuid: {moved}")
+    resource = app.api.ok("GET", "/cluster-applications/" + app.cluster_resource)
+    check(any(re.fullmatch(r"http://" + re.escape(app.host) + r"(:80)?", domain) for domain in resource.get("domains", [])),
+          f"the cluster resource has domains {resource.get('domains')} instead of http://{app.host}")
+    serves_host(test.ingress["ip"], app.host, f"{mark} {before} starts=2.", timeout=150)
+    app.serves(f"{mark} {before} starts=2.", timeout=90)
+    back = app.api.ok("POST", f"/cluster-moves/{move_uuid}/move-back")
+    check(back.get("status") == "moved_back", f"move back of {app.name} returned {back}")
+    app.serves(f"{mark} {before} starts=2.", timeout=150)
+
+
+@scenario
+def webhooks(test):
+    """a signed GitHub push webhook deploys a Git application, a wrong signature is refused"""
+    server = test.v4 or test.v4_default
+    if not server:
+        raise Skipped("needs a usable v4 server")
+    secret = uuid.uuid4().hex
+    app = V4App(test, "public", "webhook", server, git_repository=GIT["git_repository"], git_branch=GIT["git_branch"],
+                build_pack="static", base_directory="/static", ports_exposes="80",
+                manual_webhook_secret_github=secret, is_force_https_enabled=False)
+    app.host = f"{app.name}.{server['ip']}.nip.io"
+    app.patch(domains="http://" + app.host)
+    body = json.dumps({
+        "ref": "refs/heads/" + GIT["git_branch"],
+        "repository": {"full_name": "coollabsio/coolify-examples"},
+        "commits": [],
+    }).encode()
+    url = test.api.base + "/webhooks/source/github/events/manual"
+
+    def send(signature):
+        return fetch_full("POST", url, {
+            "Content-Type": "application/json",
+            "X-GitHub-Event": "push",
+            "X-Hub-Signature-256": "sha256=" + signature,
+        }, body, 60)
+
+    wrong = hmac.new(("wrong-" + secret).encode(), body, hashlib.sha256).hexdigest()
+    status, _, text = send(wrong)
+    check(status == 401 or (status == 200 and "No matching application or invalid signature." in text),
+          f"a wrong webhook signature gave {status} {text[:300]}")
+    signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    status, _, text = send(signature)
+    check(status == 200, f"a signed GitHub webhook gave {status} {text[:300]}")
+    try:
+        replies = json.loads(text)
+    except ValueError:
+        raise Failed(f"the webhook answered with no JSON: {text[:300]}") from None
+    deployment = next((reply.get("deployment_uuid") for reply in replies if isinstance(reply, dict) and reply.get("status") == "success"), None) if isinstance(replies, list) else None
+    check(deployment, f"the signed webhook did not queue a deployment: {replies}")
+    app.deployment(deployment)
+    app.serves("<html", timeout=90)
+
+
+@scenario
+def https(test):
+    """an https domain answers with TLS, and http redirects to https with force_https"""
+    app = App(test, "docker-image", "https", docker_registry_image_name="nginx", docker_registry_image_tag="alpine")
+    app.domain("https", force_https=True)
+    app.deploy()
+    verify = os.environ.get("HTTPS_INSECURE") != "1"
+    last = []
+    served = [False]
+
+    def probe():
+        try:
+            status, _, body = https_get(test.ingress["ip"], app.host, verify=verify)
+        except ssl.SSLCertVerificationError as error:
+            raise Failed(f"the certificate of {app.host} is not trusted: {error}. Set HTTPS_INSECURE=1 to accept an untrusted certificate.") from None
+        except (OSError, ssl.SSLError, IndexError, ValueError) as error:
+            last[:] = [f"HTTPS {type(error).__name__}: {error}"]
+            return None
+        if status == 200:
+            served[0] = True
+        if status != 200 or "Welcome to nginx" not in body:
+            last[:] = [f"HTTPS answered {status} {body[:120]!r}"]
+            return None
+        try:
+            http_status, headers, _ = fetch_full("GET", f"http://{test.ingress['ip']}/", {"Host": app.host}, timeout=5)
+        except OSError as error:
+            last[:] = [f"HTTP {type(error).__name__}: {error}"]
+            return None
+        location = next((value for name, value in headers.items() if name.lower() == "location"), "")
+        if http_status not in (301, 302, 307, 308) or not location.startswith("https://" + app.host):
+            last[:] = [f"HTTP answered {http_status} with Location {location!r}"]
+            return None
+        return True
+
+    deadline = time.monotonic() + TIMEOUT
+    while True:
+        if probe():
+            break
+        if time.monotonic() > deadline:
+            if served[0]:
+                raise Failed(f"{app.host} answers with HTTPS but not as expected within {TIMEOUT} s ({'; '.join(last)})")
+            raise Skipped(f"the installation did not get a certificate for {app.host} within {TIMEOUT} s ({'; '.join(last)})")
+        time.sleep(3)
+
+
+@scenario
+def private_registry(test):
+    """an application pulls an image with a registry login saved through the API; needs REGISTRY_IMAGE, REGISTRY_USER and REGISTRY_PASSWORD"""
+    image, user, password = os.environ.get("REGISTRY_IMAGE"), os.environ.get("REGISTRY_USER"), os.environ.get("REGISTRY_PASSWORD")
+    if not (image and user and password):
+        raise Skipped("set REGISTRY_IMAGE, REGISTRY_USER and REGISTRY_PASSWORD for a private registry")
+    name, tag, registry = split_image(image)
+    app = App(test, "docker-image", "registry", docker_registry_image_name=name, docker_registry_image_tag=tag)
+    app.domain()
+    credential = RegistryCredential(test, registry, user, password)
+    saved = app.patch(registry_credential_uuid=credential.uuid)
+    check(saved.get("registry_credential_uuid") == credential.uuid,
+          f"{app.name} did not keep registry credential {credential.uuid}: {saved.get('registry_credential_uuid')}")
+    app.deploy()
+    app.serves("", 200)
+
+
+@scenario
 def api_errors(test):
     """errors of the REST API: no token, unknown application, wrong input"""
     call = test.api.call
@@ -718,6 +1097,16 @@ class Test:
         self.domain_base = cluster["generated_domain_base"] or self.ingress["ip"] + ".sslip.io"
         self.project = os.environ.get("PROJECT") or api.ok("GET", "/projects")[0]["uuid"]
         self.environment = api.ok("GET", f"/projects/{self.project}/environments")[0]["uuid"]
+        self.v4_servers = api.ok("GET", "/servers")
+        self.v4_default = next((s for s in self.v4_servers if s.get("is_usable", True) and s.get("is_reachable", True)), None)
+        wanted = os.environ.get("V4_SERVER")
+        self.v4 = None
+        if wanted:
+            self.v4 = next((s for s in self.v4_servers if s["uuid"] == wanted), None)
+            if not self.v4:
+                raise Failed(f"V4_SERVER {wanted} is not a server of the team")
+            if not self.v4.get("is_usable", True) or not self.v4.get("is_reachable", True):
+                raise Failed(f"V4_SERVER {wanted} is not usable or not reachable")
 
 
 def dev_url():
