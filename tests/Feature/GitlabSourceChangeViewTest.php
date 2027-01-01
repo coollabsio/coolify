@@ -1,8 +1,11 @@
 <?php
 
 use App\Livewire\Source\Gitlab\Change;
+use App\Models\Application;
+use App\Models\Environment;
 use App\Models\GitlabApp;
 use App\Models\InstanceSettings;
+use App\Models\Project;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -100,4 +103,21 @@ describe('GitLab webhook endpoint options for IPv6 instance addresses', function
         'raw' => '2a01:4f8::1',
         'bracketed' => '[2a01:4f8::1]',
     ]);
+});
+
+test('the resources of the source show a repository address without its credentials', function () {
+    $this->gitlabApp->forceFill(['client_id' => 'client', 'client_secret' => 'secret', 'access_token' => 'access', 'refresh_token' => 'refresh'])->save();
+    $project = Project::factory()->create(['team_id' => $this->team->id]);
+    Application::factory()->create([
+        'environment_id' => Environment::factory()->create(['project_id' => $project->id])->id,
+        'git_repository' => 'https://canary-token@10.0.0.5/acme/shop',
+        'git_branch' => 'main',
+        'source_id' => $this->gitlabApp->id,
+        'source_type' => GitlabApp::class,
+    ]);
+
+    Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
+        ->test(Change::class)
+        ->assertSee('https://10.0.0.5/acme/shop:main')
+        ->assertDontSee('canary-token');
 });

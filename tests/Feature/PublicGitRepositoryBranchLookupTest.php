@@ -1,14 +1,20 @@
 <?php
 
 use App\Livewire\Project\New\PublicGitRepository;
+use App\Models\Application;
+use App\Models\Environment;
 use App\Models\GithubApp;
 use App\Models\InstanceSettings;
+use App\Models\Project;
+use App\Models\Server;
+use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
 use App\Rules\SafeWebhookUrl;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -110,3 +116,34 @@ test('stops the GitHub branch lookups when the failure is not a missing branch',
     'rate limit' => 403,
     'secondary rate limit' => 429,
 ]);
+
+test('creates an application from a git protocol URL of another Git host', function () {
+    Queue::fake();
+    $team = currentTeam();
+    $server = Server::factory()->create(['team_id' => $team->id]);
+    $destination = StandaloneDocker::factory()->create(['server_id' => $server->id, 'name' => 'dest-git', 'network' => 'coolify-git']);
+    $project = Project::factory()->create(['team_id' => $team->id]);
+    $environment = Environment::factory()->create(['project_id' => $project->id]);
+
+    $component = Livewire::test(PublicGitRepository::class, ['type' => 'public'])
+        ->set('parameters', ['project_uuid' => $project->uuid, 'environment_uuid' => $environment->uuid])
+        ->set('query', ['destination' => $destination->uuid])
+        ->set('repository_url', 'git://git.example.com/acme/shop.git')
+        ->call('loadBranch')
+        ->assertSet('branchFound', true)
+        ->assertSet('git_repository', 'git://git.example.com/acme/shop.git')
+        ->assertSet('git_source', 'other')
+        ->call('submit');
+
+    $application = Application::query()->sole();
+
+    expect($application->git_repository)->toBe('git://git.example.com/acme/shop.git')
+        ->and($application->git_branch)->toBe('main')
+        ->and($application->environment_id)->toBe($environment->id);
+
+    $component->assertRedirect(route('project.application.configuration', [
+        'project_uuid' => $project->uuid,
+        'environment_uuid' => $environment->uuid,
+        'application_uuid' => $application->uuid,
+    ]));
+});

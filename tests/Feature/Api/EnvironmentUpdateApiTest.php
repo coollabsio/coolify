@@ -155,6 +155,29 @@ describe('PATCH /api/v1/projects/{uuid}/environments/{environment_name_or_uuid}'
             ->assertJson(['message' => 'Environment with this name already exists.']);
     });
 
+    test('rejects an empty or null environment name and leaves the name unchanged', function (?string $name) {
+        $originalName = $this->environment->name;
+
+        $response = $this->withHeaders(environmentUpdateApiHeaders($this->bearerToken))
+            ->patchJson("/api/v1/projects/{$this->project->uuid}/environments/{$this->environment->uuid}", [
+                'name' => $name,
+                'description' => 'Must not be saved',
+            ]);
+
+        $response->assertUnprocessable()
+            ->assertJson([
+                'message' => 'Validation failed.',
+                'errors' => ['name' => ['The name field is required.']],
+            ]);
+
+        $this->environment->refresh();
+        expect($this->environment->name)->toBe($originalName)
+            ->and($this->environment->description)->not->toBe('Must not be saved');
+    })->with([
+        'empty string' => '',
+        'null' => null,
+    ]);
+
     test('returns 404 for missing environment', function () {
         $response = $this->withHeaders(environmentUpdateApiHeaders($this->bearerToken))
             ->patchJson("/api/v1/projects/{$this->project->uuid}/environments/missing-env", [
@@ -163,4 +186,49 @@ describe('PATCH /api/v1/projects/{uuid}/environments/{environment_name_or_uuid}'
 
         $response->assertNotFound();
     });
+});
+
+describe('PATCH /api/v1/projects/{uuid}', function () {
+    test('updates only the description when name is left out', function () {
+        $originalName = $this->project->name;
+
+        $response = $this->withHeaders(environmentUpdateApiHeaders($this->bearerToken))
+            ->patchJson("/api/v1/projects/{$this->project->uuid}", [
+                'description' => 'Project description only',
+            ]);
+
+        $response->assertCreated()
+            ->assertJson([
+                'uuid' => $this->project->uuid,
+                'name' => $originalName,
+                'description' => 'Project description only',
+            ]);
+
+        $this->project->refresh();
+        expect($this->project->name)->toBe($originalName)
+            ->and($this->project->description)->toBe('Project description only');
+    });
+
+    test('rejects an empty or null project name and leaves the name unchanged', function (?string $name) {
+        $originalName = $this->project->name;
+
+        $response = $this->withHeaders(environmentUpdateApiHeaders($this->bearerToken))
+            ->patchJson("/api/v1/projects/{$this->project->uuid}", [
+                'name' => $name,
+                'description' => 'Must not be saved',
+            ]);
+
+        $response->assertUnprocessable()
+            ->assertJson([
+                'message' => 'Validation failed.',
+                'errors' => ['name' => ['The name field is required.']],
+            ]);
+
+        $this->project->refresh();
+        expect($this->project->name)->toBe($originalName)
+            ->and($this->project->description)->not->toBe('Must not be saved');
+    })->with([
+        'empty string' => '',
+        'null' => null,
+    ]);
 });
