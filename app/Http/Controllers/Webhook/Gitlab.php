@@ -72,12 +72,30 @@ class Gitlab extends Controller
             }
 
             $data = $response->json();
-            $gitlabApp->update([
-                'access_token' => $data['access_token'],
-                'refresh_token' => $data['refresh_token'],
-                'expires_at' => time() + ($data['expires_in'] ?? 7200),
-                'oauth_scope' => $data['scope'] ?? null,
-            ]);
+
+            if (data_get($payload, 'scope') !== GitlabApp::CLONE_SCOPE) {
+                storeGitlabToken($gitlabApp, $data);
+
+                return redirect()->route('source.gitlab.show', ['gitlab_app_uuid' => $gitlabApp->uuid]);
+            }
+
+            // The servers get this token, so refuse it when the authorization was changed to ask for more.
+            if (($data['scope'] ?? GitlabApp::CLONE_SCOPE) !== GitlabApp::CLONE_SCOPE) {
+                return redirect()->route('source.gitlab.show', ['gitlab_app_uuid' => $gitlabApp->uuid])
+                    ->with('error', 'GitLab returned a token with other scopes than '.GitlabApp::CLONE_SCOPE.'. Please start the authorization again.');
+            }
+
+            storeGitlabToken($gitlabApp, $data, 'clone_');
+
+            if (! $gitlabApp->isConnected()) {
+                return redirect()->away(gitlabAuthorizationUrl(
+                    $gitlabApp->html_url,
+                    $gitlabApp->client_id,
+                    $gitlabApp->redirect_uri,
+                    GitlabApp::API_SCOPE,
+                    GitlabSource::createOAuthState($gitlabApp, GitlabApp::API_SCOPE),
+                ));
+            }
 
             return redirect()->route('source.gitlab.show', ['gitlab_app_uuid' => $gitlabApp->uuid]);
         } catch (Exception $e) {

@@ -187,7 +187,7 @@ class Change extends Component
 
             $this->refreshRedirectUri();
 
-            $this->oauthState = $this->createOAuthState();
+            $this->oauthState = self::createOAuthState($this->gitlab_app, GitlabApp::CLONE_SCOPE);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -215,14 +215,18 @@ class Change extends Component
         return 'gitlab-app-oauth-state:'.hash('sha256', $state);
     }
 
-    private function createOAuthState(): string
+    /**
+     * @param  string  $scope  Scope that the authorization asks for. It selects which token the callback stores.
+     */
+    public static function createOAuthState(GitlabApp $gitlabApp, string $scope): string
     {
         $state = Str::random(64);
 
         Cache::put(self::oauthStateCacheKey($state), [
-            'gitlab_app_id' => $this->gitlab_app->id,
+            'gitlab_app_id' => $gitlabApp->id,
             'team_id' => currentTeam()->id,
             'user_id' => auth()->id(),
+            'scope' => $scope,
         ], now()->addMinutes(60));
 
         return $state;
@@ -356,19 +360,15 @@ class Change extends Component
         }
     }
 
+    /**
+     * The clone token comes first. The callback continues with the main token when the source has none,
+     * so a source is never connected without a clone token.
+     */
     public function getOAuthUrl(): string
     {
         $this->refreshRedirectUri();
-        $baseUrl = rtrim($this->htmlUrl, '/');
+        $this->oauthState ??= self::createOAuthState($this->gitlab_app, GitlabApp::CLONE_SCOPE);
 
-        $query = http_build_query([
-            'client_id' => $this->clientId,
-            'redirect_uri' => $this->redirectUri,
-            'response_type' => 'code',
-            'scope' => GitlabApp::OAUTH_SCOPE,
-            'state' => $this->oauthState ??= $this->createOAuthState(),
-        ]);
-
-        return "{$baseUrl}/oauth/authorize?{$query}";
+        return gitlabAuthorizationUrl($this->htmlUrl, $this->clientId, $this->redirectUri, GitlabApp::CLONE_SCOPE, $this->oauthState);
     }
 }

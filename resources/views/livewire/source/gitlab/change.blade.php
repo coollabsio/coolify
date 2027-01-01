@@ -3,6 +3,10 @@
         {{ $name ?: 'GitLab App' }} | Sources | Coolify
     </x-slot>
 
+    @if (session('error'))
+        <span x-data x-init="$wire.dispatch('error', @js(session('error')))"></span>
+    @endif
+
     @if ($isConnected)
         <header class="mb-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div class="min-w-0">
@@ -33,16 +37,16 @@
             </div>
         </header>
 
-        @if ($gitlab_app->needsReadOnlyReconnect())
+        @if (! $gitlab_app->hasCloneToken())
             @can('update', $gitlab_app)
-                <x-callout type="warning" title="Reconnect with read-only access" class="mb-6">
+                <x-callout type="warning" title="Approve a token for your servers" class="mb-6">
                     <p>
-                        This connection can write to your GitLab projects, and each server that deploys from it receives
-                        its token. In GitLab, enable the <code>read_api</code> and <code>read_repository</code> scopes on
-                        the OAuth application. Then reconnect, and remove the <code>api</code> scope there.
+                        Servers that deploy from this source receive its main token, which can do more than clone.
+                        Approve a second token that can only read repositories. The main token then stays in Coolify.
+                        The OAuth application in GitLab needs the <code>read_repository</code> scope.
                     </p>
                     <a href="{{ $this->getOAuthUrl() }}" class="button mt-3 w-fit">
-                        Reconnect to GitLab
+                        Approve in GitLab
                         <x-external-link />
                     </a>
                 </x-callout>
@@ -315,7 +319,7 @@
 
             @if ($clientId)
                 <x-application.settings-section title="Step 3 · Authorize with GitLab"
-                    description="Authorize Coolify with your GitLab instance. The redirect URI must match the Callback URL configured in GitLab.">
+                    description="GitLab asks for two approvals: a token for your servers that can only read repositories, and a read-only API token that stays in Coolify. The redirect URI must match the Callback URL configured in GitLab.">
                     <a href="{{ $this->getOAuthUrl() }}" wire:key="oauth-url-{{ md5((string) $redirectUri) }}"
                         class="button button-highlighted">
                         Connect to GitLab

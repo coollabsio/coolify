@@ -1,7 +1,9 @@
 ---
 type: security
 ---
-Limited the GitLab source connection to read-only access
+Separated the token that servers use to clone from GitLab from the token that Coolify uses for the GitLab API
 
-- New connections request the `read_api` and `read_repository` scopes instead of `api`
-- For an existing connection, enable these scopes on the OAuth application in GitLab, then select `Reconnect to GitLab` on the page of the source
+- The token on the servers can only read repositories, and the other token stays in Coolify
+- New connections request `read_api` instead of `api` for the GitLab API
+- For an existing connection, select `Approve in GitLab` on the page of the source. Deployments use the old token until then
+- A failed GitLab connection shows its error message

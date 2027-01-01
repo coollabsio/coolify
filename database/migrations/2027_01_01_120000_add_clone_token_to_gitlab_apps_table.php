@@ -9,14 +9,16 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('gitlab_apps', function (Blueprint $table) {
-            $table->string('oauth_scope')->nullable();
+            $table->longText('clone_access_token')->nullable();
+            $table->longText('clone_refresh_token')->nullable();
+            $table->integer('clone_expires_at')->nullable();
         });
     }
 
     public function down(): void
     {
         Schema::table('gitlab_apps', function (Blueprint $table) {
-            $table->dropColumn('oauth_scope');
+            $table->dropColumn(['clone_access_token', 'clone_refresh_token', 'clone_expires_at']);
         });
     }
 };

@@ -11,10 +11,11 @@ class GitlabApp extends BaseModel
 {
     use Auditable;
 
-    /**
-     * The OAuth scopes that Coolify requests. Git on the servers uses the same token, so it must not have write access.
-     */
-    public const OAUTH_SCOPE = 'read_api read_repository';
+    /** Scope of the main token. Coolify uses it for the GitLab API and never sends it to a server. */
+    public const API_SCOPE = 'read_api';
+
+    /** Scope of the clone token. Git on the servers uses it, and everyone with root on a server can read it. */
+    public const CLONE_SCOPE = 'read_repository';
 
     protected $fillable = [
         'name',
@@ -33,7 +34,9 @@ class GitlabApp extends BaseModel
         'access_token',
         'refresh_token',
         'expires_at',
-        'oauth_scope',
+        'clone_access_token',
+        'clone_refresh_token',
+        'clone_expires_at',
         'redirect_uri',
         'group_name',
         'public_key',
@@ -49,6 +52,8 @@ class GitlabApp extends BaseModel
         'client_secret',
         'access_token',
         'refresh_token',
+        'clone_access_token',
+        'clone_refresh_token',
     ];
 
     protected function casts(): array
@@ -56,6 +61,8 @@ class GitlabApp extends BaseModel
         return [
             'access_token' => 'encrypted',
             'refresh_token' => 'encrypted',
+            'clone_access_token' => 'encrypted',
+            'clone_refresh_token' => 'encrypted',
             'client_secret' => 'encrypted',
             'app_secret' => 'encrypted',
             'is_system_wide' => 'boolean',
@@ -156,14 +163,9 @@ class GitlabApp extends BaseModel
         return ! empty($this->access_token) && ! empty($this->refresh_token);
     }
 
-    /**
-     * GitLab keeps the scopes of a connection when it refreshes the token, so only a new authorization can narrow them.
-     * Connections without a stored scope are from before Coolify requested read-only scopes.
-     */
-    public function needsReadOnlyReconnect(): bool
+    public function hasCloneToken(): bool
     {
-        return $this->isConnected()
-            && array_diff(explode(' ', $this->oauth_scope ?? 'api'), explode(' ', self::OAUTH_SCOPE)) !== [];
+        return filled($this->clone_access_token) && filled($this->clone_refresh_token);
     }
 
     public function apiUrlBase(): string
