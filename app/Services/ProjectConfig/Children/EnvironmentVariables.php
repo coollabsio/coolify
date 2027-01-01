@@ -239,8 +239,8 @@ class EnvironmentVariables implements ChildRecords
         $isCopy = (bool) $preview?->is_production_value_copy;
         $isRequired = ($production->config_meta['form'] ?? null) === 'required';
         $copiesValue = $isCopy || $owner->settings?->use_production_values_in_previews !== false;
-        // Meta without `follows` is a preview entry that the file had and now removes.
-        $isOwnValue = ! $isCopy && (empty($preview?->config_meta) || ! empty($preview->config_meta['follows']));
+        // Only explicit preview entries omit `follows` from their metadata.
+        $isOwnValue = ! $isCopy && (empty($preview?->config_meta) || isset($preview->config_meta['follows']));
         $keepsValue = $preview !== null && ($isRequired || $isOwnValue)
             && (filled($preview->value) || ($copiesValue && ! $productionWasEmpty));
 
@@ -254,7 +254,9 @@ class EnvironmentVariables implements ChildRecords
             $preview->value = $copiesValue ? $production->value : '';
         }
         // A kept value that the file does not describe reads as a required preview, so the plan shows it.
-        $preview->config_meta = $keepsValue && ! $isRequired ? ['form' => 'required'] : ($production->config_meta ?? []) + ['follows' => true];
+        $preview->config_meta = $keepsValue && ! $isRequired
+            ? ['form' => 'required', 'follows' => false]
+            : ($production->config_meta ?? []) + ['follows' => true];
         foreach (self::FLAG_COLUMNS as $column) {
             $preview->{$column} = $production->{$column};
         }

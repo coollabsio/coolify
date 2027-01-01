@@ -257,6 +257,7 @@ it('keeps the own preview value when the file starts to set the production value
         childWrite(['env' => ['DB_URL' => ['required' => true]]]);
     }
 
+    childWrite(['env' => ['DB_URL' => $entry]]);
     $app = childWrite(['env' => ['DB_URL' => $entry]]);
 
     expect(childWriteValue($app, 'DB_URL'))->toBe('postgres://prod-2')
