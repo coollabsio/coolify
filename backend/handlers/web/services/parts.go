@@ -598,6 +598,9 @@ func removePartContainer(p *resources.Page, part *apiwrite.Record) (bool, error)
 	if _, err := p.Unit.Remote.Run(p.Unit.Ctx, server.Server, commands, remote.Opts{}); err != nil {
 		return false, p.Unit.Ctx.Err()
 	}
+	if isDatabase(part) {
+		stopping.Deps{Env: env}.RemoveProxyFolders(p.Unit.Ctx, server, part.UUID())
+	}
 	return true, nil
 }
 
@@ -645,16 +648,26 @@ func ConvertPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, e
 	if taken {
 		return p.JSON(http.StatusUnprocessableEntity, inertia.P("message", message))
 	}
-	if isDatabase(part) && apiwrite.Bool(part.Get("is_public")) {
+	if isDatabase(part) {
 		env, err := resourcepage.Environment(p.Context)
 		if err != nil {
 			return nil, err
 		}
-		if err := stopPartProxy(p, env, part); err != nil {
-			if text, ok := resourcepage.Shown(err); ok {
-				return p.JSON(http.StatusUnprocessableEntity, inertia.P("message", text))
+		if apiwrite.Bool(part.Get("is_public")) {
+			if err := stopPartProxy(p, env, part); err != nil {
+				if text, ok := resourcepage.Shown(err); ok {
+					return p.JSON(http.StatusUnprocessableEntity, inertia.P("message", text))
+				}
+				return nil, err
 			}
+		}
+		// A private database can have proxy files from the time when it was public.
+		server, err := serverstate.Load(p, p.Unit.Tx, apiwrite.Int(p.Record.Raw("server_id")))
+		if err != nil && !errors.Is(err, remote.ErrServerNotFound) {
 			return nil, err
+		}
+		if err == nil && server != nil && env.Functional(server) {
+			stopping.Deps{Env: env}.RemoveProxyFolders(p, server, part.UUID())
 		}
 	}
 	converted, err := p.Unit.Create(target, apiwrite.M("name", part.Get("name"), "human_name", part.Get("human_name"), "description", part.Get("description"),

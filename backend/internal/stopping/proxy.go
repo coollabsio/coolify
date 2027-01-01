@@ -3,9 +3,12 @@ package stopping
 import (
 	"context"
 	"errors"
+	"log"
+	"regexp"
 	"time"
 
 	"app/internal/remote"
+	"app/internal/serverstate"
 )
 
 const (
@@ -24,4 +27,26 @@ func (d Deps) WhileProxyLocked(ctx context.Context, uuid string, change func(ctx
 		return &remote.Error{Message: "Another change of the public access of this database is still in progress. Try again later."}
 	}
 	return err
+}
+
+var folderName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+
+// RemoveProxyFolders is DeleteService::removeProxyFolders(): it removes the files of the public proxy of each database of a
+// service, and then the folder of the database when it is empty, because that folder can hold directories of the user. A
+// failure stops nothing.
+func (d Deps) RemoveProxyFolders(ctx context.Context, s *serverstate.Server, uuids ...string) {
+	var commands []string
+	for _, uuid := range uuids {
+		if !folderName.MatchString(uuid) {
+			continue
+		}
+		folder := "/data/coolify/databases/" + uuid
+		commands = append(commands, "sh -c "+remote.Quote("rm -rf "+remote.Quote(folder+"/proxy")+" && { rmdir "+remote.Quote(folder)+" 2>/dev/null || true; }"))
+	}
+	if len(commands) == 0 {
+		return
+	}
+	if _, err := d.Remote.Run(ctx, s.Server, commands, remote.Opts{}); err != nil {
+		log.Printf("could not remove the proxy files of a service database on server %s: %v", s.Server.UUID, err)
+	}
 }

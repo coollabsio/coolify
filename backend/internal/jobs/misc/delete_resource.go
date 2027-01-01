@@ -415,6 +415,7 @@ func (t *target) cleanUpService(ctx context.Context, d *live.Deps, stops stoppin
 		if _, err := run(ctx, d, t.Server, true, "rm -rf "+folder); err != nil {
 			return err
 		}
+		stops.RemoveProxyFolders(ctx, t.own.Server, databases...)
 	}
 	if len(failed) > 0 {
 		return errors.New("Could not remove these volumes: " + strings.Join(failed, ", "))
