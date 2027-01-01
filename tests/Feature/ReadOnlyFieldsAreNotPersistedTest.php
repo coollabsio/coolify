@@ -100,6 +100,39 @@ it('saves credentials of a started database that gets its password on each start
     }
 })->with('start-password-components');
 
+it('rejects a password change when a runtime variable sets the password but saves unrelated edits', function (string $createDatabase, string $generalClass, array $fields) {
+    $database = $createDatabase($this->environment->id, $this->destination, ['started_at' => now()])->fresh();
+    $database->environment_variables()->create(['key' => 'REDIS_PASSWORD', 'value' => 'from-variable']);
+    $field = array_key_first($fields);
+    $column = $fields[$field];
+    $stored = $database->{$column};
+
+    $component = Livewire::test($generalClass, ['database' => $database])
+        ->set('description', 'Updated')
+        ->set($field, 'ChangedAfterStart1234567890')
+        ->call('submit')
+        ->assertDispatched('error', fn ($event, $params) => str_contains($params[0], 'REDIS_PASSWORD'));
+
+    expect($database->fresh()->{$column})->toBe($stored)
+        ->and($database->fresh()->description)->not->toBe('Updated');
+
+    $component->set($field, $stored)->call('submit');
+    expect($database->fresh()->description)->toBe('Updated');
+})->with('start-password-components');
+
+it('rejects a new KeyDB password when the same save adds requirepass', function () {
+    $database = create_standalone_keydb($this->environment->id, $this->destination)->fresh();
+
+    Livewire::test(KeydbGeneral::class, ['database' => $database])
+        ->set('keydbConf', 'requirepass from-config')
+        ->set('keydbPassword', 'ChangedPassword1234567890')
+        ->call('submit')
+        ->assertDispatched('error', fn ($event, $params) => str_contains($params[0], 'requirepass'));
+
+    expect($database->fresh()->keydb_password)->toBe($database->keydb_password)
+        ->and($database->fresh()->keydb_conf)->toBe($database->keydb_conf);
+});
+
 it('rejects changes to the read-only destination network and server IP', function (string $property) {
     $component = Livewire::test(DestinationShow::class, ['destination_uuid' => $this->destination->uuid]);
 

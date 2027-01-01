@@ -10,6 +10,7 @@ use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use App\Rules\DockerImageFormat;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
 /**
@@ -514,6 +515,18 @@ final class DatabaseGeneralSettings
     public static function write(Model $database, array $values): void
     {
         $fields = self::fields($database);
+        $passwordField = match (true) {
+            $database instanceof StandaloneKeydb => 'keydbPassword',
+            $database instanceof StandaloneDragonfly => 'dragonflyPassword',
+            default => null,
+        };
+        if ($passwordField !== null && array_key_exists($passwordField, $values) && $values[$passwordField] !== $database->{$fields[$passwordField]}) {
+            $keydbConf = array_key_exists('keydbConf', $values) ? (string) $values['keydbConf'] : null;
+            if ($message = self::passwordOverrideMessage($database, $keydbConf)) {
+                throw ValidationException::withMessages([$passwordField => $message]);
+            }
+        }
+
         $lockedAfterStart = match (true) {
             $database instanceof StandaloneClickhouse => ['clickhouseAdminUser', 'clickhouseAdminPassword'],
             // InfluxDB applies these values only on the first start.
