@@ -10,7 +10,7 @@ use App\Models\GithubRunnerExecution;
 /**
  * Builds the remote shell commands for one ephemeral runner. Each runner gets its own network,
  * volumes, and (in dind and sysbox modes) a private Docker daemon. The host Docker socket is never mounted.
- * Unless the config allows pull request jobs, a job-started hook fails them before any step runs.
+ * Unless the config allows pull request jobs, a job-started hook stops them before any step runs.
  * Every command is a single line that is safe for parseCommandsByLineForSudo().
  */
 class GithubRunnerContainer
@@ -153,9 +153,13 @@ class GithubRunnerContainer
     }
 
     /**
-     * Job-started hook that fails pull request jobs before any step runs. GitHub gives a runner
+     * Job-started hook that stops pull request jobs before any step runs. GitHub gives a runner
      * any queued job with matching labels, so the check must run in the runner, not when Coolify
      * starts it. An unknown event fails closed.
+     *
+     * The hook ends its parent, the worker process of the job. The runner then reports the job as failed,
+     * with the stderr of the worker as the reason, and exits. The runner starts the hook with `bash -e`,
+     * so nothing before the kill may fail.
      */
     public static function pullRequestHookScript(): string
     {
@@ -165,7 +169,8 @@ class GithubRunnerContainer
             #!/bin/bash
             case "\${GITHUB_EVENT_NAME:-}" in
               {$events}|"")
-                echo "::error::This Coolify runner does not run pull request jobs. Allow pull request jobs in the GitHub runner settings of the server to run them."
+                echo "This Coolify runner does not run pull request jobs. Allow pull request jobs in the GitHub runner settings of the server to run them." 2> /dev/null > "/proc/\$PPID/fd/2" || true
+                kill -KILL "\$PPID"
                 exit 1
                 ;;
             esac

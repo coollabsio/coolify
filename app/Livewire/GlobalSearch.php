@@ -1319,7 +1319,8 @@ class GlobalSearch extends Component
                 'quickcommand' => '(type: new postgresql)',
                 'type' => 'postgresql',
                 'category' => 'Databases',
-                'logo' => 'svgs/postgresql.svg',
+                'logo' => versioned_logo_url('svgs/postgresql.svg'),
+                'logo_dark' => versioned_logo_url('svgs/postgresql-dark.svg'),
                 'resourceType' => 'database',
             ]);
 
@@ -1329,7 +1330,8 @@ class GlobalSearch extends Component
                 'quickcommand' => '(type: new mysql)',
                 'type' => 'mysql',
                 'category' => 'Databases',
-                'logo' => 'svgs/mysql.svg',
+                'logo' => versioned_logo_url('svgs/mysql.svg'),
+                'logo_dark' => versioned_logo_url('svgs/mysql-dark.svg'),
                 'resourceType' => 'database',
             ]);
 
@@ -1339,7 +1341,8 @@ class GlobalSearch extends Component
                 'quickcommand' => '(type: new mariadb)',
                 'type' => 'mariadb',
                 'category' => 'Databases',
-                'logo' => 'svgs/mariadb.svg',
+                'logo' => versioned_logo_url('svgs/mariadb.svg'),
+                'logo_dark' => versioned_logo_url('svgs/mariadb-dark.svg'),
                 'resourceType' => 'database',
             ]);
 
@@ -1349,7 +1352,8 @@ class GlobalSearch extends Component
                 'quickcommand' => '(type: new redis or new valkey)',
                 'type' => 'redis',
                 'category' => 'Databases',
-                'logo' => 'svgs/resources/redis-valkey.svg',
+                'logo' => versioned_logo_url('svgs/resources/redis-valkey.svg'),
+                'logo_dark' => versioned_logo_url('svgs/resources/redis-valkey-dark.svg'),
                 'resourceType' => 'database',
             ]);
 
@@ -1359,7 +1363,8 @@ class GlobalSearch extends Component
                 'quickcommand' => '(type: new keydb)',
                 'type' => 'keydb',
                 'category' => 'Databases',
-                'logo' => 'svgs/keydb.svg',
+                'logo' => versioned_logo_url('svgs/keydb.svg'),
+                'logo_dark' => versioned_logo_url('svgs/keydb-dark.svg'),
                 'resourceType' => 'database',
             ]);
 
@@ -1369,7 +1374,8 @@ class GlobalSearch extends Component
                 'quickcommand' => '(type: new dragonfly)',
                 'type' => 'dragonfly',
                 'category' => 'Databases',
-                'logo' => 'svgs/dragonfly.svg',
+                'logo' => versioned_logo_url('svgs/dragonfly.svg'),
+                'logo_dark' => versioned_logo_url('svgs/dragonfly-dark.svg'),
                 'resourceType' => 'database',
             ]);
 
@@ -1379,7 +1385,8 @@ class GlobalSearch extends Component
                 'quickcommand' => '(type: new mongodb)',
                 'type' => 'mongodb',
                 'category' => 'Databases',
-                'logo' => 'svgs/mongodb.svg',
+                'logo' => versioned_logo_url('svgs/mongodb.svg'),
+                'logo_dark' => versioned_logo_url('svgs/mongodb-dark.svg'),
                 'resourceType' => 'database',
             ]);
 
@@ -1389,7 +1396,8 @@ class GlobalSearch extends Component
                 'quickcommand' => '(type: new clickhouse)',
                 'type' => 'clickhouse',
                 'category' => 'Databases',
-                'logo' => 'svgs/clickhouse-icon.svg',
+                'logo' => versioned_logo_url('svgs/clickhouse-icon.svg'),
+                'logo_dark' => versioned_logo_url('svgs/clickhouse-icon-dark.svg'),
                 'resourceType' => 'database',
             ]);
 
@@ -1399,7 +1407,8 @@ class GlobalSearch extends Component
                 'quickcommand' => '(type: new sqlite)',
                 'type' => 'sqlite',
                 'category' => 'Databases',
-                'logo' => 'svgs/resources/sqlite.svg',
+                'logo' => versioned_logo_url('svgs/resources/sqlite.svg'),
+                'logo_dark' => versioned_logo_url('svgs/resources/sqlite-dark.svg'),
                 'resourceType' => 'database',
             ]);
         }

@@ -1267,8 +1267,9 @@ class All extends Component
                 if (! $found->is_shown_once && ! $found->is_multiline && formatEnvValueForDevView($found->value) !== null) {
                     $changed = false;
 
-                    // Update value if it changed
-                    if ($found->value !== $value) {
+                    // Update value if it changed. Null and an empty text both show as `KEY=`, but only null lets
+                    // Docker Compose use its default. So a value that was and stays empty keeps its stored form.
+                    if ((string) $found->value !== (string) $value) {
                         $found->value = $value;
                         $changed = true;
                     }

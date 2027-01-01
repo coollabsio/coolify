@@ -31,18 +31,39 @@ class Links extends Component
                     });
                 }
                 if ($application->ports) {
-                    $portsCollection = collect(str($application->ports)->explode(','));
-                    $portsCollection->map(function ($port) {
-                        if (str($port)->contains(':')) {
-                            $hostPort = str($port)->before(':');
-                        } else {
-                            $hostPort = $port;
+                    foreach (explode(',', $application->ports) as $port) {
+                        $hostPort = $this->publishedPort($port);
+                        if ($hostPort !== null) {
+                            $this->links->push(base_url(withPort: false).":{$hostPort}");
                         }
-                        $this->links->push(base_url(withPort: false).":{$hostPort}");
-                    });
+                    }
                 }
             }
         });
+    }
+
+    private function publishedPort(string $mapping): ?string
+    {
+        if (! str_starts_with($mapping, '${')) {
+            return str($mapping)->before(':')->value();
+        }
+
+        // The colon in ${PORT:-8080} belongs to the default, not the port mapping.
+        if (! preg_match('/^\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?-)(\d*))?\}:/', $mapping, $matches)) {
+            return null;
+        }
+
+        $variable = $this->service->environment_variables->firstWhere('key', $matches[1]);
+        if ($variable && ($variable->is_shown_once || ! auth()->user()?->can('viewSensitive', $this->service))) {
+            return null;
+        }
+
+        $port = $variable?->displayRealValue();
+        if (! $variable || (($matches[2] ?? '') === ':-' && blank($port))) {
+            $port = $matches[3] ?? null;
+        }
+
+        return ctype_digit((string) $port) && $port >= 1 && $port <= 65535 ? $port : null;
     }
 
     /**

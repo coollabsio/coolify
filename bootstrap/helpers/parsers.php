@@ -1537,6 +1537,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
     if (! is_array($services)) {
         return collect([]);
     }
+    $basicAuthLabelArguments = composeBasicAuthLabelArguments($resource);
     $topLevel = collect([
         'volumes' => collect(data_get($yaml, 'volumes', [])),
         'networks' => collect(data_get($yaml, 'networks', [])),
@@ -2583,6 +2584,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                 switch ($server->proxyType()) {
                     case ProxyTypes::TRAEFIK->value:
                         $serviceLabels = $serviceLabels->merge(fqdnLabelsForTraefik(
+                            ...$basicAuthLabelArguments['traefik'],
                             uuid: $labelUuid,
                             domains: $fqdns,
                             is_force_https_enabled: $originalResource->isForceHttpsEnabled(),
@@ -2601,6 +2603,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         break;
                     case ProxyTypes::CADDY->value:
                         $serviceLabels = $serviceLabels->merge(fqdnLabelsForCaddy(
+                            ...$basicAuthLabelArguments['caddy'],
                             network: $labelNetwork,
                             uuid: $labelUuid,
                             domains: $fqdns,
@@ -2623,6 +2626,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                 }
             } else {
                 $serviceLabels = $serviceLabels->merge(fqdnLabelsForTraefik(
+                    ...$basicAuthLabelArguments['traefik'],
                     uuid: $labelUuid,
                     domains: $fqdns,
                     is_force_https_enabled: $originalResource->isForceHttpsEnabled(),
@@ -2639,6 +2643,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     certificate_resolver: $server->traefikCertificateResolver(data_get($resource, 'settings.traefik_certificate_resolver')),
                 ));
                 $serviceLabels = $serviceLabels->merge(fqdnLabelsForCaddy(
+                    ...$basicAuthLabelArguments['caddy'],
                     network: $labelNetwork,
                     uuid: $labelUuid,
                     domains: $fqdns,
@@ -2843,6 +2848,30 @@ function markServicePartsRemovedFromCompose(Service $resource, Collection $usedP
         (clone $parts)->whereNotIn('id', $usedIds)->where('is_removed_from_compose', false)
             ->update(['is_removed_from_compose' => true]);
     }
+}
+
+/**
+ * Service links read the published port before the first colon.
+ */
+function formatServicePorts(Collection $ports): string
+{
+    $mappings = [];
+    foreach ($ports as $port) {
+        if (is_string($port) || is_numeric($port)) {
+            $mappings[] = $port;
+        } elseif (is_array($port)) {
+            $mapping = $port['target'] ?? '';
+            if (($port['published'] ?? '') !== '') {
+                $mapping = $port['published'].':'.$mapping;
+            }
+            if (($port['protocol'] ?? '') !== '') {
+                $mapping .= '/'.$port['protocol'];
+            }
+            $mappings[] = $mapping;
+        }
+    }
+
+    return implode(',', $mappings);
 }
 
 function serviceParser(Service $resource): Collection
@@ -3511,22 +3540,7 @@ function serviceParser(Service $resource): Collection
             }
         }
 
-        // Collect/create/update ports
-        $collectedPorts = collect([]);
-        if ($ports->count() > 0) {
-            foreach ($ports as $sport) {
-                if (is_string($sport) || is_numeric($sport)) {
-                    $collectedPorts->push($sport);
-                }
-                if (is_array($sport)) {
-                    $target = data_get($sport, 'target');
-                    $published = data_get($sport, 'published');
-                    $protocol = data_get($sport, 'protocol');
-                    $collectedPorts->push("$target:$published/$protocol");
-                }
-            }
-        }
-        $originalResource->ports = $collectedPorts->implode(',');
+        $originalResource->ports = formatServicePorts($ports);
         $originalResource->save();
 
         $networks_temp = collect();

@@ -125,6 +125,29 @@ test('manage_project returns REST validation errors', function () {
         ->and(mcpWriteText($response))->toContain('name');
 });
 
+test('manage_project rejects an empty or null name on update', function (?string $name, string $action) {
+    $project = Project::create(['name' => 'Keep Name', 'team_id' => $this->team->id]);
+    $environment = $project->environments()->first();
+    $token = mcpWriteToken($this->user);
+    $arguments = ['action' => $action, 'uuid' => $project->uuid, 'data' => ['name' => $name]];
+    if ($action === 'update_environment') {
+        $arguments['environment_name_or_uuid'] = $environment->uuid;
+    }
+
+    $response = mcpWriteCall($token, 'manage_project', $arguments);
+
+    expect(mcpWriteIsError($response))->toBeTrue()
+        ->and(mcpWriteText($response))->toContain('Validation failed.')
+        ->and(mcpWriteText($response))->toContain('The name field is required.')
+        ->and($project->fresh()->name)->toBe('Keep Name')
+        ->and($environment->fresh()->name)->toBe($environment->name);
+})->with([
+    'update empty string' => ['', 'update'],
+    'update null' => [null, 'update'],
+    'update_environment empty string' => ['', 'update_environment'],
+    'update_environment null' => [null, 'update_environment'],
+]);
+
 test('write tools reject path parameters that try to reach other routes', function (string $uuid) {
     $response = mcpWriteCall(mcpWriteToken($this->user), 'manage_project', ['action' => 'update', 'uuid' => $uuid, 'data' => ['name' => 'x']]);
 

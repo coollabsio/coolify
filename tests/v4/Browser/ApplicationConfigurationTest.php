@@ -129,6 +129,8 @@ it('floats the backup target listbox over the new backup modal instead of scroll
 });
 
 it('saves application name description and ports from the general form', function () {
+    fakeRemoteProcesses([]);
+    $this->application->update(['custom_network_aliases' => '0,api']);
     loginAndSkipBoarding();
 
     $updatedName = 'App UI '.(string) new Cuid2;
@@ -138,21 +140,24 @@ it('saves application name description and ports from the general form', functio
         $this->application
     );
 
+    $displayedAliases = <<<'JS'
+        () => [...document.querySelectorAll('#internal-access-section label')]
+            .find((label) => label.textContent.trim() === 'Network aliases')
+            ?.control.value
+        JS;
+
     $page = visit($url);
     $page->assertSee('General')
+        ->assertScript($displayedAliases, '0, api')
         ->fill('name', $updatedName)
         ->fill('description', 'Updated via browser test')
         ->click('#internal-access-section button:has-text("Edit networking")')
         ->fill('portsExposes', '8080')
-        ->fill('customNetworkAliases', 'api.internal')
+        ->fill('customNetworkAliases', '0')
         ->screenshot(filename: 'application-general-before-save');
 
     $page->click('form button[type="submit"]:visible:has-text("Save")')
-        ->assertScript(<<<'JS'
-            () => [...document.querySelectorAll('#internal-access-section label')]
-                .find((label) => label.textContent.trim() === 'Network aliases')
-                ?.parentElement.querySelector('input')?.value === 'api.internal'
-            JS)
+        ->assertScript($displayedAliases, '0')
         ->assertValue('name', $updatedName)
         ->assertScript(<<<'JS'
             () => [...document.querySelectorAll('#internal-access-section label')]
@@ -168,7 +173,7 @@ it('saves application name description and ports from the general form', functio
     expect($this->application->name)->toBe($updatedName)
         ->and($this->application->description)->toBe('Updated via browser test')
         ->and($this->application->ports_exposes)->toBe('8080')
-        ->and($this->application->custom_network_aliases)->toBe('api.internal');
+        ->and($this->application->custom_network_aliases)->toBe('0');
 
     $reloaded = visit($url);
     $reloaded->assertValue('name', $updatedName)

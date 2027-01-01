@@ -86,11 +86,14 @@ class StopApplication
             }
         }
         $errors = array_map(fn (array $serverErrors): string => implode(' ', $serverErrors), $errors);
-        $teamId = $application->environment->project->team->id;
+        // The project of a deleted application can already be gone.
+        $teamId = $application->environment?->project?->team?->id;
         if ($errors !== []) {
             $message = implode(' ', $errors);
             Log::warning('Failed to stop application', ['application_uuid' => $application->uuid, 'error' => $message]);
-            ApplicationStopFailed::dispatch($teamId, $application->uuid, $message);
+            if ($teamId !== null) {
+                ApplicationStopFailed::dispatch($teamId, $application->uuid, $message);
+            }
 
             return $errors;
         }
@@ -109,7 +112,9 @@ class StopApplication
         }
         $application->update($status);
 
-        ServiceStatusChanged::dispatch($teamId);
+        if ($teamId !== null) {
+            ServiceStatusChanged::dispatch($teamId);
+        }
 
         return [];
     }

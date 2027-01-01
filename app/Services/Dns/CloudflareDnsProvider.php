@@ -4,6 +4,7 @@ namespace App\Services\Dns;
 
 use App\Enums\ManagedDnsDeletionResult;
 use App\Exceptions\DnsRecordConflictException;
+use App\Exceptions\StaleDnsRecordContentException;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
 use App\Models\DnsProviderZone;
@@ -20,6 +21,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Once;
 use RuntimeException;
 use Throwable;
 
@@ -192,11 +194,14 @@ class CloudflareDnsProvider
      * creates the record again when the release deleted it.
      * With $onlyUnusedHostname, no resource other than the given ones may use the hostname (checked while the hostname
      * is locked), for callers without write access on the whole team.
+     * With $onlyCurrentAddress, the content must still be an address of the resource's server (checked while the hostname
+     * is locked), for callers that chose the content earlier, such as a queued job.
      *
      * @param  array<int, Model>  $additionalResources  Other resources that use the hostname and also reference the record.
      *
      * @throws LockTimeoutException when another change for the hostname does not finish in time
      * @throws AuthorizationException when $onlyUnusedHostname is set and another resource uses the hostname
+     * @throws StaleDnsRecordContentException when $onlyCurrentAddress is set and the server has another address now
      */
     public function createRecord(
         DnsProviderZone $zone,
@@ -206,6 +211,7 @@ class CloudflareDnsProvider
         array $additionalResources = [],
         ?bool $proxied = null,
         bool $onlyUnusedHostname = false,
+        bool $onlyCurrentAddress = false,
     ): ManagedDnsRecord {
         $this->assertResourcesManagedHere([$resource, ...$additionalResources]);
         $hostname = strtolower(rtrim($hostname, '.'));
@@ -213,7 +219,10 @@ class CloudflareDnsProvider
         return $this->hostnameLock->run(
             (int) $zone->integrationToken->team_id,
             $hostname,
-            function () use ($zone, $hostname, $content, $resource, $additionalResources, $proxied, $onlyUnusedHostname): ManagedDnsRecord {
+            function () use ($zone, $hostname, $content, $resource, $additionalResources, $proxied, $onlyUnusedHostname, $onlyCurrentAddress): ManagedDnsRecord {
+                if ($onlyCurrentAddress && $resource !== null) {
+                    $this->assertCurrentAddress($resource, $hostname, $content);
+                }
                 $ownKeys = array_map(fn (Model $user): string => $user->getMorphClass().'|'.$user->getKey(), array_filter([$resource, ...$additionalResources]));
                 if ($onlyUnusedHostname && app(ManagedDnsRecordCleanup::class)->resourcesUsingHostname($hostname, $ownKeys)->isNotEmpty()) {
                     throw new AuthorizationException(self::TEAM_WIDE_ACCESS_MESSAGE);
@@ -282,11 +291,13 @@ class CloudflareDnsProvider
      * The proxy status changes only when $proxied is set.
      * With $onlyUnusedCoolifyRecord, the record must be one that Coolify created and that no other resource uses
      * (checked while the hostname is locked), for callers without write access on the whole team.
+     * $onlyCurrentAddress works as in createRecord().
      *
      * @param  array<int, Model>  $additionalResources  Other resources that use the hostname and also reference the record.
      *
      * @throws LockTimeoutException when another change for the hostname does not finish in time
      * @throws AuthorizationException when $onlyUnusedCoolifyRecord is set and the record is not an unused Coolify record
+     * @throws StaleDnsRecordContentException when $onlyCurrentAddress is set and the server has another address now
      */
     public function replaceRecord(
         DnsProviderZone $zone,
@@ -298,6 +309,7 @@ class CloudflareDnsProvider
         array $additionalResources = [],
         bool $proxied = false,
         bool $onlyUnusedCoolifyRecord = false,
+        bool $onlyCurrentAddress = false,
     ): ManagedDnsRecord {
         $this->assertResourcesManagedHere([$resource, ...$additionalResources]);
         $hostname = strtolower(rtrim($hostname, '.'));
@@ -306,7 +318,10 @@ class CloudflareDnsProvider
         return $this->hostnameLock->run(
             (int) $zone->integrationToken->team_id,
             $hostname,
-            function () use ($zone, $recordId, $hostname, $content, $resource, $expectedCurrent, $additionalResources, $proxied, $users): ManagedDnsRecord {
+            function () use ($zone, $recordId, $hostname, $content, $resource, $expectedCurrent, $additionalResources, $proxied, $users, $onlyCurrentAddress): ManagedDnsRecord {
+                if ($onlyCurrentAddress && $resource !== null) {
+                    $this->assertCurrentAddress($resource, $hostname, $content);
+                }
                 $record = $this->replaceRecordLocked($zone, $recordId, $hostname, $content, $resource, $expectedCurrent, $proxied, $users);
                 foreach ($additionalResources as $additionalResource) {
                     $record->addReference($additionalResource);
@@ -383,15 +398,32 @@ class CloudflareDnsProvider
     private function assertResourcesManagedHere(array $resources): void
     {
         foreach ($resources as $resource) {
-            $server = match (true) {
-                $resource instanceof Server => $resource,
-                $resource instanceof Application => $resource->destination?->server,
-                $resource instanceof ApplicationPreview => $resource->application?->destination?->server,
-                $resource instanceof ServiceApplication => $resource->service?->server,
-                default => null,
-            };
-            $server?->assertNotTransferredAway();
+            $this->serverOf($resource)?->assertNotTransferredAway();
         }
+    }
+
+    /**
+     * Reads the resource and its server again, because the address can change while the caller waits for the lock.
+     */
+    private function assertCurrentAddress(Model $resource, string $hostname, string $content): void
+    {
+        // The public IPs of the server that runs Coolify come from the memoized instance settings.
+        Once::flush();
+
+        if (ServerDnsAddresses::forServer($this->serverOf($resource->fresh()))->recordContent($content) === null) {
+            throw new StaleDnsRecordContentException($hostname, $content);
+        }
+    }
+
+    private function serverOf(?Model $resource): ?Server
+    {
+        return match (true) {
+            $resource instanceof Server => $resource,
+            $resource instanceof Application => $resource->destination?->server,
+            $resource instanceof ApplicationPreview => $resource->application?->destination?->server,
+            $resource instanceof ServiceApplication => $resource->service?->server,
+            default => null,
+        };
     }
 
     public function deleteRecord(ManagedDnsRecord $record, ?Model $resource = null): ManagedDnsDeletionResult

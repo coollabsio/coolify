@@ -78,10 +78,13 @@ services:
       GHOST_URL: ${SERVICE_URL_GHOST}
       DB_URL: postgres://${SERVICE_USER_DB}:${SERVICE_PASSWORD_DB}@db:5432/app
     ports:
-      - "3000:3000"
-      - target: 3001
-        published: 3001
-        protocol: tcp
+      - "18081:81"
+      - target: 82
+        published: "18082"
+      - target: 53
+        published: 1053
+        protocol: udp
+      - target: 80
     volumes:
       - nfs-data:/mnt/nfs
       - type: bind

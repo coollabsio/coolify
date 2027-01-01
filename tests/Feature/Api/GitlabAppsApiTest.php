@@ -76,6 +76,8 @@ describe('GET /api/v1/gitlab-apps', function () {
             'webhook_token' => 'foreign-webhook-token',
             'access_token' => 'foreign-access-token',
             'refresh_token' => 'foreign-refresh-token',
+            'clone_access_token' => 'foreign-clone-access-token',
+            'clone_refresh_token' => 'foreign-clone-refresh-token',
             'team_id' => $otherTeam->id,
             'is_system_wide' => true,
         ]);
@@ -92,7 +94,9 @@ describe('GET /api/v1/gitlab-apps', function () {
             ->not->toHaveKey('client_secret')
             ->not->toHaveKey('webhook_token')
             ->not->toHaveKey('access_token')
-            ->not->toHaveKey('refresh_token');
+            ->not->toHaveKey('refresh_token')
+            ->not->toHaveKey('clone_access_token')
+            ->not->toHaveKey('clone_refresh_token');
     });
 });
 

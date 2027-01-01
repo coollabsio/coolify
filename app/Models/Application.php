@@ -532,13 +532,15 @@ class Application extends BaseModel
                     return null;
                 }
 
-                // If it's already a JSON string, decode it
-                if (is_string($value) && $this->isJson($value)) {
-                    $value = json_decode($value, true);
+                if (is_string($value)) {
+                    // A plain alias such as "2024" can also be a valid JSON number.
+                    $decoded = json_decode($value, true);
+                    if (is_array($decoded) || is_string($decoded)) {
+                        $value = $decoded;
+                    }
                 }
 
-                // If it's a string but not JSON, treat it as a comma-separated list
-                if (is_string($value) && ! is_array($value)) {
+                if (is_string($value)) {
                     $value = explode(',', $value);
                 }
 
@@ -550,8 +552,8 @@ class Application extends BaseModel
 
                         return null;
                     })
-                    ->filter()
-                    ->unique() // Remove duplicate values
+                    ->filter(fn ($alias) => $alias !== null && $alias !== '')
+                    ->uniqueStrict()
                     ->values()
                     ->toArray();
 
@@ -911,6 +913,13 @@ class Application extends BaseModel
     public function isGithubAppSource(): bool
     {
         return $this->source instanceof GithubApp;
+    }
+
+    /** A raw Compose deployment and an old Compose parser version do not get the proxy labels of these settings. */
+    public function supportsProxyAccessSettings(): bool
+    {
+        return $this->build_pack !== 'dockercompose'
+            || ((int) $this->compose_parsing_version >= 3 && ! $this->settings?->is_raw_compose_deployment_enabled);
     }
 
     public function usesArgon2idBasicAuth(): bool

@@ -3,6 +3,10 @@
         {{ $name ?: 'GitLab App' }} | Sources | Coolify
     </x-slot>
 
+    @if (session('error'))
+        <span x-data x-init="$wire.dispatch('error', @js(session('error')))"></span>
+    @endif
+
     @if ($isConnected)
         <header class="mb-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div class="min-w-0">
@@ -21,6 +25,9 @@
                     <x-forms.button type="button" wire:click.prevent="testConnection">
                         Test connection
                     </x-forms.button>
+                    <x-forms.button type="button" wire:click.prevent="reconnect">
+                        Reconnect
+                    </x-forms.button>
                 @endcan
                 @can('delete', $gitlab_app)
                     <x-modal-confirmation title="Confirm GitLab App Deletion?" isErrorButton buttonTitle="Delete"
@@ -32,6 +39,22 @@
                 @endcan
             </div>
         </header>
+
+        @if (! $gitlab_app->hasCloneToken())
+            @can('update', $gitlab_app)
+                <x-callout type="warning" title="Approve a token for your servers" class="mb-6">
+                    <p>
+                        Servers that deploy from this source receive its main token, which can do more than clone.
+                        Approve a second token that can only read repositories. The main token then stays in Coolify.
+                        The OAuth application in GitLab needs the <code>read_repository</code> scope.
+                    </p>
+                    <a href="{{ $this->getOAuthUrl() }}" class="button mt-3 w-fit">
+                        Approve in GitLab
+                        <x-external-link />
+                    </a>
+                </x-callout>
+            @endcan
+        @endif
 
         <form wire:submit="submit" class="application-settings-form flex flex-col gap-6">
             <x-unsaved-bar action="submit" />
@@ -61,10 +84,8 @@
                 <x-application.settings-subsection title="Webhook"
                     helper="Configure this webhook URL in your GitLab project settings (Settings → Webhooks). On self-managed GitLab, an admin can instead add the same URL and token once as a system hook (Admin Area → System hooks) with Push events and Merge request events enabled.">
                     <div class="grid gap-4 lg:grid-cols-2">
-                        <div class="lg:col-span-2">
-                            <x-forms.input readonly label="Webhook URL"
-                                value="{{ rtrim($this->resolvePublicBaseUrl(), '/') }}/webhooks/source/gitlab/events" />
-                        </div>
+                        <x-forms.input readonly label="Webhook URL"
+                            value="{{ rtrim($this->resolvePublicBaseUrl(), '/') }}/webhooks/source/gitlab/events" />
                         <x-forms.input canGate="update" :canResource="$gitlab_app" id="webhookToken"
                             label="Webhook secret token" type="password"
                             helper="Set this same token in your GitLab webhook's Secret token field. Stored encrypted." />
@@ -139,7 +160,7 @@
                                 $projectName = (string) data_get($application, 'environment.project.name');
                                 $environmentName = (string) data_get($application, 'environment.name');
                                 $resourceName = (string) $application->name;
-                                $repoLabel = $application->git_repository.':'.$application->git_branch;
+                                $repoLabel = gitUrlWithoutCredentials($application->git_repository).':'.$application->git_branch;
                                 $searchValue = strtolower(
                                     $projectName.' '.$environmentName.' '.$resourceName.' '.$repoLabel,
                                 );
@@ -210,8 +231,7 @@
                                 x-text="redirectUri || @js($redirectUri)">{{ $redirectUri }}</code>
                         </li>
                         <li>
-                            Enable scopes: <code class="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] dark:bg-white/[0.06]">api</code>,
-                            <code class="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] dark:bg-white/[0.06]">read_user</code>,
+                            Enable scopes: <code class="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] dark:bg-white/[0.06]">read_api</code>,
                             <code class="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] dark:bg-white/[0.06]">read_repository</code>
                         </li>
                         <li>Uncheck <strong class="text-black dark:text-fg">Confidential</strong> if you run into issues</li>
@@ -300,7 +320,7 @@
 
             @if ($clientId)
                 <x-application.settings-section title="Step 3 · Authorize with GitLab"
-                    description="Authorize Coolify with your GitLab instance. The redirect URI must match the Callback URL configured in GitLab.">
+                    description="GitLab asks for two approvals: a token for your servers that can only read repositories, and a read-only API token that stays in Coolify. The redirect URI must match the Callback URL configured in GitLab.">
                     <a href="{{ $this->getOAuthUrl() }}" wire:key="oauth-url-{{ md5((string) $redirectUri) }}"
                         class="button button-highlighted">
                         Connect to GitLab

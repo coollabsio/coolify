@@ -224,7 +224,7 @@ class PublicGitRepository extends Component
             throw new \RuntimeException('Invalid repository URL: '.$validator->errors()->first('repository_url'));
         }
 
-        $this->repository_url_parsed = Url::fromString($this->repository_url);
+        $this->repository_url_parsed = Url::fromString($this->repository_url, ['http', 'https', 'git']);
         $this->git_host = $this->repository_url_parsed->getHost();
         $this->git_repository = $this->repository_url_parsed->getSegment(1).'/'.$this->repository_url_parsed->getSegment(2);
 

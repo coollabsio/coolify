@@ -5,7 +5,10 @@
     @if ($pendingType)
         <div @if ($createOnLoad) wire:init="createChosenResource" @endif class="mx-auto flex max-w-md flex-col items-center pt-24 text-center">
             @if ($pendingLogo)
-                <img src="{{ $pendingLogo }}" alt="" class="mb-4 size-10 object-contain" />
+                <img src="{{ $pendingLogo }}" alt="" @class(['mb-4 size-10 object-contain', 'dark:hidden' => $pendingLogoDark]) />
+                @if ($pendingLogoDark)
+                    <img src="{{ $pendingLogoDark }}" alt="" class="mb-4 hidden size-10 object-contain dark:block" />
+                @endif
             @else
                 <x-reicon name="database" class="mb-4 size-8 text-neutral-400 dark:text-fg-faint" />
             @endif

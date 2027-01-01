@@ -1735,6 +1735,9 @@ class ApplicationsController extends Controller
                 ],
             ], 422);
         }
+        if (($applicationSettings['is_raw_compose_deployment_enabled'] ?? false) && $request->boolean('is_http_basic_auth_enabled')) {
+            return $this->unsupportedBasicAuthResponse();
+        }
 
         if (! is_null($customNginxConfiguration)) {
             if (! isBase64Encoded($customNginxConfiguration)) {
@@ -1941,7 +1944,14 @@ class ApplicationsController extends Controller
                 $gitRepository = $httpsRepository;
                 $application->git_repository = $httpsRepository;
             }
-            $repository_url_parsed = Url::fromString($gitRepository);
+            try {
+                $repository_url_parsed = Url::fromString($gitRepository, ['http', 'https', 'git']);
+            } catch (\InvalidArgumentException $e) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['git_repository' => [$e->getMessage()]],
+                ], 422);
+            }
             $git_host = $repository_url_parsed->getHost();
             if ($request->filled('git_https_password')) {
                 if ($git_host === 'github.com') {
@@ -2689,20 +2699,22 @@ class ApplicationsController extends Controller
             if ($return instanceof JsonResponse) {
                 return $return;
             }
-            // Process docker image name and tag using DockerImageParser
-            $dockerImageName = $request->docker_registry_image_name;
-            $dockerImageTag = $request->docker_registry_image_tag;
-
-            // Build the full Docker image string for parsing
-            if ($dockerImageTag) {
-                $dockerImageString = $dockerImageName.':'.$dockerImageTag;
-            } else {
-                $dockerImageString = $dockerImageName;
+            $image = $request->docker_registry_image_name;
+            if ($request->filled('docker_registry_image_tag')) {
+                $tag = $request->docker_registry_image_tag;
+                $invalidDigest = str_ends_with($image, '@sha256') && ! preg_match('/\A[a-f0-9]{64}\z/i', $tag);
+                if ($invalidDigest || ! ValidationPatterns::isValidDockerImageName($image)) {
+                    return response()->json([
+                        'message' => 'Validation failed.',
+                        'errors' => ['docker_registry_image_tag' => [$invalidDigest
+                            ? 'The tag must contain exactly 64 hexadecimal characters when the image name ends in @sha256.'
+                            : 'Omit docker_registry_image_tag when docker_registry_image_name already contains a tag or digest.']],
+                    ], 422);
+                }
+                $image .= ':'.$tag;
             }
 
-            // Parse using DockerImageParser to normalize the image reference
-            $parser = new DockerImageParser;
-            $parser->parse($dockerImageString);
+            $parser = (new DockerImageParser)->parse($image);
 
             // Get normalized image name and tag
             $normalizedImageName = $parser->getFullImageNameWithoutTag();
@@ -3893,6 +3905,13 @@ class ApplicationsController extends Controller
                     'is_raw_compose_deployment_enabled' => ['Raw compose deployment can only be enabled for Docker Compose applications.'],
                 ],
             ], 422);
+        }
+        if ($request->hasAny(['is_http_basic_auth_enabled', 'is_raw_compose_deployment_enabled', 'build_pack'])
+            && $request->boolean('is_http_basic_auth_enabled', (bool) $application->is_http_basic_auth_enabled)
+            && $requestedBuildPack === 'dockercompose'
+            && ((int) $application->compose_parsing_version < 3
+                || ($applicationSettings['is_raw_compose_deployment_enabled'] ?? $application->settings->is_raw_compose_deployment_enabled))) {
+            return $this->unsupportedBasicAuthResponse();
         }
 
         $requestHasHttpBasicAuth = $request->hasAny([
@@ -5417,6 +5436,16 @@ class ApplicationsController extends Controller
         }
     }
 
+    private function unsupportedBasicAuthResponse(): JsonResponse
+    {
+        return response()->json([
+            'message' => 'Validation failed.',
+            'errors' => [
+                'is_http_basic_auth_enabled' => ['HTTP basic authentication cannot be used for a raw Docker Compose deployment or an application with an old Compose parser version, because Coolify does not add its proxy labels there. Add the labels to the Compose file.'],
+            ],
+        ], 422);
+    }
+
     private function validateDataApplications(Request $request, Server $server)
     {
         $teamId = getTeamIdFromToken();
@@ -5772,7 +5801,14 @@ class ApplicationsController extends Controller
                 }
             } else {
                 if ($request->has('mount_path')) {
-                    $storage->mount_path = $request->mount_path;
+                    try {
+                        $storage->mount_path = validateFileMountPath($request->mount_path, 'file storage path');
+                    } catch (\Exception $e) {
+                        return response()->json([
+                            'message' => 'Validation failed.',
+                            'errors' => ['mount_path' => [$e->getMessage()]],
+                        ], 422);
+                    }
                 }
                 if ($request->has('content')) {
                     $storage->content = $request->content;

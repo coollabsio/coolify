@@ -18,7 +18,7 @@
                 @class(['size-full object-contain', 'p-1' => $logo['padded'], 'dark:hidden' => $logo['dark']]) />
             @if ($logo['dark'])
                 <img src="{{ $logo['dark'] }}" alt="" onerror="resourceLogoError(this)"
-                    class="hidden size-full object-contain dark:block" />
+                    @class(['hidden size-full object-contain dark:block', 'p-1' => $logo['padded']]) />
             @endif
         </span>
         @if ($logo['favicon'])
