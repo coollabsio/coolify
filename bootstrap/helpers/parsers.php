@@ -657,15 +657,17 @@ function keepSavedComposeNamedVolume(Stringable $source, string $mountPath, stri
  * and the shared volume "{uuid}_" for the long syntax.
  *
  * @param  string|array<string, mixed>  $volume  The volume as written in the Compose file
+ * @param  string  $target  The container path with the values of its variables (resolveComposeVolumeTarget())
  */
-function isComposeAnonymousVolume(string|array $volume): bool
+function isComposeAnonymousVolume(string|array $volume, string $target): bool
 {
     if (is_array($volume)) {
         return data_get($volume, 'type') === 'volume' && blank(data_get($volume, 'source'));
     }
-    $volume = trim($volume);
+    // A colon in a variable, for example ${DATA:-/data}, does not separate a source from a container path.
+    $separators = preg_replace(COMPOSE_VOLUME_VARIABLE_PATTERN, '', $volume);
 
-    return str_starts_with($volume, '/') && ! str_contains($volume, ':');
+    return ! str_contains($separators.$target, ':') && str_starts_with($target, '/');
 }
 
 /**
@@ -2028,9 +2030,9 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         $isDirectory = is_null($isDirectory) ? is_null($content) : (bool) $isDirectory;
                     }
                 }
-                if ((int) $resource->compose_parsing_version >= 6 && isComposeAnonymousVolume($volume)) {
+                if ((int) $resource->compose_parsing_version >= 6 && isComposeAnonymousVolume($volume, (string) $target)) {
                     // Docker makes the volume, so it gets no row.
-                    $volumesParsed->put($index, $volume);
+                    $volumesParsed->put($index, is_string($volume) ? $target->value() : $volume);
 
                     continue;
                 }
@@ -3533,9 +3535,9 @@ function serviceParser(Service $resource): Collection
                         $isDirectory = is_null($isDirectory) ? is_null($content) : (bool) $isDirectory;
                     }
                 }
-                if ((int) $resource->compose_parsing_version >= 6 && isComposeAnonymousVolume($volume)) {
+                if ((int) $resource->compose_parsing_version >= 6 && isComposeAnonymousVolume($volume, (string) $target)) {
                     // Docker makes the volume, so it gets no row.
-                    $volumesParsed->put($index, $volume);
+                    $volumesParsed->put($index, is_string($volume) ? $target->value() : $volume);
 
                     continue;
                 }

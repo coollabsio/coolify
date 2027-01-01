@@ -81,6 +81,26 @@ it('keeps a volume with only a container path anonymous', function (string $kind
         ->and(test()->warnings)->toBe([]);
 })->with(['application', 'service'])->with(['/data', '/srv/m/', '/tmp', '/var/run/docker.sock']);
 
+it('keeps a container path with a variable anonymous, at the value of the variable', function (string $kind, string $volume, string $path) {
+    ['parse' => $parse, 'owner' => $owner] = anonymousVolumeResource($kind, $volume);
+
+    $parsed = $parse()[0];
+
+    expect(is_array($parsed) ? $parsed['target'] : $parsed)->toBe($path)
+        ->and($owner()->fileStorages()->count())->toBe(0)
+        ->and($owner()->persistentStorages()->count())->toBe(0);
+})->with(['application', 'service'])->with([
+    'part of the path' => ["      - '/data/\${FOLDER:-files}'\n", '/data/files'],
+    'whole path' => ["      - '\${DATA_PATH:-/data}'\n", '/data'],
+    'long syntax' => ["      - type: volume\n        target: '\${DATA_PATH:-/data}'\n", '/data'],
+]);
+
+it('keeps a mount that gets its host path from a variable', function (string $kind) {
+    ['parse' => $parse] = anonymousVolumeResource($kind, "      - '\${SOURCE:-/host}:/data'\n");
+
+    expect($parse())->toBe(['${SOURCE:-/host}:/data']);
+})->with(['application', 'service']);
+
 it('keeps long-syntax volumes without a source anonymous and separate', function (string $kind) {
     ['parse' => $parse, 'owner' => $owner] = anonymousVolumeResource(
         $kind,
