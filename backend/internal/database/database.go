@@ -6,9 +6,11 @@ package database
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"maps"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"app/internal/latetx"
@@ -46,12 +48,49 @@ func Open(address string, o Options) (*sql.DB, error) {
 	if o.ReadOnly {
 		cfg.RuntimeParams["default_transaction_read_only"] = "on"
 	}
-	db := stdlib.OpenDB(*cfg)
+	plans := &plans{}
+	cfg.Tracer = plans
+	db := stdlib.OpenDB(*cfg, stdlib.OptionAfterConnect(plans.connected), stdlib.OptionResetSession(plans.current))
 	db.SetMaxOpenConns(o.Connections)
 	// The default of two idle connections opens a new one for almost each query of parallel requests.
 	db.SetMaxIdleConns(o.Connections)
 	db.SetConnMaxIdleTime(time.Minute)
 	return db, nil
+}
+
+// plans replaces the connections of a pool after a migration changed the columns of a table. Each connection keeps its prepared
+// statements, and PostgreSQL refuses the next use of each `SELECT *` of that table ("cached plan must not change result type"). The
+// first refusal replaces all older connections, so it costs one query and not one for each connection and statement.
+type plans struct{ changes atomic.Int64 }
+
+const plansAt = "coolify.plans"
+
+func (p *plans) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	return ctx
+}
+
+func (p *plans) TraceQueryEnd(_ context.Context, conn *pgx.Conn, data pgx.TraceQueryEndData) {
+	if data.Err == nil {
+		return
+	}
+	if failure, ok := errors.AsType[*pgconn.PgError](data.Err); ok && failure.Routine == "RevalidateCachedQuery" {
+		if at, ok := conn.PgConn().CustomData()[plansAt].(int64); ok {
+			p.changes.CompareAndSwap(at, at+1) // Another connection can have reported the same change.
+		}
+	}
+}
+
+func (p *plans) connected(_ context.Context, conn *pgx.Conn) error {
+	conn.PgConn().CustomData()[plansAt] = p.changes.Load()
+	return nil
+}
+
+// current runs before the pool gives out a connection that was in use before.
+func (p *plans) current(_ context.Context, conn *pgx.Conn) error {
+	if conn.PgConn().CustomData()[plansAt] != p.changes.Load() {
+		return driver.ErrBadConn
+	}
+	return nil
 }
 
 // Late joins two pools of the same address into one whose transactions take a connection at their first statement. See latetx.

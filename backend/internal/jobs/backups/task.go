@@ -192,13 +192,18 @@ func (r *taskRun) run(ctx context.Context) error {
 	if resource == nil || resource.Server == nil {
 		return errors.New(`Attempt to read property "settings" on null`)
 	}
+	gone := false
 	if err := r.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		task, err := models.Lock[models.ScheduledTask](u.Ctx, r.id)
+		if gone = err == nil && task == nil; err != nil || gone {
+			return err
+		}
 		execution, err := models.Create[models.ScheduledTaskExecution](u.Ctx, apiwrite.M("uuid", executionID(ctx, 24), "scheduled_task_id", r.id, "started_at", phptime.DateTime(r.started), "retry_count", int64(0)))
 		if err == nil {
 			r.execution = execution.ID
 		}
 		return err
-	}); err != nil {
+	}); err != nil || gone {
 		return err
 	}
 	if event(ctx, r.Deps, "ScheduledTaskDone", *team) != nil {
