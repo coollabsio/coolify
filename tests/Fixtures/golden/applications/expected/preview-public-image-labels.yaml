@@ -62,6 +62,9 @@ calls:
     script: "docker exec goldendeploy000000000001 bash -c 'rm -fr /artifacts/goldendeploy000000000001/.git'"
   - via: batch
     host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'root=$(realpath '\\''/artifacts/goldendeploy000000000001'\\'') && cd '\\''/artifacts/goldendeploy000000000001'\\'' && found=inside && for path in '\\''./Dockerfile'\\'' '\\''/artifacts/goldendeploy000000000001/Dockerfile'\\''; do if [ -e \"$path\" ] || [ -L \"$path\" ]; then real=$(realpath \"$path\" 2>/dev/null); case \"$real/\" in \"$root\"/*) ;; *) found=\"outside $path\"; break ;; esac; fi; done && echo \"$found\"'"
+  - via: batch
+    host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001'"
   - via: batch
     host: golden-server
