@@ -265,9 +265,13 @@ func waitLock(ctx context.Context, cache remote.Cache, key string, ttl, wait tim
 	}
 }
 
+// CommandFailed is the text for the deployment log when a pre-deployment command did not succeed.
+type CommandFailed string
+
+func (e CommandFailed) Error() string { return string(e) }
+
 // PreDeploymentCommand is RunNodeDeploymentCommand::pre(): runs the pre-deployment command in the old container, once for
-// the notification group of the operation, and records its result in the operation. A failure is an error with the text
-// for the deployment log. It runs under a lock, without an open transaction.
+// the notification group of the operation, and records its result in the operation. A failure is a CommandFailed. It runs under a lock, without an open transaction.
 func PreDeploymentCommand(ctx context.Context, s *apiwrite.Service, link nodelink.Link, operationID int64) error {
 	var group, command string
 	var workload *models.NodeWorkload
@@ -382,7 +386,7 @@ func PreDeploymentCommand(ctx context.Context, s *apiwrite.Service, link nodelin
 		recorded = entry
 	}
 	if recorded.Get("status") == "failed" {
-		return errors.New(Failure("pre-deployment", recorded) + " The deploy stopped, and the old containers keep running.")
+		return CommandFailed(Failure("pre-deployment", recorded) + " The deploy stopped, and the old containers keep running.")
 	}
 	return nil
 }

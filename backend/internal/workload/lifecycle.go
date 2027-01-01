@@ -55,17 +55,14 @@ func RemoveContainer(ctx context.Context, s *apiwrite.Service, workload int64, r
 func Restart(ctx context.Context, s *apiwrite.Service, workload int64, requester *int64) (*Changed, error) {
 	changed := &Changed{}
 	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
-		placed, err := onlyPlacement(u.Ctx, workload)
+		placed, err := targets(u.Ctx, workload, nil)
 		if err != nil {
 			return err
 		}
-		if _, err := models.Lock[models.Node](u.Ctx, placed.Node); err != nil {
-			return err
+		if active, err := activeIn(u.Ctx, workload, placed); err != nil || active != nil {
+			return orRefuse(err, busyText)
 		}
-		if err := idle(u.Ctx, placed); err != nil {
-			return err
-		}
-		entry, err := setEntry(u.Ctx, placed)
+		entry, err := models.First[models.NodeWorkloadSetEntry](u.Ctx, "node_id, instance", "node_workload_id=$1", workload)
 		if err != nil {
 			return err
 		}
@@ -81,6 +78,8 @@ func Restart(ctx context.Context, s *apiwrite.Service, workload int64, requester
 	return changed, err
 }
 
+const busyText = "This resource already has an active operation."
+
 var errNotDeployed = refuse("The resource is not deployed. Deploy it first.")
 
 func change(ctx context.Context, s *apiwrite.Service, workload int64, action string, requester *int64) (*Changed, error) {
@@ -90,7 +89,7 @@ func change(ctx context.Context, s *apiwrite.Service, workload int64, action str
 	}
 	changed := &Changed{}
 	for _, p := range placed {
-		operation, err := queueChange(ctx, s, p.placement, action, requester, true)
+		operation, err := queueChange(ctx, s, p.placement, action, requester, true, false)
 		if refusal, ok := refused(err); ok {
 			changed.Failures = append(changed.Failures, p.name+": "+refusal.Message)
 			continue
@@ -127,11 +126,7 @@ func placedOn(ctx context.Context, s *apiwrite.Service, workload int64) (list []
 			return err
 		}
 		for _, p := range placed {
-			name := nodes[p.Node].Name
-			if p.Instance > 1 {
-				name += fmt.Sprintf(" #%d", p.Instance)
-			}
-			list = append(list, namedPlacement{p, name})
+			list = append(list, namedPlacement{p, placementName(nodes[p.Node].Name, p.Instance)})
 		}
 		return nil
 	})
@@ -146,13 +141,13 @@ func setEntry(ctx context.Context, p *placement) (*models.NodeWorkloadSetEntry, 
 func idle(ctx context.Context, p *placement) error {
 	active, err := activeOperation(ctx, p.Node, p.Workload, p.Instance)
 	if err == nil && active != nil {
-		err = refuse("This resource already has an active operation.")
+		err = refuse(busyText)
 	}
 	return err
 }
 
 // queueChange stores the operation and starts its job. Without dispatch the caller runs Manage itself.
-func queueChange(ctx context.Context, s *apiwrite.Service, p *placement, action string, requester *int64, dispatch bool) (operation *models.NodeOperation, err error) {
+func queueChange(ctx context.Context, s *apiwrite.Service, p *placement, action string, requester *int64, dispatch, onlyReplica bool) (operation *models.NodeOperation, err error) {
 	err = s.InTx(ctx, func(u *apiwrite.Unit) error {
 		node, err := models.Lock[models.Node](u.Ctx, p.Node)
 		if err != nil {
@@ -176,6 +171,9 @@ func queueChange(ctx context.Context, s *apiwrite.Service, p *placement, action 
 			return refuse("Upgrade Sentinel on this server.")
 		}
 		request := apiwrite.M("action", action, "instance", p.Instance)
+		if onlyReplica {
+			request.Set("only_replica", true)
+		}
 		var revision *int64
 		if entry != nil {
 			revision = &entry.NodeWorkloadRevisionID
@@ -268,7 +266,9 @@ func prepareChange(u *apiwrite.Unit, node *models.Node, id int64) (setChange, er
 				return change, err
 			}
 		}
-		err = models.Update(u.Ctx, workload, apiwrite.M("desired_state", removed))
+		if !apiwrite.Bool(object(&operation.Request).Get("only_replica")) {
+			err = models.Update(u.Ctx, workload, apiwrite.M("desired_state", removed))
+		}
 	} else {
 		if entry == nil {
 			return change, errNotDeployed
@@ -335,7 +335,7 @@ func Delete(ctx context.Context, s *apiwrite.Service, link nodelink.Link, id int
 		}
 		var failures []string
 		for _, p := range placed {
-			err := removeFrom(ctx, s, link, p.placement, requester)
+			err := removeFrom(ctx, s, link, p.placement, requester, false)
 			if refusal, ok := refused(err); ok {
 				failures = append(failures, p.name+": "+refusal.Message)
 			} else if err != nil {
@@ -357,8 +357,15 @@ func Delete(ctx context.Context, s *apiwrite.Service, link nodelink.Link, id int
 	return deleteRecords(ctx, s, id)
 }
 
-// removeFrom removes the containers of a placement and waits for the end. A *Refusal has the reason why they can still exist.
-func removeFrom(ctx context.Context, s *apiwrite.Service, link nodelink.Link, p *placement, requester *int64) error {
+// RemoveReplica removes the containers of one replica and waits for the end. The workload and its other replicas stay. The caller
+// removes the placement after it.
+func RemoveReplica(ctx context.Context, s *apiwrite.Service, link nodelink.Link, workload, node, instance int64, requester *int64) error {
+	return removeFrom(ctx, s, link, &placement{Workload: workload, Node: node, Instance: instance}, requester, true)
+}
+
+// removeFrom removes the containers of a placement and waits for the end. A *Refusal has the reason why they can still exist. With
+// onlyReplica the workload keeps its desired state.
+func removeFrom(ctx context.Context, s *apiwrite.Service, link nodelink.Link, p *placement, requester *int64, onlyReplica bool) error {
 	exists := false
 	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
 		entry, err := setEntry(u.Ctx, p)
@@ -371,7 +378,7 @@ func removeFrom(ctx context.Context, s *apiwrite.Service, link nodelink.Link, p 
 	if err != nil || !exists { // It was never deployed, or its containers are gone.
 		return err
 	}
-	operation, err := queueChange(ctx, s, p, actionRemove, requester, false)
+	operation, err := queueChange(ctx, s, p, actionRemove, requester, false, onlyReplica)
 	if err != nil {
 		return err
 	}
@@ -470,6 +477,11 @@ func deleteRecords(ctx context.Context, s *apiwrite.Service, id int64) error {
 			}
 		}
 		// This function does the work of the model events.
+		if managed, err := models.Exists[models.ManagedDnsRecordReference](u.Ctx, "resource_type=$1 AND resource_id=$2", workloadClass, id); err != nil {
+			return err
+		} else if managed {
+			u.Dispatch(handoff.Job{Class: `App\Jobs\ReleaseManagedDnsRecordsJob`, Args: handoff.Args{"resourceType": workloadClass, "resourceId": id}})
+		}
 		u.ClearSearchCache(workload.TeamID)
 		if _, err := models.DeleteWhere[models.NodeWorkload](u.Ctx, "id=$1", id); err != nil {
 			return err

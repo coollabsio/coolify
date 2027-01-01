@@ -9,6 +9,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/nodedns"
 	"app/models"
 )
 
@@ -128,6 +129,7 @@ func Queue(u *apiwrite.Unit, cluster int64) (revision int64, err error) {
 		return 0, err
 	}
 	u.Dispatch(clusternode.NetworkJob(cluster))
+	nodedns.QueueCluster(u, cluster)
 	return revision, nil
 }
 

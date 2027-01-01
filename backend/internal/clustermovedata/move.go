@@ -15,6 +15,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
+	"app/internal/nodenetwork"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/proxy"
@@ -25,24 +26,7 @@ type idRow struct {
 	ID int64 `db:"id"`
 }
 
-type serverIDRow struct {
-	ServerID *int64 `db:"server_id"`
-}
-
-var sourceTables = map[string]string{
-	"App\\Models\\Application":          "applications",
-	"App\\Models\\Service":              "services",
-	"App\\Models\\StandalonePostgresql": "standalone_postgresqls",
-	"App\\Models\\StandaloneMysql":      "standalone_mysqls",
-	"App\\Models\\StandaloneMariadb":    "standalone_mariadbs",
-	"App\\Models\\StandaloneMongodb":    "standalone_mongodbs",
-	"App\\Models\\StandaloneRedis":      "standalone_redis",
-	"App\\Models\\StandaloneKeydb":      "standalone_keydbs",
-	"App\\Models\\StandaloneDragonfly":  "standalone_dragonflies",
-	"App\\Models\\StandaloneClickhouse": "standalone_clickhouses",
-}
-
-func sourceTable(class string) string { return sourceTables[class] }
+func sourceTable(class string) string { return nodenetwork.SourceTable(class) }
 
 func nowOf(s *apiwrite.Service) time.Time {
 	if s != nil && s.Clock != nil {
@@ -105,26 +89,7 @@ func sourceExists(ctx context.Context, s *apiwrite.Service, move *models.Cluster
 }
 
 func sourceServer(ctx context.Context, s *apiwrite.Service, move *models.ClusterMove) (*models.Server, error) {
-	table := sourceTable(move.SourceType)
-	if table == "" {
-		return nil, nil
-	}
-	columns := "COALESCE(d.server_id,w.server_id)"
-	if table == "services" {
-		columns = "COALESCE(d.server_id,w.server_id,r.server_id)"
-	}
-	rows, err := models.Select[serverIDRow](readCtx(s, ctx), `SELECT `+columns+` AS server_id FROM `+table+` r
- LEFT JOIN standalone_dockers d ON r.destination_type='App\Models\StandaloneDocker' AND d.id=r.destination_id
- LEFT JOIN swarm_dockers w ON r.destination_type='App\Models\SwarmDocker' AND w.id=r.destination_id
- WHERE r.id=$1`, move.SourceID)
-	if err != nil || len(rows) == 0 || rows[0].ServerID == nil {
-		return nil, err
-	}
-	server, err := models.First[models.Server](readCtx(s, ctx), "", "id=$1", *rows[0].ServerID)
-	if err != nil || server == nil {
-		return nil, err
-	}
-	return server, nil
+	return nodenetwork.ForwardingServer(readCtx(s, ctx), move)
 }
 
 func clusterOf(ctx context.Context, s *apiwrite.Service, move *models.ClusterMove) (*models.NodeCluster, error) {

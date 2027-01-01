@@ -105,26 +105,27 @@ func Rollback(ctx context.Context, s *apiwrite.Service, workloadID, revisionID i
 		if workload == nil {
 			return refuse("The application no longer exists.")
 		}
-		node, cluster, err := rollbackPlacement(u.Ctx, workload)
+		places, err := rollbackPlacements(u.Ctx, workload)
 		if err != nil {
 			return err
 		}
-		lockedNode, err := models.Lock[models.Node](u.Ctx, node.ID)
-		if err != nil {
-			return err
+		for _, place := range places {
+			if _, err := models.Lock[models.Node](u.Ctx, place.node.ID); err != nil {
+				return err
+			}
 		}
 		lockedWorkload, err := models.Lock[models.NodeWorkload](u.Ctx, workload.ID)
 		if err != nil {
 			return err
 		}
-		if lockedNode == nil || lockedWorkload == nil || lockedNode.TeamID != lockedWorkload.TeamID {
-			return refuse("The application is not placed on a server.")
+		if lockedWorkload == nil {
+			return refuse("The application no longer exists.")
 		}
 		target, err := checkRollback(u, lockedWorkload, revisionID, deploymentID)
 		if err != nil {
 			return err
 		}
-		if err := checkRollbackNode(u, s.Crypt, lockedNode, cluster, lockedWorkload, target); err != nil {
+		if err := checkRollbackNodes(u, s.Crypt, places, lockedWorkload, target); err != nil {
 			return err
 		}
 		if _, err := prepareRevision(u, s.Crypt, lockedWorkload, &target.Image); err != nil {
@@ -149,11 +150,11 @@ func CheckRollback(u *apiwrite.Unit, key *crypt.Encrypter, workloadID, revisionI
 	if err != nil {
 		return nil, err
 	}
-	node, cluster, err := rollbackPlacement(u.Ctx, workload)
+	places, err := rollbackPlacements(u.Ctx, workload)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkRollbackNode(u, key, node, cluster, workload, target); err != nil {
+	if err := checkRollbackNodes(u, key, places, workload, target); err != nil {
 		return nil, err
 	}
 	return target, nil
@@ -196,40 +197,46 @@ func checkRollback(u *apiwrite.Unit, workload *models.NodeWorkload, revisionID i
 	return &RollbackTarget{Workload: workload, Revision: revision, Image: image}, nil
 }
 
-func rollbackPlacement(ctx context.Context, workload *models.NodeWorkload) (*models.Node, *models.NodeCluster, error) {
-	placed, err := placements(ctx, "node_workload_id=$1", workload.ID)
-	if err != nil {
-		return nil, nil, err
-	}
-	switch {
-	case len(placed) == 0:
-		return nil, nil, refuse("This application has no server. Move it to a server first.")
-	case len(placed) > 1:
-		return nil, nil, refuse("The application has more than one replica. This version of Coolify cannot deploy that to a cluster yet.")
-	}
-	node, err := models.FirstOwned[models.Node](ctx, workload.TeamID, "", "id=$2", placed[0].Node)
-	if err != nil {
-		return nil, nil, err
-	}
-	if node == nil {
-		return nil, nil, refuse("The application is not placed on a server.")
-	}
-	var cluster *models.NodeCluster
-	if node.NodeClusterID != nil {
-		if cluster, err = models.First[models.NodeCluster](ctx, "", "id=$1", *node.NodeClusterID); err != nil {
-			return nil, nil, err
-		}
-	}
-	return node, cluster, nil
+type rollbackPlace struct {
+	node    *models.Node
+	cluster *models.NodeCluster
 }
 
-func checkRollbackNode(u *apiwrite.Unit, key *crypt.Encrypter, node *models.Node, cluster *models.NodeCluster, workload *models.NodeWorkload, target *RollbackTarget) error {
-	if node.TeamID != workload.TeamID {
-		return refuse("The application is not placed on a server.")
+func rollbackPlacements(ctx context.Context, workload *models.NodeWorkload) ([]rollbackPlace, error) {
+	placed, err := targets(ctx, workload.ID, nil)
+	if err != nil {
+		return nil, err
 	}
-	if err := accepts(u.Ctx, key, cluster, node, workload, u.Now()); err != nil {
-		return err
+	if len(placed) == 0 {
+		return nil, refuse("This application has no server. Move it to a server first.")
 	}
-	_, err := imageLogin(u, key, node, workload, target.Image)
-	return err
+	nodes, err := placedNodes(ctx, placed)
+	if err != nil {
+		return nil, err
+	}
+	places := make([]rollbackPlace, len(nodes))
+	for i, node := range nodes {
+		places[i].node = node
+		if node.NodeClusterID != nil {
+			if places[i].cluster, err = models.First[models.NodeCluster](ctx, "", "id=$1", *node.NodeClusterID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return places, nil
+}
+
+func checkRollbackNodes(u *apiwrite.Unit, key *crypt.Encrypter, places []rollbackPlace, workload *models.NodeWorkload, target *RollbackTarget) error {
+	for _, place := range places {
+		if place.node.TeamID != workload.TeamID {
+			return refuse("The application is not placed on a server.")
+		}
+		if err := accepts(u.Ctx, key, place.cluster, place.node, workload, u.Now()); err != nil {
+			return err
+		}
+		if _, err := imageLogin(u, key, place.node, workload, target.Image); err != nil {
+			return err
+		}
+	}
+	return nil
 }

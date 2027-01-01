@@ -16,6 +16,7 @@ import (
 	"app/internal/nodeimage"
 	"app/internal/nodelink"
 	"app/internal/nodenetwork"
+	"app/internal/noderuntime"
 	"app/internal/registrylogins"
 	"app/models"
 	"github.com/coollabsio/sentinel/protocol"
@@ -43,19 +44,21 @@ func DeployIn(ctx context.Context, s *apiwrite.Service, link nodelink.Link, work
 	var image string
 	var login *registrylogins.Secret
 	pull := "newer"
-	var node *models.Node
-	var cluster *models.NodeCluster
+	clusters := map[int64]*models.NodeCluster{}
+	var nodes []*models.Node
 	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
-		placed, err := onlyPlacement(u.Ctx, workload)
+		placed, err := targets(u.Ctx, workload, nil)
 		if err != nil {
 			return err
 		}
-		if node, err = models.First[models.Node](u.Ctx, "", "id=$1", placed.Node); err != nil || node == nil {
+		if nodes, err = placedNodes(u.Ctx, placed); err != nil || len(nodes) == 0 {
 			return err
 		}
-		if node.NodeClusterID != nil {
-			if cluster, err = models.First[models.NodeCluster](u.Ctx, "", "id=$1", *node.NodeClusterID); err != nil {
-				return err
+		for _, node := range nodes {
+			if node.NodeClusterID != nil && clusters[*node.NodeClusterID] == nil {
+				if clusters[*node.NodeClusterID], err = models.First[models.NodeCluster](u.Ctx, "", "id=$1", *node.NodeClusterID); err != nil {
+					return err
+				}
 			}
 		}
 		stored, err := models.First[models.NodeWorkload](u.Ctx, "", "id=$1", workload)
@@ -71,7 +74,7 @@ func DeployIn(ctx context.Context, s *apiwrite.Service, link nodelink.Link, work
 			return nil
 		}
 		image = text(revision.Image)
-		login, err = imageLogin(u, s.Crypt, node, stored, image)
+		login, err = imageLogin(u, s.Crypt, nodes[0], stored, image)
 		if _, refused := refused(err); refused {
 			return nil // The deployment checks the credential again and tells the user why it cannot run.
 		}
@@ -87,8 +90,10 @@ func DeployIn(ctx context.Context, s *apiwrite.Service, link nodelink.Link, work
 			log.Printf("workload: cannot read an image before its deployment: %v", err)
 		}
 	}
-	if node != nil && cluster != nil {
-		refreshStale(ctx, s, link, cluster, node)
+	for _, node := range nodes {
+		if node.NodeClusterID != nil && clusters[*node.NodeClusterID] != nil {
+			refreshStale(ctx, s, link, clusters[*node.NodeClusterID], node)
+		}
 	}
 	var deployment *Deployment
 	err = s.InTx(ctx, func(u *apiwrite.Unit) (err error) {
@@ -98,18 +103,13 @@ func DeployIn(ctx context.Context, s *apiwrite.Service, link nodelink.Link, work
 	return deployment, err
 }
 
-// onlyPlacement is where the workload runs. More replicas need a rollout, which does not exist here yet.
-func onlyPlacement(ctx context.Context, workload int64) (*placement, error) {
-	placed, err := placements(ctx, "node_workload_id=$1", workload)
-	switch {
-	case err != nil:
-		return nil, err
-	case len(placed) == 0:
-		return nil, refuse("The resource is not placed on a server.")
-	case len(placed) > 1:
-		return nil, refuse("The resource has more than one replica. This version of Coolify cannot deploy that to a cluster yet.")
+// placedNodes are the Nodes of the placements, each one time, in the order of their IDs.
+func placedNodes(ctx context.Context, placed []*placement) ([]*models.Node, error) {
+	ids := make([]int64, len(placed))
+	for i, p := range placed {
+		ids[i] = p.Node
 	}
-	return placed[0], nil
+	return models.List[models.Node](ctx, "id", "id=ANY($1)", ids)
 }
 
 type request struct {
@@ -119,37 +119,66 @@ type request struct {
 	pull      string // "newer" pulls a changed tag again.
 	image     imageInfo
 	group     string // Of the notification. Empty makes a new one.
+	only      []spot // The replicas to update. Nil is all of them.
+	quiet     bool   // Without a notification.
+	follows   bool   // Another operation just ended and starts this one.
 }
 
+// queueDeployment stores the deployment of the first replica, with the other ones in its request. It returns nil when no replica of
+// r.only exists any more.
 func queueDeployment(u *apiwrite.Unit, key *crypt.Encrypter, r request) (*Deployment, error) {
-	placed, err := onlyPlacement(u.Ctx, r.workload)
+	placed, err := targets(u.Ctx, r.workload, r.only)
 	if err != nil {
 		return nil, err
 	}
-	node, err := models.Lock[models.Node](u.Ctx, placed.Node)
+	if len(placed) == 0 {
+		if r.only != nil {
+			return nil, nil
+		}
+		return nil, refuse("The resource is not placed on a server.")
+	}
+	// The end of an operation on any of these servers can start a deployment too, so a user waits for it here. An operation that ended
+	// holds the lock of its own server already, and takes no second one.
+	checked := placed
+	if r.follows {
+		checked = placed[:1]
+	}
+	nodes, err := placedNodes(u.Ctx, checked)
 	if err != nil {
 		return nil, err
+	}
+	if !r.follows {
+		for i, node := range nodes {
+			if nodes[i], err = models.Lock[models.Node](u.Ctx, node.ID); err != nil {
+				return nil, err
+			}
+		}
 	}
 	workload, err := models.Lock[models.NodeWorkload](u.Ctx, r.workload)
 	if err != nil {
 		return nil, err
 	}
-	if node == nil || workload == nil || node.TeamID != workload.TeamID {
+	if len(nodes) == 0 || workload == nil || slices.ContainsFunc(nodes, func(node *models.Node) bool { return node == nil || node.TeamID != workload.TeamID }) {
 		return nil, refuse("The resource is not placed on a server.")
 	}
 	if err := unsupported(u.Ctx, key, workload); err != nil {
 		return nil, err
 	}
-	if supported, known := clusternode.Supports(node, reconcileCapability); known && !supported {
-		return nil, refuse("Upgrade Sentinel on server %s to deploy resources.", node.Name)
+	if err := notMoving(u.Ctx, workload); err != nil {
+		return nil, err
 	}
-	if workload.RegistryCredentialID != nil && workload.SourceType == "image" {
-		if supported, known := clusternode.Supports(node, protocol.CapabilityWorkloadRegistryAuth); known && !supported {
+	for _, node := range nodes {
+		if supported, known := clusternode.Supports(node, reconcileCapability); known && !supported {
 			return nil, refuse("Upgrade Sentinel on server %s to deploy resources.", node.Name)
 		}
-	}
-	if wrong := mismatch(node, r.image); wrong != "" {
-		return nil, refuse("%s Coolify does not emulate another CPU architecture.", wrong)
+		if workload.RegistryCredentialID != nil && workload.SourceType == "image" {
+			if supported, known := clusternode.Supports(node, protocol.CapabilityWorkloadRegistryAuth); known && !supported {
+				return nil, refuse("Upgrade Sentinel on server %s to deploy resources.", node.Name)
+			}
+		}
+		if wrong := mismatch(node, r.image); wrong != "" {
+			return nil, refuse("%s Coolify does not emulate another CPU architecture.", wrong)
+		}
 	}
 	var revision *models.NodeWorkloadRevision
 	if r.revision != nil {
@@ -170,27 +199,30 @@ func queueDeployment(u *apiwrite.Unit, key *crypt.Encrypter, r request) (*Deploy
 	if err := mayDeploy(u, workload, configuration, r.requester); err != nil {
 		return nil, err
 	}
-	if supported, _ := clusternode.Supports(node, resourcesCapability); !supported && !apiwrite.Blank(configuration.Get("resources")) {
-		return nil, refuse("This server does not support workload resource settings. Upgrade Sentinel and try again.")
+	for _, node := range nodes {
+		if supported, _ := clusternode.Supports(node, resourcesCapability); !supported && !apiwrite.Blank(configuration.Get("resources")) {
+			return nil, refuse("Server %s does not support workload resource settings. Upgrade Sentinel and try again.", node.Name)
+		}
+		if reason, err := noderuntime.EnsureRevision(u, node, configuration, r.requester, workload.TeamID, "This application"); err != nil || reason != "" {
+			return nil, orRefuse(err, reason)
+		}
 	}
 
-	active, err := activeOperation(u.Ctx, node.ID, workload.ID, placed.Instance)
+	others := spotsOf(placed[1:])
+	active, err := activeIn(u.Ctx, workload.ID, checked)
 	if err != nil {
 		return nil, err
 	}
 	if active != nil {
 		if active.NodeWorkloadRevisionID != nil && *active.NodeWorkloadRevisionID == revision.ID && active.CommandType == deployCommand {
-			if strings.HasPrefix(r.group, StackGroup) {
-				if err := models.Update(u.Ctx, active, apiwrite.M("notification_group", r.group)); err != nil {
-					return nil, err
-				}
-			}
-			return &Deployment{Operation: active}, nil
+			return &Deployment{Operation: active}, joinRollout(u, active, r, placed)
 		}
 		// Only the newest request waits. The first request of a revision keeps its user.
 		if apiwrite.Int(object(active.PendingDeployment).Get("revision_id")) != revision.ID {
-			pending := apiwrite.M("revision_id", revision.ID, "pull_policy", r.pull, "requested_by", plain(r.requester), "instance", placed.Instance,
-				"notification_group", optional(r.group))
+			pending := apiwrite.M("revision_id", revision.ID, "pull_policy", r.pull, "requested_by", plain(r.requester), "notification_group", optional(r.group))
+			if r.only != nil {
+				pending.Set("rollout_placements", spotList(spotsOf(placed)))
+			}
 			if err := models.Update(u.Ctx, active, apiwrite.M("pending_deployment", pending)); err != nil {
 				return nil, err
 			}
@@ -198,26 +230,40 @@ func queueDeployment(u *apiwrite.Unit, key *crypt.Encrypter, r request) (*Deploy
 		return &Deployment{Operation: active, Queued: true}, nil
 	}
 
-	var cluster *models.NodeCluster
-	if node.NodeClusterID != nil {
-		if cluster, err = models.First[models.NodeCluster](u.Ctx, "", "id=$1", *node.NodeClusterID); err != nil {
+	at := slices.IndexFunc(nodes, func(node *models.Node) bool { return node.ID == placed[0].Node })
+	if at < 0 {
+		return nil, refuse("The resource is not placed on a server.")
+	}
+	node := nodes[at]
+	if !r.follows { // Else prepare checks it, after the job read the current usage.
+		var cluster *models.NodeCluster
+		if node.NodeClusterID != nil {
+			if cluster, err = models.First[models.NodeCluster](u.Ctx, "", "id=$1", *node.NodeClusterID); err != nil {
+				return nil, err
+			}
+		}
+		if err := accepts(u.Ctx, key, cluster, node, workload, u.Now()); err != nil {
 			return nil, err
 		}
-	}
-	if err := accepts(u.Ctx, key, cluster, node, workload, u.Now()); err != nil {
-		return nil, err
 	}
 	if err := models.Update(u.Ctx, workload, apiwrite.M("desired_state", running)); err != nil {
 		return nil, err
 	}
-	values := apiwrite.M("revision_uuid", revision.UUID, "configuration_hash", revision.ConfigurationHash, "pull_policy", r.pull, "instance", placed.Instance)
+	values := apiwrite.M("revision_uuid", revision.UUID, "configuration_hash", revision.ConfigurationHash, "pull_policy", r.pull, "instance", placed[0].Instance)
 	if r.pull == "newer" && r.image.digest != "" {
 		values.Set("image_digest", r.image.digest) // A rollback to this deployment uses it, because a tag can move.
 	}
-	group := cmp.Or(r.group, uuid.New().String())
+	if len(others) > 0 {
+		values.Set("rollout_placements", spotList(others))
+	}
+	var group *string
+	if !r.quiet {
+		name := cmp.Or(r.group, uuid.New().String())
+		group = &name
+	}
 	operation, _, err := clusternode.CreateOperation(u.Ctx, clusternode.Operation{
 		Node: node.ID, Workload: &workload.ID, Revision: &revision.ID, Requester: r.requester, Command: deployCommand,
-		Key: fmt.Sprintf("deploy:%s:%s:%s", node.UUID, revision.UUID, uuid.New()), Request: values, Group: &group,
+		Key: fmt.Sprintf("deploy:%s:%s:%s", node.UUID, revision.UUID, uuid.New()), Request: values, Group: group,
 	})
 	if err != nil {
 		return nil, err
@@ -226,14 +272,56 @@ func queueDeployment(u *apiwrite.Unit, key *crypt.Encrypter, r request) (*Deploy
 	return &Deployment{Operation: operation, Created: true}, nil
 }
 
+// joinRollout makes a request part of an active deployment of the same revision. A deployment without a group is only for one new
+// replica, so the other replicas follow it.
+func joinRollout(u *apiwrite.Unit, active *models.NodeOperation, r request, placed []*placement) error {
+	values := object(&active.Request)
+	alone := text(active.NotificationGroup) == "" && !apiwrite.Bool(values.Get("part_of_move"))
+	changes := apiwrite.M()
+	if strings.HasPrefix(r.group, StackGroup) || alone && (r.group != "" || len(placed) > 1) {
+		changes.Set("notification_group", cmp.Or(r.group, uuid.New().String()))
+	}
+	if alone && len(placed) > 1 {
+		own := spot{active.NodeID, operationInstance(active)}
+		values.Set("rollout_placements", spotList(slices.DeleteFunc(spotsOf(placed), func(s spot) bool { return s == own })))
+		changes.Set("request", values)
+	}
+	if changes.Len() == 0 {
+		return nil
+	}
+	return models.Update(u.Ctx, active, changes)
+}
+
+// notMoving refuses a change while the volumes of the workload move to another server.
+func notMoving(ctx context.Context, workload *models.NodeWorkload) error {
+	moving, err := models.Exists[models.NodeOperation](ctx, "node_workload_id=$1 AND command_type='workload.move.v1' AND status IN ('queued','dispatched','running','verifying','uncertain')", workload.ID)
+	if err != nil || !moving {
+		return err
+	}
+	data, err := models.Exists[models.NodeVolume](ctx, `node_id IS NOT NULL AND detached_at IS NULL AND (node_workload_id=$1
+ OR id IN (SELECT node_volume_id FROM node_volume_mounts WHERE node_workload_id=$1))`, workload.ID)
+	if err == nil && data {
+		err = refuse("This application is moving with its volumes. Wait until the move finishes.")
+	}
+	return err
+}
+
 // activeOperation is the operation that changes the containers of the placement now.
 func activeOperation(ctx context.Context, node, workload, instance int64) (*models.NodeOperation, error) {
-	operations, err := models.List[models.NodeOperation](ctx, "id DESC", "node_id=$1 AND node_workload_id=$2 AND command_type IN ($3, $4) AND status IN ('queued','dispatched','running','verifying','uncertain')",
-		node, workload, deployCommand, lifecycleCommand)
+	return activeIn(ctx, workload, []*placement{{Workload: workload, Node: node, Instance: instance}})
+}
+
+// activeIn is the newest operation that changes the containers of one of the placements now.
+func activeIn(ctx context.Context, workload int64, placed []*placement) (*models.NodeOperation, error) {
+	operations, err := models.List[models.NodeOperation](ctx, "id DESC", "node_workload_id=$1 AND command_type IN ($2, $3) AND status IN ('queued','dispatched','running','verifying','uncertain')",
+		workload, deployCommand, lifecycleCommand)
 	if err != nil {
 		return nil, err
 	}
-	at := slices.IndexFunc(operations, func(operation *models.NodeOperation) bool { return operationInstance(operation) == instance })
+	spots := spotsOf(placed)
+	at := slices.IndexFunc(operations, func(operation *models.NodeOperation) bool {
+		return slices.Contains(spots, spot{operation.NodeID, operationInstance(operation)})
+	})
 	if at < 0 {
 		return nil, nil
 	}
@@ -242,59 +330,6 @@ func activeOperation(ctx context.Context, node, workload, instance int64) (*mode
 
 func operationInstance(operation *models.NodeOperation) int64 {
 	return max(1, apiwrite.Int(object(&operation.Request).Get("instance")))
-}
-
-// finish ends an operation and starts the deployment that waits for it. The caller holds the lock of the Node.
-func finish(u *apiwrite.Unit, id int64, to string, columns *apiwrite.Map) error {
-	operation, err := clusternode.Transition(u, id, to, columns)
-	if err != nil {
-		return err
-	}
-	notifyEnd(u, operation)
-	if operation.NodeWorkloadID != nil {
-		if err := ContinueStack(u, *operation.NodeWorkloadID); err != nil {
-			return err
-		}
-	}
-	pending := object(operation.PendingDeployment)
-	revision := apiwrite.Int(pending.Get("revision_id"))
-	if revision == 0 || operation.NodeWorkloadID == nil {
-		return nil
-	}
-	if err := models.Update(u.Ctx, operation, apiwrite.M("pending_deployment", nil)); err != nil {
-		return err
-	}
-	next := request{workload: *operation.NodeWorkloadID, revision: &revision, pull: apiwrite.String(pending.Get("pull_policy")), group: apiwrite.String(pending.Get("notification_group"))}
-	if pending.Get("requested_by") != nil { // The root user has the ID 0.
-		user := apiwrite.Int(pending.Get("requested_by"))
-		next.requester = &user
-	}
-	err = u.Savepoint(func() error {
-		_, err := queueDeployment(u, u.Crypt, next)
-		return err
-	})
-	refusal, ok := refused(err)
-	if !ok {
-		return err
-	}
-	// The user who queued it is gone, so the deployment list tells why it did not start.
-	exists, err := models.Exists[models.NodeWorkloadRevision](u.Ctx, "id=$1", revision)
-	if err != nil || !exists {
-		return err
-	}
-	group := cmp.Or(next.group, uuid.New().String())
-	failed, _, err := clusternode.CreateOperation(u.Ctx, clusternode.Operation{
-		Node: operation.NodeID, Workload: operation.NodeWorkloadID, Revision: &revision, Requester: next.requester, Command: deployCommand,
-		Key: fmt.Sprintf("deploy:pending:%s", operation.UUID), Request: apiwrite.M("pull_policy", next.pull, "instance", operationInstance(operation)), Group: &group,
-	})
-	if err != nil {
-		return err
-	}
-	if failed, err = clusternode.Transition(u, failed.ID, clusternode.Failed, apiwrite.M("error", "The queued deployment did not start: "+refusal.Message)); err != nil {
-		return err
-	}
-	notifyEnd(u, failed)
-	return nil
 }
 
 // The states of the database that the job finds when it runs again after a stop of the worker.
@@ -354,6 +389,13 @@ func Run(ctx context.Context, s *apiwrite.Service, link nodelink.Link, id int64)
 		}
 	}
 
+	err = noderuntime.PreDeploymentCommand(ctx, s, link, id)
+	if failed, ok := errors.AsType[noderuntime.CommandFailed](err); ok {
+		return fail(ctx, s, link, node.ID, id, string(failed))
+	}
+	if err != nil {
+		return err
+	}
 	result, err := changeSet(ctx, s, link, node.ID, func(u *apiwrite.Unit, cluster *models.NodeCluster, node *models.Node) (setChange, error) {
 		return prepare(u, s.Crypt, cluster, node, id)
 	})

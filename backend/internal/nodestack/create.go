@@ -253,9 +253,6 @@ func (f *File) check(u *apiwrite.Unit, subject string, members []*models.Node, g
 		return err
 	}
 	for _, service := range services {
-		if service.Replicas > 1 {
-			return refuse("The service %s wants %d replicas (deploy.replicas). This version of Coolify cannot run more than one replica in a cluster yet.", service.Name, service.Replicas)
-		}
 		seen := map[string]string{}
 		for _, volume := range service.Shared {
 			if other, twice := seen[volume.Key]; twice {
@@ -495,7 +492,7 @@ func createService(u *apiwrite.Unit, stack *models.NodeStack, cluster *models.No
 		columns = sourceOf(stack, service)
 	}
 	for column, value := range map[string]any{"team_id": stack.TeamID, "project_id": stack.ProjectID, "node_stack_id": stack.ID, "stack_service": service.Name,
-		"stack_health_check": orNil(service.HealthCheck), "description": service.description()} {
+		"stack_health_check": orNil(service.HealthCheck), "description": service.description(), "replicas": max(1, service.Replicas)} {
 		columns.Set(column, value)
 	}
 	created, err := workload.CreateService(u, *stack.EnvironmentID, clusternode.Limit(stack.Name, 100)+"-"+service.Name, service.Image, columns, service.Configuration())

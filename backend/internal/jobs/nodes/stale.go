@@ -9,6 +9,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/live"
 	"app/internal/nodeadmin"
+	"app/internal/nodemove"
 	"app/internal/workload"
 )
 
@@ -17,5 +18,6 @@ func init() {
 }
 
 func recoverStale(ctx context.Context, d *live.Deps, _ json.RawMessage) error {
-	return errors.Join(workload.RecoverStale(ctx, d.Write, clusternode.Link()), nodeadmin.EndStaleImageCleanups(ctx, d.Write))
+	return errors.Join(workload.RecoverStale(ctx, d.Write, clusternode.Link()), nodemove.RecoverStale(ctx, d.Write, clusternode.Link()),
+		nodeadmin.EndStaleImageCleanups(ctx, d.Write))
 }

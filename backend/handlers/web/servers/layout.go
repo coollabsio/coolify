@@ -9,6 +9,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/cloudprovider"
+	"app/internal/clustermovedata"
 	"app/internal/inertia"
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
@@ -38,12 +39,16 @@ func Layout(c *webauth.Context, s *Server, page string) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
+	forwarded, err := clustermovedata.ForwardedHosts(c, nil, s.ID)
+	if err != nil {
+		return nil, err
+	}
 	show := func(route string) string { return c.Path(route, "server_uuid", s.UUID) }
 	layout := func(route string) string { return c.Path("server.layout."+route, "uuid", s.UUID) }
 	return inertia.P(
 		"serverLayout", inertia.P(
 			"uuid", s.UUID, "name", s.Name, "isCoolifyHost", s.ID == 0, "menu", menu, "searchItems", searchItems(c, menu), "switcher", switcher,
-			"status", status, "canManageProxy", s.Admin(c),
+			"status", status, "canManageProxy", s.Admin(c), "forwardedHosts", forwarded,
 			"showProxyActions", page == "server.proxy" || strings.HasPrefix(page, "server.proxy."), "starred", starred,
 			"urls", inertia.P("show", show("server.show"), "proxy", show("server.proxy"), "sentinel", show("server.sentinel"),
 				"status", layout("status"), "star", layout("star"), "proxyStart", layout("proxy.start"), "proxyRestart", layout("proxy.restart"),

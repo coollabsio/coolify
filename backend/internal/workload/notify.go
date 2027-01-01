@@ -22,6 +22,13 @@ func notifyEnd(u *apiwrite.Unit, operation *models.NodeOperation) {
 		return
 	}
 	notifyTeam(u, func() error {
+		workload, err := models.First[models.NodeWorkload](u.Ctx, "", "id=$1", *operation.NodeWorkloadID)
+		if err != nil || workload == nil {
+			return err
+		}
+		if operation.Status == clusternode.Succeeded && operation.CommandType == deployCommand && strings.TrimSpace(text(workload.PostDeploymentCommand)) != "" {
+			u.Dispatch(handoff.Job{Class: `App\Jobs\RunNodePostDeploymentCommandJob`, Args: handoff.Args{"notificationGroup": group}})
+		}
 		if err := models.Update(u.Ctx, operation, apiwrite.M("notified_at", u.Now())); err != nil {
 			return err
 		}

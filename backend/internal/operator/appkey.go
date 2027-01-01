@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/nodeadmin"
+	"app/models"
 	"go.laravel.com/crypt"
 )
 
@@ -70,6 +72,11 @@ func reencrypt(c *Console) error {
 	if err != nil {
 		return err
 	}
+	nodes, nodesFailed, err := c.rotateNodeTokens(current, dryRun)
+	if err != nil {
+		return err
+	}
+	tokens += nodes
 	if len(table) > 0 {
 		title := "Re-encrypted"
 		if dryRun {
@@ -83,8 +90,14 @@ func reencrypt(c *Console) error {
 		c.Line("Re-encrypted %d values.", changed)
 		c.Line("Regenerated %d Sentinel tokens. Sentinel restarts on the servers where it is enabled.", tokens)
 	}
+	if nodesFailed > 0 {
+		c.Line("%d Sentinel tokens of cluster servers could not be rotated. Rotate them on the server page before you remove APP_PREVIOUS_KEYS.", nodesFailed)
+	}
 	if failed > 0 {
 		return c.Fail("%d values cannot be decrypted with APP_KEY or APP_PREVIOUS_KEYS. Do not remove APP_PREVIOUS_KEYS until you fix them.", failed)
+	}
+	if nodesFailed > 0 {
+		return Failed
 	}
 	if !dryRun {
 		c.Line("You can remove APP_PREVIOUS_KEYS when queued jobs finished. Sessions, invitation links, and old backups still need the previous key.")
@@ -172,6 +185,26 @@ func (c *Console) regenerateSentinelTokens(current *crypt.Encrypter, dryRun bool
 		}
 	}
 	return count, err
+}
+
+// rotateNodeTokens installs Sentinel again on each cluster server whose token is encrypted text of an old key.
+func (c *Console) rotateNodeTokens(current *crypt.Encrypter, dryRun bool) (count, failed int, err error) {
+	nodes, err := models.List[models.Node](c.Write.Context(c), "id", "sentinel_token IS NOT NULL")
+	for _, node := range nodes {
+		token, err := node.SentinelToken.Open(c.Key)
+		if err != nil || !usesOldKey(current, token) {
+			continue // The table already has a value that no key can decrypt.
+		}
+		if !dryRun {
+			if err := nodeadmin.RotateToken(c, c.Write, node); err != nil {
+				failed++
+				c.Line("Could not rotate the Sentinel token of %s: %v", node.Name, err)
+				continue
+			}
+		}
+		count++
+	}
+	return count, failed, err
 }
 
 // usesOldKey tells whether the text is encrypted, but not with the current key.

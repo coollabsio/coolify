@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"sort"
 	"strings"
 	"time"
 
@@ -250,33 +249,6 @@ func DNSMovedReason(ctx context.Context, s *apiwrite.Service, move *models.Clust
 		}
 	}
 	return "every domain resolves only to the ingress servers of the cluster.", nil
-}
-
-// TrustedAddresses are the public addresses of the v4 servers that forward to the cluster, for the
-// trusted proxies of the ingress Caddy.
-func TrustedAddresses(ctx context.Context, s *apiwrite.Service, clusterID int64) ([]string, error) {
-	ctx = readCtx(s, ctx)
-	moves, err := models.List[models.ClusterMove](ctx, "id",
-		"node_cluster_id=$1 AND forward_started_at IS NOT NULL AND forward_ended_at IS NULL", clusterID)
-	if err != nil {
-		return nil, err
-	}
-	addresses := []string{}
-	for _, move := range moves {
-		server, err := sourceServer(ctx, s, move)
-		if err != nil {
-			return nil, err
-		}
-		if server == nil {
-			continue
-		}
-		address, ok := normalizedIP(server.IP)
-		if ok && !contains(addresses, address) {
-			addresses = append(addresses, address)
-		}
-	}
-	sort.Strings(addresses)
-	return addresses, nil
 }
 
 // Routes are the domains of the cluster resource of a move.

@@ -6,6 +6,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/nodedns"
 	"app/internal/nodelink"
 	"app/internal/nodenetwork"
 	"app/internal/nodesetup"
@@ -109,6 +110,7 @@ func RemoveNode(ctx context.Context, s *apiwrite.Service, link nodelink.Link, cl
 			_, err := nodenetwork.Queue(u, cluster.ID)
 			return err
 		}
+		nodedns.QueueCluster(u, cluster.ID)
 		return models.UpdateQuietly(u.Ctx, cluster, apiwrite.M("desired_revision", cluster.DesiredRevision+1, "network_status", nodenetwork.Pending,
 			"ingress_tls_issuer_node_id", nil))
 	})

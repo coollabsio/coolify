@@ -298,6 +298,8 @@ type Change struct {
 	OnlyUnused bool
 	// Proxied replaces the setting of the token for a new Cloudflare record.
 	Proxied *bool
+	// RoundRobin is for a resource with one record for each address: its own records of the hostname are not a conflict.
+	RoundRobin bool
 }
 
 func (m *Manager) locked(team int64, hostname string, fn func() error) error {
@@ -353,6 +355,11 @@ func (m *Manager) create(change Change) (*models.ManagedDnsRecord, error) {
 		}
 		return record, m.audit("adopted", z.Token, z.Name, hostname, first(change.Users))
 	}
+	if change.RoundRobin {
+		if remotes, err = m.withoutOwn(z, remotes, change.Users); err != nil {
+			return nil, err
+		}
+	}
 	if len(remotes) > 1 {
 		return nil, several(z, hostname)
 	}
@@ -377,6 +384,16 @@ func (m *Manager) create(change Change) (*models.ManagedDnsRecord, error) {
 		return nil, err
 	}
 	return record, m.audit("created", z.Token, z.Name, hostname, first(change.Users))
+}
+
+// withoutOwn leaves out the records that Coolify created for one of the resources.
+func (m *Manager) withoutOwn(z *Zone, remotes []Remote, users []*apiwrite.Record) ([]Remote, error) {
+	records, err := m.referencing(keysOf(users), "dns_provider_zone_id=$2 AND owned", z.ID)
+	return slices.DeleteFunc(remotes, func(remote Remote) bool {
+		return slices.ContainsFunc(records, func(record *models.ManagedDnsRecord) bool {
+			return record.ProviderRecordID == remote.ID && owns(record.UUID, remote.Comment)
+		})
+	}), err
 }
 
 // Replace points the conflicting record at the new content. The record must
@@ -578,6 +595,9 @@ const destinationServer = `SELECT coalesce(d.server_id,w.server_id,-1) FROM appl
 // serverOf is the server that runs the resource, or false.
 func (m *Manager) serverOf(rec *apiwrite.Record) (int64, bool, error) {
 	id := int64(-1)
+	if serverQueries[rec.Model.Type] == "" {
+		return id, false, nil // A cluster application runs on Nodes.
+	}
 	rows, err := m.u.Tx.QueryContext(m.u.Ctx, serverQueries[rec.Model.Type], rec.ID())
 	if err != nil {
 		return 0, false, err

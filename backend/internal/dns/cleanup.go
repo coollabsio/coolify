@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
@@ -48,10 +49,38 @@ func keysOf(records []*apiwrite.Record) []Key {
 	return keys
 }
 
-// HostnamesOf are the hostnames that an application, preview or service
-// application stores.
+// HostnamesOf are the hostnames that an application, preview, service
+// application or cluster application stores.
 func HostnamesOf(rec *apiwrite.Record) []string {
+	if rec.Model.Type == "node_workload" {
+		domains, _ := apiwrite.Decode([]byte(rec.Text("domains")))
+		return ClusterHostnames(domains, rec.Text("www_redirect"))
+	}
 	return Hostnames(apiwrite.String(rec.Raw("fqdn")), apiwrite.String(rec.Raw("docker_compose_domains")))
+}
+
+// ClusterHostnames are the decoded domains of a cluster application and the hosts that only redirect to them.
+func ClusterHostnames(domains any, redirect string) []string {
+	hosts := []string{}
+	add := func(host string) {
+		if host != "" && !slices.Contains(hosts, host) {
+			hosts = append(hosts, host)
+		}
+	}
+	list, _ := domains.([]any)
+	for _, domain := range list {
+		add(Normalize(apiwrite.String(domain)))
+	}
+	for _, host := range slices.Clone(hosts) {
+		bare, www := strings.CutPrefix(host, "www.")
+		switch {
+		case redirect == "www" && www && strings.Contains(bare, "."):
+			add(bare)
+		case redirect == "non-www" && !www && len(host) < 250:
+			add("www." + host)
+		}
+	}
+	return hosts
 }
 
 func (m *Manager) fresh(rec *apiwrite.Record) (*apiwrite.Record, error) {
@@ -155,6 +184,11 @@ func (m *Manager) ReleaseResource(class string, id int64) (bool, error) {
 	return done, nil
 }
 
+// ReleaseRecord releases one record for the keys and deletes it at the provider when nothing else uses it.
+func (m *Manager) ReleaseRecord(record *models.ManagedDnsRecord, keys []Key) (Result, error) {
+	return m.release(record, keys, true, nil)
+}
+
 // release runs under the lock of the hostname. So a create for the hostname
 // finishes before the check of its users, or starts after the record is gone.
 // context is the resource of a hostname release. It keeps the record when it
@@ -234,6 +268,7 @@ var referencedTables = map[string]string{
 	`App\Models\ApplicationPreview`: "application_previews WHERE deleted_at IS NULL AND id=$1",
 	`App\Models\ServiceApplication`: "service_applications WHERE deleted_at IS NULL AND id=$1",
 	`App\Models\Server`:             "servers WHERE deleted_at IS NULL AND id=$1",
+	`App\Models\NodeWorkload`:       "node_workloads WHERE id=$1",
 }
 
 // liveReferences tells if a resource outside the keys references the record. It
@@ -352,20 +387,23 @@ func (m *Manager) IsUnusedCoolifyRecord(z *Zone, recordID string, comment *strin
 	return err == nil && len(users) == 0, err
 }
 
-// usersOf lists the live applications, previews and service applications of any
+// usersOf lists the live applications, previews, service applications and cluster applications of any
 // team that use the hostname, except the given ones.
 func (m *Manager) usersOf(hostname string, except []Key) ([]*apiwrite.Record, error) {
 	hostname = Normalize(hostname)
 	const domains = "(LOWER(fqdn) LIKE $1 OR LOWER(docker_compose_domains) LIKE $1)"
 	var users []*apiwrite.Record
-	for _, source := range []struct{ kind, where string }{
+	pattern := "%" + hostname + "%"
+	for _, source := range []struct{ kind, where, pattern string }{
 		// Labels that the user manages can be encoded, so each such application is a candidate.
 		{"application", domains + ` OR custom_labels IS NOT NULL AND EXISTS(
- SELECT 1 FROM application_settings s WHERE s.application_id=applications.id AND NOT s.is_container_label_readonly_enabled)`},
-		{"application_preview", domains},
-		{"service_application", "LOWER(fqdn) LIKE $1"},
+ SELECT 1 FROM application_settings s WHERE s.application_id=applications.id AND NOT s.is_container_label_readonly_enabled)`, pattern},
+		{"application_preview", domains, pattern},
+		{"service_application", "LOWER(fqdn) LIKE $1", pattern},
+		// A redirect can also use the hostname with or without www.
+		{"node_workload", "domains IS NOT NULL AND LOWER(CAST(domains AS TEXT)) LIKE $1", "%" + strings.TrimPrefix(hostname, "www.") + "%"},
 	} {
-		list, err := m.u.List(source.kind, "id", source.where, "%"+hostname+"%")
+		list, err := m.u.List(source.kind, "id", source.where, source.pattern)
 		if err != nil {
 			return nil, err
 		}
@@ -399,6 +437,8 @@ func (m *Manager) teamOf(rec *apiwrite.Record) (int64, bool, error) {
 	const project = " JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id WHERE "
 	query := "SELECT p.team_id FROM applications r" + project + "r.id=$1"
 	switch rec.Model.Type {
+	case "node_workload":
+		query = "SELECT team_id FROM node_workloads WHERE id=$1"
 	case "application_preview":
 		query = "SELECT p.team_id FROM application_previews v JOIN applications r ON r.id=v.application_id AND r.deleted_at IS NULL" + project + "v.id=$1"
 	case "service_application":

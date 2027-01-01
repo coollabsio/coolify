@@ -111,7 +111,7 @@ func navigationLinks(c *webauth.Context) ([]link, error) {
 		}
 	}
 	nodes := false
-	if wide && admin {
+	if wide {
 		if nodes, err = clusternode.Enabled(c); err != nil {
 			return nil, err
 		}
@@ -128,6 +128,10 @@ func navigationLinks(c *webauth.Context) ([]link, error) {
 			return nil, err
 		}
 	}
+	servers := "Servers"
+	if nodes {
+		servers = "Servers & Clusters"
+	}
 	return []link{
 		{label: "Workspace", children: []link{
 			{label: "Dashboard", icon: "dashboard", path: "/", active: []string{"/", "dashboard/*", "canvas"}},
@@ -140,7 +144,7 @@ func navigationLinks(c *webauth.Context) ([]link, error) {
 			{label: "Terminal", icon: "browser-terminal", route: "terminal", active: []string{"terminal*"}, hidden: !wide || !admin},
 		}},
 		{label: "Infrastructure", children: []link{
-			{label: "Servers", icon: "servers", path: "/servers", active: []string{"server/*", "servers", "servers/*"}, hidden: !wide},
+			{label: servers, icon: "servers", path: "/servers", active: []string{"server/*", "servers", "servers/*", "cluster/*", "cluster-server/*"}, hidden: !wide, experimental: nodes},
 			{label: "Integrations", icon: "link", hidden: !wide, children: []link{
 				{label: "Sources", icon: "sources", route: "source.all", active: []string{"sources", "source/*"}},
 				{label: "Destinations", icon: "destinations", route: "destination.index", active: []string{"destinations", "destination/*"}},
@@ -193,6 +197,7 @@ func navigationLinks(c *webauth.Context) ([]link, error) {
 				{label: "Authentication", icon: "keys", route: "settings.oauth", active: []string{"settings/oauth*"}, section: true},
 				{label: "Email", icon: "mail", route: "settings.email", active: []string{"settings/email*"}},
 				{label: "Backup", icon: "database", route: "settings.backup", active: []string{"settings/backup"}},
+				{label: "Cluster trust", icon: "shield-star", route: "settings.node-trust", active: []string{"settings/cluster-trust"}, hidden: !nodes},
 			}},
 		}},
 	}, nil
@@ -206,7 +211,7 @@ var sections = []struct {
 	{"Dashboard", "dashboard", []string{"dashboard", "security", "vulnerabilities", "backups", "usage"}},
 	{"Projects", "project.index", []string{"project.index", "project.canvas.index"}},
 	{"Terminal", "terminal", []string{"terminal"}},
-	{"Servers", "server.index", []string{"server.*"}},
+	{"Servers", "server.index", []string{"server.*", "node-cluster.*", "node.*"}},
 	{"Sources", "source.all", []string{"source.*"}},
 	{"Destinations", "destination.index", []string{"destination.*"}},
 	{"Registries", "registries.index", []string{"registries.*"}},

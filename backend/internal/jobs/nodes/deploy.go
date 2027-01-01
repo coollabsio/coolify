@@ -17,7 +17,8 @@ type operationArgs struct {
 func init() {
 	// A second try sends the same entry of the set again, so nothing runs two times.
 	live.Register("DeployNodeWorkloadJob", deployWorkload, live.Options{
-		Timeout: 15 * time.Minute, RetryUntil: 20 * time.Minute, MaxExceptions: 3, Backoff: []time.Duration{10 * time.Second}, Failed: deployFailed,
+		// A pre-deployment command can run for one hour.
+		Timeout: 80 * time.Minute, RetryUntil: 85 * time.Minute, MaxExceptions: 3, Backoff: []time.Duration{10 * time.Second}, Failed: deployFailed,
 	})
 }
 

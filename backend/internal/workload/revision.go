@@ -17,6 +17,7 @@ import (
 	"app/internal/config"
 	"app/internal/envvars"
 	"app/internal/nodenetwork"
+	"app/internal/noderuntime"
 	"app/internal/phpvalue"
 	"app/models"
 	"go.laravel.com/crypt"
@@ -27,7 +28,9 @@ const workloadClass = `App\Models\NodeWorkload`
 // The settings that a deployment has here. A revision with another one needs a part that does not exist yet.
 var knownSettings = []string{"command", "restart_policy", "resources", "volumes", "health_check", "file_mounts", "cluster_ca", "ssl", "database_config",
 	// Of the Compose file of a stack.
-	"files", "container_socket_paths", "user", "runtime_options"}
+	"files", "container_socket_paths", "user", "runtime_options",
+	// Of the container options of an application.
+	"user_labels", "gpu"}
 
 // fileMount is a file mount of the workload.
 type fileMount struct {
@@ -325,30 +328,18 @@ func location(ctx context.Context, workload *models.NodeWorkload) (project *mode
 
 // unsupported refuses a workload with a setting that a deployment from here would leave out.
 func unsupported(ctx context.Context, key *crypt.Encrypter, workload *models.NodeWorkload) error {
-	var found []string
-	add := func(name string, has bool) {
-		if has {
-			found = append(found, name)
-		}
+	latest, err := latestRevision(ctx, workload.ID)
+	if err != nil || latest == nil {
+		return err
 	}
-	add("custom Docker options", text(workload.CustomDockerRunOptions) != "")
-	add("custom labels", text(workload.CustomLabels) != "")
-	add("a GPU", workload.IsGPUEnabled)
-	add("deployment commands", text(workload.PreDeploymentCommand) != "" || text(workload.PostDeploymentCommand) != "")
-
-	if len(found) == 0 {
-		latest, err := latestRevision(ctx, workload.ID)
-		if err != nil {
-			return err
-		}
-		if latest != nil {
-			configuration, err := openMap(key, &latest.Configuration)
-			if err != nil {
-				return err
-			}
-			for _, setting := range configuration.Keys() {
-				add("the setting "+clusternode.Limit(setting, 100), !slices.Contains(knownSettings, setting))
-			}
+	configuration, err := openMap(key, &latest.Configuration)
+	if err != nil {
+		return err
+	}
+	var found []string
+	for _, setting := range configuration.Keys() {
+		if !slices.Contains(knownSettings, setting) {
+			found = append(found, "the setting "+clusternode.Limit(setting, 100))
 		}
 	}
 	if len(found) > 0 {
@@ -415,7 +406,13 @@ func withWorkloadSettings(u *apiwrite.Unit, workload *models.NodeWorkload, confi
 		settings = append(settings, setting{"cluster_ca", apiwrite.M("certificate", ca), ca == ""})
 	}
 	if workload.NodeStackID == nil && !IsDatabase(workload) {
-		settings = append(settings, setting{"runtime_options", nil, true}, setting{"user_labels", nil, true}, setting{"gpu", nil, true})
+		own, err := noderuntime.RuntimeSettings(workload)
+		if err != nil {
+			return nil, refuse("%s", err.Error())
+		}
+		for _, name := range []string{"runtime_options", "user_labels", "gpu"} {
+			settings = append(settings, setting{name, own.Get(name), !own.Has(name)})
+		}
 	}
 	settings = append(settings, setting{"file_mounts", fileSettings, len(fileSettings) == 0})
 	for _, s := range settings {

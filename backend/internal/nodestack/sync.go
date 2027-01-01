@@ -497,6 +497,7 @@ func (c *change) update(w *models.NodeWorkload, previous, next *Service) (change
 	}
 
 	current, columns := current(w), apiwrite.M("stack_health_check", orNil(next.HealthCheck))
+	columns.Set("replicas", pick(current.Get("replicas"), max(1, previous.Replicas), max(1, next.Replicas)))
 	columns.Set("description", pick(current.Get("description"), previous.description(), next.description()))
 	switch {
 	case next.Build != nil && !built:
@@ -545,7 +546,7 @@ func current(w *models.NodeWorkload) *apiwrite.Map {
 	if w.StackHealthCheck != nil {
 		health = w.StackHealthCheck.Decode()
 	}
-	return apiwrite.M("stack_health_check", health, "description", w.Description, "base_directory", w.BaseDirectory,
+	return apiwrite.M("stack_health_check", health, "description", w.Description, "replicas", w.Replicas, "base_directory", w.BaseDirectory,
 		"dockerfile_location", w.DockerfileLocation, "build_target", w.BuildTarget)
 }
 

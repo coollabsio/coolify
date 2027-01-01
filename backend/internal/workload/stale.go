@@ -3,6 +3,7 @@ package workload
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"time"
 
@@ -22,6 +23,22 @@ func RecoverStale(ctx context.Context, s *apiwrite.Service, link nodelink.Link) 
 	if err != nil {
 		return err
 	}
+	// A pre-deployment command of up to one hour runs without news.
+	cache, err := s.Cache()
+	if err != nil {
+		return err
+	}
+	idle := operations[:0]
+	for _, operation := range operations {
+		_, busy, err := cache.Get(ctx, fmt.Sprintf("node-operation-busy:%d", operation.ID))
+		if err != nil {
+			return err
+		}
+		if !busy {
+			idle = append(idle, operation)
+		}
+	}
+	operations = idle
 	asked := map[int64]bool{}
 	var failed []error
 	for _, operation := range operations {

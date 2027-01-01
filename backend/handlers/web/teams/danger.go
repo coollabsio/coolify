@@ -41,6 +41,7 @@ func RefreshDangerZone(c *webauth.Context) (*webauth.Response, error) {
 var blockers = []struct{ label, count, route string }{
 	{"project", `SELECT COUNT(*) FROM projects WHERE team_id=$1`, "project.index"},
 	{"server", `SELECT COUNT(*) FROM servers WHERE team_id=$1 AND deleted_at IS NULL`, "server.index"},
+	{"cluster server", `SELECT COUNT(*) FROM nodes WHERE team_id=$1`, "server.index"},
 	{"Git source", `SELECT (SELECT COUNT(*) FROM github_apps WHERE team_id=$1 AND NOT is_system_wide)+(SELECT COUNT(*) FROM gitlab_apps WHERE team_id=$1 AND NOT is_system_wide)
  +(SELECT COUNT(*) FROM gitea_apps WHERE team_id=$1 AND NOT is_system_wide)`, "source.all"},
 }

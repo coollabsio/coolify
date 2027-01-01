@@ -8,6 +8,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/isolation"
+	"app/internal/noderuntime"
 	"app/internal/registrylogins"
 	"app/models"
 	"github.com/coollabsio/sentinel/protocol/controlv1"
@@ -227,6 +228,17 @@ func (set *desiredSet) container(e *entry, login *registrylogins.Secret) (*contr
 		request.DnsSearch = []string{domain}
 	}
 	runtimeOptions(request, child(e.configuration, "runtime_options"))
+	userLabels, _ := e.configuration.Get("user_labels").([]any)
+	for _, item := range userLabels {
+		if label, ok := item.(*apiwrite.Map); ok {
+			request.UserLabels = append(request.UserLabels, &controlv1.WorkloadLabel{Key: apiwrite.String(label.Get("key")), Value: apiwrite.String(label.Get("value"))})
+		}
+	}
+	devices, err := noderuntime.EnsureGPU(set.node, child(e.configuration, "gpu"))
+	if err != nil {
+		return nil, refuse("%s", err.Error())
+	}
+	request.CdiDevices = devices
 	files, err := set.containerFiles(e, request.Mounts)
 	if err != nil {
 		return nil, err
@@ -268,6 +280,10 @@ func runtimeOptions(request *controlv1.WorkloadDeployRequest, options *apiwrite.
 		pids := apiwrite.Int(options.Get("pids_limit"))
 		request.PidsLimit = &pids
 	}
+	request.Init, request.Hostname, request.Entrypoint = apiwrite.Bool(options.Get("init")), apiwrite.String(options.Get("hostname")), isolation.Strings(options.Get("entrypoint"))
+	each("extra_hosts", func(host *apiwrite.Map) {
+		request.ExtraHosts = append(request.ExtraHosts, &controlv1.WorkloadHost{Name: apiwrite.String(host.Get("name")), Ip: apiwrite.String(host.Get("ip"))})
+	})
 	each("ulimits", func(ulimit *apiwrite.Map) {
 		request.Ulimits = append(request.Ulimits, &controlv1.WorkloadUlimit{Name: apiwrite.String(ulimit.Get("name")), Soft: apiwrite.Int(ulimit.Get("soft")), Hard: apiwrite.Int(ulimit.Get("hard"))})
 	})

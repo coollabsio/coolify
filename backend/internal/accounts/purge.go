@@ -113,6 +113,12 @@ func purge(u *apiwrite.Unit, team int64) (count Purged, err error) {
 		}
 		owners = append(owners, list...)
 	}
+	// The services of a cluster stack are cluster applications too.
+	workloads, err := models.ListOwnedRecords[models.NodeWorkload](u, team, "id", "true")
+	if err != nil {
+		return count, err
+	}
+	owners = append(owners, workloads...)
 	classes, ids := make([]string, len(owners)), make([]int64, len(owners))
 	for i, owner := range owners {
 		classes[i], ids[i] = owner.Model.Class, owner.ID()
@@ -148,6 +154,13 @@ func purge(u *apiwrite.Unit, team int64) (count Purged, err error) {
 			return count, err
 		}
 		if err := u.Delete(project); err != nil {
+			return count, err
+		}
+	}
+	// Sentinel and its data stay on the servers. Coolify refuses the connection of a server without a row.
+	for _, rows := range []string{"node_workloads WHERE preview_of_id IS NOT NULL AND", "node_workloads WHERE", "node_stacks WHERE", "nodes WHERE", "node_clusters WHERE",
+		"registry_credentials WHERE"} {
+		if _, err := u.Tx.ExecContext(u.Ctx, "DELETE FROM "+rows+" team_id=$1", team); err != nil {
 			return count, err
 		}
 	}

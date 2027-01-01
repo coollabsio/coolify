@@ -174,6 +174,8 @@ type Nodes struct {
 	// BuilderImage is the container that Sentinel starts for a build (decision 0006).
 	BuilderImage string
 	BuildTime    time.Duration // NODE_BUILD_TIMEOUT_MINUTES
+	// How long the rows of ended operations stay: NODE_OPERATION_SUCCESS_RETENTION_DAYS and NODE_OPERATION_FAILURE_RETENTION_DAYS.
+	KeepSucceeded, KeepFailed time.Duration
 }
 
 // builderImage is a release of coollabsio/coolify-builder. The digest pins it.
@@ -342,7 +344,9 @@ func read(variables []string) *Settings {
 		AuthHost: e.filled("TERMINAL_AUTH_HOST", "127.0.0.1"), Debug: e.is("TERMINAL_DEBUG", false)}
 	s.Nodes = Nodes{PublicURL: e.text("FLUX_PUBLIC_URL", ""), Port: int(e.number("FLUX_PORT", 7443)), Listen: "0.0.0.0:7443",
 		Socket: e.filled("COOLIFY_NODES_SOCKET", "/run/coolify/nodes.sock"), ACMEDirectory: e.text("ACME_DIRECTORY_URL", letsEncrypt), ACMECAFile: e.text("ACME_CA_FILE", ""),
-		BuilderImage: e.filled("NODE_BUILDER_IMAGE", builderImage), BuildTime: time.Duration(e.number("NODE_BUILD_TIMEOUT_MINUTES", 30)) * time.Minute}
+		BuilderImage: e.filled("NODE_BUILDER_IMAGE", builderImage), BuildTime: time.Duration(e.number("NODE_BUILD_TIMEOUT_MINUTES", 30)) * time.Minute,
+		KeepSucceeded: time.Duration(e.number("NODE_OPERATION_SUCCESS_RETENTION_DAYS", 30)) * 24 * time.Hour,
+		KeepFailed:    time.Duration(e.number("NODE_OPERATION_FAILURE_RETENTION_DAYS", 90)) * 24 * time.Hour}
 	if s.Local() {
 		s.Nodes.ACMEDirectory, s.Nodes.IngressIP = e.text("ACME_DIRECTORY_URL", ""), e.filled("DEV_SEED_IP", "127.0.0.1")
 	}

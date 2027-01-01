@@ -51,8 +51,9 @@ type plan struct {
 	rules   []*controlv1.FirewallRule // Of the users.
 	stacks  []*controlv1.FirewallStackRule
 	ports   []PublishedPort
-	tls     *tls  // Nil without HTTPS.
-	refused error // The cluster uses something that this package cannot apply yet.
+	tls     *tls     // Nil without HTTPS.
+	trusted []string // Addresses of v4 servers that forward domains.
+	refused error    // The cluster uses something that this package cannot apply yet.
 }
 
 // plan is nil when the cluster is gone.
@@ -70,7 +71,7 @@ func (r *reconciler) plan(ctx context.Context) (p *plan, err error) {
 		if address, err := nodelink.PublicURL(u.Ctx); err == nil {
 			p.probe = address.Hostname()
 		}
-		if p.refused, err = unsupported(u.Ctx, cluster.ID); err != nil {
+		if err := p.loadForwards(u.Ctx); err != nil {
 			return err
 		}
 		if p.names, err = names(u.Ctx, cluster.ID); err != nil {
@@ -108,23 +109,6 @@ func (p *plan) refuse(text string) {
 }
 
 const placed = "id IN (SELECT p.node_workload_id FROM node_workload_nodes p JOIN nodes n ON n.id=p.node_id WHERE n.node_cluster_id=$1)"
-
-// unsupported finds what would be missing on the Nodes without a notice, because no command here has it.
-func unsupported(ctx context.Context, cluster int64) (refused, err error) {
-	var found []string
-	check := func(name string, exists bool, failed error) {
-		if exists {
-			found = append(found, name)
-		}
-		err = errors.Join(err, failed)
-	}
-	exists, failed := models.Exists[models.ClusterMove](ctx, "node_cluster_id=$1 AND forward_started_at IS NOT NULL AND forward_ended_at IS NULL", cluster)
-	check("servers that forward moved domains", exists, failed)
-	if err == nil && len(found) > 0 {
-		refused = errors.New("The cluster has " + strings.Join(found, ", ") + ". This version of Coolify cannot apply them to a cluster network yet.")
-	}
-	return refused, err
-}
 
 var label = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 

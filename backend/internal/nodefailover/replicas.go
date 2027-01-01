@@ -3,7 +3,6 @@ package nodefailover
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,22 +12,16 @@ import (
 	"app/internal/clusternode"
 	"app/internal/handoff"
 	"app/internal/nodenetwork"
+	"app/internal/nodescale"
 	"app/internal/phptime"
-	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/workload"
 	"app/models"
-	"github.com/coollabsio/sentinel/protocol"
 )
 
 type placementRow struct {
 	NodeID   int64 `db:"node_id"`
 	Instance int64 `db:"instance"`
-}
-
-type newPlacement struct {
-	Node     *models.Node
-	Instance int64
 }
 
 func workloadPlacements(ctx context.Context, workloadID int64) ([]placementRow, error) {
@@ -48,13 +41,6 @@ func workloadPlacements(ctx context.Context, workloadID int64) ([]placementRow, 
 func selectedNodeIDs(ctx context.Context, workloadID int64) ([]int64, error) {
 	return models.Pluck[models.Node, int64](ctx, "id", "id",
 		"id IN (SELECT node_id FROM node_workload_selected_nodes WHERE node_workload_id=$1)", workloadID)
-}
-
-func placementLabel(node *models.Node, instance int64) string {
-	if instance > 1 {
-		return node.Name + " #" + strconv.FormatInt(instance, 10)
-	}
-	return node.Name
 }
 
 func runsWorkloadsNode(node *models.Node) bool {
@@ -152,181 +138,6 @@ func architectureFits(ctx context.Context, node *models.Node, revision *models.N
 	return *build.Architecture == own, nil
 }
 
-func deployedRevision(ctx context.Context, workloadID int64) (*models.NodeWorkloadRevision, error) {
-	ids, err := models.Select[int64](ctx, `SELECT node_workload_revision_id FROM node_operations
- WHERE node_workload_id=$1 AND command_type='workload.deploy.v1' AND status='succeeded' AND node_workload_revision_id IS NOT NULL
- ORDER BY id DESC LIMIT 1`, workloadID)
-	if err != nil || len(ids) == 0 || ids[0] == nil {
-		return nil, err
-	}
-	return models.First[models.NodeWorkloadRevision](ctx, "", "id=$1", *ids[0])
-}
-
-// addReplicas places up to count more replicas of the workload, without the source Node, by the
-// spread rule of decision 0042, and deploys the deployed revision on each. It is
-// ScaleNodeWorkload::addReplicas() for automatic failover (no user).
-func addReplicas(ctx context.Context, s *apiwrite.Service, source *models.Node, workloadID int64, count int) ([]newPlacement, error) {
-	if count < 1 || source.NodeClusterID == nil {
-		return nil, nil
-	}
-	if cluster, err := models.First[models.NodeCluster](s.Context(ctx), "", "id=$1", *source.NodeClusterID); err != nil {
-		return nil, err
-	} else if cluster != nil {
-		nodes, err := models.List[models.Node](s.Context(ctx), "id", "node_cluster_id=$1 AND is_usable", cluster.ID)
-		if err != nil {
-			return nil, err
-		}
-		now := nowOf(s)
-		for _, node := range nodes {
-			if nodenetwork.Connected(node) && !freshNode(cluster, node, now) {
-				_ = clusternode.RefreshInformation(ctx, s, clusternode.Link(), node)
-			}
-		}
-	}
-	var added []newPlacement
-	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
-		cluster, err := models.Lock[models.NodeCluster](u.Ctx, *source.NodeClusterID)
-		if err != nil || cluster == nil {
-			return err
-		}
-		members, err := models.List[models.Node](u.Ctx, "id", "node_cluster_id=$1", cluster.ID)
-		if err != nil {
-			return err
-		}
-		lockedNodes := map[int64]*models.Node{}
-		for _, member := range members {
-			locked, err := models.Lock[models.Node](u.Ctx, member.ID)
-			if err != nil {
-				return err
-			}
-			if locked != nil {
-				lockedNodes[locked.ID] = locked
-			}
-		}
-		workloadRow, err := models.Lock[models.NodeWorkload](u.Ctx, workloadID)
-		if err != nil || workloadRow == nil {
-			return err
-		}
-		placements, err := workloadPlacements(u.Ctx, workloadID)
-		if err != nil {
-			return err
-		}
-		selected, err := selectedNodeIDs(u.Ctx, workloadID)
-		if err != nil {
-			return err
-		}
-		revision, err := models.First[models.NodeWorkloadRevision](u.Ctx, "id DESC", "node_workload_id=$1", workloadID)
-		if err != nil || revision == nil {
-			return err
-		}
-		perNode := map[int64]int{}
-		used := map[int64]map[int64]bool{}
-		for _, p := range placements {
-			perNode[p.NodeID]++
-			if used[p.NodeID] == nil {
-				used[p.NodeID] = map[int64]bool{}
-			}
-			used[p.NodeID][p.Instance] = true
-		}
-		placedRevision := revision
-		if workloadRow.DesiredState == "running" {
-			if deployed, err := deployedRevision(u.Ctx, workloadID); err != nil {
-				return err
-			} else if deployed != nil {
-				placedRevision = deployed
-			} else {
-				placedRevision = nil
-			}
-		} else {
-			placedRevision = nil
-		}
-
-		for i := 0; i < count; i++ {
-			type candidate struct {
-				node *models.Node
-				free float64
-			}
-			var list []candidate
-			for _, member := range members {
-				node := lockedNodes[member.ID]
-				if node == nil || node.ID == source.ID || node.TeamID != workloadRow.TeamID {
-					continue
-				}
-				if len(selected) > 0 && !slices.Contains(selected, node.ID) {
-					continue
-				}
-				if !healthyForReplica(cluster, node, u.Now()) {
-					continue
-				}
-				if fit, err := architectureFits(u.Ctx, node, revision); err != nil {
-					return err
-				} else if !fit {
-					continue
-				}
-				if perNode[node.ID] > 0 {
-					if supported, _ := clusternode.Supports(node, protocol.CapabilityWorkloadInstances); !supported {
-						continue
-					}
-				}
-				list = append(list, candidate{node, freeMemory(node)})
-			}
-			if len(list) == 0 {
-				break
-			}
-			slices.SortStableFunc(list, func(a, b candidate) int {
-				if c := cmp.Compare(perNode[a.node.ID], perNode[b.node.ID]); c != 0 {
-					return c
-				}
-				if a.free != b.free {
-					if a.free > b.free {
-						return -1
-					}
-					return 1
-				}
-				return cmp.Compare(a.node.ID, b.node.ID)
-			})
-			node := list[0].node
-			for _, capability := range []string{protocol.CapabilityWorkloadReconcile, protocol.CapabilityWorkloadRollingDeploy} {
-				if supported, _ := clusternode.Supports(node, capability); !supported {
-					return &workload.Refusal{Message: "Server " + node.Name + " needs a newer Sentinel for replicas."}
-				}
-			}
-			instance := int64(1)
-			for used[node.ID][instance] {
-				instance++
-			}
-			if _, err := u.Tx.ExecContext(u.Ctx, `INSERT INTO node_workload_nodes (node_workload_id, node_id, instance, created_at, updated_at) VALUES ($1, $2, $3, $4, $4)`,
-				workloadID, node.ID, instance, u.Now()); err != nil {
-				return err
-			}
-			if used[node.ID] == nil {
-				used[node.ID] = map[int64]bool{}
-			}
-			used[node.ID][instance] = true
-			perNode[node.ID]++
-			added = append(added, newPlacement{node, instance})
-			if placedRevision != nil {
-				operation, _, err := clusternode.CreateOperation(u.Ctx, clusternode.Operation{
-					Node: node.ID, Workload: &workloadID, Revision: &placedRevision.ID, Requester: nil,
-					Command: "workload.deploy.v1",
-					Key:     fmt.Sprintf("deploy:%s:%s:%s", node.UUID, placedRevision.UUID, phpvalue.UUID()),
-					Request: apiwrite.M("revision_uuid", placedRevision.UUID, "configuration_hash", placedRevision.ConfigurationHash,
-						"pull_policy", "missing", "instance", instance),
-				})
-				if err != nil {
-					return err
-				}
-				u.Dispatch(handoff.Job{Class: `App\Jobs\DeployNodeWorkloadJob`, Args: handoff.Args{"operationId": operation.ID}})
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return added, nil
-}
-
 // replaceReplicas replaces the replicas of a workload with more than 1 replica on the offline Node
 // with placements on other allowed servers by the spread rule, one at a time, then detaches the
 // replaced placements on the Node (decision 0042).
@@ -341,18 +152,10 @@ func replaceReplicas(ctx context.Context, s *apiwrite.Service, cache remote.Cach
 			lost++
 		}
 	}
-	var added []newPlacement
 	lastError := ""
-	for i := 0; i < lost; i++ {
-		list, err := addReplicas(ctx, s, source, workloadRow.ID, 1)
-		if err != nil {
-			lastError = err.Error()
-			break
-		}
-		if len(list) == 0 {
-			break
-		}
-		added = append(added, list...)
+	added, err := nodescale.AddReplicas(ctx, s, workloadRow.ID, int64(lost), nil, nil, []int64{source.ID})
+	if err != nil {
+		lastError = err.Error()
 	}
 	placements, err = workloadPlacements(ctx, workloadRow.ID)
 	if err != nil {
@@ -419,7 +222,7 @@ func replaceReplicas(ctx context.Context, s *apiwrite.Service, cache remote.Cach
 		}
 		labels := make([]string, len(added))
 		for i, item := range added {
-			labels[i] = placementLabel(item.Node, item.Instance)
+			labels[i] = item.Label()
 		}
 		entry := replacedEntry{workloadRow.ID, workloadRow.Name, strings.Join(labels, ", ")}
 		found := false

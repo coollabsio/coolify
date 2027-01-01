@@ -82,12 +82,14 @@ func (s *state) nameServerProvider(hostname string) *string {
 	return &provider
 }
 
+var detectLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
 func validDomainName(hostname string) bool {
 	if hostname == "" || len(hostname) > 253 {
 		return false
 	}
 	for _, label := range strings.Split(hostname, ".") {
-		if !hostLabel.MatchString(label) {
+		if !detectLabel.MatchString(label) {
 			return false
 		}
 	}

@@ -152,6 +152,9 @@ func toFloat(value any) float64 {
 func isNothing(value any) bool { return value == nil || value == "" || isEmpty(value) }
 
 func isDefault(f export.Field, value any) bool {
+	if f.Column == "sticky_session_cookie_name" && export.GeneratedCookieName(apiwrite.String(value)) {
+		return true
+	}
 	if isNothing(value) {
 		return isNothing(f.Default)
 	}

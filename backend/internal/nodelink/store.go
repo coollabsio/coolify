@@ -25,6 +25,9 @@ func (s *Server) inUse(ctx context.Context) (used bool, err error) {
 	return used, err
 }
 
+// ReloadCertificate uses a new certificate for the next connections. Without it, the server loads it within a minute.
+func (s *Server) ReloadCertificate(ctx context.Context) error { return s.refreshCertificate(ctx) }
+
 func (s *Server) refreshCertificate(ctx context.Context) error {
 	return s.unit(ctx, func(u *apiwrite.Unit) error {
 		certificate, err := serverCertificate(u.Ctx, u.Crypt)

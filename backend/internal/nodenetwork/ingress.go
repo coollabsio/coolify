@@ -391,6 +391,9 @@ func (p *plan) ingress(node *models.Node) step {
 			request.TlsIssuer, request.AcmeDirectoryUrl, request.AcmeCaPem, request.IngressPublicIps = true, p.tls.directory, p.tls.ca, p.tls.addresses
 		}
 	}
+	if node.IsIngress && reports(node, protocol.CapabilityIngressTrustedForwards) {
+		request.TrustedForwardIps = p.trusted
+	}
 	return step{
 		command: &controlv1.Command{CommandType: protocol.CapabilityIngressReconcile, Payload: &controlv1.Command_IngressReconcile{IngressReconcile: request}},
 		request: request, time: commandTime,

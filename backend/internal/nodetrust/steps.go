@@ -13,6 +13,8 @@ import (
 	"app/models"
 )
 
+const settleTime = 2 * time.Minute
+
 // recordableError marks a failure that belongs in the last_error of the rotation.
 type recordableError struct{ err error }
 
@@ -292,6 +294,11 @@ func startRetirement(ctx context.Context, s *apiwrite.Service, id int64) (*model
 		}
 		if rotation == nil || rotation.Status != RotationSwitched {
 			return &workload.Refusal{Message: "The rotation state changed. Reload the page."}
+		}
+		// Each other "coolify server" loads the new certificate within a minute. A Node that no longer trusts the old authority
+		// could not connect to a server that still has the old one.
+		if rotation.SwitchedAt != nil && u.Now().Sub(*rotation.SwitchedAt) < settleTime {
+			return &workload.Refusal{Message: "Wait two minutes after the change of the certificate authority, then continue."}
 		}
 		if err := models.Update(u.Ctx, rotation, apiwrite.M(
 			"status", RotationRetiring, "final_bundle_version", rotation.DualBundleVersion+1,

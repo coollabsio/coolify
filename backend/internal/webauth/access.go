@@ -47,6 +47,19 @@ func (c *Context) MenuAccess() (*Access, error) {
 	return resolveAccess(c, c.App.DB, c.User.Membership(c.Team.ID))
 }
 
+// StoredAccess is the access of a user in a team for a job, which has no session.
+func StoredAccess(ctx context.Context, db *sql.DB, user, team int64) (*Access, error) {
+	found := &Team{ID: team}
+	err := db.QueryRowContext(ctx, "SELECT role, access FROM team_user WHERE user_id=$1 AND team_id=$2", user, team).Scan(&found.Role, &found.access)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &Access{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return resolveAccess(ctx, db, found)
+}
+
 func resolveAccess(ctx context.Context, db *sql.DB, team *Team) (*Access, error) {
 	a := &Access{}
 	if team == nil {

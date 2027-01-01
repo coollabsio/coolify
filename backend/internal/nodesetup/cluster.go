@@ -12,6 +12,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/nodedns"
 	"app/internal/phpvalue"
 	"app/models"
 )
@@ -281,6 +282,7 @@ func Assign(u *apiwrite.Unit, cluster *models.NodeCluster, node *models.Node, kn
 		"is_ingress", ingress, "network_applied_revision", nil, "network_pending_leave", nil)); err != nil {
 		return err
 	}
+	nodedns.QueueCluster(u, cluster.ID)
 	return models.Update(u.Ctx, cluster, apiwrite.M("desired_revision", cluster.DesiredRevision+1))
 }
 

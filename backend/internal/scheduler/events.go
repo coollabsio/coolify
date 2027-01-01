@@ -101,6 +101,7 @@ func events(d *live.Deps, s settings) []event {
 		command("cleanup:redis --clear-locks", daily, false, cleanup.Redis),
 		event{name: "cleanup:scheduled-job-occurrences", cron: "0 4 * * *", oneServer: true, run: func(ctx context.Context, d *live.Deps) error { return schedule.Deliveries{Deps: d}.DeleteOld(ctx) }},
 		alone(command("cleanup:stucked-resources", "17 3 * * *", true, cleanup.StuckResources)),
+		event{name: "cleanup:node-operations", cron: daily, oneServer: true, overlap: 30 * time.Minute, run: cleanup.NodeOperations},
 		command("sanctum:prune-expired --hours=1", hourly, true, cleanup.ExpiredTokens),
 		command("cleanup:database-import-uploads", hourly, true, cleanup.Uploads),
 		command("uploads:clear", hourly, false, cleanup.Chunks),

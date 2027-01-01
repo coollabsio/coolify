@@ -78,7 +78,8 @@ func Rotation(c *webauth.Context, key *models.PrivateKey) (inertia.Props, error)
 	var others bool
 	if err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM applications WHERE private_key_id=$1 AND deleted_at IS NULL)
  OR EXISTS(SELECT 1 FROM github_apps WHERE private_key_id=$1) OR EXISTS(SELECT 1 FROM gitlab_apps WHERE private_key_id=$1)
- OR EXISTS(SELECT 1 FROM gitea_apps WHERE private_key_id=$1)`, key.ID).Scan(&others); err != nil {
+ OR EXISTS(SELECT 1 FROM gitea_apps WHERE private_key_id=$1) OR EXISTS(SELECT 1 FROM nodes WHERE private_key_id=$1)
+ OR EXISTS(SELECT 1 FROM node_workloads WHERE private_key_id=$1) OR EXISTS(SELECT 1 FROM node_stacks WHERE private_key_id=$1)`, key.ID).Scan(&others); err != nil {
 		return nil, err
 	}
 	var status string

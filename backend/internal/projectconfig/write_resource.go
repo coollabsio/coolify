@@ -62,22 +62,6 @@ func columns(d Desired, table string, fields []export.Field) *apiwrite.Map {
 	return values
 }
 
-// isGeneratedStickySessionCookieName is Application::isGeneratedStickySessionCookieName().
-func isGeneratedStickySessionCookieName(name string) bool {
-	if name == "lb" {
-		return true
-	}
-	if len(name) != 13 || !strings.HasPrefix(name, "lb_") {
-		return false
-	}
-	for _, letter := range name[3:] {
-		if letter < 'a' || letter > 'z' && (letter < '0' || letter > '9') {
-			return false
-		}
-	}
-	return true
-}
-
 func (d Desired) name() any { return or(d.Entry.Get("name"), d.Key) }
 
 // create writes a new resource of the file.
@@ -183,7 +167,7 @@ func (w *writer) application(app *apiwrite.Record, d Desired, destination, old *
 	if get(d.Entry, "scaling", "load_balancer", "sticky_session", "cookie_name") == nil {
 		// Keep the name that Coolify chose. In place of a custom name, the model sets a new random name.
 		current := app.Text("sticky_session_cookie_name")
-		if isGeneratedStickySessionCookieName(current) {
+		if export.GeneratedCookieName(current) {
 			values.Set("sticky_session_cookie_name", current)
 		} else {
 			values.Set("sticky_session_cookie_name", nil)

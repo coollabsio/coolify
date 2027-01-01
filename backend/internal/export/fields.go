@@ -166,7 +166,20 @@ func cast(kind string, value any) any {
 	return value
 }
 
+var generatedCookie = regexp.MustCompile(`^lb(_[a-z0-9]{10})?$`)
+
+// GeneratedCookieName tells whether Coolify chose the name of the sticky session cookie. Such a name is not a setting of coolify.json.
+func GeneratedCookieName(name string) bool { return generatedCookie.MatchString(name) }
+
+func isGenerated(value any) bool {
+	name, ok := value.(string)
+	return ok && GeneratedCookieName(name)
+}
+
 func isDefault(f field, value any) bool {
+	if f.Column == "sticky_session_cookie_name" && isGenerated(value) {
+		return true
+	}
 	if isEmptyValue(value) {
 		return isEmptyValue(f.Default)
 	}

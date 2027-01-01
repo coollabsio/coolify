@@ -40,8 +40,8 @@ const (
 	reconnectAfter = 5
 )
 
-// supported are the capabilities that Coolify accepts. The import of volumes is missing until Coolify can answer Sentinel.
-var supported = slices.DeleteFunc(slices.Concat(
+// supported are the capabilities that Coolify accepts.
+var supported = slices.Concat(
 	[]string{
 		protocol.CapabilitySystemPing, protocol.CapabilitySystemInfo, protocol.CapabilityContainerList, protocol.CapabilityWorkloadDeploy,
 		protocol.CapabilityWorkloadResources, protocol.CapabilityWorkloadLifecycle, protocol.CapabilityWorkloadHealthcheck,
@@ -50,9 +50,7 @@ var supported = slices.DeleteFunc(slices.Concat(
 	},
 	protocol.NetworkCapabilities[:], protocol.BuildCapabilities[:], protocol.VolumeCapabilities[:], protocol.DatabaseCapabilities[:],
 	protocol.StackCapabilities[:], protocol.ExecCapabilities[:],
-), func(capability string) bool {
-	return capability == protocol.CapabilityVolumeImport
-})
+)
 
 // Server has the streams of the Sentinels. It is the Link of the program that it runs in.
 type Server struct {

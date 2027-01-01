@@ -13,7 +13,9 @@ import (
 	"app/internal/clusternode"
 	"app/internal/handoff"
 	"app/internal/nodelink"
+	"app/internal/nodescale"
 	"app/internal/notify"
+	"app/internal/webauth"
 	"app/internal/workload"
 	"app/models"
 )
@@ -181,7 +183,10 @@ func (r *rollout) step(ctx context.Context) error {
 		if p.done || p.active || !ready {
 			continue
 		}
-		_, err := workload.DeployIn(ctx, r.s, r.link, p.ID, r.deployment.RequestedByID, r.group())
+		err := r.scale(ctx, p.NodeWorkload)
+		if err == nil {
+			_, err = workload.DeployIn(ctx, r.s, r.link, p.ID, r.deployment.RequestedByID, r.group())
+		}
 		if refusal, ok := refused(err); ok {
 			p.failure = refusal.Message
 		} else if err != nil {
@@ -225,6 +230,25 @@ func (r *rollout) step(ctx context.Context) error {
 		return r.end(ctx, *r.deployment.Error+" No service was updated.")
 	}
 	return r.end(ctx, *r.deployment.Error+" Updated: "+strings.Join(updated, ", ")+". Not updated: "+strings.Join(not, ", ")+". Deploy again or fix the service that failed.")
+}
+
+// scale places the replicas that the service misses, or removes the extra ones. With too few servers the service runs with fewer.
+func (r *rollout) scale(ctx context.Context, service *models.NodeWorkload) error {
+	placed, err := workload.Replicas(r.s.Context(ctx), service.ID)
+	if err != nil || int64(placed) == service.Replicas {
+		return err
+	}
+	var actor clusternode.Actor // A push has no user, and the file of the repository is trusted.
+	if user := r.deployment.RequestedByID; user != nil {
+		if actor, err = webauth.StoredAccess(ctx, r.s.DB, *user, r.stack.TeamID); err != nil {
+			return err
+		}
+	}
+	_, err = nodescale.Scale(ctx, r.s, service.ID, service.Replicas, r.deployment.RequestedByID, actor, nil, false, true)
+	if invalid, ok := errors.AsType[*workload.Invalid](err); ok {
+		return refuse("%s", invalid.Errors.First())
+	}
+	return err
 }
 
 // condition is what the other services wait for.

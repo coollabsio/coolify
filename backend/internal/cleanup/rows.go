@@ -82,3 +82,22 @@ func ExpiredTokens(ctx context.Context, d *live.Deps) error {
 	_, err := d.DB.ExecContext(ctx, `DELETE FROM personal_access_tokens WHERE expires_at < $1`, d.Now().UTC().Add(-time.Hour).Format(datetime))
 	return err
 }
+
+// NodeOperations deletes the rows of ended commands. Nodes get the checks in the list every few minutes, so their rows stay only a day.
+func NodeOperations(ctx context.Context, d *live.Deps) error {
+	settings := config.Get().Nodes
+	for _, old := range []struct {
+		keep  time.Duration
+		where string
+	}{
+		{24 * time.Hour, ` AND status='succeeded' AND command_type IN ('container.list.v1','discovery.corrosion.endpoints.reconcile.v1',
+ 'discovery.corrosion.inspect.v1','network.firewall.inspect.v1','network.wireguard.inspect.v1','system.info.v1','system.ping.v1')`},
+		{settings.KeepSucceeded, " AND status='succeeded'"},
+		{settings.KeepFailed, " AND status IN ('failed','timed_out','cancelled')"},
+	} {
+		if err := deleteOlder(ctx, d, "node_operations", "completed_at", d.Now().UTC().Add(-old.keep).Format(datetime), old.where); err != nil {
+			return err
+		}
+	}
+	return nil
+}

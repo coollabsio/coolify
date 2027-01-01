@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/nodefailover"
 	"app/internal/nodenetwork"
 	"app/internal/phpserialize"
 	"app/internal/phptime"
@@ -141,9 +142,11 @@ func nodeHealthNode(ctx context.Context, d *live.Deps, id int64) error {
 		}
 	}
 	if action.dnsCluster != nil {
-		return nodeHealthSyncDNS(ctx, d, *action.dnsCluster)
+		if err := nodeHealthSyncDNS(ctx, d, *action.dnsCluster); err != nil {
+			return err
+		}
 	}
-	return nil
+	return nodefailover.EnqueueIfDue(ctx, d, id)
 }
 
 func nodeHealthIngressCluster(node *models.Node) *int64 {
@@ -154,13 +157,8 @@ func nodeHealthIngressCluster(node *models.Node) *int64 {
 	return &id
 }
 
-// nodeHealthSyncDNS queues SyncNodeClusterDnsRecordsJob when it has a Go handler. The port of that job is still pending.
 func nodeHealthSyncDNS(ctx context.Context, d *live.Deps, clusterID int64) error {
-	const class = `App\Jobs\SyncNodeClusterDnsRecordsJob`
-	if !live.Handles(class) {
-		return nil
-	}
-	return d.Queue.Push(ctx, handoff.Job{Class: class, Args: handoff.Args{"clusterId": clusterID}})
+	return d.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\SyncNodeClusterDnsRecordsJob`, Args: handoff.Args{"clusterId": clusterID}})
 }
 
 func nodeHealthUpdate(u *apiwrite.Unit, query string, args ...any) (bool, error) {

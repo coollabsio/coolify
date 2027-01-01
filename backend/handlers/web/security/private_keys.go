@@ -18,10 +18,10 @@ import (
 )
 
 // keyUses are the tables that use a private key.
-type keyUses struct{ servers, storages, applications, github, gitlab, gitea bool }
+type keyUses struct{ servers, storages, applications, github, gitlab, gitea, nodes, workloads, stacks bool }
 
 func (k keyUses) any() bool {
-	return k.servers || k.storages || k.applications || k.github || k.gitlab || k.gitea
+	return k.servers || k.storages || k.applications || k.github || k.gitlab || k.gitea || k.nodes || k.workloads || k.stacks
 }
 
 // onlyGithub is isOnlyGithubAppKey(): GitHub makes App keys as RSA 2048 and has no other type.
@@ -31,7 +31,9 @@ func usesOf(u *apiwrite.Unit, key int64) (k keyUses, err error) {
 	err = u.Tx.QueryRowContext(u.Ctx, `SELECT EXISTS(SELECT 1 FROM servers WHERE private_key_id=$1 AND deleted_at IS NULL),
  EXISTS(SELECT 1 FROM s3_storages WHERE private_key_id=$1), EXISTS(SELECT 1 FROM applications WHERE private_key_id=$1 AND deleted_at IS NULL),
  EXISTS(SELECT 1 FROM github_apps WHERE private_key_id=$1), EXISTS(SELECT 1 FROM gitlab_apps WHERE private_key_id=$1),
- EXISTS(SELECT 1 FROM gitea_apps WHERE private_key_id=$1)`, key).Scan(&k.servers, &k.storages, &k.applications, &k.github, &k.gitlab, &k.gitea)
+ EXISTS(SELECT 1 FROM gitea_apps WHERE private_key_id=$1), EXISTS(SELECT 1 FROM nodes WHERE private_key_id=$1),
+ EXISTS(SELECT 1 FROM node_workloads WHERE private_key_id=$1), EXISTS(SELECT 1 FROM node_stacks WHERE private_key_id=$1)`, key).
+		Scan(&k.servers, &k.storages, &k.applications, &k.github, &k.gitlab, &k.gitea, &k.nodes, &k.workloads, &k.stacks)
 	return k, err
 }
 
@@ -270,6 +272,16 @@ func usedBy(c *webauth.Context, tx apiwrite.Querier, key int64, search string) (
 		{"Application", "applications r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1 AND r.private_key_id=$2 AND r.deleted_at IS NULL", "p.uuid,e.uuid",
 			func(uuid, project, environment string) string {
 				return c.RouteURL("project.application.configuration", "project_uuid", project, "environment_uuid", environment, "application_uuid", uuid)
+			}},
+		{"Cluster server", "nodes r WHERE r.team_id=$1 AND r.private_key_id=$2", "'',''",
+			func(uuid, _, _ string) string { return c.RouteURL("node.show", "node_uuid", uuid) }},
+		{"Cluster application", "node_workloads r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id WHERE r.team_id=$1 AND r.private_key_id=$2", "p.uuid,e.uuid",
+			func(uuid, project, environment string) string {
+				return c.RouteURL("project.cluster-application.show", "project_uuid", project, "environment_uuid", environment, "workload_uuid", uuid)
+			}},
+		{"Cluster stack", "node_stacks r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id WHERE r.team_id=$1 AND r.private_key_id=$2", "p.uuid,e.uuid",
+			func(uuid, project, environment string) string {
+				return c.RouteURL("project.cluster-stack.show", "project_uuid", project, "environment_uuid", environment, "stack_uuid", uuid)
 			}},
 		{"GitHub App", "github_apps r WHERE r.team_id=$1 AND r.private_key_id=$2", "'',''", source("github")},
 		{"GitLab App", "gitlab_apps r WHERE r.team_id=$1 AND r.private_key_id=$2", "'',''", source("gitlab")},

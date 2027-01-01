@@ -18,7 +18,6 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/workload"
 	"app/models"
-	"github.com/google/uuid"
 )
 
 type addedPlacement struct {
@@ -28,7 +27,7 @@ type addedPlacement struct {
 
 // Scale changes the replicas of a workload (decision 0042) and the servers selected for them.
 // selected is nil to keep the current selection; an empty list allows any server of the cluster.
-// partial places as many replicas as the cluster can take, for a Compose deploy.replicas.
+// partial is for the deployment of a stack: it places as many replicas as the cluster can take, and leaves their deployment to the stack.
 // The caller loads the workload with the team of the user and checks update and deploy.
 // Call it without an open transaction.
 func Scale(ctx context.Context, s *apiwrite.Service, workloadID, replicas int64, requester *int64, actor clusternode.Actor, selected []string, replaceSelection, partial bool) (*models.NodeWorkload, error) {
@@ -137,7 +136,7 @@ func Scale(ctx context.Context, s *apiwrite.Service, workloadID, replicas int64,
 		return nil, err
 	}
 	for _, place := range added {
-		if err := attachAndDeployOne(ctx, s, workloadID, pre.clusterID, place.Node, place.Instance, requester, placeArchs); err != nil {
+		if err := attachAndDeployOne(ctx, s, workloadID, pre.clusterID, place.Node, place.Instance, requester, placeArchs, !partial); err != nil {
 			return nil, err
 		}
 	}
@@ -226,7 +225,7 @@ func AddReplicas(ctx context.Context, s *apiwrite.Service, workloadID, count int
 	}
 	result := make([]Placement, 0, len(added))
 	for _, place := range added {
-		if err := attachAndDeployOne(ctx, s, workloadID, pre.clusterID, place.Node, place.Instance, requester, placeArchs); err != nil {
+		if err := attachAndDeployOne(ctx, s, workloadID, pre.clusterID, place.Node, place.Instance, requester, placeArchs, true); err != nil {
 			return result, err
 		}
 		result = append(result, Placement{Node: place.Node, Instance: place.Instance})
@@ -776,7 +775,7 @@ func ensureNodeAccepts(u *apiwrite.Unit, cluster *models.NodeCluster, node *mode
 	return nil
 }
 
-func attachAndDeployOne(ctx context.Context, s *apiwrite.Service, workloadID int64, clusterID *int64, node *models.Node, instance int64, requester *int64, archs []string) error {
+func attachAndDeployOne(ctx context.Context, s *apiwrite.Service, workloadID int64, clusterID *int64, node *models.Node, instance int64, requester *int64, archs []string, deploy bool) error {
 	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
 		if clusterID != nil {
 			if _, err := models.Lock[models.NodeCluster](u.Ctx, *clusterID); err != nil {
@@ -798,61 +797,22 @@ func attachAndDeployOne(ctx context.Context, s *apiwrite.Service, workloadID int
 			work.ID, lockedNode.ID, instance, u.Now()); err != nil {
 			return err
 		}
-		if work.DesiredState != running {
+		if work.DesiredState != running || !deploy {
 			return nil
 		}
 		revision, err := deployedRevision(u.Ctx, workloadID)
 		if err != nil || revision == nil {
 			return err
 		}
-		if supported, known := clusternode.Supports(lockedNode, deployCommand); known && !supported {
-			return hideMessage("This server does not support workload.deploy.v1. Upgrade Sentinel and try again.")
-		}
 		if mismatch := architectureMismatch(lockedNode, archs); mismatch != "" {
-			return hideMessage(mismatch + " Coolify does not emulate another CPU architecture.")
+			return refuse("%s Coolify does not emulate another CPU architecture.", mismatch)
 		}
-		active, err := activeOperationFor(u.Ctx, lockedNode.ID, workloadID, instance)
-		if err != nil {
-			return err
-		}
-		if active != nil {
-			if active.CommandType == deployCommand && active.NodeWorkloadRevisionID != nil && *active.NodeWorkloadRevisionID == revision.ID {
-				return nil
-			}
-			pending := apiwrite.M("revision_id", revision.ID, "pull_policy", "missing", "requested_by", plain(requester), "instance", instance, "notification_group", nil)
-			return models.Update(u.Ctx, active, apiwrite.M("pending_deployment", pending))
-		}
-		cluster, err := Cluster(u, work)
-		if err != nil {
-			return err
-		}
-		var count int64
-		if err := u.Tx.QueryRowContext(u.Ctx, `SELECT count(*) FROM node_workload_nodes WHERE node_workload_id=$1 AND node_id=$2`, workloadID, lockedNode.ID).Scan(&count); err != nil {
-			return err
-		}
-		if err := ensureNodeAccepts(u, cluster, lockedNode, revision, count); err != nil {
-			return err
-		}
-		values := apiwrite.M("revision_uuid", revision.UUID, "configuration_hash", revision.ConfigurationHash, "pull_policy", "missing", "instance", instance)
-		operation, created, err := clusternode.CreateOperation(u.Ctx, clusternode.Operation{
-			Node: lockedNode.ID, Workload: &work.ID, Revision: &revision.ID, Requester: requester, Command: deployCommand,
-			Key: fmt.Sprintf("deploy:%s:%s:%s", lockedNode.UUID, revision.UUID, uuid.New().String()), Request: values,
-		})
-		if err != nil {
-			return err
-		}
-		if created {
-			u.Dispatch(handoff.Job{Class: `App\Jobs\DeployNodeWorkloadJob`, Args: handoff.Args{"operationId": operation.ID}})
-		}
-		return nil
+		return workload.DeployReplica(u, workloadID, revision.ID, lockedNode.ID, instance, requester)
 	})
 	if err != nil {
 		label := node.Name
 		if instance > 1 {
 			label += fmt.Sprintf(" #%d", instance)
-		}
-		if message, ok := hiddenMessage(err); ok {
-			return invalid("replicas", fmt.Sprintf("The replica on server %s did not start: %s", label, message))
 		}
 		if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
 			return invalid("replicas", fmt.Sprintf("The replica on server %s did not start: %s", label, refusal.Message))
@@ -860,38 +820,6 @@ func attachAndDeployOne(ctx context.Context, s *apiwrite.Service, workloadID int
 		return err
 	}
 	return nil
-}
-
-type hiddenMessageError struct{ message string }
-
-func (e *hiddenMessageError) Error() string { return e.message }
-
-func hideMessage(message string) error { return &hiddenMessageError{message: message} }
-
-func hiddenMessage(err error) (string, bool) {
-	if e, ok := err.(*hiddenMessageError); ok {
-		return e.message, true
-	}
-	return "", false
-}
-
-func activeOperationFor(ctx context.Context, nodeID, workloadID, instance int64) (*models.NodeOperation, error) {
-	operations, err := models.List[models.NodeOperation](ctx, "id DESC",
-		"node_id=$1 AND node_workload_id=$2 AND command_type IN ($3,$4) AND status IN ('queued','dispatched','running','verifying','uncertain')",
-		nodeID, workloadID, deployCommand, lifecycleCommand)
-	if err != nil {
-		return nil, err
-	}
-	for _, operation := range operations {
-		value := int64(1)
-		if request, ok := operation.Request.Decode().(*apiwrite.Map); ok && request != nil {
-			value = max(1, apiwrite.Int(request.Get("instance")))
-		}
-		if value == instance {
-			return models.Lock[models.NodeOperation](ctx, operation.ID)
-		}
-	}
-	return nil, nil
 }
 
 func plain[T any](value *T) any {

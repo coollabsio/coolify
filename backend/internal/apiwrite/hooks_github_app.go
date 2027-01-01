@@ -52,9 +52,10 @@ func GitlabWebhookToken(u *Unit, stored any) any {
 	return stored
 }
 
-// SourceApplications counts the applications of a GitHub, GitLab or Gitea source.
+// SourceApplications counts the applications, cluster applications and cluster stacks of a GitHub, GitLab or Gitea source.
 func (u *Unit) SourceApplications(source *Record) (count int64, err error) {
-	err = u.Tx.QueryRowContext(u.Ctx, "SELECT count(*) FROM applications WHERE source_id=$1 AND source_type=$2 AND deleted_at IS NULL",
+	err = u.Tx.QueryRowContext(u.Ctx, "SELECT (SELECT count(*) FROM applications WHERE source_id=$1 AND source_type=$2 AND deleted_at IS NULL)+(SELECT count(*) FROM node_workloads WHERE "+
+		source.Model.Type+"_id=$1)+(SELECT count(*) FROM node_stacks WHERE "+source.Model.Type+"_id=$1)",
 		source.ID(), source.Model.Class).Scan(&count)
 	return count, err
 }

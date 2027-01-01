@@ -15,6 +15,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/config"
 	"app/internal/gitclone"
+	"app/internal/nodefailover"
 	"app/internal/nodeimage"
 	"app/internal/nodelink"
 	"app/internal/phpvalue"
@@ -467,6 +468,9 @@ func (b *builder) publish(ctx context.Context, digest string) error {
 		return startNext(u, w.ID)
 	})
 	if err != nil || build.SkipDeploy {
+		if err == nil && build.FailoverSourceNodeID != nil {
+			return nodefailover.MoveAfterBuild(ctx, b.s, build)
+		}
 		return err
 	}
 	err = workload.DeployBuilt(ctx, b.s, build, revision.ID)
