@@ -223,6 +223,45 @@ it('turns basic authentication of a compose application off in the dashboard', f
         ->and($application->docker_compose)->not->toContain('basicauth');
 });
 
+it('keeps the build pack in the dashboard when the Compose deployment does not support basic authentication', function () {
+    $application = composeBasicAuthApplication(['build_pack' => 'nixpacks', 'fqdn' => 'https://app.example.com', 'ports_exposes' => '3000']);
+    $application->settings->update(['is_raw_compose_deployment_enabled' => true]);
+    $this->actingAs($this->user);
+
+    Livewire::test(General::class, ['application' => $application])
+        ->set('buildPack', 'dockercompose')
+        ->assertDispatched('error');
+
+    expect($application->refresh()->build_pack)->toBe('nixpacks')
+        ->and($application->is_http_basic_auth_enabled)->toBeTrue();
+});
+
+it('refuses basic authentication in the dashboard for a raw compose deployment', function () {
+    $application = composeBasicAuthApplication(['is_http_basic_auth_enabled' => false]);
+    $application->settings->update(['is_raw_compose_deployment_enabled' => true]);
+    $this->actingAs($this->user);
+
+    Livewire::test(General::class, ['application' => $application])
+        ->set('isHttpBasicAuthEnabled', true)
+        ->call('instantSave')
+        ->assertDispatched('error');
+
+    expect($application->refresh()->is_http_basic_auth_enabled)->toBeFalse();
+});
+
+it('saves other settings of a raw compose application that already has basic authentication on', function () {
+    $application = composeBasicAuthApplication();
+    $application->settings->update(['is_raw_compose_deployment_enabled' => true]);
+    $this->actingAs($this->user);
+
+    Livewire::test(General::class, ['application' => $application])
+        ->set('description', 'New description')
+        ->call('submit')
+        ->assertNotDispatched('error');
+
+    expect($application->refresh()->description)->toBe('New description');
+});
+
 it('refuses a new raw compose application with basic authentication', function () {
     $this->withToken($this->bearerToken)
         ->postJson('/api/v1/applications/public', [

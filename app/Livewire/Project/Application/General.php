@@ -469,6 +469,10 @@ class General extends Component
             $this->application->watch_paths = $this->watchPaths;
             $this->application->redirect = $this->redirect;
 
+            if ($this->application->is_http_basic_auth_enabled && $this->application->isDirty(['build_pack', 'is_http_basic_auth_enabled']) && ! $this->application->supportsProxyAccessSettings()) {
+                throw new Exception('HTTP basic authentication is not supported for a raw Docker Compose deployment or an old Compose parser version. Turn it off first, and add the proxy labels to the Compose file.');
+            }
+
             // Application settings properties
             $this->application->settings->is_static = $this->isStatic;
             $this->application->settings->is_spa = $this->isSpa;
