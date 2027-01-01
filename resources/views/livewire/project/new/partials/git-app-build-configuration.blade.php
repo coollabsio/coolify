@@ -11,7 +11,7 @@
             @include('livewire.project.new.partials.smart-scan-summary')
 
             <div class="grid gap-4 sm:grid-cols-2">
-                <x-forms.listbox searchable id="selected_branch_name" label="Branch" required
+                <x-forms.listbox searchable live id="selected_branch_name" label="Branch" required
                     searchPlaceholder="Search branches…"
                     :options="$branches->map(fn ($branch) => [
                         'value' => data_get($branch, 'name'),
