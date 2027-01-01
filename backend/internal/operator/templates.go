@@ -94,8 +94,13 @@ func templateEntry(directory, name, content string, settings map[string]string, 
 		return fallback
 	}
 	documentation := "https://coolify.io/docs"
-	if value := settings["documentation"]; value != "" && value != "0" {
-		documentation = value + "?utm_source=coolify.io"
+	if value := settings["documentation"]; strings.TrimSpace(value) != "" {
+		address, _, _ := strings.Cut(value, "#")
+		separator := "?"
+		if strings.Contains(address, "?") {
+			separator = "&"
+		}
+		documentation = address + separator + "utm_source=coolify.io" + value[len(address):]
 	}
 	entry := php.Map(
 		"documentation", documentation,
