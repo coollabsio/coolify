@@ -86,7 +86,16 @@ func domainsProps(p *resources.Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
+	var ingress any
+	if !s.isService() && len(s.rows) > 0 {
+		if ingress, err = resources.IngressProps(p); err != nil {
+			return nil, err
+		}
+	}
 	view = append(append(view, inertia.P("rows", s.rowProps())...), records...)
+	if !s.isService() {
+		props = append(inertia.P("ingress", ingress), props...)
+	}
 	urls := inertia.Props{}
 	for _, pair := range [][2]string{{"add", "add"}, {"generate", "generate"}, {"update", "update"}, {"regenerate", "regenerate"}, {"remove", "remove"}, {"checkDns", "check-dns"},
 		{"setting", "setting"}, {"dnsProposals", "dns.proposals"}, {"dnsCreate", "dns.create"}, {"dnsReplace", "dns.replace"}, {"dnsFinished", "dns.finished"},

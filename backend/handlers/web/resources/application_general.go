@@ -61,8 +61,7 @@ func applicationGeneralProps(p *Page) (inertia.Props, error) {
 			}
 		}
 	}
-	argon2id := loaded.Server.SupportsArgon2id()
-	form, err := p.applicationForm(settings, labels, argon2id)
+	form, err := p.applicationForm(settings, labels)
 	if err != nil {
 		return nil, err
 	}
@@ -74,12 +73,6 @@ func applicationGeneralProps(p *Page) (inertia.Props, error) {
 		if build, start, err = p.commandPreviews(settings); err != nil {
 			return nil, err
 		}
-	}
-	argonText := "Only supported by the Caddy proxy"
-	if argon2id {
-		argonText = "Memory-hard, more resistant to cracking"
-	} else if host.Proxy == "CADDY" {
-		argonText = "Needs Caddy 2.11 or newer on this server"
 	}
 	facts, err := p.applicationFacts(settings, loaded.Destination)
 	if err != nil {
@@ -120,8 +113,7 @@ func applicationGeneralProps(p *Page) (inertia.Props, error) {
 		"recommendations", inertia.P("open", p.openRecommendations(open), "dismissed", dismissedRecommendations(dismissed)),
 		"dockerBuildOptions", inertia.P("options", "--add-host, --build-arg, --cache-from, --cache-to, --label, --no-cache-filter, --platform, --pull, --shm-size, --ulimit",
 			"placeholders", "{{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, {{SOURCE_COMMIT}}"),
-		"server", inertia.P("isSwarm", host.Swarm, "canBuildApplications", builds, "supportsArgon2id", argon2id, "argon2idDescription", argonText),
-		"usesArgon2id", form.Get("httpBasicAuthHashAlgorithm") == "argon2id",
+		"server", inertia.P("isSwarm", host.Swarm, "canBuildApplications", builds),
 		"hasBuildServers", builders,
 		"buildServerFallbackPolicy", policy,
 		"publicAccess", publicAccess(domains),
@@ -161,7 +153,7 @@ func (p *Page) storedLabels() (any, error) {
 }
 
 // applicationForm is ReadApplicationGeneralSettings with the fields that the client gets.
-func (p *Page) applicationForm(settings *models.ApplicationSetting, labels any, argon2id bool) (inertia.Props, error) {
+func (p *Page) applicationForm(settings *models.ApplicationSetting, labels any) (inertia.Props, error) {
 	app, secrets := p.Record, p.CanIgnoringFile()
 	secret := func(column string) any {
 		if !secrets {
@@ -194,10 +186,6 @@ func (p *Page) applicationForm(settings *models.ApplicationSetting, labels any, 
 			return nil, err
 		}
 		nginx = application.CustomNginxConfiguration(typed)
-	}
-	algorithm := "bcrypt"
-	if app.Text("http_basic_auth_hash_algorithm") == "argon2id" && argon2id {
-		algorithm = "argon2id"
 	}
 	kind := "dynamic"
 	if settings.IsStatic {
@@ -234,14 +222,6 @@ func (p *Page) applicationForm(settings *models.ApplicationSetting, labels any, 
 		"postDeploymentCommand", secret("post_deployment_command"),
 		"postDeploymentCommandContainer", app.Get("post_deployment_command_container"),
 		"customNginxConfiguration", nginx,
-		"isHttpBasicAuthEnabled", app.Get("is_http_basic_auth_enabled"),
-		"httpBasicAuthUsername", app.Get("http_basic_auth_username"),
-		"httpBasicAuthPassword", secret("http_basic_auth_password"),
-		"httpBasicAuthHashAlgorithm", algorithm,
-		"httpBasicAuthBcryptCost", app.Get("http_basic_auth_bcrypt_cost"),
-		"httpBasicAuthArgon2idMemoryCost", app.Get("http_basic_auth_argon2id_memory_cost"),
-		"httpBasicAuthArgon2idTimeCost", app.Get("http_basic_auth_argon2id_time_cost"),
-		"ipAllowlist", app.Get("ip_allowlist"),
 		"watchPaths", app.Get("watch_paths"),
 		"isStatic", settings.IsStatic,
 		"isSpa", settings.IsSpa,

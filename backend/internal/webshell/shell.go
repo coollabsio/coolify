@@ -1,6 +1,7 @@
 package webshell
 
 import (
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -31,6 +32,8 @@ func (s Shell) Props(c *webauth.Context) inertia.Props {
 		"instance", inertia.Lazy(func() (any, error) { return instanceProps(c) }),
 		"teams", inertia.Lazy(func() (any, error) { return teamProps(c) }),
 		"breadcrumbs", inertia.Lazy(func() (any, error) { return shellBreadcrumbs(c) }),
+		// The first list of the deployments indicator, so it shows with the page like Livewire\DeploymentsIndicator. The poll refreshes it.
+		"activeDeployments", inertia.Lazy(func() (any, error) { return ActiveDeployments(c) }),
 		"upgrade", inertia.Lazy(func() (any, error) { return s.upgrade(c) }),
 		"popups", inertia.Lazy(func() (any, error) { return popups(c) }),
 		"uiAlphaBadge", c.App.Env != "local" && !nophp.On(),
@@ -153,6 +156,36 @@ func popups(c *webauth.Context) (any, error) {
 		"serverOverflow", overflow, "notificationReminder", !cloud && !notifies, "subscriptionCancelled", truthy("cancelled"), "subscriptionActivated", truthy("success"),
 		"subscriptionUrl", c.Path("subscription.show"), "notificationsUrl", c.Path("notifications.email"), "contactUrl", c.App.Table.ContactURL,
 		"announcement", announcement, "currentVersion", "v"+c.App.Version), nil
+}
+
+// ActiveDeployments is ListActiveDeployments::rows() of the session team, with only what the user may see.
+func ActiveDeployments(c *webauth.Context) ([]inertia.Props, error) {
+	list := []inertia.Props{}
+	if c.User == nil || c.Team == nil {
+		return list, nil
+	}
+	access, err := c.AccessTo(c.Team.ID)
+	if err != nil {
+		return nil, err
+	}
+	projects, environments, resources := access.Scope()
+	err = Rows(c, `SELECT q.application_name,CASE WHEN a.deleted_at IS NULL THEN a.uuid END,q.deployment_url,q.status,q.server_name,NULLIF(q.pull_request_id,0)
+ FROM application_deployment_queues q JOIN applications a ON a.id::text=q.application_id JOIN environments e ON e.id=a.environment_id JOIN projects p ON p.id=e.project_id
+ WHERE p.team_id=$1 AND q.status IN ('in_progress','queued')
+ AND ($2 OR a.deleted_at IS NULL AND (p.uuid=ANY($3) OR e.uuid=ANY($4) OR a.uuid=ANY($5))) ORDER BY q.id`, func(rows *sql.Rows) error {
+		var name, uuid, url, server *string
+		var status string
+		var pull *int64
+		if err := rows.Scan(&name, &uuid, &url, &status, &server, &pull); err != nil {
+			return err
+		}
+		list = append(list, inertia.P("applicationName", name, "applicationUuid", uuid, "url", url, "status", status, "serverName", server, "pullRequestId", pull))
+		return nil
+	}, c.Team.ID, access.WholeTeam(), projects, environments, resources)
+	if err != nil {
+		return nil, err
+	}
+	return list, nil
 }
 
 // shellBreadcrumbs is ShellBreadcrumbs::forRequest().

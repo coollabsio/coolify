@@ -62,6 +62,22 @@ func columns(d Desired, table string, fields []export.Field) *apiwrite.Map {
 	return values
 }
 
+// isGeneratedStickySessionCookieName is Application::isGeneratedStickySessionCookieName().
+func isGeneratedStickySessionCookieName(name string) bool {
+	if name == "lb" {
+		return true
+	}
+	if len(name) != 13 || !strings.HasPrefix(name, "lb_") {
+		return false
+	}
+	for _, letter := range name[3:] {
+		if letter < 'a' || letter > 'z' && (letter < '0' || letter > '9') {
+			return false
+		}
+	}
+	return true
+}
+
 func (d Desired) name() any { return or(d.Entry.Get("name"), d.Key) }
 
 // create writes a new resource of the file.
@@ -164,6 +180,15 @@ var dockerfileHealthCheck = []string{"health_check_interval", "health_check_time
 func (w *writer) application(app *apiwrite.Record, d Desired, destination, old *apiwrite.Record) error {
 	fields := export.Fields("application")
 	values := columns(d, "applications", fields)
+	if get(d.Entry, "scaling", "load_balancer", "sticky_session", "cookie_name") == nil {
+		// Keep the name that Coolify chose. In place of a custom name, the model sets a new random name.
+		current := app.Text("sticky_session_cookie_name")
+		if isGeneratedStickySessionCookieName(current) {
+			values.Set("sticky_session_cookie_name", current)
+		} else {
+			values.Set("sticky_session_cookie_name", nil)
+		}
+	}
 	if apiwrite.Bool(app.Raw("custom_healthcheck_found")) && !truthy(get(d.Entry, "health_check", "enabled")) {
 		for _, column := range dockerfileHealthCheck {
 			values.Delete(column)

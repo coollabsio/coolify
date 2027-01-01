@@ -77,7 +77,7 @@ func (c *Client) GithubRepositories(ctx context.Context, g *Github) ([]any, erro
 func (c *Client) GithubBranches(ctx context.Context, g *Github, owner, repository string) ([]any, error) {
 	var all []any
 	for page := 1; page <= maxGithubPages; page++ {
-		response, err := c.GithubDo(ctx, g, "/repos/"+owner+"/"+repository+"/branches",
+		response, err := c.GithubDo(ctx, g, "/repos/"+phpvalue.RawURLEncode(owner)+"/"+phpvalue.RawURLEncode(repository)+"/branches",
 			GithubRequest{Query: pageQuery("per_page", pageSize, page), Timeout: 20 * time.Second, Retry: retryShort(nil)})
 		if err != nil {
 			return nil, err
@@ -142,7 +142,7 @@ func inGroups(names string) func(any) bool {
 	}
 	var groups []string
 	for name := range strings.SplitSeq(names, ",") {
-		if name = strings.ToLower(phpvalue.Trim(name)); name != "" && name != "0" {
+		if name = strings.ToLower(strings.Trim(name, " \t\n\r\x00\x0B/")); name != "" && name != "0" {
 			groups = append(groups, name)
 		}
 	}

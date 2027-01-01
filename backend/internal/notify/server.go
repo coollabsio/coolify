@@ -257,7 +257,7 @@ func reachable(b *builder) *Notification {
 	text := "Server '" + s.name + "' revived. " + on
 	n.cards("Server revived", "success", text, text)
 	n.telegram = "Coolify: " + text
-	n.webhook = s.webhook(true, "Server revived", "server_reachable", "url", s.url)
+	n.webhook = s.webhook(true, "Server revived", "server_reachable", "server_type", "docker", "url", s.url)
 	n.mail = email("Coolify: Server ("+s.name+") revived.", "server-revived", "name", s.name)
 	return n
 }
@@ -271,7 +271,7 @@ func unreachable(b *builder) *Notification {
 	n.field("IMPORTANT", revive)
 	n.cards("Server unreachable", "error", text+"<br/>"+off+"<br/><br/><b>IMPORTANT:</b> "+revive, text+"\n"+off+"\n\nIMPORTANT: "+revive)
 	n.telegram = "Coolify: " + text + " " + off + " Please check your server! IMPORTANT: " + revive
-	n.webhook = s.webhook(false, "Server unreachable", "server_unreachable", "url", s.url)
+	n.webhook = s.webhook(false, "Server unreachable", "server_unreachable", "server_type", "docker", "url", s.url)
 	n.mail = email("Coolify: Your server ("+s.name+") is unreachable.", "server-lost-connection", "name", s.name)
 	return n
 }

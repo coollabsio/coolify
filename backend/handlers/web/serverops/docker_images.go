@@ -32,6 +32,7 @@ func DockerImagesPage(c *webauth.Context) (*webauth.Response, error) {
 type dockerImage struct {
 	reference  string
 	containers []string
+	created    int64
 	props      inertia.Props
 }
 
@@ -116,10 +117,20 @@ func listImages(c *webauth.Context, s *servers.Server) (*dockerImages, error) {
 		if at, err := time.Parse("2006-01-02 15:04:05 -0700", zoneName.ReplaceAllString(apiwrite.String(row.Get("CreatedAt")), "")); err == nil {
 			created = at.Unix()
 		}
-		out.images = append(out.images, dockerImage{reference, names, inertia.P("id", id, "short_id", short[:min(12, len(short))], "repository", name, "tag", tag,
+		out.images = append(out.images, dockerImage{reference, names, created, inertia.P("id", id, "short_id", short[:min(12, len(short))], "repository", name, "tag", tag,
 			"dangling", dangling, "reference", reference, "size", row.Get("Size"), "size_bytes", sizeBytes(apiwrite.String(row.Get("Size"))),
 			"created", row.Get("CreatedSince"), "created_at", created, "containers", names)})
 	}
+	// Newest first, like Docker, which returns images of the same second in a random order.
+	slices.SortStableFunc(out.images, func(a, b dockerImage) int {
+		if a.created != b.created {
+			if a.created > b.created {
+				return -1
+			}
+			return 1
+		}
+		return phpvalue.Compare(a.reference, b.reference)
+	})
 	usage, err := dockerRows(c, s, "docker system df --format '{{json .}}'")
 	if err != nil {
 		return nil, err

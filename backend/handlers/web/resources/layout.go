@@ -196,9 +196,9 @@ func (p *Page) menu(route string) ([]inertia.Props, error) {
 }
 
 var applicationGroups = []menuGroup{
-	{"Settings", []string{"General", "Domains", "Environment Variables", "Persistent Storage", "Advanced", "Swarm", "Healthcheck"}},
+	{"Settings", []string{"General", "Scaling", "Domains", "Environment Variables", "Persistent Storage", "Advanced", "Swarm", "Healthcheck"}},
 	{"Observe & troubleshoot", []string{"Runtime Logs", "Deployment Logs", "Terminal", "Files", "Metrics", "Analytics", "Security"}},
-	{"Deploy", []string{"Git Source", "Scaling", "Preview Deployments"}},
+	{"Deploy", []string{"Git Source", "Preview Deployments"}},
 	{"Automation", []string{"Scheduled Tasks", "Webhooks", "Backups"}},
 	{"Operations", []string{"Resource Operations", "Maintenance Mode", "Resource Limits", "Rollback", "Tags"}},
 	{"Danger Zone", []string{"Danger Zone"}},
@@ -235,11 +235,26 @@ func (p *Page) applicationMenu(terminal bool, security string) ([]menuItem, erro
 		previews = append(previews, menuSection{"manual-preview-section", "Manual preview"})
 	}
 	previews = append(previews, menuSection{"preview-deployments-section", "Deployments"})
+	settings, err := p.Settings()
+	if err != nil {
+		return nil, err
+	}
+	hasDomain := phpvalue.Filled(p.Record.Text("fqdn"))
+	if isCompose {
+		hasDomain = len(composeDomains(p.Record.Text("docker_compose_domains"))) > 0
+	}
+	domains := []menuSection{{"domains-section", "Domains"}}
+	if hasDomain {
+		if settings.IsContainerLabelReadonlyEnabled {
+			domains = append(domains, menuSection{"domain-redirects-section", "Redirects"})
+		}
+		domains = append(domains, menuSection{"application-ingress-options", "Ingress options"})
+	}
 	return []menuItem{
 		{label: "General", route: "configuration", icon: "settings", attention: attention, sections: general},
-		{label: "Domains", route: "domains", icon: "globe"},
+		{label: "Domains", route: "domains", icon: "globe", sections: domains},
 		{label: "Advanced", route: "advanced", icon: "grid", sections: []menuSection{{"advanced-build-section", "Build & deploy"},
-			{"advanced-container-section", "Container"}, {"advanced-proxy-section", "Proxy"}}},
+			{"advanced-container-section", "Container"}}},
 		{label: "Swarm", route: "swarm", icon: "destinations", hidden: !swarm},
 		{label: "Environment Variables", route: "environment-variables", icon: "variables"},
 		{label: "Persistent Storage", route: "persistent-storage", icon: "storages"},
@@ -249,7 +264,7 @@ func (p *Page) applicationMenu(terminal bool, security string) ([]menuItem, erro
 		{label: "Deployment Logs", route: "deployment.index", icon: "time-back", prefix: "deployment", badge: "deployment"},
 		{label: "Runtime Logs", route: "logs", icon: "unordered-list"},
 		{label: "Git Source", route: "source", icon: "sources", hidden: !git},
-		{label: "Scaling", route: "scaling", icon: "servers", badge: "servers"},
+		{label: "Scaling", route: "scaling", icon: "layers", badge: "servers"},
 		{label: "Scheduled Tasks", route: "scheduled-tasks.show", icon: "calendar", prefix: "scheduled-tasks"},
 		{label: "Webhooks", route: "webhooks", icon: "webhook", sections: []menuSection{{"deploy-webhook-section", "Deploy webhook"},
 			{"manual-git-webhooks-section", "Manual Git webhooks"}}},

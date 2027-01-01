@@ -60,14 +60,10 @@ var (
 		{"customLabels", ""}, {"customDockerRunOptions", "custom_docker_run_options"}, {"customDockerBuildOptions", "custom_docker_build_options"},
 		{"preDeploymentCommand", "pre_deployment_command"}, {"preDeploymentCommandContainer", "pre_deployment_command_container"},
 		{"postDeploymentCommand", "post_deployment_command"}, {"postDeploymentCommandContainer", "post_deployment_command_container"},
-		{"customNginxConfiguration", "custom_nginx_configuration"}, {"httpBasicAuthUsername", "http_basic_auth_username"},
-		{"httpBasicAuthPassword", "http_basic_auth_password"}, {"httpBasicAuthHashAlgorithm", "http_basic_auth_hash_algorithm"},
-		{"ipAllowlist", "ip_allowlist"}, {"watchPaths", "watch_paths"}}
-	formFlags = [][2]string{{"isHttpBasicAuthEnabled", ""}, {"isStatic", "is_static"}, {"isSpa", "is_spa"}, {"isBuildServerEnabled", "is_build_server_enabled"},
+		{"customNginxConfiguration", "custom_nginx_configuration"}, {"watchPaths", "watch_paths"}}
+	formFlags = [][2]string{{"isStatic", "is_static"}, {"isSpa", "is_spa"}, {"isBuildServerEnabled", "is_build_server_enabled"},
 		{"isPreserveRepositoryEnabled", "is_preserve_repository_enabled"}, {"isContainerLabelEscapeEnabled", "is_container_label_escape_enabled"},
 		{"isContainerLabelReadonlyEnabled", "is_container_label_readonly_enabled"}}
-	formNumbers = [][2]string{{"httpBasicAuthBcryptCost", "http_basic_auth_bcrypt_cost"}, {"httpBasicAuthArgon2idMemoryCost", "http_basic_auth_argon2id_memory_cost"},
-		{"httpBasicAuthArgon2idTimeCost", "http_basic_auth_argon2id_time_cost"}}
 )
 
 // applicationEditor is SaveApplicationGeneralSettings. values has what the form
@@ -120,9 +116,6 @@ func (e *applicationEditor) open() error {
 	for _, field := range formFlags {
 		rules = append(rules, apiwrite.F("form."+field[0], "required|boolean"))
 	}
-	for _, field := range formNumbers {
-		rules = append(rules, apiwrite.F("form."+field[0], "required|integer"))
-	}
 	if err := invalid(in.Validate(nil, rules...)); err != nil {
 		return err
 	}
@@ -156,9 +149,6 @@ func (e *applicationEditor) open() error {
 	for _, field := range formFlags {
 		e.values.Set(field[0], apiwrite.Bool(form.Get(field[0])))
 	}
-	for _, field := range formNumbers {
-		e.values.Set(field[0], apiwrite.Int(form.Get(field[0])))
-	}
 	return nil
 }
 
@@ -172,7 +162,7 @@ func (e *applicationEditor) read() error {
 	if err != nil {
 		return err
 	}
-	form, err := e.applicationForm(settings, labels, e.server.SupportsArgon2id())
+	form, err := e.applicationForm(settings, labels)
 	if err != nil {
 		return err
 	}
@@ -305,10 +295,7 @@ func (e *applicationEditor) validate() error {
 		f("customDockerRunOptions", call("shellSafeCommandRules(2000)")...), f("customDockerBuildOptions", "nullable|string", apiwrite.ValidDockerBuildOptions),
 		f("preDeploymentCommandContainer", append([]any{"nullable"}, call("containerNameRules()")...)...),
 		f("postDeploymentCommandContainer", append([]any{"nullable"}, call("containerNameRules()")...)...),
-		f("httpBasicAuthUsername", "string|nullable"), f("httpBasicAuthPassword", "string|nullable|max:72"),
-		f("httpBasicAuthHashAlgorithm", "required|in:bcrypt,argon2id"), f("httpBasicAuthBcryptCost", "required|integer|min:4|max:14"),
-		f("httpBasicAuthArgon2idMemoryCost", "required|integer|min:8192|max:262144"), f("httpBasicAuthArgon2idTimeCost", "required|integer|min:1|max:12"),
-		f("ipAllowlist", "nullable|string", apiwrite.IPAllowlist), f("redirect", "string|required")))
+		f("redirect", "string|required")))
 }
 
 // fill is syncToModel(): it checks the values, saves the settings and changes the application without a save.
@@ -319,9 +306,6 @@ func (e *applicationEditor) fill() error {
 	settings, err := e.Settings()
 	if err != nil {
 		return err
-	}
-	if e.values.Get("httpBasicAuthHashAlgorithm") == "argon2id" && !e.server.SupportsArgon2id() {
-		return webauth.Refusal("Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.")
 	}
 	if e.flag("isBuildServerEnabled") && !settings.IsBuildServerEnabled && !e.Access.Allows("write", "", "", "") {
 		return webauth.Refusal(deployqueue.UseBuildServersMessage)
@@ -341,7 +325,7 @@ func (e *applicationEditor) fill() error {
 	} else if err != nil {
 		return err
 	}
-	for _, field := range slices.Concat(formTexts, formNumbers) {
+	for _, field := range formTexts {
 		value := e.values.Get(field[0])
 		switch field[0] {
 		case "customLabels":
@@ -358,7 +342,7 @@ func (e *applicationEditor) fill() error {
 	if err := e.set(e.Record, "fqdn", e.fqdn, "docker_compose_raw", e.values.Get("dockerComposeRaw")); err != nil {
 		return err
 	}
-	if err := e.set(e.Record, "is_http_basic_auth_enabled", e.values.Get("isHttpBasicAuthEnabled"), "custom_labels", encodedLabels(e.values.Get("customLabels"))); err != nil {
+	if err := e.set(e.Record, "custom_labels", encodedLabels(e.values.Get("customLabels"))); err != nil {
 		return err
 	}
 	if dirty := e.Record.Dirty(); slices.Contains(dirty, "docker_registry_image_name") || slices.Contains(dirty, "build_pack") {
@@ -378,7 +362,7 @@ func (e *applicationEditor) fill() error {
 
 func (e *applicationEditor) fillSettings() error {
 	pairs := []any{}
-	for _, field := range formFlags[1:] {
+	for _, field := range formFlags {
 		pairs = append(pairs, field[1], e.values.Get(field[0]))
 	}
 	return e.SaveSettings(pairs...)
@@ -689,19 +673,12 @@ func (e *applicationEditor) instantSave(confirmed bool) error {
 		}
 	}
 	ports, escaped := e.Record.Get("ports_exposes"), settings.IsContainerLabelEscapeEnabled
-	preserved, spa, protected := settings.IsPreserveRepositoryEnabled, settings.IsSpa, e.Record.Get("is_http_basic_auth_enabled")
+	preserved, spa := settings.IsPreserveRepositoryEnabled, settings.IsSpa
 	if err := e.fill(); err != nil {
 		return e.refused(err, false)
 	}
 	if spa != e.values.Get("isSpa") {
 		if err := e.generateNginx(e.flag("isSpa")); err != nil {
-			return err
-		}
-	}
-	if protected != e.values.Get("isHttpBasicAuthEnabled") || slices.ContainsFunc(e.Record.Dirty(), func(column string) bool {
-		return column == "http_basic_auth_hash_algorithm" || slices.ContainsFunc(formNumbers, func(field [2]string) bool { return field[1] == column })
-	}) {
-		if err := e.save(e.Record); err != nil {
 			return err
 		}
 	}

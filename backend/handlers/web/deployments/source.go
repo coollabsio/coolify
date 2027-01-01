@@ -88,18 +88,17 @@ func sourceProps(p *resources.Page) (inertia.Props, error) {
 		}
 		key = inertia.P("id", *id, "name", name)
 	}
-	keys, sources, current := []inertia.Props{}, []inertia.Props{}, any(nil)
-	if update {
-		if source != nil {
-			current = sourceCard(source)
+	keys, sources := []inertia.Props{}, []inertia.Props{}
+	current := any(nil)
+	if source != nil {
+		current = sourceCard(source)
+	}
+	if update && team {
+		if keys, err = deployKeys(p); err != nil {
+			return nil, err
 		}
-		if team {
-			if keys, err = deployKeys(p); err != nil {
-				return nil, err
-			}
-			if sources, err = otherSources(p); err != nil {
-				return nil, err
-			}
+		if sources, err = otherSources(p); err != nil {
+			return nil, err
 		}
 	}
 	return inertia.P("canUpdate", update,
@@ -111,7 +110,7 @@ func sourceProps(p *resources.Page) (inertia.Props, error) {
 		"fingerprints", fingerprints,
 		"showHttpsCredentials", !access.DeployKey && access.Source == nil,
 		"privateKey", key, "privateKeys", keys, "currentSource", current, "sources", sources,
-		"sourcesUrl", p.Path("source.all"), "url", p.Link("source.save")), nil
+		"url", p.Link("source.save")), nil
 }
 
 // installURL also saves the one-time state of the link, which the PHP webhook of the installation reads.
@@ -239,8 +238,10 @@ func sourceCard(source *apiwrite.Record) inertia.Props {
 		}
 	case "gitlab_app":
 		subtitle, account = "GitLab", source.Text("group_name")
-	default:
+	case "gitea_app":
 		subtitle, account = "Gitea", source.Text("organization")
+	default:
+		return inertia.P("id", source.ID(), "type", source.Model.Class, "name", source.Text("name"), "subtitle", "Git source")
 	}
 	if apiwrite.Blank(account) {
 		account = "Personal account"

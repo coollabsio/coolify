@@ -1,7 +1,6 @@
 package account
 
 import (
-	"database/sql"
 	"net/http"
 	"slices"
 	"strconv"
@@ -79,25 +78,7 @@ func SaveListView(c *webauth.Context) (*webauth.Response, error) {
 
 // RunningDeployments is ListActiveDeployments of the session team, with only what the user may see.
 func RunningDeployments(c *webauth.Context) (*webauth.Response, error) {
-	access, err := c.AccessTo(c.Team.ID)
-	if err != nil {
-		return nil, err
-	}
-	projects, environments, resources := access.Scope()
-	list := []inertia.Props{}
-	err = webshell.Rows(c, `SELECT q.application_name,CASE WHEN a.deleted_at IS NULL THEN a.uuid END,q.deployment_url,q.status,q.server_name,NULLIF(q.pull_request_id,0)
- FROM application_deployment_queues q JOIN applications a ON a.id::text=q.application_id JOIN environments e ON e.id=a.environment_id JOIN projects p ON p.id=e.project_id
- WHERE p.team_id=$1 AND q.status IN ('in_progress','queued')
- AND ($2 OR a.deleted_at IS NULL AND (p.uuid=ANY($3) OR e.uuid=ANY($4) OR a.uuid=ANY($5))) ORDER BY q.id`, func(rows *sql.Rows) error {
-		var name, uuid, url, server *string
-		var status string
-		var pull *int64
-		if err := rows.Scan(&name, &uuid, &url, &status, &server, &pull); err != nil {
-			return err
-		}
-		list = append(list, inertia.P("applicationName", name, "applicationUuid", uuid, "url", url, "status", status, "serverName", server, "pullRequestId", pull))
-		return nil
-	}, c.Team.ID, access.WholeTeam(), projects, environments, resources)
+	list, err := webshell.ActiveDeployments(c)
 	if err != nil {
 		return nil, err
 	}

@@ -157,10 +157,22 @@ func (s *Server) hardware() (details, gpus any, toolkit bool) {
 	if bytes := saved.Get("memory_bytes"); bytes != nil {
 		memory = tenths(apiwrite.Float(bytes)/1073741824) + " GB"
 	}
+	storage := "N/A"
+	if total, available := saved.Get("disk_total_bytes"), saved.Get("disk_available_bytes"); total != nil && available != nil {
+		storage = phpvalue.FormatBytes(apiwrite.Float(available)) + " available of " + phpvalue.FormatBytes(apiwrite.Float(total))
+	}
+	runtime := "N/A"
+	if value := saved.Get("container_runtime"); value != nil {
+		runtime = phpvalue.UCFirst(apiwrite.String(value))
+		if version := saved.Get("container_runtime_version"); version != nil {
+			runtime += " " + apiwrite.String(version)
+		}
+	}
 	row := func(label, value string) inertia.Props { return inertia.P("label", label, "value", value) }
-	details = []inertia.Props{row("Operating system", text(saved.Get("os"))), row("Architecture", text(saved.Get("arch"))), row("Kernel", text(saved.Get("kernel"))),
-		row("CPU cores", text(saved.Get("cpus"))), row("Memory", memory), row("Docker version", text(s.Settings.Get("docker_version"))),
-		row("Compose version", text(s.Settings.Get("compose_version"))), row("Up since", text(saved.Get("uptime_since")))}
+	details = []inertia.Props{row("Hostname", text(saved.Get("hostname"))), row("Operating system", text(saved.Get("os"))), row("Architecture", text(saved.Get("arch"))), row("Kernel", text(saved.Get("kernel"))),
+		row("CPU cores", text(saved.Get("cpus"))), row("Memory", memory), row("Storage", storage), row("Container runtime", runtime),
+		row("Docker version", text(s.Settings.Get("docker_version"))), row("Compose version", text(s.Settings.Get("compose_version"))),
+		row("Sentinel version", text(saved.Get("sentinel_version"))), row("Up since", text(saved.Get("uptime_since")))}
 	toolkit = apiwrite.Bool(saved.Get("nvidia_container_toolkit"))
 	found, checked := saved.Get("gpus").([]any)
 	if !checked {

@@ -34,8 +34,8 @@ var advancedColumns = [][2]string{
 	{"isAutoCancelBuildingDeploymentsEnabled", "is_auto_cancel_building_deployments_enabled"}, {"isLogDrainEnabled", "is_log_drain_enabled"},
 	{"isGpuEnabled", "is_gpu_enabled"}, {"gpuDriver", "gpu_driver"}, {"gpuCount", "gpu_count"}, {"gpuDeviceIds", "gpu_device_ids"}, {"gpuOptions", "gpu_options"},
 	{"isBuildServerEnabled", "is_build_server_enabled"}, {"isConsistentContainerNameEnabled", "is_consistent_container_name_enabled"},
-	{"customInternalName", "custom_internal_name"}, {"customContainerNamePrefix", "custom_container_name_prefix"}, {"isGzipEnabled", "is_gzip_enabled"},
-	{"isStripprefixEnabled", "is_stripprefix_enabled"}, {"isRawComposeDeploymentEnabled", "is_raw_compose_deployment_enabled"},
+	{"customInternalName", "custom_internal_name"}, {"customContainerNamePrefix", "custom_container_name_prefix"},
+	{"isRawComposeDeploymentEnabled", "is_raw_compose_deployment_enabled"},
 	{"isConnectToDockerNetworkEnabled", "connect_to_docker_network"}, {"disableBuildCache", "disable_build_cache"},
 	{"injectBuildArgsToDockerfile", "inject_build_args_to_dockerfile"}, {"includeSourceCommitInBuild", "include_source_commit_in_build"},
 	{"includeNetworkHostsInBuild", "include_network_hosts_in_build"},
@@ -99,20 +99,6 @@ func advancedProps(p *Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	host, err := p.Host()
-	if err != nil {
-		return nil, err
-	}
-	resolver := any("none")
-	if host != nil {
-		stored, err := models.Value[models.ServerSetting, *string](p.Unit.Ctx, "traefik_certificate_resolver", "server_id=$1", host.ID)
-		if err != nil {
-			return nil, err
-		}
-		if stored != nil && !apiwrite.Blank(*stored) {
-			resolver = *stored
-		}
-	}
 	hosts, err := p.maintenanceHosts()
 	if err != nil {
 		return nil, err
@@ -136,15 +122,12 @@ func advancedProps(p *Page) (inertia.Props, error) {
 		"isGitBased", p.gitBased(),
 		"isArchiveSource", apiwrite.Bool(p.Record.Raw("is_archive_source")),
 		"isCompose", p.Record.Text("build_pack") == "dockercompose",
-		"labelsManagedByCoolify", settings.IsContainerLabelReadonlyEnabled,
-		"isTraefikProxy", host != nil && host.Proxy == "TRAEFIK",
-		"serverCertificateResolver", resolver,
 		"maxContainerNamePrefixLength", 30,
 		"stopGracePeriod", inertia.P("default", 30, "min", 1, "max", 3600),
 		"rollingUpdateDrain", inertia.P("default", 5, "max", 300),
 		"gpu", inertia.P("canRefresh", slices.ContainsFunc(hosts, func(h *Host) bool { return h.Functional }), "canUpdateServer", updatesServer, "servers", servers),
 		"form", advancedForm(apiwrite.Int(p.Record.Raw("max_restart_count")), settings),
-		"generalUrl", p.Link("configuration")+"#container-labels-section",
+		"domainsUrl", p.Link("domains"),
 		"url", p.Link("advanced.save")), nil
 }
 
@@ -186,25 +169,12 @@ func (p *Page) gpuServer(h *Host) (inertia.Props, error) {
 
 // advancedForm is SaveApplicationAdvancedSettings::fields().
 func advancedForm(maxRestarts int64, settings *models.ApplicationSetting) inertia.Props {
-	resolver, mode, name := phpvalue.OrEmpty(settings.TraefikCertificateResolver), "custom", any(nil)
-	switch {
-	case apiwrite.Blank(resolver):
-		mode = "server"
-	case resolver == "none":
-		mode = "none"
-	default:
-		name = resolver
-	}
 	grace := phpvalue.Nullable(settings.StopGracePeriod)
 	if grace == nil {
 		grace = ""
 	}
 	return inertia.P(
 		"isForceHttpsEnabled", settings.IsForceHTTPSEnabled,
-		"isGzipEnabled", settings.IsGzipEnabled,
-		"isStripprefixEnabled", settings.IsStripprefixEnabled,
-		"certificateResolverMode", mode,
-		"certificateResolverName", name,
 		"isLogDrainEnabled", settings.IsLogDrainEnabled,
 		"isGitSubmodulesEnabled", settings.IsGitSubmodulesEnabled,
 		"isGitLfsEnabled", settings.IsGitLfsEnabled,
@@ -237,7 +207,6 @@ var advancedActions = map[string]func(*Page) (string, error){
 	"submit":                        saveGPU,
 	"saveCustomName":                saveCustomName,
 	"saveCustomNamePrefix":          saveNamePrefix,
-	"saveCertificateResolver":       saveResolver,
 	"saveStopGracePeriod":           saveGracePeriod,
 	"saveRollingUpdateDrainSeconds": saveDrain,
 	"saveMaxRestartCount":           saveRestartLimit,
@@ -246,7 +215,7 @@ var advancedActions = map[string]func(*Page) (string, error){
 
 func SaveAdvanced(p *Page) (*webauth.Response, error) {
 	in := p.Form()
-	if err := invalid(in.Validate(nil, apiwrite.F("action", "required|string|in:instantSave,submit,saveCustomName,saveCustomNamePrefix,saveCertificateResolver,saveStopGracePeriod,saveRollingUpdateDrainSeconds,saveMaxRestartCount,refreshGpus"))); err != nil {
+	if err := invalid(in.Validate(nil, apiwrite.F("action", "required|string|in:instantSave,submit,saveCustomName,saveCustomNamePrefix,saveStopGracePeriod,saveRollingUpdateDrainSeconds,saveMaxRestartCount,refreshGpus"))); err != nil {
 		return nil, err
 	}
 	action := in.Text("action")
@@ -408,10 +377,7 @@ func saveSwitches(p *Page) (string, error) {
 		return "", err
 	}
 	before := advancedForm(apiwrite.Int(p.Record.Raw("max_restart_count")), settings)
-	reset := false
-	for _, name := range []string{"isForceHttpsEnabled", "isGzipEnabled", "isStripprefixEnabled"} {
-		reset = reset || before.Get(name) != values.Get(name)
-	}
+	reset := before.Get("isForceHttpsEnabled") != values.Get("isForceHttpsEnabled")
 	if settings.IsRawComposeDeploymentEnabled {
 		err = p.prepareRawCompose()
 	} else {
@@ -483,47 +449,6 @@ func saveCustomName(p *Page) (string, error) {
 
 func saveNamePrefix(p *Page) (string, error) {
 	return p.saveName("customContainerNamePrefix", prefixInUse, "Container name prefix saved.")
-}
-
-func saveResolver(p *Page) (string, error) {
-	in := p.Form()
-	if phpvalue.IsArray(in.Get("certificateResolverMode")) {
-		return "", arrayAsText
-	}
-	mode := in.Text("certificateResolverMode")
-	values := apiwrite.M("certificateResolverMode", mode, "certificateResolverName", in.Get("certificateResolverName"))
-	rules := []apiwrite.FieldRules{apiwrite.F("certificateResolverMode", "required|in:server,none,custom")}
-	if mode == "custom" {
-		rules = append(rules, apiwrite.F("certificateResolverName", "required|string|max:255", "regex:/^[A-Za-z0-9_-]+$/", "not_in:none"))
-	}
-	if errs := (apiwrite.Input{Map: values}).Validate(apiwrite.Messages{
-		"certificateResolverName.regex":    "The resolver name may only contain letters, numbers, hyphens, and underscores.",
-		"certificateResolverName.not_in":   `Choose "None" instead of a custom resolver named "none".`,
-		"certificateResolverName.required": "The resolver name field is required.",
-		"certificateResolverName.string":   "The resolver name field must be a string.",
-		"certificateResolverName.max":      "The resolver name field must not be greater than 255 characters.",
-	}, rules...); errs.Any() {
-		return "", webauth.Errors(errs)
-	}
-	stored := any(nil)
-	switch mode {
-	case "none":
-		stored = "none"
-	case "custom":
-		stored = values.Get("certificateResolverName")
-	}
-	settings, err := p.Settings()
-	if err != nil {
-		return "", err
-	}
-	changed := phpvalue.Nullable(settings.TraefikCertificateResolver) != stored
-	if err := p.saveAdvancedSettings("traefik_certificate_resolver", stored); err != nil {
-		return "", err
-	}
-	if changed {
-		err = p.resetLabels()
-	}
-	return "Certificate resolver saved.", err
 }
 
 func saveGracePeriod(p *Page) (string, error) {

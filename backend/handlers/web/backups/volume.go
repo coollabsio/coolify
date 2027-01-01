@@ -229,14 +229,33 @@ func renderApplicationBackups(p *resources.Page, selected string, problems inert
 	if err != nil {
 		return nil, err
 	}
+	targets, err := backupschedules.Targets(p.Unit, p.Record)
+	if err != nil {
+		return nil, err
+	}
+	hasBackupTargets := len(targets) > 0
+	hasDatabaseTargets := false
+	for _, database := range databases {
+		d := &DatabasePage{p, database}
+		if d.Supported() && !apiwrite.Bool(database.Raw("is_removed_from_compose")) {
+			hasDatabaseTargets = true
+		}
+	}
 	volume, database, err := createForms(p, databases, manage)
 	if err != nil {
 		return nil, err
 	}
+	if !hasBackupTargets {
+		volume = nil
+	}
+	var addStorageUrl any
+	if !hasBackupTargets && !hasDatabaseTargets {
+		addStorageUrl = p.Link("persistent-storage")
+	}
 	return p.Render("Resource/ApplicationBackups", append(frame, inertia.P(
 		"search", searchText(p), "isCompose", p.Record.Text("build_pack") == "dockercompose",
 		"backups", inertia.Lazy(func() (any, error) { return backupRows(p) }),
-		"create", volume, "databaseCreate", database,
+		"create", volume, "addStorageUrl", addStorageUrl, "databaseCreate", database,
 		"executions", inertia.Lazy(func() (any, error) { return resourceExecutions(p, 1, 10, "started_desc") }),
 		"executionUrls", executionLinks(p),
 		"backup", inertia.Lazy(func() (any, error) {

@@ -72,7 +72,7 @@ func createPage(c *webauth.Context, route, token string, errors inertia.Props) (
 		return nil, err
 	}
 	return c.Render("Server/Create", withErrors(inertia.P(
-		"title", "New Server | Coolify", "type", shownType, "limitReached", limit, "canViewProviders", c.Team.Admin(), "hetznerLogo", c.URL("svgs/hetzner.svg"),
+		"title", "Add Docker server | Coolify", "type", shownType, "limitReached", limit, "canViewProviders", c.Team.Admin(), "hetznerLogo", c.URL("svgs/hetzner.svg"),
 		"subscriptionUrl", c.Path("subscription.show"), "urls", urls, "manual", manual, "cloud", cloud), errors))
 }
 

@@ -209,7 +209,7 @@ func (s *Server) menu(c *webauth.Context) ([]inertia.Props, error) {
 				{key: "configuration", label: "Configuration", route: "server.sentinel", icon: "settings"},
 				{key: "logs", label: "Logs", route: "server.sentinel.logs", icon: "file-content"},
 			}},
-		{key: "resources", label: "Resources", route: "server.resources", icon: "projects", group: "Platform", disabled: offline},
+		{key: "resources", label: "Resources", route: "server.resources", icon: "layers", group: "Platform", disabled: offline},
 		{key: "terminal", label: "Terminal", route: "server.command", icon: "browser-terminal", group: "Operations", hidden: !c.Team.Admin(), disabled: offline},
 		{key: "destinations", label: "Destinations", route: "server.destinations", icon: "destinations", group: "Networking", disabled: offline},
 		{key: "swarm", label: "Swarm", route: "server.swarm", icon: "layers", group: "Networking", hidden: !s.IsSwarm() && (!swarm || build || s.Server.Settings.CloudflareTunnel)},

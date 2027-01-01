@@ -85,6 +85,11 @@ func init() {
 				return err
 			}
 		}
+		if apiwrite.Blank(app.Get("sticky_session_cookie_name")) {
+			if err := app.Set("sticky_session_cookie_name", generateStickySessionCookieName()); err != nil {
+				return err
+			}
+		}
 		return app.Set("compose_parsing_version", "5")
 	})
 	apiwrite.RegisterHook("application", "saving", applicationSaving)
@@ -133,6 +138,14 @@ var additionalCount = map[string]string{
 
 func applicationSaving(u *apiwrite.Unit, app *apiwrite.Record) error {
 	dirty := func(field string) bool { return slices.Contains(app.Dirty(), field) }
+	// An empty name, or the old `lb` default when sticky sessions turn on, gets a random name.
+	if app.Has("sticky_session_cookie_name") && (apiwrite.Blank(app.Get("sticky_session_cookie_name")) ||
+		app.Text("sticky_session_cookie_name") == "lb" && !dirty("sticky_session_cookie_name") &&
+			apiwrite.Bool(app.Get("is_sticky_session_enabled")) && dirty("is_sticky_session_enabled")) {
+		if err := app.Set("sticky_session_cookie_name", generateStickySessionCookieName()); err != nil {
+			return err
+		}
+	}
 	if dirty("docker_compose_raw") {
 		if err := authorizeReferences(u, app); err != nil {
 			return err
@@ -202,6 +215,9 @@ func applicationSaving(u *apiwrite.Unit, app *apiwrite.Record) error {
 	}
 	return nil
 }
+
+// generateStickySessionCookieName is Application::generateStickySessionCookieName().
+func generateStickySessionCookieName() string { return "lb_" + strings.ToLower(str.Random(10)) }
 
 func decodedNginx(value any) any {
 	if value == nil {
