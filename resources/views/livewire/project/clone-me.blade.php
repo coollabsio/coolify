@@ -18,7 +18,7 @@
             </div>
             <div class="application-settings-section-body">
                 @if ($omittedSources)
-                    <x-callout type="warning" title="The clone will omit these secret manager sources">
+                    <x-callout type="warning" title="The clone will omit these secret manager sources" class="mb-4">
                         <ul class="list-disc pl-4">
                             @foreach ($omittedSources as $source)
                                 <li>{{ $source }}</li>

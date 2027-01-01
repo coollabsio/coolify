@@ -139,7 +139,7 @@
 </script>
 
 {#snippet setting(id: string, label: string, placeholder: string | null, required: boolean)}
-    <Input {required} id="settings.{id}" {label} placeholder={placeholder ?? ''} bind:value={settings[id]} error={settingInput(id).error}
+    <Input {required} id="settings.{id}" {label} placeholder={placeholder ?? ''} bind:value={() => settings[id] ?? '', (value) => (settings[id] = String(value ?? ''))} error={settingInput(id).error}
         disabled={!secretManager.canUseTeamCredentials} onblur={saveSettings} />
 {/snippet}
 

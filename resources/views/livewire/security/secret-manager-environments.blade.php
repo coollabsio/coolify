@@ -66,6 +66,6 @@
         <p class="text-[11px] text-neutral-500 dark:text-fg-dim">Removing access blocks future secret reads. Running containers keep their existing values.</p>
     @endif
     @error('environmentUuids')
-        <p class="text-xs text-danger">{{ $message }}</p>
+        <p class="text-xs text-error">{{ $message }}</p>
     @enderror
 </div>

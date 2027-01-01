@@ -107,6 +107,6 @@
         <p class="text-[11px] text-neutral-500 dark:text-fg-dim">Removing access blocks future secret reads. Running containers keep their existing values.</p>
     {/if}
     {#if error}
-        <p class="text-xs text-danger">{error}</p>
+        <p class="text-xs text-error">{error}</p>
     {/if}
 </div>
