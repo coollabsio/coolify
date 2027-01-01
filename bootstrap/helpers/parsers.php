@@ -652,6 +652,23 @@ function keepSavedComposeNamedVolume(Stringable $source, string $mountPath, stri
 }
 
 /**
+ * Whether a Compose volume is anonymous: it has a container path, but no volume name and no host path.
+ * Before compose_parsing_version 6, the parsers mount the host directory with the same path for the short syntax,
+ * and the shared volume "{uuid}_" for the long syntax.
+ *
+ * @param  string|array<string, mixed>  $volume  The volume as written in the Compose file
+ */
+function isComposeAnonymousVolume(string|array $volume): bool
+{
+    if (is_array($volume)) {
+        return data_get($volume, 'type') === 'volume' && blank(data_get($volume, 'source'));
+    }
+    $volume = trim($volume);
+
+    return str_starts_with($volume, '/') && ! str_contains($volume, ':');
+}
+
+/**
  * The environment variables that Coolify writes to the `.env` file, where Docker Compose reads the variables of the Compose file.
  */
 function composeEnvironmentVariablesQuery(Application|Service $resource, bool $isPreview = false): mixed
@@ -2010,6 +2027,12 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         // Without is_directory, a bind without content is a directory. An explicit `is_directory: false` stays a file.
                         $isDirectory = is_null($isDirectory) ? is_null($content) : (bool) $isDirectory;
                     }
+                }
+                if ((int) $resource->compose_parsing_version >= 6 && isComposeAnonymousVolume($volume)) {
+                    // Docker makes the volume, so it gets no row.
+                    $volumesParsed->put($index, $volume);
+
+                    continue;
                 }
                 if ($type->value() === 'bind') {
                     if (in_array($source->value(), ['/var/run/docker.sock', '/tmp', '/tmp/'], true)) {
@@ -3509,6 +3532,12 @@ function serviceParser(Service $resource): Collection
                         // Without is_directory, a bind without content is a directory. An explicit `is_directory: false` stays a file.
                         $isDirectory = is_null($isDirectory) ? is_null($content) : (bool) $isDirectory;
                     }
+                }
+                if ((int) $resource->compose_parsing_version >= 6 && isComposeAnonymousVolume($volume)) {
+                    // Docker makes the volume, so it gets no row.
+                    $volumesParsed->put($index, $volume);
+
+                    continue;
                 }
                 if ($type->value() === 'bind') {
                     if (in_array($source->value(), ['/var/run/docker.sock', '/tmp', '/tmp/'], true)) {
