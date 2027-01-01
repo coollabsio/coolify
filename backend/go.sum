@@ -8,8 +8,8 @@ github.com/cenkalti/backoff/v5 v5.0.3 h1:ZN+IMa753KfX5hd8vVaMixjnqRZ3y8CuJKRKj1x
 github.com/cenkalti/backoff/v5 v5.0.3/go.mod h1:rkhZdG3JZukswDf7f0cwqPNk4K0sa+F97BxZthm/crw=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
-github.com/coollabsio/sentinel v1.2.8-0.20270101100256-42c999eaac88 h1:uzzKdCeAqH2PgzHw+XTz18XhI3QSpdJk0/eLeIngxH0=
-github.com/coollabsio/sentinel v1.2.8-0.20270101100256-42c999eaac88/go.mod h1:/hxJgwSwpuNsqnA+VMasJ9VIbTzNs5j4Prc+rWHJ2jo=
+github.com/coollabsio/sentinel v1.2.8 h1:m58XaMqZ8L14pRbnCY/yGuEyp92mqWyqbaBweXDTCLk=
+github.com/coollabsio/sentinel v1.2.8/go.mod h1:/hxJgwSwpuNsqnA+VMasJ9VIbTzNs5j4Prc+rWHJ2jo=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=

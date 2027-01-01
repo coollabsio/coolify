@@ -5,7 +5,7 @@ go 1.27.3
 toolchain go1.27.5
 
 require (
-	github.com/coollabsio/sentinel v1.2.8-0.20270101100256-42c999eaac88
+	github.com/coollabsio/sentinel v1.2.8
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3

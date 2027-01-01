@@ -24,7 +24,7 @@ import (
 )
 
 // defaultImage is constants.sentinel.host_image. A digest pins the release, so versions.json does not matter.
-const defaultImage = "ghcr.io/coollabsio/sentinel-host:1.2.7@sha256:bec26825cacd5d6228ca60d3147c7099bcb7587651c00f3173fbeafe1532c3e7"
+const defaultImage = "ghcr.io/coollabsio/sentinel-host:1.2.8@sha256:2f4c93a47866ec328b1eb81be1b67a8524f593236b3044465a11e5373af363a9"
 
 // connectTime is the time for Sentinel to connect after its installation.
 const connectTime = 2 * time.Minute

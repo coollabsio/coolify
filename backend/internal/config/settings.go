@@ -179,7 +179,7 @@ type Nodes struct {
 }
 
 // builderImage is a release of coollabsio/coolify-builder. The digest pins it.
-const builderImage = "ghcr.io/coollabsio/coolify-builder:1.2.7@sha256:7dbf9dfd5ae2d3a3e2d4e285d80d9c6573f2cf1875563fe4b9381390a6f8d25e"
+const builderImage = "ghcr.io/coollabsio/coolify-builder:1.2.8@sha256:40a8af49956f99c7f395ba05d0c95ec7eef83d75e8f7d640ad6824386b315e24"
 
 const letsEncrypt = "https://acme-v02.api.letsencrypt.org/directory"
 

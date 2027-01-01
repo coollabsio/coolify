@@ -33,9 +33,8 @@ const (
 	lostTime    = 5 * time.Minute  // A build continues on its server while the connection is away.
 	beatTime    = 30 * time.Second
 	logLines    = 10_000
-	// keepTags is the most that Sentinel accepts. Sentinel counts a tag again for each other tag of the same image, so a small number
-	// removes the image of a build that waits for its deployment. The image cleanup of the server removes the old images.
-	keepTags = 100
+	// keepTags is the number of the newest images of an application that stay on its server after a build, for a rollback.
+	keepTags = 10
 
 	resultPrefix = "COOLIFY_BUILD_RESULT "
 	busyText     = "The builder is busy."
