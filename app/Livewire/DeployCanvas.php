@@ -49,9 +49,9 @@ class DeployCanvas extends Component
 
     /**
      * Service template logos for the Service step icon, as resource_logo() shows them:
-     * template key => [logo URL, CDN fallback URL]. Templates without a logo are left out.
+     * template key => [logo URL, CDN fallback URL, dark theme logo URL]. Templates without a logo are left out.
      *
-     * @return array<string, array{0: string, 1: string}>
+     * @return array<string, array{0: string, 1: string, 2: ?string}>
      */
     private function serviceLogos(): array
     {
@@ -61,7 +61,7 @@ class DeployCanvas extends Component
             ->map(function (string $logo): array {
                 $urls = service_logo_urls($logo);
 
-                return [$urls['logo'], $urls['logo_cdn_url']];
+                return [$urls['logo'], $urls['logo_cdn_url'], $urls['logo_dark']];
             })
             ->all();
     }
