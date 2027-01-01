@@ -135,7 +135,7 @@ const serviceLogo = key => {
     try { serviceLogos = JSON.parse(document.querySelector('[data-deploy-canvas-service-logos]')?.textContent || '{}'); } catch { serviceLogos = {}; }
   }
   const logo = serviceLogos[key];
-  return logo ? { src: logo[0], dark: null, fallback: logo[1], padded: true } : null;
+  return logo ? { src: logo[0], dark: logo[2], fallback: logo[1], padded: true } : null;
 };
 export function logoOf(n) {
   const d = n.data || {};
@@ -148,7 +148,7 @@ export function logoOf(n) {
     case 'image': return resourceLogo('docker-image');
     case 'dockerfile': return resourceLogo('dockerfile');
     case 'service': return d.mode === 'compose' ? resourceLogo('docker-compose') : (d.type ? serviceLogo(d.type) : null);
-    case 'database': return d.engine ? resourceLogo(DATABASE_LOGOS[d.engine] ?? d.engine, ['keydb', 'dragonfly'].includes(d.engine)) : null;
+    case 'database': return d.engine ? resourceLogo(DATABASE_LOGOS[d.engine] ?? d.engine, ['keydb', 'dragonfly', 'clickhouse', 'sqlite'].includes(d.engine)) : null;
     default: return null;
   }
 }

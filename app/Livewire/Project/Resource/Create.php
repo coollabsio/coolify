@@ -250,14 +250,16 @@ class Create extends Component
         }
         $type = str($this->pendingType);
         if (in_array($type->value(), DATABASE_TYPES, true)) {
-            return ['pendingName' => $type->headline()->value(), 'pendingLogo' => null];
+            return ['pendingName' => $type->headline()->value(), 'pendingLogo' => null, 'pendingLogoDark' => null];
         }
         $services = get_service_templates();
         $key = resolve_service_template_key($type->after('one-click-service-')->value(), $services);
+        $logo = service_logo_urls(data_get($services, "$key.logo"));
 
         return [
             'pendingName' => str($key)->headline()->value(),
-            'pendingLogo' => service_logo_urls(data_get($services, "$key.logo"))['logo'],
+            'pendingLogo' => $logo['logo'],
+            'pendingLogoDark' => $logo['logo_dark'],
         ];
     }
 }

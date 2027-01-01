@@ -110,3 +110,22 @@ it('opens the deploy canvas from the new canvas quick action', function () {
         ->assertDispatched('closeSearchModal')
         ->assertRedirect(route('deploy-canvas'));
 });
+
+it('shows a logo file that exists for every database, in both themes', function () {
+    $user = User::factory()->create();
+    $team = Team::factory()->create();
+    $user->teams()->attach($team, ['role' => 'owner']);
+    $this->actingAs($user);
+    session(['currentTeam' => $team]);
+
+    $databases = collect(Livewire::test(GlobalSearch::class)->call('openSearchModal')->get('creatableItems'))
+        ->where('category', 'Databases');
+    $logos = $databases->pluck('logo')->merge($databases->pluck('logo_dark'));
+
+    expect($databases->firstWhere('type', 'mariadb'))
+        ->toMatchArray(['logo' => versioned_logo_url('svgs/mariadb.svg'), 'logo_dark' => versioned_logo_url('svgs/mariadb-dark.svg')])
+        ->and($databases)->toHaveCount(9)
+        ->and($databases->whereNull('logo_dark')->pluck('type')->all())->toBe([])
+        // The version is only there when the file exists.
+        ->and($logos->reject(fn (string $logo): bool => str_contains($logo, '?v='))->values()->all())->toBe([]);
+});
