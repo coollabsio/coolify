@@ -120,6 +120,11 @@ func (r *creation) checkRequest() error {
 	if apiwrite.Bool(r.settings.Get("is_raw_compose_deployment_enabled")) && r.buildPack() != "dockercompose" {
 		return apiwrite.InvalidField("is_raw_compose_deployment_enabled", "Raw compose deployment can only be enabled for Docker Compose applications.")
 	}
+	if apiwrite.Bool(r.settings.Get("is_raw_compose_deployment_enabled")) {
+		if err := application.CheckProxyAccess(in.Boolean("is_http_basic_auth_enabled", false), apiwrite.String(in.Get("ip_allowlist"))); err != nil {
+			return err
+		}
+	}
 	if value := in.Get("custom_nginx_configuration"); value != nil {
 		text, err := encodedText("custom_nginx_configuration", value)
 		if err != nil {

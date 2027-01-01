@@ -51,6 +51,7 @@ type Server struct {
 	ExactLabels         bool   // generate_exact_labels
 	TrafficAnalytics    bool
 	CaddyLogAppend      bool
+	CaddyArgon2id       bool       // caddySupportsArgon2idBasicAuth()
 	LogDrain            *php.Array // the logging section of drained containers; nil without a log drain
 	HostPaths           []HostPath // development only: where the Docker host sees the paths of Coolify
 }
@@ -156,6 +157,8 @@ type Application struct {
 	Previews              []*Preview
 	Databases             []*Database
 	Settings              ApplicationSettings
+	BasicAuth             *BasicAuthSettings // nil when it is off
+	IPAllowlist           string
 	UsePullRequestCompose bool // the preview deploys the Compose file of its pull request
 }
 

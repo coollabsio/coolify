@@ -407,6 +407,10 @@ func saveSwitches(p *Page) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if values.Get("isRawComposeDeploymentEnabled") == true && !settings.IsRawComposeDeploymentEnabled &&
+		(apiwrite.Bool(p.Record.Get("is_http_basic_auth_enabled")) || p.Record.Text("ip_allowlist") != "") {
+		return "", webauth.Refusal("Raw Compose deployment does not support HTTP basic authentication and the IP allowlist. Remove them on the General page first, and add the proxy labels to the Compose file.")
+	}
 	before := advancedForm(apiwrite.Int(p.Record.Raw("max_restart_count")), settings)
 	reset := false
 	for _, name := range []string{"isForceHttpsEnabled", "isGzipEnabled", "isStripprefixEnabled"} {

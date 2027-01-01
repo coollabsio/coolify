@@ -34,6 +34,7 @@ type proxyRoute struct {
 	certificateResolver string
 	analytics           bool
 	logAppend           bool
+	access              proxyAccess
 	application         *applicationRoute      // nil for a Compose service
 	routerID            func(index int) string // replaces uuid in the Traefik labels of each domain; nil keeps it
 }
@@ -137,6 +138,7 @@ func (r *proxyRoute) traefikLabels(serviceLabels *php.Array) *php.Array {
 		labels.Append("traefik.http.middlewares.redirect-to-https-permanent.redirectscheme.permanent=true")
 	}
 	custom := customMiddlewares(serviceLabels)
+	r.declareAccess(labels)
 	if r.application != nil {
 		custom = append(custom, r.application.traefikMiddlewares(labels, r.uuid)...)
 	}
@@ -202,7 +204,7 @@ func (r *proxyRoute) traefikDomain(index, domain string, url *php.URL, redirectT
 		}
 	}
 
-	allowlist := r.application.allowlistMiddleware(r.uuid)
+	allowlist := r.allowlistMiddleware()
 	names := slices.Clone(allowlist)
 	if url.Path != "/" && r.stripPrefix && !isGhost {
 		add(middlewares, router, "-stripprefix.stripprefix.prefixes=", url.Path)
@@ -229,8 +231,8 @@ func (r *proxyRoute) traefikDomain(index, domain string, url *php.URL, redirectT
 	case r.redirect == "www" && !hasWWW:
 		redirect(index+"-"+r.uuid+"-to-www", `^(http|https)://(?:www\.)?(.+)`, "$${1}://www.$${2}")
 	}
-	if r.application.hasBasicAuth() {
-		names = append(names, "http-basic-auth-"+r.uuid)
+	if r.access.basicAuth != nil {
+		names = append(names, "http-basic-auth-"+r.accessID())
 	}
 	if isNoindex {
 		names = append(names, noindex)
@@ -294,7 +296,7 @@ func (r *proxyRoute) caddyLabels() *php.Array {
 		add(handle, ".", index, "_reverse_proxy=", upstream)
 		add(handle, ".", index, "_reverse_proxy.stream_close_delay=", caddyStreamDelay)
 		if r.application != nil {
-			r.application.caddyUpstream(add, site, handle, index)
+			r.application.caddyUpstream(add, handle, index)
 		}
 		add(handle, "=", url.Path, "*")
 		if r.gzip {
@@ -314,9 +316,7 @@ func (r *proxyRoute) caddyLabels() *php.Array {
 		if r.redirect == "non-www" && hasWWW {
 			add(site, ".redir=", scheme, "://", strings.ReplaceAll(url.Host, "www.", ""), "{uri}", code)
 		}
-		if r.application != nil {
-			r.application.caddyBasicAuth(add, site)
-		}
+		r.access.caddyLabels(add, site, handle, index)
 		if r.analytics {
 			add(site, ".log.output=file /traffic/access.log")
 			add(site, ".log.output.roll_size=20MiB")

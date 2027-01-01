@@ -87,6 +87,7 @@ func LoadApplication(u *apiwrite.Unit, application *apiwrite.Record) (*Applicati
 			CertificateResolver:        settings.TraefikCertificateResolver,
 		},
 	}
+	a.State.BasicAuth, a.State.IPAllowlist = BasicAuth(application, resource.Server), application.Text("ip_allowlist")
 	if a.State.Storages, err = a.storages(application); err != nil {
 		return nil, err
 	}
@@ -116,6 +117,23 @@ func LoadApplication(u *apiwrite.Unit, application *apiwrite.Record) (*Applicati
 		a.State.Databases = append(a.State.Databases, database)
 	}
 	return a, nil
+}
+
+// BasicAuth reads the HTTP basic authentication settings of an application, and nil when it is off.
+func BasicAuth(app *apiwrite.Record, server *compose.Server) *compose.BasicAuthSettings {
+	username, password := app.Get("http_basic_auth_username"), app.Get("http_basic_auth_password")
+	if !apiwrite.Bool(app.Get("is_http_basic_auth_enabled")) || username == nil || password == nil {
+		return nil
+	}
+	cost := 10
+	if value := app.Get("http_basic_auth_bcrypt_cost"); value != nil {
+		cost = number(apiwrite.Int(value))
+	}
+	return &compose.BasicAuthSettings{
+		Username: apiwrite.String(username), Password: apiwrite.String(password), BcryptCost: cost, Directive: server.CaddyLogAppend,
+		Argon2id:     app.Text("http_basic_auth_hash_algorithm") == "argon2id" && server.CaddyArgon2id,
+		Argon2Memory: uint32(apiwrite.Int(app.Get("http_basic_auth_argon2id_memory_cost"))), Argon2Time: uint32(apiwrite.Int(app.Get("http_basic_auth_argon2id_time_cost"))),
+	}
 }
 
 // resource reads what a service and an application share.
