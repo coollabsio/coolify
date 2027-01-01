@@ -1124,6 +1124,29 @@ class Application extends BaseModel
         return $this->source instanceof GithubApp;
     }
 
+    /** A raw Compose deployment and an old Compose parser version do not get the proxy labels of these settings. */
+    public function supportsProxyAccessSettings(?string $buildPack = null, ?bool $isRawComposeDeployment = null): bool
+    {
+        return ($buildPack ?? $this->build_pack) !== 'dockercompose'
+            || ((int) $this->compose_parsing_version >= 3 && ! ($isRawComposeDeployment ?? $this->settings?->is_raw_compose_deployment_enabled));
+    }
+
+    /**
+     * The field and the message of the first access setting that an application without proxy labels cannot use.
+     *
+     * @return array<string, string>
+     */
+    public static function unsupportedProxyAccessErrors(bool $isHttpBasicAuthEnabled, ?string $ipAllowlist): array
+    {
+        $reason = ' cannot be used for a raw Docker Compose deployment or an application with an old Compose parser version, because Coolify does not add its proxy labels there. Add the labels to the Compose file.';
+
+        return match (true) {
+            $isHttpBasicAuthEnabled => ['is_http_basic_auth_enabled' => 'HTTP basic authentication'.$reason],
+            filled($ipAllowlist) => ['ip_allowlist' => 'The IP allowlist'.$reason],
+            default => [],
+        };
+    }
+
     public function usesArgon2idBasicAuth(): bool
     {
         return $this->http_basic_auth_hash_algorithm === HttpBasicAuthHashAlgorithm::ARGON2ID

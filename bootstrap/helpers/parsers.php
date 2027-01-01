@@ -1640,6 +1640,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
     if (! is_array($services)) {
         return collect([]);
     }
+    $accessLabelArguments = composeAccessLabelArguments($resource);
     $topLevel = collect([
         'volumes' => collect(data_get($yaml, 'volumes', [])),
         'networks' => collect(data_get($yaml, 'networks', [])),
@@ -2678,6 +2679,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                 switch ($server->proxyType()) {
                     case ProxyTypes::TRAEFIK->value:
                         $serviceLabels = $serviceLabels->merge(fqdnLabelsForTraefik(
+                            ...$accessLabelArguments['traefik'],
                             uuid: $labelUuid,
                             domains: $fqdns,
                             is_force_https_enabled: $originalResource->isForceHttpsEnabled(),
@@ -2696,6 +2698,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         break;
                     case ProxyTypes::CADDY->value:
                         $serviceLabels = $serviceLabels->merge(fqdnLabelsForCaddy(
+                            ...$accessLabelArguments['caddy'],
                             network: $labelNetwork,
                             uuid: $labelUuid,
                             domains: $fqdns,
@@ -2718,6 +2721,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                 }
             } else {
                 $serviceLabels = $serviceLabels->merge(fqdnLabelsForTraefik(
+                    ...$accessLabelArguments['traefik'],
                     uuid: $labelUuid,
                     domains: $fqdns,
                     is_force_https_enabled: $originalResource->isForceHttpsEnabled(),
@@ -2734,6 +2738,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     certificate_resolver: $server->traefikCertificateResolver(data_get($resource, 'settings.traefik_certificate_resolver')),
                 ));
                 $serviceLabels = $serviceLabels->merge(fqdnLabelsForCaddy(
+                    ...$accessLabelArguments['caddy'],
                     network: $labelNetwork,
                     uuid: $labelUuid,
                     domains: $fqdns,

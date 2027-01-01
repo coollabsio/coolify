@@ -1980,6 +1980,12 @@ class ApplicationsController extends Controller
                 ],
             ], 422);
         }
+        $accessErrors = ($applicationSettings['is_raw_compose_deployment_enabled'] ?? false)
+            ? Application::unsupportedProxyAccessErrors($request->boolean('is_http_basic_auth_enabled'), $request->input('ip_allowlist'))
+            : [];
+        if ($accessErrors !== []) {
+            return $this->unsupportedProxyAccessResponse($accessErrors);
+        }
 
         if (! is_null($customNginxConfiguration)) {
             if (! isBase64Encoded($customNginxConfiguration)) {
@@ -4312,6 +4318,16 @@ class ApplicationsController extends Controller
                 ],
             ], 422);
         }
+        $accessErrors = $request->hasAny(['is_http_basic_auth_enabled', 'ip_allowlist', 'is_raw_compose_deployment_enabled', 'build_pack'])
+            && ! $application->supportsProxyAccessSettings($requestedBuildPack, $applicationSettings['is_raw_compose_deployment_enabled'] ?? null)
+            ? Application::unsupportedProxyAccessErrors(
+                $request->boolean('is_http_basic_auth_enabled', (bool) $application->is_http_basic_auth_enabled),
+                $request->has('ip_allowlist') ? $request->input('ip_allowlist') : $application->ip_allowlist,
+            )
+            : [];
+        if ($accessErrors !== []) {
+            return $this->unsupportedProxyAccessResponse($accessErrors);
+        }
 
         $requestHasHttpBasicAuth = $request->hasAny([
             'is_http_basic_auth_enabled',
@@ -5850,6 +5866,15 @@ class ApplicationsController extends Controller
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], $e->getCode() === 404 ? 404 : 400);
         }
+    }
+
+    /** @param  array<string, string>  $errors */
+    private function unsupportedProxyAccessResponse(array $errors): JsonResponse
+    {
+        return response()->json([
+            'message' => 'Validation failed.',
+            'errors' => array_map(fn (string $message): array => [$message], $errors),
+        ], 422);
     }
 
     private function validateDataApplications(Request $request, Server $server)

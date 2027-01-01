@@ -33,8 +33,11 @@
             </x-application.settings-section>
 
             <x-application.settings-section id="access-section" title="Access" helper="Manage how this application is reached publicly, who can access it, and how it is reached from the Docker network.">
+            @php
+                $showsAuthentication = $buildPack !== 'dockercompose' || $application->supportsProxyAccessSettings();
+            @endphp
             <section id="public-access-section" @class([
-                'border-b border-neutral-200 pb-5 dark:border-white/[0.07]' => $buildPack !== 'dockercompose',
+                'border-b border-neutral-200 pb-5 dark:border-white/[0.07]' => $showsAuthentication,
             ])>
             <h3 class="mb-3 text-sm font-semibold text-black dark:text-fg">Public access</h3>
             @php
@@ -104,9 +107,10 @@
             </div>
             </section>
 
-            @if ($buildPack !== 'dockercompose')
-                <x-application.settings-subsection id="security-section" title="Authentication" first class="border-b border-neutral-200 py-5 dark:border-white/[0.07]">
-                    @if ($application->settings->is_container_label_readonly_enabled == false)
+            @if ($showsAuthentication)
+                <x-application.settings-subsection id="security-section" title="Authentication" first
+                    @class(['py-5', 'border-b border-neutral-200 dark:border-white/[0.07]' => $buildPack !== 'dockercompose'])>
+                    @if ($buildPack !== 'dockercompose' && $application->settings->is_container_label_readonly_enabled == false)
                     <x-empty size="sm" title="Access control is managed through labels"
                         description="Authentication and IP allowlists are managed via manual proxy labels. Switch label management back to Coolify to configure them here."
                         icon-name="admin">
