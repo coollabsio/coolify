@@ -182,6 +182,7 @@ class General extends Component
             'installCommand' => $this->installCommand,
             'buildCommand' => $this->buildCommand,
             'startCommand' => $this->startCommand,
+            'isHttpBasicAuthEnabled' => $this->isHttpBasicAuthEnabled,
         ]);
     }
 

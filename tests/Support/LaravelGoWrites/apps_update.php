@@ -186,6 +186,11 @@ return [
         $patch('store-compose', ['docker_compose_domains' => null]);
         $patch('store-compose', $domains(['name' => 'web', 'domain' => null]));
         $patch('store-compose', ['is_raw_compose_deployment_enabled' => true, 'docker_compose_custom_start_command' => 'docker compose up -d']);
+        $patch('store-compose', ['ip_allowlist' => '10.0.0.0/8'], 422);
+        $patch('store-compose', ['is_http_basic_auth_enabled' => true, 'http_basic_auth_username' => 'me', 'http_basic_auth_password' => 'secret'], 422);
+        $patch('store-compose', ['is_raw_compose_deployment_enabled' => false, 'ip_allowlist' => '10.0.0.0/8']);
+        $patch('store-compose', ['is_raw_compose_deployment_enabled' => true], 422);
+        $patch('store-compose', ['is_raw_compose_deployment_enabled' => true, 'ip_allowlist' => null]);
         $patch('store-compose', ['build_pack' => 'nixpacks', 'is_raw_compose_deployment_enabled' => false]);
 
         // Dockerfile and its HEALTHCHECK

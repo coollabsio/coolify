@@ -25,7 +25,7 @@ class FillApplicationGeneralSettings
     /**
      * @param  array<string, mixed>  $data  The validated form values.
      *
-     * @throws Exception If the changed Compose content is not safe or Argon2id is not supported (HTML-escaped message)
+     * @throws Exception If the changed Compose content is not safe, or Argon2id or an access setting is not supported (HTML-escaped message)
      * @throws ValidationException If another application builds the same image (field dockerRegistryImageName)
      */
     public function handle(Application $application, array $data, User $user): void
@@ -34,6 +34,7 @@ class FillApplicationGeneralSettings
         if ($data['httpBasicAuthHashAlgorithm'] === HttpBasicAuthHashAlgorithm::ARGON2ID->value && ! $application->destination->server->caddySupportsArgon2idBasicAuth()) {
             throw new Exception('Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.');
         }
+        $this->validateProxyAccess($application, $data);
         // Check before any assignment, so a denied request leaves no unsaved change that a later call could save.
         if ($data['isBuildServerEnabled'] && ! $application->settings->is_build_server_enabled) {
             Gate::forUser($user)->authorize('useBuildServers', $application);
@@ -122,6 +123,26 @@ class FillApplicationGeneralSettings
             validateDockerComposeForInjection($dockerComposeRaw);
         } catch (Exception $e) {
             throw new Exception(e($e->getMessage()), 0, $e);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     *
+     * @throws Exception If the change leaves access settings that the application cannot apply
+     */
+    private function validateProxyAccess(Application $application, array $data): void
+    {
+        $ipAllowlist = $data['ipAllowlist'] ?? null;
+        $isChanged = $data['buildPack'] !== $application->build_pack
+            || (bool) $data['isHttpBasicAuthEnabled'] !== (bool) $application->is_http_basic_auth_enabled
+            || $ipAllowlist !== $application->ip_allowlist;
+        if (! $isChanged || $application->supportsProxyAccessSettings($data['buildPack'])) {
+            return;
+        }
+        $errors = Application::unsupportedProxyAccessErrors((bool) $data['isHttpBasicAuthEnabled'], $ipAllowlist);
+        if ($errors !== []) {
+            throw new Exception(reset($errors));
         }
     }
 
