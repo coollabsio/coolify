@@ -84,10 +84,8 @@
                 <x-application.settings-subsection title="Webhook"
                     helper="Configure this webhook URL in your GitLab project settings (Settings → Webhooks). On self-managed GitLab, an admin can instead add the same URL and token once as a system hook (Admin Area → System hooks) with Push events and Merge request events enabled.">
                     <div class="grid gap-4 lg:grid-cols-2">
-                        <div class="lg:col-span-2">
-                            <x-forms.input readonly label="Webhook URL"
-                                value="{{ rtrim($this->resolvePublicBaseUrl(), '/') }}/webhooks/source/gitlab/events" />
-                        </div>
+                        <x-forms.input readonly label="Webhook URL"
+                            value="{{ rtrim($this->resolvePublicBaseUrl(), '/') }}/webhooks/source/gitlab/events" />
                         <x-forms.input canGate="update" :canResource="$gitlab_app" id="webhookToken"
                             label="Webhook secret token" type="password"
                             helper="Set this same token in your GitLab webhook's Secret token field. Stored encrypted." />
