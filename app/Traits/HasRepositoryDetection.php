@@ -106,9 +106,7 @@ trait HasRepositoryDetection
             return;
         }
 
-        $this->detectionRan = false;
-        $this->detectionFailed = false;
-        $this->applyDetectionResult(RepositoryDetectionResult::none());
+        $this->resetRepositoryDetection();
         try {
             $detector = new RepositoryDetector($application, $this->base_directory ?? '/', $destination->server);
             $this->applyDetectionResult($detector->detect());
@@ -165,6 +163,13 @@ trait HasRepositoryDetection
                 ]);
             }
         });
+    }
+
+    protected function resetRepositoryDetection(): void
+    {
+        $this->detectionRan = false;
+        $this->detectionFailed = false;
+        $this->applyDetectionResult(RepositoryDetectionResult::none());
     }
 
     protected function applyDetectionResult(RepositoryDetectionResult $result): void

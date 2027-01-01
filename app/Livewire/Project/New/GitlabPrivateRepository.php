@@ -140,6 +140,7 @@ class GitlabPrivateRepository extends Component
 
     public function loadBranches()
     {
+        $this->resetRepositoryDetection();
         $repo = $this->repositories->where('id', $this->selected_project_id)->first();
         $this->selected_repository_path = data_get($repo, 'path_with_namespace', $this->selected_repository_path);
         $this->branches = collect();

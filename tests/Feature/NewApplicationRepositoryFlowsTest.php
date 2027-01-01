@@ -127,6 +127,31 @@ function gitlabRepositoryFlow(): Testable
         ->set('selected_branch_name', 'main');
 }
 
+test('changing the Git App branch discards the previous scan before the rescan completes', function (string $flow, string $pack) {
+    $this->server->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $this->team->id])->id]);
+    $this->server->settings->forceFill(['is_reachable' => true, 'is_usable' => true])->save();
+    fakeRemoteProcesses(['*acme/web*' => Process::result(json_encode([
+        'dockerfiles' => ['Dockerfile.prod'],
+        'dockerfilePorts' => ['Dockerfile.prod' => 8080],
+        'dockerComposeFiles' => ['compose.yaml'],
+        'envFiles' => ['.env.example' => 'APP_MODE=production'],
+    ]))]);
+
+    $flow()->call('detectRepository')->assertNotDispatched('error')
+        ->assertSet('port', 8080)
+        ->set('build_pack', $pack)
+        ->call('confirmEnvImport')
+        ->set('selected_branch_name', 'dev')
+        ->call('submit')->assertRedirect();
+
+    $app = Application::sole();
+    expect($app->git_branch)->toBe('dev')
+        ->and($app->environment_variables()->where('key', 'APP_MODE')->exists())->toBeFalse()
+        ->and($app->dockerfile_location)->toBeNull()
+        ->and($app->docker_compose_location)->toBe('/docker-compose.yaml')
+        ->and((string) $app->ports_exposes)->toBe('3000');
+})->with(['gitlabRepositoryFlow', 'githubAppRepositoryFlow'])->with(['dockerfile', 'dockercompose']);
+
 test('GitLab Smart Scan saves the Compose file and imports only confirmed variables', function (bool $confirm) {
     $this->server->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $this->team->id])->id]);
     $this->server->settings->forceFill(['is_reachable' => true, 'is_usable' => true])->save();
@@ -147,6 +172,36 @@ test('GitLab Smart Scan saves the Compose file and imports only confirmed variab
         ->and($app->environment_variables()->orderBy('key')->pluck('value', 'key')->all())
         ->toBe($confirm ? ['APP_MODE' => 'production', 'REGION' => 'west'] : []);
 })->with([true, false]);
+
+test('switching GitLab repositories discards confirmed variables when the next scan is refused', function () {
+    $this->server->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $this->team->id])->id]);
+    $this->server->settings->forceFill(['is_reachable' => true, 'is_usable' => true])->save();
+    fakeRemoteProcesses(['*1.1.1.1/acme/web.git*' => Process::result(json_encode([
+        'dockerfiles' => ['Dockerfile'],
+        'envFiles' => ['.env.example' => 'APP_MODE=demo'],
+    ]))]);
+
+    $form = gitlabRepositoryFlow()
+        ->set('repositories', collect([['id' => 43, 'path_with_namespace' => 'acme/api']]))
+        ->call('detectRepository')->assertNotDispatched('error')
+        ->assertSet('envExampleVars.APP_MODE', 'demo')
+        ->call('confirmEnvImport')
+        ->set('build_pack', 'nixpacks');
+
+    $this->server->settings->forceFill(['is_reachable' => false])->save();
+    Server::flushIdentityMap();
+    $form->set('selected_project_id', 43)
+        ->assertSet('selectedDockerfile', null)
+        ->assertSet('envExampleVars', [])
+        ->assertSet('envImported', false)
+        ->call('detectRepository')->assertDispatched('error')
+        ->call('submit')->assertRedirect();
+
+    $app = Application::sole();
+    expect($app->git_repository)->toBe('acme/api')
+        ->and($app->build_pack)->toBe('nixpacks')
+        ->and($app->environment_variables()->where('key', 'APP_MODE')->count())->toBe(0);
+});
 
 test('GitLab Smart Scan saves the selected Dockerfile and its port in a subdirectory', function () {
     $this->server->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $this->team->id])->id]);
