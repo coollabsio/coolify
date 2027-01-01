@@ -61,9 +61,9 @@ var (
 		{id: "keydb", name: "KeyDB", description: "A multithreaded, Redis-compatible in-memory store.", logo: "keydb", dark: true},
 		{id: "dragonfly", name: "Dragonfly", description: "An in-memory datastore compatible with Redis and Memcached.", logo: "dragonfly", dark: true},
 		{id: "mongodb", name: "MongoDB", description: "A NoSQL database that stores JSON-like documents.", logo: "mongodb"},
-		{id: "clickhouse", name: "ClickHouse", description: "A column-oriented database for real-time analytics.", logo: "clickhouse"},
+		{id: "clickhouse", name: "ClickHouse", description: "A column-oriented database for real-time analytics.", logo: "clickhouse", dark: true},
 		{id: "influxdb", name: "InfluxDB", description: "A time series database for metrics, events, and real-time analytics.", logo: "influxdb"},
-		{id: "sqlite", name: "SQLite", description: "A lightweight relational database stored in a single file.", logo: "sqlite", experimental: true},
+		{id: "sqlite", name: "SQLite", description: "A lightweight relational database stored in a single file.", logo: "sqlite", dark: true, experimental: true},
 	}
 )
 

@@ -79,6 +79,11 @@ func creatableItems(c *webauth.Context, writer bool) ([]inertia.Props, error) {
 		}
 		props := inertia.P("name", item.text[0], "description", item.text[1], "quickcommand", item.text[2], "type", item.text[3], "category", item.text[4])
 		for i := 5; i < len(item.text); i += 2 {
+			if item.text[i] == "logo" {
+				file := item.text[i+1]
+				props = props.With("logo", logos.Versioned(c, file)).With("logo_dark", logos.Versioned(c, strings.TrimSuffix(file, ".svg")+"-dark.svg"))
+				continue
+			}
 			props = props.With(item.text[i], item.text[i+1])
 		}
 		items = append(items, props)

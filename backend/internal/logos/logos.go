@@ -27,12 +27,27 @@ func PublicDirectory() string {
 
 // URL is resource_logo_url().
 func URL(c *webauth.Context, name string) string {
-	file := "svgs/resources/" + name + ".svg"
-	url := AssetURL(c, file)
-	if info, err := os.Stat(filepath.Join(PublicDirectory(), file)); err == nil && info.Mode().IsRegular() {
-		url += "?v=" + strconv.FormatInt(info.ModTime().Unix(), 10)
-	}
+	return Versioned(c, "svgs/resources/"+name+".svg")
+}
+
+func Versioned(c *webauth.Context, file string) string {
+	url, _ := versionedFile(c, file)
 	return url
+}
+
+func versionedFile(c *webauth.Context, file string) (string, bool) {
+	url := AssetURL(c, file)
+	if !filepath.IsLocal(file) {
+		return url, false
+	}
+	info, err := os.Stat(filepath.Join(PublicDirectory(), file))
+	if err != nil || !info.Mode().IsRegular() {
+		return url, false
+	}
+	if modified := info.ModTime().Unix(); modified != 0 {
+		url += "?v=" + strconv.FormatInt(modified, 10)
+	}
+	return url, true
 }
 
 func File(c *webauth.Context, name string, dark bool, favicon any) inertia.Props {
@@ -59,11 +74,8 @@ func Service(c *webauth.Context, catalog []composestore.Entry, serviceType, name
 	if logo == "" || path.Base(logo) == "default.webp" {
 		return nil
 	}
-	if rest, ok := strings.CutPrefix(logo, "svg/"); ok {
-		logo = "svgs/" + rest
-	}
-	logo = strings.TrimLeft(logo, "/")
-	return inertia.P("src", AssetURL(c, logo), "dark", nil, "fallback", serviceLogoCDN+logo, "padded", true, "favicon", nil)
+	urls := TemplateProps(c, logo)
+	return inertia.P("src", urls.Get("logo"), "dark", urls.Get("logo_dark"), "fallback", urls.Get("logo_cdn_url"), "padded", true, "favicon", nil)
 }
 
 type Source struct {
@@ -121,6 +133,6 @@ var Databases = map[string]struct {
 }{
 	"standalone_postgresqls": {"postgres", false}, "standalone_mysqls": {"mysql", false}, "standalone_mariadbs": {"mariadb", false},
 	"standalone_mongodbs": {"mongodb", false}, "standalone_redis": {"redis", false}, "standalone_keydbs": {"keydb", true},
-	"standalone_dragonflies": {"dragonfly", true}, "standalone_clickhouses": {"clickhouse", false}, "standalone_influxdbs": {"influxdb", false},
-	"standalone_sqlites": {"sqlite", false},
+	"standalone_dragonflies": {"dragonfly", true}, "standalone_clickhouses": {"clickhouse", true}, "standalone_influxdbs": {"influxdb", false},
+	"standalone_sqlites": {"sqlite", true},
 }

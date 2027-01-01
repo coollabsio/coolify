@@ -52,7 +52,7 @@ var creatable = []creatableItem{
 	{writers, []string{"Dragonfly", "Modern in-memory datastore", "(type: new dragonfly)", "dragonfly", "Databases", "logo", "svgs/dragonfly.svg", "resourceType", "database"}},
 	{writers, []string{"MongoDB", "Document-oriented NoSQL database", "(type: new mongodb)", "mongodb", "Databases", "logo", "svgs/mongodb.svg", "resourceType", "database"}},
 	{writers, []string{"Clickhouse", "Column-oriented database for analytics", "(type: new clickhouse)", "clickhouse", "Databases", "logo", "svgs/clickhouse-icon.svg", "resourceType", "database"}},
-	{writers, []string{"InfluxDB", "Time series database for metrics and events", "(type: new influxdb)", "influxdb", "Databases", "logo", "svgs/resources/influxdb.svg", "resourceType", "database"}},
+	{writers, []string{"InfluxDB", "Time series database for metrics and events", "(type: new influxdb)", "influxdb", "Databases", "logo", "svgs/influxdb.svg", "resourceType", "database"}},
 	{writers, []string{"SQLite", "Lightweight file-based relational database", "(type: new sqlite)", "sqlite", "Databases", "logo", "svgs/resources/sqlite.svg", "resourceType", "database"}},
 }
 
