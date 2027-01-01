@@ -5,13 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/config"
 	"app/internal/live"
 	"app/internal/nodenetwork"
+	"app/internal/remote"
 	"app/models"
 )
 
@@ -43,6 +47,11 @@ func reconcileNetwork(ctx context.Context, d *live.Deps, raw json.RawMessage) er
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
 	}
+	if config.Get().Local() {
+		if err := writeDevelopmentIngress(ctx, d); err != nil {
+			return err
+		}
+	}
 	err := nodenetwork.Run{Cluster: args.ClusterID, Nodes: args.NodeIDs, OnlyDue: args.OnlyDueNodes}.Do(ctx, d.Write, clusternode.Link())
 	if errors.Is(err, apiwrite.ErrLockTimeout) {
 		return live.Release(15 * time.Second)
@@ -52,6 +61,20 @@ func reconcileNetwork(ctx context.Context, d *live.Deps, raw json.RawMessage) er
 		return nil
 	}
 	return err
+}
+
+// writeDevelopmentIngress is DevelopmentIngressTarget::write(): scripts/dev forwards ports 80 and 443 of the host to this address. Each
+// change of an ingress Node queues the network job.
+func writeDevelopmentIngress(ctx context.Context, d *live.Deps) error {
+	node, err := models.First[models.Node](d.Write.Context(ctx), "id", "is_ingress AND node_cluster_id IS NOT NULL")
+	if err != nil {
+		return err
+	}
+	ip := ""
+	if node != nil {
+		ip = node.IP
+	}
+	return os.WriteFile(filepath.Join(remote.ConfigFromEnv().StorageDir, "app/dev-ingress-target"), []byte(ip), 0o644)
 }
 
 // networkFailed ends the status of a run for all Nodes. The Nodes without the revision get their next try from the schedule.
