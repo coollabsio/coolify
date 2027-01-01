@@ -156,8 +156,10 @@ class CloudflareTunnelService
     {
         $result = instant_remote_process([
             "sh -c 'nohup setsid sh -c \"sleep 2; docker rm -f coolify-cloudflared\" > /dev/null 2>&1 < /dev/null &'",
-        ], $server, false);
+        ], $server, throwError: false);
 
+        // The disable action saves this even when the managed tunnel ID is cleared.
+        $server->settings->cloudflare_connector_cleanup_pending = $result === null;
         if ($result !== null) {
             return null;
         }

@@ -111,6 +111,10 @@ test('disabling a managed tunnel warns when the server does not respond', functi
         ->assertJsonPath('is_cloudflare_tunnel', false)
         ->assertJsonPath('warnings', [cloudflareTunnelDisableWarning()]);
 
+    $this->postJson("/api/v1/servers/{$this->server->uuid}/cloudflare-tunnel/disable")
+        ->assertOk()
+        ->assertJsonPath('warnings', [cloudflareTunnelDisableWarning()]);
+
     expect((bool) $this->server->settings->fresh()->is_cloudflare_tunnel)->toBeFalse()
         ->and($this->server->settings->fresh()->cloudflare_tunnel_id)->toBeNull();
 });
@@ -134,4 +138,25 @@ test('disabling a managed tunnel has no warning when the server responds', funct
         ->assertJsonPath('warnings', []);
 
     expect($this->server->settings->fresh()->cloudflare_tunnel_id)->toBeNull();
+});
+
+test('both disable endpoints retry failed connector removal until SSH succeeds', function () {
+    $url = "/api/v1/servers/{$this->server->uuid}/cloudflare-tunnel";
+    $this->withHeaders(cloudflareTunnelDisableHeaders());
+    $failure = Process::result(errorOutput: 'Permission denied (publickey).', exitCode: 255);
+    Process::fake(['*' => $failure]);
+
+    $this->postJson("$url/disable")->assertOk()
+        ->assertJsonPath('is_cloudflare_tunnel', false)
+        ->assertJsonPath('warnings', [cloudflareTunnelDisableWarning()]);
+    $this->patchJson($url, ['is_cloudflare_tunnel' => false])->assertOk()
+        ->assertJsonPath('warnings', [cloudflareTunnelDisableWarning()]);
+
+    Process::fake(['*' => Process::result(output: '')]);
+    $this->postJson("$url/disable")->assertOk()->assertJsonPath('warnings', []);
+
+    Process::fake(['*' => $failure]);
+    $this->postJson("$url/disable")->assertOk()->assertJsonPath('warnings', []);
+    Process::assertRanTimes(fn ($process) => str_contains(remoteProcessScript($process), 'docker rm -f coolify-cloudflared'), 3);
+    expect($this->server->fresh()->ip)->toBe('198.51.100.5');
 });

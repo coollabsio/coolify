@@ -160,6 +160,7 @@ class ServerSetting extends Model
         'wildcard_domain',
         'is_cloudflare_tunnel',
         'cloudflare_tunnel_id',
+        'cloudflare_connector_cleanup_pending',
         'cloudflare_tunnel_account_id',
         'cloudflare_tunnel_integration_token_id',
         'is_swarm_worker',
@@ -243,6 +244,7 @@ class ServerSetting extends Model
         'delete_unused_volumes' => 'boolean',
         'generate_exact_labels' => 'boolean',
         'is_cloudflare_tunnel' => 'boolean',
+        'cloudflare_connector_cleanup_pending' => 'boolean',
         'is_jump_server' => 'boolean',
         'is_logdrain_axiom_enabled' => 'boolean',
         'is_logdrain_custom_enabled' => 'boolean',
@@ -307,6 +309,7 @@ class ServerSetting extends Model
      * `read:sensitive` or `root` token ability.
      */
     protected $hidden = [
+        'cloudflare_connector_cleanup_pending',
         'is_build_server',
         'sentinel_token',
         'sentinel_custom_url',
