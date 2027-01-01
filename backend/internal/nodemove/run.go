@@ -147,11 +147,6 @@ func runMove(ctx context.Context, s *apiwrite.Service, link nodelink.Link, opera
 	deadline := nowOf(s).Add(timeout - removalReserve)
 	copyDeadline := nowOf(s).Add(timeout - statefulReserve)
 
-	if recovery {
-		if err := checkpoint(ctx, s, operationID, apiwrite.M("fence", "pending")); err != nil {
-			return err
-		}
-	}
 	if stateful {
 		volumeUUIDs := make([]any, len(volumes))
 		for i, volume := range volumes {
@@ -301,6 +296,8 @@ func runMove(ctx context.Context, s *apiwrite.Service, link nodelink.Link, opera
 			}
 		}
 	}
+	// After a recovery the set of the offline source has the workload until this. Sentinel removes the old container when the server comes back
+	// and gets its set.
 	err = s.InTx(ctx, func(u *apiwrite.Unit) error {
 		cluster, err := models.Lock[models.NodeCluster](u.Ctx, *source.NodeClusterID)
 		if err != nil {

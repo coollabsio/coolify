@@ -110,6 +110,12 @@ var changes = map[string]func(context.Context, *apiwrite.Service, int64, *int64)
 }
 
 func action(c *webauth.Context) (*webauth.Response, error) {
+	switch c.Params["action"] {
+	case "move-options":
+		return within(c, c.Params["uuid"], moveOptions)
+	case "move":
+		return moveToServer(c)
+	}
 	change, known := changes[c.Params["action"]]
 	deploys := c.Params["action"] == "deploy"
 	if !known && !deploys {
@@ -202,9 +208,15 @@ func (p *page) layout(update, deploy bool) (inertia.Props, error) {
 			return nil, err
 		}
 	}
+	var move any
+	if update && deploy {
+		if move, err = p.serverMove("", ""); err != nil {
+			return nil, err
+		}
+	}
 	return inertia.P("type", kind, "uuid", p.workload.UUID, "name", p.workload.Name, "kind", p.kindLabel(), "inStack", p.stack != nil, "hasGitSource", hasGit,
 		"menu", inertia.P("label", menuLabel, "starredMenu", starredMenu, "backToStack", backToStack, "groups", menu),
-		"stackMenu", stackMenu, "searchItems", search, "canDeploy", deploy, "canUpdate", update, "live", live, "move", nil,
+		"stackMenu", stackMenu, "searchItems", search, "canDeploy", deploy, "canUpdate", update, "live", live, "move", move,
 		"urls", layoutURLs(p.Context, at)), nil
 }
 

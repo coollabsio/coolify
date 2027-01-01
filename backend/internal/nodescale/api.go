@@ -333,7 +333,7 @@ func Cluster(u *apiwrite.Unit, workload *models.NodeWorkload) (*models.NodeClust
 }
 
 // Architectures is ReadImageArchitectures::forRevision() for the revision: nil means that every
-// Node fits. Call it without an open transaction.
+// Node fits. A page calls it in its transaction, so a registry has only a few seconds to answer.
 func Architectures(ctx context.Context, s *apiwrite.Service, work *models.NodeWorkload, revision *models.NodeWorkloadRevision) ([]string, error) {
 	if revision == nil || phpvalue.OrEmpty(revision.Image) == "" {
 		return nil, nil
@@ -360,7 +360,9 @@ func Architectures(ctx context.Context, s *apiwrite.Service, work *models.NodeWo
 			return strings.Split(value, ","), nil
 		}
 	}
-	found, err := workload.Architectures(ctx, s, []string{image})
+	ask, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	found, err := workload.Architectures(ask, s, []string{image})
 	if err != nil {
 		if cacheErr == nil {
 			_ = cache.Put(ctx, cacheKey, "-", 5*time.Minute)

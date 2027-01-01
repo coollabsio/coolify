@@ -41,7 +41,7 @@ type Request struct {
 	RequesterID *int64
 	// FailoverSourceID is the offline server of an automatic failover (decision 0039). When set,
 	// the move is a recovery move: no source command runs, no volume data is copied, and the old
-	// container is fenced when the server comes back. The workload must have no volume data.
+	// container goes away when the server comes back, because its set no longer has the workload. The workload must have no volume data.
 	FailoverSourceID *int64
 	// KeepVolumes copies the volume data to the target before the target starts. A normal move of
 	// a workload with volume data requires it. False skips volume data and is allowed only when
