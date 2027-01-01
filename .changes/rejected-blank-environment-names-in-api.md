@@ -1,6 +1,6 @@
 ---
 type: fixed
 ---
-Rejected blank environment names in API updates
+Rejected blank `name` values in environment API updates, so invalid requests leave the environment unchanged
 
-- To change only the description, omit the name field.
+- To change only `description`, omit `name`
