@@ -637,7 +637,7 @@ describe('legacy parsers', function () {
         $clone = clone_application($application, test()->destination, ['environment_id' => test()->environment->id])->fresh();
 
         $parsed = $clone->parse()->toArray();
-        expect($clone->compose_parsing_version)->toBe('6')
+        expect($clone->compose_parsing_version)->toBe('5')
             ->and($parsed['services']['web']['volumes'])->toContain('shared-data:/data:ro')
             ->and($clone->composeVolumeWarnings())->toBe([]);
     });

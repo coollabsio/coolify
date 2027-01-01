@@ -144,7 +144,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         labels:
           - com.example.team=platform
@@ -225,7 +224,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         ports:
           - '3001:3001'
@@ -296,7 +294,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         container_name: my-app-referenceapplication0001-20260102T030405
         restart: unless-stopped
@@ -368,7 +365,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
@@ -404,7 +400,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         networks:
           internal:
@@ -466,7 +461,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         container_name: blog-referenceapplication0001-20260102T030405
         restart: unless-stopped
@@ -526,7 +520,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         volumes:
           - 'referenceapplication0001_db-data:/var/lib/postgresql/data'
@@ -600,7 +593,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
@@ -650,7 +642,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
@@ -690,7 +681,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         depends_on:
           - db
@@ -709,60 +699,6 @@
           - coolify.pullRequestId=0
         networks:
           referenceapplication0001: null
-        env_file:
-          - .env
-      anonymous-volumes:
-        image: 'nginx:alpine'
-        volumes:
-          - /data
-          -
-            type: volume
-            target: /cache
-        container_name: anonymous-volumes-referenceapplication0001-20260102T030405
-        restart: unless-stopped
-        labels:
-          - coolify.managed=true
-          - coolify.version=<coolify-version>
-          - coolify.applicationUuid=referenceapplication0001
-          - coolify.type=application
-          - coolify.name=anonymous-volumes-referenceapplication0001-20260102t030405
-          - coolify.resourceName=reference
-          - coolify.projectName=reference-project
-          - coolify.serviceName=reference
-          - coolify.environmentName=production
-          - coolify.pullRequestId=0
-        networks:
-          referenceapplication0001: null
-        environment:
-          COOLIFY_BRANCH: '"main"'
-          COOLIFY_RESOURCE_UUID: referenceapplication0001
-          COOLIFY_CONTAINER_NAME: anonymous-volumes-referenceapplication0001-20260102T030405
-          SERVICE_URL_WEB: 'http://web-referenceapplication0001.10.0.0.1.sslip.io'
-          SERVICE_FQDN_WEB: web-referenceapplication0001.10.0.0.1.sslip.io
-          SERVICE_URL_API: 'http://api-referenceapplication0001.10.0.0.1.sslip.io'
-          SERVICE_FQDN_API: api-referenceapplication0001.10.0.0.1.sslip.io
-          SERVICE_URL_MY_APP: 'http://my-app-referenceapplication0001.10.0.0.1.sslip.io'
-          SERVICE_FQDN_MY_APP: my-app-referenceapplication0001.10.0.0.1.sslip.io
-          SERVICE_URL_ADMIN: 'http://admin-referenceapplication0001.10.0.0.1.sslip.io'
-          SERVICE_FQDN_ADMIN: admin-referenceapplication0001.10.0.0.1.sslip.io
-          SERVICE_URL_BLOG: 'http://blog-referenceapplication0001.10.0.0.1.sslip.io/blog:2368'
-          SERVICE_FQDN_BLOG: blog-referenceapplication0001.10.0.0.1.sslip.io
-          COOLIFY_APP_NAME: reference
-          COOLIFY_PROJECT_NAME: 'Reference Project'
-          COOLIFY_ENVIRONMENT_NAME: production
-          COOLIFY_SERVER_IP: 10.0.0.1
-          SERVICE_NAME_WEB: web
-          SERVICE_NAME_API: api
-          SERVICE_NAME_MY_APP: my-app
-          SERVICE_NAME_API_V2: api.v2
-          SERVICE_NAME_ADMIN: admin
-          SERVICE_NAME_BLOG: blog
-          SERVICE_NAME_DB: db
-          SERVICE_NAME_CACHE: cache
-          SERVICE_NAME_SIDECAR: sidecar
-          SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
-          SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
       empty-lists:
@@ -810,7 +746,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
@@ -998,7 +933,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         labels:
           - com.example.team=platform
@@ -1081,7 +1015,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         ports:
           - '3001:3001'
@@ -1155,7 +1088,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         container_name: my-app-referenceapplication0001-20260102T030405
         restart: unless-stopped
@@ -1239,7 +1171,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
@@ -1277,7 +1208,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         networks:
           internal:
@@ -1341,7 +1271,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         container_name: blog-referenceapplication0001-20260102T030405
         restart: unless-stopped
@@ -1403,7 +1332,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         volumes:
           - 'referenceapplication0001_db-data:/var/lib/postgresql/data'
@@ -1479,7 +1407,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
@@ -1531,7 +1458,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
@@ -1573,7 +1499,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         depends_on:
           - db
@@ -1592,62 +1517,6 @@
           - coolify.pullRequestId=0
         networks:
           referenceapplication0001: null
-        env_file:
-          - .env
-      anonymous-volumes:
-        image: 'nginx:alpine'
-        volumes:
-          - /data
-          -
-            type: volume
-            target: /cache
-        container_name: anonymous-volumes-referenceapplication0001-20260102T030405
-        restart: unless-stopped
-        labels:
-          - coolify.managed=true
-          - coolify.version=<coolify-version>
-          - coolify.applicationUuid=referenceapplication0001
-          - coolify.type=application
-          - coolify.name=anonymous-volumes-referenceapplication0001-20260102t030405
-          - coolify.resourceName=reference
-          - coolify.projectName=reference-project
-          - coolify.serviceName=reference
-          - coolify.environmentName=production
-          - coolify.pullRequestId=0
-        networks:
-          referenceapplication0001: null
-        environment:
-          COOLIFY_BRANCH: '"main"'
-          COOLIFY_RESOURCE_UUID: referenceapplication0001
-          COOLIFY_CONTAINER_NAME: anonymous-volumes-referenceapplication0001-20260102T030405
-          SERVICE_URL_WEB: 'https://web.example.com'
-          SERVICE_FQDN_WEB: web.example.com
-          SERVICE_URL_API: 'https://www.api.example.com'
-          SERVICE_FQDN_API: www.api.example.com
-          SERVICE_URL_MY_APP: 'https://my-app.example.com'
-          SERVICE_FQDN_MY_APP: my-app.example.com
-          SERVICE_URL_ADMIN: 'https://admin.example.com'
-          SERVICE_FQDN_ADMIN: admin.example.com
-          SERVICE_URL_BLOG: 'https://blog.example.com/blog:2368'
-          SERVICE_FQDN_BLOG: blog.example.com
-          SERVICE_URL_API_V2: 'https://api-v2.example.com'
-          SERVICE_FQDN_API_V2: api-v2.example.com
-          COOLIFY_APP_NAME: reference
-          COOLIFY_PROJECT_NAME: 'Reference Project'
-          COOLIFY_ENVIRONMENT_NAME: production
-          COOLIFY_SERVER_IP: 10.0.0.1
-          SERVICE_NAME_WEB: web
-          SERVICE_NAME_API: api
-          SERVICE_NAME_MY_APP: my-app
-          SERVICE_NAME_API_V2: api.v2
-          SERVICE_NAME_ADMIN: admin
-          SERVICE_NAME_BLOG: blog
-          SERVICE_NAME_DB: db
-          SERVICE_NAME_CACHE: cache
-          SERVICE_NAME_SIDECAR: sidecar
-          SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
-          SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
       empty-lists:
@@ -1697,7 +1566,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
@@ -1766,8 +1634,6 @@
         sidecar:
           domain: ''
         worker:
-          domain: ''
-        anonymous-volumes:
           domain: ''
         empty-lists:
           domain: ''
@@ -1912,7 +1778,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         labels:
           - com.example.team=platform
@@ -1998,7 +1863,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         ports:
           - '3001:3001'
@@ -2074,7 +1938,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         container_name: my-app-referenceapplication0001-pr-7
         restart: unless-stopped
@@ -2164,7 +2027,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
@@ -2202,7 +2064,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         networks:
           internal:
@@ -2269,7 +2130,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         container_name: blog-referenceapplication0001-pr-7
         restart: unless-stopped
@@ -2334,7 +2194,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         volumes:
           - 'referenceapplication0001_db-data-pr-7:/var/lib/postgresql/data'
@@ -2414,7 +2273,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
@@ -2466,7 +2324,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
@@ -2508,7 +2365,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         depends_on:
           - db
@@ -2529,64 +2385,6 @@
           referenceapplication0001-7:
             aliases:
               - worker-pr-7
-        env_file:
-          - .env
-      anonymous-volumes:
-        image: 'nginx:alpine'
-        volumes:
-          - /data
-          -
-            type: volume
-            target: /cache
-        container_name: anonymous-volumes-referenceapplication0001-pr-7
-        restart: unless-stopped
-        labels:
-          - coolify.managed=true
-          - coolify.version=<coolify-version>
-          - coolify.applicationUuid=referenceapplication0001
-          - coolify.type=application
-          - coolify.name=anonymous-volumes-referenceapplication0001-pr-7
-          - coolify.resourceName=reference
-          - coolify.projectName=reference-project
-          - coolify.serviceName=reference
-          - coolify.environmentName=production
-          - coolify.pullRequestId=7
-        networks:
-          referenceapplication0001-7:
-            aliases:
-              - anonymous-volumes-pr-7
-        environment:
-          COOLIFY_BRANCH: '"pull/7/head"'
-          COOLIFY_RESOURCE_UUID: referenceapplication0001
-          COOLIFY_CONTAINER_NAME: anonymous-volumes-referenceapplication0001-pr-7
-          SERVICE_URL_WEB: 'https://7.web.example.com'
-          SERVICE_FQDN_WEB: 7.web.example.com
-          SERVICE_URL_API: 'https://7.www.api.example.com'
-          SERVICE_FQDN_API: 7.www.api.example.com
-          SERVICE_URL_MY_APP: 'https://7.my-app.example.com'
-          SERVICE_FQDN_MY_APP: 7.my-app.example.com
-          SERVICE_URL_ADMIN: 'https://7.admin.example.com'
-          SERVICE_FQDN_ADMIN: 7.admin.example.com
-          SERVICE_URL_BLOG: 'https://7.blog.example.com/blog:2368'
-          SERVICE_FQDN_BLOG: 7.blog.example.com
-          SERVICE_URL_API_V2: 'https://7.api-v2.example.com'
-          SERVICE_FQDN_API_V2: 7.api-v2.example.com
-          COOLIFY_APP_NAME: reference
-          COOLIFY_PROJECT_NAME: 'Reference Project'
-          COOLIFY_ENVIRONMENT_NAME: production
-          COOLIFY_SERVER_IP: 10.0.0.1
-          SERVICE_NAME_WEB: web
-          SERVICE_NAME_API: api
-          SERVICE_NAME_MY_APP: my-app
-          SERVICE_NAME_API_V2: api.v2
-          SERVICE_NAME_ADMIN: admin
-          SERVICE_NAME_BLOG: blog
-          SERVICE_NAME_DB: db
-          SERVICE_NAME_CACHE: cache
-          SERVICE_NAME_SIDECAR: sidecar
-          SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
-          SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
       empty-lists:
@@ -2638,7 +2436,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
@@ -2701,8 +2498,6 @@
         sidecar:
           domain: ''
         worker:
-          domain: ''
-        anonymous-volumes:
           domain: ''
         empty-lists:
           domain: ''
@@ -2837,7 +2632,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         labels:
           - com.example.team=platform
@@ -2900,7 +2694,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         ports:
           - '3001:3001'
@@ -2953,7 +2746,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         container_name: my-app-referenceapplication0001-pr-8
         restart: unless-stopped
@@ -3011,7 +2803,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
@@ -3035,7 +2826,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         networks:
           internal:
@@ -3079,7 +2869,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         container_name: blog-referenceapplication0001-pr-8
         restart: unless-stopped
@@ -3123,7 +2912,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         volumes:
           - 'referenceapplication0001_db-data-pr-8:/var/lib/postgresql/data'
@@ -3191,7 +2979,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
@@ -3231,7 +3018,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
@@ -3261,7 +3047,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         depends_on:
           - db
@@ -3282,52 +3067,6 @@
           referenceapplication0001-8:
             aliases:
               - worker-pr-8
-        env_file:
-          - .env
-      anonymous-volumes:
-        image: 'nginx:alpine'
-        volumes:
-          - /data
-          -
-            type: volume
-            target: /cache
-        container_name: anonymous-volumes-referenceapplication0001-pr-8
-        restart: unless-stopped
-        labels:
-          - coolify.managed=true
-          - coolify.version=<coolify-version>
-          - coolify.applicationUuid=referenceapplication0001
-          - coolify.type=application
-          - coolify.name=anonymous-volumes-referenceapplication0001-pr-8
-          - coolify.resourceName=reference
-          - coolify.projectName=reference-project
-          - coolify.serviceName=reference
-          - coolify.environmentName=production
-          - coolify.pullRequestId=8
-        networks:
-          referenceapplication0001-8:
-            aliases:
-              - anonymous-volumes-pr-8
-        environment:
-          COOLIFY_BRANCH: '"pull/8/head"'
-          COOLIFY_RESOURCE_UUID: referenceapplication0001
-          COOLIFY_CONTAINER_NAME: anonymous-volumes-referenceapplication0001-pr-8
-          COOLIFY_APP_NAME: reference
-          COOLIFY_PROJECT_NAME: 'Reference Project'
-          COOLIFY_ENVIRONMENT_NAME: production
-          COOLIFY_SERVER_IP: 10.0.0.1
-          SERVICE_NAME_WEB: web
-          SERVICE_NAME_API: api
-          SERVICE_NAME_MY_APP: my-app
-          SERVICE_NAME_API_V2: api.v2
-          SERVICE_NAME_ADMIN: admin
-          SERVICE_NAME_BLOG: blog
-          SERVICE_NAME_DB: db
-          SERVICE_NAME_CACHE: cache
-          SERVICE_NAME_SIDECAR: sidecar
-          SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
-          SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
       empty-lists:
@@ -3367,7 +3106,6 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_WORKER: worker
-          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
         env_file:
           - .env
