@@ -76,11 +76,16 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	changed := slices.Contains(service.Dirty(), "docker_compose_raw")
+	var store *composestore.Service
 	err = c.InTransaction(func() error {
 		if err := c.Save(service.Record); err != nil {
 			return err
 		}
-		if _, err := composestore.ParseService(c.Unit, service.Record); err != nil || !changed {
+		store, err = composestore.LoadService(c.Unit, service.Record)
+		if err != nil {
+			return err
+		}
+		if _, err := store.ParseRows(); err != nil || !changed {
 			return err
 		}
 		parsed, err := models.Of[models.Service](service.Record)
@@ -97,7 +102,10 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	if refused != nil {
-		return nil, apiwrite.Fail(refused.reply())
+		if err := c.Restart(); err != nil {
+			return nil, err
+		}
+		return apiwrite.JSON(refused.reply())
 	}
 	if err := records.QueueChanges(hostnames); err != nil {
 		return nil, err
@@ -107,6 +115,10 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	fields := slices.DeleteFunc(slices.Clone(updateFields), func(field string) bool { return !in.Has(field) })
 	if err := audit(c, "updated", service.Record, "changed_fields", fields); err != nil {
+		return nil, err
+	}
+	// A rollback cannot undo a write on the server.
+	if err := store.SaveLegacyFiles(); err != nil {
 		return nil, err
 	}
 	return reply(c, 200, service.Record)
