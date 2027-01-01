@@ -4,27 +4,24 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-
-	"app/internal/phpvalue"
 )
 
 var digest = regexp.MustCompile(`(?i)^(.+)@sha256:([a-f0-9]{64})\n?$`)
 
 var sha256Hash = regexp.MustCompile(`(?i)^[a-f0-9]{64}\n?$`)
 
-var leadingInt = regexp.MustCompile(`^[ \t\n\r\v\f]*[+-]?[0-9]+`)
+var exposeInstruction = regexp.MustCompile(`(?im)^[ \t]*EXPOSE[ \t]+(\S+)`)
+
+var leadingInt = regexp.MustCompile(`^[+-]?[0-9]+`)
 
 // ExposedPort is get_port_from_dockerfile(), or "80" for a Dockerfile without EXPOSE.
 func ExposedPort(dockerfile string) string {
-	for line := range strings.SplitSeq(dockerfile, "\n") {
-		line = phpvalue.Trim(line)
-		if !strings.HasPrefix(line, "EXPOSE") {
-			continue
-		}
-		port, _ := strconv.Atoi(phpvalue.Trim(leadingInt.FindString(phpvalue.Trim(strings.ReplaceAll(line, "EXPOSE", "")))))
-		return strconv.Itoa(port)
+	match := exposeInstruction.FindStringSubmatch(dockerfile)
+	if match == nil {
+		return "80"
 	}
-	return "80"
+	port, _ := strconv.Atoi(leadingInt.FindString(match[1]))
+	return strconv.Itoa(port)
 }
 
 // SplitImage is DockerImageParser: the name with its registry and the tag. The
