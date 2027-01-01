@@ -95,6 +95,20 @@ class GitOAuthSourceController extends Controller
         return response()->json(['redirectUri' => $redirectUri]);
     }
 
+    public function reconnect(string $gitlab_app_uuid): JsonResponse
+    {
+        $source = $this->source('gitlab', $gitlab_app_uuid);
+        $this->authorize('update', $source);
+
+        return response()->json(['redirect' => gitlabAuthorizationUrl(
+            $source->html_url,
+            $source->client_id,
+            $source->redirect_uri,
+            GitlabApp::CLONE_SCOPE,
+            GitSourceSetupState::gitlab($source, GitlabApp::CLONE_SCOPE, renewMainToken: true),
+        )]);
+    }
+
     /**
      * Livewire testConnection().
      */
@@ -195,6 +209,7 @@ class GitOAuthSourceController extends Controller
                 'uuid' => $source->uuid,
                 'name' => (string) $source->name,
                 'isConnected' => $source->isConnected(),
+                'hasCloneToken' => $source instanceof GitlabApp && $source->hasCloneToken(),
                 'hasClientSecret' => filled($source->client_secret),
             ],
             'form' => $form,
@@ -241,6 +256,7 @@ class GitOAuthSourceController extends Controller
                 'save' => route("source.{$kind}.save", $parameters, absolute: false),
                 'systemWide' => route("source.{$kind}.system-wide", $parameters, absolute: false),
                 'redirectUri' => route("source.{$kind}.redirect-uri", $parameters, absolute: false),
+                'reconnect' => $kind === 'gitlab' ? route('source.gitlab.reconnect', $parameters, absolute: false) : null,
                 'testConnection' => route("source.{$kind}.test-connection", $parameters, absolute: false),
                 'delete' => route("source.{$kind}.delete", $parameters, absolute: false),
             ],

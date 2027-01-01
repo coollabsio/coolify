@@ -232,6 +232,9 @@
     "('gitea') / ('granted')": {"refused":true},
     "('gitlab') / ('granted')": {"refused":true}
   },
+  "account  sources >  account source > it reconnects GitLab with the saved settings": {
+    "('member')": {"refused":true}
+  },
   "account  sources >  account source > it shows": {
     "('gitea') / dataset \"foreign\"": {"refused":true},
     "('gitlab') / dataset \"foreign\"": {"refused":true}

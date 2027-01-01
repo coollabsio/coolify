@@ -2,6 +2,7 @@ package sources
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -14,6 +15,49 @@ import (
 	"app/internal/webauth"
 	"app/internal/webshell"
 )
+
+const (
+	cloneScope = "read_repository"
+	apiScope   = "read_api"
+)
+
+func (p provider) oauthState(c *webauth.Context, id int64, scope string, renew bool) (string, error) {
+	fields := []any{p.kind + "_app_id", id, "team_id", c.Team.ID, "user_id", c.User.ID}
+	if p.kind == "gitlab" {
+		fields = append(fields, "scope", scope, "renew_main_token", renew)
+	}
+	return setupState(c, p.kind+"-app-oauth-state", fields...)
+}
+
+// gitlabAuthorizationURL uses the saved settings that the callback uses to exchange the code.
+func gitlabAuthorizationURL(c *webauth.Context, source *apiwrite.Record, scope string, renew bool) (string, error) {
+	state, err := Gitlab.oauthState(c, source.ID(), scope, renew)
+	if err != nil {
+		return "", err
+	}
+	query := url.Values{"response_type": {"code"}, "scope": {scope}, "state": {state}}
+	for _, field := range []string{"client_id", "redirect_uri"} {
+		if source.Get(field) != nil {
+			query.Set(field, source.Text(field))
+		}
+	}
+	return strings.TrimRight(source.Text("html_url"), "/") + "/oauth/authorize?" + strings.ReplaceAll(query.Encode(), "~", "%7E"), nil
+}
+
+func (p provider) Reconnect(c *webauth.Context) (*webauth.Response, error) {
+	var source *apiwrite.Record
+	if err := p.change(c, func(_ *apiwrite.Unit, saved *apiwrite.Record) error {
+		source = saved
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	address, err := gitlabAuthorizationURL(c, source, cloneScope, true)
+	if err != nil {
+		return nil, err
+	}
+	return c.JSON(http.StatusOK, inertia.P("redirect", address))
+}
 
 func (p provider) callback() string { return "/webhooks/source/" + p.kind + "/redirect" }
 
@@ -78,7 +122,13 @@ func (p provider) Show(c *webauth.Context) (*webauth.Response, error) {
 		}
 		form = append(form, inertia.P("webhookSecret", hookToken, "organization", source.Get("organization"))...)
 	}
-	state, err := setupState(c, p.kind+"-app-oauth-state", p.kind+"_app_id", source.ID(), "team_id", c.Team.ID)
+	var reconnect any
+	hasClone := false
+	if p.kind == "gitlab" {
+		reconnect = p.path(c, "reconnect", uuid)
+		hasClone = apiwrite.Filled(source.Get("clone_access_token")) && apiwrite.Filled(source.Get("clone_refresh_token"))
+	}
+	state, err := p.oauthState(c, source.ID(), cloneScope, false)
 	if err != nil {
 		return nil, err
 	}
@@ -105,13 +155,13 @@ func (p provider) Show(c *webauth.Context) (*webauth.Response, error) {
 		}
 	}
 	return c.Render("Source/GitOAuth", inertia.P("title", title+" | Sources | Coolify", "kind", p.kind,
-		"source", inertia.P("uuid", uuid, "name", source.Text("name"), "isConnected", oauthConnected(source), "hasClientSecret", apiwrite.Filled(source.Get("client_secret"))),
+		"source", inertia.P("uuid", uuid, "name", source.Text("name"), "isConnected", oauthConnected(source), "hasCloneToken", hasClone, "hasClientSecret", apiwrite.Filled(source.Get("client_secret"))),
 		"form", form, "endpoint", inertia.P("webhook_endpoint", endpoint, "use_custom_webhook_endpoint", custom != "", "custom_webhook_endpoint", custom),
 		"endpointOptions", endpointOptions(choices), "redirectUri", p.redirectURI(apiwrite.Input{Map: selected}), "oauthState", state,
 		"can", inertia.P("view", true, "update", updates, "delete", updates, "makeSystemWide", c.User.InstanceAdmin()), "isCloud", c.Cloud(), "showEndpointChoice", choosesEndpoint(c),
 		"privateKeys", keys, "applications", applications,
 		"urls", inertia.P("save", p.path(c, "save", uuid), "systemWide", p.path(c, "system-wide", uuid), "redirectUri", p.path(c, "redirect-uri", uuid),
-			"testConnection", p.path(c, "test-connection", uuid), "delete", p.path(c, "delete", uuid))))
+			"reconnect", reconnect, "testConnection", p.path(c, "test-connection", uuid), "delete", p.path(c, "delete", uuid))))
 }
 
 func (p provider) Update(c *webauth.Context) (*webauth.Response, error) {

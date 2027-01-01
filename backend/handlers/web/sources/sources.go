@@ -331,7 +331,6 @@ func setupState(c *webauth.Context, prefix string, fields ...any) (string, error
 	for i := 0; i < len(fields); i += 2 {
 		entry.Set(fields[i].(string), phpserialize.From(fields[i+1]))
 	}
-	entry.Set("user_id", phpserialize.From(c.User.ID))
 	return state, c.App.Redis.Set(c, stateKey(c, prefix, state), entry.ForCache(), time.Hour).Err()
 }
 
@@ -340,7 +339,7 @@ func stateKey(c *webauth.Context, prefix, state string) string {
 }
 
 func githubState(c *webauth.Context, app *models.GithubApp, action string) (string, error) {
-	return setupState(c, "github-app-setup-state", "action", action, "github_app_id", app.ID, "team_id", app.TeamID)
+	return setupState(c, "github-app-setup-state", "action", action, "github_app_id", app.ID, "team_id", app.TeamID, "user_id", c.User.ID)
 }
 
 // endpoints are the addresses at which a provider can reach this instance.

@@ -470,7 +470,9 @@ func (e *exporter) gitlabApp(app *models.GitlabApp) *apiwrite.Map {
 		"custom_port", app.CustomPort, "custom_user", app.CustomUser, "is_system_wide", false, "is_public", app.IsPublic,
 		"app_id", app.AppID, "app_secret", e.open(app.AppSecret, "app_secret", owner), "oauth_id", app.OAuthID, "client_id", app.ClientID,
 		"client_secret", e.open(app.ClientSecret, "client_secret", owner), "access_token", e.open(app.AccessToken, "access_token", owner),
-		"refresh_token", e.open(app.RefreshToken, "refresh_token", owner), "expires_at", app.ExpiresAt, "redirect_uri", app.RedirectUri,
+		"refresh_token", e.open(app.RefreshToken, "refresh_token", owner), "expires_at", app.ExpiresAt,
+		"clone_access_token", e.open(app.CloneAccessToken, "clone_access_token", owner), "clone_refresh_token", e.open(app.CloneRefreshToken, "clone_refresh_token", owner),
+		"clone_expires_at", app.CloneExpiresAt, "redirect_uri", app.RedirectUri,
 		"group_name", app.GroupName, "public_key", app.PublicKey, "webhook_token", apiwrite.GitlabWebhookToken(e.Unit, phpvalue.Plain(app.WebhookToken)),
 		"deploy_key_id", app.DeployKeyID, "private_key_uuid", uuidOf[models.PrivateKey](e, app.PrivateKeyID), "webhook_url_hint", "/webhooks/source/gitlab/events")
 }

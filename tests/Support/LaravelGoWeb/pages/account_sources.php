@@ -306,6 +306,21 @@ describe('account source', function () {
         'key used elsewhere' => ['github', 'owner', fn () => DB::table('servers')->where('name', 'node 2')->update(['private_key_id' => DB::table('private_keys')->where('name', 'Git key')->value('id')])],
     ]);
 
+    it('reconnects GitLab with the saved settings', function (string $user) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($user) {
+            $browser->random(['redirect']);
+            $page = sourceApp($lab, 'gitlab', sourceConnected('gitlab', ['redirect_uri' => 'https://coolify.example.com/callback']));
+            $browser->login($user);
+            $reply = $browser->post("$page/reconnect", ['clientId' => 'unsaved', 'htmlUrl' => 'https://other.example.com'], ACCOUNT_JSON);
+            if ($user === 'owner') {
+                $url = json_decode($reply->body)->redirect;
+                parse_str(parse_url($url, PHP_URL_QUERY), $query);
+                sourceState($browser, 'gitlab-app-oauth-state', $query['state']);
+                $browser->log[] = ['authorization' => str_replace($query['state'], 'state', $url)];
+            }
+        });
+    })->with(['owner', 'member']);
+
     it('shows', function (string $kind, Closure $attributes, string $user = 'owner', ?Closure $prepare = null) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($kind, $attributes, $user, $prepare) {
             $browser->random(['oauthState']);

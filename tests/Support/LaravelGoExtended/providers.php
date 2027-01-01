@@ -21,6 +21,7 @@ return static function (object $f, Closure $get): void {
         if ($model === GitlabApp::class) {
             unset($private['webhook_secret']);
             $private['webhook_token'] = Str::random();
+            $private += ['clone_access_token' => Str::random(), 'clone_refresh_token' => Str::random()];
         }
         $data = [
             'api_url' => 'https://git.example.test/api',

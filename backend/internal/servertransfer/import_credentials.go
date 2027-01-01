@@ -183,7 +183,8 @@ func (i *importer) githubApp(payload *apiwrite.Map) *apiwrite.Record {
 func (i *importer) gitlabApp(payload *apiwrite.Map) *apiwrite.Record {
 	return i.credential("gitlab_app", payload, func() *apiwrite.Map {
 		values := fields(payload, "organization", "api_url", "html_url", "custom_port", "custom_user", "app_id", "app_secret", "oauth_id", "client_id",
-			"client_secret", "access_token", "refresh_token", "expires_at", "redirect_uri", "group_name", "public_key", "webhook_token", "deploy_key_id")
+			"client_secret", "access_token", "refresh_token", "expires_at", "clone_access_token", "clone_refresh_token", "clone_expires_at",
+			"redirect_uri", "group_name", "public_key", "webhook_token", "deploy_key_id")
 		values.Set("private_key_id", i.keyID(payload))
 		values.Set("name", or(payload.Get("name"), "Imported GitLab App"))
 		values.Set("is_system_wide", false)

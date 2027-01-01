@@ -26,9 +26,9 @@ const github = `SELECT row_to_json(v), CASE WHEN $2 AND a.team_id=$1 THEN
 
 const gitlab = `SELECT row_to_json(v), CASE WHEN $2 AND a.team_id=$1 THEN
  json_build_object('client_secret',a.client_secret,'webhook_token',a.webhook_token,
- 'access_token',a.access_token,'refresh_token',a.refresh_token) END
+ 'access_token',a.access_token,'refresh_token',a.refresh_token,'clone_access_token',a.clone_access_token,'clone_refresh_token',a.clone_refresh_token) END
  FROM gitlab_apps a CROSS JOIN LATERAL (SELECT ` + gitFields + `,
- a.app_id,a.oauth_id,a.expires_at,a.redirect_uri,a.group_name,a.public_key,a.deploy_key_id) v` + gitFilter
+ a.app_id,a.oauth_id,a.expires_at,a.clone_expires_at,a.redirect_uri,a.group_name,a.public_key,a.deploy_key_id) v` + gitFilter
 
 // GiteaApp::isConnected needs the decrypted values even on an ordinary read.
 // Keep them separate from the public projection and explicitly gate disclosure.

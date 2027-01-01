@@ -26,12 +26,19 @@ type OAuth struct {
 	Public       bool
 	SystemWide   bool
 
-	accessToken, refreshToken, clientID, clientSecret, redirectURI sql.NullString
-	expiresAt                                                      sql.NullInt64
+	clientID, clientSecret, redirectURI sql.NullString
+	main, clone                         oauthToken
+}
+
+type oauthToken struct {
+	accessToken, refreshToken sql.NullString
+	expiresAt                 sql.NullInt64
 }
 
 // Connected is isConnected().
-func (s *OAuth) Connected() bool { return s.accessToken.String != "" && s.refreshToken.String != "" }
+func (s *OAuth) Connected() bool {
+	return s.main.accessToken.String != "" && s.main.refreshToken.String != ""
+}
 
 // APIBase is apiUrlBase().
 func (s *OAuth) APIBase() string {
@@ -72,10 +79,14 @@ func (c *Client) Gitea(ctx context.Context, id int64) (*OAuth, error) {
 func (c *Client) oauth(ctx context.Context, kind string, id int64) (*OAuth, error) {
 	s := &OAuth{Kind: kind, ID: id}
 	var organization sql.NullString
+	cloneColumns := "NULL,NULL,NULL"
+	if kind == "gitlab" {
+		cloneColumns = "clone_access_token,clone_refresh_token,clone_expires_at"
+	}
 	err := c.DB.QueryRowContext(ctx, `SELECT team_id,uuid,name,api_url,html_url,organization,private_key_id,is_public,is_system_wide,
-	 access_token,refresh_token,client_id,client_secret,redirect_uri,expires_at FROM `+kind+`_apps WHERE id=$1`, id).
+	 access_token,refresh_token,client_id,client_secret,redirect_uri,expires_at,`+cloneColumns+` FROM `+kind+`_apps WHERE id=$1`, id).
 		Scan(&s.TeamID, &s.UUID, &s.Name, &s.APIURL, &s.HTMLURL, &organization, &s.PrivateKeyID, &s.Public, &s.SystemWide,
-			&s.accessToken, &s.refreshToken, &s.clientID, &s.clientSecret, &s.redirectURI, &s.expiresAt)
+			&s.main.accessToken, &s.main.refreshToken, &s.clientID, &s.clientSecret, &s.redirectURI, &s.main.expiresAt, &s.clone.accessToken, &s.clone.refreshToken, &s.clone.expiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errNoSource
 	}
@@ -83,7 +94,7 @@ func (c *Client) oauth(ctx context.Context, kind string, id int64) (*OAuth, erro
 		return nil, err
 	}
 	s.Organization = organization.String
-	return s, c.decrypt(&s.accessToken, &s.refreshToken, &s.clientSecret)
+	return s, c.decrypt(&s.main.accessToken, &s.main.refreshToken, &s.clone.accessToken, &s.clone.refreshToken, &s.clientSecret)
 }
 
 type provider struct{ label, connect, path, timeout string }
@@ -93,30 +104,37 @@ var providers = map[string]provider{
 	"gitea":  {"Gitea", "Gitea / Forgejo source has no refresh token. Please reconnect the Gitea / Forgejo App.", "/login/oauth/access_token", "Gitea token refresh timed out. Please try again."},
 }
 
-func (c *Client) fresh(s *OAuth) bool {
-	return s.expiresAt.Int64 != 0 && s.expiresAt.Int64 > c.Now().Unix()+60
+func (c *Client) fresh(token *oauthToken) bool {
+	return token.expiresAt.Int64 != 0 && token.expiresAt.Int64 > c.Now().Unix()+60
 }
 
 // savedToken never returns an empty token, because a request without a token would then look allowed.
-func (s *OAuth) savedToken() (string, error) {
-	if s.accessToken.String == "" {
+func (token *oauthToken) savedToken() (string, error) {
+	if token.accessToken.String == "" {
 		return "", errors.New("The git source has no access token.")
 	}
-	return s.accessToken.String, nil
+	return token.accessToken.String, nil
 }
 
 // AccessToken is generateGitlabCloneToken() and generateGiteaCloneToken(): a token
 // that is valid for one more minute. The provider accepts a refresh token once, so
 // PHP and Go take the same lock before they use it.
 func (c *Client) AccessToken(ctx context.Context, s *OAuth) (string, error) {
+	if s.Kind == "gitlab" && apiwrite.Filled(s.clone.accessToken.String) && apiwrite.Filled(s.clone.refreshToken.String) {
+		return c.token(ctx, s, &s.clone, "clone_")
+	}
+	return c.token(ctx, s, &s.main, "")
+}
+
+func (c *Client) token(ctx context.Context, s *OAuth, token *oauthToken, prefix string) (string, error) {
 	p := providers[s.Kind]
-	if s.refreshToken.String == "" {
+	if token.refreshToken.String == "" {
 		return "", errors.New(p.connect)
 	}
-	if c.fresh(s) {
-		return s.savedToken()
+	if c.fresh(token) {
+		return token.savedToken()
 	}
-	key := s.Kind + "_token_refresh_" + apiwrite.String(s.ID)
+	key := s.Kind + "_" + prefix + "token_refresh_" + apiwrite.String(s.ID)
 	deadline := time.Now().Add(20 * time.Second)
 	var release func()
 	for {
@@ -145,18 +163,18 @@ func (c *Client) AccessToken(ctx context.Context, s *OAuth) (string, error) {
 		return "", err
 	}
 	*s = *current
-	if c.fresh(s) {
-		return s.savedToken()
+	if c.fresh(token) {
+		return token.savedToken()
 	}
 	if release == nil {
 		return "", errors.New(p.timeout)
 	}
-	return c.refresh(ctx, s, p)
+	return c.refresh(ctx, s, p, token, prefix)
 }
 
-func (c *Client) refresh(ctx context.Context, s *OAuth, p provider) (string, error) {
+func (c *Client) refresh(ctx context.Context, s *OAuth, p provider, token *oauthToken, prefix string) (string, error) {
 	form := url.Values{"grant_type": {"refresh_token"}}
-	fields := map[string]sql.NullString{"client_id": s.clientID, "client_secret": s.clientSecret, "refresh_token": s.refreshToken}
+	fields := map[string]sql.NullString{"client_id": s.clientID, "client_secret": s.clientSecret, "refresh_token": token.refreshToken}
 	if s.Kind == "gitlab" {
 		fields["redirect_uri"] = s.redirectURI
 	}
@@ -184,7 +202,7 @@ func (c *Client) refresh(ctx context.Context, s *OAuth, p provider) (string, err
 		if s.Kind == "gitlab" {
 			return "", errors.New("GitLab did not return a refresh token.")
 		}
-		next = s.refreshToken.String
+		next = token.refreshToken.String
 	}
 	lifetime := lifetimes[s.Kind]
 	if value := field(body, "expires_in", nil); value != nil {
@@ -196,7 +214,7 @@ func (c *Client) refresh(ctx context.Context, s *OAuth, p provider) (string, err
 		if err != nil || record == nil {
 			return err
 		}
-		if err := record.Fill(apiwrite.M("access_token", access, "refresh_token", next, "expires_at", expires)); err != nil {
+		if err := record.Fill(apiwrite.M(prefix+"access_token", access, prefix+"refresh_token", next, prefix+"expires_at", expires)); err != nil {
 			return err
 		}
 		return u.Save(record)
@@ -204,8 +222,8 @@ func (c *Client) refresh(ctx context.Context, s *OAuth, p provider) (string, err
 	if err != nil {
 		return "", err
 	}
-	s.accessToken, s.refreshToken = sql.NullString{String: access, Valid: true}, sql.NullString{String: next, Valid: true}
-	s.expiresAt = sql.NullInt64{Int64: expires, Valid: true}
+	token.accessToken, token.refreshToken = sql.NullString{String: access, Valid: true}, sql.NullString{String: next, Valid: true}
+	token.expiresAt = sql.NullInt64{Int64: expires, Valid: true}
 	return access, nil
 }
 
@@ -215,7 +233,7 @@ func (c *Client) OAuthGet(ctx context.Context, s *OAuth, endpoint string, query 
 }
 
 func (c *Client) oauthDo(ctx context.Context, s *OAuth, method, endpoint string, query url.Values, data any) (*outbound.Response, error) {
-	token, err := c.AccessToken(ctx, s)
+	token, err := c.token(ctx, s, &s.main, "")
 	if err != nil {
 		return nil, err
 	}

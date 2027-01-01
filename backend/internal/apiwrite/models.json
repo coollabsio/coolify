@@ -639,12 +639,16 @@
             "app_secret",
             "client_secret",
             "access_token",
-            "refresh_token"
+            "refresh_token",
+            "clone_access_token",
+            "clone_refresh_token"
         ],
         "casts": {
             "access_token": "encrypted",
             "app_secret": "encrypted",
             "client_secret": "encrypted",
+            "clone_access_token": "encrypted",
+            "clone_refresh_token": "encrypted",
             "is_public": "boolean",
             "is_system_wide": "boolean",
             "refresh_token": "encrypted"

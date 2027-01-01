@@ -1568,6 +1568,17 @@ operations:
       member_other_session: 404
       other_team: 404
       guest: login
+  - operation: POST /source/gitlab/{gitlab_source}/reconnect
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
   - operation: POST /source/gitea/{gitea_source}/test-connection
     expect:
       owner: allow
