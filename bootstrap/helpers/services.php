@@ -130,7 +130,7 @@ function resource_logo(Model $resource): ?array
         'redis' => $resourceLogo('redis'),
         'keydb' => $resourceLogo('keydb', true),
         'dragonfly' => $resourceLogo('dragonfly', true),
-        'clickhouse' => $resourceLogo('clickhouse'),
+        'clickhouse' => $resourceLogo('clickhouse', true),
         'sqlite' => $resourceLogo('sqlite', true),
         default => null,
     };

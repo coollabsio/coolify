@@ -148,7 +148,7 @@ export function logoOf(n) {
     case 'image': return resourceLogo('docker-image');
     case 'dockerfile': return resourceLogo('dockerfile');
     case 'service': return d.mode === 'compose' ? resourceLogo('docker-compose') : (d.type ? serviceLogo(d.type) : null);
-    case 'database': return d.engine ? resourceLogo(DATABASE_LOGOS[d.engine] ?? d.engine, ['keydb', 'dragonfly', 'sqlite'].includes(d.engine)) : null;
+    case 'database': return d.engine ? resourceLogo(DATABASE_LOGOS[d.engine] ?? d.engine, ['keydb', 'dragonfly', 'clickhouse', 'sqlite'].includes(d.engine)) : null;
     default: return null;
   }
 }

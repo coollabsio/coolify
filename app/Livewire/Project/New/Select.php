@@ -272,6 +272,7 @@ class Select extends Component
                 'name' => 'ClickHouse',
                 'description' => 'A column-oriented database for real-time analytics.',
                 'logo' => resource_logo_url('clickhouse'),
+                'logoDark' => resource_logo_url('clickhouse-dark'),
             ],
             [
                 'id' => 'sqlite',

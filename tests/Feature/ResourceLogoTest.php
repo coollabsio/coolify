@@ -4,6 +4,7 @@ use App\Models\Application;
 use App\Models\GithubApp;
 use App\Models\GitlabApp;
 use App\Models\Service;
+use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneKeydb;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneSqlite;
@@ -17,6 +18,7 @@ test('databases get the logo of their engine', function () {
         ->toBe(['src' => resource_logo_url('postgres'), 'dark' => null, 'fallback' => null, 'padded' => false, 'favicon' => null])
         ->and(resource_logo(new StandaloneKeydb))
         ->toBe(['src' => resource_logo_url('keydb'), 'dark' => resource_logo_url('keydb-dark'), 'fallback' => null, 'padded' => false, 'favicon' => null])
+        ->and(resource_logo(new StandaloneClickhouse)['dark'])->toBe(resource_logo_url('clickhouse-dark'))
         ->and(resource_logo(new StandaloneSqlite)['dark'])->toBe(resource_logo_url('sqlite-dark'));
 });
 

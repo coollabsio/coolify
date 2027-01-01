@@ -38,7 +38,8 @@ it('uses resource tile icons for databases', function () {
         expect($databases[$database]['logo'])->toBe(resource_logo_url($database));
     }
 
-    expect($databases['sqlite']['logoDark'])->toBe(resource_logo_url('sqlite-dark'));
+    expect($databases['sqlite']['logoDark'])->toBe(resource_logo_url('sqlite-dark'))
+        ->and($databases['clickhouse']['logoDark'])->toBe(resource_logo_url('clickhouse-dark'));
 });
 
 it('prefers embedded service template git timestamps from the templates bundle', function () {
