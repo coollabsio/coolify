@@ -32,6 +32,21 @@ use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
+/** A task of an application, because app:init deletes a task without one together with its runs. */
+function startupCleanupTask(Team $team): ScheduledTask
+{
+    $server = Server::factory()->create(['team_id' => $team->id]);
+    $destination = StandaloneDocker::where('server_id', $server->id)->firstOrFail();
+    $project = Project::factory()->create(['team_id' => $team->id]);
+    $application = Application::factory()->create([
+        'environment_id' => Environment::factory()->create(['project_id' => $project->id])->id,
+        'destination_id' => $destination->id,
+        'destination_type' => $destination->getMorphClass(),
+    ]);
+
+    return ScheduledTask::factory()->create(['team_id' => $team->id, 'application_id' => $application->id]);
+}
+
 beforeEach(function () {
     // Freeze time for consistent testing
     Carbon::setTestNow('2025-01-15 12:00:00');
@@ -78,9 +93,7 @@ test('app:init marks stuck scheduled task executions as failed', function () {
     $team = Team::factory()->create();
 
     // Create a scheduled task
-    $scheduledTask = ScheduledTask::factory()->create([
-        'team_id' => $team->id,
-    ]);
+    $scheduledTask = startupCleanupTask($team);
 
     // Create multiple task executions with 'running' status
     $runningExecution1 = ScheduledTaskExecution::create([
@@ -212,9 +225,7 @@ test('app:init handles cleanup when no stuck executions exist', function () {
     $team = Team::factory()->create();
 
     // Create a scheduled task
-    $scheduledTask = ScheduledTask::factory()->create([
-        'team_id' => $team->id,
-    ]);
+    $scheduledTask = startupCleanupTask($team);
 
     // Create only completed executions
     ScheduledTaskExecution::create([
@@ -255,9 +266,7 @@ test('cleanup does not send notifications even when team has notification settin
     ]);
 
     // Create a scheduled task
-    $scheduledTask = ScheduledTask::factory()->create([
-        'team_id' => $team->id,
-    ]);
+    $scheduledTask = startupCleanupTask($team);
 
     // Create a running execution
     $runningExecution = ScheduledTaskExecution::create([

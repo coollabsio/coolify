@@ -17,7 +17,7 @@ import (
 // cloneRepository is clone_repository().
 func (d *deployment) cloneRepository() {
 	d.line("\n----------------------------------------")
-	d.line("%s", "Importing "+d.customRepository+":"+d.application.Text("git_branch")+" (commit sha "+d.commit+") to "+d.basedir+".")
+	d.line("%s", "Importing "+phpvalue.GitURLWithoutCredentials(d.customRepository)+":"+d.application.Text("git_branch")+" (commit sha "+d.commit+") to "+d.basedir+".")
 	if d.pullRequest != 0 {
 		d.line("Checking out tag pull/%d/head.", d.pullRequest)
 	}

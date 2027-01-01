@@ -81,6 +81,14 @@ type target struct {
 	maintenance bool
 }
 
+// The project can be gone before the job runs. Stop events still require the project team.
+func (t *target) cleanupTeam() *int64 {
+	if t.TeamID == nil && t.Server != nil {
+		return &t.Server.TeamID
+	}
+	return t.TeamID
+}
+
 func loadTarget(ctx context.Context, d *live.Deps, model string, id int64, on *stopping.Server) (*target, error) {
 	r, err := stopping.LoadResource(ctx, d.DB, model, id, on)
 	if err != nil {
@@ -141,10 +149,15 @@ func (t *target) delete(ctx context.Context, d *live.Deps, o deletion) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		warn("remote cleanup of %s %d failed; the rows are deleted", t.Class, t.ID)
+		if t.Class == `App\Models\Service` {
+			d.Remote.Log.Warn("Remote cleanup failed while deleting resource; continuing with local deletion.",
+				"resource_id", t.ID, "resource_type", "service", "error", remote.Redact(err.Error(), nil, nil))
+		} else {
+			warn("remote cleanup of %s %d failed; the rows are deleted", t.Class, t.ID)
+		}
 		// A deleted server has nothing left to clean up.
 		if t.Server != nil {
-			if err := tell(ctx, d, t.TeamID, "'"+t.Name+"' was removed from Coolify, but its Docker resources could not be removed from server '"+t.Server.Name+
+			if err := tell(ctx, d, t.cleanupTeam(), "'"+t.Name+"' was removed from Coolify, but its Docker resources could not be removed from server '"+t.Server.Name+
 				"' and may still exist there. Error: "+remote.Redact(err.Error(), nil, nil)); err != nil {
 				return err
 			}
@@ -246,7 +259,7 @@ func (t *target) cleanUpApplication(ctx context.Context, d *live.Deps, stops sto
 		for _, s := range failed.Servers {
 			names = append(names, s.Name)
 		}
-		if err := tell(ctx, d, t.TeamID, "'"+t.Name+"' was removed from Coolify, but it could not be stopped on server '"+strings.Join(names, "', '")+
+		if err := tell(ctx, d, t.cleanupTeam(), "'"+t.Name+"' was removed from Coolify, but it could not be stopped on server '"+strings.Join(names, "', '")+
 			"', and its containers may still exist there. Error: "+remote.Redact(failed.String(), nil, nil)); err != nil {
 			return err
 		}
@@ -346,12 +359,12 @@ func (t *target) removeVolumes(ctx context.Context, d *live.Deps, s *stopping.Se
 // usedByOthers reports whether an application uses a volume of this SQLite database.
 func (t *target) usedByOthers(ctx context.Context, d *live.Deps, name string) (found bool, err error) {
 	found, err = models.Exists[models.LocalPersistentVolume](d.Write.Context(ctx), "standalone_sqlite_id=$1 AND name=$2", t.ID, name)
-	if err != nil || found || t.Server == nil || t.TeamID == nil {
+	if err != nil || found || t.Server == nil {
 		return found, err
 	}
 	files, err := apiwrite.Column[string](ctx, d.DB, `SELECT coalesce(r.docker_compose_raw, '') FROM applications r JOIN environments e ON e.id=r.environment_id
  JOIN projects p ON p.id=e.project_id`+apiwrite.DestinationJoins+`
- WHERE r.build_pack='dockercompose' AND r.deleted_at IS NULL AND p.team_id=$1 AND coalesce(d.server_id, w.server_id)=$2`, *t.TeamID, t.Server.ID)
+ WHERE r.build_pack='dockercompose' AND r.deleted_at IS NULL AND p.team_id=$1 AND coalesce(d.server_id, w.server_id)=$2`, *t.cleanupTeam(), t.Server.ID)
 	return slices.ContainsFunc(files, func(raw string) bool { return slices.Contains(compose.ExternalVolumeNames(raw), name) }), err
 }
 
@@ -364,7 +377,10 @@ func (t *target) cleanUpService(ctx context.Context, d *live.Deps, stops stoppin
 	script := "container_ids=$({ " + strings.Join(stopping.OwnerCommands("service", t.UUID, nil, nil, "{{.ID}}"), "; ") +
 		`; } | sort -u); [ -z "$container_ids" ] || docker rm -f $container_ids`
 	commands := []string{"sh -c " + remote.Quote(script)}
-	databases, err := models.Pluck[models.ServiceDatabase, string](d.Write.Context(ctx), "uuid", "id", "service_id=$1", t.ID)
+	databaseUUIDs := func() ([]string, error) {
+		return models.Pluck[models.ServiceDatabase, string](d.Write.Context(ctx), "uuid", "", "service_id=$1", t.ID)
+	}
+	databases, err := databaseUUIDs()
 	if err != nil {
 		return err
 	}
@@ -376,12 +392,12 @@ func (t *target) cleanUpService(ctx context.Context, d *live.Deps, stops stoppin
 		return err
 	}
 	var failed, order []string
+	messages := map[string]string{}
 	if o.DeleteVolumes {
 		volumes, err := t.volumes(ctx, d)
 		if err != nil {
 			return err
 		}
-		messages := map[string]string{}
 		for _, v := range volumes {
 			if v.external {
 				continue
@@ -394,7 +410,7 @@ func (t *target) cleanUpService(ctx context.Context, d *live.Deps, stops stoppin
 				if _, found := messages[v.name]; !found {
 					order = append(order, v.name)
 				}
-				messages[v.name] = err.Error()
+				messages[v.name] = remote.Redact(err.Error(), nil, nil)
 			}
 		}
 		for _, name := range order {
@@ -415,8 +431,16 @@ func (t *target) cleanUpService(ctx context.Context, d *live.Deps, stops stoppin
 		if _, err := run(ctx, d, t.Server, true, "rm -rf "+folder); err != nil {
 			return err
 		}
+		// A part can change while the remote commands run.
+		databases, err := databaseUUIDs()
+		if err != nil {
+			return err
+		}
+		stops.RemoveProxyFolders(ctx, t.own.Server, t.UUID, databases...)
 	}
 	if len(failed) > 0 {
+		d.Remote.Log.Warn("Could not remove all volumes of a deleted service.",
+			"service_uuid", t.UUID, "server_uuid", t.own.UUID, "volumes", messages)
 		return errors.New("Could not remove these volumes: " + strings.Join(failed, ", "))
 	}
 	return nil

@@ -53,10 +53,11 @@ func LoadServer(u *apiwrite.Unit, id int64) (*compose.Server, error) {
 		return nil, err
 	}
 	kind, _ := proxy.Get("type").(string)
+	major, minor := CaddyVersion(proxy, kind)
 	s := &compose.Server{
 		IP: server.IP, WildcardDomain: phpvalue.OrEmpty(settings.WildcardDomain), FallbackDomain: fallback, ProxyType: kind,
 		ExactLabels: settings.GenerateExactLabels, TrafficAnalytics: settings.IsTrafficAnalyticsEnabled,
-		CaddyLogAppend: caddySupportsLogAppend(proxy, kind),
+		CaddyLogAppend: major > 0, CaddyArgon2id: major > 2 || major == 2 && minor >= 11,
 	}
 	if resolver := phpvalue.OrEmpty(settings.TraefikCertificateResolver); !php.Blank(resolver) && resolver != "none" {
 		s.CertificateResolver = resolver
@@ -81,11 +82,6 @@ func developmentVolume(name, fallback string) string {
 		name = fallback
 	}
 	return "/var/lib/docker/volumes/" + name + "/_data"
-}
-
-func caddySupportsLogAppend(proxy *php.Array, kind string) bool {
-	major, _ := CaddyVersion(proxy, kind)
-	return major > 0
 }
 
 // CaddyVersion is the version of caddy-docker-proxy that Server::caddyRunsCurrentVersion()

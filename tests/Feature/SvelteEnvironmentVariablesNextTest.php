@@ -166,6 +166,27 @@ it('refuses an unknown container in the developer view and saves nothing', funct
         ->and($saved->compose_services)->toBe(['app']);
 });
 
+it('keeps null and an empty text apart when a variable stays empty', function (?string $stored) {
+    $application = ($this->createApplication)([
+        'build_pack' => 'dockercompose',
+        'docker_compose_raw' => "services:\n  app:\n    image: nginx:alpine\n    environment:\n      GREETING: \${GREETING:-hello}\n",
+    ]);
+    $variable = ($this->variable)($application, 'GREETING', ['value' => $stored]);
+    $url = ($this->pathOf)($application).'/environment-variables';
+
+    $this->postJson("{$url}/{$variable->id}/update", [
+        'key' => 'GREETING', 'value' => '', 'comment' => 'A note', 'is_multiline' => false, 'is_literal' => false, 'is_runtime' => true, 'is_buildtime' => true,
+    ])->assertOk()->assertJsonPath('saved', true);
+    expect($variable->fresh()->value)->toBe($stored)
+        ->and($variable->fresh()->comment)->toBe('A note');
+
+    $this->postJson("{$url}/bulk", ['variables' => 'GREETING='])->assertOk()->assertJsonPath('saved', true);
+    expect($variable->fresh()->value)->toBe($stored);
+
+    $this->postJson("{$url}/{$variable->id}/compose-default")->assertOk();
+    expect($variable->fresh()->value)->toBeNull();
+})->with(['null' => [null], 'empty text' => ['']]);
+
 it('hides the endpoint variables of a service, which the Domains page edits', function () {
     $project = Project::factory()->create(['team_id' => $this->team->id]);
     $environment = $project->environments()->firstOrFail();

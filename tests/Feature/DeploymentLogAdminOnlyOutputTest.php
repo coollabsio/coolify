@@ -115,3 +115,17 @@ it('shows the output of a failed post-deployment command only to users who can c
 
     expect(deploymentPageLog(teamUser('admin')))->toContain('post-deploy-output-canary');
 });
+
+it('shows the repository address in the deployment log without its credentials', function (string $case, array $deployment, string $line) {
+    $fixture = GoldenHarness::load(GoldenHarness::fixtureDirectory('applications')."/{$case}.yaml");
+    $fixture['application'] = [...$fixture['application'], 'uuid' => 'goldenrolling00000000001', 'git_repository' => 'https://canary-token@10.0.0.5/acme/shop.git'];
+    $fixture['deployment'] = [...$fixture['deployment'], ...$deployment];
+    GoldenHarness::run($fixture);
+
+    expect(deploymentPageLog(teamUser('member')))->toContain($line)->not->toContain('canary-token');
+})->with([
+    'deployment' => ['dockerfile', [], 'Importing https://10.0.0.5/acme/shop.git:main'],
+    'restart' => ['nixpacks', ['restart_only' => true], 'Restarting https://10.0.0.5/acme/shop.git:main on'],
+    'pull request' => ['preview-public', [], 'Starting pull request (#7) deployment of https://10.0.0.5/acme/shop.git:main.'],
+    'Compose pull request' => ['compose-fork-preview', [], 'deployment of https://10.0.0.5/acme/shop.git:main to'],
+]);

@@ -133,8 +133,7 @@ return [
             $mcp->error('manage_project', $project + ['action' => $action, 'data' => ['name' => ['x']]], 'Validation failed.');
             $mcp->error('manage_project', ['uuid' => 'other-project', 'action' => $action, 'data' => $data], 'not found');
         }
-        // The middleware that makes an empty text null does not run for a tool, so PHP keeps the empty name.
-        $mcp->ok('manage_project', $project + ['action' => 'update', 'data' => ['name' => '']]);
+        $mcp->error('manage_project', $project + ['action' => 'update', 'data' => ['name' => '']], 'name');
         $staging = ['environment_name_or_uuid' => 'staging'] + $project;
         $mcp->ok('manage_project', $staging + ['action' => 'update_environment', 'data' => ['description' => 'Tests']]);
         $mcp->error('manage_project', ['environment_name_or_uuid' => 'missing', 'action' => 'update_environment', 'data' => ['description' => 'x']] + $project, 'not found');

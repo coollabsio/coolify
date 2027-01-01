@@ -1,15 +1,9 @@
 package application
 
 import (
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
-
-	"golang.org/x/crypto/argon2"
-	"golang.org/x/crypto/bcrypt"
 
 	"app/internal/apiwrite"
 	"app/internal/compose"
@@ -65,7 +59,7 @@ func (s *Server) caddy(minor int) bool {
 }
 
 // SupportsArgon2id is Server::caddySupportsArgon2idBasicAuth().
-func (s *Server) SupportsArgon2id() bool { return s.caddy(11) }
+func (s *Server) SupportsArgon2id() bool { return s.CaddyArgon2id }
 
 // Application is an application with its settings and its place. The settings
 // and the application can be unsaved.
@@ -108,6 +102,23 @@ func Join(u *apiwrite.Unit, app, settings, destination *apiwrite.Record, server 
 }
 
 func (a *Application) setting(field string) bool { return apiwrite.Bool(a.Settings.Get(field)) }
+
+// IgnoresProxyAccess identifies Compose deployments that require access labels in the Compose file.
+func IgnoresProxyAccess(buildPack string, raw bool, parsingVersion int64) bool {
+	return buildPack == "dockercompose" && (raw || parsingVersion < 3)
+}
+
+// CheckProxyAccess returns a field error for an unsupported access setting.
+func CheckProxyAccess(basicAuth bool, allowlist string) error {
+	const reason = " cannot be used for a raw Docker Compose deployment or an application with an old Compose parser version, because Coolify does not add its proxy labels there. Add the labels to the Compose file."
+	if basicAuth {
+		return apiwrite.InvalidField("is_http_basic_auth_enabled", "HTTP basic authentication"+reason)
+	}
+	if allowlist != "" {
+		return apiwrite.InvalidField("ip_allowlist", "The IP allowlist"+reason)
+	}
+	return nil
+}
 
 // Labels is generateLabelsApplication() as the text of custom_labels.
 func (a *Application) Labels() (string, error) {
@@ -161,7 +172,7 @@ func (a *Application) LabelsFor(preview *models.ApplicationPreview) ([]string, e
 	if err != nil {
 		return nil, err
 	}
-	if routes.BasicAuth, err = a.basicAuth(routes.Traefik, routes.Caddy); err != nil {
+	if routes.BasicAuth, err = composestore.BasicAuth(a.Record, a.Server.Server).Hash(routes.Traefik, routes.Caddy); err != nil {
 		return nil, err
 	}
 	return compose.ApplicationLabels(routes), nil
@@ -189,51 +200,4 @@ func unique(list []string) []string {
 		}
 	}
 	return out
-}
-
-func (a *Application) basicAuth(traefik, caddy bool) (*compose.BasicAuth, error) {
-	password := a.Get("http_basic_auth_password")
-	if !apiwrite.Bool(a.Get("is_http_basic_auth_enabled")) || a.Get("http_basic_auth_username") == nil || password == nil {
-		return nil, nil
-	}
-	secret := []byte(apiwrite.String(password))
-	auth := &compose.BasicAuth{
-		Username: a.Text("http_basic_auth_username"), Directive: a.Server.caddyMajor > 0,
-		Argon2id: a.Text("http_basic_auth_hash_algorithm") == "argon2id" && a.Server.SupportsArgon2id(),
-	}
-	cost := bcrypt.DefaultCost
-	if value := a.Get("http_basic_auth_bcrypt_cost"); value != nil {
-		cost = int(apiwrite.Int(value))
-	}
-	var err error
-	if traefik {
-		if auth.TraefikHash, err = bcryptHash(secret, cost); err != nil {
-			return nil, err
-		}
-	}
-	if caddy && auth.Argon2id {
-		auth.CaddyHash, err = argon2idHash(secret, uint32(apiwrite.Int(a.Get("http_basic_auth_argon2id_memory_cost"))), uint32(apiwrite.Int(a.Get("http_basic_auth_argon2id_time_cost"))))
-	} else if caddy {
-		auth.CaddyHash, err = bcryptHash(secret, cost)
-	}
-	return auth, err
-}
-
-// bcryptHash is password_hash(), which uses the first 72 bytes and the prefix $2y$.
-func bcryptHash(password []byte, cost int) (string, error) {
-	hash, err := bcrypt.GenerateFromPassword(password[:min(len(password), 72)], cost)
-	if err != nil {
-		return "", err
-	}
-	return "$2y$" + string(hash[4:]), nil
-}
-
-func argon2idHash(password []byte, memory, time uint32) (string, error) {
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		return "", err
-	}
-	hash := argon2.IDKey(password, salt, time, memory, 1, 32)
-	encode := base64.RawStdEncoding.EncodeToString
-	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=1$%s$%s", argon2.Version, memory, time, encode(salt), encode(hash)), nil
 }

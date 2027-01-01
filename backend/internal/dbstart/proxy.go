@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 
@@ -91,11 +92,26 @@ func (p *Public) port() (int, error) {
 	return 0, errors.New("Unsupported database type: " + p.kind)
 }
 
+const proxyImage = "nginx:stable-alpine"
+
+// wantsProxy tells if the database is still public with the port and the timeout of p.
+func (d Deps) wantsProxy(ctx context.Context, p *Public) (wanted bool, err error) {
+	where := "id=$1 AND is_public AND public_port=$2 AND public_port_timeout IS NOT DISTINCT FROM $3"
+	if p.Model.SoftDeletes {
+		where += " AND deleted_at IS NULL"
+	}
+	err = d.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+p.Model.Table+" WHERE "+where+")", p.ID(), p.Raw("public_port"), p.Raw("public_port_timeout")).Scan(&wanted)
+	return wanted, err
+}
+
 // StartProxy is StartDatabaseProxy: it runs nginx in front of a public database. When the port is in use, it makes the
 // database private and tells the team.
 func (d Deps) StartProxy(ctx context.Context, p *Public) error {
 	if p.Raw("public_port") == nil {
 		return nil
+	}
+	if wanted, err := d.wantsProxy(ctx, p); err != nil || !wanted {
+		return err
 	}
 	if p.Model.Type == "service_database" && !apiwrite.PatternOf("CONTAINER_NAME_PATTERN").Match(p.container) {
 		return errors.New("The database name is not a valid container name.")
@@ -112,15 +128,32 @@ func (d Deps) StartProxy(ctx context.Context, p *Public) error {
 	name := p.UUID() + "-proxy"
 	dir := databaseDirectory + p.UUID() + "/proxy"
 	docker := "docker compose --project-directory " + dir + " -f " + dir + "/docker-compose.yaml"
-	_, err = d.Remote.Run(ctx, server, []string{
+	// Before the lock, because a pull can take long. A failed pull keeps the old proxy.
+	if _, err = d.Remote.Run(ctx, server, []string{"docker pull " + proxyImage}, remote.Opts{}); err != nil {
+		return err
+	}
+	commands := []string{
 		"mkdir -p " + dir,
 		writeFile(dir+"/nginx.conf", p.nginx(upstream, phpvalue.Trim(out.Text) == "true")),
 		writeFile(dir+"/docker-compose.yaml", p.proxyCompose(name, dockerconf.DevHostPath(server.IP, dir))),
-		docker + " pull",
-		// After the pull, so a failed pull keeps the old proxy.
 		stopping.RemoveCommand(name),
 		docker + " up -d",
-	}, remote.Opts{})
+	}
+	err = stopping.Deps(d).WhileProxyLocked(ctx, p.UUID(), func(ctx context.Context) error {
+		// The database can be private or have another port now. A change of the settings starts the proxy itself.
+		if wanted, err := d.wantsProxy(ctx, p); err != nil || !wanted {
+			return err
+		}
+		_, err := d.Remote.Run(ctx, server, commands, remote.Opts{Timeout: stopping.LockedProxyTimeout})
+		if err != nil && portInUse(err.Error()) {
+			// Compose created the container before the port failed, and no later start removes it. One attempt, so that the
+			// lock does not end first.
+			if _, removeErr := d.Remote.Run(ctx, server, []string{stopping.RemoveCommand(name)}, remote.Opts{Timeout: stopping.LockedProxyTimeout, MaxAttempts: 1}); removeErr != nil {
+				log.Printf("could not remove the failed proxy container %s: %v", name, removeErr)
+			}
+		}
+		return err
+	})
 	if err == nil || ctx.Err() != nil || !portInUse(err.Error()) {
 		return err
 	}
@@ -178,7 +211,7 @@ func (p *Public) proxyCompose(name, dir string) string {
 	port := strconv.FormatInt(apiwrite.Int(p.Raw("public_port")), 10)
 	return yaml.Dump(php.Map(
 		"services", php.Map(name, php.Map(
-			"image", "nginx:stable-alpine",
+			"image", proxyImage,
 			"container_name", name,
 			"restart", "unless-stopped",
 			"labels", php.Map("coolify.databaseProxyConfigVersion", "3"),

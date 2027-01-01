@@ -105,7 +105,7 @@ function sweepAllowed(): array
         'server.docker-cleanup.download', 'server.docker-images.list', 'server.github-runners.executions', 'server.github-runners.sysbox',
         'server.proxy.configuration', 'server.proxy.certificates.load', 'server.proxy.dynamic-confs.list', 'server.resources.unmanaged',
         'server.show.provider-status', 'server.transfer-finish.refresh', 'shared-variables.variable.values', 'shared-variables.variable.copy',
-        'source.gitlab.redirect-uri', 'source.gitea.redirect-uri', 'source.gitlab.test-connection', 'source.gitea.test-connection',
+        'source.gitlab.redirect-uri', 'source.gitea.redirect-uri', 'source.gitlab.test-connection', 'source.gitlab.reconnect', 'source.gitea.test-connection',
         'tags.resources', 'tags.deployments',
     ]);
     $allow('member', 'refused without a refusal status, like Livewire: no value, no log lines, or no server that the member can update', [

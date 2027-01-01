@@ -304,10 +304,44 @@ func TestNodesTakeTheJobsOfAKilledNode(t *testing.T) {
 		c.push("NodesOneTryJob", synthetic{ID: id})
 	}
 	c.stop(killed, syscall.SIGKILL)
+	// A dead node keeps its report for 45 seconds and its jobs for a lease of one minute. Check both limits, then
+	// end them now instead of waiting.
+	nodes, err := live.Nodes(t.Context(), c.q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range nodes {
+		if node.Host == "killed" {
+			key := c.q.Prefix + "go-workers:node:" + node.ID
+			if left := c.q.Redis.TTL(t.Context(), key).Val(); left <= 0 || left > 45*time.Second {
+				t.Errorf("the report of the killed node ends in %s", left)
+			}
+			c.q.Redis.Del(t.Context(), key)
+		}
+	}
+	leases := 0
+	for _, name := range c.q.Names() {
+		reserved := "queues:{" + name + "}:reserved"
+		jobs, err := c.q.Redis.ZRangeWithScores(t.Context(), reserved, 0, -1).Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, job := range jobs {
+			leases++
+			if job.Score > float64(time.Now().Add(61*time.Second).UnixMilli()) {
+				t.Errorf("a lease of the killed node ends at %.0f", job.Score)
+			}
+			c.q.Redis.ZAdd(t.Context(), reserved, redis.Z{Score: 1, Member: job.Member})
+		}
+	}
+	if leases < 2 { // The kill can also interrupt the move of a waiting job, which then has a lease too.
+		t.Errorf("the killed node left %d leases instead of 2 or more", leases)
+	}
 	if err := live.Continue(t.Context(), c.q, "healthy"); err != nil {
 		t.Fatal(err)
 	}
 	c.until("the healthy node takes all jobs", 90*time.Second, func() bool { return c.inGo() == 0 })
+	c.up("healthy") // Its next report shows the end of the pause.
 	if n := c.count(`SELECT count(*) FROM runs WHERE job < 1000 AND host = 'healthy' AND done`); n != 20 || c.count(`SELECT count(*) FROM runs WHERE job < 1000`) != 20 {
 		t.Errorf("%d of 20 waiting jobs ran once on the healthy node", n)
 	}

@@ -59,12 +59,12 @@ func TestNodeIsVisibleWhileItWorksAndPausesWithoutLosingItsJob(t *testing.T) {
 	}
 	close(finish)
 	until(t, "the running job ends", func() bool { f.report(ctx); return len(f.nodes()[0].Jobs) == 0 })
-	time.Sleep(1200 * time.Millisecond) // A Reserve that started before the pause waits one second.
+	time.Sleep(5 * f.tick) // A Reserve that started before the pause waits at most one tick.
 	f.push("ExampleJob")
 	select {
 	case <-started:
 		t.Fatal("a paused node started a job")
-	case <-time.After(1500 * time.Millisecond):
+	case <-time.After(10 * f.tick):
 	}
 	if err := Continue(ctx, f.Queue, nodes[0].Host); err != nil {
 		t.Fatal(err)
@@ -208,7 +208,7 @@ func TestSlotsChangeWhileJobsRun(t *testing.T) {
 	running := func(n int) {
 		t.Helper()
 		until(t, "the jobs start", func() bool { return len(started) == n })
-		time.Sleep(1500 * time.Millisecond) // One more job would start in this time.
+		time.Sleep(10 * f.tick) // One more job would start in this time.
 		if len(started) != n {
 			t.Fatalf("%d jobs started, want %d", len(started), n)
 		}
@@ -262,12 +262,12 @@ func TestAWaitingPoolStartsNoJobAboveALowerLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	until(t, "the lower number", func() bool { return f.nodes()[0].Pools[0].Slots == 1 })
-	time.Sleep(1200 * time.Millisecond) // A Reserve that started before the change waits one second.
+	time.Sleep(5 * f.tick) // A Reserve that started before the change waits at most one tick.
 	f.push("ExampleJob")
 	select {
 	case <-started:
 		t.Error("a second job runs in one slot")
-	case <-time.After(1500 * time.Millisecond):
+	case <-time.After(10 * f.tick):
 	}
 	close(finish)
 	until(t, "both jobs end", func() bool { return f.left() == 0 })

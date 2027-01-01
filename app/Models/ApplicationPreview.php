@@ -310,9 +310,52 @@ class ApplicationPreview extends BaseModel
         return $this->belongsTo(Application::class);
     }
 
+    public function team(): ?Team
+    {
+        return $this->application?->team();
+    }
+
     public function restartLimitMaximum(): int
     {
         return $this->application->max_restart_count ?? $this->max_restart_count ?? 0;
+    }
+
+    public static function dnsStatusKey(string $url, ?string $service): string
+    {
+        return hash('sha256', $url.'|'.($service ?? ''));
+    }
+
+    /**
+     * @return array<int, array{url: string, service: ?string}>
+     */
+    public function dnsDomainEntries(): array
+    {
+        $entries = [];
+        if ($this->application->build_pack === 'dockercompose') {
+            foreach (json_decode($this->docker_compose_domains ?: '[]', true) ?: [] as $service => $entry) {
+                $domainString = composeDomainEntryString($entry);
+                if (! is_string($domainString)) {
+                    continue;
+                }
+                foreach (explode(',', $domainString) as $url) {
+                    $url = trim($url);
+                    if ($url !== '') {
+                        $entries[] = ['url' => $url, 'service' => (string) $service];
+                    }
+                }
+            }
+
+            return $entries;
+        }
+
+        foreach (explode(',', (string) $this->fqdn) as $url) {
+            $url = trim($url);
+            if ($url !== '') {
+                $entries[] = ['url' => $url, 'service' => null];
+            }
+        }
+
+        return $entries;
     }
 
     public function persistentStorages()

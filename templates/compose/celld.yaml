@@ -2,7 +2,7 @@
 # slogan: Self-hosted, distributed Durable Objects powered by Deno.
 # category: backend
 # tags: deno, durable-objects, workers, sqlite, distributed, backend, serverless
-# logo: svgs/denoKV.svg
+# logo: svgs/deno-kv.svg
 # port: 8080
 
 services:

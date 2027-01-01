@@ -1,6 +1,6 @@
 # Live jobs
 
-A live job is a Go port of a class in `app/Jobs` that works on real data. The Go worker is off by default, and it never reads the queues of Horizon.
+A live job is a Go port of a class in `app/Jobs` that works on real data. The image without PHP (`COOLIFY_GO_ONLY=true`) runs the Go worker and its schedule by default, and the worker also imports the jobs that wait in Horizon. Next to PHP, the Go worker is off by default and runs only the classes in `COOLIFY_GO_JOBS`; `coolify worker` itself needs `COOLIFY_GO_WORKER=true`.
 
 ## Start a job
 
@@ -10,9 +10,9 @@ After the commit, Go code calls `Queue.Push` with the PHP class and the argument
 d.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\RestartProxyJob`, Args: handoff.Args{"server": handoff.Model("Server", id)}})
 ```
 
-- By default the job goes to Horizon, where `App\Queue\GoHandoff` calls `dispatch()`. PHP then applies the queue, tries, timeout and unique lock of the class. The same call starts actions, broadcast events and notifications. A notification also needs the argument `notifiable`.
+- Next to PHP, by default the job goes to Horizon, where `App\Queue\GoHandoff` calls `dispatch()`. PHP then applies the queue, tries, timeout and unique lock of the class. The same call starts actions, broadcast events and notifications. A notification also needs the argument `notifiable`.
 - Add each class to `GoHandoff::ALLOWED`. Set `Queue` or `Delay` only when the PHP call has `->onQueue()` or `->delay()`.
-- A job that is named in `COOLIFY_GO_JOBS` (comma-separated, empty by default) goes to the Go worker instead. If the worker has no handler for it, the worker hands it to PHP. `Notifications` selects all notifications, and `Events` all broadcast events.
+- Next to PHP, a job that is named in `COOLIFY_GO_JOBS` (comma-separated, empty by default) goes to the Go worker instead. `all` selects each class, `Notifications` all notifications, and `Events` all broadcast events. A job with no Go handler goes back to PHP. Without PHP, `COOLIFY_GO_JOBS` has no effect, all classes go to Go, and a job with no handler fails.
 
 ## Add a live job
 
@@ -59,7 +59,7 @@ Set `LARAVEL_GO_DUMP` to a directory to write both results of each case as JSON,
 
 Set `COOLIFY_GO_WORKER=true`, `COOLIFY_GO_JOBS`, `DATABASE_URL`, `COOLIFY_QUEUE_URL` (Laravel's queue database), `COOLIFY_CACHE_URL` (Laravel's cache database), `REDIS_PREFIX`, `CACHE_PREFIX`, `HORIZON_PREFIX`, `APP_KEY` and `COOLIFY_ROOT`, then run `go run ./cmd/coolify worker` in `backend`. After SIGTERM, running jobs have `WORKER_GRACE` seconds to finish: 60 by default, 5 in the image, because Docker kills the container after 10 seconds. Then their contexts end. `coolify worker:terminate` in the container lets them finish without a limit, and then `coolify start` starts the worker again.
 
-A running job holds a lease of one minute, which the worker renews. Failed jobs go to `failed_jobs`, and `php artisan queue:retry` runs them in PHP. The log has no error texts, because they can hold secrets.
+A running job holds a lease of one minute, which the worker renews. Failed jobs go to `failed_jobs`, and `queue:retry` queues them again. The log has no error texts, because they can hold secrets.
 
 Each job waits on the queue that PHP uses for its class (`queues.json`). After you change a queue in PHP or add a class to `GoHandoff::ALLOWED`, run `LARAVEL_GO_UPDATE_METADATA=1 php artisan test --compact tests/Feature/LaravelGoQueuesTest.php`.
 
@@ -86,15 +86,15 @@ These variables of Horizon have a meaning in Go. A `WORKER_*` variable wins, and
 All nodes share the queues in Redis. Each worker reports itself every second (`nodes.go`), and `Settings` > `Workers`, `GET /api/v1/workers` and the MCP tool `list_workers` show the nodes, the queues, the next 50 waiting and delayed jobs of each queue, and the schedule. The scheduler publishes its events every minute (`PublishSchedule` in `status.go`).
 
 - The page, `POST /api/v1/workers/{host}/pause` and the MCP tool `manage_workers` pause any node, because the pause is a key in Redis.
-- `coolify worker:drain` pauses the worker of the node and moves its work, and `worker:continue` ends the pause. See [the Cloud guide](../../../docs/cloud-horizon-workers.md).
+- On Cloud, `coolify worker:drain` pauses the worker of the node and moves its work, and `worker:continue` ends the pause. See [the Cloud guide](../../../docs/cloud-horizon-workers.md).
 - PHP does not read the Go queues. After an hour without a Go worker, the next one moves the older jobs to the failed jobs (`go-workers:since` in `nodes.go`).
 - `scripts/test-laravel-go-nodes` proves this with real processes.
 
 ## Run the schedule
 
-With `COOLIFY_GO_SCHEDULER=true`, which is off by default, the Go worker also starts the events of the schedule. `coolify start` sets it. The code is in `internal/scheduler`.
+With `COOLIFY_GO_SCHEDULER=true`, the Go worker also starts the events of the schedule. `coolify worker` leaves it off by default. `coolify start` sets it from `SCHEDULER_ENABLED`, which is on by default. The code is in `internal/scheduler`.
 
 - PHP and Go use the same `onOneServer` and `withoutOverlapping` locks, so an event starts once for each minute, also while both run.
-- A scheduled job goes to Horizon, or to Go when `COOLIFY_GO_JOBS` has its name. The due backups, tasks and Docker cleanups start in the scheduler itself, as with `scheduled:dispatch`.
+- A scheduled job goes to Horizon next to PHP, or to Go when `COOLIFY_GO_JOBS` has its name. Without PHP, all scheduled jobs go to Go. The due backups, tasks and Docker cleanups start in the scheduler itself, as with `scheduled:dispatch`.
 - The Artisan commands of the schedule run in the scheduler too (`internal/cleanup`, `internal/projectconfig`, `internal/dns` and `internal/instanceupdate`). PHP keeps only `horizon:snapshot`, because the metrics belong to Horizon.
 - To change an event, change `Kernel.php` and `internal/scheduler/events.go`, then run `scripts/test-laravel-go-live-jobs scheduler`.

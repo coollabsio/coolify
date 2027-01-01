@@ -36,19 +36,11 @@ type ApplicationRoutes struct {
 // Option is one load balancer option in the order of PHP.
 type Option struct{ Name, Value string }
 
-// BasicAuth holds the password hash for each proxy.
-type BasicAuth struct {
-	Username, TraefikHash, CaddyHash string
-	Argon2id, Directive              bool // Directive: basic_auth instead of basicauth
-}
-
 type applicationRoute struct {
-	network   string
-	allowlist []string
-	retry     bool
-	traefik   []Option
-	caddy     []Option
-	basicAuth *BasicAuth
+	network string
+	retry   bool
+	traefik []Option
+	caddy   []Option
 }
 
 // ApplicationLabels is generateLabelsApplication().
@@ -58,9 +50,9 @@ func ApplicationLabels(a ApplicationRoutes) []string {
 		forceHTTPS: a.ForceHTTPS, permanentRedirect: a.PermanentRedirect, gzip: a.Gzip, stripPrefix: a.StripPrefix,
 		redirect: a.Redirect, certificateResolver: a.CertificateResolver, analytics: a.Analytics, logAppend: a.LogAppend,
 		application: &applicationRoute{
-			network: a.Network, allowlist: validAllowlist(a.IPAllowlist), retry: a.Retry,
-			traefik: a.TraefikBalancer, caddy: a.CaddyBalancer, basicAuth: a.BasicAuth,
+			network: a.Network, retry: a.Retry, traefik: a.TraefikBalancer, caddy: a.CaddyBalancer,
 		},
+		access: proxyAccess{allowlist: validAllowlist(a.IPAllowlist), basicAuth: a.BasicAuth},
 	}
 	if a.Domains == "" {
 		route.domains = nil
@@ -119,29 +111,12 @@ func validAllowlist(value string) []string {
 	return out
 }
 
-func (a *applicationRoute) hasBasicAuth() bool { return a != nil && a.basicAuth != nil }
-
-func (a *applicationRoute) allowlistMiddleware(uuid string) []string {
-	if a == nil || len(a.allowlist) == 0 {
-		return nil
-	}
-	return []string{"ip-allowlist-" + uuid}
-}
-
-// traefikMiddlewares declares the middlewares that all routers of the
-// application share, and returns the ones that run last.
+// traefikMiddlewares declares the retry middleware of the application and returns its name.
 func (a *applicationRoute) traefikMiddlewares(labels *php.Array, uuid string) []string {
-	const middlewares = "traefik.http.middlewares."
-	if a.basicAuth != nil {
-		labels.Append(middlewares + "http-basic-auth-" + uuid + ".basicauth.users=" + a.basicAuth.Username + ":" + a.basicAuth.TraefikHash)
-	}
-	if len(a.allowlist) > 0 {
-		labels.Append(middlewares + "ip-allowlist-" + uuid + ".ipallowlist.sourcerange=" + strings.Join(a.allowlist, ","))
-	}
 	if !a.retry {
 		return nil
 	}
-	labels.Append(middlewares + "retry-" + uuid + ".retry.attempts=5")
+	labels.Append("traefik.http.middlewares.retry-" + uuid + ".retry.attempts=5")
 	return []string{"retry-" + uuid}
 }
 
@@ -158,7 +133,7 @@ func (a *applicationRoute) traefikLoadBalancer(router string) []string {
 	return labels
 }
 
-func (a *applicationRoute) caddyUpstream(add func(...string), site, handle, index string) {
+func (a *applicationRoute) caddyUpstream(add func(...string), handle, index string) {
 	upstream := handle + "." + index + "_reverse_proxy."
 	if a.retry {
 		add(upstream, "lb_try_duration=5s")
@@ -166,24 +141,6 @@ func (a *applicationRoute) caddyUpstream(add func(...string), site, handle, inde
 	for _, option := range a.caddy {
 		add(upstream, option.Name, "=", option.Value)
 	}
-	if len(a.allowlist) > 0 {
-		add(site, ".@ip_not_allowed=not remote_ip ", strings.Join(a.allowlist, " "))
-		add(handle, ".", index, "_respond=@ip_not_allowed 403")
-	}
-}
-
-func (a *applicationRoute) caddyBasicAuth(add func(...string), site string) {
-	if a.basicAuth == nil {
-		return
-	}
-	directive := ".basicauth"
-	if a.basicAuth.Directive {
-		directive = ".basic_auth"
-	}
-	if a.basicAuth.Argon2id {
-		add(site, directive, "=argon2id")
-	}
-	add(site, directive, ".", a.basicAuth.Username, `="`, a.basicAuth.CaddyHash, `"`)
 }
 
 // The domain functions below are shared with the rules and models of

@@ -46,7 +46,7 @@ return [
         CloneCases::refusals($call, 'application');
 
         // The custom names are free on another server only.
-        // PHP clones an application also for a user who cannot read its shared variables, so LaravelGoAccessTest checks that.
+        $call('POST', $url, $here, 422, 'granted');
         $call('POST', '/api/v1/applications/store-manual/clone', $here, 201, 'granted');
         $name = $call('POST', $url, $here, 201, 'write')['uuid'];
         $call('POST', "/api/v1/applications/$name/clone", $here, 201);

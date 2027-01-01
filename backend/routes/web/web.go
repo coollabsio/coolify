@@ -199,6 +199,7 @@ func webAuthRoutes(app *webauth.App) {
 	app.Handle("source.gitlab.save", sources.Gitlab.Update)
 	app.Handle("source.gitlab.system-wide", sources.Gitlab.UpdateSystemWide)
 	app.Handle("source.gitlab.redirect-uri", sources.Gitlab.UpdateRedirectURI)
+	app.Handle("source.gitlab.reconnect", sources.Gitlab.Reconnect)
 	app.Handle("source.gitlab.test-connection", sources.Gitlab.TestConnection)
 	app.Handle("source.gitlab.delete", sources.Gitlab.Destroy)
 	app.Handle("source.gitea.show", sources.Gitea.Show)

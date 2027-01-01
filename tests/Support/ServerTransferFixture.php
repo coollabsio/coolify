@@ -196,9 +196,10 @@ final class ServerTransferFixture
                 'base_directory' => '/fuzz', 'publish_directory' => '/fuzz/dist', 'dockerfile_location' => '/fuzz.Dockerfile', 'docker_compose_location' => '/fuzz.yaml', 'dockerfile_target_build' => 'fuzz',
                 'docker_registry_image_name' => 'ghcr.io/fuzz/app', 'docker_registry_image_tag' => 'fuzz-1', 'static_image' => 'nginx:alpine', 'redirect' => 'www', 'ip_allowlist' => '203.0.113.0/24', 'custom_docker_run_options' => '--cap-add=NET_ADMIN', 'custom_docker_build_options' => '--pull', 'sticky_session_cookie_name' => 'fuzz_session', 'sticky_session_max_age' => 3600,
                 'health_check_type' => 'cmd', 'health_check_command' => 'curl -f http://localhost', 'health_check_path' => '/fuzz', 'health_check_port' => '3000', 'health_check_host' => 'fuzz.example.test', 'health_check_method' => 'HEAD', 'health_check_scheme' => 'https', 'health_check_return_code' => 204,
-                'limits_cpus' => '1.5', 'limits_cpuset' => '0-1', 'limits_memory' => '512m', 'limits_memory_swap' => '1g', 'limits_memory_reservation' => '256m', 'http_basic_auth_hash_algorithm' => 'argon2id'],
+                'limits_cpus' => '1.5', 'limits_cpuset' => '0-1', 'limits_memory' => '512m', 'limits_memory_swap' => '1g', 'limits_memory_reservation' => '256m', 'http_basic_auth_hash_algorithm' => 'argon2id',
+                'docker_compose_raw' => "services:\n  fuzz-raw:\n    image: 'nginx:1'\n", 'docker_compose' => "services:\n  fuzz:\n    image: 'nginx:1'\n"],
             ApplicationSetting::class => ['gpu_count' => '2', 'gpu_options' => 'fuzz=1', 'traefik_certificate_resolver' => 'fuzz-resolver', 'custom_internal_name' => 'fuzz-app', 'custom_container_name_prefix' => 'fuzz-prefix', 'stop_grace_period' => 33, 'docker_images_to_keep' => 5],
-            Service::class => ['docker_compose_raw' => "services:\n  fuzz:\n    image: 'nginx:1'\n"],
+            Service::class => ['docker_compose_raw' => "services:\n  fuzz:\n    image: 'nginx:1'\n", 'docker_compose' => "services:\n  fuzz-parsed:\n    image: 'nginx:1'\n"],
             ApplicationPreview::class => ['fqdn' => 'https://pr-fuzz.example.test', 'domain_port_overrides' => null],
             // A part with a domain never has a removed domain.
             ServiceApplication::class => ['fqdn' => 'https://fuzz-service.example.test', 'domain_port_overrides' => null, 'noindex_domains' => [], 'is_domain_removed' => false],

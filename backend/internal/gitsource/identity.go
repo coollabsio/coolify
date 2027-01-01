@@ -57,7 +57,7 @@ func (c *Client) AppName(ctx context.Context, g *Github) (name, refused string, 
 
 // Username is the account that the OAuth token belongs to. refused is the message of the provider, if any.
 func (c *Client) Username(ctx context.Context, s *OAuth) (name, refused string, err error) {
-	token, err := c.AccessToken(ctx, s)
+	token, err := c.token(ctx, s, &s.main, "")
 	if err != nil {
 		return "", "", err
 	}

@@ -92,3 +92,92 @@ it('removes volume backup schedules when a service is deleted from Coolify only'
     expect(ScheduledVolumeBackup::query()->find($backup->id))->toBeNull()
         ->and(Service::withTrashed()->find($this->service->id))->toBeNull();
 });
+
+it('removes the proxy folder of every service database when configurations are deleted', function () {
+    $this->serviceDatabase->forceFill(['uuid' => 'db-uuid'])->save();
+    $secondDatabase = ServiceDatabase::create(['service_id' => $this->service->id, 'name' => 'cache', 'image' => 'redis:7-alpine']);
+    $secondDatabase->forceFill(['uuid' => 'cache-uuid'])->save();
+
+    $commands = collect();
+    Process::fake(function ($process) use ($commands) {
+        $commands->push(remoteProcessScript($process));
+
+        return Process::result(output: '');
+    });
+
+    app(DeleteService::class)->cleanupRemote($this->service->fresh(), deleteVolumes: false, deleteConnectedNetworks: false, deleteConfigurations: true);
+
+    $databaseCommands = $commands
+        ->flatMap(fn (string $script) => explode("\n", $script))
+        ->filter(fn (string $line) => str_contains($line, '/data/coolify/databases/'))
+        ->values()
+        ->all();
+
+    expect($databaseCommands)->toEqualCanonicalizing([
+        <<<'SH'
+sh -c 'rm -rf '\''/data/coolify/databases/db-uuid/proxy'\'' && { rmdir '\''/data/coolify/databases/db-uuid'\'' 2>/dev/null || true; }'
+SH,
+        <<<'SH'
+sh -c 'rm -rf '\''/data/coolify/databases/cache-uuid/proxy'\'' && { rmdir '\''/data/coolify/databases/cache-uuid'\'' 2>/dev/null || true; }'
+SH,
+    ]);
+});
+
+it('runs the database proxy folder removal with sudo for a non-root user', function () {
+    $this->serviceDatabase->forceFill(['uuid' => 'db-uuid'])->save();
+    $this->service->server->update(['user' => 'deploy']);
+    Server::flushIdentityMap();
+    $this->service->unsetRelation('server');
+    config()->set('constants.ssh.max_retries', 1);
+
+    $commands = collect();
+    Process::fake(function ($process) use ($commands) {
+        $commands->push(remoteProcessScript($process));
+
+        return Process::result(output: '');
+    });
+
+    app(DeleteService::class)->cleanupRemote($this->service->fresh(), deleteVolumes: false, deleteConnectedNetworks: false, deleteConfigurations: true);
+
+    $databaseCommands = $commands
+        ->flatMap(fn (string $script) => explode("\n", $script))
+        ->filter(fn (string $line) => str_contains($line, '/data/coolify/databases/'))
+        ->values()
+        ->all();
+
+    expect($databaseCommands)->toBe([
+        <<<'SH'
+sudo sh -c 'rm -rf '\''/data/coolify/databases/db-uuid/proxy'\'' && { rmdir '\''/data/coolify/databases/db-uuid'\'' 2>/dev/null || true; }'
+SH,
+    ]);
+});
+
+it('keeps the database proxy folder when configurations are not deleted', function () {
+    $commands = collect();
+    Process::fake(function ($process) use ($commands) {
+        $commands->push(remoteProcessScript($process));
+
+        return Process::result(output: '');
+    });
+
+    app(DeleteService::class)->cleanupRemote($this->service->fresh(), deleteVolumes: false, deleteConnectedNetworks: false, deleteConfigurations: false);
+
+    expect($commands->flatMap(fn (string $script) => explode("\n", $script))
+        ->filter(fn (string $line) => str_contains($line, '/data/coolify/databases/'))
+        ->all())->toBe([]);
+});
+
+it('does not build a database proxy path from an empty database uuid', function () {
+    $this->serviceDatabase->forceFill(['uuid' => ''])->save();
+
+    $commands = collect();
+    Process::fake(function ($process) use ($commands) {
+        $commands->push(remoteProcessScript($process));
+
+        return Process::result(output: '');
+    });
+
+    app(DeleteService::class)->cleanupRemote($this->service->fresh(), deleteVolumes: false, deleteConnectedNetworks: false, deleteConfigurations: true);
+
+    expect($commands->implode("\n"))->not->toContain('/data/coolify/databases/');
+});

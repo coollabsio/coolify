@@ -2,6 +2,7 @@ package deployments
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"app/handlers/web/resourcepage"
@@ -15,8 +16,30 @@ import (
 	"app/models"
 )
 
+type partialQuery struct {
+	count   int
+	countOK bool
+	digest  string
+}
+
+// parsePartial reads the optional poll parameters. Without partial=1, state answers as before.
+func parsePartial(c *webauth.Context) *partialQuery {
+	if c.Query("partial") != "1" {
+		return nil
+	}
+	q := &partialQuery{digest: c.Query("lineDigest")}
+	if n, err := strconv.Atoi(c.Query("lineCount")); err == nil && n >= 0 {
+		q.count, q.countOK = n, true
+	}
+	return q
+}
+
 // state is deploymentState(): the log viewer and its buttons.
 func state(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue) (inertia.Props, error) {
+	return stateWithPartial(c, u, app, d, nil)
+}
+
+func stateWithPartial(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue, partial *partialQuery) (inertia.Props, error) {
 	status := d.Status
 	label, kind := statusView(status)
 	gate, blocked, err := scanGate(u, app, d)
@@ -46,10 +69,19 @@ func state(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *
 	url := func(action string) string {
 		return c.Path("resource.deployments."+action, "uuid", app.UUID(), "deployment_uuid", uuid)
 	}
-	return inertia.P("uuid", uuid, "url", resourcepage.DeploymentURL(c, app, uuid), "status", status, "statusLabel", label, "statusType", kind, "running", !done(d),
+	props := inertia.P("uuid", uuid, "url", resourcepage.DeploymentURL(c, app, uuid), "status", status, "statusLabel", label, "statusType", kind, "running", !done(d),
 		"debugEnabled", log.canUpdate && log.debug, "canUpdate", log.canUpdate, "canDownloadAllLogs", app.Allows("write"), "lines", lines, "hostKeyChangedSourceUrl", source,
 		"imageScanGate", gate,
-		"urls", inertia.P("debug", url("debug"), "cancel", url("cancel"), "forceStart", url("force-start"), "deployAnyway", url("deploy-anyway"), "export", url("export"), "downloadAll", url("download-all"))), nil
+		"urls", inertia.P("debug", url("debug"), "cancel", url("cancel"), "forceStart", url("force-start"), "deployAnyway", url("deploy-anyway"), "export", url("export"), "downloadAll", url("download-all")))
+	if partial == nil {
+		return props, nil
+	}
+	all := len(shownLines)
+	answer, sent := lines, false
+	if partial.countOK && partial.count <= all && matchesLineDigest(shownLines, partial.count, partial.digest) {
+		answer, sent = lines[partial.count:], true
+	}
+	return props.With("lines", answer).With("linesPartial", sent).With("lineCount", all).With("lineDigest", lineDigest(shownLines, all)), nil
 }
 
 func deploymentOf(u *apiwrite.Unit, app *resourcepage.Resource, uuid string) (*models.ApplicationDeploymentQueue, error) {
@@ -90,7 +122,7 @@ func withState(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource,
 }
 
 func ShowState(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resource, d *models.ApplicationDeploymentQueue) (*webauth.Response, error) {
-	now, err := state(c, u, app, d)
+	now, err := stateWithPartial(c, u, app, d, parsePartial(c))
 	if err != nil {
 		return nil, err
 	}

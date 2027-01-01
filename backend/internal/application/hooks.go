@@ -316,7 +316,10 @@ func networkAliases(value any) any {
 	}
 	if text, ok := value.(string); ok {
 		if decoded, err := apiwrite.Decode([]byte(text)); err == nil {
-			value = decoded
+			switch decoded.(type) {
+			case []any, *apiwrite.Map, string:
+				value = decoded
+			}
 		}
 	}
 	if text, ok := value.(string); ok {
@@ -338,7 +341,7 @@ func networkAliases(value any) any {
 	for _, item := range items {
 		alias, _ := item.(string)
 		alias = strings.ReplaceAll(phpvalue.Trim(alias), " ", "-")
-		if apiwrite.Bool(alias) && !slices.Contains(aliases, any(alias)) {
+		if alias != "" && !slices.Contains(aliases, any(alias)) {
 			aliases = append(aliases, alias)
 		}
 	}

@@ -42,7 +42,7 @@
             <img {src} alt="" data-fallback={logo.fallback} onerror={(event) => logoError(event, true)}
                 class={['size-full object-contain', logo.padded && 'p-1', logo.dark && 'dark:hidden']} />
             {#if logo.dark}
-                <img src={logo.dark} alt="" onerror={(event) => logoError(event, false)} class="hidden size-full object-contain dark:block" />
+                <img src={logo.dark} alt="" onerror={(event) => logoError(event, false)} class={['hidden size-full object-contain dark:block', logo.padded && 'p-1']} />
             {/if}
         </span>
         {#if logo.favicon && !faviconRemoved}

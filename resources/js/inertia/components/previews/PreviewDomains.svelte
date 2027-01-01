@@ -13,6 +13,7 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import RowAction from '@/components/ui/table/RowAction.svelte';
     import RowActions from '@/components/ui/table/RowActions.svelte';
+    import { listenTeamEvent } from '@/components/server/api';
     import { pollDnsChecks } from '@/components/resource/sections/domains/client.svelte';
     import { dnsBadge, emptyParts, redirectLabel } from '@/components/resource/sections/domains/types';
     import { configurationChangedReload, sectionRequest } from '@/components/resource/section';
@@ -22,6 +23,8 @@
     import { portal } from '@/lib/portal';
     import type { Preview, PreviewDeploymentsProps, PreviewDomainRow } from './types';
     import { onPropReload } from '@/lib/propReload';
+    import { currentTeamId } from '@/lib/realtime';
+    import { onDestroy } from 'svelte';
 
     let { preview, sectionProps }: { preview: Preview; sectionProps: PreviewDeploymentsProps } = $props();
 
@@ -153,6 +156,17 @@
             }
         },
     );
+
+    // dnsRecordConfigurationFinished(): only the server can read the event; it ignores the events of other resources.
+    onDestroy(listenTeamEvent(currentTeamId(), 'DnsRecordConfigurationFinished', async (event) => {
+        if (!sectionProps.canUpdate) {
+            return;
+        }
+        const result = await submitJson<DomainAnswer>(sectionProps.urls.domains, { previewId: preview.id, action: 'dnsFinished', event }, { quiet: true });
+        if (result.body?.rows) {
+            polledRows = result.body.rows;
+        }
+    }));
 
     $effect(() => {
         if (!editRow || !editDialog) {

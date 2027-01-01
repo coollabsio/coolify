@@ -29,7 +29,7 @@ func Deploy(c *webauth.Context) (*webauth.Response, error) {
 	for _, entry := range catalog {
 		names = append(names, [2]string{entry.Key, apiwrite.Headline(entry.Key)})
 		if logo, ok := logospkg.Service(c, catalog, entry.Key, "").(inertia.Props); ok {
-			logos = append(logos, inertia.Prop{Name: entry.Key, Value: []any{logo.Get("src"), logo.Get("fallback")}})
+			logos = append(logos, inertia.Prop{Name: entry.Key, Value: []any{logo.Get("src"), logo.Get("fallback"), logo.Get("dark")}})
 		}
 	}
 	slices.SortStableFunc(names, func(a, b [2]string) int {

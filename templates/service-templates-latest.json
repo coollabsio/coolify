@@ -644,7 +644,7 @@
             "serverless"
         ],
         "category": "backend",
-        "logo": "svgs/denoKV.svg",
+        "logo": "svgs/deno-kv.svg",
         "minversion": "0.0.0",
         "template_last_updated_at": "2026-11-17T10:58:08+01:00",
         "port": "8080"
@@ -4196,7 +4196,7 @@
             "markdown"
         ],
         "category": "storage",
-        "logo": "svgs/obsidian-livesync.svg",
+        "logo": "svgs/obsidian.svg",
         "minversion": "0.0.0",
         "template_last_updated_at": "2026-11-16T08:50:06+01:00",
         "port": "5984"
@@ -4727,7 +4727,7 @@
             "web-interface"
         ],
         "category": "devtools",
-        "logo": "svgs/pgbackweb.svg",
+        "logo": "svgs/pgbackweb.png",
         "minversion": "0.0.0",
         "template_last_updated_at": "2026-11-17T13:17:42+01:00",
         "port": "8085",

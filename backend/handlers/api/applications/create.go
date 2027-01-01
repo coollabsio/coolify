@@ -3,6 +3,7 @@ package applications
 import (
 	"errors"
 	"slices"
+	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/application"
@@ -87,8 +88,8 @@ func (r *creation) checkRequest() error {
 		apiwrite.F("server_uuid", "string|required"),
 		apiwrite.F("destination_uuid", "string"),
 		apiwrite.F("is_http_basic_auth_enabled", "boolean"),
-		apiwrite.F("http_basic_auth_username", "string|nullable"),
-		apiwrite.F("http_basic_auth_password", "string|nullable|max:72"),
+		apiwrite.F("http_basic_auth_username", "required_if:is_http_basic_auth_enabled,true|string|nullable"),
+		apiwrite.F("http_basic_auth_password", "required_if:is_http_basic_auth_enabled,true|string|nullable|max:72"),
 		apiwrite.F("autogenerate_domain", "boolean"),
 		apiwrite.F("tags", "array|nullable"),
 		apiwrite.F("tags.*", "string|min:2"),
@@ -119,6 +120,11 @@ func (r *creation) checkRequest() error {
 	r.settings = settingsOf(in)
 	if apiwrite.Bool(r.settings.Get("is_raw_compose_deployment_enabled")) && r.buildPack() != "dockercompose" {
 		return apiwrite.InvalidField("is_raw_compose_deployment_enabled", "Raw compose deployment can only be enabled for Docker Compose applications.")
+	}
+	if apiwrite.Bool(r.settings.Get("is_raw_compose_deployment_enabled")) {
+		if err := application.CheckProxyAccess(in.Boolean("is_http_basic_auth_enabled", false), apiwrite.String(in.Get("ip_allowlist"))); err != nil {
+			return err
+		}
 	}
 	if value := in.Get("custom_nginx_configuration"); value != nil {
 		text, err := encodedText("custom_nginx_configuration", value)
@@ -291,6 +297,23 @@ func (r *creation) checkPlace() error {
 // setAll assigns settings. A mutator would save the application.
 func setAll(settings *apiwrite.Record, values *apiwrite.Map) error { return settings.Fill(values) }
 
+func normalizeImage(in apiwrite.Input) error {
+	image := in.Text("docker_registry_image_name")
+	if tag := in.Text("docker_registry_image_tag"); tag != "" {
+		if strings.HasSuffix(image, "@sha256") && (len(tag) != 64 || strings.Trim(tag, "0123456789abcdefABCDEF") != "") {
+			return apiwrite.InvalidField("docker_registry_image_tag", "The tag must contain exactly 64 hexadecimal characters when the image name ends in @sha256.")
+		}
+		if !apiwrite.PatternOf("DOCKER_IMAGE_NAME_PATTERN").Match(image) {
+			return apiwrite.InvalidField("docker_registry_image_tag", "Omit docker_registry_image_tag when docker_registry_image_name already contains a tag or digest.")
+		}
+		image += ":" + tag
+	}
+	name, tag := application.SplitImage(image)
+	in.Set("docker_registry_image_name", name)
+	in.Set("docker_registry_image_tag", tag)
+	return nil
+}
+
 // build validates the fields of the kind and fills an unsaved application.
 func (r *creation) build() (*apiwrite.Record, error) {
 	in := r.in
@@ -369,13 +392,9 @@ func (r *creation) build() (*apiwrite.Record, error) {
 			attributes.Set("ports_exposes", in.Get("ports_exposes"))
 		}
 	case Image:
-		image := in.Text("docker_registry_image_name")
-		if tag := in.Text("docker_registry_image_tag"); apiwrite.Bool(tag) {
-			image += ":" + tag
+		if err := normalizeImage(in); err != nil {
+			return nil, err
 		}
-		name, tag := application.SplitImage(image)
-		in.Set("docker_registry_image_name", name)
-		in.Set("docker_registry_image_tag", tag)
 		attributes.Set("build_pack", "dockerimage")
 	}
 

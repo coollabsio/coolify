@@ -287,7 +287,7 @@ var applicationRules = sync.OnceValue(func() []apiwrite.FieldRules {
 		case "install_command", "build_command", "start_command":
 			// The form keeps a stored command, and a deployment quotes it.
 			continue
-		case "domains", "docker_compose_domains", "noindex_domains", "noindex_domains.*", "http_basic_auth_bcrypt_cost", "http_basic_auth_argon2id_memory_cost", "http_basic_auth_argon2id_time_cost":
+		case "domains", "docker_compose", "docker_compose_domains", "noindex_domains", "noindex_domains.*", "http_basic_auth_bcrypt_cost", "http_basic_auth_argon2id_memory_cost", "http_basic_auth_argon2id_time_cost":
 			// environment() checks these like PHP.
 			continue
 		case "manual_webhook_secret_github", "manual_webhook_secret_gitlab", "manual_webhook_secret_bitbucket", "manual_webhook_secret_gitea":
@@ -305,6 +305,17 @@ var applicationRules = sync.OnceValue(func() []apiwrite.FieldRules {
 	}
 	return rules
 })
+
+// withLeadingSlash copies the columns for the check, because older applications can have a directory without the slash.
+func withLeadingSlash(attributes *apiwrite.Map) *apiwrite.Map {
+	checked := fields(attributes, attributes.Keys()...)
+	for _, field := range []string{"base_directory", "publish_directory"} {
+		if directory, ok := attributes.Get(field).(string); ok {
+			checked.Set(field, "/"+strings.TrimLeft(directory, "/"))
+		}
+	}
+	return checked
+}
 
 // previewRules are the rules of an application for the same values of a preview.
 var previewRules = sync.OnceValue(func() []apiwrite.FieldRules {
@@ -410,11 +421,9 @@ func (v *validator) environment(where string, environment item) {
 		for _, cost := range [][2]string{{"http_basic_auth_bcrypt_cost", "min:4|max:14"}, {"http_basic_auth_argon2id_memory_cost", "min:8192|max:262144"}, {"http_basic_auth_argon2id_time_cost", "min:1|max:12"}} {
 			v.check(at1+".attributes."+cost[0], attributes.Get(cost[0]), "nullable|integer|"+cost[1])
 		}
-		v.stored(at1+".attributes", attributes, applicationRules()...)
+		v.stored(at1+".attributes", withLeadingSlash(attributes), applicationRules()...)
 		v.stored(at1+".settings", asMap(app.Get("settings")), applicationRules()...)
-		if attributes.Get("build_pack") == "dockercompose" {
-			v.compose(at1+".attributes.docker_compose_raw", attributes.Get("docker_compose_raw"))
-		}
+		v.compose(at1+".attributes", attributes)
 		for _, preview := range items(app.Get("previews")) {
 			at2 := at1 + ".previews." + preview.key
 			v.domains(at2+".fqdn", preview.Get("fqdn"))
@@ -442,7 +451,7 @@ func (v *validator) environment(where string, environment item) {
 	}
 	for _, service := range items(environment.Get("services")) {
 		at1 := where + ".services." + service.key
-		v.compose(at1+".attributes.docker_compose_raw", phpvalue.At(service.Map, "attributes", "docker_compose_raw"))
+		v.compose(at1+".attributes", asMap(service.Get("attributes")))
 		v.tasks(at1, service)
 		for _, app := range items(service.Get("applications")) {
 			at2 := at1 + ".applications." + app.key
@@ -479,10 +488,17 @@ func (v *validator) storedPart(where string, part item, rules ...apiwrite.FieldR
 	v.stored(where, columns, rules...)
 }
 
-func (v *validator) compose(where string, value any) {
-	if text, ok := value.(string); ok && strings.TrimSpace(text) != "" {
-		if err := compose.Validate(text); err != nil {
-			v.errors = append(v.errors, where+": "+err.Error()+changeOnSource)
+// compose is checkCompose(): the check of a Compose file that a user saves or that Coolify reads from a repository.
+func (v *validator) compose(where string, attributes *apiwrite.Map) {
+	for _, field := range []string{"docker_compose_raw", "docker_compose"} {
+		value := attributes.Get(field)
+		if value == nil || value == "" {
+			continue
+		}
+		if text, ok := value.(string); !ok {
+			v.errors = append(v.errors, where+"."+field+" must be a string.")
+		} else if err := compose.Validate(text); err != nil {
+			v.errors = append(v.errors, where+"."+field+": "+err.Error()+changeOnSource)
 		}
 	}
 }

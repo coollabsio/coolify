@@ -26,6 +26,8 @@ var redactPatterns = []struct {
 	{regexp.MustCompile(`(?i)((?:Authorization|Proxy-Authorization)\s*:\s*)[^\r\n]+`), "${1}" + Redacted},
 	{regexp.MustCompile(`x-access-token:.*?@`), "x-access-token:" + Redacted + "@"},
 	{regexp.MustCompile(`oauth2:.*?@`), "oauth2:" + Redacted + "@"},
+	// A token can stand in place of the user name, with no password, an empty one, or a fixed one.
+	{regexp.MustCompile(`(?i)(https?://)[^:\s@/?#]+((?::(?:x-oauth-basic)?)?@)`), "${1}" + Redacted + "${2}"},
 	{regexp.MustCompile(`(?i)((?:https?|postgres|mysql|mongodb|rediss?|mariadb|ftp|sftp|ssh|amqp|amqps|ldap|ldaps|s3)://[^:\s@/]+:)[^@\s]+(@)`), "${1}" + Redacted + "${2}"},
 	{emailAddress, Redacted},
 	{regexp.MustCompile(`(?i)Bearer\s+[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+`), "Bearer " + Redacted},

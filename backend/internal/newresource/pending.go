@@ -86,7 +86,7 @@ func CreateService(c *webauth.Context, u *apiwrite.Unit, p *places.Place, servic
 }
 
 func (n *Pending) Props(c *webauth.Context, u *apiwrite.Unit, destination, image string, chosen bool) (inertia.Props, error) {
-	var shownImage, logo any
+	var shownImage, logo, dark any
 	if image != "" {
 		shownImage = image
 	}
@@ -99,9 +99,10 @@ func (n *Pending) Props(c *webauth.Context, u *apiwrite.Unit, destination, image
 		}
 		for _, entry := range catalog {
 			if entry.Key == name {
-				logo = logos.TemplateProps(c, entry.Data.Get("logo")).Get("logo")
+				urls := logos.TemplateProps(c, entry.Data.Get("logo"))
+				logo, dark = urls.Get("logo"), urls.Get("logo_dark")
 			}
 		}
 	}
-	return inertia.P("type", n.kind, "destination", destination, "databaseImage", shownImage, "createOnLoad", chosen, "pendingName", apiwrite.Headline(name), "pendingLogo", logo), nil
+	return inertia.P("type", n.kind, "destination", destination, "databaseImage", shownImage, "createOnLoad", chosen, "pendingName", apiwrite.Headline(name), "pendingLogo", logo, "pendingLogoDark", dark), nil
 }

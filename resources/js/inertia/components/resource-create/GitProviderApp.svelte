@@ -1,6 +1,6 @@
 <script lang="ts">
     // livewire/project/new/gitlab-private-repository.blade.php and gitea-private-repository.blade.php
-    // (Livewire\Project\New\GitlabPrivateRepository and GiteaPrivateRepository). They have no Smart Scan.
+    // (Livewire\Project\New\GitlabPrivateRepository and GiteaPrivateRepository).
     import Button from '@/components/ui/Button.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Listbox from '@/components/ui/Listbox.svelte';
@@ -10,6 +10,9 @@
     import AddSourceModal, { type CreateSourceProps } from './AddSourceModal.svelte';
     import BaseDirectory from './BaseDirectory.svelte';
     import BuildGrid from './BuildGrid.svelte';
+    import BuildSubmitButton from './BuildSubmitButton.svelte';
+    import FileSelectors from './FileSelectors.svelte';
+    import SmartScan from './SmartScan.svelte';
     import GitIcon from './GitIcon.svelte';
     import { RepositoryForm } from './repositoryForm.svelte';
 
@@ -25,7 +28,13 @@
 
     const gitea = $derived(provider === 'gitea');
     const label = $derived(gitea ? 'Gitea / Forgejo' : 'GitLab');
-    const form = new RepositoryForm();
+    // svelte-ignore state_referenced_locally (the endpoints do not change)
+    const form = new RepositoryForm({
+        scan: urls.scan,
+        configPlan: urls.configPlan,
+        configCreate: urls.configCreate,
+        fields: () => ({ flow: 'private-gitlab-app', gitlab_app_id: appId, repository: selectedRepositoryPath, git_branch: selectedBranch }),
+    });
     let step = $state<'apps' | 'repository'>('apps');
     let appId = $state<number | null>(null);
     let repositories = $state<Repository[]>([]);
@@ -75,10 +84,15 @@
         if (!answer.branches) return;
         branches = answer.branches;
         selectedBranch = answer.selected ?? 'main';
+        if (!gitea && branches.length > 0) await form.scan();
     }
 
     async function submit(event: SubmitEvent): Promise<void> {
         event.preventDefault();
+        if (form.usesConfigFile) {
+            await form.previewConfigFile();
+            return;
+        }
         if (submitting) return;
         submitting = true;
         const answer = await post(urls.storeApplication, {
@@ -193,10 +207,13 @@
                             <h2>Build configuration</h2>
                             <p>Choose the branch and build strategy for this application.</p>
                         </div>
-                        <Button type="submit" isHighlighted loading={submitting}>Continue</Button>
+                        <BuildSubmitButton {form} {submitting} />
                     </div>
                     <div class="application-settings-section-body space-y-5">
-                        <BuildGrid {form} nixpacksDeprecated={texts.nixpacksDeprecated} giteaLabels={gitea}>
+                        {#if !gitea}
+                            <SmartScan {form} onscan={() => form.scan()} />
+                        {/if}
+                        <BuildGrid {form} branchOnly={form.usesConfigFile} nixpacksDeprecated={texts.nixpacksDeprecated} giteaLabels={gitea}>
                             {#snippet branch()}
                                 <Listbox id="selected_branch_name" label="Branch" required
                                     value={selectedBranch}
@@ -207,7 +224,12 @@
                             {/snippet}
                         </BuildGrid>
 
-                        <BaseDirectory {form} />
+                        {#if !form.usesConfigFile}
+                            {#if !gitea}
+                                <FileSelectors {form} />
+                            {/if}
+                            <BaseDirectory {form} />
+                        {/if}
                     </div>
                 </section>
             </form>

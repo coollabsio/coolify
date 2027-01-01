@@ -232,6 +232,9 @@
     "('gitea') / ('granted')": {"refused":true},
     "('gitlab') / ('granted')": {"refused":true}
   },
+  "account  sources >  account source > it reconnects GitLab with the saved settings": {
+    "('member')": {"refused":true}
+  },
   "account  sources >  account source > it shows": {
     "('gitea') / dataset \"foreign\"": {"refused":true},
     "('gitlab') / dataset \"foreign\"": {"refused":true}
@@ -1311,6 +1314,8 @@
     "dataset \"add to a database\"": {"refused":true},
     "dataset \"add twice\"": {"refused":true},
     "dataset \"add without a host\"": {"refused":true},
+    "dataset \"dns result as member\"": {"refused":true},
+    "dataset \"dns result without an event\"": {"refused":true},
     "dataset \"missing preview\"": {"refused":true},
     "dataset \"nothing\"": {"refused":true},
     "dataset \"remove as member\"": {"refused":true},
@@ -2458,7 +2463,9 @@
     "('owner', 'deploy', [], …) #2": {"refused":true},
     "('owner', 'restart', [], …)": {"refused":true}
   },
-  "resource >  resource heading > it stops a service": {
+  "resource >  resource heading > it stops a database or a service": {
+    "('member') / ('database', 'postgres-shop', '/project/project-shop/environ…s-shop', …) #1": {"refused":true},
+    "('member') / ('database', 'postgres-shop', '/project/project-shop/environ…s-shop', …) #2": {"refused":true},
     "('member') / ('service', 'service-shop', '/project/project-shop/environ…e-shop', …) #1": {"refused":true},
     "('member') / ('service', 'service-shop', '/project/project-shop/environ…e-shop', …) #2": {"refused":true}
   },

@@ -397,6 +397,26 @@ func finishedEvent(p *resources.Page, input any) (*phpserialize.Value, error) {
 	return value, nil
 }
 
+// PreviewResult accepts only an event for the open preview and its team.
+func PreviewResult(p *resources.Page, input any, previewID int64) (resources.Toast, bool, error) {
+	event, err := finishedEvent(p, input)
+	if err != nil {
+		return resources.Toast{}, false, err
+	}
+	hostname, h := event.Get("hostname").Str()
+	message, m := event.Get("message").Str()
+	kind, _ := event.Get("resourceType").Str()
+	id, _ := scalar(event.Get("resourceId"))
+	team, _ := scalar(event.Get("teamId"))
+	if !h || !m || event.Get("successful").Kind() != phpserialize.Bool || !php.IsNumeric(team) || apiwrite.Int(team) != p.TeamID || kind != apiwrite.ModelOf("application_preview").Class || id != strconv.FormatInt(previewID, 10) {
+		return resources.Toast{}, false, nil
+	}
+	if event.Get("successful").Truthy() {
+		return resourcepage.Success(phpvalue.EscapeHTML(message)), true, nil
+	}
+	return resourcepage.Failure(phpvalue.EscapeHTML("DNS record could not be added for " + hostname + ": " + message)), true, nil
+}
+
 func candidates(p *resources.Page) ([]string, error) {
 	in, err := resourcepage.Validate(p.Context, apiwrite.F("candidates", "nullable|array|max:2"), apiwrite.F("candidates.*", "nullable|string|max:2048"))
 	if err != nil {

@@ -315,6 +315,7 @@ function composeTraceApplication(Application $application): array
         'NoindexDomains' => $application->noindex_domains,
         'ComposeDomains' => $application->docker_compose_domains,
         'ImageOverrides' => $application->docker_compose_image_overrides,
+        'IPAllowlist' => (string) $application->ip_allowlist,
         'GitBranch' => $application->git_branch,
         'PreviewURLTemplate' => $application->preview_url_template,
         'Previews' => $application->previews()->reorder('id')->get()->map(fn (ApplicationPreview $preview) => [

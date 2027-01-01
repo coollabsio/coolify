@@ -1,8 +1,10 @@
 package deployments
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"regexp"
 	"slices"
 	"strings"
@@ -10,6 +12,7 @@ import (
 
 	"app/handlers/web/resourcepage"
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/deployqueue"
 	"app/internal/inertia"
 	"app/internal/phptime"
@@ -221,6 +224,37 @@ func secretsFingerprint(secrets redaction.Secrets) (sum [32]byte) {
 	}
 	copy(sum[:], h.Sum(nil))
 	return sum
+}
+
+// lineDigest identifies the shown fields of the first n lines. The key keeps the digest opaque.
+func lineDigest(lines []logLine, n int) string {
+	mac := hmac.New(sha256.New, []byte(config.Get().App.Key))
+	mac.Write([]byte("deployment-log-lines\x00"))
+	var size [8]byte
+	write := func(value string) {
+		binary.LittleEndian.PutUint64(size[:], uint64(len(value)))
+		mac.Write(size[:])
+		mac.Write([]byte(value))
+	}
+	for _, line := range lines[:n] {
+		write(line.time)
+		write(line.String())
+		for _, flag := range []bool{line.command, line.hidden, line.stderr} {
+			if flag {
+				write("1")
+			} else {
+				write("0")
+			}
+		}
+	}
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func matchesLineDigest(lines []logLine, n int, digest string) bool {
+	if n < 0 || n > len(lines) || digest == "" {
+		return false
+	}
+	return hmac.Equal([]byte(lineDigest(lines, n)), []byte(digest))
 }
 
 func redactLine(secrets redaction.Secrets, fingerprint [32]byte, text string) string {

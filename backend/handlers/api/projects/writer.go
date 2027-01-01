@@ -43,7 +43,7 @@ func Create(c *api.Context) {
 		respond(c, forbidden)
 		return
 	}
-	if fields, ok := validateFields(c.W, c.R, true, true); ok {
+	if fields, ok := validateFields(c.W, c.R, requiredName, true); ok {
 		mutate(c, fields, false, (*mutation).createProject)
 	}
 }
@@ -65,7 +65,7 @@ func Delete(c *api.Context) {
 }
 
 func CreateEnvironment(c *api.Context) {
-	fields, ok := validateFields(c.W, c.R, true, false)
+	fields, ok := validateFields(c.W, c.R, requiredName, false)
 	if !ok {
 		return
 	}
@@ -85,7 +85,7 @@ func CreateEnvironment(c *api.Context) {
 }
 
 func UpdateEnvironment(c *api.Context) {
-	fields, ok := validateFields(c.W, c.R, false, true)
+	fields, ok := validateFields(c.W, c.R, optionalName, true)
 	if !ok {
 		return
 	}
@@ -235,11 +235,21 @@ func (m *mutation) insertEnvironment(ctx context.Context, name string) (summary,
 }
 
 func (m *mutation) createEnvironment(ctx context.Context) (outcome, error) {
-	env, err := m.insertEnvironment(ctx, environmentName(*m.fields["name"]))
+	name := environmentName(*m.fields["name"])
+	if exists, err := m.environmentExists(ctx, name); err != nil || exists {
+		return duplicateEnvironment, err
+	}
+	env, err := m.insertEnvironment(ctx, name)
 	if err != nil {
 		return outcome{}, err
 	}
 	return outcome{201, map[string]string{"uuid": env.UUID}}, m.environmentAudit(ctx, "created", env, nil)
+}
+
+func (m *mutation) environmentExists(ctx context.Context, name string) (bool, error) {
+	var exists bool
+	err := m.tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM environments WHERE project_id=$1 AND name=$2)", m.project.ID, name).Scan(&exists)
+	return exists, err
 }
 
 func environmentName(name string) string {
@@ -254,6 +264,9 @@ func (m *mutation) updateEnvironment(ctx context.Context, env summary) (outcome,
 		fields = append(fields, "name")
 		next := environmentName(*name)
 		if env.Name != next {
+			if exists, err := m.environmentExists(ctx, next); err != nil || exists {
+				return duplicateEnvironment, err
+			}
 			changed = append(changed, "name")
 			changes["name"] = change(&env.Name, &next)
 			env.Name = next

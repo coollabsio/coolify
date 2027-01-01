@@ -79,6 +79,7 @@ type applicationBuild struct {
 	legacyNulls     []Variable
 	renamesServices bool
 	containerSuffix string
+	access          proxyAccess
 }
 
 func (p *parser) parseApplication(options ApplicationParse) *php.Array {
@@ -95,6 +96,7 @@ func (p *parser) parseApplication(options ApplicationParse) *php.Array {
 		p.isPublicPreview = a.Settings.PublicPreviews && (build.preview == nil || !build.preview.KeepsProductionValue)
 		p.keepsRows = a.UsePullRequestCompose
 	}
+	build.access = p.composeAccess()
 	top := readTopLevel(source)
 	if !p.keepsRows {
 		p.declareNetworkVariables(top.networks)
@@ -453,7 +455,7 @@ func (p *parser) applicationRoute(s *composeService, build *applicationBuild, do
 		forceHTTPS: a.Settings.ForceHTTPS, permanentRedirect: a.Settings.PermanentRedirect,
 		gzip: a.Settings.Gzip, stripPrefix: a.Settings.StripPrefix,
 		certificateResolver: p.Server.resolver(a.Settings.CertificateResolver),
-		analytics:           p.Server.TrafficAnalytics, logAppend: p.Server.CaddyLogAppend,
+		analytics:           p.Server.TrafficAnalytics, logAppend: p.Server.CaddyLogAppend, access: build.access,
 	}
 	if p.pullRequest != 0 {
 		route.noindex, route.portOverrides = domains, build.preview.DomainPortOverrides

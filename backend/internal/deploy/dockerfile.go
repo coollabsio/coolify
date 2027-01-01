@@ -163,6 +163,21 @@ func dockerfileArg(assignment string) string {
 	return key + "=" + value
 }
 
+// ensureForkDockerfileInRepository stops the preview of a fork when its Dockerfile leaves the checkout through a symbolic
+// link. A missing file fails in the build.
+func (d *deployment) ensureForkDockerfileInRepository() {
+	if !d.previewMayComeFromFork() {
+		return
+	}
+	d.run(command{text: d.inHelper(outsideScript(d.basedir, d.workdir, []string{"." + d.dockerfileLocation})), hidden: true, save: "dockerfile_location", ignoreErrors: true})
+	if d.savedText("dockerfile_location") == "inside" {
+		return
+	}
+	message := "Deployment stopped: the Dockerfile " + d.dockerfileLocation + " leads to a place outside of the repository, or it cannot be resolved. A pull request that can come from a fork builds only from paths inside the repository."
+	d.warn("%s", message)
+	throw(loggedFailure(message))
+}
+
 // addBuildVariablesToDockerfile is add_build_env_variables_to_dockerfile(): it declares the variables as ARG in each
 // stage. Build secrets need no ARG.
 func (d *deployment) addBuildVariablesToDockerfile() {

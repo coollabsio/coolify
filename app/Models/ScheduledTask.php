@@ -73,6 +73,10 @@ class ScheduledTask extends BaseModel
                 NotificationThrottle::release($task, TaskFailed::class);
             }
         });
+        // The runs have no foreign key, and their output must not outlive the task.
+        static::deleting(function (ScheduledTask $task): void {
+            $task->executions()->delete();
+        });
     }
 
     public static function ownedByCurrentTeamAPI(int $teamId)

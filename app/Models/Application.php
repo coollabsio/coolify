@@ -610,13 +610,15 @@ class Application extends BaseModel
                     return null;
                 }
 
-                // If it's already a JSON string, decode it
-                if (is_string($value) && $this->isJson($value)) {
-                    $value = json_decode($value, true);
+                if (is_string($value)) {
+                    // A plain alias such as "2024" can also be a valid JSON number.
+                    $decoded = json_decode($value, true);
+                    if (is_array($decoded) || is_string($decoded)) {
+                        $value = $decoded;
+                    }
                 }
 
-                // If it's a string but not JSON, treat it as a comma-separated list
-                if (is_string($value) && ! is_array($value)) {
+                if (is_string($value)) {
                     $value = explode(',', $value);
                 }
 
@@ -628,8 +630,8 @@ class Application extends BaseModel
 
                         return null;
                     })
-                    ->filter()
-                    ->unique() // Remove duplicate values
+                    ->filter(fn ($alias) => $alias !== null && $alias !== '')
+                    ->uniqueStrict()
                     ->values()
                     ->toArray();
 
@@ -1120,6 +1122,29 @@ class Application extends BaseModel
     public function isGithubAppSource(): bool
     {
         return $this->source instanceof GithubApp;
+    }
+
+    /** A raw Compose deployment and an old Compose parser version do not get the proxy labels of these settings. */
+    public function supportsProxyAccessSettings(?string $buildPack = null, ?bool $isRawComposeDeployment = null): bool
+    {
+        return ($buildPack ?? $this->build_pack) !== 'dockercompose'
+            || ((int) $this->compose_parsing_version >= 3 && ! ($isRawComposeDeployment ?? $this->settings?->is_raw_compose_deployment_enabled));
+    }
+
+    /**
+     * The field and the message of the first access setting that an application without proxy labels cannot use.
+     *
+     * @return array<string, string>
+     */
+    public static function unsupportedProxyAccessErrors(bool $isHttpBasicAuthEnabled, ?string $ipAllowlist): array
+    {
+        $reason = ' cannot be used for a raw Docker Compose deployment or an application with an old Compose parser version, because Coolify does not add its proxy labels there. Add the labels to the Compose file.';
+
+        return match (true) {
+            $isHttpBasicAuthEnabled => ['is_http_basic_auth_enabled' => 'HTTP basic authentication'.$reason],
+            filled($ipAllowlist) => ['ip_allowlist' => 'The IP allowlist'.$reason],
+            default => [],
+        };
     }
 
     public function usesArgon2idBasicAuth(): bool

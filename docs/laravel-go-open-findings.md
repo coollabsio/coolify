@@ -12,27 +12,17 @@ These are known problems, copied code and missing proof in `backend/` and in the
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
 | M2 | The comparisons have never run on GitHub. The workflow runs them each night on `next` or by hand, and GitHub knows both only when the file is on the default branch. A pull request checks only Go. | `.github/workflows/laravel-go.yaml` | Move the workflow to `main`, or run the scripts on a developer computer before a Go release. | Confirmed |
-| B1 | No workflow runs the Svelte type check. The JavaScript tests run only for `main` and `next`, and the paths of `laravel-go.yaml` do not include `resources/js/**`. | `.github/workflows/`, `package.json:9` | Add a job for `check:svelte` and `test:js`. The type check gave 0 errors and 16 warnings. | Confirmed |
-| B2 | About 200 places queue a job with a class name and arguments without types. In Go, a wrong argument name becomes an empty value without an error. Some handlers have no JSON tags, so a new field name breaks the job. | `internal/handoff`; `internal/jobs/misc/runners.go:165`, `delete_resource.go:33` | Add a test that compares the class and the names of each `handoff.Job` literal with `ALLOWED` and the PHP constructor. Then add constructors for the jobs with many callers. Keep the format of the queue. | Reported |
-
-## After the merge of `main`
-
-| ID | Work | Location | State |
-| --- | --- | --- | --- |
-| M5 | Restore the comparison cases that `8cd251350b` changed. Check each row of [Intended differences](../backend/README.md#intended-differences), because PHP now also has some of these fixes. | `tests/Support/`, `README.md` | Reported |
 
 ## Security
 
 | ID | Finding | Location | Next step | State |
 | --- | --- | --- | --- | --- |
-| S1 | The security review did not cover outgoing requests, SQL, HTML output, webhook signatures, secrets in logs, and dependencies. No workflow runs `govulncheck`. | `backend/` | A person reviews these areas. Add `govulncheck` to a workflow. | Confirmed |
+| S1 | The security review did not cover outgoing requests, SQL, HTML output, webhook signatures, and secrets in logs. | `backend/` | A person reviews these areas. | Confirmed |
 | S4 | The access check for shared variables in a move and a migration covers only the environment and the project. The clone of an application checks all shared variables, as in PHP. | `internal/envvars/references.go:91`, `internal/cloneresource` | Decide the rule for server variables, then use it in PHP and Go. | Confirmed |
 | S6 | The access tests for IDs in the request body are off by default, because they take half an hour for each actor. No run is known since the new structure of the code. | `tests/Feature/LaravelGoAccessTest.php:393` | Run them once now, and then on a schedule. | Confirmed |
-| S7 | The build pack `dockerfile` reads and writes the Dockerfile without a check for symbolic links. | `internal/deploy/dockerfile.go:131` | Check if this has an effect outside the helper container. | Reported |
 | S9 | A limited member can attach an existing tag of the team that the member does not see. | `internal/tags/tags.go:17` | Fix or accept it. | Confirmed |
 | S10 | The import of a server does not check the Docker run options of a database. | `internal/databases/rules.go:47` | Fix or accept it. | Confirmed |
 | S11 | A build can use a variable that changed immediately after the approval check. | `internal/deploy/servers.go:95` | Fix or accept it. | Reported |
-| S12 | The GitLab connection asks for the wide scope `api`. | `resources/js/inertia/pages/Source/GitOAuth.svelte:99` | Find out if a smaller scope is sufficient. | Confirmed |
 | S14 | A member with an access grant can change the repository of an application and still use its deploy key. This is a decision, but `SECURITY.md` does not say it. | `SECURITY.md` | Add it to "Intended behavior". | Reported |
 
 ## Different rules in the API and on the pages
@@ -62,7 +52,6 @@ First decide which rule is correct. Then move it into one package that both use,
 | --- | --- | --- | --- | --- |
 | F1 | A self-hosted installation has one pool of 4 slots for all queues, as in PHP. Four builds block all other jobs: in a test, a stop waited 32 seconds. | `internal/live/pools.go:33` | Decide if deployments get their own slots. | Confirmed |
 | F3 | A deployment fails when its SSH connection stops during a command. Only some error texts of SSH start the command again, as in PHP, and then also a command that already ran in part. | `internal/deploy/execute.go`, `internal/remote/runner.go` (`Retryable`) | Decide on the design: run long commands on the server under a wrapper that stores the exit code, and read it after a new connection. This changes the commands that the comparisons check. | Confirmed |
-| F13 | A save of a variable with the same value can show `Changes pending`. | `web/variables/` | Reproduce it first. | Reported |
 | F14 | The page `Workers` shows IDs for failed jobs, and has no button to move the jobs of a node. | `resources/js/inertia/pages/Settings/Workers.svelte` | Decide if users need this. | Reported |
 | F15 | A local backup file that Coolify could not delete stays forever when the schedule has no local retention limit. PHP and volume backups have the same problem. | `internal/jobs/backups/retention.go` | Decide if the cleanup deletes such a file without a limit. | Confirmed |
 
@@ -70,11 +59,7 @@ First decide which rule is correct. Then move it into one package that both use,
 
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
-| R25 | Each refresh of a deployment log sends all lines to the browser again. The server keeps the redacted lines. | `web/deployments/logs.go` | Send only the new lines. | Confirmed |
-| R29 | The template bundle of 1.5 MB comes from Redis on each use. | `internal/composestore/templates.go:99` | Read a small version key first. | Reported |
-| R30 | An environment page loads the security data of the full team. | `internal/vulnerabilities/markers.go:30` | Filter in SQL. | Reported |
 | R33 | The API lists of backup and task executions have no default limit. | `api/databases/backup_executions.go`, `api/tasks/show.go:124` | Decide on a limit, because it changes the API. | Confirmed |
-| R35 | The search for the last run of a cron expression goes back minute by minute: 2 ms for a monthly one, 70 ms for 29 February. | `internal/schedule/cron.go:278` | Low priority. Go back by day or month. | Confirmed |
 
 ## Risks without a fix or proof
 
@@ -84,10 +69,8 @@ First decide which rule is correct. Then move it into one package that both use,
 | T1 | No upgrade test in a VM is known since Go has one program and new migrations (`eb122b3b1d`). | `scripts/upgrade-test` | Run `run go`, `rollback` and the restart checks on the commit that you want to release. | Confirmed |
 | T2 | The packages with shared rules have no Go tests of their own. Comparisons cover parts of them. | `internal/{lifecycle,additionalservers,createapplication,backupschedules,destinations,databases}` | Test the refusals before the comparisons go away. | Confirmed |
 | T3 | The SQL check skips statements that the code builds at run time, 434 on 2026-12-28. | `internal/sqlcheck` | Find the statements with a variable table or column first. | Confirmed |
-| T4 | About 290 direct `UPDATE` and `DELETE` statements skip the hooks, the audit events and the soft delete. Many are intended, but nobody reviewed them. | `backend/` | Review them for each table. | Reported |
 | T5 | Some short reads take no row lock since the typed models. | `web/servers`, `internal/jobs` | Test parallel requests. | Reported |
 | T6 | The terminal and the live updates were not tested in a browser since Go has one program. | `coolify start` | Test them in the VM of T1. | Reported |
-| T7 | The Go tests are slow. With the race detector, `TestNodesTakeTheJobsOfAKilledNode` takes 63 of about 80 seconds. | `internal/live` | Make the time limits of the test shorter. | Reported |
 | T8 | The load test did not cover Git clones, Railpack and remote servers. | Test VM | Repeat it with these cases. | Reported |
 | T11 | The reliability fixes of 2026-12-29 were tested by hand on a development instance, but have no regression tests. | `internal/{live,stopping,databaseops,outbound,realtime}` | Add tests before the next release. | Confirmed |
 
@@ -115,9 +98,7 @@ First decide which rule is correct. Then move it into one package that both use,
 | R41 | The API finds the place of a new resource in three copies, with different errors. | `api/{applications,databases,services}` | Share the search. | Reported |
 | R42 | `Service.Cache()` hides the type of the cache, so callers convert it, and some ignore a failure. | `internal/apiwrite/lock.go:17` | Return the real type. | Reported |
 | R43 | Two `Toast` functions look the same, but only one escapes HTML in Go. The browser cleans the text of both. | `web/resourcepage/answers.go:53`, `internal/webshell/toast.go:41` | Escape by default. | Confirmed |
-| R44 | The push part of the manual webhooks has three copies. | `handlers/webhooks/{github,gitea,gitlab}.go` | Use one method. | Reported |
 | R45 | Small cleanup: exported wrappers around one function, two forms of `errors.As`, and date formats. | `internal/compose/keys.go:11` | Mostly automatic. | Reported |
-| R46 | Old text in a README, which says that the Go worker is off by default, and about 3 unused functions. | `internal/live/README.md:3` | Correct and delete them. | Reported |
 
 ## Leave these alone
 

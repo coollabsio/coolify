@@ -44,6 +44,14 @@ func (w *writer) env(resource *apiwrite.Record, desired any) error {
 	}
 	for i, e := range entries(desired) {
 		order := int64(i + 1)
+		wasEmpty := false
+		if stored := production[e.key]; previews && stored != nil {
+			value, err := envvars.Value(v.Unit, stored)
+			if err != nil {
+				return err
+			}
+			wasEmpty = value == nil || !apiwrite.Filled(*value)
+		}
 		row, err := v.write(e.key, e.value, production[e.key], false, order)
 		if err != nil {
 			return err
@@ -58,7 +66,7 @@ func (w *writer) env(resource *apiwrite.Record, desired any) error {
 		if own := get(e.value, "preview"); own != nil {
 			_, err = v.write(e.key, own, preview, true, order)
 		} else {
-			err = v.follow(row, preview)
+			err = v.follow(row, preview, wasEmpty)
 		}
 		if err != nil {
 			return err
@@ -200,18 +208,10 @@ func (v *variables) value(entry any, row *apiwrite.Record) error {
 	return row.Set("config_meta", meta)
 }
 
-// follow is copyToPreview(): the preview of a variable without its own entry follows production.
-func (v *variables) follow(production *apiwrite.Record, stored *models.EnvironmentVariable) error {
+// follow is copyToPreview(): the preview of a variable without its own entry follows production. A value that is not a copy
+// of production stays. An empty value is such a value too, unless production was also empty before this write.
+func (v *variables) follow(production *apiwrite.Record, stored *models.EnvironmentVariable, productionWasEmpty bool) error {
 	isCopy, required := stored != nil && stored.IsProductionValueCopy, get(production.Get("config_meta"), "form") == "required"
-	keeps := false
-	if stored != nil {
-		value, err := envvars.Value(v.Unit, stored)
-		if err != nil {
-			return err
-		}
-		meta := stored.ConfigMeta.Decode()
-		keeps = value != nil && apiwrite.Filled(*value) && (required || !isCopy && (meta == nil || isEmpty(meta)))
-	}
 	copies := isCopy
 	if !copies {
 		settings, err := models.List[models.ApplicationSetting](v.Ctx, "id", "application_id=$1", v.owner.ID())
@@ -219,6 +219,17 @@ func (v *variables) follow(production *apiwrite.Record, stored *models.Environme
 			return err
 		}
 		copies = len(settings) == 0 || settings[0].UseProductionValuesInPreviews
+	}
+	keeps := false
+	if stored != nil {
+		value, err := envvars.Value(v.Unit, stored)
+		if err != nil {
+			return err
+		}
+		// Meta without "follows" is a preview entry that the file had and now removes.
+		meta := stored.ConfigMeta.Decode()
+		own := !isCopy && (meta == nil || isEmpty(meta) || get(meta, "follows") == true)
+		keeps = (required || own) && (value != nil && apiwrite.Filled(*value) || copies && !productionWasEmpty)
 	}
 	value, err := envvars.RecordValue(v.Unit, production)
 	if err != nil {

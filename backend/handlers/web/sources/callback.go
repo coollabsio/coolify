@@ -320,9 +320,9 @@ func (p provider) Redirect(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	// The state belongs to the team and to the user who started the authorization.
-	team, _ := entry.Get("team_id").Integer()
+	team, hasTeam := entry.Get("team_id").Integer()
 	user, ok := entry.Get("user_id").Integer()
-	if !ok || user != c.User.ID || team != c.Team.ID {
+	if !hasTeam || !ok || user != c.User.ID || team != c.Team.ID {
 		return refuse("Invalid or expired " + name + " OAuth state. Please start the authorization again.")
 	}
 	id, _ := entry.Get(p.kind + "_app_id").Integer()
@@ -354,18 +354,39 @@ func (p provider) Redirect(c *webauth.Context) (*webauth.Response, error) {
 		c.Session.Flash("error", name+" OAuth failed: "+reason)
 		return p.show(c, record.UUID()), nil
 	}
+	scope, _ := entry.Get("scope").Str()
+	prefix := ""
+	if p.kind == "gitlab" && scope == cloneScope {
+		if tokens.Scope != nil && tokens.Scope != cloneScope {
+			c.Session.Flash("error", "GitLab returned a token with other scopes than "+cloneScope+". Please start the authorization again.")
+			return p.show(c, record.UUID()), nil
+		}
+		prefix = "clone_"
+	}
 	err = c.Write(func(u *apiwrite.Unit) error {
 		fresh, err := u.Load(p.kind+"_app", "id=$1", id)
 		if err != nil || fresh == nil {
 			return errors.Join(err, webauth.NotFound)
 		}
-		if err := fresh.Fill(apiwrite.M("access_token", tokens.Access, "refresh_token", tokens.Refresh, "expires_at", c.App.Now().Unix()+tokens.Lifetime)); err != nil {
+		if !managesSource(c, fresh) {
+			return webauth.Forbidden
+		}
+		record = fresh
+		if err := fresh.Fill(apiwrite.M(prefix+"access_token", tokens.Access, prefix+"refresh_token", tokens.Refresh, prefix+"expires_at", c.App.Now().Unix()+tokens.Lifetime)); err != nil {
 			return err
 		}
 		return u.Save(fresh)
 	})
 	if err != nil {
 		return nil, err
+	}
+	renew := entry.Get("renew_main_token")
+	if prefix == "clone_" && (!oauthConnected(record) || renew.Kind() == phpserialize.Bool && renew.Truthy()) {
+		address, err := gitlabAuthorizationURL(c, record, apiScope, false)
+		if err != nil {
+			return nil, err
+		}
+		return c.Redirect(address), nil
 	}
 	return p.show(c, record.UUID()), nil
 }

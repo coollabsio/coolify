@@ -379,11 +379,23 @@ func (u *change) checkSettings() error {
 	if apiwrite.Bool(u.settings.Get("is_raw_compose_deployment_enabled")) && requested.Raw("build_pack") != "dockercompose" {
 		return apiwrite.InvalidField("is_raw_compose_deployment_enabled", "Raw compose deployment can only be enabled for Docker Compose applications.")
 	}
+	changes := slices.ContainsFunc([]string{"is_http_basic_auth_enabled", "ip_allowlist", "is_raw_compose_deployment_enabled", "build_pack"}, in.Has)
+	raw := apiwrite.Bool(app.Settings.Get("is_raw_compose_deployment_enabled"))
+	if u.settings.Has("is_raw_compose_deployment_enabled") {
+		raw = apiwrite.Bool(u.settings.Get("is_raw_compose_deployment_enabled"))
+	}
+	if changes && application.IgnoresProxyAccess(requested.Text("build_pack"), raw, apiwrite.Int(app.Get("compose_parsing_version"))) {
+		allowlist := app.Text("ip_allowlist")
+		if in.Has("ip_allowlist") {
+			allowlist = apiwrite.String(in.Get("ip_allowlist"))
+		}
+		return application.CheckProxyAccess(in.Boolean("is_http_basic_auth_enabled", apiwrite.Bool(app.Get("is_http_basic_auth_enabled"))), allowlist)
+	}
 	return nil
 }
 
 func (u *change) checkBasicAuth() error {
-	if u.in.Get("is_http_basic_auth_enabled") != true || !apiwrite.Blank(u.app.Get("http_basic_auth_username")) && !apiwrite.Blank(u.app.Get("http_basic_auth_password")) {
+	if !u.in.Boolean("is_http_basic_auth_enabled", false) || !apiwrite.Blank(u.app.Get("http_basic_auth_username")) && !apiwrite.Blank(u.app.Get("http_basic_auth_password")) {
 		return nil
 	}
 	errs := apiwrite.M()

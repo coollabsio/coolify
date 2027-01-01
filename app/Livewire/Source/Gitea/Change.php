@@ -204,7 +204,7 @@ class Change extends Component
 
     private function createOAuthState(): string
     {
-        return GitSourceSetupState::oauth($this->gitea_app);
+        return GitSourceSetupState::gitea($this->gitea_app);
     }
 
     private function syncData(bool $toModel = false): void

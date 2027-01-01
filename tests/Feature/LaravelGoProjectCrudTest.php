@@ -146,9 +146,11 @@ it('creates projects and changes environments through both APIs with the same au
         $results[] = $call('DELETE', "$envs/$occupied->uuid", [], 404, $token);
         $results[] = $call('POST', $envs, $name + ['description' => 'Details'], 422, $token);
         $results[] = $call('POST', $envs, ['name' => 'production'], 409, $token);
+        $results[] = $call('POST', $envs, ['name' => ' Production '], 409, $token);
         $env = $call('POST', $envs, ['name' => 'Staging/West'], 201, $token)['uuid'];
         expect($env)->toMatch('/^[a-z0-9]{24}$/');
         $results[] = $call('PATCH', "$envs/$env", ['name' => 'production'], 409, $token);
+        $results[] = $call('PATCH', "$envs/$env", ['name' => 'PRODUCTION'], 409, $token);
         $results[] = $call('PATCH', "$envs/staging-west", ['description' => 'New', 'name' => 'QA2'], 200, $token);
         $results[] = $call('PATCH', "$envs/$env", ['description' => null], 200, $token);
         // Repeating the same patch still records the explicit API event.

@@ -1,8 +1,6 @@
 package previews
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"slices"
 	"strconv"
@@ -32,16 +30,7 @@ type domainRow struct {
 	checkID         *string
 }
 
-func (r domainRow) key() string { return statusKey(r.url, r.service) }
-
-func statusKey(url string, service *string) string {
-	name := ""
-	if service != nil {
-		name = *service
-	}
-	sum := sha256.Sum256([]byte(url + "|" + name))
-	return hex.EncodeToString(sum[:])
-}
+func (r domainRow) key() string { return dns.PreviewStatusKey(r.url, r.service) }
 
 // previewEditor is PreviewDomainEditor: it reads and changes the domains of a preview.
 type previewEditor struct {
@@ -79,17 +68,8 @@ func (e *previewEditor) rows() ([]domainRow, error) {
 	}
 	statuses, _ := e.preview.DomainDNSStatuses.Decode().(*apiwrite.Map)
 	rows := []domainRow{}
-	if !e.isCompose() {
-		for _, url := range resourcepage.SplitDomains(e.preview.FQDN) {
-			rows = append(rows, e.row(url, nil, statuses))
-		}
-		return rows, nil
-	}
-	domains := resourcepage.ComposeDomains(phpvalue.OrEmpty(e.preview.DockerComposeDomains))
-	for _, service := range domains.StringKeys() {
-		for _, url := range resourcepage.SplitDomains(compose.DomainText(domains.Get(service))) {
-			rows = append(rows, e.row(url, &service, statuses))
-		}
+	for _, entry := range dns.PreviewDomains(e.preview, e.isCompose()) {
+		rows = append(rows, e.row(entry.URL, entry.Service, statuses))
 	}
 	return rows, nil
 }
@@ -171,7 +151,7 @@ func (e *previewEditor) shownServices() ([]string, error) {
 }
 
 // persist saves the domains of the rows. saved is nil when the Compose file cannot be read; nothing changed then.
-func (e *previewEditor) persist(rows []domainRow) (saved []domainRow, err error) {
+func (e *previewEditor) persist(rows []domainRow, starting ...int) (saved []domainRow, err error) {
 	preview, err := models.Record(e.u.Ctx, e.preview)
 	if err != nil {
 		return nil, err
@@ -248,6 +228,9 @@ func (e *previewEditor) persist(rows []domainRow) (saved []domainRow, err error)
 	if err := dns.New(e.u).QueueReleaseOfRemoved(preview, previous, e.team); err != nil {
 		return nil, err
 	}
+	if len(starting) > 0 {
+		return saved, e.persistStatuses(saved, saved[starting[0]].key())
+	}
 	return saved, e.persistStatuses(saved)
 }
 
@@ -270,10 +253,7 @@ func (e *previewEditor) persistStatuses(rows []domainRow, starting ...string) er
 		if !ok || slices.Contains(starting, key) {
 			continue
 		}
-		own := statuses.Get(key).(*apiwrite.Map)
-		if id := saved.Get("check_id"); id != nil && id != own.Get("check_id") || own.Get("status") == "checking" && saved.Get("status") != "checking" {
-			statuses.Set(key, saved)
-		}
+		statuses.Set(key, saved)
 	}
 	var value any
 	if len(statuses.Keys()) > 0 {

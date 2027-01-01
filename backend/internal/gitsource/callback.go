@@ -49,8 +49,8 @@ func (g *Github) HasKey() bool { return g.privateKey.Valid }
 
 // Tokens are the credentials that an authorization gives.
 type Tokens struct {
-	Access, Refresh any
-	Lifetime        int64 // Seconds.
+	Access, Refresh, Scope any
+	Lifetime               int64 // Seconds.
 }
 
 // Authorize exchanges the code that the provider sends back for tokens. refused is the reason of the provider, if any.
@@ -84,7 +84,7 @@ func (c *Client) Authorize(ctx context.Context, s *OAuth, code string) (tokens T
 			return tokens, "", errors.New(`Undefined array key "` + name + `"`)
 		}
 	}
-	tokens = Tokens{answer.Get("access_token"), answer.Get("refresh_token"), lifetimes[s.Kind]}
+	tokens = Tokens{answer.Get("access_token"), answer.Get("refresh_token"), answer.Get("scope"), lifetimes[s.Kind]}
 	if value := answer.Get("expires_in"); value != nil {
 		tokens.Lifetime = apiwrite.Int(value)
 	}

@@ -80,6 +80,22 @@ application container names:
   - attributes: {fqdn: 'https://app.example.com:8080,https://b.example.com'}
   - attributes: {build_pack: dockerfile}
   - attributes: {docker_compose_domains: 'not json'}
+application with an IP allowlist:
+  - application: true
+    compose: |
+      services:
+        web: {image: nginx, expose: ['80']}
+        api.v1: {image: nginx, expose: ['80']}
+        my_worker: {image: busybox}
+    attributes:
+      ip_allowlist: '192.0.2.10,2001:db8::/32'
+      docker_compose_domains: '{"web":{"domain":"https://app.example.com,http://plain.example.com/docs"},"api.v1":{"domain":"https://app.example.com/api"}}'
+  - proxy: TRAEFIK
+    server: {generate_exact_labels: true}
+  - proxy: CADDY
+    server: {generate_exact_labels: true}
+  - preview: {pull_request_id: 7}
+    pull_request: 7
 application database types:
   - application: true
     compose: |

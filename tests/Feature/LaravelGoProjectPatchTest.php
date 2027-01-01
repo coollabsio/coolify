@@ -117,7 +117,7 @@ it('updates project metadata through PHP and Go with matching permissions, cache
             [$write, 'store', ['name' => 'Store 2'], 201],
             [$scoped->plainTextToken, 'store', ['description' => null], 201],
             [$write, 'store', ['name' => 'HTTPS://one:two@example.test', 'description' => str_repeat('界', 255)], 201],
-            [$write, 'store', ['name' => null], 201],
+            [$write, 'store', ['name' => null], 422],
             [$write, 'store', ['description' => 'Available', 'name' => 'Updated'], 201],
         ];
         foreach ($cases as $index => [$token, $uuid, $body, $status]) {

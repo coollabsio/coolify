@@ -114,6 +114,8 @@ return (function (): array {
                 return "<$match[1] ".$number(openssl_pkey_get_private($match[0])).'>';
             }
             $fields = openssl_x509_parse($match[0]);
+            // Only Go names the key of the CA, as OpenSSL 3 and newer clients expect.
+            unset($fields['extensions']['authorityKeyIdentifier']);
             $public = openssl_pkey_get_public($match[0]);
             $fields['days'] = ($fields['validTo_time_t'] - $fields['validFrom_time_t']) / 86400;
             expect(abs($fields['validFrom_time_t'] - time()))->toBeLessThan(600);
@@ -351,6 +353,8 @@ return (function (): array {
     $queue = fn (string $type, array $fields = [], array $fixture = [], array $more = [], array $args = []): array => $action(StartDatabase::class, $with($type, $fields, $fixture + $idle), $more + ['cache' => [$reservation]], $args);
     $queued = fn (array $result) => expect(json_encode($result['queued']))->toContain('DatabaseStartJob');
     $refused = fn (string $text): Closure => fn (array $result) => expect($log($result))->toContain($text)->and(json_encode($result['queued']))->not->toContain('DatabaseStartJob');
+    // The removal of the container, not the one of its proxy.
+    $removes = "~docker rm -f [^ ]*<id \d+>'~";
     $unnamed = [['match' => 'docker inspect --format', 'stdout' => "volume 0a1b2c\n"]];
     $cases += [
         'queues the public proxy' => $queue('redis', ['is_public' => true, 'public_port' => 6400, 'restart_count' => 4, 'last_restart_at' => '2026-02-01 00:00:00', 'last_restart_type' => 'crash'], more: ['check' => fn (array $result) => expect(json_encode($result['queued']))->toContain('StartDatabaseProxy')]),
@@ -403,8 +407,8 @@ return (function (): array {
         'keeps the status when the removal fails' => $stop('redis', more: ['ssh' => [['match' => 'docker stop'], $more('docker rm', 'device busy', 1)], 'check' => $exited]),
         'does not stop on a server that is not usable' => $stop('redis', fixture: ['server' => ['settings' => ['is_reachable' => false]]]),
         'does not stop clickhouse on a server that is not usable' => $stop('clickhouse', fixture: ['server' => ['settings' => ['is_reachable' => false]]]),
-        'keeps the container of an unnamed clickhouse volume' => $stop('clickhouse', more: ['ssh' => $unnamed, 'check' => fn (array $result) => expect(json_encode($result['outside']))->not->toContain('docker rm')]),
-        'removes the container of an unnamed clickhouse volume' => $stop('clickhouse', more: ['ssh' => $unnamed, 'check' => fn (array $result) => expect(json_encode($result['outside']))->toContain('docker rm')], args: ['keepAnonymousDataVolume' => false]),
+        'keeps the container of an unnamed clickhouse volume' => $stop('clickhouse', more: ['ssh' => $unnamed, 'check' => fn (array $result) => expect(json_encode($result['outside']))->not->toMatch($removes)]),
+        'removes the container of an unnamed clickhouse volume' => $stop('clickhouse', more: ['ssh' => $unnamed, 'check' => fn (array $result) => expect(json_encode($result['outside']))->toMatch($removes)], args: ['keepAnonymousDataVolume' => false]),
     ];
 
     // StartDatabaseProxy and StopDatabaseProxy, also for the databases of a service.
@@ -427,6 +431,7 @@ return (function (): array {
     $cases += [
         'publishes redis with TLS' => $proxy('redis', ['enable_ssl' => true, 'public_port_timeout' => 0], more: ['check' => $published]),
         'publishes on IPv6 as another user' => $proxy('postgresql', fixture: ['server' => $user, 'destination' => ['network' => 'my-net']], more: ['ssh' => [['match' => 'EnableIPv6', 'stdout' => "true\n"]], 'check' => $published]),
+        'publishes nothing for a private database' => $proxy('redis', ['is_public' => false]),
         'publishes nothing without a port' => $proxy('redis', ['public_port' => null]),
         'fails to publish' => $proxy('redis', more: ['outcome' => 'failed', 'ssh' => [$more('nginx.conf', 'no space left', 1)]]),
         'fails to stop the proxy' => $action(StopDatabaseProxy::class, $with('mysql'), ['outcome' => 'failed', 'ssh' => [$more('docker rm', 'device busy', 1)]]),
@@ -484,6 +489,7 @@ return (function (): array {
         // These jobs must change nothing.
         'idle' => [
             'refuses a second queued start',
+            'publishes nothing for a private database',
             'publishes nothing without a port',
         ],
         'seed' => function () {

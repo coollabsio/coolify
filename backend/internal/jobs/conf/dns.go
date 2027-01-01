@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"slices"
 	"time"
 
 	"app/internal/apiwrite"
@@ -115,6 +116,13 @@ type configureArgs struct {
 
 // finished tells the browser the result of the job.
 func (a configureArgs) finished(ctx context.Context, d *live.Deps, successful bool, credential, message string, conflict any) error {
+	if a.ResourceType != nil && *a.ResourceType == apiwrite.ModelOf("application_preview").Class && a.ResourceID != nil {
+		if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+			return dns.New(u).StorePreviewStatus(*a.ResourceID, a.Team, a.Hostname, successful, message)
+		}); err != nil {
+			return err
+		}
+	}
 	return d.Queue.Push(ctx, handoff.Job{Class: `App\Events\DnsRecordConfigurationFinished`, Args: handoff.Args{
 		"teamId": a.Team, "resourceType": a.ResourceType, "resourceId": a.ResourceID, "hostname": a.Hostname,
 		"successful": successful, "credential": credential, "message": message, "conflict": conflict,
@@ -139,7 +147,7 @@ func configureRecord(ctx context.Context, d *live.Deps, raw json.RawMessage) err
 	}
 	var credential, message string
 	var conflict *dns.Conflict
-	successful := false
+	successful, skip := false, false
 	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		m := dns.New(u)
 		zone, err := m.Zone(args.Team, args.Zone)
@@ -154,19 +162,29 @@ func configureRecord(ctx context.Context, d *live.Deps, raw json.RawMessage) err
 			message = dns.NoPublicAddressMessage
 			return nil
 		}
-		change := dns.Change{Zone: zone, Hostname: args.Hostname, Content: args.Content, OnlyUnused: args.OnlyUnused == nil || *args.OnlyUnused}
-		if args.ResourceType != nil && args.ResourceID != nil {
+		change := dns.Change{OnlyCurrentAddress: true, Zone: zone, Hostname: args.Hostname, Content: args.Content, OnlyUnused: args.OnlyUnused == nil || *args.OnlyUnused}
+		if args.ResourceType != nil {
+			if args.ResourceID == nil {
+				skip = true
+				return nil
+			}
 			resource, err := domainModel(u, *args.ResourceType, *args.ResourceID)
 			if err != nil {
 				return err
 			}
-			if resource != nil {
-				change.Users = []*apiwrite.Record{resource}
+			if resource == nil || resource.Model.Type == "application_preview" && !slices.Contains(dns.HostnamesOf(resource), dns.Normalize(args.Hostname)) {
+				skip = true
+				return nil
 			}
+			change.Users = []*apiwrite.Record{resource}
 		}
 		_, err = m.Create(change)
 		message = "DNS record added for " + args.Hostname + "."
 		if errors.As(err, &conflict) {
+			if len(change.Users) == 0 {
+				message = conflict.Error()
+				return nil
+			}
 			unused, failed := m.IsUnusedCoolifyRecord(zone, conflict.RecordID, conflict.Comment, args.Hostname, change.Users)
 			if failed != nil {
 				return failed
@@ -181,7 +199,24 @@ func configureRecord(ctx context.Context, d *live.Deps, raw json.RawMessage) err
 			conflict = nil
 		}
 		switch {
+		case errors.Is(err, dns.ErrStaleAddress):
+			skip = true
+			return nil
 		case err == nil:
+			if len(change.Users) > 0 && change.Users[0].Model.Type == "application_preview" {
+				rec, err := domainModel(u, *args.ResourceType, *args.ResourceID)
+				if err != nil {
+					return err
+				}
+				if rec == nil || !slices.Contains(dns.HostnamesOf(rec), dns.Normalize(args.Hostname)) {
+					skip = true
+					if rec == nil {
+						u.Dispatch(handoff.Job{Class: `App\Jobs\ReleaseManagedDnsRecordsJob`, Args: handoff.Args{"resourceType": *args.ResourceType, "resourceId": *args.ResourceID}})
+						return nil
+					}
+					return m.QueueReleaseOfRemoved(rec, []string{args.Hostname}, args.Team)
+				}
+			}
 			successful = true
 			return nil
 		case errors.Is(err, dns.ErrBusy):
@@ -198,6 +233,9 @@ func configureRecord(ctx context.Context, d *live.Deps, raw json.RawMessage) err
 	})
 	if err != nil {
 		return err
+	}
+	if skip {
+		return nil
 	}
 	var details any
 	if conflict != nil {

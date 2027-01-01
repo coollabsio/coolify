@@ -157,6 +157,13 @@ class Advanced extends Component
         try {
             $this->authorize('update', $this->application);
             $reset = false;
+            $rawComposeError = SaveApplicationAdvancedSettings::rawComposeError($this->application, $this->isRawComposeDeploymentEnabled);
+            if ($rawComposeError !== null) {
+                $this->isRawComposeDeploymentEnabled = false;
+                $this->dispatch('error', $rawComposeError);
+
+                return;
+            }
             if ($this->isLogDrainEnabled) {
                 if (! $this->application->destination->server->isLogDrainEnabled()) {
                     $this->isLogDrainEnabled = false;

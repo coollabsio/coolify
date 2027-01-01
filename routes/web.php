@@ -1282,6 +1282,7 @@ Route::middleware(['auth', 'access.team-wide'])->group(function () {
     });
     Route::ui('/source/gitlab/{gitlab_app_uuid}', GitLabChange::class, [GitOAuthSourceController::class, 'showGitlab'])->name('source.gitlab.show');
     Route::ui('/source/gitea/{gitea_app_uuid}', GiteaChange::class, [GitOAuthSourceController::class, 'showGitea'])->name('source.gitea.show');
+    Route::post('/source/gitlab/{gitlab_app_uuid}/reconnect', [GitOAuthSourceController::class, 'reconnect'])->name('source.gitlab.reconnect');
     // The actions of the Svelte GitLab and Gitea pages (Livewire\Source\Gitlab\Change, Livewire\Source\Gitea\Change).
     foreach (['gitlab', 'gitea'] as $gitOAuthSource) {
         Route::prefix("/source/{$gitOAuthSource}/{{$gitOAuthSource}_app_uuid}")->name("source.{$gitOAuthSource}.")->controller(GitOAuthSourceController::class)

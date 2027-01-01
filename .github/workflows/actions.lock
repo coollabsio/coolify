@@ -21,6 +21,7 @@ workflows:
     '.github/workflows/laravel-go.yaml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
+        - 'jdx/aube-action@v1.1.4'
         - 'shivammathur/setup-php@2.40.0'
     '.github/workflows/lock-threads.yaml':
         - 'dessant/lock-threads@v6.0.2'

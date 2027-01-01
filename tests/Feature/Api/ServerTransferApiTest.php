@@ -138,6 +138,27 @@ describe('POST /api/v1/servers/import', function () {
         expect(Server::count())->toBe($before);
     });
 
+    test('refuses application values and Compose files that the API does not accept', function (string $path, string $value) {
+        $export = transferExportForApiTest($this->server);
+        data_set($export, "projects.0.environments.0.applications.0.attributes.{$path}", $value);
+        $this->application->forceDelete();
+        $this->server->forceDelete();
+        $this->privateKey->delete();
+
+        foreach ([true, false] as $dryRun) {
+            $response = $this->withHeaders(transferHeaders($this->importToken))
+                ->postJson('/api/v1/servers/import', ['bundle' => $export, 'dry_run' => $dryRun])
+                ->assertUnprocessable();
+            expect(implode(' ', $response->json('errors.bundle')))->toContain("applications.0.attributes.{$path}");
+        }
+
+        expect(Server::count())->toBe(0)
+            ->and(Application::count())->toBe(0);
+    })->with([
+        'Compose file' => ['docker_compose_raw', "services:\n  'web;x':\n    image: nginx\n"],
+        'Compose location' => ['docker_compose_location', '/docker-compose.yml;x'],
+    ]);
+
     test('imports after source handoff and preserves application uuid', function () {
         $export = transferExportForApiTest($this->server);
 
@@ -673,6 +694,27 @@ describe('POST /api/v1/servers/{uuid}/migrate', function () {
             ->assertJsonPath('migration.status', 'running')
             ->assertJsonPath('migration.target_url', 'https://8.8.8.8');
     });
+
+    test('needs a token with the deploy permission', function (array $abilities, int $status) {
+        Queue::fake();
+        Http::fake(['*/api/v1/servers/import/check*' => Http::response(['message' => 'ok', 'checks' => []])]);
+        $token = $this->user->createToken('transfer-abilities', $abilities)->plainTextToken;
+
+        $this->withHeaders(transferHeaders($token))
+            ->postJson("/api/v1/servers/{$this->server->uuid}/migrate", [
+                'target_url' => 'https://8.8.8.8',
+                'target_token' => 'target-token',
+            ])
+            ->assertStatus($status);
+
+        $started = $status === 202;
+        Queue::assertPushed(MigrateServerToInstanceJob::class, $started ? 1 : 0);
+        expect(data_get($this->server->fresh()->server_metadata, 'migration.status'))->toBe($started ? 'running' : null);
+    })->with([
+        'without deploy' => [['write', 'read:sensitive'], 403],
+        'with deploy' => [['write', 'deploy', 'read:sensitive'], 202],
+        'root' => [['root'], 202],
+    ]);
 
     test('rejects a team admin, because a transfer sends every secret to the target', function () {
         Queue::fake();

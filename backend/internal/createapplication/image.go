@@ -16,9 +16,6 @@ func named(prefix string) (first string, rename func(string) (string, error), er
 // CreateDockerfile is CreateDockerfileApplication.
 func CreateDockerfile(c *apiwrite.Call, at Place, dockerfile string) (*apiwrite.Record, error) {
 	port := application.ExposedPort(dockerfile)
-	if port == "0" {
-		port = "80"
-	}
 	name, rename, err := named("dockerfile-")
 	if err != nil {
 		return nil, err

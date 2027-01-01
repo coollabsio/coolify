@@ -1,7 +1,6 @@
 package gitsource
 
 import (
-	"regexp"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -9,8 +8,6 @@ import (
 	"app/internal/phpvalue"
 	"app/models"
 )
-
-var credentials = regexp.MustCompile(`(?i)^(https?://)[^/@\s]*@`)
 
 // BranchURL is $application->gitBranchLocation of a git based application. The source can be nil. "" means null.
 func BranchURL(app *models.Application, source *apiwrite.Record) string {
@@ -29,7 +26,7 @@ func BranchURL(app *models.Application, source *apiwrite.Record) string {
 	if https != "" {
 		return strings.TrimSuffix(https, ".git") + tree + at
 	}
-	repository = credentials.ReplaceAllString(repository, "$1")
+	repository = phpvalue.GitURLWithoutCredentials(repository)
 	if !isHTTP(repository) {
 		return ""
 	}

@@ -2,7 +2,7 @@
 # slogan: Self-hosted sync backend for Obsidian LiveSync plugin using CouchDB
 # category: storage
 # tags: obsidian,couchdb,sync,notes,markdown
-# logo: svgs/obsidian-livesync.svg
+# logo: svgs/obsidian.svg
 # port: 5984
 
 services:

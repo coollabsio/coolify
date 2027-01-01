@@ -171,6 +171,8 @@
     // shouldDisable() of the Blade view.
     const disabled = $derived(loadingCompose || !canUpdate);
     const isCompose = $derived(form.buildPack === 'dockercompose');
+    // A raw Compose deployment and an old Compose parser version do not get the proxy labels of these settings.
+    const showsAuthentication = $derived(!isCompose || (p.application.composeParsingVersion3 && !p.application.isRawComposeDeploymentEnabled));
     const dirty = $derived(isFormDirty(dirtyFields));
     const showStatic = $derived(form.isStatic || form.buildPack === 'static');
 
@@ -364,7 +366,7 @@
             </SettingsSection>
 
             <SettingsSection id="access-section" title="Access" helper="Manage how this application is reached publicly, who can access it, and how it is reached from the Docker network.">
-                <section id="public-access-section" class={[!isCompose && 'border-b border-neutral-200 pb-5 dark:border-white/[0.07]']}>
+                <section id="public-access-section" class={[showsAuthentication && 'border-b border-neutral-200 pb-5 dark:border-white/[0.07]']}>
                     <h3 class="mb-3 text-sm font-semibold text-black dark:text-fg">Public access</h3>
                     <div class="group relative flex items-center gap-3 rounded-lg border border-neutral-200 bg-neutral-50/60 px-4 py-3 transition-colors hover:bg-neutral-100 focus-within:ring-2 focus-within:ring-coollabs/40 dark:border-white/[0.07] dark:bg-white/[0.05] dark:hover:bg-white/[0.08] dark:focus-within:ring-brand-light/40">
                         <AppLink class="flex min-w-0 flex-1 items-center gap-3 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
@@ -398,9 +400,10 @@
                     </div>
                 </section>
 
-                {#if !isCompose}
-                    <SettingsSubsection id="security-section" title="Authentication" first class="border-b border-neutral-200 py-5 dark:border-white/[0.07]">
-                        {#if !p.application.isContainerLabelReadonlyEnabled}
+                {#if showsAuthentication}
+                    <SettingsSubsection id="security-section" title="Authentication" first
+                        class={['py-5', !isCompose && 'border-b border-neutral-200 dark:border-white/[0.07]']}>
+                        {#if !isCompose && !p.application.isContainerLabelReadonlyEnabled}
                             <Empty size="sm" title="Access control is managed through labels"
                                 description="Authentication and IP allowlists are managed via manual proxy labels. Switch label management back to Coolify to configure them here."
                                 iconName="admin">
@@ -458,7 +461,9 @@
                             </div>
                         {/if}
                     </SettingsSubsection>
+                {/if}
 
+                {#if !isCompose}
                     <section id="internal-access-section" class="pt-5">
                         <h3 class="mb-4 text-sm font-semibold text-black dark:text-fg">Internal access</h3>
                         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

@@ -1,6 +1,6 @@
 name: Laravel Go migration checks
 
-# A pull request that changes Go checks only Go. The comparisons with PHP take much longer, so they run each night on next.
+# A pull request checks the Go code or the frontend that its paths change. The comparisons with PHP take much longer, so they run each night on next.
 on:
   pull_request:
     paths:
@@ -12,6 +12,11 @@ on:
       - scripts/test-laravel-go
       - scripts/test-go-image
       - .github/workflows/laravel-go.yaml
+      - resources/js/**
+      - package.json
+      - aube-lock.yaml
+      - aube-workspace.yaml
+      - tsconfig.json
   schedule:
     - cron: "30 1 * * *"
   workflow_dispatch:
@@ -28,7 +33,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.filter.outputs.go }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        if: ${{ github.event_name == 'pull_request' }}
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: filter
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          go=false
+          frontend=false
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            case "$file" in
+              backend/*|docker/production/Dockerfile|docker/production/go/*|docker/production/php-shim|scripts/laravel-go-containers.sh|scripts/test-laravel-go|scripts/test-go-image) go=true ;;
+              .github/workflows/laravel-go.yaml) go=true; frontend=true ;;
+              resources/js/*|package.json|aube-lock.yaml|aube-workspace.yaml|tsconfig.json) frontend=true ;;
+            esac
+          done < <(git diff --name-only "${BASE}...${HEAD}")
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -49,6 +91,8 @@ jobs:
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o "$RUNNER_TEMP/coolify-go-arm64/" ./cmd/...
 
   image:
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
@@ -60,6 +104,8 @@ jobs:
         run: scripts/test-go-image
 
   go:
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
@@ -91,6 +137,55 @@ jobs:
           EOF
       - name: Run the Go tests
         run: scripts/test-laravel-go
+
+  frontend:
+    name: Frontend checks
+    needs: changes
+    if: ${{ needs.changes.outputs.frontend == 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - name: Install aube
+        uses: jdx/aube-action@v1.1.4 # https://github.com/jdx/aube-action
+        with:
+          version: 2.11.3 # as in test-suite.yaml and tests-pgsql.yaml
+      - name: Install the packages and Chromium for the browser tests
+        run: |
+          node --version
+          aube install --frozen-lockfile
+          aube exec -- playwright install --with-deps chromium
+      - name: Check the Svelte and TypeScript types
+        run: aube run --no-install check:svelte
+      - name: Run the JavaScript tests
+        run: aube run --no-install test:js
+
+  vulnerabilities:
+    name: Go vulnerabilities
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: backend/go.sum
+      - name: Install govulncheck
+        working-directory: backend
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Check the Go module for known vulnerabilities
+        working-directory: backend
+        run: govulncheck ./...
 
   # Each line of "checks" starts its own PostgreSQL 15 and Redis 7. A --shard option splits the case files, so a new file needs no change here.
   compare:

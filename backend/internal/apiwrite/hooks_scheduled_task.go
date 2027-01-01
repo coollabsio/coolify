@@ -18,4 +18,19 @@ func init() {
 			task.Model.Class, task.ID(), `App\Notifications\ScheduledTask\TaskFailed`)
 		return err
 	})
+	RegisterHook("scheduled_task", "deleting", func(u *Unit, task *Record) error {
+		_, err := DeleteTaskExecutions(u, "id=$1", task.ID())
+		return err
+	})
+}
+
+// DeleteTaskExecutions locks the tasks before deleting their runs, which have no foreign key.
+// ScheduledTaskJob takes the same lock before it creates a run. Bulk deletes use the locked IDs.
+func DeleteTaskExecutions(u *Unit, condition string, args ...any) ([]int64, error) {
+	ids, err := Column[int64](u.Ctx, u.Tx, "SELECT id FROM scheduled_tasks WHERE "+condition+" ORDER BY id FOR UPDATE", args...)
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	_, err = u.Tx.ExecContext(u.Ctx, "DELETE FROM scheduled_task_executions WHERE scheduled_task_id=ANY($1)", ids)
+	return ids, err
 }

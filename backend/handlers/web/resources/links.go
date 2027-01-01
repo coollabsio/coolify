@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"app/internal/composestore"
 	"app/internal/config"
 	"app/internal/dns"
+	"app/internal/envvars"
 	"app/internal/gitsource"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
@@ -202,13 +204,57 @@ func (p *Page) serviceLinks() ([]string, error) {
 					return nil, err
 				}
 				for _, port := range strings.Split(ports, ",") {
-					port, _, _ = strings.Cut(port, ":")
-					links = append(links, base+":"+port)
+					host, err := p.publishedPort(port)
+					if err != nil {
+						return nil, err
+					}
+					if host != "" {
+						links = append(links, base+":"+host)
+					}
 				}
 			}
 		}
 	}
 	return links, nil
+}
+
+var portVariable = regexp.MustCompile(`^\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?-)(\d*))?\}:`)
+
+func (p *Page) publishedPort(mapping string) (string, error) {
+	if !strings.HasPrefix(mapping, "${") {
+		port, _, _ := strings.Cut(mapping, ":")
+		return port, nil
+	}
+	match := portVariable.FindStringSubmatch(mapping)
+	if match == nil {
+		return "", nil
+	}
+	owner, err := envvars.OwnerOf(p.Unit, p.Record)
+	if err != nil {
+		return "", err
+	}
+	variable, err := owner.Find(match[1], false)
+	if err != nil {
+		return "", err
+	}
+	port := match[3]
+	if variable != nil {
+		allowed, err := p.Can("viewSensitive")
+		if err != nil || !allowed || variable.IsShownOnce {
+			return "", err
+		}
+		value, err := owner.RealValue(variable, owner.ReadableBy(p.Unit.Principal()))
+		if err != nil {
+			return "", err
+		}
+		if match[2] != ":-" || !apiwrite.Blank(phpvalue.OrEmpty(value)) {
+			port = phpvalue.OrEmpty(value)
+		}
+	}
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+		return "", nil
+	}
+	return port, nil
 }
 
 // baseURL is base_url(withPort: false).

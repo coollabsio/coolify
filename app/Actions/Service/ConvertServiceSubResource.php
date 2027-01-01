@@ -59,6 +59,10 @@ class ConvertServiceSubResource
         if ($resource->is_public) {
             StopDatabaseProxy::run($resource);
         }
+        // A private database can have proxy files from the time when it was public.
+        if ($service->server?->isFunctional()) {
+            app(DeleteService::class)->removeProxyFolders($service, [$resource->uuid]);
+        }
 
         $serviceApplication = DB::transaction(function () use ($service, $resource, $attributes) {
             $serviceApplication = $service->applications()->create($attributes());

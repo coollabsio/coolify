@@ -35,6 +35,9 @@ type Worker struct {
 	// Finish ends the worker without a time limit when it is closed: no new job starts, and all running jobs end. Nil never does.
 	Finish <-chan struct{}
 
+	// tick replaces each regular wait of the worker in the tests of this package. Zero keeps the real waits.
+	tick time.Duration
+
 	id, host         string
 	startedAt        time.Time
 	since            int64 // See sinceKey. Zero runs each job, however old it is.
@@ -45,6 +48,13 @@ type Worker struct {
 }
 
 var errShutdown = errors.New("the worker stopped before the job finished")
+
+func (w *Worker) every(wait time.Duration) time.Duration {
+	if w.tick > 0 {
+		return w.tick
+	}
+	return wait
+}
 
 // Lifetimes returns two contexts for a program that stops in two steps. taking ends when the program must start nothing
 // new: when ctx ends or finish is closed. running ends grace after ctx ended, so a closed finish alone sets no limit.
@@ -93,7 +103,11 @@ func (w *Worker) Run(ctx context.Context) {
 	report.Go(func() { w.announce(reporting) })
 	defer report.Wait()
 	defer end()
-	driver := runtimestore.NewQueue(w.Queue.Redis, time.Second)
+	block := time.Second
+	if w.tick > 0 {
+		block = 0 // Redis cannot block for less than a second.
+	}
+	driver := runtimestore.NewQueue(w.Queue.Redis, block)
 	var group sync.WaitGroup
 	group.Go(func() { w.serve(ctx, running, driver, []string{w.Queue.InboxName()}, newSlots(1), w.admit) })
 	for _, pool := range w.Pools {
@@ -160,7 +174,7 @@ func (w *Worker) reserve(ctx, running context.Context, driver queue.Driver, name
 			broken = true
 		}
 		if down || err != nil || w.paused.Load() || free.over() {
-			pause(ctx, time.Second)
+			pause(ctx, w.every(time.Second))
 			continue
 		}
 		if broken {
@@ -175,11 +189,14 @@ func (w *Worker) reserve(ctx, running context.Context, driver queue.Driver, name
 		if err != nil {
 			log.Print("live: cannot read the Go queue")
 			broken = true
-			pause(ctx, time.Second)
+			pause(ctx, w.every(time.Second))
 			continue
 		}
 		if job != nil {
 			return job
+		}
+		if w.tick > 0 {
+			pause(ctx, w.tick)
 		}
 	}
 	return nil
@@ -213,11 +230,11 @@ const hookFor = time.Minute
 var errLost = errors.New("another worker took the job")
 
 // renew keeps the lease of r until the returned function is called. It calls lost when another worker took the job.
-func renew(ctx context.Context, r queue.Reserved, lost context.CancelCauseFunc) (stop func()) {
+func (w *Worker) renew(ctx context.Context, r queue.Reserved, lost context.CancelCauseFunc) (stop func()) {
 	var heartbeat sync.WaitGroup
 	done := make(chan struct{})
 	heartbeat.Go(func() {
-		wait := queue.Heartbeat
+		wait := w.every(queue.Heartbeat)
 		for {
 			select {
 			case <-done:
@@ -230,9 +247,9 @@ func renew(ctx context.Context, r queue.Reserved, lost context.CancelCauseFunc) 
 					lost(errLost)
 					return
 				}
-				wait = queue.Heartbeat
+				wait = w.every(queue.Heartbeat)
 				if err != nil {
-					wait = time.Second // Be back before another worker takes the job, see afterBreak.
+					wait = w.every(time.Second) // Be back before another worker takes the job, see afterBreak.
 				}
 			}
 		}
@@ -393,7 +410,7 @@ func (w *Worker) process(ctx context.Context, _ queue.Driver, r queue.Reserved) 
 	defer cancel()
 	jobCtx, lose := context.WithCancelCause(jobCtx)
 	defer lose(nil)
-	stop := renew(ctx, r, lose)
+	stop := w.renew(ctx, r, lose)
 	err := limitsErr
 	if err == nil {
 		err = caught(func() error { return w.handle(jobCtx, d) })
@@ -574,7 +591,7 @@ func (w *Worker) hook(ctx context.Context, d *delivery, cause error) bool {
 	defer cancel()
 	ctx, lose := context.WithCancelCause(ctx)
 	defer lose(nil)
-	stop := renew(ctx, d.Reserved, lose)
+	stop := w.renew(ctx, d.Reserved, lose)
 	err := caught(func() error { return d.Failed(d.context(ctx), w.Deps, d.args, cause) })
 	stop()
 	if errors.Is(context.Cause(ctx), errLost) {

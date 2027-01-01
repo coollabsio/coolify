@@ -1,7 +1,6 @@
 package deploy
 
 import (
-	"regexp"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -12,13 +11,8 @@ import (
 	"app/internal/remote"
 )
 
-var credentials = regexp.MustCompile(`(?i)^(https?://)[^/@\s]*@`)
-
-// withoutCredentials is gitUrlWithoutCredentials().
-func withoutCredentials(url string) string { return credentials.ReplaceAllString(url, "$1") }
-
 func (d *deployment) startLine() {
-	d.line("%s", "Starting deployment of "+withoutCredentials(d.customRepository)+":"+d.application.Text("git_branch")+" to "+d.server.Name+".")
+	d.line("%s", "Starting deployment of "+phpvalue.GitURLWithoutCredentials(d.customRepository)+":"+d.application.Text("git_branch")+" to "+d.server.Name+".")
 }
 
 func (d *deployment) toBuildServer() {
@@ -206,11 +200,14 @@ func (d *deployment) deployPullRequest() {
 	d.toBuildServer()
 	d.markNewVersionHealthy(true)
 	d.generateImageNames()
-	d.line("%s", "Starting pull request (#"+php.String(int(d.pullRequest))+") deployment of "+d.customRepository+":"+d.application.Text("git_branch")+".")
+	d.line("%s", "Starting pull request (#"+php.String(int(d.pullRequest))+") deployment of "+phpvalue.GitURLWithoutCredentials(d.customRepository)+":"+d.application.Text("git_branch")+".")
 	d.prepareBuilder(true)
 	d.checkGit()
 	d.cloneRepository()
 	d.cleanupGit()
+	if d.buildPack == "dockerfile" {
+		d.ensureForkDockerfileInRepository()
+	}
 	d.validateEnvironmentVariableKeys(true)
 	if d.buildPack == "nixpacks" {
 		d.generateNixpacksConfiguration()
@@ -234,7 +231,7 @@ func (d *deployment) deployPullRequest() {
 }
 
 func (d *deployment) justRestart() {
-	d.line("%s", "Restarting "+d.customRepository+":"+d.application.Text("git_branch")+" on "+d.server.Name+".")
+	d.line("%s", "Restarting "+phpvalue.GitURLWithoutCredentials(d.customRepository)+":"+d.application.Text("git_branch")+" on "+d.server.Name+".")
 	// The helper of a restart runs on the deployment server. reuseImage() can start a full build, which needs the build
 	// server again.
 	useBuildServer := d.useBuildServer

@@ -2,6 +2,7 @@ package composestore
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -39,6 +40,12 @@ var catalogCache struct {
 	sync.Mutex
 	source string
 	all    []Entry
+}
+
+var bundleCache struct {
+	sync.Mutex
+	version, source string
+	raw             []byte
 }
 
 var (
@@ -102,13 +109,9 @@ func templateSource(u *apiwrite.Unit) (source string, raw []byte, err error) {
 		return "", nil, err
 	}
 	if u.Effects != nil && u.Effects.Redis != nil {
-		bundle, err := u.Effects.Redis.Get(u.Ctx, u.Effects.Prefix+"coolify:service-templates-bundle:"+templatesURL(version)).Result()
-		if err != nil && !errors.Is(err, redis.Nil) {
-			return "", nil, err
-		}
-		fields := serializedStrings(bundle)
-		if fields["json"] != "" {
-			return "bundle " + fields["fetched_at"], []byte(fields["json"]), nil
+		source, raw, err := cachedBundle(u.Ctx, u.Effects.Redis, u.Effects.Prefix+"coolify:service-templates-bundle:"+templatesURL(version))
+		if err != nil || source != "" {
+			return source, raw, err
 		}
 	}
 	file, err := os.Stat(templatesFile())
@@ -119,6 +122,39 @@ func templateSource(u *apiwrite.Unit) (source string, raw []byte, err error) {
 		return "", nil, err
 	}
 	return templatesFile() + " " + file.ModTime().Format(time.RFC3339Nano), nil, nil
+}
+
+// bundleHead covers the time of the bundle and the length of its JSON, which PHP and Go write first.
+const bundleHead = 256
+
+// cachedBundle reads the complete bundle only when its size or its head changed. A bundle without its time in the head is
+// always read.
+func cachedBundle(ctx context.Context, client redis.UniversalClient, key string) (source string, raw []byte, err error) {
+	pipe := client.Pipeline()
+	size, head := pipe.StrLen(ctx, key), pipe.GetRange(ctx, key, 0, bundleHead-1)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return "", nil, err
+	}
+	version := func(size int64, head string) string { return key + " " + strconv.FormatInt(size, 10) + " " + head }
+	bundleCache.Lock()
+	defer bundleCache.Unlock()
+	if bundleCache.source != "" && bundleCache.version == version(size.Val(), head.Val()) {
+		return bundleCache.source, bundleCache.raw, nil
+	}
+	bundle, err := client.Get(ctx, key).Result()
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return "", nil, err
+	}
+	fields := serializedStrings(bundle)
+	if fields["json"] == "" {
+		return "", nil, nil
+	}
+	source, raw = "bundle "+strconv.Itoa(len(bundle))+" "+fields["fetched_at"], []byte(fields["json"])
+	start := bundle[:min(len(bundle), bundleHead)]
+	if fields["fetched_at"] != "" && strings.Contains(start, `"`+fields["fetched_at"]+`";`) {
+		bundleCache.version, bundleCache.source, bundleCache.raw = version(int64(len(bundle)), start), source, raw
+	}
+	return source, raw, nil
 }
 
 func readTemplates(raw []byte) ([]byte, error) {

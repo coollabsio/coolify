@@ -94,7 +94,7 @@ func askManager(c *apiwrite.Call, address, manager, token, target, targetToken s
 	case 401:
 		return Problem("The other instance does not accept the API token.")
 	case 403:
-		return Problem("The API token of the other instance needs root, or read:sensitive and write, from an admin or owner. " + message)
+		return Problem("The API token of the other instance needs root, or read:sensitive, write, and deploy, from an owner. " + message)
 	case 404:
 		return Problem("The other instance does not know this server, or does not support transfers. " + message)
 	}

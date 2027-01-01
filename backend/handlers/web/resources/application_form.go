@@ -246,6 +246,8 @@ var generalMessages = func() apiwrite.Messages {
 		"staticImage.required":                  "The Static Image field is required.",
 		"baseDirectory.required":                "The Base Directory field is required.",
 		"portsExposes.regex":                    "Ports exposes must be a comma-separated list of port numbers (e.g. 3000,3001).",
+		"httpBasicAuthUsername.required":        "The Username field is required for HTTP basic authentication.",
+		"httpBasicAuthPassword.required":        "The Password field is required for HTTP basic authentication.",
 		"redirect.required":                     "The Redirect setting is required.",
 		"redirect.string":                       "The Redirect setting must be a string.",
 	} {
@@ -289,6 +291,11 @@ func (e *applicationEditor) validate() error {
 		}
 		return f(field, call("shellSafeCommandRules()")...)
 	}
+	// The credential fields are shown after basic authentication is turned on, so they can be empty in that one save.
+	credential := "string|nullable"
+	if e.flag("isHttpBasicAuthEnabled") && apiwrite.Bool(e.Record.Original("is_http_basic_auth_enabled")) {
+		credential = "required|" + credential
+	}
 	return invalid(in.Validate(generalMessages,
 		f("name", call("nameRules()")...), f("description", call("descriptionRules()")...),
 		f("parsedServiceDomains.*.domain", call("applicationDomainRules()")...),
@@ -305,7 +312,7 @@ func (e *applicationEditor) validate() error {
 		f("customDockerRunOptions", call("shellSafeCommandRules(2000)")...), f("customDockerBuildOptions", "nullable|string", apiwrite.ValidDockerBuildOptions),
 		f("preDeploymentCommandContainer", append([]any{"nullable"}, call("containerNameRules()")...)...),
 		f("postDeploymentCommandContainer", append([]any{"nullable"}, call("containerNameRules()")...)...),
-		f("httpBasicAuthUsername", "string|nullable"), f("httpBasicAuthPassword", "string|nullable|max:72"),
+		f("httpBasicAuthUsername", credential), f("httpBasicAuthPassword", credential+"|max:72"),
 		f("httpBasicAuthHashAlgorithm", "required|in:bcrypt,argon2id"), f("httpBasicAuthBcryptCost", "required|integer|min:4|max:14"),
 		f("httpBasicAuthArgon2idMemoryCost", "required|integer|min:8192|max:262144"), f("httpBasicAuthArgon2idTimeCost", "required|integer|min:1|max:12"),
 		f("ipAllowlist", "nullable|string", apiwrite.IPAllowlist), f("redirect", "string|required")))
@@ -361,7 +368,18 @@ func (e *applicationEditor) fill() error {
 	if err := e.set(e.Record, "is_http_basic_auth_enabled", e.values.Get("isHttpBasicAuthEnabled"), "custom_labels", encodedLabels(e.values.Get("customLabels"))); err != nil {
 		return err
 	}
-	if dirty := e.Record.Dirty(); slices.Contains(dirty, "docker_registry_image_name") || slices.Contains(dirty, "build_pack") {
+	dirty := e.Record.Dirty()
+	if (slices.Contains(dirty, "build_pack") || slices.Contains(dirty, "is_http_basic_auth_enabled") || slices.Contains(dirty, "ip_allowlist")) &&
+		application.IgnoresProxyAccess(e.Record.Text("build_pack"), settings.IsRawComposeDeploymentEnabled, apiwrite.Int(e.Record.Get("compose_parsing_version"))) {
+		if err := application.CheckProxyAccess(apiwrite.Bool(e.Record.Get("is_http_basic_auth_enabled")), e.Record.Text("ip_allowlist")); err != nil {
+			reply, ok := apiwrite.Failure(err)
+			if !ok {
+				return err
+			}
+			return webauth.Refusal(replyText(reply))
+		}
+	}
+	if slices.Contains(dirty, "docker_registry_image_name") || slices.Contains(dirty, "build_pack") {
 		if err := application.CheckImageName(e.call(), e.Record); err != nil {
 			reply, ok := apiwrite.Failure(err)
 			if !ok {
@@ -584,8 +602,8 @@ func (e *applicationEditor) afterSave(ports, escaped any, force bool) error {
 			return err
 		}
 	}
-	if dockerfile := e.values.Text("dockerfile"); apiwrite.Bool(dockerfile) && !apiwrite.Bool(e.values.Get("portsExposes")) && strings.Contains(dockerfile, "EXPOSE") {
-		if port := application.ExposedPort(dockerfile); port != "0" {
+	if dockerfile := e.values.Text("dockerfile"); apiwrite.Bool(dockerfile) && !apiwrite.Bool(e.values.Get("portsExposes")) {
+		if port := application.DetectPort(dockerfile); port != "" {
 			e.values.Set("portsExposes", port)
 			if err := e.set(e.Record, "ports_exposes", port); err != nil {
 				return err

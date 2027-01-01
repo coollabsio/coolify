@@ -1102,6 +1102,7 @@
 {"name":"source.github.delete","methods":"DELETE","uri":"source/github/{github_app_uuid}","middleware":["Authenticate","EnsureTeamWideAccess"]},
 {"name":"source.gitlab.show","methods":"GET|HEAD","uri":"source/gitlab/{gitlab_app_uuid}","middleware":["Authenticate","EnsureTeamWideAccess"],"page":true,"default":"livewire","svelte":true},
 {"name":"source.gitea.show","methods":"GET|HEAD","uri":"source/gitea/{gitea_app_uuid}","middleware":["Authenticate","EnsureTeamWideAccess"],"page":true,"default":"livewire","svelte":true},
+{"name":"source.gitlab.reconnect","methods":"POST","uri":"source/gitlab/{gitlab_app_uuid}/reconnect","middleware":["Authenticate","EnsureTeamWideAccess"]},
 {"name":"source.gitlab.save","methods":"POST","uri":"source/gitlab/{gitlab_app_uuid}/save","middleware":["Authenticate","EnsureTeamWideAccess"]},
 {"name":"source.gitlab.system-wide","methods":"POST","uri":"source/gitlab/{gitlab_app_uuid}/system-wide","middleware":["Authenticate","EnsureTeamWideAccess"]},
 {"name":"source.gitlab.redirect-uri","methods":"POST","uri":"source/gitlab/{gitlab_app_uuid}/redirect-uri","middleware":["Authenticate","EnsureTeamWideAccess"]},

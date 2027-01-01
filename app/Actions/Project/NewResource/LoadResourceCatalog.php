@@ -181,6 +181,7 @@ class LoadResourceCatalog
                 'name' => 'ClickHouse',
                 'description' => 'A column-oriented database for real-time analytics.',
                 'logo' => resource_logo_url('clickhouse'),
+                'logoDark' => resource_logo_url('clickhouse-dark'),
             ],
             [
                 'id' => 'influxdb',
@@ -193,6 +194,7 @@ class LoadResourceCatalog
                 'name' => 'SQLite',
                 'description' => 'A lightweight relational database stored in a single file.',
                 'logo' => resource_logo_url('sqlite'),
+                'logoDark' => resource_logo_url('sqlite-dark'),
                 'experimental' => true,
             ],
 

@@ -2,7 +2,7 @@
     $networkAliases = str($application->custom_network_aliases ?? '')
         ->explode(',')
         ->map(fn ($alias) => trim($alias))
-        ->filter()
+        ->filter(fn ($alias) => $alias !== '')
         ->values();
     $exposedPorts = str($application->ports_exposes ?? '')
         ->explode(',')
@@ -27,7 +27,7 @@
         @endif
         <x-forms.copy-input label="Docker network" :text="$application->destination->network" />
         <x-forms.copy-input label="Exposed ports" :text="$exposedPorts ?: 'None'" />
-        <x-forms.copy-input label="Network aliases" :text="$networkAliases->implode(', ') ?: 'None'" />
+        <x-forms.copy-input label="Network aliases" :text="$networkAliases->isEmpty() ? 'None' : $networkAliases->implode(', ')" />
     </div>
     <div class="mt-4 flex flex-col gap-3 border-t border-neutral-200 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-white/[0.07]">
         <p class="text-sm text-neutral-500 dark:text-fg-dim">

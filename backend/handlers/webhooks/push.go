@@ -4,8 +4,40 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/gitevents"
+	"app/internal/phpvalue"
 	"app/models"
 )
+
+// pushReplyStyle selects the reply of a manual push for a provider.
+type pushReplyStyle struct {
+	skippedApplication, successApplication bool
+}
+
+// manualPushReply deploys the push of one application and records the reply.
+func (d *delivery) manualPushReply(app *models.Application, push pushEvent, provider, name string, reply pushReplyStyle) error {
+	uuid, result, err := d.manualPush(app, push)
+	if err != nil || uuid == "" {
+		return err
+	}
+	if result.Status == deployqueue.StatusSkipped {
+		if reply.skippedApplication {
+			d.reply("application", app.Name, "status", "skipped", "message", result.Message)
+		} else {
+			d.named(app, "skipped", result.Message)
+		}
+		return nil
+	}
+	if err := d.audited(provider, "manual", app, uuid, push.commit, "repository", name); err != nil {
+		return err
+	}
+	if !reply.successApplication {
+		d.named(app, "success", "Deployment queued.")
+		return nil
+	}
+	d.reply("application", app.Name, "status", "success", "message", "Deployment queued.",
+		"application_uuid", app.UUID, "application_name", app.Name, "deployment_uuid", phpvalue.OrNil(result.UUID))
+	return nil
+}
 
 // pushEvent is a push of one branch.
 type pushEvent struct {

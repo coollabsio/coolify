@@ -1,9 +1,11 @@
 <?php
 
 use App\Jobs\ApplicationDeploymentJob;
+use App\Jobs\ConfigureDnsRecordJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
+use App\Models\DnsProviderZone;
 use App\Models\GithubApp;
 use App\Models\GitlabApp;
 use App\Models\IntegrationToken;
@@ -68,7 +70,7 @@ return (function (): array {
                 config(['constants.coolify.version' => '4.0.0-golden']);
                 ($more['change'] ?? fn () => null)();
             },
-            'ssh' => [...$ssh, ...$server, ...$source, ...(isset($fixture['preview']) ? [['match' => 'docker image inspect', 'stdout' => 'null']] : [])],
+            'ssh' => [...$ssh, ...$server, ...$source, ...(isset($fixture['preview']) ? [['match' => 'docker image inspect', 'stdout' => 'null'], ['match' => 'found=inside', 'stdout' => 'inside', 'optional' => true]] : [])],
             'outcome' => 'done',
             'normalize' => LaravelGoDeployments::normalize(...),
         ];
@@ -276,6 +278,13 @@ return (function (): array {
         'clones from GitLab with a deploy key' => $case(['git_repository' => 'git@gitlab.com:live/private.git'] + $node, seed: $git(GitlabApp::class, ['api_url' => 'https://gitlab.com/api/v4', 'html_url' => 'https://gitlab.com', 'custom_user' => 'git', 'custom_port' => 22, 'is_public' => false])),
         'clones from GitLab with a token' => $case(['git_repository' => 'live/private'] + $node, seed: $git(GitlabApp::class, ['api_url' => 'https://gitlab.com/api/v4', 'html_url' => 'https://gitlab.com', 'is_public' => false, 'access_token' => 'glpat-live', 'refresh_token' => 'refresh', 'expires_at' => 1893456000])),
         'deploys a pull request with a GitHub App' => $case(['git_repository' => 'live/private'] + $node, seed: $pullRequest('github', $git(GithubApp::class, $githubApp)), more: ['http' => $github] + $preview),
+        'adds the DNS record of a pull request' => $case(['git_repository' => 'live/private'] + $node, seed: function (ApplicationDeploymentQueue $row, Application $application) use ($pullRequest, $git, $githubApp): void {
+            $pullRequest('github', $git(GithubApp::class, $githubApp))($row, $application);
+            $token = IntegrationToken::forceCreate(['uuid' => 'livednstoken000000000001', 'team_id' => Team::firstOrFail()->id, 'provider' => 'cloudflare', 'name' => 'Cloudflare', 'token' => 'secret', 'capabilities' => ['dns'], 'metadata' => ['automatic_dns' => true]]);
+            DnsProviderZone::forceCreate(['uuid' => 'livednszone0000000000001', 'integration_token_id' => $token->id, 'provider_zone_id' => 'cf-zone', 'name' => 'example.com']);
+            Server::firstOrFail()->settings->forceFill(['public_ipv4' => '203.0.113.10'])->saveQuietly();
+            ApplicationPreview::firstOrFail()->forceFill(['fqdn' => 'https://7.live.example.com'])->saveQuietly();
+        }, more: ['http' => $github, 'check' => fn (array $result) => expect(array_column($result['queued'], 'class'))->toContain(ConfigureDnsRecordJob::class)] + $preview),
         'fails a pull request with a GitHub App' => $case(['git_repository' => 'live/private'] + $node, [['match' => 'bash /artifacts/build.sh', 'stderr' => 'npm error', 'exit_code' => 1]], $pullRequest('github', $git(GithubApp::class, $githubApp)), ['http' => $github] + $preview + $failed),
         'deploys a merge request of GitLab' => $case(['git_repository' => 'live/private'] + $node, seed: $pullRequest('gitlab', $git(GitlabApp::class, ['api_url' => 'https://gitlab.com/api/v4', 'html_url' => 'https://gitlab.com', 'is_public' => false, 'access_token' => 'glpat-live', 'refresh_token' => 'refresh', 'expires_at' => 1893456000])), more: $preview),
         'deploys a pull request with a deploy key' => $case(['git_repository' => 'git@git.example.com:live/private.git'] + $node, seed: $pullRequest('gitea', fn ($row, $application) => $application->forceFill(['private_key_id' => PrivateKey::firstOrFail()->id])->save()), more: $preview),

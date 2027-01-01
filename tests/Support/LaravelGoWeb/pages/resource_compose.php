@@ -250,6 +250,18 @@ describe('compose general form', function () {
         'to a Dockerfile' => ['owner', [['', ['buildPack' => 'dockerfile']]], fn (array $replies, object $app) => expect($app->build_pack)->toBe('dockerfile')->and($app->docker_compose_raw)->toBeNull()],
         'from another build pack' => ['owner', [['/build-pack', ['buildPack' => 'dockercompose']]], fn (array $replies, object $app) => expect($app->build_pack)->toBe('dockercompose')->and($app->docker_compose_location)->toBe('/docker-compose.yaml')
             ->and(composeToast($replies[0]))->toBe('success: Application settings updated!'), fn () => composeShop(['build_pack' => 'nixpacks', 'docker_compose_raw' => null, 'fqdn' => 'https://shop.test'], ['is_static' => true])],
+        'an IP allowlist' => ['owner', [['', ['ipAllowlist' => '10.0.0.0/8, 1.1.1.1']]], fn (array $replies, object $app) => expect($app->ip_allowlist)->toBe('10.0.0.0/8,1.1.1.1')->and($app->docker_compose)->toContain('ipallowlist.sourcerange=10.0.0.0/8,1.1.1.1'), function () {
+            composeShop(['docker_compose_domains' => '{"web-app":{"domain":"https://a.test"}}']);
+            composeProxy('TRAEFIK');
+        }],
+        'access settings of a raw deployment' => ['owner', [['', ['ipAllowlist' => '1.1.1.1']], ['/instant-save', ['isHttpBasicAuthEnabled' => true, 'ipAllowlist' => '1.1.1.1']], ['', ['name' => 'Raw']]],
+            fn (array $replies, object $app) => expect(composeToast($replies[0]))->toStartWith('error: The IP allowlist cannot be used for a raw Docker Compose deployment')->and(composeToast($replies[1]))->toStartWith('error: HTTP basic authentication cannot be used')
+                ->and($app->ip_allowlist)->toBeNull()->and($app->is_http_basic_auth_enabled)->toBeFalse()->and($app->name)->toBe('Raw'), fn () => composeShop([], ['is_raw_compose_deployment_enabled' => true])],
+        'to Compose with access settings that it cannot have' => ['owner', [['/build-pack', ['buildPack' => 'dockercompose', 'ipAllowlist' => '1.1.1.1']]], fn (array $replies, object $app) => expect(composeToast($replies[0]))->toStartWith('error: The IP allowlist cannot be used')->and($app->build_pack)->toBe('nixpacks'),
+            fn () => composeShop(['build_pack' => 'nixpacks', 'docker_compose_raw' => null, 'ip_allowlist' => '1.1.1.1'], ['is_raw_compose_deployment_enabled' => true]), true],
+        'credentials that are empty' => ['owner', [['', ['isHttpBasicAuthEnabled' => true, 'httpBasicAuthPassword' => 'secret']], ['', ['isHttpBasicAuthEnabled' => true, 'httpBasicAuthUsername' => 'me', 'httpBasicAuthPassword' => '']], ['/instant-save', ['isHttpBasicAuthEnabled' => false]]],
+            fn (array $replies, object $app) => expect(composeToast($replies[0]))->toBe('error: The Username field is required for HTTP basic authentication.')->and(composeToast($replies[1]))->toBe('error: The Password field is required for HTTP basic authentication.')
+                ->and($app->is_http_basic_auth_enabled)->toBeFalse(), fn () => composeShop(['is_http_basic_auth_enabled' => true, 'http_basic_auth_username' => 'me', 'http_basic_auth_password' => encrypt('secret', false)])],
         'a long build target' => ['owner', [['', ['name' => 'Long', 'dockerfileTargetBuild' => str_repeat('a', 100)]]], fn (array $replies, object $app) => expect($app->name)->toBe('Long')],
     ]);
 
@@ -372,6 +384,8 @@ describe('compose advanced settings', function () {
         'raw deployment' => ['owner', 'instantSave', [composeAdvanced(['isRawComposeDeploymentEnabled' => true]), composeAdvanced(['isRawComposeDeploymentEnabled' => true, 'isGzipEnabled' => false])],
             fn (array $replies, object $settings, string $scripts) => expect(composeToast($replies[1]))->toBe('success: Settings saved.')->and($scripts)->toContain('mkdir -p')->and($settings->is_gzip_enabled)->toBeFalse(),
             fn () => composeShop([], ['is_raw_compose_deployment_enabled' => true])],
+        'raw deployment with an IP allowlist' => ['owner', 'instantSave', [composeAdvanced(['isRawComposeDeploymentEnabled' => true])], fn (array $replies, object $settings) => expect(composeToast($replies[0]))->toStartWith('error: Raw Compose deployment does not support')
+            ->and($settings->is_raw_compose_deployment_enabled)->toBeFalse(), fn () => composeShop(['ip_allowlist' => '1.1.1.1']), true],
         'raw deployment as another SSH user' => ['owner', 'instantSave', [composeAdvanced(['isRawComposeDeploymentEnabled' => false])], fn (array $replies, object $settings, string $scripts) => expect($scripts)->toContain('sudo mkdir -p')->and($settings->is_raw_compose_deployment_enabled)->toBeFalse(),
             fn () => composeShop([], ['is_raw_compose_deployment_enabled' => true], 'deploy')],
         'a file that Coolify refuses' => ['owner', 'instantSave', [composeAdvanced(['isGzipEnabled' => false])], fn (array $replies, object $settings) => expect(composeToast($replies[0]))->toStartWith('error: ')->and($settings->is_gzip_enabled)->toBeTrue(),

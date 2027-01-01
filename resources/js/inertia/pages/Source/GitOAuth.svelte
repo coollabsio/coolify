@@ -47,7 +47,7 @@
 
     let { kind, source, form: savedForm, endpoint, endpointOptions, redirectUri: savedRedirectUri, oauthState, can, isCloud, showEndpointChoice, privateKeys, applications, urls }: {
         kind: 'gitlab' | 'gitea';
-        source: { uuid: string; name: string; isConnected: boolean; hasClientSecret: boolean };
+        source: { uuid: string; name: string; isConnected: boolean; hasCloneToken: boolean; hasClientSecret: boolean };
         form: GitOAuthForm;
         endpoint: Endpoint;
         endpointOptions: ListboxOption[];
@@ -58,7 +58,7 @@
         showEndpointChoice: boolean;
         privateKeys: ListboxOption[];
         applications: Application[];
-        urls: { save: string; systemWide: string; redirectUri: string; testConnection: string; delete: string };
+        urls: { save: string; systemWide: string; redirectUri: string; testConnection: string; reconnect: string | null; delete: string };
     } = $props();
 
     const texts = $derived(kind === 'gitlab'
@@ -93,10 +93,10 @@
             htmlUrlHelper: 'Only change this for self-hosted GitLab (e.g. https://gitlab.example.com).',
             apiUrlHelper: 'Usually your GitLab URL with /api/v4 appended.',
             step3Title: 'Step 3 · Authorize with GitLab',
-            step3Description: 'Authorize Coolify with your GitLab instance. The redirect URI must match the Callback URL configured in GitLab.',
+            step3Description: 'GitLab asks for two approvals: a token for your servers that can only read repositories, and a read-only API token that stays in Coolify. The redirect URI must match the Callback URL configured in GitLab.',
             connect: 'Connect to GitLab',
             authorizePath: '/oauth/authorize',
-            scope: 'api read_user read_repository',
+            scope: 'read_repository',
         }
         : {
             app: 'Gitea / Forgejo App',
@@ -143,6 +143,7 @@
     // svelte-ignore state_referenced_locally
     let customWebhookEndpoint = $state(endpoint.custom_webhook_endpoint);
     let saving = $state(false);
+    let reconnecting = $state(false);
     let testing = $state(false);
     let advancedOpen = $state(false);
 
@@ -202,6 +203,16 @@
             } else {
                 snapshot.isSystemWide = checked;
             }
+        }
+    }
+
+    async function reconnect(): Promise<void> {
+        if (!urls.reconnect) return;
+        reconnecting = true;
+        const answer = await sendSourceAction(urls.reconnect);
+        reconnecting = false;
+        if (answer?.ok && answer.body.redirect && /^https?:\/\//i.test(answer.body.redirect)) {
+            window.location.assign(answer.body.redirect);
         }
     }
 
@@ -267,6 +278,7 @@
                         </fieldset>
                     {:else}
                         <Button type="button" loading={testing} onclick={testConnection}>Test connection</Button>
+                        <Button type="button" loading={reconnecting} onclick={reconnect}>Reconnect</Button>
                     {/if}
                 {/if}
                 {#if can.delete}
@@ -274,6 +286,20 @@
                 {/if}
             </div>
         </header>
+
+        {#if kind === 'gitlab' && can.update && !source.hasCloneToken}
+            <Callout type="warning" title="Approve a token for your servers" class="mb-6">
+                <p>
+                    Servers that deploy from this source receive its main token, which can do more than clone.
+                    Approve a second token that can only read repositories. The main token then stays in Coolify.
+                    The OAuth application in GitLab needs the <code>read_repository</code> scope.
+                </p>
+                <a href={oauthUrl} class="button mt-3 w-fit">
+                    Approve in GitLab
+                    <ExternalLink />
+                </a>
+            </Callout>
+        {/if}
 
         <form class="application-settings-form flex flex-col gap-6" onsubmit={(event) => { event.preventDefault(); save(); }}>
             <UnsavedBar dirty={isFormDirty()} {saving} onsave={save} />
@@ -378,8 +404,7 @@
                         </li>
                         {#if kind === 'gitlab'}
                             <li>
-                                Enable scopes: <code class={codeClass}>api</code>,
-                                <code class={codeClass}>read_user</code>,
+                                Enable scopes: <code class={codeClass}>read_api</code>,
                                 <code class={codeClass}>read_repository</code>
                             </li>
                             <li>Uncheck <strong class="text-black dark:text-fg">Confidential</strong> if you run into issues</li>
