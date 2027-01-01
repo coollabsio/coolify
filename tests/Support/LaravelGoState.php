@@ -134,7 +134,7 @@ final class LaravelGoState
     /**
      * Go runs some seconds after PHP. A time in a text of Go that is at most $seconds later than the time at the same place
      * in PHP becomes the time of PHP. All other times stay as they are, so a wrong fixed time is still a difference. Times
-     * that are cut to the minute differ by a minute when a minute ended during the runs.
+     * that are cut to the minute, also as 17:38 without a date, differ by a minute when a minute ended during the runs.
      */
     public static function alignTimes(mixed $php, mixed $go, int $seconds): mixed
     {
@@ -143,6 +143,11 @@ final class LaravelGoState
             preg_match_all($time, $php, $times);
             $index = 0;
             $minutes = intdiv(time(), 60) - intdiv(time() - $seconds, 60);
+            if (preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/D', $php, $from) && preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/D', $go, $to)) {
+                $later = (1440 + ($to[1] - $from[1]) * 60 + $to[2] - $from[2]) % 1440;
+
+                return $later <= $minutes ? $php : $go;
+            }
 
             return preg_replace_callback($time, function (array $match) use ($times, &$index, $seconds, $minutes): string {
                 $expected = $times[0][$index++] ?? $match[0];
