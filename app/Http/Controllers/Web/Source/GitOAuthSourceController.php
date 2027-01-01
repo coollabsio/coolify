@@ -228,7 +228,7 @@ class GitOAuthSourceController extends Controller
                     'project' => (string) data_get($application, 'environment.project.name'),
                     'environment' => (string) data_get($application, 'environment.name'),
                     'name' => (string) $application->name,
-                    'repository' => $application->git_repository.':'.$application->git_branch,
+                    'repository' => gitUrlWithoutCredentials($application->git_repository).':'.$application->git_branch,
                     'href' => route('project.application.configuration', [
                         'project_uuid' => data_get($application, 'environment.project.uuid'),
                         'environment_uuid' => data_get($application, 'environment.uuid'),
