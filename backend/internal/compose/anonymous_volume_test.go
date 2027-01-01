@@ -40,6 +40,8 @@ func TestVolumeWithOnlyAContainerPath(t *testing.T) {
 	}{
 		{"6", short, []string{"/data", "/srv/m/", "/tmp", "/var/run/docker.sock"}, 0, 0},
 		{"6", long, []string{"volume::/data", "volume::/cache"}, 0, 0},
+		{"6", `["/data/${FOLDER:-files}", "${DATA_PATH:-/data}"]`, []string{"/data/files", "/data"}, 0, 0},
+		{"6", `[{type: volume, target: "${DATA_PATH:-/data}"}]`, []string{"volume::/data"}, 0, 0},
 		{"5", short, []string{"/data:/data", "/srv/m:/srv/m/", "/tmp:/tmp", "/var/run/docker.sock:/var/run/docker.sock"}, 2, 0},
 		{"5", long, []string{"volume:anontest_:/data", "volume:anontest_:/cache"}, 0, 1},
 	} {

@@ -32,12 +32,11 @@ func splitVolume(volume string) (parts []string) {
 
 // isAnonymousVolume is isComposeAnonymousVolume(): the volume has a container path, but no volume name and no host path.
 // Before compose_parsing_version 6, the parsers mount the host directory with the same path for the short syntax,
-// and the shared volume "{uuid}_" for the long syntax.
-func isAnonymousVolume(volume any) bool {
+// and the shared volume "{uuid}_" for the long syntax. target is the container path with the values of its variables.
+func isAnonymousVolume(volume any, target string) bool {
 	switch volume := volume.(type) {
 	case string:
-		volume = phpvalue.Trim(volume)
-		return strings.HasPrefix(volume, "/") && !strings.Contains(volume, ":")
+		return len(splitVolume(volume)) == 1 && strings.HasPrefix(target, "/") && !strings.Contains(target, ":")
 	case *php.Array:
 		return volume.Get("type") == "volume" && php.Blank(volume.Get("source"))
 	}

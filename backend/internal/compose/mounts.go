@@ -58,11 +58,12 @@ func (p *parser) mountVolume(owner mountOwner, top *topLevel, volume any) any {
 	default:
 		failAs("Error", "Call to a member function value() on null")
 	}
-	if p.parsing() >= 6 && isAnonymousVolume(volume) {
-		if m.long == nil && m.target != m.writtenTarget {
-			return m.target
+	if p.parsing() >= 6 && isAnonymousVolume(volume, m.target) {
+		// Docker makes the volume, so it gets no row.
+		if m.long != nil {
+			return m.long
 		}
-		return m.volume() // Docker makes the volume, so it gets no row
+		return m.target
 	}
 	switch m.kind {
 	case "bind":

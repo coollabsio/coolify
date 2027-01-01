@@ -239,6 +239,24 @@ comments:
 comments in invalid yaml:
   - compose: "services:\n  app:\n    environment:\n      - A=1 # x\n   broken\n"
 
+volumes with only a container path:
+  - compose: &container-paths |
+      services:
+        app:
+          image: nginx
+          volumes:
+            - /data
+            - /srv/m/
+            - /var/run/docker.sock
+            - /part/${FOLDER:-files}
+            - ${DATA_PATH:-/whole}
+            - ${SOURCE:-/host}:/mounted
+            - {type: volume, target: /long}
+            - {type: volume, target: '${LONG_PATH:-/long2}'}
+application volumes with only a container path:
+  - {application: true, compose: *container-paths}
+  - {preview: {pull_request_id: 7}, pull_request: 7}
+
 interpolation:
   - compose: |
       services:
