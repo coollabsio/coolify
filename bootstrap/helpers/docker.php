@@ -763,17 +763,10 @@ function isGeneratedContainerName(string $containerName): bool
 
 function get_port_from_dockerfile($dockerfile): ?int
 {
-    $dockerfile_array = explode("\n", $dockerfile);
-    $found_exposed_port = null;
-    foreach ($dockerfile_array as $line) {
-        $line_str = str($line)->trim();
-        if ($line_str->startsWith('EXPOSE')) {
-            $found_exposed_port = $line_str->replace('EXPOSE', '')->trim();
-            break;
-        }
-    }
-    if ($found_exposed_port) {
-        return (int) $found_exposed_port->value();
+    if (preg_match('/^[ \t]*EXPOSE[ \t]+(\S+)/im', $dockerfile, $matches)) {
+        $port = (int) $matches[1];
+
+        return $port > 0 ? $port : null;
     }
 
     return null;
