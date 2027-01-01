@@ -190,3 +190,37 @@ test('an unsupported http basic auth setting is rejected', function (string $pro
     'bcrypt cost above 14' => ['httpBasicAuthBcryptCost', 15],
     'password longer than 72 characters' => ['httpBasicAuthPassword', str_repeat('a', 73)],
 ]);
+
+test('the general form cannot clear a credential while http basic auth stays on', function (string $field, string $message) {
+    $application = createApplicationForHttpBasicAuth();
+
+    Livewire::test(General::class, ['application' => $application])
+        ->set($field, '')
+        ->call('submit')
+        ->assertDispatched('error', $message);
+
+    $application->refresh();
+    expect($application->http_basic_auth_username)->toBe('admin')
+        ->and($application->http_basic_auth_password)->toBe('secret');
+})->with([
+    'username' => ['httpBasicAuthUsername', 'The Username field is required for HTTP basic authentication.'],
+    'password' => ['httpBasicAuthPassword', 'The Password field is required for HTTP basic authentication.'],
+]);
+
+test('http basic auth can be switched on and off before credentials are entered', function () {
+    $application = createApplicationForHttpBasicAuth([
+        'is_http_basic_auth_enabled' => false,
+        'http_basic_auth_username' => null,
+        'http_basic_auth_password' => null,
+    ]);
+
+    $form = Livewire::test(General::class, ['application' => $application])
+        ->set('isHttpBasicAuthEnabled', true)
+        ->call('instantSave');
+    expect((bool) $application->fresh()->is_http_basic_auth_enabled)->toBeTrue();
+
+    $form->call('submit')->assertDispatched('error');
+
+    $form->set('isHttpBasicAuthEnabled', false)->call('instantSave');
+    expect((bool) $application->fresh()->is_http_basic_auth_enabled)->toBeFalse();
+});

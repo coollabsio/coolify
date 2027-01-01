@@ -242,3 +242,14 @@ it('refuses a new raw compose application with basic authentication', function (
 
     expect(Application::count())->toBe(0);
 });
+
+it('escapes the Caddy key, username and hash in a compose application', function () {
+    $application = composeBasicAuthApplication(['http_basic_auth_username' => 'de$mo@example.com']);
+    $labels = $application->parse()['services']['web']['labels'];
+    $label = collect($labels)->first(fn (string $label) => str_starts_with($label, 'caddy_0.basicauth.'));
+    $prefix = 'caddy_0.basicauth.{$$COOLIFY_NO_VALUE}="de$$mo@example.com" "';
+
+    expect($label)->toStartWith($prefix.'$$2y$$04$$')->toEndWith('"');
+    $hash = substr($label, strlen($prefix), -1);
+    expect(password_verify('pa$$word', str_replace('$$', '$', $hash)))->toBeTrue();
+});

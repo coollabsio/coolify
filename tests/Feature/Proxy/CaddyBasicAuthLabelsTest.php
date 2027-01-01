@@ -158,3 +158,22 @@ it('hashes the password in application labels with the selected settings', funct
         ]],
     ];
 });
+
+it('preserves the username in a Caddy basic auth label', function (string $username, string $expected) {
+    $labels = fqdnLabelsForCaddy('coolify', 'app-uuid', collect(['https://example.com']),
+        is_http_basic_auth_enabled: true,
+        http_basic_auth_username: $username,
+        http_basic_auth_password: 'secret',
+        supports_basic_auth_directive: true,
+        http_basic_auth_password_hash: '$hash',
+    );
+
+    expect(caddyBasicAuthLabel($labels))->toBe($expected);
+})->with([
+    'plain' => ['de$mo', 'caddy_0.basic_auth.de$mo="$hash"'],
+    'email' => ['demo@example.com', 'caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="demo@example.com" "$hash"'],
+    'dots at both ends' => ['.demo.', 'caddy_0.basic_auth.{$COOLIFY_NO_VALUE}=".demo." "$hash"'],
+    'equals sign' => ['a=b', 'caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="a=b" "$hash"'],
+    'quote' => ['a. "b', 'caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="a. \"b" "$hash"'],
+    'empty' => ['', 'caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="" "$hash"'],
+]);
