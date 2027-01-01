@@ -22,38 +22,45 @@ type EnvironmentVariable = {
 };
 
 test.describe('applications', () => {
-    test('a write token creates a Docker image application that reads back and is listed', async ({ api, name, newProject, localhostServer }) => {
-        const project = await newProject('app-image');
-        const applicationName = name('app-image');
+    for (const { label, tag, expected } of [
+        { label: 'explicit', tag: DOCKER_IMAGE.tag, expected: DOCKER_IMAGE.tag },
+        { label: 'zero', tag: '0', expected: '0' },
+        { label: 'omitted', tag: undefined, expected: 'latest' },
+        { label: 'empty', tag: '', expected: 'latest' },
+    ]) {
+        test(`a write token creates a Docker image application that reads back and is listed (${label} tag)`, async ({ api, name, newProject, localhostServer }) => {
+            const project = await newProject('app-image');
+            const applicationName = name('app-image');
 
-        const created = await (await api.withAbility('write')).post<Created>('applications/dockerimage', {
-            data: applicationBody('dockerimage', project, localhostServer, applicationName),
-        });
-        expect(created.status).toBe(201);
-        // Without a domain in the request, the application gets a generated URL with its UUID.
-        expect(created.body.domains).toContain(created.body.uuid);
-
-        const root = await api.root();
-        try {
-            const detail = await root.get<Application>(`applications/${created.body.uuid}`);
-            expect(detail.status).toBe(200);
-            expect(detail.body).toMatchObject({
-                uuid: created.body.uuid,
-                name: applicationName,
-                build_pack: 'dockerimage',
-                docker_registry_image_name: DOCKER_IMAGE.name,
-                docker_registry_image_tag: DOCKER_IMAGE.tag,
-                ports_exposes: DOCKER_IMAGE.port,
-                fqdn: created.body.domains,
+            const created = await (await api.withAbility('write')).post<Created>('applications/dockerimage', {
+                data: { ...applicationBody('dockerimage', project, localhostServer, applicationName), docker_registry_image_tag: tag },
             });
+            expect(created.status).toBe(201);
+            // Without a domain in the request, the application gets a generated URL with its UUID.
+            expect(created.body.domains).toContain(created.body.uuid);
 
-            const list = await root.get<Application[]>('applications');
-            expect(list.status).toBe(200);
-            expect(list.body.map((application) => application.uuid)).toContain(created.body.uuid);
-        } finally {
-            await root.delete(`applications/${created.body.uuid}`);
-        }
-    });
+            const root = await api.root();
+            try {
+                const detail = await root.get<Application>(`applications/${created.body.uuid}`);
+                expect(detail.status).toBe(200);
+                expect(detail.body).toMatchObject({
+                    uuid: created.body.uuid,
+                    name: applicationName,
+                    build_pack: 'dockerimage',
+                    docker_registry_image_name: DOCKER_IMAGE.name,
+                    docker_registry_image_tag: expected,
+                    ports_exposes: DOCKER_IMAGE.port,
+                    fqdn: created.body.domains,
+                });
+
+                const list = await root.get<Application[]>('applications');
+                expect(list.status).toBe(200);
+                expect(list.body.map((application) => application.uuid)).toContain(created.body.uuid);
+            } finally {
+                await root.delete(`applications/${created.body.uuid}`);
+            }
+        });
+    }
 
     test('a write token creates an application from a public Git repository', async ({ api, name, newProject, localhostServer }) => {
         const project = await newProject('app-git');
