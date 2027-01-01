@@ -361,7 +361,18 @@ func (e *applicationEditor) fill() error {
 	if err := e.set(e.Record, "is_http_basic_auth_enabled", e.values.Get("isHttpBasicAuthEnabled"), "custom_labels", encodedLabels(e.values.Get("customLabels"))); err != nil {
 		return err
 	}
-	if dirty := e.Record.Dirty(); slices.Contains(dirty, "docker_registry_image_name") || slices.Contains(dirty, "build_pack") {
+	dirty := e.Record.Dirty()
+	if (slices.Contains(dirty, "build_pack") || slices.Contains(dirty, "is_http_basic_auth_enabled") || slices.Contains(dirty, "ip_allowlist")) &&
+		application.IgnoresProxyAccess(e.Record.Text("build_pack"), settings.IsRawComposeDeploymentEnabled, apiwrite.Int(e.Record.Get("compose_parsing_version"))) {
+		if err := application.CheckProxyAccess(apiwrite.Bool(e.Record.Get("is_http_basic_auth_enabled")), e.Record.Text("ip_allowlist")); err != nil {
+			reply, ok := apiwrite.Failure(err)
+			if !ok {
+				return err
+			}
+			return webauth.Refusal(replyText(reply))
+		}
+	}
+	if slices.Contains(dirty, "docker_registry_image_name") || slices.Contains(dirty, "build_pack") {
 		if err := application.CheckImageName(e.call(), e.Record); err != nil {
 			reply, ok := apiwrite.Failure(err)
 			if !ok {
