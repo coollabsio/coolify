@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"app/internal/apiwrite"
+	"app/internal/application"
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/remote"
@@ -23,6 +24,13 @@ type eraser struct {
 func (e *eraser) exec(query string, args ...any) {
 	if e.err == nil {
 		_, e.err = e.Tx.ExecContext(e.Ctx, query, args...)
+	}
+}
+
+// tasks deletes the scheduled tasks that match the condition, with their executions.
+func (e *eraser) tasks(condition string, args ...any) {
+	if e.err == nil {
+		e.err = application.DeleteTasks(e.Unit, condition, args...)
 	}
 }
 
@@ -122,7 +130,7 @@ func (e *eraser) service(r *stopping.Resource) {
 	for _, id := range e.ids(`SELECT id FROM service_databases WHERE service_id=$1 AND deleted_at IS NULL ORDER BY id`, r.ID) {
 		e.serviceDatabase(id)
 	}
-	e.exec(`DELETE FROM scheduled_tasks WHERE service_id=$1`, r.ID)
+	e.tasks("service_id=$1", r.ID)
 	e.morphed("environment_variables", "resourceable", r.Class, r.ID)
 	e.morphed("taggables", "taggable", r.Class, r.ID)
 	e.finish(r)
@@ -145,7 +153,7 @@ func (e *eraser) application(r *stopping.Resource) {
 	e.morphed("environment_variables", "resourceable", r.Class, r.ID)
 	e.exec(`DELETE FROM application_settings WHERE application_id=$1`, r.ID)
 	e.morphed("local_persistent_volumes", "resource", r.Class, r.ID)
-	e.exec(`DELETE FROM scheduled_tasks WHERE application_id=$1`, r.ID)
+	e.tasks("application_id=$1", r.ID)
 	e.morphed("taggables", "taggable", r.Class, r.ID)
 	now := e.Now().Format("2006-01-02 15:04:05")
 	e.exec(`UPDATE application_previews SET deleted_at=$2::timestamp, updated_at=$2::timestamp WHERE application_id=$1 AND deleted_at IS NULL`, r.ID, now)

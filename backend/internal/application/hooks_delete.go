@@ -27,9 +27,11 @@ func init() {
 				return os.RemoveAll(filepath.Join(remote.ConfigFromEnv().StorageDir, "app/applications", uuid, "static-archives"))
 			})
 		}
+		if err := DeleteTasks(u, "application_id=$1", app.ID()); err != nil {
+			return err
+		}
 		for _, query := range []string{
 			"DELETE FROM application_settings WHERE application_id=$1",
-			"DELETE FROM scheduled_tasks WHERE application_id=$1",
 			"DELETE FROM application_deployment_queues WHERE application_id=$1::bigint::text",
 		} {
 			if _, err := u.Tx.ExecContext(u.Ctx, query, app.ID()); err != nil {
