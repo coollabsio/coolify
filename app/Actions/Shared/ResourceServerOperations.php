@@ -182,6 +182,8 @@ class ResourceServerOperations
      * and is still removed, with a warning toast.
      *
      * @return array{0: 'error'|'warning', 1: string, 2?: string}|null An error toast when nothing was removed
+     *
+     * @throws \RuntimeException when the server responds but a container does not stop; nothing is removed
      */
     public function remove(int $networkId, int $serverId): ?array
     {
@@ -189,12 +191,19 @@ class ResourceServerOperations
             return ['error', 'You are trying to remove the main server.'];
         }
         $server = $this->resourceServers()->findOrFail($serverId);
-        $warning = null;
-        if ($server->isFunctional()) {
-            StopApplicationOneServer::run($this->resource, $server);
-        } else {
-            $warning = ['warning', "Server {$server->name} does not respond, so the containers of this application may still run there."];
+        $responds = $server->isFunctional();
+        if ($responds) {
+            try {
+                StopApplicationOneServer::run($this->resource, $server);
+            } catch (\RuntimeException $e) {
+                // SSH exits with 255 for its own errors: the server went down after the last connection check.
+                if ($e->getCode() !== 255) {
+                    throw $e;
+                }
+                $responds = false;
+            }
         }
+        $warning = $responds ? null : ['warning', "Server {$server->name} does not respond, so the containers of this application may still run there."];
         $this->resource->additional_networks()
             ->wherePivot('server_id', $serverId)
             ->detach($networkId);

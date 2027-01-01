@@ -7514,7 +7514,11 @@ class ApplicationsController extends Controller
             return response()->json(['message' => 'Destination not found.'], 404);
         }
 
-        $notice = ResourceServerOperations::for($application)->remove($destination->id, (int) $attached->pivot->server_id);
+        try {
+            $notice = ResourceServerOperations::for($application)->remove($destination->id, (int) $attached->pivot->server_id);
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
 
         auditLog('api.application.destination_removed', [
             'team_id' => $teamId,
