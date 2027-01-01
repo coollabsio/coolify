@@ -164,6 +164,10 @@ test('docker image creation rejects a separate tag for a versioned image', funct
 })->with([
     'inline tag' => ['localhost:5000/testbench:1.27', '1.28'],
     'digest' => ['localhost:5000/testbench@sha256:'.str_repeat('a', 64), '1.28'],
+    'digest marker with ordinary tag' => ['nginx@sha256', '1.28'],
+    'short digest' => ['nginx@sha256', str_repeat('a', 63)],
+    'long digest' => ['nginx@sha256', str_repeat('a', 65)],
+    'non-hex digest' => ['nginx@sha256', str_repeat('g', 64)],
     'explicit latest' => ['nginx:latest', '0'],
     'variable' => ['nginx:${TAG:-latest}', 'latest'],
 ]);
@@ -188,6 +192,7 @@ test('docker image creation keeps one version and the registry port', function (
         ->assertJsonPath('docker_registry_image_tag', $expectedTag);
 })->with([
     'separate tag' => ['', '1.28', '', '1.28'],
+    'separate digest' => ['@sha256', str_repeat('aB09', 16), '@sha256', str_repeat('aB09', 16)],
     'zero tag' => ['', '0', '', '0'],
     'inline variable' => [':${TAG:-latest}', null, '', '${TAG:-latest}'],
     'inline digest' => ['@sha256:'.str_repeat('a', 64), null, '@sha256', str_repeat('a', 64)],

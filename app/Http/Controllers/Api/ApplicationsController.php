@@ -2691,13 +2691,17 @@ class ApplicationsController extends Controller
             }
             $image = $request->docker_registry_image_name;
             if ($request->filled('docker_registry_image_tag')) {
-                if (! ValidationPatterns::isValidDockerImageName($image)) {
+                $tag = $request->docker_registry_image_tag;
+                $invalidDigest = str_ends_with($image, '@sha256') && ! preg_match('/\A[a-f0-9]{64}\z/i', $tag);
+                if ($invalidDigest || ! ValidationPatterns::isValidDockerImageName($image)) {
                     return response()->json([
                         'message' => 'Validation failed.',
-                        'errors' => ['docker_registry_image_tag' => ['Omit docker_registry_image_tag when docker_registry_image_name already contains a tag or digest.']],
+                        'errors' => ['docker_registry_image_tag' => [$invalidDigest
+                            ? 'The tag must contain exactly 64 hexadecimal characters when the image name ends in @sha256.'
+                            : 'Omit docker_registry_image_tag when docker_registry_image_name already contains a tag or digest.']],
                     ], 422);
                 }
-                $image .= ':'.$request->docker_registry_image_tag;
+                $image .= ':'.$tag;
             }
 
             $parser = (new DockerImageParser)->parse($image);
