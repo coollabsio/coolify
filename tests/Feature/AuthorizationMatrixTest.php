@@ -3,13 +3,16 @@
 use App\Actions\Database\StopDatabase;
 use App\Livewire\Help;
 use App\Livewire\Project\Database\Heading as DatabaseHeading;
+use App\Livewire\Project\New\GitlabPrivateRepository;
 use App\Livewire\Upgrade;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
+use App\Models\GitlabApp;
 use App\Models\InstanceSettings;
 use App\Models\IntegrationToken;
 use App\Models\LocalPersistentVolume;
+use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\ScheduledVolumeBackup;
 use App\Models\SecretManagerLink;
@@ -31,6 +34,7 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
@@ -393,6 +397,27 @@ function authzMatrixResult(TestResponse $response, array $operation, string $kin
 function authzMatrixRunUiAction(string $key, array $actor, array $world): string
 {
     [$run, $effectHappened] = match ($key) {
+        'gitlab.scan' => [
+            function () use ($world, &$scan) {
+                $teamId = $world['team:main']->id;
+                $source = GitlabApp::forceCreate([
+                    'name' => 'GitLab', 'team_id' => $teamId, 'is_public' => false, 'is_system_wide' => false,
+                    'api_url' => 'https://1.1.1.1/api/v4', 'html_url' => 'https://1.1.1.1',
+                    'access_token' => 'test-token', 'refresh_token' => 'test-refresh', 'expires_at' => time() + 3600,
+                ]);
+                $world['server']->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $teamId])->id]);
+                fakeRemoteProcesses(['*' => Process::result(json_encode(['envFiles' => ['.env.example' => 'REGION=west']]))]);
+                $scan = Livewire::test(GitlabPrivateRepository::class, ['type' => 'private-gitlab-app'])
+                    ->set('parameters', ['project_uuid' => $world['project']->uuid, 'environment_uuid' => $world['production']->uuid])
+                    ->set('query', ['destination' => $world['server']->standaloneDockers()->firstOrFail()->uuid])
+                    ->set('gitlab_app_id', $source->id)
+                    ->set('selected_repository_path', 'acme/web')
+                    ->call('detectRepository');
+            },
+            function () use (&$scan): bool {
+                return $scan->get('envExampleVars') === ['REGION' => 'west'];
+            },
+        ],
         'instance.upgrade' => [
             fn () => Livewire::test(Upgrade::class)->call('upgrade'),
             fn (): bool => Bus::dispatchedAfterResponse(CallQueuedClosure::class)->isNotEmpty(),

@@ -106,9 +106,7 @@ trait HasRepositoryDetection
             return;
         }
 
-        $this->detectionRan = false;
-        $this->detectionFailed = false;
-        $this->applyDetectionResult(RepositoryDetectionResult::none());
+        $this->resetRepositoryDetection();
         try {
             $detector = new RepositoryDetector($application, $this->base_directory ?? '/', $destination->server);
             $this->applyDetectionResult($detector->detect());
@@ -165,6 +163,21 @@ trait HasRepositoryDetection
                 ]);
             }
         });
+    }
+
+    public function updatedSelectedBranchName(): void
+    {
+        $this->resetRepositoryDetection();
+        $this->reset('docker_compose_location');
+        $this->port = $this->build_pack === 'static' || $this->is_static ? 80 : 3000;
+        $this->js('$wire.detectRepository()');
+    }
+
+    protected function resetRepositoryDetection(): void
+    {
+        $this->detectionRan = false;
+        $this->detectionFailed = false;
+        $this->applyDetectionResult(RepositoryDetectionResult::none());
     }
 
     protected function applyDetectionResult(RepositoryDetectionResult $result): void
