@@ -255,9 +255,11 @@ func onWeekday(value string, at time.Time) bool {
 }
 
 func (e Expression) at(t time.Time, backwards bool) bool {
-	if !e.satisfied(minute, t, backwards) || !e.satisfied(hour, t, backwards) || !e.satisfied(month, t, backwards) {
-		return false
-	}
+	return e.satisfied(minute, t, backwards) && e.satisfied(hour, t, backwards) &&
+		e.satisfied(month, t, backwards) && e.matchesDay(t, backwards)
+}
+
+func (e Expression) matchesDay(t time.Time, backwards bool) bool {
 	// With both day fields, one of them is enough.
 	d, w := e.fields[day], e.fields[weekday]
 	if d != "*" && d != "?" && w != "*" && w != "?" {
@@ -276,10 +278,30 @@ func (e Expression) Due(t time.Time) bool { return e.at(startOfMinute(t), false)
 // Previous is the newest run at or before t, in the zone of t. It is the zero
 // time when that run is older than the window.
 func (e Expression) Previous(t time.Time, window time.Duration) time.Time {
-	for at := startOfMinute(t); !at.Before(t.Add(-window)); at = at.Add(-time.Minute) {
-		if e.at(at, true) {
+	limit := t.Add(-window)
+	for at := startOfMinute(t); !at.Before(limit); {
+		start, _ := at.ZoneBounds()
+		h, m, _ := at.Clock()
+		skip := 0
+		switch {
+		case !e.satisfied(month, at, true):
+			skip = ((at.Day()-1)*24+h)*60 + m
+		case !e.matchesDay(at, true):
+			skip = h*60 + m
+		case !e.satisfied(hour, at, true):
+			// shifted can change the result during the first hour after a clock change.
+			if start.IsZero() || at.Sub(start) >= time.Hour+time.Duration(m)*time.Minute {
+				skip = m
+			}
+		case e.satisfied(minute, at, true):
 			return at
 		}
+		// Count whole minutes in this zone interval. The first minute before
+		// the change can have a different local date or hour.
+		if !start.IsZero() {
+			skip = min(skip, int(at.Sub(start)/time.Minute))
+		}
+		at = at.Add(-time.Duration(skip+1) * time.Minute)
 	}
 	return time.Time{}
 }

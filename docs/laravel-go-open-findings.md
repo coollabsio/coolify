@@ -12,7 +12,7 @@ These are known problems, copied code and missing proof in `backend/` and in the
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
 | M2 | The comparisons have never run on GitHub. The workflow runs them each night on `next` or by hand, and GitHub knows both only when the file is on the default branch. A pull request checks only Go. | `.github/workflows/laravel-go.yaml` | Move the workflow to `main`, or run the scripts on a developer computer before a Go release. | Confirmed |
-| B2 | About 200 places queue a job with a class name and arguments without types. In Go, a wrong argument name becomes an empty value without an error. Some handlers have no JSON tags, so a new field name breaks the job. | `internal/handoff`; `internal/jobs/misc/runners.go:165`, `delete_resource.go:33` | Add a test that compares the class and the names of each `handoff.Job` literal with `ALLOWED` and the PHP constructor. Then add constructors for the jobs with many callers. Keep the format of the queue. | Reported |
+| B2-1 | `internal/handoff/arguments_test.go` checks the names that Go sends with a job. No test checks the names that a Go job handler reads, and some handlers have no JSON tags. | `internal/jobs/misc/runners.go:168`, `delete_resource.go:41` | Low priority. All names were right in a manual check. | Confirmed |
 
 ## Security
 
@@ -61,7 +61,6 @@ First decide which rule is correct. Then move it into one package that both use,
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
 | R33 | The API lists of backup and task executions have no default limit. | `api/databases/backup_executions.go`, `api/tasks/show.go:124` | Decide on a limit, because it changes the API. | Confirmed |
-| R35 | The search for the last run of a cron expression goes back minute by minute: 2 ms for a monthly one, 70 ms for 29 February. | `internal/schedule/cron.go:278` | Low priority. Go back by day or month. | Confirmed |
 
 ## Risks without a fix or proof
 
