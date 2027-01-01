@@ -126,6 +126,9 @@ func request(u *apiwrite.Unit, build *models.NodeBuild, node *models.Node, login
 	if UsesGit(build.SourceType) {
 		r.RepositoryUrl, r.CommitSha, r.BaseDirectory = text(build.GitRepository), text(build.CommitSha), strings.Trim(text(build.BaseDirectory), "/")
 		r.GitHttpsToken, r.GitSshPrivateKey = login.token, login.key
+		if login.hosts != nil {
+			r.GitSshKnownHosts = strings.Join(slices.Concat(login.hosts.published, login.hosts.saved), "\n")
+		}
 		if login.token != "" && supports(node, protocol.CapabilityImageBuildGitHTTPSUsername) {
 			r.GitHttpsUsername = login.user
 		}
