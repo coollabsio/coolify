@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"app/internal/apiwrite"
+	"app/internal/application"
 	"app/internal/pictures"
 	"app/internal/teamrecords"
 	"app/models"
@@ -19,8 +20,6 @@ var purgedFirst = []string{
 	`DELETE FROM github_runner_configs WHERE server_id=ANY($2) OR github_app_id IN (SELECT id FROM github_apps WHERE team_id=$1 AND NOT is_system_wide)`,
 	`DELETE FROM scheduled_database_backup_executions WHERE scheduled_database_backup_id IN (SELECT id FROM scheduled_database_backups WHERE team_id=$1 OR ` + owned("database") + `)`,
 	`DELETE FROM scheduled_database_backups WHERE team_id=$1 OR ` + owned("database"),
-	`DELETE FROM scheduled_task_executions WHERE scheduled_task_id IN (SELECT id FROM scheduled_tasks WHERE team_id=$1 OR application_id=ANY($5) OR service_id=ANY($6))`,
-	`DELETE FROM scheduled_tasks WHERE team_id=$1 OR application_id=ANY($5) OR service_id=ANY($6)`,
 	`DELETE FROM application_previews WHERE application_id=ANY($5)`,
 	`DELETE FROM application_deployment_queues WHERE application_id=ANY($5::bigint[]::text[]) OR server_id=ANY($2)`,
 	`DELETE FROM managed_dns_record_references WHERE ` + owned("resource"),
@@ -126,6 +125,9 @@ func purge(u *apiwrite.Unit, team int64) (count Purged, err error) {
 			}
 		}
 		return nil
+	}
+	if err := application.DeleteTasks(u, "team_id=$1 OR application_id=ANY($2) OR service_id=ANY($3)", team, applications, services); err != nil {
+		return count, err
 	}
 	if err := run(purgedFirst); err != nil {
 		return count, err

@@ -1276,6 +1276,9 @@
             ],
             "saved": [
                 "app/Models/ScheduledTask.php"
+            ],
+            "deleting": [
+                "app/Models/ScheduledTask.php"
             ]
         }
     },
