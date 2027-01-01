@@ -123,6 +123,19 @@ test('a new connection approves a read-only clone token and then a read-only api
         ->clone_refresh_token->toBe('clone-refresh');
 });
 
+test('an answer of GitLab that is not JSON keeps the tokens and shows an error', function () {
+    $this->gitlabApp->update([...gitlabMainToken(time() + 3600), ...gitlabCloneToken(time() + 3600)]);
+    Http::fake(['*/oauth/token' => Http::response('<html>Maintenance</html>')]);
+
+    gitlabCallback(gitlabAuthorizationFromPage($this->gitlabApp)['state'])
+        ->assertRedirect(route('source.all'))
+        ->assertSessionHas('error');
+
+    expect($this->gitlabApp->refresh())
+        ->access_token->toBe('main-access')
+        ->clone_access_token->toBe('clone-access');
+});
+
 test('a connected source needs only the approval of the clone token', function () {
     $this->gitlabApp->update(gitlabMainToken(time() + 3600));
     fakeGitlabTokens(['clone', 'read_repository']);
