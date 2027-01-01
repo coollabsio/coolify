@@ -3,7 +3,6 @@ package clustermove
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -12,8 +11,8 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/compose/php"
-	"app/internal/dockerconf"
-	"app/internal/isolation"
+	"app/internal/dns"
+	"app/internal/noderuntime"
 	"app/internal/workload"
 	"app/models"
 )
@@ -29,182 +28,50 @@ const (
 	maxPageBytes = 262144
 )
 
-// runtimeOptionsFromCustom parses v4 Custom Docker Options into the runtime_options of a cluster
-// application. It rejects flags that Nodes cannot run, with the text for the user.
-func runtimeOptionsFromCustom(custom string) (*apiwrite.Map, error) {
-	custom = strings.TrimSpace(custom)
-	if custom == "" {
-		return nil, nil
-	}
-	if len(custom) > 16384 {
-		return nil, fmt.Errorf("Custom Docker Options can have at most 16384 characters.")
-	}
-	otherPages := map[string]string{
-		"-e": "Environment Variables", "--env": "Environment Variables", "--env-file": "Environment Variables",
-		"-v": "Persistent Storage", "--volume": "Persistent Storage", "--mount": "Persistent Storage",
-		"-p": "Published Ports", "--publish": "Published Ports", "-P": "Published Ports", "--expose": "Published Ports",
-		"-m": "Resource Limits", "--memory": "Resource Limits", "--memory-reservation": "Resource Limits",
-		"--cpus": "Resource Limits", "--cpu-shares": "Resource Limits",
-		"-u": "the user of the image", "--user": "the user of the image", "--health-cmd": "Healthcheck",
-		"--restart": "the restart policy of Coolify", "-l": "Container Labels", "--label": "Container Labels",
-	}
-	for _, flag := range dockerconf.UnsupportedRunOptions(custom) {
-		if page := otherPages[flag]; page != "" {
-			return nil, fmt.Errorf("Nodes do not support the Docker option %s. Use %s instead.", flag, page)
-		}
-		return nil, fmt.Errorf("Nodes do not support the Docker option %s.", flag)
-	}
-	compose := dockerconf.RunOptions(custom)
-	refused := []struct{ key, flag, reason string }{
-		{"privileged", "--privileged", "it gives the container root on the server"},
-		{"devices", "--device", "it gives the container a device of the server. Use the GPU settings for a GPU"},
-		{"ip", "--ip", "Coolify gives each container its address, and the cluster firewall uses it"},
-		{"ip6", "--ip6", "Coolify gives each container its address, and the cluster firewall uses it"},
-		{"dns", "--dns", "the container must use the DNS of the cluster for service discovery"},
-		{"runtime", "--runtime", "a server has one container runtime. A GPU uses CDI, not the NVIDIA runtime"},
-	}
-	for _, ref := range refused {
-		if php.Truthy(compose.Get(ref.key)) {
-			return nil, fmt.Errorf("Nodes do not support the Docker option %s, because %s.", ref.flag, ref.reason)
+// runtimeValues are the v4 container options, labels, GPU, and deployment commands as columns of the cluster application.
+func runtimeValues(source, settings *apiwrite.Record) *apiwrite.Map {
+	values := apiwrite.M()
+	for _, column := range []string{"custom_docker_run_options", "pre_deployment_command", "post_deployment_command"} {
+		if apiwrite.Filled(source.Get(column)) {
+			values.Set(column, source.Get(column))
 		}
 	}
-	// Options that this version of the Go worker cannot hand to Sentinel yet.
-	for _, key := range []string{"init", "hostname", "entrypoint", "extra_hosts"} {
-		if php.Truthy(compose.Get(key)) {
-			return nil, fmt.Errorf("Nodes do not support the Docker option --%s in this version of Coolify.", key)
-		}
+	if labels := ownLabels(source, settings); labels != "" {
+		values.Set("custom_labels", labels)
 	}
-	if devices := compose.Array("deploy"); devices != nil {
-		if resources := devices.Array("resources"); resources != nil {
-			if reservations := resources.Array("reservations"); reservations != nil && php.Truthy(reservations.Get("devices")) {
-				return nil, fmt.Errorf("Nodes do not support the Docker option --gpus. Use the GPU settings instead.")
+	if isTrue(firstSetting(settings, "is_gpu_enabled")) {
+		values.Set("is_gpu_enabled", true)
+		for _, column := range []string{"gpu_count", "gpu_device_ids"} {
+			if apiwrite.Filled(settings.Get(column)) {
+				values.Set(column, settings.Get(column))
 			}
 		}
 	}
-	options := apiwrite.M()
-	if value := compose.Get("shm_size"); !php.Blank(value) {
-		size, ok := parseBytes(value)
-		if !ok || size <= 0 {
-			return nil, fmt.Errorf("--shm-size must be a size, for example 256m or 1g.")
-		}
-		options.Set("shm_size_bytes", size)
-	}
-	if value := compose.Get("tmpfs"); !php.Blank(value) {
-		var list []any
-		for _, entry := range listOf(value) {
-			text := php.String(entry)
-			path, optionsText, _ := strings.Cut(text, ":")
-			if !strings.HasPrefix(path, "/") || path == "/" {
-				return nil, fmt.Errorf("--tmpfs %s needs an absolute path inside the container.", text)
-			}
-			var size int64
-			if optionsText != "" {
-				for _, option := range strings.Split(optionsText, ",") {
-					if option == "" {
-						continue
-					}
-					sizeText, isSize := strings.CutPrefix(option, "size=")
-					parsed, ok := parseBytes(sizeText)
-					if !isSize || !ok {
-						return nil, fmt.Errorf("--tmpfs %s: Nodes support only size=, for example /tmp:size=64m.", text)
-					}
-					size = parsed
-				}
-			}
-			list = append(list, apiwrite.M("path", path, "size_bytes", size))
-		}
-		if len(list) > 0 {
-			options.Set("tmpfs", list)
-		}
-	}
-	if value := compose.Get("ulimits"); value != nil {
-		if ulimits, ok := value.(*php.Array); ok {
-			var list []any
-			names := []string{"nofile", "nproc", "memlock", "core", "stack", "msgqueue", "sigpending", "rtprio"}
-			for _, key := range ulimits.StringKeys() {
-				if !containsString(names, key) {
-					return nil, fmt.Errorf("Nodes do not support the ulimit %s.", key)
-				}
-				raw := ulimits.Get(key)
-				soft, hard := int64(0), int64(0)
-				if pair, ok := raw.(*php.Array); ok {
-					soft, hard = int64(php.Int(pair.Get("soft"))), int64(php.Int(pair.Get("hard")))
-				} else if n, err := strconv.ParseInt(strings.TrimSpace(php.String(raw)), 10, 64); err == nil {
-					soft, hard = n, n
-				} else {
-					return nil, fmt.Errorf("Nodes do not support the ulimit %s.", key)
-				}
-				list = append(list, apiwrite.M("name", key, "soft", soft, "hard", hard))
-			}
-			if len(list) > 0 {
-				options.Set("ulimits", list)
-			}
-		}
-	}
-	if php.Truthy(compose.Get("tty")) {
-		options.Set("tty", true)
-	}
-	if php.Truthy(compose.Get("stdin_open")) {
-		options.Set("stdin_open", true)
-	}
-	if php.Truthy(compose.Get("read_only")) {
-		options.Set("read_only", true)
-	}
-	if value := compose.Get("pids_limit"); value != nil {
-		limit := php.Int(value)
-		if limit != -1 && (limit < 1 || limit > 4194304) {
-			return nil, fmt.Errorf("--pids-limit must be -1 or 1 to 4194304.")
-		}
-		options.Set("pids_limit", int64(limit))
-	}
-	sysctls := []isolation.Sysctl{}
-	for _, item := range listOf(compose.Get("sysctls")) {
-		name, value, found := strings.Cut(php.String(item), "=")
-		if found {
-			sysctls = append(sysctls, isolation.Sysctl{Name: strings.TrimSpace(name), Value: strings.TrimSpace(value)})
-		}
-	}
-	values := isolation.Values{
-		CapAdd: stringList(compose.Get("cap_add")), CapDrop: stringList(compose.Get("cap_drop")),
-		SecurityOpt: stringList(compose.Get("security_opt")), Sysctls: sysctls,
-	}
-	if err := isolation.Parse(values, options); err != nil {
-		return nil, fmt.Errorf("Custom Docker Options %s.", err.Error())
-	}
-	if options.Len() == 0 {
-		return nil, nil
-	}
-	return options, nil
+	return values
 }
 
-func listOf(value any) []any {
-	switch v := value.(type) {
-	case []any:
-		return v
-	case []string:
-		out := make([]any, len(v))
-		for i, item := range v {
-			out[i] = item
-		}
-		return out
-	case *php.Array:
-		return v.Values()
-	case nil:
-		return nil
+// ownLabels are the container labels that the user edited in v4, without the labels of the proxies, Coolify, and Podman.
+func ownLabels(source, settings *apiwrite.Record) string {
+	text := strings.TrimSpace(source.Text("custom_labels"))
+	if text == "" || settings == nil || isTrue(settings.Get("is_container_label_readonly_enabled")) {
+		return ""
 	}
-	return []any{value}
-}
-
-func stringList(value any) []string {
-	var out []string
-	for _, item := range listOf(value) {
-		for _, part := range strings.Split(php.String(item), ",") {
-			if part = strings.TrimSpace(part); part != "" && !containsString(out, part) {
-				out = append(out, part)
-			}
+	if decoded, ok := dns.DecodeLabels(text); ok {
+		text = decoded
+	}
+	var lines []string
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		key, _, found := strings.Cut(strings.ToLower(line), "=")
+		if found && !strings.HasPrefix(strings.TrimSpace(key), "traefik.") && !strings.HasPrefix(strings.TrimSpace(key), "caddy") && !noderuntime.ReservedLabel(key) {
+			lines = append(lines, line)
 		}
 	}
-	return out
+	text = strings.Join(lines, "\n")
+	if _, _, err := noderuntime.ParseLabels(text); err != nil {
+		return ""
+	}
+	return text
 }
 
 func parseBytes(value any) (int64, bool) {
@@ -377,11 +244,20 @@ func copyResourceGrants(u *apiwrite.Unit, fromUUID, toUUID string, team int64) e
 }
 
 // applyApplicationOptions applies the options that need a second write after the workload exists.
-func applyApplicationOptions(ctx context.Context, s *apiwrite.Service, source *apiwrite.Record, workloadID int64, actor clusternode.Actor) error {
+func applyApplicationOptions(ctx context.Context, s *apiwrite.Service, source *apiwrite.Record, workloadID int64, actor clusternode.Actor, requester *int64) error {
 	return s.InTx(ctx, func(u *apiwrite.Unit) error {
 		w, err := models.Lock[models.NodeWorkload](u.Ctx, workloadID)
 		if err != nil || w == nil {
 			return err
+		}
+		settings, err := firstRecord(u, "application_setting", "application_id=$1", source.ID())
+		if err != nil {
+			return err
+		}
+		if values := runtimeValues(source, settings); values.Len() > 0 {
+			if _, err := noderuntime.Update(u, w, values, requester); err != nil {
+				return err
+			}
 		}
 		options := apiwrite.M()
 		if isTrue(source.Get("is_http_basic_auth_enabled")) && strings.TrimSpace(source.Text("http_basic_auth_username")) != "" && source.Text("http_basic_auth_password") != "" {

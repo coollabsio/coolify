@@ -51,6 +51,12 @@ func ParseLabels(text string) (labels []Label, proxyLabels bool, err error) {
 	return labels, proxyLabels, nil
 }
 
+// ReservedLabel tells whether a label belongs to Coolify or Podman.
+func ReservedLabel(key string) bool {
+	key = strings.ToLower(phpTrim(key))
+	return key == "podman_systemd_unit" || slicesContainsFunc(reservedLabelPrefixes, func(prefix string) bool { return strings.HasPrefix(key, prefix) })
+}
+
 // LabelsMap returns the user_labels list of a revision configuration.
 func LabelsMap(labels []Label) []any {
 	list := make([]any, len(labels))

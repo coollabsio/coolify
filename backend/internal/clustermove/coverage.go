@@ -211,7 +211,7 @@ func lostSettings(u *apiwrite.Unit, source *apiwrite.Record) ([]string, error) {
 			lost = append(lost, "Custom maintenance page larger than 256 KB (the cluster uses the default page)")
 		}
 		if settings != nil && !apiwrite.Bool(settings.Get("is_container_label_readonly_enabled")) && strings.TrimSpace(apiwrite.String(source.Get("custom_labels"))) != "" {
-			lost = append(lost, "Edited container labels")
+			lost = append(lost, "Edited proxy labels (the cluster ingress makes its own routes; other container labels move)")
 		}
 		if git && strings.TrimSpace(apiwrite.String(source.Get("git_https_username"))) != "" {
 			lost = append(lost, "HTTPS credentials of the repository")
@@ -257,15 +257,6 @@ func lostSettings(u *apiwrite.Unit, source *apiwrite.Record) ([]string, error) {
 	}
 	if hostFiles {
 		lost = append(lost, "Mounts of host files")
-	}
-	// Settings that this Go version does not deploy on cluster applications yet.
-	if kind == "application" {
-		if apiwrite.Bool(source.Get("is_gpu_enabled")) {
-			lost = append(lost, "GPU settings")
-		}
-		if strings.TrimSpace(apiwrite.String(source.Get("pre_deployment_command"))) != "" || strings.TrimSpace(apiwrite.String(source.Get("post_deployment_command"))) != "" {
-			lost = append(lost, "Pre- and post-deployment commands")
-		}
 	}
 	return unique(lost), nil
 }

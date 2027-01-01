@@ -19,6 +19,7 @@ import (
 	"app/internal/nodebuild"
 	"app/internal/nodedns"
 	"app/internal/nodenetwork"
+	"app/internal/noderuntime"
 	"app/internal/nodestack"
 	"app/internal/phpvalue"
 	"app/internal/serverstate"
@@ -182,7 +183,7 @@ func applicationReasons(u *apiwrite.Unit, source *apiwrite.Record) ([]string, er
 		}
 	}
 	if custom := source.Text("custom_docker_run_options"); strings.TrimSpace(custom) != "" {
-		if _, err := runtimeOptionsFromCustom(custom); err != nil {
+		if _, err := noderuntime.ParseDockerRunOptions(custom); err != nil {
 			reasons = append(reasons, "Custom Docker options: "+err.Error())
 		}
 	}
@@ -305,7 +306,7 @@ func Move(ctx context.Context, s *apiwrite.Service, source *apiwrite.Record, clu
 		return nil, err
 	}
 	if workloadCreated != nil && source.Model.Type == "application" {
-		if err := applyApplicationOptions(ctx, s, source, workloadCreated.ID, actor); err != nil {
+		if err := applyApplicationOptions(ctx, s, source, workloadCreated.ID, actor, requester); err != nil {
 			if reasons, ok := reasonsOf(err); ok {
 				return nil, reasons
 			}
@@ -382,6 +383,9 @@ func reasonsOf(err error) (*Reasons, bool) {
 		return &Reasons{Reasons: []string{refusal.Message}}, true
 	}
 	if invalid, ok := errors.AsType[*workload.Invalid](err); ok {
+		return &Reasons{Reasons: []string{invalid.Error()}}, true
+	}
+	if invalid, ok := errors.AsType[*noderuntime.Invalid](err); ok {
 		return &Reasons{Reasons: []string{invalid.Error()}}, true
 	}
 	if reasons, ok := errors.AsType[*Reasons](err); ok {

@@ -422,17 +422,12 @@ func createApplication(ctx context.Context, s *apiwrite.Service, source *apiwrit
 		if err := models.Update(u.Ctx, created, values); err != nil {
 			return err
 		}
-		// Runtime options and the start command live in the revision configuration.
+		// The start command lives in the revision configuration.
 		latest, config, err := workload.Revision(u, created.ID)
 		if err != nil {
 			return err
 		}
 		if latest != nil {
-			if options, err := runtimeOptionsFromCustom(source.Text("custom_docker_run_options")); err != nil {
-				return err
-			} else if options != nil {
-				config.Set("runtime_options", options)
-			}
 			if buildPack == "dockerimage" {
 				if commandText := strings.TrimSpace(source.Text("start_command")); commandText != "" {
 					command, err := workload.SplitCommand(commandText)
