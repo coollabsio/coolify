@@ -135,7 +135,7 @@ func action(c *webauth.Context) (*webauth.Response, error) {
 	var deployed *nodebuild.Deployed
 	var changed *workload.Changed
 	if deploys {
-		deployed, err = nodebuild.Deploy(c, acting, clusternode.Link(), loaded.workload, loaded.access, &c.User.ID)
+		deployed, err = nodebuild.Deploy(c, acting, clusternode.Link(), loaded.workload, &c.User.ID)
 	} else {
 		changed, err = change(c, acting, loaded.workload.ID, &c.User.ID)
 	}

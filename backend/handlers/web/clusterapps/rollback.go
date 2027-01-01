@@ -47,7 +47,7 @@ func Rollback(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	deployed, err := nodebuild.Rollback(c, acting, loaded.workload.ID, *deployment.NodeWorkloadRevisionID, &deployment.ID, loaded.access, &c.User.ID)
+	deployed, err := nodebuild.Rollback(c, acting, loaded.workload.ID, *deployment.NodeWorkloadRevisionID, &deployment.ID, &c.User.ID)
 	if err != nil {
 		if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
 			return toastError(c, refusal.Message)

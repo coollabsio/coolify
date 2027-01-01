@@ -54,7 +54,7 @@ class StartQueuedNodeBuilds
                 NodeBuild::query()->whereKey($enqueue->id)->whereNull('builder_queued_at')
                     ->update(['node_cluster_id' => $clusterId, 'builder_queued_at' => now()]);
             }
-            $queue = NodeBuild::query()->builderQueue($clusterId)->with(['workload', 'requestedBy'])->get();
+            $queue = NodeBuild::query()->builderQueue($clusterId)->with('workload')->get();
             if ($queue->isEmpty()) {
                 return null;
             }
@@ -69,7 +69,7 @@ class StartQueuedNodeBuilds
                     continue;
                 }
                 try {
-                    $builder = SelectBuilderNode::run($build->workload, $build->requestedBy);
+                    $builder = SelectBuilderNode::run($build->workload);
                 } catch (RuntimeException $exception) {
                     // A disconnected or starting builder passes, so the build waits for it up to UNAVAILABLE_WAIT_MINUTES.
                     $waits = $exception->getMessage() === NodeBuild::BUILDERS_BUSY

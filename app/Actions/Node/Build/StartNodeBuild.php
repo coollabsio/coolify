@@ -60,9 +60,6 @@ class StartNodeBuild
                     NodeStackCompose::ensureMayUseAdminIsolation($user, (int) $workload->team_id, ['services' => [$workload->stack_service => $service]], 'This stack');
                 }
             }
-            if ($user !== null) {
-                SelectBuilderNode::ensureMayBuild($workload, $user);
-            }
             if ($workload->gitlab_app_id !== null) {
                 self::ensureBuildersSupport($workload, NodeImages::GIT_HTTPS_USERNAME_CAPABILITY);
             }

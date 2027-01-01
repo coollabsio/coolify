@@ -125,11 +125,11 @@ type Deployed struct {
 //
 // The caller loads the workload with the team of the user and checks clusternode.AllowsWorkload with the level Deploy. Errors for the
 // user are a *workload.Refusal.
-func Deploy(ctx context.Context, s *apiwrite.Service, link nodelink.Link, w *models.NodeWorkload, actor clusternode.Actor, requester *int64) (*Deployed, error) {
+func Deploy(ctx context.Context, s *apiwrite.Service, link nodelink.Link, w *models.NodeWorkload, requester *int64) (*Deployed, error) {
 	if !Builds(w) {
 		deployment, err := workload.Deploy(ctx, s, link, w.ID, requester)
 		return &Deployed{Deployment: deployment}, err
 	}
-	build, created, err := Start(ctx, s, w.ID, actor, requester)
+	build, created, err := Start(ctx, s, w.ID, requester)
 	return &Deployed{Build: build, Again: !created}, err
 }

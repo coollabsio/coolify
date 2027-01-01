@@ -34,21 +34,12 @@ type errAway struct{ text string }
 
 func (e errAway) Error() string { return e.text }
 
-const notAllowed = "You cannot place resources on a builder server of this cluster. Ask an admin for access to a builder server, or to deploy this application."
-
-// mayBuild refuses a user who cannot place resources on any builder of the cluster, because a build runs the code of the user there.
-func mayBuild(ctx context.Context, actor clusternode.Actor, cluster int64) error {
+// needBuilder refuses a build in a cluster without a builder. Who may deploy the application may use every builder of its cluster, as in
+// v4: only an admin gives a server the builder role.
+func needBuilder(ctx context.Context, cluster int64) error {
 	nodes, err := models.List[models.Node](ctx, "id", "node_cluster_id=$1", cluster)
-	if err != nil {
-		return err
-	}
-	builders := slices.DeleteFunc(nodes, func(node *models.Node) bool { return !canBuild(node) })
-	if len(builders) == 0 {
-		return refuse(noBuilder)
-	}
-	allowed, err := placeable(ctx, actor, builders)
-	if err == nil && len(allowed) == 0 {
-		err = &workload.Refusal{Message: notAllowed, Denied: true}
+	if err == nil && !slices.ContainsFunc(nodes, canBuild) {
+		err = refuse(noBuilder)
 	}
 	return err
 }
@@ -57,19 +48,6 @@ const noBuilder = "No server in this cluster has the builder role. Turn on build
 
 func canBuild(node *models.Node) bool {
 	return node.IsBuilder && (node.Role == "worker" || node.Role == "controller-worker")
-}
-
-func placeable(ctx context.Context, actor clusternode.Actor, nodes []*models.Node) (allowed []*models.Node, err error) {
-	for _, node := range nodes {
-		ok, err := clusternode.PlaceResource(ctx, actor, node.ID)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			allowed = append(allowed, node)
-		}
-	}
-	return allowed, nil
 }
 
 func supports(node *models.Node, capability string) bool {
@@ -136,21 +114,6 @@ func selectBuilder(u *apiwrite.Unit, cluster *models.NodeCluster, build *models.
 	})
 	if len(fitting) == 0 {
 		return nil, refuse("No builder server in this cluster has the %s CPU architecture of the server that runs this application. Turn on the builder role on a server with this architecture. Coolify does not build for another architecture.", architecture)
-	}
-	if build.RequestedByUserID != nil {
-		actor, err := member(u, *build.RequestedByUserID, w.TeamID)
-		if err != nil {
-			return nil, err
-		}
-		if actor == nil {
-			return nil, refuse("The user who started this build is not a member of the team anymore.")
-		}
-		if fitting, err = placeable(u.Ctx, actor, fitting); err != nil {
-			return nil, err
-		}
-		if len(fitting) == 0 {
-			return nil, refuse(notAllowed)
-		}
 	}
 
 	var best *models.Node

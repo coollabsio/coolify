@@ -6131,7 +6131,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -6193,7 +6193,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -6226,7 +6226,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -6259,7 +6259,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -6292,7 +6292,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -6325,7 +6325,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -6358,7 +6358,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -6414,7 +6414,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -6449,7 +6449,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
       security:
@@ -6482,7 +6482,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
       security:
@@ -6950,7 +6950,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -6983,7 +6983,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -7016,7 +7016,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -7049,7 +7049,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -7082,7 +7082,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -7115,7 +7115,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -7148,7 +7148,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -7181,7 +7181,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -7216,7 +7216,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
       security:
@@ -8642,7 +8642,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -8785,7 +8785,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -8856,7 +8856,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -8894,7 +8894,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
       security:
@@ -8962,7 +8962,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+          description: 'The user may not create or place the resource on this environment or server.'
         '404':
           $ref: '#/components/responses/404'
       security:

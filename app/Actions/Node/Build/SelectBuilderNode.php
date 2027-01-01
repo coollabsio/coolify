@@ -2,13 +2,10 @@
 
 namespace App\Actions\Node\Build;
 
-use App\Exceptions\NodePlacementDeniedException;
 use App\Models\Node;
 use App\Models\NodeBuild;
 use App\Models\NodeWorkload;
-use App\Models\User;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Gate;
 use Lorisleiva\Actions\Concerns\AsAction;
 use RuntimeException;
 
@@ -19,15 +16,12 @@ use RuntimeException;
  * BuildKit builds for the CPU architecture of its own Node, so the builder
  * has the architecture of the Nodes that run the workload (decision 0020).
  *
- * A build that a user started runs only on a builder Node where that user may place
- * resources (NodePolicy::placeResource), because the build runs the code of the user there. A
- * build without a user (webhook, reconciler) can use every builder Node.
+ * Every build can use every builder Node of the cluster, as in v4: the deploy access on the workload
+ * decides who can start a build, and only an admin gives a Node the builder role.
  */
 class SelectBuilderNode
 {
     use AsAction;
-
-    public const NOT_ALLOWED = 'You cannot place resources on a builder server of this cluster. Ask an admin for access to a builder server, or to deploy this application.';
 
     /** The exception code when the builders exist but are not connected or not running yet: the build stays in the queue. */
     public const BUILDERS_UNAVAILABLE = 1;
@@ -38,7 +32,7 @@ class SelectBuilderNode
      * NodeBuild::BUILDERS_BUSY while every fitting builder is full, and the code BUILDERS_UNAVAILABLE
      * while the builders are disconnected or not running yet; the build then stays in the queue.
      */
-    public function handle(NodeWorkload $workload, ?User $requestedBy = null): Node
+    public function handle(NodeWorkload $workload): Node
     {
         $clusterIds = $workload->clusterIds();
         if ($clusterIds === []) {
@@ -62,12 +56,6 @@ class SelectBuilderNode
             throw new RuntimeException("No builder server in this cluster has the {$architecture} CPU architecture of the servers that run this application. Turn on the builder role on a server with this architecture. Coolify does not build for another architecture.");
         }
         $candidates = $fitting;
-        if ($requestedBy !== null && $candidates->isNotEmpty()) {
-            $candidates = $candidates->filter(fn (Node $node): bool => Gate::forUser($requestedBy)->allows('placeResource', $node));
-            if ($candidates->isEmpty()) {
-                throw new NodePlacementDeniedException(self::NOT_ALLOWED);
-            }
-        }
 
         // The least busy builder with a free slot (decision 0035). A builder that waits for a new
         // BuildKit configuration, or that has memory or disk pressure, gets no new build.
@@ -117,15 +105,6 @@ class SelectBuilderNode
         }
 
         return ["The builder of these servers is not running yet: {$names($capable)}. It starts with the next network sync of the cluster.", true];
-    }
-
-    /** Refuses a build of the user before it is queued when the user may not place resources on a builder Node of the cluster. */
-    public static function ensureMayBuild(NodeWorkload $workload, User $user): void
-    {
-        $builders = Node::query()->whereIn('node_cluster_id', $workload->clusterIds())->get()->filter(fn (Node $node): bool => $node->canBuild());
-        if ($builders->isNotEmpty() && ! $builders->contains(fn (Node $node): bool => Gate::forUser($user)->allows('placeResource', $node))) {
-            throw new NodePlacementDeniedException(self::NOT_ALLOWED);
-        }
     }
 
     /** The CPU architecture of the Nodes that run the workload, or null when it is unknown. */

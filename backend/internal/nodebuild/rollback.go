@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/clusternode"
 	"app/internal/nodeimage"
 	"app/internal/workload"
 	"app/models"
@@ -16,7 +15,7 @@ import (
 //
 // The caller loads the workload with the team of the user and checks clusternode.AllowsWorkload with the level Deploy. Errors for the
 // user are a *workload.Refusal.
-func Rollback(ctx context.Context, s *apiwrite.Service, workloadID, revisionID int64, deploymentID *int64, actor clusternode.Actor, requester *int64) (*Deployed, error) {
+func Rollback(ctx context.Context, s *apiwrite.Service, workloadID, revisionID int64, deploymentID *int64, requester *int64) (*Deployed, error) {
 	var earlier *models.NodeBuild
 	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
 		target, err := workload.CheckRollback(u, s.Crypt, workloadID, revisionID, deploymentID)
@@ -34,7 +33,7 @@ func Rollback(ctx context.Context, s *apiwrite.Service, workloadID, revisionID i
 		return nil, err
 	}
 	if earlier != nil {
-		build, err := Rebuild(ctx, s, earlier, actor, requester)
+		build, err := Rebuild(ctx, s, earlier, requester)
 		if err != nil {
 			return nil, err
 		}

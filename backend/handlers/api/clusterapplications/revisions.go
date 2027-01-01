@@ -142,7 +142,7 @@ func Rollback(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Commit(); err != nil {
 		return nil, err
 	}
-	deployed, err := nodebuild.Rollback(c.Ctx, c.Acting(), found.ID, revision.ID, deploymentID, c.P, &c.P.UserID)
+	deployed, err := nodebuild.Rollback(c.Ctx, c.Acting(), found.ID, revision.ID, deploymentID, &c.P.UserID)
 	if err != nil {
 		return nil, answer(err)
 	}

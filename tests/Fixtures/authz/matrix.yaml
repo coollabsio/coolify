@@ -2529,7 +2529,7 @@ operations:
       admin: allow
       member: 403
       grant_env_root: allow
-      grant_env_deploy: 403
+      grant_env_deploy: allow
       grant_env_delete: 403
       grant_project_write: 403
       grant_app_root: 404
@@ -3008,7 +3008,7 @@ operations:
       admin: allow
       member: 403
       grant_env_root: allow
-      grant_env_deploy: 403
+      grant_env_deploy: allow
       grant_env_delete: 403
       grant_project_write: 403
       grant_app_root: 404

@@ -149,7 +149,7 @@ func (d *clusterDeploy) deploy(c *webauth.Context) (started bool, refused []stri
 		return err
 	}
 	for _, w := range d.workloads {
-		_, err := nodebuild.Deploy(c, c.Acting(), clusternode.Link(), w, d.access, &c.User.ID)
+		_, err := nodebuild.Deploy(c, c.Acting(), clusternode.Link(), w, &c.User.ID)
 		if err := done(w.Name, err); err != nil {
 			return started, refused, err
 		}

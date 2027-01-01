@@ -23,7 +23,7 @@ func Deploy(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Commit(); err != nil {
 		return nil, err
 	}
-	deployment, err := nodebuild.Deploy(c.Ctx, c.Acting(), clusternode.Link(), found, c.P, &c.P.UserID)
+	deployment, err := nodebuild.Deploy(c.Ctx, c.Acting(), clusternode.Link(), found, &c.P.UserID)
 	if err != nil {
 		return nil, answer(err)
 	}
@@ -76,7 +76,7 @@ func deployWorkload(c *apiwrite.Call, w *models.NodeWorkload, pullRequest int64,
 	if err := c.Commit(); err != nil {
 		return "", nil, err
 	}
-	deployed, err := nodebuild.Deploy(c.Ctx, c.Acting(), clusternode.Link(), w, c.P, &c.P.UserID)
+	deployed, err := nodebuild.Deploy(c.Ctx, c.Acting(), clusternode.Link(), w, &c.P.UserID)
 	if refusal, ok := errors.AsType[*workload.Refusal](err); ok {
 		return refusal.Message, nil, nil
 	}

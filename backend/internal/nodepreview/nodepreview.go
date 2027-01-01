@@ -402,7 +402,7 @@ func Deploy(ctx context.Context, s *apiwrite.Service, parent *models.NodeWorkloa
 			return nil, err
 		}
 	}
-	build, isNew, err := nodebuild.StartPreview(ctx, s, preview.ID, text(o.CommitSHA), o.Actor, o.Requester)
+	build, isNew, err := nodebuild.StartPreview(ctx, s, preview.ID, text(o.CommitSHA), o.Requester)
 	if err != nil {
 		return nil, err
 	}

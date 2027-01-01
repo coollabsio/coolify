@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/gitsource"
@@ -97,13 +96,13 @@ var ErrOlder = &workload.Refusal{Message: "This commit is older than the latest 
 //
 // The caller loads the workload with the team of the user and checks clusternode.AllowsWorkload with the level Deploy. Errors for the
 // user are a *workload.Refusal.
-func Start(ctx context.Context, s *apiwrite.Service, id int64, actor clusternode.Actor, requester *int64) (build *models.NodeBuild, created bool, err error) {
+func Start(ctx context.Context, s *apiwrite.Service, id int64, requester *int64) (build *models.NodeBuild, created bool, err error) {
 	return start(ctx, s, id, func(u *apiwrite.Unit, w *models.NodeWorkload, cluster int64, current []*models.NodeBuild) (*apiwrite.Map, error) {
 		if len(current) > 0 {
 			build = current[len(current)-1]
 			return nil, nil
 		}
-		if err := mayBuild(u.Ctx, actor, cluster); err != nil {
+		if err := needBuilder(u.Ctx, cluster); err != nil {
 			return nil, err
 		}
 		values, err := sourceValues(w)
@@ -156,14 +155,14 @@ func StartPush(ctx context.Context, s *apiwrite.Service, id int64, push Push) (b
 
 // Rebuild runs an earlier build again, from the same commit, for a rollback to an image that no server keeps. The caller checks the same
 // as for Start.
-func Rebuild(ctx context.Context, s *apiwrite.Service, earlier *models.NodeBuild, actor clusternode.Actor, requester *int64) (build *models.NodeBuild, err error) {
+func Rebuild(ctx context.Context, s *apiwrite.Service, earlier *models.NodeBuild, requester *int64) (build *models.NodeBuild, err error) {
 	build, _, err = start(ctx, s, earlier.NodeWorkloadID, func(u *apiwrite.Unit, _ *models.NodeWorkload, cluster int64, current []*models.NodeBuild) (*apiwrite.Map, error) {
 		if len(current) > 0 {
 			return nil, refuse("A build of this application is running. Wait for it or cancel it, then roll back again.")
 		}
 		return apiwrite.M("requested_by_user_id", requester, "source_type", earlier.SourceType, "git_repository", earlier.GitRepository, "git_branch", earlier.GitBranch,
 			"commit_sha", earlier.CommitSha, "base_directory", earlier.BaseDirectory, "dockerfile_location", earlier.DockerfileLocation,
-			"dockerfile", earlier.Dockerfile), mayBuild(u.Ctx, actor, cluster)
+			"dockerfile", earlier.Dockerfile), needBuilder(u.Ctx, cluster)
 	}, &build)
 	return build, err
 }
@@ -173,11 +172,7 @@ func Rebuild(ctx context.Context, s *apiwrite.Service, earlier *models.NodeBuild
 func StartForStack(ctx context.Context, s *apiwrite.Service, id int64, commit string, deployment int64, requester *int64) (build *models.NodeBuild, err error) {
 	build, _, err = start(ctx, s, id, func(u *apiwrite.Unit, w *models.NodeWorkload, cluster int64, current []*models.NodeBuild) (*apiwrite.Map, error) {
 		if requester != nil {
-			actor, err := member(u, *requester, w.TeamID)
-			if err != nil {
-				return nil, err
-			}
-			if err := mayBuild(u.Ctx, actor, cluster); err != nil {
+			if err := needBuilder(u.Ctx, cluster); err != nil {
 				return nil, err
 			}
 		}
@@ -210,8 +205,8 @@ func StartForStack(ctx context.Context, s *apiwrite.Service, id int64, commit st
 // StartPreview queues a build of the preview of a pull request, at commit or, when it is empty, at the head of the pull request. Only the
 // newest commit matters, so it cancels the builds of other commits. The active build of the same commit is returned instead of a second one.
 //
-// The caller checks the same as for Start, or for a webhook the same as for StartPush: then actor and requester are nil.
-func StartPreview(ctx context.Context, s *apiwrite.Service, id int64, commit string, actor clusternode.Actor, requester *int64) (build *models.NodeBuild, created bool, err error) {
+// The caller checks the same as for Start, or for a webhook the same as for StartPush: then requester is nil.
+func StartPreview(ctx context.Context, s *apiwrite.Service, id int64, commit string, requester *int64) (build *models.NodeBuild, created bool, err error) {
 	return start(ctx, s, id, func(u *apiwrite.Unit, w *models.NodeWorkload, cluster int64, current []*models.NodeBuild) (*apiwrite.Map, error) {
 		if commit != "" {
 			if at := slices.IndexFunc(current, func(other *models.NodeBuild) bool { return text(other.CommitSha) == commit }); at >= 0 {
@@ -220,7 +215,7 @@ func StartPreview(ctx context.Context, s *apiwrite.Service, id int64, commit str
 			}
 		}
 		if requester != nil {
-			if err := mayBuild(u.Ctx, actor, cluster); err != nil {
+			if err := needBuilder(u.Ctx, cluster); err != nil {
 				return nil, err
 			}
 		}
@@ -454,23 +449,6 @@ func Position(ctx context.Context, build *models.NodeBuild) (position, total int
 	}
 	position, err = models.Count[models.NodeBuild](ctx, waiting+" AND id<=$2", *build.NodeClusterID, build.ID)
 	return position, total, err
-}
-
-// member is the user who asked for the build, with the access of today. It is nil when the user left the team.
-func member(u *apiwrite.Unit, user, team int64) (clusternode.Actor, error) {
-	type row struct {
-		Role   string  `db:"role"`
-		Access *string `db:"access"`
-	}
-	rows, err := models.Select[row](u.Ctx, "SELECT role, access FROM team_user WHERE user_id=$1 AND team_id=$2", user, team)
-	if err != nil || len(rows) == 0 {
-		return nil, err
-	}
-	var grants []byte
-	if rows[0].Access != nil {
-		grants = []byte(*rows[0].Access)
-	}
-	return access.Member(user, team, rows[0].Role, grants), nil
 }
 
 // reasonFor gives the text of an error that the user can see.
