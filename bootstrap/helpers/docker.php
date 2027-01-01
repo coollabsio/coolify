@@ -960,7 +960,15 @@ function fqdnLabelsForCaddy(string $network, string $uuid, Collection $domains, 
         $caddyUser = $http_basic_auth_username.'=';
         if (str_contains($http_basic_auth_username, '.') || str_contains($http_basic_auth_username, '=')) {
             $key = $is_compose ? '{$$COOLIFY_NO_VALUE}' : '{$COOLIFY_NO_VALUE}';
-            $caddyUser = $key.'="'.str_replace('"', '\"', $http_basic_auth_username).'" ';
+            $username = $http_basic_auth_username;
+            if (str_ends_with($username, '\\')) {
+                // A quote in the unset variable name makes the proxy render a raw backtick
+                // string. Caddy removes the variable, leaving the final backslash intact.
+                $username .= str_replace('}', '"}', $key);
+            }
+            // Go templates run before the proxy lexer, even inside quoted strings.
+            $username = strtr($username, ['"' => '\"', '{{' => '{{"{{"}}']);
+            $caddyUser = $key.'="'.$username.'" ';
         }
         $hashedPassword = $http_basic_auth_password_hash ?? ($http_basic_auth_argon2id_options
             ? password_hash($http_basic_auth_password, PASSWORD_ARGON2ID, $http_basic_auth_argon2id_options)
