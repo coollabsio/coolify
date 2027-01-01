@@ -75,9 +75,9 @@ func hasOnlineSource(ctx context.Context, s *apiwrite.Service, target *models.No
 	if build != nil && build.NodeID != nil && *build.NodeID == target.ID {
 		return true, nil
 	}
-	ranTarget, err := models.Exists[models.NodeOperation](ctx, `node_id=$1 AND status='succeeded'
+	ranTarget, err := models.Exists[models.NodeOperation](ctx, `node_id=$3 AND status='succeeded'
  AND command_type IN ('workload.deploy.v1','workload.move.v1') AND node_workload_revision_id IN (`+revisions+`)`,
-		target.ID, revision.NodeWorkloadID, image)
+		revision.NodeWorkloadID, image, target.ID)
 	if err != nil || ranTarget {
 		return ranTarget, err
 	}
