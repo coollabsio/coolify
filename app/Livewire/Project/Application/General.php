@@ -20,6 +20,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\RequiredIf;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\Features\SupportEvents\Event;
@@ -219,10 +220,10 @@ class General extends Component
             'isContainerLabelReadonlyEnabled' => 'boolean|required',
             'isPreserveRepositoryEnabled' => 'boolean|required',
             'isHttpBasicAuthEnabled' => 'boolean|required',
-            'httpBasicAuthUsername' => 'string|nullable',
+            'httpBasicAuthUsername' => [$this->requiredForBasicAuth(), 'string', 'nullable'],
             // bcrypt ignores everything after 72 bytes. Labels for Traefik always use bcrypt and are also generated on
             // Caddy servers when "Labels for all supported proxies" is selected, so that the proxy can be switched easily.
-            'httpBasicAuthPassword' => 'string|nullable|max:72',
+            'httpBasicAuthPassword' => [$this->requiredForBasicAuth(), 'string', 'nullable', 'max:72'],
             'httpBasicAuthHashAlgorithm' => ['required', Rule::enum(HttpBasicAuthHashAlgorithm::class)],
             'httpBasicAuthBcryptCost' => 'required|integer|min:4|max:14',
             'httpBasicAuthArgon2idMemoryCost' => 'required|integer|min:8192|max:262144',
@@ -243,6 +244,14 @@ class General extends Component
         }
 
         return ValidationPatterns::shellSafeCommandRules();
+    }
+
+    /**
+     * The credential fields are shown after basic authentication is turned on, so they can be empty in that one save.
+     */
+    private function requiredForBasicAuth(): RequiredIf
+    {
+        return Rule::requiredIf(fn () => $this->isHttpBasicAuthEnabled && isset($this->application) && $this->application->getOriginal('is_http_basic_auth_enabled'));
     }
 
     protected function messages(): array
@@ -285,6 +294,8 @@ class General extends Component
                 'isPreserveRepositoryEnabled.boolean' => 'The Preserve Repository setting must be true or false.',
                 'isHttpBasicAuthEnabled.required' => 'The HTTP Basic Auth setting is required.',
                 'isHttpBasicAuthEnabled.boolean' => 'The HTTP Basic Auth setting must be true or false.',
+                'httpBasicAuthUsername.required' => 'The Username field is required for HTTP basic authentication.',
+                'httpBasicAuthPassword.required' => 'The Password field is required for HTTP basic authentication.',
                 'redirect.required' => 'The Redirect setting is required.',
                 'redirect.string' => 'The Redirect setting must be a string.',
             ]

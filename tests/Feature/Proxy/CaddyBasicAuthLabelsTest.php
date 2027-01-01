@@ -158,3 +158,23 @@ it('hashes the password in application labels with the selected settings', funct
         ]],
     ];
 });
+
+it('puts a username with a dot in the label value, because caddy-docker-proxy splits label keys on dots', function (string $username, string $token) {
+    $labels = fqdnLabelsForCaddy('coolify', 'app-uuid', collect(['https://example.com']),
+        is_http_basic_auth_enabled: true,
+        http_basic_auth_username: $username,
+        http_basic_auth_password: 'secret',
+        http_basic_auth_bcrypt_cost: 4,
+        supports_basic_auth_directive: true,
+    );
+
+    expect(preg_match('/^caddy_0\.basic_auth\.\{\$COOLIFY_NO_VALUE\}=(.+) "(\$2y\$04\$[^"]+)"$/', (string) caddyBasicAuthLabel($labels), $match))->toBe(1)
+        ->and($match[1])->toBe($token)
+        ->and(password_verify('secret', $match[2]))->toBeTrue();
+})->with([
+    'email address' => ['demo@example.com', '"demo@example.com"'],
+    'equals sign' => ['a=b', '"a=b"'],
+    'dots at both ends' => ['.demo.', '".demo."'],
+    'space and quote' => ['a. "b', '"a. \\"b"'],
+    'no username in an old record' => ['', '""'],
+]);

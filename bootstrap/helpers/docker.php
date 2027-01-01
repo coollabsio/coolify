@@ -954,6 +954,14 @@ function fqdnLabelsForCaddy(string $network, string $uuid, Collection $domains, 
         $hashedPassword = $http_basic_auth_password_hash ?? ($http_basic_auth_argon2id_options
             ? password_hash($http_basic_auth_password, PASSWORD_ARGON2ID, $http_basic_auth_argon2id_options)
             : password_hash($http_basic_auth_password, PASSWORD_BCRYPT, ['cost' => $http_basic_auth_bcrypt_cost ?? 10]));
+        $basicAuthUser = "{$http_basic_auth_username}=";
+        if ($http_basic_auth_username === '' || strpbrk($http_basic_auth_username, '.=') !== false) {
+            // A label key ends at "=", and caddy-docker-proxy splits it on dots and stops on an empty part. So the
+            // username goes into the value, and Caddy replaces the key, an unset variable, with nothing.
+            // A given hash is escaped for Docker Compose, so the variable is escaped too.
+            $dollar = $http_basic_auth_password_hash === null ? '$' : '$$';
+            $basicAuthUser = '{'.$dollar.'COOLIFY_NO_VALUE}="'.str_replace('"', '\"', $http_basic_auth_username).'" ';
+        }
     }
 
     $trafficAppKey = caddyTrafficAppKey($uuid, $service_name);
@@ -1012,7 +1020,7 @@ function fqdnLabelsForCaddy(string $network, string $uuid, Collection $domains, 
             if ($http_basic_auth_argon2id_options) {
                 $labels->push("caddy_{$loop}.{$basicAuthDirective}=argon2id");
             }
-            $labels->push("caddy_{$loop}.{$basicAuthDirective}.{$http_basic_auth_username}=\"{$hashedPassword}\"");
+            $labels->push("caddy_{$loop}.{$basicAuthDirective}.{$basicAuthUser}\"{$hashedPassword}\"");
         }
         if ($is_traffic_analytics_enabled) {
             $labels->push("caddy_{$loop}.log.output=file /traffic/access.log");

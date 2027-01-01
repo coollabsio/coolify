@@ -281,3 +281,13 @@ it('refuses a new raw compose application with basic authentication', function (
 
     expect(Application::count())->toBe(0);
 });
+
+it('escapes a username with a dot for Docker Compose in the Caddy labels', function () {
+    $labels = composeBasicAuthApplication(['http_basic_auth_username' => 'de$mo@example.com'])->parse()['services']['web']['labels'];
+
+    $users = collect($labels)->filter(fn (string $label) => preg_match('/^caddy_\d+\.basicauth\./', $label) === 1);
+
+    expect($users)->toHaveCount(2);
+    $users->each(fn (string $label) => expect($label)
+        ->toMatch('/^caddy_\d+\.basicauth\.\{\$\$COOLIFY_NO_VALUE\}="de\$\$mo@example\.com" "\$\$2y\$\$04\$\$[^$"]+"$/'));
+});
