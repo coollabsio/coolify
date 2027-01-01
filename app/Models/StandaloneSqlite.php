@@ -381,7 +381,8 @@ class StandaloneSqlite extends BaseModel
     public function composeApplicationsUsingDataVolume(?string $volumeName = null): Collection
     {
         $serverId = $this->destination?->server_id;
-        $teamId = $this->environment?->project?->team_id;
+        // The project of a deleted database can already be gone. Its server still knows the team.
+        $teamId = $this->environment?->project?->team_id ?? $this->destination?->server?->team_id;
         if ($serverId === null || $teamId === null) {
             return collect();
         }
