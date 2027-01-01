@@ -74,10 +74,10 @@ First decide which rule is correct. Then move it into one package that both use,
 | ID | Finding | Location | Next step | State |
 | --- | --- | --- | --- | --- |
 | N5 | A database on the default Docker network of the development VM cannot reach the MinIO of the development stack. Probably both networks use the same address range. On a network of its own, a backup to S3 works. | `app/Actions/Development/StartDevelopmentQemuVm.php` | Give Docker in the VM another address range. | Confirmed |
+| N8 | The start of the public proxy of a database reads the public setting only once, and takes no lock. A start that runs at the same time as a stop or a change of the setting can leave the proxy in the wrong state. Pull request 13178 fixes this in PHP. | `internal/dbstart/proxy.go:94`, `internal/stopping/stopping.go:222` | Read the setting again before the start, and use one lock for the start and the stop, as in the merged PHP fix. | Confirmed |
 | T1 | No upgrade test in a VM is known since Go has one program and new migrations (`eb122b3b1d`). | `scripts/upgrade-test` | Run `run go`, `rollback` and the restart checks on the commit that you want to release. | Confirmed |
 | T2 | The packages with shared rules have no Go tests of their own. Comparisons cover parts of them. | `internal/{lifecycle,additionalservers,createapplication,backupschedules,destinations,databases}` | Test the refusals before the comparisons go away. | Confirmed |
 | T3 | The SQL check skips statements that the code builds at run time, 434 on 2026-12-28. | `internal/sqlcheck` | Find the statements with a variable table or column first. | Confirmed |
-| T4 | About 290 direct `UPDATE` and `DELETE` statements skip the hooks, the audit events and the soft delete. Many are intended, but nobody reviewed them. | `backend/` | Review them for each table. | Reported |
 | T5 | Some short reads take no row lock since the typed models. | `web/servers`, `internal/jobs` | Test parallel requests. | Reported |
 | T6 | The terminal and the live updates were not tested in a browser since Go has one program. | `coolify start` | Test them in the VM of T1. | Reported |
 | T8 | The load test did not cover Git clones, Railpack and remote servers. | Test VM | Repeat it with these cases. | Reported |
