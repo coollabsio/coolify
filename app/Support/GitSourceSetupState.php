@@ -33,25 +33,38 @@ final class GitSourceSetupState
     }
 
     /**
-     * A state for the OAuth authorization of a GitLab or Gitea source, bound to the current team and user.
+     * A state for the OAuth authorization of a Gitea source, bound to the current team and user.
      */
-    public static function oauth(GitlabApp|GiteaApp $source): string
+    public static function gitea(GiteaApp $source): string
     {
         $state = Str::random(64);
 
-        if ($source instanceof GitlabApp) {
-            Cache::put(self::gitlabStateKey($state), [
-                'gitlab_app_id' => $source->id,
-                'team_id' => currentTeam()->id,
-                'user_id' => auth()->id(),
-            ], now()->addMinutes(60));
-        } else {
-            Cache::put(self::giteaStateKey($state), [
-                'gitea_app_id' => $source->id,
-                'team_id' => currentTeam()->id,
-                'user_id' => auth()->id(),
-            ], now()->addMinutes(60));
-        }
+        Cache::put(self::giteaStateKey($state), [
+            'gitea_app_id' => $source->id,
+            'team_id' => currentTeam()->id,
+            'user_id' => auth()->id(),
+        ], now()->addMinutes(60));
+
+        return $state;
+    }
+
+    /**
+     * A state for the OAuth authorization of a GitLab source, bound to the current team and user.
+     *
+     * @param  string  $scope  Scope that the authorization asks for. It selects which token the callback stores.
+     * @param  bool  $renewMainToken  Continue with the main token after the clone token, also when the source has one.
+     */
+    public static function gitlab(GitlabApp $source, string $scope, bool $renewMainToken = false): string
+    {
+        $state = Str::random(64);
+
+        Cache::put(self::gitlabStateKey($state), [
+            'gitlab_app_id' => $source->id,
+            'team_id' => currentTeam()->id,
+            'user_id' => auth()->id(),
+            'scope' => $scope,
+            'renew_main_token' => $renewMainToken,
+        ], now()->addMinutes(60));
 
         return $state;
     }

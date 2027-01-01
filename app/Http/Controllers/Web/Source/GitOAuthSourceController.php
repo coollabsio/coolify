@@ -206,7 +206,7 @@ class GitOAuthSourceController extends Controller
                 ->values()
                 ->all(),
             'redirectUri' => $this->redirectUriOf($kind, $endpoint),
-            'oauthState' => GitSourceSetupState::oauth($source),
+            'oauthState' => $source instanceof GitlabApp ? GitSourceSetupState::gitlab($source, GitlabApp::CLONE_SCOPE) : GitSourceSetupState::gitea($source),
             'can' => [
                 'view' => Gate::allows('view', $source),
                 'update' => $canUpdate,
