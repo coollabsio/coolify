@@ -130,6 +130,7 @@ class EnvironmentVariables implements ChildRecords
         foreach ($desired as $name => $entry) {
             $order++;
             $production = $rows->first(fn ($row) => $row->key === $name && ! $row->is_preview);
+            $wasEmpty = $production !== null && blank($production->value);
             $production = $this->writeRow($owner, $name, $entry, $production, false, $order, $ctx);
             if (! $hasPreview) {
                 continue;
@@ -143,7 +144,7 @@ class EnvironmentVariables implements ChildRecords
             if (isset($entry['preview'])) {
                 $this->writeRow($owner, $name, $entry['preview'], $preview, true, $order, $ctx);
             } else {
-                $this->copyToPreview($owner, $production, $preview);
+                $this->copyToPreview($owner, $production, $preview, $wasEmpty);
             }
         }
 
@@ -230,15 +231,18 @@ class EnvironmentVariables implements ChildRecords
 
     /**
      * The file has no preview for the variable, so the preview follows production. A preview value that was set
-     * in Coolify stays: the filled value of a required variable, and a value from before the file managed it.
+     * in Coolify stays: the value of a required variable, and a value that is not a copy of production. An empty
+     * preview value is such a value too, unless production was also empty before this write.
      */
-    private function copyToPreview(Application $owner, EnvironmentVariable $production, ?EnvironmentVariable $preview): void
+    private function copyToPreview(Application $owner, EnvironmentVariable $production, ?EnvironmentVariable $preview, bool $productionWasEmpty): void
     {
         $isCopy = (bool) $preview?->is_production_value_copy;
         $isRequired = ($production->config_meta['form'] ?? null) === 'required';
-        $keepsValue = $preview !== null && filled($preview->value)
-            && ($isRequired || (! $isCopy && empty($preview->config_meta)));
         $copiesValue = $isCopy || $owner->settings?->use_production_values_in_previews !== false;
+        // Meta without `follows` is a preview entry that the file had and now removes.
+        $isOwnValue = ! $isCopy && (empty($preview?->config_meta) || ! empty($preview->config_meta['follows']));
+        $keepsValue = $preview !== null && ($isRequired || $isOwnValue)
+            && (filled($preview->value) || ($copiesValue && ! $productionWasEmpty));
 
         $preview ??= new EnvironmentVariable([
             'key' => $production->key,
