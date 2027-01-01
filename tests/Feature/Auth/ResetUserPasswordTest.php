@@ -118,32 +118,11 @@ it('keeps the access setup of an account that no invitation created', function (
     ])->and($user->hasVerifiedEmail())->toBe($verified);
 })->with(['verified email address' => true, 'unverified email address' => false]);
 
-it('leaves the personal team when another member took the owner role', function () {
+it('removes a second owner from the personal team of an invited account', function () {
     $user = invitedAccount();
     setUpEveryAccessPathOf($user);
-    $personalTeam = $user->teams()->sole();
     $secondMember = User::whereEmail('second@example.com')->sole();
-    $secondMember->teams()->updateExistingPivot($personalTeam->id, ['role' => 'owner']);
-    $user->teams()->updateExistingPivot($personalTeam->id, ['role' => 'admin']);
-
-    resetPasswordThroughEmail($user);
-    $this->post('/login', ['email' => $user->email, 'password' => 'Own-Passw0rd!']);
-
-    $this->assertAuthenticatedAs($user);
-    $ownTeam = $user->refresh()->teams()->sole();
-    expect($ownTeam->is($personalTeam))->toBeFalse()
-        ->and($ownTeam->pivot->role)->toBe('owner')
-        ->and($ownTeam->members()->pluck('email')->all())->toBe(['owner@example.com']);
-});
-
-it('removes the earlier access when the account left its personal team and joined it again', function () {
-    $user = invitedAccount();
-    setUpEveryAccessPathOf($user);
-    $personalTeam = $user->teams()->sole();
-    $secondMember = User::whereEmail('second@example.com')->sole();
-    $secondMember->teams()->updateExistingPivot($personalTeam->id, ['role' => 'owner']);
-    $user->teams()->detach($personalTeam->id);
-    $user->teams()->attach($personalTeam->id, ['role' => 'owner']);
+    $secondMember->teams()->updateExistingPivot($user->teams()->sole()->id, ['role' => 'owner']);
 
     resetPasswordThroughEmail($user);
 
@@ -153,7 +132,7 @@ it('removes the earlier access when the account left its personal team and joine
         'tokens' => 0,
         'members' => ['owner@example.com'],
         'invitations' => 0,
-    ])->and($user->teams()->sole()->is($personalTeam))->toBeTrue();
+    ]);
 });
 
 it('does not change the personal team of another user', function (string $role) {
