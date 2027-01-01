@@ -178,3 +178,39 @@ test('a clone token that GitLab does not renew is not replaced by the main token
 
     expect(fn () => generateGitlabCloneToken($this->gitlabApp))->toThrow(RuntimeException::class, 'revoked');
 });
+
+test('a reconnect replaces both tokens of a connected source', function () {
+    $this->gitlabApp->update([...gitlabMainToken(time() + 3600), ...gitlabCloneToken(time() + 3600)]);
+    fakeGitlabTokens(['new-clone', 'read_repository'], ['new-main', 'read_api']);
+
+    $component = Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
+        ->test(Change::class)
+        ->set('htmlUrl', 'https://unsaved.example.com')
+        ->call('reconnect');
+    $first = gitlabAuthorizationQuery($component->effects['redirect']);
+    expect($first['scope'])->toBe('read_repository');
+
+    $second = gitlabAuthorizationQuery(gitlabCallback($first['state'])->headers->get('Location'));
+    expect($second['scope'])->toBe('read_api');
+
+    gitlabCallback($second['state'])->assertRedirect(route('source.gitlab.show', ['gitlab_app_uuid' => $this->gitlabApp->uuid]));
+
+    expect($this->gitlabApp->refresh())
+        ->access_token->toBe('new-main-access')
+        ->refresh_token->toBe('new-main-refresh')
+        ->clone_access_token->toBe('new-clone-access')
+        ->clone_refresh_token->toBe('new-clone-refresh');
+});
+
+test('a member cannot reconnect a source', function () {
+    $this->gitlabApp->update(gitlabMainToken(time() + 3600));
+    $member = User::factory()->create();
+    $this->team->members()->attach($member->id, ['role' => 'member']);
+    $this->actingAs($member);
+
+    Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
+        ->test(Change::class)
+        ->call('reconnect')
+        ->assertNoRedirect()
+        ->assertDispatched('error');
+});

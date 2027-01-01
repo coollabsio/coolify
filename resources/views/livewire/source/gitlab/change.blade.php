@@ -25,6 +25,9 @@
                     <x-forms.button type="button" wire:click.prevent="testConnection">
                         Test connection
                     </x-forms.button>
+                    <x-forms.button type="button" wire:click.prevent="reconnect">
+                        Reconnect
+                    </x-forms.button>
                 @endcan
                 @can('delete', $gitlab_app)
                     <x-modal-confirmation title="Confirm GitLab App Deletion?" isErrorButton buttonTitle="Delete"

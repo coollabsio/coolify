@@ -217,8 +217,9 @@ class Change extends Component
 
     /**
      * @param  string  $scope  Scope that the authorization asks for. It selects which token the callback stores.
+     * @param  bool  $renewMainToken  Continue with the main token after the clone token, also when the source has one.
      */
-    public static function createOAuthState(GitlabApp $gitlabApp, string $scope): string
+    public static function createOAuthState(GitlabApp $gitlabApp, string $scope, bool $renewMainToken = false): string
     {
         $state = Str::random(64);
 
@@ -227,6 +228,7 @@ class Change extends Component
             'team_id' => currentTeam()->id,
             'user_id' => auth()->id(),
             'scope' => $scope,
+            'renew_main_token' => $renewMainToken,
         ], now()->addMinutes(60));
 
         return $state;
@@ -304,6 +306,27 @@ class Change extends Component
             $this->gitlab_app->is_system_wide = $this->isSystemWide;
             $this->gitlab_app->save();
             $this->dispatch('success', 'GitLab App updated.');
+        } catch (\Throwable $e) {
+            return handleError($e, $this);
+        }
+    }
+
+    /**
+     * Replaces both tokens, for example after GitLab revoked them.
+     */
+    public function reconnect()
+    {
+        try {
+            $this->authorize('update', $this->gitlab_app);
+
+            // The callback exchanges the code with the saved values, so unsaved form values must not be used here.
+            return redirect()->away(gitlabAuthorizationUrl(
+                $this->gitlab_app->html_url,
+                $this->gitlab_app->client_id,
+                $this->gitlab_app->redirect_uri,
+                GitlabApp::CLONE_SCOPE,
+                self::createOAuthState($this->gitlab_app, GitlabApp::CLONE_SCOPE, renewMainToken: true),
+            ));
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }

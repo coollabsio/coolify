@@ -87,7 +87,7 @@ class Gitlab extends Controller
 
             storeGitlabToken($gitlabApp, $data, 'clone_');
 
-            if (! $gitlabApp->isConnected()) {
+            if (! $gitlabApp->isConnected() || data_get($payload, 'renew_main_token') === true) {
                 return redirect()->away(gitlabAuthorizationUrl(
                     $gitlabApp->html_url,
                     $gitlabApp->client_id,
