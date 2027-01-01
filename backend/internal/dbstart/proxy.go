@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 
@@ -144,6 +145,13 @@ func (d Deps) StartProxy(ctx context.Context, p *Public) error {
 			return err
 		}
 		_, err := d.Remote.Run(ctx, server, commands, remote.Opts{Timeout: stopping.LockedProxyTimeout})
+		if err != nil && portInUse(err.Error()) {
+			// Compose created the container before the port failed, and no later start removes it. One attempt, so that the
+			// lock does not end first.
+			if _, removeErr := d.Remote.Run(ctx, server, []string{stopping.RemoveCommand(name)}, remote.Opts{Timeout: stopping.LockedProxyTimeout, MaxAttempts: 1}); removeErr != nil {
+				log.Printf("could not remove the failed proxy container %s: %v", name, removeErr)
+			}
+		}
 		return err
 	})
 	if err == nil || ctx.Err() != nil || !portInUse(err.Error()) {
