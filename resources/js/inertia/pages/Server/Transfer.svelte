@@ -178,7 +178,7 @@
                                 helper="The Coolify instance that this server was transferred to." bind:value={form.managerUrl} />
                             <Input id="managerToken" type="password" label="API token of that instance" required
                                 placeholder="Paste token from that instance" autocomplete="off"
-                                helper="A token with root, or with read:sensitive and write, from an admin or owner of that instance." bind:value={managerToken} />
+                                helper="A token with root, or with read:sensitive, write, and deploy, from an owner of the server team on that instance." bind:value={managerToken} />
                             <Input id="thisInstanceUrl" label="URL of this instance" required
                                 helper="The URL at which the other instance reaches this instance. This instance gives it a token that expires in 1 hour."
                                 bind:value={form.thisInstanceUrl} />

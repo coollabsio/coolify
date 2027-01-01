@@ -109,6 +109,7 @@ return [
             ["$resource.applications.0.scheduled_tasks.0" => []], ["$resource.applications.0.scheduled_tasks.0.container" => 'a;b', "$resource.applications.0.scheduled_tasks.0.frequency" => 'x', "$resource.applications.0.scheduled_tasks.0.disabled_reason" => str_repeat('a', 1001)],
             ["$resource.databases.0.attributes.public_port" => 70000, "$resource.databases.1.attributes.ports_mappings" => '80;id', "$resource.databases.2.attributes.ports_mappings" => ['x']], ["$resource.databases.0.scheduled_backups.0.frequency" => 'x', "$resource.databases.0.scheduled_backups.0.databases_to_backup" => 'a;b'],
             ["$resource.services.0.applications.0.attributes.name" => 'a;b', "$resource.services.0.databases.0.attributes.name" => '$(id)'], ["$resource.services.0.applications.0.attributes.fqdn" => 'x y'],
+            ["$resource.applications.0.attributes.docker_compose" => ['x'], "$resource.services.0.attributes.docker_compose_raw" => 5, "$resource.services.0.attributes.docker_compose" => ['x']],
         ] as $changes) {
             $refuse($changes);
         }
@@ -164,6 +165,8 @@ return [
             'image_scan_policies.0.gate_mode' => '<unset>', 'image_scan_policies.0.gate_enabled' => true, 'image_scan_ignores.0.reason' => '', 'image_scan_ignores.0.vulnerability_id' => '', 'image_scan_ignores.0.expires_at' => 'x',
             "$resource.applications.0.checks_health_check_response_text" => '<unset>', "$resource.applications.0.secret_manager_link" => data_get($old, "$resource.applications.0.secret_manager_links.0"), "$resource.applications.0.secret_manager_links" => '<unset>',
             "$resource.applications.0.previews" => [], "$resource.applications.0.source" => ['type' => 'github_app', 'uuid' => 'system-github', 'system_wide' => true], "$resource.applications.0.environment_variables" => [['key' => 'my-var', 'value' => '1'], ['key' => 'OTHER', 'value' => null], ['key' => 'my-var', 'value' => '2']],
+            // Older applications have a directory without the leading slash.
+            "$resource.applications.1.attributes.base_directory" => 'app', "$resource.applications.1.attributes.publish_directory" => 'dist',
             "$resource.applications.1.source" => null, "$resource.applications.1.settings.is_static" => true, "$resource.applications.1.attributes.ports_exposes" => '3000', "$resource.applications.1.persistent_storages" => [['name' => 'old', 'mount_path' => '/data', 'standalone_sqlite_uuid' => 'nothing']],
             "$resource.services.0.applications.0" => ['name' => 'thin', 'image' => 'nginx', 'unknown' => 1], "$resource.services.0.databases.0" => ['image' => 'postgres:16', 'status' => 'running'],
             "$resource.databases.0.scheduled_backups.0.s3_storage_uuids" => '<unset>', 'projects.0.icon.content_base64' => base64_encode('GIF89a'), "$resource.name" => 'production', 'projects.0.name' => '<b>Old</b>',

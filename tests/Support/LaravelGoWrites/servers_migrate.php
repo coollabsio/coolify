@@ -100,7 +100,8 @@ return [
         $admin = User::factory()->create(['name' => 'Admin', 'email' => 'admin@example.com']);
         $admin->teams()->attach($f->team, ['role' => 'admin']);
         $f->tokens['admin'] = $admin->createToken('admin', ['root'], teamId: $f->team->id)->plainTextToken;
-        $f->tokens['sensitive'] = $f->user->createToken('sensitive', ['write', 'read:sensitive'], teamId: $f->team->id)->plainTextToken;
+        $f->tokens['sensitive'] = $f->user->createToken('sensitive', ['write', 'read:sensitive', 'deploy'], teamId: $f->team->id)->plainTextToken;
+        $f->tokens['nodeploy'] = $f->user->createToken('nodeploy', ['write', 'read:sensitive'], teamId: $f->team->id)->plainTextToken;
         $token = $f->user->createToken('server', ['root'], teamId: $f->team->id);
         $token->accessToken->update(['scopes' => [['scope' => 'server', 'uuid' => 'store-plain']]]);
         $f->tokens['server'] = $token->plainTextToken;
@@ -113,7 +114,7 @@ return [
         $answers = fn (int $status, mixed $json) => $call->outside(http: [['match' => 'import/check', 'status' => $status, 'body' => is_string($json) ? $json : json_encode($json)]]);
         $good = ['message' => 'ok', 'checks' => [['label' => 'the team can have one more server', 'ok' => true, 'message' => null]], 'missing_system_sources' => ['github' => [], 'gitlab' => []]];
 
-        foreach (['anonymous' => 401, 'read' => 403, 'deploy' => 403, 'write' => 403, 'member' => 403, 'granted' => 403, 'scoped' => 403, 'server' => 403, 'admin' => 403, 'foreign' => 404] as $role => $status) {
+        foreach (['anonymous' => 401, 'read' => 403, 'deploy' => 403, 'write' => 403, 'nodeploy' => 403, 'member' => 403, 'granted' => 403, 'scoped' => 403, 'server' => 403, 'admin' => 403, 'foreign' => 404] as $role => $status) {
             $call('POST', $path('plain'), $body, $status, $role);
         }
         $call('POST', $path('missing'), $body, 404);

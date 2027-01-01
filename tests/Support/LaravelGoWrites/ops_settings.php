@@ -120,7 +120,9 @@ return [
             $call('PATCH', "$all/store-$name/image-scanning", ['image_scan_memory_mb' => 1024, 'image_scan_cpus' => 0.5], 200);
         }
         $call->watchCache(...array_map(fn (string $suffix): string => "image-scan-prepare:{$f->server->id}$suffix", ['', ':failed-step']));
-        $call('PATCH', "$server/image-scanning", ['is_image_scan_enabled' => true], 200, 'write');
+        $call('PATCH', "$server/image-scanning", ['is_image_scan_enabled' => true], 403, 'write');
+        $call('PATCH', "$server/image-scanning", ['image_rescan_days' => 14], 200, 'write');
+        $call('PATCH', "$server/image-scanning", ['is_image_scan_enabled' => true], 200);
         $call('PATCH', "$server/image-scanning", ['is_image_scan_enabled' => false, 'image_rescan_days' => 0], 200);
         $call('PATCH', "$server/image-scanning", ['is_image_scan_enabled' => '1', 'image_scan_memory_mb' => '8192', 'image_scan_cpus' => '4', 'image_scan_syft_timeout' => 300, 'image_scan_grype_timeout' => 3600, 'image_rescan_days' => 30], 200, 'server');
         foreach ([['image_rescan_days' => 7], ['is_image_scan_enabled' => true]] as $body) {

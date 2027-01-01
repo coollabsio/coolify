@@ -61,7 +61,7 @@ func routeAbilities(r *http.Request) []string {
 			return []string{"read:sensitive"}
 		case is("config/revisions/*/approve"):
 			return []string{"write", "deploy", "delete"}
-		case uri == "servers/import", is("servers/*/docker-cleanup/run"),
+		case uri == "servers/import", is("servers/*/migrate"), is("servers/*/docker-cleanup/run"),
 			is("servers/*/registries"), is("servers/*/registries/*/check"),
 			is("config/links/*/apply"), is("config/revisions/*/retry"),
 			is("applications/*/previews/*/approve"), is("*/*/storages/*/backups/run"):

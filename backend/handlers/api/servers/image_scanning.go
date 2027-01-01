@@ -110,6 +110,11 @@ func UpdateImageScanning(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
+	if in.Boolean("is_image_scan_enabled", false) {
+		if err := needsDeploy(c, "Turning on image scanning gets the scanner on the server, so it needs a token with the deploy permission."); err != nil {
+			return nil, err
+		}
+	}
 	managedElsewhere := apiwrite.FailMessage(409, "This server is managed by another Coolify instance.")
 	transferred := apiwrite.TransferredAway(server.Record)
 	if len(changed(in, limits)) > 0 {
