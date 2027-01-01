@@ -1,4 +1,4 @@
 ---
 type: fixed
 ---
-Incorrect port detection for lowercase and mixed-case EXPOSE instructions in Dockerfiles
+Incorrect default value of `80` for `ports_exposes` when the API created a Dockerfile application with a lowercase or mixed-case `EXPOSE` instruction ([#13125](https://github.com/coollabsio/coolify/issues/13125))
