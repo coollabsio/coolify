@@ -23,6 +23,7 @@ type BasicAuthSettings struct {
 // BasicAuth holds the password hash for each proxy.
 type BasicAuth struct {
 	Username, TraefikHash, CaddyHash string
+	CaddyUser                        string // the label text between the directive and the hash
 	Argon2id, Directive              bool
 }
 
@@ -31,7 +32,7 @@ func (s *BasicAuthSettings) Hash(traefik, caddy bool) (*BasicAuth, error) {
 	if s == nil {
 		return nil, nil
 	}
-	auth := &BasicAuth{Username: s.Username, Argon2id: s.Argon2id, Directive: s.Directive}
+	auth := &BasicAuth{Username: s.Username, CaddyUser: caddyUser(s.Username), Argon2id: s.Argon2id, Directive: s.Directive}
 	var err error
 	if traefik || caddy && !s.Argon2id {
 		if auth.TraefikHash, err = bcryptHash([]byte(s.Password), s.BcryptCost); err != nil {
@@ -43,6 +44,16 @@ func (s *BasicAuthSettings) Hash(traefik, caddy bool) (*BasicAuth, error) {
 		auth.CaddyHash, err = argon2idHash([]byte(s.Password), s.Argon2Memory, s.Argon2Time)
 	}
 	return auth, err
+}
+
+// caddyUser starts the Caddy label of a user. A label key ends at "=", and caddy-docker-proxy splits it on dots and
+// stops on an empty part. So such a username goes into the value, and Caddy replaces the key, an unset variable, with
+// nothing.
+func caddyUser(name string) string {
+	if name == "" || strings.ContainsAny(name, ".=") {
+		return `{$COOLIFY_NO_VALUE}="` + strings.ReplaceAll(name, `"`, `\"`) + `" `
+	}
+	return name + "="
 }
 
 // bcryptHash is password_hash(), which uses the first 72 bytes and the prefix $2y$.
@@ -79,7 +90,7 @@ func (p *parser) composeAccess() proxyAccess {
 		failAs("RuntimeException", err.Error())
 	}
 	if auth != nil {
-		for _, text := range []*string{&auth.Username, &auth.TraefikHash, &auth.CaddyHash} {
+		for _, text := range []*string{&auth.Username, &auth.CaddyUser, &auth.TraefikHash, &auth.CaddyHash} {
 			*text = strings.ReplaceAll(*text, "$", "$$")
 		}
 	}
@@ -127,5 +138,5 @@ func (a proxyAccess) caddyLabels(add func(...string), site, handle, index string
 	if a.basicAuth.Argon2id {
 		add(site, directive, "=argon2id")
 	}
-	add(site, directive, ".", a.basicAuth.Username, `="`, a.basicAuth.CaddyHash, `"`)
+	add(site, directive, ".", a.basicAuth.CaddyUser, `"`, a.basicAuth.CaddyHash, `"`)
 }

@@ -75,3 +75,35 @@ func TestComposeApplicationLimitsAccess(t *testing.T) {
 		t.Errorf("Caddy gets %d hashes, want 1", len(caddyHashes))
 	}
 }
+
+func TestCaddyUserWithADot(t *testing.T) {
+	for _, tc := range []struct{ name, user, want string }{
+		{"plain", "de$mo", `caddy_0.basic_auth.de$mo="`},
+		{"email", "demo@example.com", `caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="demo@example.com" "`},
+		{"dots at both ends", ".demo.", `caddy_0.basic_auth.{$COOLIFY_NO_VALUE}=".demo." "`},
+		{"equals sign", "a=b", `caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="a=b" "`},
+		{"quote", `a. "b`, `caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="a. \"b" "`},
+		{"empty", "", `caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="" "`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := &BasicAuthSettings{Username: tc.user, Password: "secret", BcryptCost: 4, Directive: true}
+			auth, err := settings.Hash(false, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var label string
+			proxyAccess{basicAuth: auth}.caddyLabels(func(parts ...string) { label = strings.Join(parts, "") }, "caddy_0", "", "")
+			hash, found := strings.CutPrefix(label, tc.want)
+			if !found || bcrypt.CompareHashAndPassword([]byte(strings.TrimSuffix(hash, `"`)), []byte("secret")) != nil {
+				t.Errorf("got %s, want %s and the hash", label, tc.want)
+			}
+		})
+	}
+}
+
+func TestComposeEscapesACaddyUserWithADot(t *testing.T) {
+	p := &parser{application: &Application{BasicAuth: &BasicAuthSettings{Username: "de$mo@example.com", Password: "secret", BcryptCost: 4}}}
+	if got, want := p.composeAccess().basicAuth.CaddyUser, `{$$COOLIFY_NO_VALUE}="de$$mo@example.com" `; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}

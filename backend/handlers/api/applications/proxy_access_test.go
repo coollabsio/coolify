@@ -141,4 +141,60 @@ func TestComposeProxyAccess(t *testing.T) {
 			})
 		}
 	}
+	errorsOf := func(t *testing.T, method, path, body string) map[string]any {
+		t.Helper()
+		h := Update
+		r := httptest.NewRequest(method, path, strings.NewReader("{"+body+"}"))
+		r.Header.Set("Content-Type", "application/json")
+		if r.SetPathValue("uuid", "app"); method == "POST" {
+			h = Create(Public)
+		}
+		w := httptest.NewRecorder()
+		service.Handle(h)(w, r, principal)
+		var response struct{ Errors map[string]any }
+		if w.Code != 422 || json.Unmarshal(w.Body.Bytes(), &response) != nil {
+			t.Fatalf("want 422, got %d %s", w.Code, w.Body)
+		}
+		return response.Errors
+	}
+	const username, password = "http_basic_auth_username", "http_basic_auth_password"
+	for _, tc := range []struct {
+		name, stored, fields string
+		want                 []string
+	}{
+		{"true", "", `"is_http_basic_auth_enabled":true`, []string{username, password}},
+		{"number", "", `"is_http_basic_auth_enabled":1`, []string{username, password}},
+		{"text", "", `"is_http_basic_auth_enabled":"1"`, []string{username, password}},
+		{"emptyUsername", "", `"is_http_basic_auth_enabled":true,"http_basic_auth_username":" ","http_basic_auth_password":"test"`, []string{username}},
+		{"clearUsername", "demo", `"http_basic_auth_username":""`, []string{username}},
+	} {
+		t.Run("credentials/"+tc.name, func(t *testing.T) {
+			if _, err := db.Exec(`UPDATE applications SET compose_parsing_version='3',is_http_basic_auth_enabled=$1<>'',
+                ip_allowlist=null,http_basic_auth_username=NULLIF($1,''),http_basic_auth_password=null`, tc.stored); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec("UPDATE application_settings SET is_raw_compose_deployment_enabled=false"); err != nil {
+				t.Fatal(err)
+			}
+			requests := map[string]string{"PATCH": tc.fields}
+			if tc.stored == "" {
+				requests["POST"] = create + tc.fields
+			}
+			for method, body := range requests {
+				found := errorsOf(t, method, "/api/v1/applications/app", body)
+				for _, field := range tc.want {
+					if _, ok := found[field]; !ok {
+						t.Errorf("%s has no error for %s: %v", method, field, found)
+					}
+				}
+				if len(found) != len(tc.want) {
+					t.Errorf("%s has the errors %v, want %v", method, found, tc.want)
+				}
+			}
+			var stored string
+			if err := db.QueryRow("SELECT coalesce(http_basic_auth_username,'') FROM applications").Scan(&stored); err != nil || stored != tc.stored {
+				t.Errorf("saved the username %q, want %q: %v", stored, tc.stored, err)
+			}
+		})
+	}
 }

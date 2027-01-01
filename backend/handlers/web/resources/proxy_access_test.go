@@ -3,6 +3,8 @@ package resources
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -10,6 +12,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/compose/php"
 	"app/internal/webauth"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -103,6 +106,43 @@ func TestAdvancedComposeProxyAccess(t *testing.T) {
 			}
 			if raw {
 				t.Error("saved raw deployment")
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name            string
+		stored, enabled bool
+		username        string
+		refused         bool
+	}{
+		{"clears the username", true, true, "", true}, {"keeps the username", true, true, "demo", false},
+		{"turns it on first", false, true, "", false}, {"turns it off", true, false, "", false}, {"stays off", false, false, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := db.Exec("UPDATE applications SET is_http_basic_auth_enabled=$1,ip_allowlist=NULL", tc.stored); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.Write(func(u *apiwrite.Unit) error {
+				p, err := OpenUUID(c, u, "application", "app")
+				if err != nil {
+					return err
+				}
+				e := &applicationEditor{Page: p, serviceDomains: php.NewArray(), values: apiwrite.Input{Map: apiwrite.M(
+					"isHttpBasicAuthEnabled", tc.enabled, "httpBasicAuthUsername", tc.username, "httpBasicAuthPassword", tc.username)}}
+				// The other fields of the form are missing here, so only the messages of the credentials count.
+				var invalid *webauth.Invalid
+				if !errors.As(e.validate(), &invalid) {
+					t.Fatal("the form has no validation errors")
+				}
+				text := fmt.Sprint(invalid.Errors)
+				for _, field := range []string{"Username", "Password"} {
+					if got := strings.Contains(text, "The "+field+" field is required for HTTP basic authentication."); got != tc.refused {
+						t.Errorf("%s refused: %v, want %v", field, got, tc.refused)
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

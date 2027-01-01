@@ -395,7 +395,7 @@ func (u *change) checkSettings() error {
 }
 
 func (u *change) checkBasicAuth() error {
-	if u.in.Get("is_http_basic_auth_enabled") != true || !apiwrite.Blank(u.app.Get("http_basic_auth_username")) && !apiwrite.Blank(u.app.Get("http_basic_auth_password")) {
+	if !u.in.Boolean("is_http_basic_auth_enabled", false) || !apiwrite.Blank(u.app.Get("http_basic_auth_username")) && !apiwrite.Blank(u.app.Get("http_basic_auth_password")) {
 		return nil
 	}
 	errs := apiwrite.M()
