@@ -1,6 +1,7 @@
 package teams
 
 import (
+	"app/internal/clusternode"
 	"database/sql"
 	"maps"
 	"slices"
@@ -219,6 +220,13 @@ func scopeOptions(c *webauth.Context, team int64) ([]scopeOption, error) {
 	for _, table := range []string{"applications", "services", "standalone_postgresqls", "standalone_mysqls", "standalone_mariadbs", "standalone_mongodbs", "standalone_redis",
 		"standalone_keydbs", "standalone_dragonflies", "standalone_clickhouses", "standalone_influxdbs", "standalone_sqlites"} {
 		list, err := read(`SELECT id,environment_id,uuid,name FROM `+table+` WHERE deleted_at IS NULL AND environment_id=ANY($1)`, slices.Collect(maps.Keys(paths)))
+		if err != nil {
+			return nil, err
+		}
+		resources = append(resources, list...)
+	}
+	for _, table := range clusternode.GrantTables {
+		list, err := read(`SELECT id,environment_id,uuid,name FROM `+table+` r WHERE environment_id=ANY($1)`, slices.Collect(maps.Keys(paths)))
 		if err != nil {
 			return nil, err
 		}

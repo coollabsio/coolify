@@ -23,7 +23,7 @@ func (p *page) deployments() (inertia.Props, error) {
 	interval := 10000
 	var selected any
 	if uuid := p.params["deployment_uuid"]; uuid != "" {
-		operation, err := models.First[models.NodeOperation](p.unit.Ctx, "", "uuid=$1 AND node_workload_id=$2 AND command_type='workload.deploy.v1'", uuid, p.workload.ID)
+		operation, err := models.First[models.NodeOperation](p.unit.Ctx, "", "uuid=$1 AND node_workload_id=$2 AND command_type IN ('workload.deploy.v1','workload.move.v1')", uuid, p.workload.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -87,12 +87,12 @@ const (
 	timeline = ` FROM (
  SELECT 'deployment' AS kind, o.id AS id, o.created_at AS at FROM node_operations o JOIN nodes n ON n.id=o.node_id
  LEFT JOIN node_workload_revisions r ON r.id=o.node_workload_revision_id LEFT JOIN node_builds b ON b.node_workload_revision_id=r.id
- WHERE o.node_workload_id=$1 AND o.command_type='workload.deploy.v1' AND (NOT $2 OR o.status=ANY($3)) AND (NOT $4 OR n.uuid=ANY($5))
+ WHERE o.node_workload_id=$1 AND ` + workload.IsDeployment + ` AND (NOT $2 OR o.status=ANY($3)) AND (NOT $4 OR n.uuid=ANY($5))
  AND ($6='' OR o.uuid LIKE $6 OR r.uuid LIKE $6 OR r.image LIKE $7 OR n.name LIKE $7 OR b.commit_sha LIKE $6 OR b.git_branch LIKE $7)
  UNION ALL
  SELECT 'build' AS kind, b.id AS id, b.created_at AS at FROM node_builds b
  WHERE b.node_workload_id=$1 AND (NOT $2 OR b.status=ANY($3)) AND NOT $4 AND ($6='' OR b.uuid LIKE $6 OR b.commit_sha LIKE $6 OR b.git_branch LIKE $7)
- AND NOT EXISTS (SELECT 1 FROM node_operations o WHERE o.node_workload_revision_id=b.node_workload_revision_id AND o.command_type='workload.deploy.v1')
+ AND NOT EXISTS (SELECT 1 FROM node_operations o WHERE o.node_workload_revision_id=b.node_workload_revision_id AND ` + workload.IsDeployment + `)
  UNION ALL
  SELECT 'event' AS kind, e.id AS id, e.observed_at AS at FROM node_workload_events e JOIN nodes n ON n.id=e.node_id
  WHERE e.node_workload_id=$1 AND NOT $2 AND $6='' AND (NOT $4 OR n.uuid=ANY($5))) t`
@@ -233,7 +233,9 @@ func (p *page) history(canDeploy bool) (inertia.Props, error) {
 
 func (p *page) deploymentRow(operation *models.NodeOperation, node *models.Node, revision *models.NodeWorkloadRevision, build *models.NodeBuild, canDeploy bool, running []string) inertia.Props {
 	source := "Automatic"
-	if operation.RequestedByID != nil {
+	if operation.CommandType == "workload.move.v1" {
+		source = "Move"
+	} else if operation.RequestedByID != nil {
 		source = "Manual"
 	}
 	duration := "-"
@@ -260,7 +262,7 @@ func (p *page) deploymentRow(operation *models.NodeOperation, node *models.Node,
 		}
 	}
 	created := moment(operation.CreatedAt)
-	label, badge := statusTexts(operation.Status)
+	label, badge := clusternode.DeploymentStatus(operation.Status)
 	var rollback any
 	if canDeploy && operation.CommandType == "workload.deploy.v1" && operation.Status == clusternode.Succeeded && revision != nil &&
 		!workload.IsDatabase(p.workload) && len(running) > 0 && !slices.Contains(running, workload.DeployedImage(revision, operation)) {
@@ -323,21 +325,3 @@ func (p *page) took(operation *models.NodeOperation) any {
 }
 
 func active(status string) bool { return slices.Contains(statusFilters["status:active"], status) }
-
-func statusTexts(status string) (label, badge string) {
-	switch status {
-	case clusternode.Queued, clusternode.Dispatched:
-		return "Queued", "warning"
-	case clusternode.Running, clusternode.Verifying:
-		return "In progress", "warning"
-	case clusternode.Succeeded:
-		return "Success", "success"
-	case clusternode.Failed:
-		return "Failed", "error"
-	case clusternode.TimedOut:
-		return "Timed out", "error"
-	case clusternode.Cancelled:
-		return "Cancelled", "neutral"
-	}
-	return "Uncertain", "warning"
-}

@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/inertia"
+	"app/internal/logos"
 	"app/internal/nodebuild"
 	"app/internal/nodestack"
 	"app/internal/phpvalue"
@@ -24,7 +25,7 @@ func clusterRows(c *webauth.Context, t *tag) (rows []inertia.Props, applications
 			return err
 		}
 		applications = len(workloads)
-		add := func(environment *int64, uuid, name, description, icon, route, parameter string) error {
+		add := func(environment *int64, uuid, name, description, icon, route, parameter string, logo any) error {
 			href, context := "#", "/"
 			if environment != nil {
 				place, err := models.First[models.Environment](u.Ctx, "", "id=$1", *environment)
@@ -42,20 +43,20 @@ func clusterRows(c *webauth.Context, t *tag) (rows []inertia.Props, applications
 					}
 				}
 			}
-			rows = append(rows, inertia.P("uuid", uuid, "name", name, "href", href, "context", context, "description", description, "logo", nil, "icon", icon))
+			rows = append(rows, inertia.P("uuid", uuid, "name", name, "href", href, "context", context, "description", description, "logo", logo, "icon", icon))
 			return nil
 		}
 		for _, w := range workloads {
-			description := "Cluster application"
+			description, logo := "Cluster application", any(nil)
 			if workload.IsDatabase(w) {
-				description = "Cluster database"
+				description, logo = "Cluster database", logos.ClusterDatabase(c, *w.DatabaseType)
 			}
-			if err := add(w.EnvironmentID, w.UUID, w.Name, description, "cluster", "project.cluster-application.show", "workload_uuid"); err != nil {
+			if err := add(w.EnvironmentID, w.UUID, w.Name, description, "cluster", "project.cluster-application.show", "workload_uuid", logo); err != nil {
 				return err
 			}
 		}
 		for _, stack := range stacks {
-			if err := add(stack.EnvironmentID, stack.UUID, stack.Name, "Cluster stack", "layers", "project.cluster-stack.show", "stack_uuid"); err != nil {
+			if err := add(stack.EnvironmentID, stack.UUID, stack.Name, "Cluster stack", "layers", "project.cluster-stack.show", "stack_uuid", nil); err != nil {
 				return err
 			}
 		}

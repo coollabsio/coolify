@@ -128,7 +128,7 @@ func workloadRows(c *webauth.Context, node *models.Node, canUpdate bool) ([]iner
 		if err != nil {
 			return nil, err
 		}
-		statusType := stateBadgeType(state)
+		statusType := workload.StateBadge(state)
 		isRunning := state == workload.Running || state == workload.Restarting
 		var lastActivity any
 		if operation := latestOperation[item.ID]; operation != nil {
@@ -164,20 +164,6 @@ func workloadKind(item *models.NodeWorkload) string {
 		return "database"
 	}
 	return "application"
-}
-
-func stateBadgeType(state string) string {
-	switch state {
-	case "running":
-		return "success"
-	case "unknown":
-		return "neutral"
-	case "server offline":
-		return "error"
-	case "not deployed":
-		return "neutral"
-	}
-	return "warning"
 }
 
 func clusterCertificates(members []*models.Node) map[string]apiwrite.Map {

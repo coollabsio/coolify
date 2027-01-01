@@ -45,7 +45,7 @@ func (p *page) buildLog(uuid string) (inertia.Props, bool, error) {
 	case nodebuild.Cancelled:
 		note = "The deploy did not start because the build was cancelled."
 	}
-	label, badge := statusTexts(shownStatus(build))
+	label, badge := clusternode.DeploymentStatus(shownStatus(build))
 	return inertia.P("uuid", build.UUID, "build", step, "status", label, "deployStatus", nil, "statusType", badge, "isActive", nodebuild.Active(build),
 		"duration", nil, "deployStarted", false, "deployOpen", false, "deployNote", note, "lines", []inertia.Props{}), nodebuild.Active(build), nil
 }
@@ -103,7 +103,7 @@ func (p *page) buildStep(build *models.NodeBuild, open bool) (inertia.Props, err
 	if build.StartedAt != nil && build.FinishedAt != nil {
 		duration = phptime.Duration(*build.StartedAt, *build.FinishedAt)
 	}
-	label, badge := statusTexts(shownStatus(build))
+	label, badge := clusternode.DeploymentStatus(shownStatus(build))
 	return inertia.P("uuid", build.UUID, "status", label, "statusType", badge, "isActive", nodebuild.Active(build), "open", open,
 		"duration", duration, "lines", lines), nil
 }
@@ -143,7 +143,7 @@ func (p *page) buildRow(build *models.NodeBuild) (inertia.Props, error) {
 		duration = phptime.Duration(*build.StartedAt, *build.FinishedAt)
 	}
 	created := moment(build.CreatedAt)
-	label, badge := statusTexts(shownStatus(build))
+	label, badge := clusternode.DeploymentStatus(shownStatus(build))
 	return inertia.P("kind", "build", "uuid", build.UUID, "href", p.link(buildRoute, "build_uuid", build.UUID), "status", label, "statusType", badge,
 		"source", source, "revision", shortCommit(build), "commitUrl", phpvalue.OrNil(nodebuild.CommitURL(build)), "image", sourceLabel(build),
 		"imageTitle", phpvalue.Nullable(build.GitRepository), "createdAt", phptime.DateTime(created), "duration", duration, "node", nil,

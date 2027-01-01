@@ -125,6 +125,11 @@ func (c *call) inventory(models []string, where, order string, args ...any) ([]r
 		case "service":
 			extra, status = "NULL::text,NULL::text,server_id", "NULL::text"
 		}
+		if table := clusterTables[model]; table != "" {
+			union = append(union, fmt.Sprintf("SELECT %d,'%s',id,uuid,name,description,%s,environment_id,NULL::text,NULL::bigint,NULL::text,NULL::text,NULL::bigint FROM %s",
+				len(allModels), clusterModel(model), "database_type", table))
+			continue
+		}
 		union = append(union, fmt.Sprintf("SELECT %d,'%s',id,uuid,name,description,%s,environment_id,destination_type,destination_id,%s FROM %s WHERE deleted_at IS NULL",
 			slices.Index(allModels, model), model, status, extra, apiwrite.ModelOf(model).Table))
 	}
@@ -169,6 +174,14 @@ func (c *call) inventory(models []string, where, order string, args ...any) ([]r
 		}
 		if r.kind, r.kindName = "database", kindName(r.model); r.model == "application" || r.model == "service" {
 			r.kind = r.model
+		} else if clusterTables[r.model] != "" {
+			r.kind, r.kindName = "cluster", "cluster-application"
+			if r.model == "node_stack" {
+				r.kindName = "cluster-stack"
+			} else if r.status != nil {
+				r.kindName = "cluster-database"
+			}
+			r.status = nil // clusterStatuses sets it. The query has the type of the database here.
 		}
 		out = append(out, r)
 	}

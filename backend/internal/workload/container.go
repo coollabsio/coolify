@@ -65,7 +65,7 @@ func (set *desiredSet) put(e *entry, login *registrylogins.Secret) (*controlv1.W
 	put := &controlv1.WorkloadSetEntry{
 		WorkloadId: e.id, RevisionId: e.revision.UUID, ConfigurationHash: e.revision.ConfigurationHash, DesiredState: desired,
 		NetworkRevision: uint64(e.row.NetworkRevision), Deploy: container, Replaces: e.replaces(), OperationId: e.operation,
-		EntryHash: e.hash, Redeploy: e.row.Redeploy,
+		EntryHash: e.hash, Redeploy: e.row.Redeploy, StopTimeoutSeconds: e.stopTimeout,
 	}
 	if len(e.ports) > 0 {
 		put.ReplacesContainerIp = e.replacesAddress()

@@ -906,7 +906,7 @@ func Cards(u *apiwrite.Unit, parent *models.NodeWorkload) ([]Card, error) {
 		removing := preview.DesiredState == "removed"
 		card := Card{
 			Preview: preview, UUID: preview.UUID, Number: number, URL: preview.PullRequestURL, FromFork: preview.PullRequestFromFork,
-			Removing: removing, State: state, Status: apiwrite.Headline(state), StatusType: stateBadge(state), ContainerPresent: present,
+			Removing: removing, State: state, Status: apiwrite.Headline(state), StatusType: workload.StateBadge(state), ContainerPresent: present,
 			Domains: strings.Join(urls, ","), FirstDomain: firstDomain, LatestBuildUUID: latestBuild,
 		}
 		if removing {
@@ -915,16 +915,4 @@ func Cards(u *apiwrite.Unit, parent *models.NodeWorkload) ([]Card, error) {
 		out = append(out, card)
 	}
 	return out, nil
-}
-
-func stateBadge(state string) string {
-	switch state {
-	case "running":
-		return "success"
-	case "restarting", "stopped", "outdated", "missing", "stale":
-		return "warning"
-	case "server offline":
-		return "error"
-	}
-	return "neutral"
 }

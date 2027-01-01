@@ -114,6 +114,16 @@ func faviconURL(domains string) any {
 	return nil
 }
 
+// ClusterDatabase is the logo of a database on a cluster by its type, for example "postgresql".
+func ClusterDatabase(c *webauth.Context, kind string) any {
+	for table, logo := range Databases {
+		if name := strings.TrimPrefix(table, "standalone_"); name == kind || name == kind+"s" || logo.Name == kind {
+			return File(c, logo.Name, logo.Dark, nil)
+		}
+	}
+	return nil
+}
+
 // Databases are the logos by table, and whether a dark one exists.
 var Databases = map[string]struct {
 	Name string

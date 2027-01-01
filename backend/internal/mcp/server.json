@@ -789,7 +789,7 @@
                 "inputSchema": {
                     "properties": {
                         "type": {
-                            "description": "Optional filter: application, service, or database.",
+                            "description": "Optional filter: application, service, or database. Cluster applications and databases match application and database, cluster stacks match service.",
                             "type": "string"
                         },
                         "project_uuid": {

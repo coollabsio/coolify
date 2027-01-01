@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/clusternode"
 	"app/internal/inertia"
-	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -94,6 +94,16 @@ func Deployments(c *webauth.Context) (*webauth.Response, error) {
 			return phpvalue.Compare(a.Get("label").(string), b.Get("label").(string))
 		})
 	}
+	nodes, err := clusternode.Enabled(c)
+	if err != nil {
+		return nil, err
+	}
+	if nodes {
+		// A server of a cluster has another kind of value, because its ID can be the ID of a v4 server.
+		if servers, err = withNodes(c, servers); err != nil {
+			return nil, err
+		}
+	}
 	sources, err := choices("All sources", `SELECT DISTINCT git_type,git_type FROM application_deployment_queues q WHERE `+teamDeployments+` AND git_type IS NOT NULL ORDER BY git_type`)
 	if err != nil {
 		return nil, err
@@ -120,7 +130,7 @@ func Deployments(c *webauth.Context) (*webauth.Response, error) {
 	if project != "all" {
 		add(`q.application_id IN (SELECT a.id::text FROM applications a JOIN environments e ON e.id=a.environment_id WHERE e.project_id=$?)`, apiwrite.Int(project))
 	}
-	if server != "all" {
+	if server != "all" && !strings.HasPrefix(server, nodePrefix) {
 		add(`q.server_id=$?::bigint`, apiwrite.Int(server))
 	}
 	if source != "all" {
@@ -129,33 +139,23 @@ func Deployments(c *webauth.Context) (*webauth.Response, error) {
 	if status != "all" {
 		add(`q.status=$?`, status)
 	}
+	if strings.HasPrefix(server, nodePrefix) {
+		where += " AND false"
+	}
+	timeline := `SELECT 'application' AS kind,q.id AS id,q.created_at AS at FROM application_deployment_queues q WHERE ` + where
+	if nodes {
+		timeline += clusterTimeline(&args, phpvalue.Trim(search), project, server, source, status)
+	}
 	var total int64
-	if err := c.App.DB.QueryRowContext(c, `SELECT count(*) FROM application_deployment_queues q WHERE `+where, args...).Scan(&total); err != nil {
+	if err := c.App.DB.QueryRowContext(c, `SELECT count(*) FROM (`+timeline+`) t`, args...).Scan(&total); err != nil {
 		return nil, err
 	}
 	page, err := strconv.ParseInt(phpvalue.Trim(c.Input.String("page")), 10, 64)
 	if err != nil || page < 1 {
 		page = 1
 	}
-	now, data := c.App.Now(), []inertia.Props{}
-	err = webshell.Rows(c, `SELECT q.deployment_uuid,q.deployment_url,q.application_name,q.pull_request_id,q.server_name,q.status,q.scan_gate_result,q.created_at,
- COALESCE(p.name,''),COALESCE(e.name,'') FROM application_deployment_queues q
- LEFT JOIN applications a ON a.id::text=q.application_id AND a.deleted_at IS NULL LEFT JOIN environments e ON e.id=a.environment_id LEFT JOIN projects p ON p.id=e.project_id
- WHERE `+where+` ORDER BY q.id DESC LIMIT `+strconv.FormatInt(perPage, 10)+` OFFSET `+strconv.FormatInt((page-1)*perPage, 10), func(rows *sql.Rows) error {
-		var uuid, status, projectName, environment string
-		var link, application, host *string
-		var request int64
-		var gate []byte
-		var created sql.NullTime
-		if err := rows.Scan(&uuid, &link, &application, &request, &host, &status, &gate, &created, &projectName, &environment); err != nil {
-			return err
-		}
-		label, kind := deploymentStatus(status, gate)
-		data = append(data, inertia.P("uuid", uuid, "url", link, "applicationName", application, "pullRequestId", nonZero(request),
-			"environmentPath", parents(" / ", projectName, environment), "serverName", host, "status", label, "statusType", kind,
-			"spinning", status == "in_progress", "createdAtTitle", dayDateTime(created), "createdAtHuman", phptime.AgoOrNil(created, now)))
-		return nil
-	}, args...)
+	data, err := timelineRows(c, `SELECT kind,id FROM (`+timeline+`) t ORDER BY at DESC,kind DESC,id DESC LIMIT `+strconv.FormatInt(perPage, 10)+
+		` OFFSET `+strconv.FormatInt((page-1)*perPage, 10), args)
 	if err != nil {
 		return nil, err
 	}

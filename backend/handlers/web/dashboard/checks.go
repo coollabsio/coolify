@@ -199,7 +199,11 @@ func (d *dashboardChecks) urgent(limit int) ([]inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	all := slices.Concat(groups...)
+	upgrades, err := d.sentinelUpgrades()
+	if err != nil {
+		return nil, err
+	}
+	all := append(slices.Concat(groups...), upgrades...)
 	slices.SortStableFunc(all, func(a, b attention) int {
 		return cmp.Or(a.urgency-b.urgency, badgeRank(a.badge)-badgeRank(b.badge), phpvalue.CompareNatural(a.title, b.title))
 	})

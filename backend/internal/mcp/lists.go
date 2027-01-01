@@ -120,8 +120,15 @@ func listResources(c *call) (*response, error) {
 	for _, key := range given.Keys() {
 		extra.Set(key, given.Get(key))
 	}
-	rows, err := c.inventory(modelsOf(kind), where, "r.name,r.pos,r.id", args...)
+	cluster, err := c.clusterModels(kind)
 	if err != nil {
+		return nil, err
+	}
+	rows, err := c.inventory(append(slices.Clone(modelsOf(kind)), cluster...), where, "r.name,r.pos,r.id", args...)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.clusterStatuses(rows); err != nil {
 		return nil, err
 	}
 	return c.listed(rows, extra, func(r row) fields {

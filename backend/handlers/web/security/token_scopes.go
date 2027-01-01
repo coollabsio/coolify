@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/clusternode"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
@@ -75,14 +76,18 @@ func scopeOptions(c *webauth.Context) ([]scopeOption, error) {
 	add("environments", "Environments", options)
 
 	options = nil
-	for _, table := range resourceTables {
+	for _, table := range append(slices.Clone(resourceTables), clusternode.GrantTables...) {
+		live := "r.deleted_at IS NULL"
+		if slices.Contains(clusternode.GrantTables, table) {
+			live = "true"
+		}
 		err = rows(c, func(columns []string) {
 			if project, environment, uuid := columns[0], columns[2], columns[4]; access.Allows("read", project, environment, uuid) {
 				options = append(options, scopeOption{value: "resource:" + uuid, label: columns[1] + " / " + columns[3] + " / " + columns[5],
 					parents: []string{"project:" + project, "environment:" + environment}})
 			}
 		}, `SELECT p.uuid,p.name,e.uuid,e.name,r.uuid,r.name FROM `+table+` r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
- WHERE p.team_id=$1 AND r.deleted_at IS NULL ORDER BY r.id`, c.Team.ID)
+ WHERE p.team_id=$1 AND `+live+` ORDER BY r.id`, c.Team.ID)
 		if err != nil {
 			return nil, err
 		}

@@ -35,6 +35,7 @@ type entry struct {
 	revision      *models.NodeWorkloadRevision
 	configuration *apiwrite.Map
 	operation     string // UUID, or empty.
+	stopTimeout   *uint32
 	place         *placement
 	// complete is false for an entry with a part that does not exist here yet, such as a volume or a secret. Sentinel has it from
 	// PHP. It stays in the set with its stored hash, and is never sent.
@@ -110,7 +111,13 @@ func loadSet(u *apiwrite.Unit, key *crypt.Encrypter, node *models.Node) (*desire
 			continue
 		}
 		if row.NodeOperationID != nil && operations[*row.NodeOperationID] != nil {
-			e.operation = operations[*row.NodeOperationID].UUID
+			operation := operations[*row.NodeOperationID]
+			e.operation = operation.UUID
+			// The stop of a move gives the application more time to write its data. It belongs to the operation, which the hash has.
+			if seconds := apiwrite.Int(object(&operation.Request).Get("stop_timeout_seconds")); seconds > 0 && row.DesiredState != running {
+				timeout := uint32(seconds)
+				e.stopTimeout = &timeout
+			}
 		}
 		if e.configuration, err = openMap(key, &e.revision.Configuration); err != nil {
 			return nil, err

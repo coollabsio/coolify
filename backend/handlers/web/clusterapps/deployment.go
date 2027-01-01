@@ -10,6 +10,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/inertia"
 	"app/internal/nodebuild"
+	"app/internal/noderuntime"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/models"
@@ -41,22 +42,31 @@ func (p *page) deployment(operation *models.NodeOperation) (inertia.Props, error
 			return nil, err
 		}
 	}
-	label, badge := statusTexts(operation.Status)
+	lines, err := p.logLines(operation, revision, build, server)
+	if err != nil {
+		return nil, err
+	}
+	label, badge := clusternode.DeploymentStatus(operation.Status)
 	return inertia.P("uuid", operation.UUID, "build", step, "status", label, "deployStatus", label, "statusType", badge, "isActive", active(operation.Status),
-		"duration", p.took(operation), "deployStarted", true, "deployOpen", true, "deployNote", nil, "lines", logLines(operation, revision, build, server)), nil
+		"duration", p.took(operation), "deployStarted", true, "deployOpen", true, "deployNote", nil, "lines", lines), nil
 }
 
 func logLine(at time.Time, text string, wrong bool) inertia.Props {
 	return inertia.P("timestamp", at.UTC().Format("2006-Jan-02 15:04:05"), "line", text, "stderr", wrong)
 }
 
-func logLines(operation *models.NodeOperation, revision *models.NodeWorkloadRevision, build *models.NodeBuild, server string) []inertia.Props {
+// logLines has the deployment on the new server inside the log of a move.
+func (p *page) logLines(operation *models.NodeOperation, revision *models.NodeWorkloadRevision, build *models.NodeBuild, server string) ([]inertia.Props, error) {
 	lines := []inertia.Props{}
+	what := "Deployment"
+	if operation.CommandType == "workload.move.v1" {
+		what = "Move"
+	}
 	add := func(at time.Time, text string, wrong bool) {
 		lines = append(lines, logLine(at, text, wrong))
 	}
 	created, updated := moment(operation.CreatedAt), moment(operation.UpdatedAt)
-	add(created, "Deployment queued.", false)
+	add(created, what+" queued.", false)
 	if revision != nil {
 		add(created, fmt.Sprintf("Revision %s uses image %s.", revision.UUID, phpvalue.OrEmpty(revision.Image)), false)
 		switch {
@@ -77,7 +87,14 @@ func logLines(operation *models.NodeOperation, revision *models.NodeWorkloadRevi
 	default:
 		add(created, "The image is pulled only when it is missing on the server.", false)
 	}
-	if operation.DispatchedAt != nil {
+	result, _ := operation.Result.Decode().(*apiwrite.Map)
+	command := func(at time.Time, kind string) {
+		for _, line := range noderuntime.CommandLogLines(result, kind) {
+			add(at, line.Text, line.Error)
+		}
+	}
+	command(created, "pre")
+	if operation.DispatchedAt != nil && what == "Deployment" {
 		attempt := ""
 		if operation.AttemptCount > 1 {
 			attempt = fmt.Sprintf(" (attempt %d)", operation.AttemptCount)
@@ -85,10 +102,30 @@ func logLines(operation *models.NodeOperation, revision *models.NodeWorkloadRevi
 		add(*operation.DispatchedAt, "Sent the deployment to "+server+attempt+".", false)
 	}
 	if operation.StartedAt != nil {
-		add(*operation.StartedAt, "Deployment started.", false)
+		add(*operation.StartedAt, what+" started.", false)
 	}
 
-	result, _ := operation.Result.Decode().(*apiwrite.Map)
+	if child := apiwrite.String(result.Get("deployment_operation_uuid")); what == "Move" && child != "" {
+		deployment, err := models.First[models.NodeOperation](p.unit.Ctx, "", "uuid=$1 AND node_workload_id=$2", child, p.workload.ID)
+		if err != nil {
+			return nil, err
+		}
+		if deployment != nil {
+			target, err := models.Find[models.Node](p.unit.Ctx, deployment.NodeID)
+			if err != nil {
+				return nil, err
+			}
+			name := "the new server"
+			if target != nil {
+				name = target.Name
+			}
+			more, err := p.logLines(deployment, nil, nil, name)
+			if err != nil {
+				return nil, err
+			}
+			lines = append(lines, more...)
+		}
+	}
 	events, _ := result.Get("sentinel_events").([]any)
 	previous := ""
 	for _, item := range events {
@@ -112,20 +149,21 @@ func logLines(operation *models.NodeOperation, revision *models.NodeWorkloadRevi
 	}
 	switch operation.Status {
 	case clusternode.Succeeded:
-		add(finished, "Deployment finished successfully.", false)
+		add(finished, what+" finished successfully.", false)
+		command(finished, "post")
 	case clusternode.Failed:
-		add(finished, "Deployment failed.", true)
+		add(finished, what+" failed.", true)
 	case clusternode.TimedOut:
 		add(finished, "The server did not report a result in time.", true)
 	case clusternode.Uncertain:
 		add(finished, "The result is uncertain. Coolify checks it again when the server answers.", true)
 	case clusternode.Cancelled:
-		add(finished, "Deployment cancelled.", false)
+		add(finished, what+" cancelled.", false)
 	}
 	for line := range strings.FieldsFuncSeq(phpvalue.OrEmpty(operation.Error), func(r rune) bool { return r == '\n' || r == '\r' }) {
 		add(finished, line, true)
 	}
-	return lines
+	return lines, nil
 }
 
 // The texts of Sentinel in plain words. An empty text repeats what the line before it said.

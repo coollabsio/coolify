@@ -139,7 +139,7 @@ func resourcesData(c *webauth.Context, cluster *models.NodeCluster, search strin
 			"uuid", item.UUID, "name", item.Name, "href", href,
 			"project", projectName, "environment", environmentName, "image", image,
 			"servers", append([]string{}, servers[item.ID]...), "domains", domains,
-			"status", apiwrite.Title(state), "statusType", stateBadge(state),
+			"status", apiwrite.Title(state), "statusType", workload.StateBadge(state),
 		))
 	}
 	return inertia.P("resources", list, "resourcesTotal", len(workloads)), nil
@@ -157,18 +157,6 @@ func serverNames(ctx context.Context, cluster int64) (map[int64][]string, error)
 		out[row.Workload] = append(out[row.Workload], row.Name)
 	}
 	return out, err
-}
-
-func stateBadge(state string) string {
-	switch state {
-	case workload.Running:
-		return "success"
-	case workload.Restarting, workload.Stopped, workload.Outdated, workload.Missing, workload.Stale, workload.Exited:
-		return "warning"
-	case workload.ServerOffline:
-		return "error"
-	}
-	return "neutral"
 }
 
 // serversData is ClusterPageData::servers() and ClusterPageController::servers().
@@ -326,7 +314,7 @@ func firewallCanvasRulesData(ctx context.Context, cluster *models.NodeCluster, r
 		if item.DomainRoutes == nil {
 			continue
 		}
-		ports := domainPorts(item)
+		ports := clusteradmin.DomainPorts(item)
 		for _, nodeUUID := range ingressNodes {
 			for _, port := range ports {
 				out = append(out, inertia.P("uuid", fmt.Sprintf("ingress:%s:%s:%d", nodeUUID, item.UUID, port),
@@ -336,24 +324,6 @@ func firewallCanvasRulesData(ctx context.Context, cluster *models.NodeCluster, r
 		}
 	}
 	return out, nil
-}
-
-func domainPorts(item *models.NodeWorkload) []int64 {
-	seen := map[int64]bool{}
-	ports := []int64{}
-	list, _ := item.DomainRoutes.Decode().([]any)
-	for _, item := range list {
-		route, ok := item.(*apiwrite.Map)
-		if !ok || route == nil {
-			continue
-		}
-		port := apiwrite.Int(route.Get("port"))
-		if !seen[port] {
-			seen[port] = true
-			ports = append(ports, port)
-		}
-	}
-	return ports
 }
 
 // firewallData is ClusterPageData::firewall() and ClusterPageController::firewall().

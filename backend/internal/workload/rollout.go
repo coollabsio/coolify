@@ -188,3 +188,6 @@ func startNext(u *apiwrite.Unit, operation *models.NodeOperation, next request) 
 	notifyEnd(u, failed)
 	return true, nil
 }
+
+// IsDeployment selects the operations "o" that have a row in the deployment history. The steps of a move belong to the row of the move.
+const IsDeployment = `o.command_type IN ('workload.deploy.v1','workload.move.v1') AND COALESCE(o.request->>'part_of_move','') NOT IN ('true','1')`

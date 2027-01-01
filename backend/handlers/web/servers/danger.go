@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/clustermovedata"
 	"app/internal/dns"
 	"app/internal/handoff"
 	"app/internal/inertia"
@@ -113,6 +114,14 @@ func Danger(c *webauth.Context) (*webauth.Response, error) {
 	if !archive {
 		resources = names(d.resources)
 		actions = []string{"This server will be permanently deleted from Coolify."}
+		forwarded, err := clustermovedata.ForwardedHosts(c, nil, s.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(forwarded) > 0 {
+			actions = append(actions, "The proxy of this server forwards domains of resources that moved to a cluster: "+strings.Join(forwarded, ", ")+
+				". Clients with an old DNS answer get an error.")
+		}
 	}
 	detached := []inertia.Props{}
 	for _, application := range d.detached {

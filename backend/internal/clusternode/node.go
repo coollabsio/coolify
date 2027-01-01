@@ -17,8 +17,8 @@ import (
 )
 
 func init() {
-	// PHP also writes the managed DNS records of cluster domains and the network revision of published ports here. Go creates
-	// neither yet, so there is nothing to follow.
+	// PHP also writes the managed DNS records and the network revision of published ports here. In Go, nodenetwork.Queue does both, and a
+	// published port always goes to the one server of its application.
 	apiwrite.RegisterHook("node", "saved", func(*apiwrite.Unit, *apiwrite.Record) error { return nil })
 }
 
@@ -104,4 +104,23 @@ func WithLock(ctx context.Context, s *apiwrite.Service, key string, ttl, wait ti
 			return err
 		}
 	}
+}
+
+// DeploymentStatus is the label of an operation or a build as a deployment, with the type of its badge.
+func DeploymentStatus(status string) (label, badge string) {
+	switch status {
+	case Queued, Dispatched:
+		return "Queued", "warning"
+	case Running, Verifying:
+		return "In progress", "warning"
+	case Succeeded:
+		return "Success", "success"
+	case Failed:
+		return "Failed", "error"
+	case TimedOut:
+		return "Timed out", "error"
+	case Cancelled:
+		return "Cancelled", "neutral"
+	}
+	return "Uncertain", "warning"
 }

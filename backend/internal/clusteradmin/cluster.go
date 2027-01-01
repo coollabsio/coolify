@@ -286,3 +286,33 @@ func OperationSummary(operation *models.NodeOperation) (title, status, statusTyp
 	}
 	return
 }
+
+// DomainPorts are the container ports that the domains of the application use.
+func DomainPorts(item *models.NodeWorkload) []int64 {
+	seen := map[int64]bool{}
+	ports := []int64{}
+	list, _ := item.DomainRoutes.Decode().([]any)
+	for _, item := range list {
+		route, ok := item.(*apiwrite.Map)
+		if !ok || route == nil {
+			continue
+		}
+		port := apiwrite.Int(route.Get("port"))
+		if !seen[port] {
+			seen[port] = true
+			ports = append(ports, port)
+		}
+	}
+	return ports
+}
+
+// NodeStatus is the status of a server as the pages show it, with the type of the badge.
+func NodeStatus(node *models.Node) (label, kind string) {
+	switch {
+	case !node.IsReachable:
+		return "Unreachable", "error"
+	case !node.IsUsable:
+		return "Not ready", "warning"
+	}
+	return "Ready", "success"
+}

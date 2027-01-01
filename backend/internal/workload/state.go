@@ -189,3 +189,16 @@ func observedHealth(containers []*models.NodeContainer) string {
 	}
 	return ""
 }
+
+// StateBadge is the type of the badge of a state.
+func StateBadge(state string) string {
+	switch state {
+	case Running:
+		return "success"
+	case Restarting, Stopped, Outdated, Missing, Stale, Exited:
+		return "warning"
+	case ServerOffline:
+		return "error"
+	}
+	return "neutral"
+}

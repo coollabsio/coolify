@@ -1,6 +1,7 @@
 package nodes
 
 import (
+	"app/internal/clusteradmin"
 	"app/internal/clusternode"
 	"app/internal/inertia"
 	"app/internal/nodeadmin"
@@ -35,23 +36,14 @@ func layoutProps(c *webauth.Context, node *models.Node) (inertia.Props, error) {
 		return nil, err
 	}
 	menu, search := nodeMenu(c, node, cluster, canViewCluster, admin(c, node.TeamID), nodeadmin.NeedsUpgrade(node, release))
+	status, statusType := clusteradmin.NodeStatus(node)
 	return inertia.P(
 		"nodeLayout", inertia.P(
-			"uuid", node.UUID, "name", node.Name, "cluster", clusterProp, "status", nodeStatus(node),
+			"uuid", node.UUID, "name", node.Name, "cluster", clusterProp, "status", inertia.P("status", status, "type", statusType),
 			"menu", menu, "searchItems", search,
 		),
 		"navContext", []inertia.Props{inertia.P("depth", 0, "label", "Servers", "backTitle", "Back to the main menu", "name", nil)},
 	), nil
-}
-
-func nodeStatus(node *models.Node) inertia.Props {
-	switch {
-	case !node.IsReachable:
-		return inertia.P("status", "Unreachable", "type", "error")
-	case !node.IsUsable:
-		return inertia.P("status", "Not ready", "type", "warning")
-	}
-	return inertia.P("status", "Ready", "type", "success")
 }
 
 type nodeMenuItem struct {
