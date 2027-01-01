@@ -49,7 +49,7 @@ func (d *deployment) deployCompose() {
 	if d.pullRequest == 0 {
 		d.line("%s", "Starting deployment of "+app.Text("name")+" to "+d.server.Name+".")
 	} else {
-		d.line("%s", "Starting pull request (#"+php.String(int(d.pullRequest))+") deployment of "+d.customRepository+":"+app.Text("git_branch")+" to "+d.server.Name+".")
+		d.line("%s", "Starting pull request (#"+php.String(int(d.pullRequest))+") deployment of "+phpvalue.GitURLWithoutCredentials(d.customRepository)+":"+app.Text("git_branch")+" to "+d.server.Name+".")
 	}
 	if d.previewMayComeFromFork() {
 		d.ensureComposeCommandsReadOnlyCoolifyFiles()

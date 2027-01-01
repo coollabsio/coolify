@@ -83,7 +83,7 @@ func repositoryPage(app *models.Application, source *apiwrite.Record, page func(
 	if https != "" {
 		return strings.TrimSuffix(https, ".git") + page(false)
 	}
-	if repository = credentials.ReplaceAllString(repository, "$1"); !isHTTP(repository) {
+	if repository = phpvalue.GitURLWithoutCredentials(repository); !isHTTP(repository) {
 		return ""
 	}
 	return repository

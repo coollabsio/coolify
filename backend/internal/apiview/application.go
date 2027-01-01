@@ -10,12 +10,12 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"app/internal/access"
+	"app/internal/phpvalue"
 	"app/internal/redaction"
 	"app/internal/resourcestatus"
 )
@@ -156,8 +156,6 @@ func (q *ApplicationReader) Fetch(ctx context.Context, kind, uuid string, f url.
 	return items, nil
 }
 
-var applicationGitCredentials = regexp.MustCompile(`(?i)^(https?://)[^/@\s\v]*@`)
-
 func prepareApplication(data map[string]any, sensitive, environment bool) error {
 	if !environment {
 		delete(data, "id")
@@ -185,7 +183,7 @@ func prepareApplication(data map[string]any, sensitive, environment bool) error 
 		}
 		for _, key := range []string{"git_repository", "git_full_url"} {
 			if value, ok := data[key].(string); ok {
-				data[key] = applicationGitCredentials.ReplaceAllString(value, "$1")
+				data[key] = phpvalue.GitURLWithoutCredentials(value)
 			}
 		}
 	}

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -38,8 +37,6 @@ var Source = resources.Section{Component: "Source", Props: sourceProps}
 
 const teamCredentials = "You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages."
 
-var urlCredentials = regexp.MustCompile(`(?i)^(https?://)[^/@\s]*@`)
-
 func locate(p *resources.Page) (gitclone.Access, error) {
 	return (&gitclone.Credentials{DB: p.App.DB}).Locate(p, p.Record)
 }
@@ -64,7 +61,7 @@ func sourceProps(p *resources.Page) (inertia.Props, error) {
 	}
 	repository := app.GitRepository
 	if !update {
-		repository = urlCredentials.ReplaceAllString(repository, "$1")
+		repository = phpvalue.GitURLWithoutCredentials(repository)
 	}
 	host := access.SSHHost()
 	fingerprints, err := hostKeyFingerprints(p, host)

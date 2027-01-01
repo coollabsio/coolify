@@ -9,6 +9,7 @@ import (
 	"app/internal/config"
 	"app/internal/gitsource"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -91,7 +92,7 @@ func (p provider) Show(c *webauth.Context) (*webauth.Response, error) {
 	}
 	applications := []inertia.Props{}
 	for _, a := range uses {
-		applications = append(applications, inertia.P("project", a.project, "environment", a.environment, "name", a.name, "repository", a.repository+":"+a.branch, "href", a.link(c)))
+		applications = append(applications, inertia.P("project", a.project, "environment", a.environment, "name", a.name, "repository", phpvalue.GitURLWithoutCredentials(a.repository)+":"+a.branch, "href", a.link(c)))
 	}
 	title := source.Text("name")
 	if !apiwrite.Bool(title) {
