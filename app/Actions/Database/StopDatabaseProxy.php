@@ -12,7 +12,6 @@ use App\Models\StandaloneMongodb;
 use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
-use Illuminate\Support\Facades\DB;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 class StopDatabaseProxy
@@ -29,11 +28,13 @@ class StopDatabaseProxy
             $server = data_get($database, 'service.server');
         }
 
-        DB::transaction(function () use ($database, $server, $uuid) {
-            $database->newQuery()->lockForUpdate()->find($database->getKey());
-            instant_remote_process([dockerRemoveCommand("{$uuid}-proxy")], $server);
-            $database->save();
-        });
+        StartDatabaseProxy::whileLocked($uuid, fn () => instant_remote_process(
+            [dockerRemoveCommand("{$uuid}-proxy")],
+            $server,
+            timeout: StartDatabaseProxy::LOCKED_COMMAND_TIMEOUT,
+        ));
+
+        $database->save();
 
         DatabaseProxyStopped::dispatch($server->team_id);
     }

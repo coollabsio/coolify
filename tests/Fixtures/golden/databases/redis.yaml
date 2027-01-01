@@ -31,6 +31,9 @@ variants:
     database: { redis_conf: "maxmemory 100mb\nrequirepass own-password" }
   public:
     database: { is_public: true, public_port: 16379 }
+  public-non-root:
+    server: { user: ubuntu }
+    database: { is_public: true, public_port: 16379 }
   non-root:
     server: { user: ubuntu }
   custom-conf-non-root:
