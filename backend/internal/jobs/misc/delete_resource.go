@@ -81,6 +81,14 @@ type target struct {
 	maintenance bool
 }
 
+// The project can be gone before the job runs. Stop events still require the project team.
+func (t *target) cleanupTeam() *int64 {
+	if t.TeamID == nil && t.Server != nil {
+		return &t.Server.TeamID
+	}
+	return t.TeamID
+}
+
 func loadTarget(ctx context.Context, d *live.Deps, model string, id int64, on *stopping.Server) (*target, error) {
 	r, err := stopping.LoadResource(ctx, d.DB, model, id, on)
 	if err != nil {
@@ -149,7 +157,7 @@ func (t *target) delete(ctx context.Context, d *live.Deps, o deletion) error {
 		}
 		// A deleted server has nothing left to clean up.
 		if t.Server != nil {
-			if err := tell(ctx, d, t.TeamID, "'"+t.Name+"' was removed from Coolify, but its Docker resources could not be removed from server '"+t.Server.Name+
+			if err := tell(ctx, d, t.cleanupTeam(), "'"+t.Name+"' was removed from Coolify, but its Docker resources could not be removed from server '"+t.Server.Name+
 				"' and may still exist there. Error: "+remote.Redact(err.Error(), nil, nil)); err != nil {
 				return err
 			}
@@ -251,7 +259,7 @@ func (t *target) cleanUpApplication(ctx context.Context, d *live.Deps, stops sto
 		for _, s := range failed.Servers {
 			names = append(names, s.Name)
 		}
-		if err := tell(ctx, d, t.TeamID, "'"+t.Name+"' was removed from Coolify, but it could not be stopped on server '"+strings.Join(names, "', '")+
+		if err := tell(ctx, d, t.cleanupTeam(), "'"+t.Name+"' was removed from Coolify, but it could not be stopped on server '"+strings.Join(names, "', '")+
 			"', and its containers may still exist there. Error: "+remote.Redact(failed.String(), nil, nil)); err != nil {
 			return err
 		}
@@ -351,12 +359,12 @@ func (t *target) removeVolumes(ctx context.Context, d *live.Deps, s *stopping.Se
 // usedByOthers reports whether an application uses a volume of this SQLite database.
 func (t *target) usedByOthers(ctx context.Context, d *live.Deps, name string) (found bool, err error) {
 	found, err = models.Exists[models.LocalPersistentVolume](d.Write.Context(ctx), "standalone_sqlite_id=$1 AND name=$2", t.ID, name)
-	if err != nil || found || t.Server == nil || t.TeamID == nil {
+	if err != nil || found || t.Server == nil {
 		return found, err
 	}
 	files, err := apiwrite.Column[string](ctx, d.DB, `SELECT coalesce(r.docker_compose_raw, '') FROM applications r JOIN environments e ON e.id=r.environment_id
  JOIN projects p ON p.id=e.project_id`+apiwrite.DestinationJoins+`
- WHERE r.build_pack='dockercompose' AND r.deleted_at IS NULL AND p.team_id=$1 AND coalesce(d.server_id, w.server_id)=$2`, *t.TeamID, t.Server.ID)
+ WHERE r.build_pack='dockercompose' AND r.deleted_at IS NULL AND p.team_id=$1 AND coalesce(d.server_id, w.server_id)=$2`, *t.cleanupTeam(), t.Server.ID)
 	return slices.ContainsFunc(files, func(raw string) bool { return slices.Contains(compose.ExternalVolumeNames(raw), name) }), err
 }
 

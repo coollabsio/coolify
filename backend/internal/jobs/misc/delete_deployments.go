@@ -67,7 +67,8 @@ func advance(ctx context.Context, d *live.Deps, application, server int64) error
 // cancelDeployments ends the builds of a deleted application. Their records go with the application, and the cleanup of
 // helper containers keeps a container without a record.
 func cancelDeployments(ctx context.Context, d *live.Deps, t *target) error {
-	if t.TeamID == nil {
+	team := t.cleanupTeam()
+	if team == nil {
 		return nil
 	}
 	ids, err := models.Pluck[models.ApplicationDeploymentQueue, int64](d.Write.Context(ctx), "id", "id", "application_id=$1::bigint::text AND "+activeStatus, t.ID)
@@ -78,7 +79,7 @@ func cancelDeployments(ctx context.Context, d *live.Deps, t *target) error {
 		if err := cancelDeployment(ctx, d, id, "Deployment cancelled: the application was deleted."); err != nil {
 			return err
 		}
-		if err := removeHelper(ctx, d, id, *t.TeamID, t); err != nil {
+		if err := removeHelper(ctx, d, id, *team, t); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -88,7 +89,7 @@ func cancelDeployments(ctx context.Context, d *live.Deps, t *target) error {
 	// Also for other servers of the team that wait for a build server. PHP skips the server with the id 0, the Coolify
 	// host, so the deployments that wait there do not start.
 	servers, err := apiwrite.Column[int64](ctx, d.DB, `SELECT id FROM servers WHERE team_id=$1 AND deleted_at IS NULL
- AND id IN (SELECT server_id FROM application_deployment_queues WHERE id=ANY($2)) ORDER BY id`, *t.TeamID, ids)
+ AND id IN (SELECT server_id FROM application_deployment_queues WHERE id=ANY($2)) ORDER BY id`, *team, ids)
 	if err != nil {
 		return err
 	}
