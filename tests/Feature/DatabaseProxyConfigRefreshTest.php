@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Symfony\Component\Yaml\Yaml;
 
 uses(RefreshDatabase::class);
@@ -170,15 +171,74 @@ it('labels a new TCP proxy with the current configuration and removes the old on
 
     StartDatabaseProxy::run($this->database->fresh());
 
-    $script = collect($scripts)->first(fn (string $script) => str_contains($script, 'docker-compose.yaml pull'));
+    $script = implode("\n", $scripts);
     preg_match("/echo '([A-Za-z0-9+\/=]+)' \| base64 -d \| tee [^ ]+docker-compose\.yaml/", $script, $matches);
     $compose = Yaml::parse(base64_decode($matches[1]));
-    $pull = strpos($script, 'docker-compose.yaml pull');
+    $pull = strpos($script, 'docker pull nginx:stable-alpine');
     $remove = strpos($script, dockerRemoveCommand("{$this->database->uuid}-proxy"));
     $up = strpos($script, 'docker-compose.yaml up -d');
 
     expect($compose['services']["{$this->database->uuid}-proxy"]['labels'])
         ->toBe([StartDatabaseProxy::CONFIG_VERSION_LABEL => StartDatabaseProxy::CONFIG_VERSION])
+        ->and($pull)->not->toBeFalse()
         ->and($remove)->toBeGreaterThan($pull)
         ->and($up)->toBeGreaterThan($remove);
+});
+
+it('keeps a private port closed when a stale start runs after stop', function () {
+    fakeRemoteProcesses([]);
+    $stale = $this->database->fresh();
+    $this->database->update(['is_public' => false]);
+    StopDatabaseProxy::run($this->database);
+
+    StartDatabaseProxy::run($stale);
+
+    expect($this->database->fresh()->public_port)->toEqual(54321);
+    Process::assertDidntRun(fn ($process) => str_contains(remoteProcessScript($process), 'docker compose'));
+});
+
+it('leaves the proxy of a newer start alone when the settings change during the image pull', function (array $changes) {
+    $this->server->update(['user' => 'deploy']);
+    fakeRemoteProcesses([
+        '*docker pull*' => function () use ($changes) {
+            $this->database->update($changes);
+
+            return Process::result();
+        },
+    ]);
+
+    StartDatabaseProxy::run($this->database->fresh());
+
+    expect($this->database->fresh()->only(array_keys($changes)))->toEqual($changes);
+    Process::assertDidntRun(fn ($process) => str_contains(remoteProcessScript($process), '/proxy/')
+        || str_contains(remoteProcessScript($process), "{$this->database->uuid}-proxy"));
+})->with([
+    'database became private' => [['is_public' => false]],
+    'public port changed' => [['public_port' => 54322]],
+    'public port timeout changed' => [['public_port_timeout' => 60]],
+]);
+
+it('does not change the proxy while another change of the same proxy runs', function (string $action) {
+    Sleep::fake(syncWithCarbon: true);
+    fakeRemoteProcesses([]);
+
+    StartDatabaseProxy::whileLocked($this->database->uuid, function () use ($action) {
+        expect(fn () => $action::run($this->database->fresh()))->toThrow(RuntimeException::class, 'still in progress');
+    });
+
+    expect($this->database->fresh()->is_public)->toBeTrue();
+    Process::assertDidntRun(fn ($process) => str_contains(remoteProcessScript($process), "{$this->database->uuid}-proxy"));
+})->with([StartDatabaseProxy::class, StopDatabaseProxy::class]);
+
+it('can stop the proxy after a start failed on the server', function () {
+    fakeRemoteProcesses([
+        '*docker-compose.yaml up -d*' => Process::result(errorOutput: 'no space left on device', exitCode: 1),
+    ]);
+    Sleep::fake(syncWithCarbon: true);
+
+    expect(fn () => StartDatabaseProxy::run($this->database->fresh()))->toThrow(RuntimeException::class, 'no space left on device');
+    StopDatabaseProxy::run($this->database->fresh());
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "{$this->database->uuid}-proxy")
+        && ! str_contains(remoteProcessScript($process), 'docker compose'));
 });

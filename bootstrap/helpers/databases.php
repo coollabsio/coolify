@@ -21,6 +21,7 @@ use App\Models\SwarmDocker;
 use App\Services\Access\AccessResolver;
 use App\Support\DeletesEmptyDirectories;
 use App\Support\PostgresUser;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -646,15 +647,24 @@ function deleteOldBackupsFromS3($backup): Collection
     return $executions;
 }
 
-function isPublicPortAlreadyUsed(Server $server, int $port, ?string $id = null): bool
+function isPublicPortAlreadyUsed(Server $server, int $port, ?Model $except = null): bool
 {
     // A member limited to some projects must still see the ports of every database on the server.
-    $databases = app(AccessResolver::class)->withoutVisibilityScope(fn () => $server->databases());
+    return app(AccessResolver::class)->withoutVisibilityScope(function () use ($server, $port, $except): bool {
+        $databases = $server->databases()
+            ->where('public_port', $port)
+            ->where('is_public', true);
+        $serviceDatabases = ServiceDatabase::query()
+            ->whereRelation('service', 'server_id', $server->id)
+            ->where('public_port', $port)
+            ->where('is_public', true)
+            ->get();
 
-    $query = $databases->where('public_port', $port)->where('is_public', true);
-    if ($id) {
-        $query = $query->where('id', '!=', $id);
-    }
+        if ($except !== null) {
+            $databases = $databases->reject(fn ($database) => $database->is($except));
+            $serviceDatabases = $serviceDatabases->reject(fn ($database) => $database->is($except));
+        }
 
-    return $query->isNotEmpty();
+        return $databases->isNotEmpty() || $serviceDatabases->isNotEmpty();
+    });
 }

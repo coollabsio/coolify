@@ -29,6 +29,7 @@ use App\Services\Access\BuildServerAccess;
 use App\Services\ComposeBuildPaths;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Services\ImageScan\DeploymentImageScan;
 use App\Services\ImageScan\ResourceScans;
 use App\Support\RemoteSecretReferences;
@@ -546,6 +547,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
             return;
         }
+        $this->configurePreviewDns();
         try {
             // Make sure the private key is stored in the filesystem
             $this->server->privateKey->storeInFileSystem();
@@ -611,6 +613,25 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 // Log but don't fail - event dispatch errors shouldn't prevent status updates
                 \Log::warning('Failed to dispatch ServiceStatusChanged for deployment '.$this->deployment_uuid.': '.$e->getMessage());
             }
+        }
+    }
+
+    /**
+     * Queues the DNS records of the preview domains. A DNS problem never stops the deployment.
+     */
+    private function configurePreviewDns(): void
+    {
+        if ($this->pull_request_id === 0 || ! $this->preview) {
+            return;
+        }
+
+        try {
+            foreach (app(ResourceDnsRecords::class)->queuePreviewRecords($this->preview) as $hostname) {
+                $this->application_deployment_queue->addLogEntry("Adding DNS record for {$hostname}.");
+            }
+        } catch (Throwable $e) {
+            $this->application_deployment_queue->addLogEntry('Warning: The DNS records of the preview could not be configured.', 'stderr');
+            \Log::warning('Could not configure the DNS records of preview deployment '.$this->deployment_uuid.': '.$e->getMessage());
         }
     }
 
@@ -973,7 +994,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         if ($this->pull_request_id === 0) {
             $this->application_deployment_queue->addLogEntry("Starting deployment of {$this->application->name} to {$this->server->name}.");
         } else {
-            $this->application_deployment_queue->addLogEntry("Starting pull request (#{$this->pull_request_id}) deployment of {$this->customRepository}:{$this->application->git_branch} to {$this->server->name}.");
+            $this->application_deployment_queue->addLogEntry("Starting pull request (#{$this->pull_request_id}) deployment of ".gitUrlWithoutCredentials($this->customRepository).":{$this->application->git_branch} to {$this->server->name}.");
         }
         if ($this->previewMayComeFromFork()) {
             $this->ensureCustomComposeCommandsReadOnlyCoolifyFiles();
@@ -1922,7 +1943,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
     private function just_restart()
     {
-        $this->application_deployment_queue->addLogEntry("Restarting {$this->customRepository}:{$this->application->git_branch} on {$this->server->name}.");
+        $this->application_deployment_queue->addLogEntry('Restarting '.gitUrlWithoutCredentials($this->customRepository).":{$this->application->git_branch} on {$this->server->name}.");
 
         // Restart doesn't need the build server — disable it so the helper container
         // is created on the deployment server with the correct network/flags.
@@ -2289,6 +2310,31 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             $outside = str($location)->after('outside ')->after("{$this->basedir}/")->value() ?: 'of a service';
         }
         $this->stopComposeDeployment("the build path {$outside} in the Docker Compose file leads to a place outside of the repository, or it cannot be resolved. A pull request that can come from a fork builds only from paths inside the repository.");
+    }
+
+    /**
+     * The same check for the Dockerfile of an application. A missing file fails in the build.
+     *
+     * @throws DeploymentException
+     */
+    private function ensureForkDockerfileInsideRepository(): void
+    {
+        if (! $this->previewMayComeFromFork()) {
+            return;
+        }
+        $this->execute_remote_command([
+            executeInDocker($this->deployment_uuid, ComposeBuildPaths::outsideScript($this->basedir, $this->workdir, [".{$this->dockerfile_location}"])),
+            'hidden' => true,
+            'ignore_errors' => true,
+            'save' => 'dockerfile_path_location',
+        ]);
+        if (trim((string) $this->saved_outputs->get('dockerfile_path_location')) === 'inside') {
+            return;
+        }
+        $message = "Deployment stopped: the Dockerfile {$this->dockerfile_location} leads to a place outside of the repository, or it cannot be resolved. A pull request that can come from a fork builds only from paths inside the repository.";
+        $this->application_deployment_queue->addLogEntry($message, 'stderr');
+
+        throw DeploymentException::alreadyLogged($message);
     }
 
     /**
@@ -3916,11 +3962,14 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         }
         $this->markNewVersionHealthy(true);
         $this->generate_image_names();
-        $this->application_deployment_queue->addLogEntry("Starting pull request (#{$this->pull_request_id}) deployment of {$this->customRepository}:{$this->application->git_branch}.");
+        $this->application_deployment_queue->addLogEntry("Starting pull request (#{$this->pull_request_id}) deployment of ".gitUrlWithoutCredentials($this->customRepository).":{$this->application->git_branch}.");
         $this->prepare_builder_image();
         $this->check_git_if_build_needed();
         $this->clone_repository();
         $this->cleanup_git();
+        if ($this->application->build_pack === 'dockerfile') {
+            $this->ensureForkDockerfileInsideRepository();
+        }
         $this->validateDeploymentEnvironmentVariableKeys(buildsImage: true);
         if ($this->application->build_pack === 'nixpacks') {
             $this->generate_nixpacks_confs();
@@ -4446,7 +4495,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     private function clone_repository()
     {
         $this->application_deployment_queue->addLogEntry("\n----------------------------------------");
-        $this->application_deployment_queue->addLogEntry("Importing {$this->customRepository}:{$this->application->git_branch} (commit sha {$this->commit}) to {$this->basedir}.");
+        $this->application_deployment_queue->addLogEntry('Importing '.gitUrlWithoutCredentials($this->customRepository).":{$this->application->git_branch} (commit sha {$this->commit}) to {$this->basedir}.");
         if ($this->pull_request_id !== 0) {
             $this->application_deployment_queue->addLogEntry("Checking out tag pull/{$this->pull_request_id}/head.");
         }

@@ -57,7 +57,7 @@
                                     helper="The Coolify instance that this server was transferred to." />
                                 <x-forms.input id="managerToken" type="password" label="API token of that instance" required
                                     placeholder="Paste token from that instance" autocomplete="off"
-                                    helper="A token with root, or with read:sensitive and write, from an admin or owner of that instance." />
+                                    helper="A token with root, or with read:sensitive, write, and deploy, from an owner of the server team on that instance." />
                                 <x-forms.input id="thisInstanceUrl" label="URL of this instance" required
                                     helper="The URL at which the other instance reaches this instance. This instance gives it a token that expires in 1 hour." />
                             </div>

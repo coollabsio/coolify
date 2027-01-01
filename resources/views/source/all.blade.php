@@ -60,6 +60,10 @@
             @endcan
         </header>
 
+        @if (session('error'))
+            <x-callout type="danger" title="The source was not connected" class="mb-5">{{ session('error') }}</x-callout>
+        @endif
+
         @if ($sources->isEmpty())
             <x-empty title="No sources yet"
                 description="Connect a Git provider to deploy applications directly from your repositories."

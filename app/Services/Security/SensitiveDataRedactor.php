@@ -22,7 +22,7 @@ final class SensitiveDataRedactor
 
     private bool $redactEmails = true;
 
-    private const SENSITIVE_KEYS = ['password', 'passwd', 'secret', 'client_secret', 'api_key', 'apikey', 'access_key', 'private_key', 'token', 'access_token', 'refresh_token', 'auth_token', 'authorization', 'proxy_authorization', 'cookie', 'set_cookie', 'webhook_secret', 'signing_secret', 'credential', 'credentials', 'connection_string', 'database_url'];
+    private const SENSITIVE_KEYS = ['password', 'passwd', 'secret', 'client_secret', 'api_key', 'apikey', 'access_key', 'private_key', 'token', 'access_token', 'refresh_token', 'clone_access_token', 'clone_refresh_token', 'auth_token', 'authorization', 'proxy_authorization', 'cookie', 'set_cookie', 'webhook_secret', 'signing_secret', 'credential', 'credentials', 'connection_string', 'database_url'];
 
     /**
      * Return a copy that keeps email addresses, for sinks such as the audit log that must record who acted.
@@ -285,6 +285,8 @@ final class SensitiveDataRedactor
             '/((?:Authorization|Proxy-Authorization)\s*:\s*)[^\r\n]+/i' => '$1'.REDACTED,
             '/x-access-token:.*?(?=@)/' => 'x-access-token:'.REDACTED,
             '/oauth2:.*?(?=@)/' => 'oauth2:'.REDACTED,
+            // A token can stand in place of the user name, with no password, an empty one, or a fixed one.
+            '/(https?:\/\/)[^:\s@\/?#]+(?=(?::(?:x-oauth-basic)?)?@)/i' => '$1'.REDACTED,
             // User and password cannot contain whitespace, so a match never spans log lines.
             '/((?:https?|postgres|mysql|mongodb|rediss?|mariadb|ftp|sftp|ssh|amqp|amqps|ldap|ldaps|s3):\/\/[^:\s@\/]+:)[^@\s]+(@)/i' => '$1'.REDACTED.'$2',
             self::EMAIL_PATTERN => REDACTED,

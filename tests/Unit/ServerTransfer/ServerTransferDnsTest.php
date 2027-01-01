@@ -52,7 +52,7 @@ beforeEach(function () {
     $this->preview->forceFill(['application_id' => $this->application->id, 'pull_request_id' => 3, 'pull_request_html_url' => '', 'fqdn' => 'https://pr-3.example.com']);
     $this->preview->uuid = 'dns-transfer-preview';
     $this->preview->saveQuietly();
-    $this->service = Service::factory()->create([...$onDestination, 'server_id' => $this->server->id]);
+    $this->service = Service::factory()->create([...$onDestination, 'server_id' => $this->server->id, 'docker_compose_raw' => "services:\n  web:\n    image: nginx\n"]);
     $this->serviceApplication = new ServiceApplication;
     $this->serviceApplication->forceFill(['service_id' => $this->service->id, 'name' => 'whoami', 'fqdn' => 'https://svc.example.com']);
     $this->serviceApplication->uuid = 'dns-transfer-service-app';

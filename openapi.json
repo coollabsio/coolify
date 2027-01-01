@@ -8259,11 +8259,11 @@
                                     },
                                     "public_port": {
                                         "type": "integer",
-                                        "description": "Public port of the database (1024-65535)"
+                                        "description": "Public port of the database (1024-65535). Changing it on a public database restarts the proxy, so it needs a token with the deploy permission."
                                     },
                                     "public_port_timeout": {
                                         "type": "integer",
-                                        "description": "Public port timeout in seconds (default: 3600)"
+                                        "description": "Public port timeout in seconds (default: 3600). Changing it on a public database restarts the proxy, so it needs a token with the deploy permission."
                                     },
                                     "limits_memory": {
                                         "type": "string",
@@ -8467,7 +8467,7 @@
                         "$ref": "#\/components\/responses\/400"
                     },
                     "403": {
-                        "description": "The token needs the deploy permission to change is_public or to use instant_deploy."
+                        "description": "The token needs the deploy permission to change is_public, to change public_port or public_port_timeout of a public database, or to use instant_deploy."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -19755,7 +19755,7 @@
                     "Servers"
                 ],
                 "summary": "Update image scanning settings",
-                "description": "Turn image vulnerability scanning of a server owned by the authenticated team on or off, or change the limits of the scanner (memory, CPUs, and the Syft and Grype time limits). Send at least one field. Turning it on gets the scanner on the server in the background. A new limit applies to the next scan.",
+                "description": "Turn image vulnerability scanning of a server owned by the authenticated team on or off, or change the limits of the scanner (memory, CPUs, and the Syft and Grype time limits). Send at least one field. Turning it on gets the scanner on the server in the background and needs a token with the write and deploy permissions. A new limit applies to the next scan.",
                 "operationId": "update-server-image-scanning",
                 "parameters": [
                     {
@@ -19836,7 +19836,7 @@
                         "$ref": "#\/components\/responses\/400"
                     },
                     "403": {
-                        "description": "Needs a team admin or owner."
+                        "description": "Needs a team admin or owner. Turning scanning on also needs a token with the deploy permission."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -20729,7 +20729,7 @@
                     "Servers"
                 ],
                 "summary": "Migrate server to another Coolify instance",
-                "description": "Start a transfer in the background: export this server, import and claim it on the target instance (with the given token), then disable automations here. All secrets of the server, also locked environment variables, are sent to the target. Follow the progress with GET \/servers\/{uuid}\/transfer. The target URL must use https. Requires read:sensitive and write, and the owner role of the server team.",
+                "description": "Start a transfer in the background: export this server, import and claim it on the target instance (with the given token), then disable automations here. All secrets of the server, also locked environment variables, are sent to the target. Follow the progress with GET \/servers\/{uuid}\/transfer. The target URL must use https. Requires read:sensitive, write, and deploy, and the owner role of the server team.",
                 "operationId": "migrate-server-between-instances",
                 "parameters": [
                     {
@@ -20756,7 +20756,7 @@
                                         "example": "https:\/\/coolify-b.example.com"
                                     },
                                     "target_token": {
-                                        "description": "API token on the target instance (root or write)",
+                                        "description": "API token on the target instance (root, or write and deploy)",
                                         "type": "string"
                                     }
                                 },
@@ -20770,7 +20770,7 @@
                         "description": "Transfer started"
                     },
                     "403": {
-                        "description": "Missing sensitive permission or not an owner of the server team"
+                        "description": "Missing the read:sensitive or deploy permission, or not an owner of the server team"
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -22871,6 +22871,7 @@
                                         "type": "boolean"
                                     },
                                     "public_port": {
+                                        "description": "Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.",
                                         "type": [
                                             "integer",
                                             "null"
@@ -22879,6 +22880,7 @@
                                         "minimum": 1
                                     },
                                     "public_port_timeout": {
+                                        "description": "Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.",
                                         "type": [
                                             "integer",
                                             "null"
@@ -22910,7 +22912,7 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "The token needs the deploy permission to change is_public."
+                        "description": "The token needs the deploy permission to change is_public or to change public_port or public_port_timeout of a public database."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"

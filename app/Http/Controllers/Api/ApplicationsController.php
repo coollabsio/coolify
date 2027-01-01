@@ -1941,7 +1941,14 @@ class ApplicationsController extends Controller
                 $gitRepository = $httpsRepository;
                 $application->git_repository = $httpsRepository;
             }
-            $repository_url_parsed = Url::fromString($gitRepository);
+            try {
+                $repository_url_parsed = Url::fromString($gitRepository, ['http', 'https', 'git']);
+            } catch (\InvalidArgumentException $e) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['git_repository' => [$e->getMessage()]],
+                ], 422);
+            }
             $git_host = $repository_url_parsed->getHost();
             if ($request->filled('git_https_password')) {
                 if ($git_host === 'github.com') {
@@ -5772,7 +5779,14 @@ class ApplicationsController extends Controller
                 }
             } else {
                 if ($request->has('mount_path')) {
-                    $storage->mount_path = $request->mount_path;
+                    try {
+                        $storage->mount_path = validateFileMountPath($request->mount_path, 'file storage path');
+                    } catch (\Exception $e) {
+                        return response()->json([
+                            'message' => 'Validation failed.',
+                            'errors' => ['mount_path' => [$e->getMessage()]],
+                        ], 422);
+                    }
                 }
                 if ($request->has('content')) {
                     $storage->content = $request->content;
