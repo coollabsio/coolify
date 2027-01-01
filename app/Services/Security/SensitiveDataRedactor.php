@@ -285,6 +285,8 @@ final class SensitiveDataRedactor
             '/((?:Authorization|Proxy-Authorization)\s*:\s*)[^\r\n]+/i' => '$1'.REDACTED,
             '/x-access-token:.*?(?=@)/' => 'x-access-token:'.REDACTED,
             '/oauth2:.*?(?=@)/' => 'oauth2:'.REDACTED,
+            // A token can stand in place of the user name, with no password, an empty one, or a fixed one.
+            '/(https?:\/\/)[^:\s@\/?#]+(?=(?::(?:x-oauth-basic)?)?@)/i' => '$1'.REDACTED,
             // User and password cannot contain whitespace, so a match never spans log lines.
             '/((?:https?|postgres|mysql|mongodb|rediss?|mariadb|ftp|sftp|ssh|amqp|amqps|ldap|ldaps|s3):\/\/[^:\s@\/]+:)[^@\s]+(@)/i' => '$1'.REDACTED.'$2',
             self::EMAIL_PATTERN => REDACTED,
