@@ -226,3 +226,16 @@ it('keeps the quotes around a quoted shell assignment and hides its whole value'
         "--env 'api_token=".REDACTED."' --rm",
     ],
 ]);
+
+it('redacts a token that stands in place of the user name in a web address', function (string $address, string $expected) {
+    expect((new SensitiveDataRedactor)->withoutEmailRedaction()->redactText("clone {$address} done"))->toBe("clone {$expected} done");
+})->with([
+    'IP address' => ['https://canary-token@10.0.0.5/acme/shop.git', 'https://'.REDACTED.'@10.0.0.5/acme/shop.git'],
+    'single host name' => ['http://canary-token@gitea:3000/acme/shop.git', 'http://'.REDACTED.'@gitea:3000/acme/shop.git'],
+    'domain' => ['https://canary-token@git.example.com/shop', 'https://'.REDACTED.'@git.example.com/shop'],
+    'empty password' => ['https://canary-token:@10.0.0.5/shop', 'https://'.REDACTED.':@10.0.0.5/shop'],
+    'fixed password' => ['https://canary-token:x-oauth-basic@10.0.0.5/shop', 'https://'.REDACTED.':'.REDACTED.'@10.0.0.5/shop'],
+    'SSH user' => ['ssh://git@10.0.0.5/shop', 'ssh://git@10.0.0.5/shop'],
+    'at sign in the path' => ['https://10.0.0.5/@acme/shop', 'https://10.0.0.5/@acme/shop'],
+    'at sign in the query' => ['https://example.com?user=a@b', 'https://example.com?user=a@b'],
+]);
