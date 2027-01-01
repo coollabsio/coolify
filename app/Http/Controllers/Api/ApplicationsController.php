@@ -1735,6 +1735,9 @@ class ApplicationsController extends Controller
                 ],
             ], 422);
         }
+        if (($applicationSettings['is_raw_compose_deployment_enabled'] ?? false) && $request->boolean('is_http_basic_auth_enabled')) {
+            return $this->unsupportedBasicAuthResponse();
+        }
 
         if (! is_null($customNginxConfiguration)) {
             if (! isBase64Encoded($customNginxConfiguration)) {
@@ -3903,6 +3906,13 @@ class ApplicationsController extends Controller
                 ],
             ], 422);
         }
+        if ($request->hasAny(['is_http_basic_auth_enabled', 'is_raw_compose_deployment_enabled', 'build_pack'])
+            && $request->boolean('is_http_basic_auth_enabled', (bool) $application->is_http_basic_auth_enabled)
+            && $requestedBuildPack === 'dockercompose'
+            && ((int) $application->compose_parsing_version < 3
+                || ($applicationSettings['is_raw_compose_deployment_enabled'] ?? $application->settings->is_raw_compose_deployment_enabled))) {
+            return $this->unsupportedBasicAuthResponse();
+        }
 
         $requestHasHttpBasicAuth = $request->hasAny([
             'is_http_basic_auth_enabled',
@@ -5424,6 +5434,16 @@ class ApplicationsController extends Controller
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], $e->getCode() === 404 ? 404 : 400);
         }
+    }
+
+    private function unsupportedBasicAuthResponse(): JsonResponse
+    {
+        return response()->json([
+            'message' => 'Validation failed.',
+            'errors' => [
+                'is_http_basic_auth_enabled' => ['HTTP basic authentication cannot be used for a raw Docker Compose deployment or an application with an old Compose parser version, because Coolify does not add its proxy labels there. Add the labels to the Compose file.'],
+            ],
+        ], 422);
     }
 
     private function validateDataApplications(Request $request, Server $server)

@@ -915,6 +915,13 @@ class Application extends BaseModel
         return $this->source instanceof GithubApp;
     }
 
+    /** A raw Compose deployment and an old Compose parser version do not get the proxy labels of these settings. */
+    public function supportsProxyAccessSettings(): bool
+    {
+        return $this->build_pack !== 'dockercompose'
+            || ((int) $this->compose_parsing_version >= 3 && ! $this->settings?->is_raw_compose_deployment_enabled);
+    }
+
     public function usesArgon2idBasicAuth(): bool
     {
         return $this->http_basic_auth_hash_algorithm === HttpBasicAuthHashAlgorithm::ARGON2ID
