@@ -60,8 +60,16 @@ test('uses the first EXPOSE port regardless of instruction case', function (stri
     'mixed case' => "FROM scratch\n  ExPoSe\t8723/tcp 9000\nEXPOSE 8080\n",
 ]);
 
-test('uses port 80 without ports_exposes and EXPOSE', function () {
-    $application = createDockerfileApplicationPorts("FROM nginx:alpine\n");
+test('defaults to port 80 when EXPOSE gives no positive port', function (string $dockerfile) {
+    $application = createDockerfileApplicationPorts($dockerfile);
 
-    expect($application->ports_exposes)->toBe('80');
-});
+    $this->withToken($this->token)
+        ->getJson("/api/v1/applications/{$application->uuid}")
+        ->assertOk()
+        ->assertJsonPath('ports_exposes', '80');
+})->with([
+    'no instruction' => "FROM nginx:alpine\n",
+    'variable' => "FROM scratch\nexpose \$PORT\n",
+    'braced variable' => "FROM scratch\nEXPOSE \${PORT}\n",
+    'negative port' => "FROM scratch\nEXPOSE -1\n",
+]);

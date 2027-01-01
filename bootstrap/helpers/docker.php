@@ -764,7 +764,9 @@ function isGeneratedContainerName(string $containerName): bool
 function get_port_from_dockerfile($dockerfile): ?int
 {
     if (preg_match('/^[ \t]*EXPOSE[ \t]+(\S+)/im', $dockerfile, $matches)) {
-        return (int) $matches[1];
+        $port = (int) $matches[1];
+
+        return $port > 0 ? $port : null;
     }
 
     return null;
