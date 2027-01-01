@@ -279,8 +279,10 @@ var DeleteScheduledTask = opened(func(p *page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := p.need(clusternode.Delete); err != nil {
-		return nil, err
+	for _, level := range []string{clusternode.Delete, clusternode.Write} {
+		if err := p.need(level); err != nil {
+			return nil, err
+		}
 	}
 	if err := models.Delete(p.unit.Ctx, task); err != nil {
 		return nil, err

@@ -97,9 +97,6 @@ func SaveGitSource(c *webauth.Context) (*webauth.Response, error) {
 	for _, kind := range gitKinds {
 		rules = append(rules, apiwrite.F(kind.Field, "nullable", "integer"))
 	}
-	if errs := in.Validate(nil, rules...); errs.Any() {
-		return nil, webauth.Errors(errs)
-	}
 	var loaded *page
 	var acting *apiwrite.Service
 	wanted := nodebuild.GitSource{Repository: in.Text("gitRepository"), Branch: in.Text("gitBranch"), Commit: in.Text("gitCommitSha"),
@@ -111,6 +108,9 @@ func SaveGitSource(c *webauth.Context) (*webauth.Response, error) {
 		loaded, acting = p, (&apiwrite.Call{Unit: p.unit}).Acting()
 		if err := p.need(clusternode.Write); err != nil {
 			return nil, err
+		}
+		if errs := in.Validate(nil, rules...); errs.Any() {
+			return nil, webauth.Errors(errs)
 		}
 		selected := in.Text("sourceKind")
 		if selected == "public" {

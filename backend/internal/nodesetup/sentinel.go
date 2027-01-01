@@ -175,7 +175,7 @@ func (i installation) script() (string, error) {
 	// The environment file has one variable in each line, so no value can have a line break.
 	endpoint, err := url.Parse(i.endpoint)
 	if err != nil || endpoint.Host == "" || endpoint.Scheme != "http" && endpoint.Scheme != "https" || strings.ContainsAny(i.endpoint, " \r\n\t") {
-		return "", errors.New("the callback URL of the server must be an HTTP or HTTPS URL")
+		return "", &Problem{Message: "The Coolify URL of this server must be an HTTP or HTTPS URL. Set it on the Sentinel page."}
 	}
 	if !validToken.MatchString(i.token) || !validImage.MatchString(i.image) || i.bundle < 1 {
 		return "", errors.New("the Sentinel token, image or trust bundle version is not valid")

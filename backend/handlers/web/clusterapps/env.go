@@ -562,7 +562,10 @@ func envKeyMessages() apiwrite.Messages {
 // SaveEnvBulk is EnvironmentVariableController::bulk(). It saves all lines or none.
 func SaveEnvBulk(c *webauth.Context) (*webauth.Response, error) {
 	response, err := saveEnvBulk(c)
-	if message, shown := resourcepage.Shown(err); err != nil && shown && !errors.Is(err, webauth.Forbidden) {
+	if _, aborted := errors.AsType[*webauth.Abort](err); aborted {
+		return nil, err
+	}
+	if message, shown := resourcepage.Shown(err); err != nil && shown {
 		return resources.Toasts(c, inertia.P("saved", false), resourcepage.Failure(phpvalue.EscapeHTML(message)))
 	}
 	return response, err

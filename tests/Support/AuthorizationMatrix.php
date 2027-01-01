@@ -29,6 +29,7 @@ use App\Models\NodeVolume;
 use App\Models\NodeVolumeMount;
 use App\Models\NodeWorkload;
 use App\Models\NodeWorkloadRevision;
+use App\Models\NodeWorkloadSetEntry;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\ScheduledDatabaseBackup;
@@ -149,6 +150,7 @@ function authzMatrixBuildRecord(string $name, array $record, array $world): mixe
                 'is_usable' => true,
                 'is_ingress' => true,
                 'is_builder' => true,
+                'workload_cidr' => '198.18.'.Node::query()->count().'.0/24',
                 'network_status' => 'active',
                 'network_applied_revision' => 1,
                 'settings' => ['is_metrics_enabled' => true],
@@ -216,15 +218,31 @@ function authzMatrixBuildRecord(string $name, array $record, array $world): mixe
                 'uuid' => $record['uuid'],
                 'name' => $name,
                 'dns_label' => 'matrix-stack',
+                'git_repository' => 'https://github.com/coollabsio/coolify-examples',
+                'git_branch' => 'main',
                 'variables' => [],
             ]);
         case 'cluster_app_revision':
-            return NodeWorkloadRevision::factory()->create([
+            $revision = NodeWorkloadRevision::factory()->create([
                 'uuid' => $record['uuid'],
                 'node_workload_id' => $world[$record['workload']]->id,
-                'configuration' => ['image' => 'nginx:alpine'],
+                'configuration' => ['restart_policy' => 'unless-stopped'],
                 'image' => 'nginx:alpine',
             ]);
+            // The workload runs on its servers, so that an action has something to stop or restart.
+            foreach ($world[$record['workload']]->nodes as $node) {
+                NodeWorkloadSetEntry::create([
+                    'node_id' => $node->id,
+                    'node_workload_id' => $revision->node_workload_id,
+                    'node_workload_revision_id' => $revision->id,
+                    'instance' => 1,
+                    'desired_state' => 'running',
+                    'container_slot' => 'main',
+                    'pull_policy' => 'missing',
+                ]);
+            }
+
+            return $revision;
         case 'cluster_stack_deployment':
             return NodeStackDeployment::create([
                 'uuid' => $record['uuid'],

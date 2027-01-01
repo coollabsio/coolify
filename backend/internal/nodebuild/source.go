@@ -164,7 +164,7 @@ func credentialFor(ctx context.Context, s *apiwrite.Service, team int64, source 
 			return none, err
 		}
 		token, err := client.CloneToken(ctx, app)
-		return credential{user: "x-access-token", token: token}, err
+		return credential{user: "x-access-token", token: token}, tokenError(label, err)
 	}
 
 	load, id := client.Gitlab, source.GitlabApp
@@ -194,7 +194,15 @@ func credentialFor(ctx context.Context, s *apiwrite.Service, team int64, source 
 		return none, refuse("The %s is limited to repositories of other owners.", label)
 	}
 	token, err := client.AccessToken(ctx, app)
-	return credential{user: "oauth2", token: token}, err
+	return credential{user: "oauth2", token: token}, tokenError(label, err)
+}
+
+// tokenError shows why the provider gave no token. The user can correct most causes, such as a removed installation.
+func tokenError(label string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return refuse("The %s gave no access to the repository. %s", label, err.Error())
 }
 
 // groupAllows is GitlabApp::allowsRepositoryNamespace(): the groups of the source, with their subgroups.

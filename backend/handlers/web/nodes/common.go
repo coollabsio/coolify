@@ -5,6 +5,7 @@ import (
 
 	"app/internal/inertia"
 	"app/internal/nodeadmin"
+	"app/internal/nodesetup"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/workload"
@@ -56,6 +57,9 @@ func nodeActionError(c *webauth.Context, err error) (*webauth.Response, error) {
 	}
 	if refused, ok := errors.AsType[nodeadmin.Refusal](err); ok {
 		return actionAnswer(c, false, errorToast(string(refused)))
+	}
+	if problem, ok := errors.AsType[*nodesetup.Problem](err); ok {
+		return actionAnswer(c, false, errorToast(problem.Message))
 	}
 	return actionError(c, err)
 }

@@ -86,7 +86,7 @@ var SaveOutbound = opened(func(p *page) (*webauth.Response, error) {
 	}
 	in := p.Form()
 	if errs := in.Validate(nil, apiwrite.F("enabled", "required|boolean")); errs.Any() {
-		return saveSettingError(p, webauth.Errors(errs))
+		return nil, webauth.Errors(errs)
 	}
 	if err := workload.SaveOutbound(p.unit, p.workload.ID, in.Boolean("enabled", false)); err != nil {
 		if mapped := mappedErrors(err, map[string]string{"is_outbound_enabled": "enabled"}, "enabled"); mapped != err {

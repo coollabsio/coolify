@@ -62,34 +62,46 @@ it('gives the results of the authorization matrix', function () {
 
     $smtp = $instance->world->smtp('');
     $failures = [];
+    $clusterImport = ['import_id' => $world['cluster_import'], 'state' => 'succeeded', 'source' => 's3', 'bytes_done' => 1, 'bytes_total' => 1, 'updated_at' => now()->toIso8601String()];
     $only = (string) getenv('LARAVEL_GO_ACCESS_ONLY');
     foreach ($matrix['operations'] as $operation) {
         [$method, $path] = explode(' ', $operation['operation'], 2);
-        if ($method === 'ui' || ($only !== '' && ! str_contains($operation['operation'], $only))) {
+        if ($method === 'ui' || ($only !== '' && preg_match("#$only#", $operation['operation']) !== 1)) {
             continue; // The Svelte pages have a route for each action.
         }
         $differences = GO_ACCESS_DIFFERENCES[$operation['operation']] ?? [];
         foreach ($operation['expect'] as $name => $expected) {
             $expected = $expected === 'login' ? $expected : $differences[$name] ?? $differences['*'] ?? $expected;
+            if ($name === 'member_other_session' && (string) $expected === '404' && preg_match('#^/(project/.+/cluster-|cluster)#', $path) === 1) {
+                // A page keeps its record after a team switch in another tab, with the rights in the team of the record.
+                $expected = $operation['expect']['member'];
+            }
             if ($operation['instance']['transactional_email'] ?? false) {
                 InstanceSettings::findOrFail(0)->forceFill(['smtp_enabled' => true, 'smtp_host' => '127.0.0.1', 'smtp_port' => $smtp, 'smtp_encryption' => 'none', 'smtp_from_address' => 'coolify@matrix.invalid', 'smtp_from_name' => 'Coolify'])->saveQuietly();
                 Cache::flush();
             }
-            $instance->world->rules([], [['match' => 'api.doppler.com', 'body' => ['TOKEN' => 'secret']]]);
+            $instance->world->rules([], [
+                ['match' => 'api.doppler.com', 'body' => ['TOKEN' => 'secret']],
+                ['match' => 'registry-1.docker.io', 'status' => 503],
+                ['match' => 'auth.docker.io', 'status' => 503],
+            ]);
             // reset() empties Redis.
             LaravelGoWorkers::report($matrix['fixture']['records']['worker_host']['value']);
+            Cache::store('redis')->put('node-database-import:'.$world['cluster_database']->id, $clusterImport, 3600);
             [$actor, $target, $isApi] = [$actors[$name], authzMatrixPath($path, $world), str_starts_with($path, '/api/')];
             $body = authzMatrixBody($operation['body'] ?? [], $actor, $world);
             if ($method === 'GET' && $body !== []) {
                 // A browser sends the fields of a GET request in the address. Laravel also reads them from a JSON body.
                 [$target, $body] = ["$target?".http_build_query($body), []];
             }
-            $reply = $isApi ? $instance->api($actor['token'], $method, $target, $body) : $instance->web($actor['user'] === null ? null : $name, $method, $target, $body);
+            // A form error is a redirect for a browser, and 422 for the requests of the pages.
+            $headers = ($operation['allow'] ?? 200) === 422 && $actor['user'] !== null ? ['Accept' => 'application/json'] : [];
+            $reply = $isApi ? $instance->api($actor['token'], $method, $target, $body) : $instance->web($actor['user'] === null ? null : $name, $method, $target, $body, $headers);
             $actual = authzMatrixOutcome($reply->getStatusCode(), $reply->getHeaderLine('Location') ?: null, (string) $reply->getBody(), $operation, $isApi ? 'api' : 'page');
             if ($actual !== (string) $expected) {
                 $failures[] = "{$operation['operation']} | $name: $actual, not $expected";
             }
-            if ($method !== 'GET') {
+            if ($method !== 'GET' || $name === 'member_other_session') { // A direct link switches the team of the session.
                 $instance->reset();
             }
         }
