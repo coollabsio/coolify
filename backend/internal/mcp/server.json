@@ -2494,7 +2494,7 @@
             "definition": {
                 "name": "create_application",
                 "title": "Create Application",
-                "description": "Create an application in a project of the authenticated team, from a public Git repository, a private repository (GitHub App, Gitea App, or deploy key), a Dockerfile, or a Docker image. Requires write ability (instant_deploy and manual webhook secrets also need deploy). Same validation and permissions as the REST API.",
+                "description": "Create an application in a project of the authenticated team, from a public Git repository, a private repository (GitHub App, Gitea App, or deploy key), a Dockerfile, or a Docker image. Requires write ability (instant_deploy also needs deploy). Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Create Application",
                     "readOnlyHint": false,
@@ -2568,7 +2568,7 @@
             "definition": {
                 "name": "manage_application",
                 "title": "Manage Application",
-                "description": "Update, delete, clone, or move an application of the authenticated team, or add or remove an additional server destination. Requires write ability, and delete ability for delete; instant_deploy, manual webhook secrets, and clone_volumes also need deploy. Same validation and permissions as the REST API.",
+                "description": "Update, delete, clone, or move an application of the authenticated team, or add or remove an additional server destination. Requires write ability, and delete ability for delete; instant_deploy and clone_volumes also need deploy. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Application",
                     "readOnlyHint": false,
@@ -2585,7 +2585,7 @@
                             "method": "PATCH",
                             "path": "applications/{uuid}",
                             "ability": "write",
-                            "description": "update application settings (data: same fields as the REST update, e.g. name, domains, git_branch, ports_exposes, build_command, is_container_label_readonly_enabled, include_coolify_default_variables, is_image_scan_enabled, traefik_certificate_resolver (null = server setting, \"none\" = no resolver); instant_deploy and manual_webhook_secret_* need deploy ability)"
+                            "description": "update application settings (data: same fields as the REST update, e.g. name, domains, git_branch, ports_exposes, build_command, is_container_label_readonly_enabled, include_coolify_default_variables, is_image_scan_enabled, traefik_certificate_resolver (null = server setting, \"none\" = no resolver); instant_deploy needs deploy ability)"
                         }
                     ],
                     [
