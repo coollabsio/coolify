@@ -1,9 +1,11 @@
 package nodes
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
@@ -132,7 +134,9 @@ func ContainersRefresh(c *webauth.Context) (*webauth.Response, error) {
 	if err := requireAdmin(c, node); err != nil {
 		return nil, err
 	}
-	if err := workload.RefreshContainers(c, c.Acting(), clusternode.Link(), node); err != nil {
+	ctx, cancel := context.WithTimeout(c, 12*time.Second)
+	defer cancel()
+	if err := workload.RefreshContainers(ctx, c.Acting(), clusternode.Link(), node); err != nil {
 		return nodeActionError(c, err)
 	}
 	count, err := models.Count[models.NodeContainer](c, "node_id=$1", node.ID)

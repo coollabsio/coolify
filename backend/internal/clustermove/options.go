@@ -344,7 +344,7 @@ func copyResourceGrants(u *apiwrite.Unit, fromUUID, toUUID string, team int64) e
 	if err := rows.Close(); err != nil {
 		return err
 	}
-	tokens, err := u.Tx.QueryContext(u.Ctx, "SELECT id, scopes FROM personal_access_tokens WHERE team_id=$1 AND scopes IS NOT NULL", team)
+	tokens, err := u.Tx.QueryContext(u.Ctx, "SELECT id, scopes FROM personal_access_tokens WHERE team_id=$1 AND scopes IS NOT NULL", strconv.FormatInt(team, 10))
 	if err != nil {
 		return err
 	}

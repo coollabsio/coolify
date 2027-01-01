@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"strings"
 	"time"
@@ -253,12 +254,12 @@ func moveArchitectures(ctx context.Context, u *apiwrite.Unit, source *apiwrite.R
 }
 
 // Move creates the stopped cluster resource and the move record, and starts the move job.
-func Move(ctx context.Context, s *apiwrite.Service, source *apiwrite.Record, cluster *models.NodeCluster, environment *models.Environment, targetNode *models.Node, actor clusternode.Actor, requester *int64) (*models.ClusterMove, error) {
+func Move(ctx context.Context, s *apiwrite.Service, source *apiwrite.Record, cluster *models.NodeCluster, environment *models.Environment, targetNode *models.Node, actor clusternode.Actor, requester *int64) (move *models.ClusterMove, err error) {
 	if err := AuthorizeUnit(ctx, s, source, environment, targetNode, actor); err != nil {
 		return nil, err
 	}
 	var reasons []string
-	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
+	err = s.InTx(ctx, func(u *apiwrite.Unit) error {
 		var err error
 		reasons, err = Check(ctx, u, source, cluster, targetNode, actor, requester)
 		return err
@@ -283,6 +284,12 @@ func Move(ctx context.Context, s *apiwrite.Service, source *apiwrite.Record, clu
 	isStack := stackSupports(source)
 	var workloadCreated *models.NodeWorkload
 	var stackCreated *models.NodeStack
+	// A failed start must not leave a cluster resource without a move.
+	defer func() {
+		if err != nil {
+			discard(context.WithoutCancel(ctx), s, workloadCreated, stackCreated, requester)
+		}
+	}()
 	switch {
 	case isStack:
 		stackCreated, err = stackCreate(ctx, s, source, environment, cluster, targetNode, requester, actor)
@@ -333,7 +340,6 @@ func Move(ctx context.Context, s *apiwrite.Service, source *apiwrite.Record, clu
 	} else if workloadCreated != nil {
 		moveName, teamID, workloadID = workloadCreated.Name, workloadCreated.TeamID, &workloadCreated.ID
 	}
-	var move *models.ClusterMove
 	err = s.InTx(ctx, func(u *apiwrite.Unit) error {
 		now := u.Now()
 		logLine := fmt.Sprintf("%s Created the cluster resource %s.", now.Format("15:04:05"), moveName)
@@ -353,10 +359,21 @@ func Move(ctx context.Context, s *apiwrite.Service, source *apiwrite.Record, clu
 		u.Dispatch(handoff.Job{Class: `App\Jobs\MoveV4ResourceToClusterJob`, Queue: "high", Args: handoff.Args{"moveId": created.ID}})
 		return nil
 	})
-	if err != nil {
-		return nil, err
+	return move, err
+}
+
+// discard deletes the cluster resource of a move that did not start. It never ran, so no server has a part of it.
+func discard(ctx context.Context, s *apiwrite.Service, created *models.NodeWorkload, stack *models.NodeStack, requester *int64) {
+	var err error
+	if created != nil {
+		err = workload.Delete(ctx, s, clusternode.Link(), created.ID, requester, true, true)
 	}
-	return move, nil
+	if stack != nil {
+		_, err = nodestack.Delete(ctx, s, clusternode.Link(), stack.ID, requester, true)
+	}
+	if err != nil {
+		log.Printf("clustermove: cannot delete the resource of a move that did not start: %v", err)
+	}
 }
 
 // reasonsOf gives the reasons for the dialog of a creation error.

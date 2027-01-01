@@ -18,7 +18,8 @@ import (
 )
 
 const (
-	maxContainers = 10000
+	containersTime = 30 * time.Second
+	maxContainers  = 10000
 
 	stateManaged      = "managed"
 	stateExternal     = "external"     // Not from Coolify.
@@ -27,7 +28,9 @@ const (
 
 // RefreshContainers reads the containers of a Node and stores them.
 func RefreshContainers(ctx context.Context, s *apiwrite.Service, link nodelink.Link, node *models.Node) error {
-	result, err := nodelink.Send(ctx, link, node.UUID, &controlv1.Command{
+	call, cancel := context.WithTimeout(ctx, containersTime)
+	defer cancel()
+	result, err := nodelink.Send(call, link, node.UUID, &controlv1.Command{
 		CommandType: protocol.CapabilityContainerList, Payload: &controlv1.Command_ContainerList{ContainerList: &controlv1.ContainerListRequest{}},
 	})
 	if err != nil {

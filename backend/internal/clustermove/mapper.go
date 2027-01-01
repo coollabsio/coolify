@@ -477,10 +477,7 @@ func createApplication(ctx context.Context, s *apiwrite.Service, source *apiwrit
 
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return created, nil
+	return created, err
 }
 
 func firstSetting(settings *apiwrite.Record, field string) any {
@@ -497,7 +494,8 @@ func boolDefault(value any, fallback bool) bool {
 	return isTrue(value)
 }
 
-// createDatabase creates the stopped cluster database with the v4 image and credentials.
+// createDatabase creates the stopped cluster database with the v4 image and credentials. With an error it also returns a database
+// that it created already, which the caller deletes.
 func createDatabase(ctx context.Context, s *apiwrite.Service, source *apiwrite.Record, environment *models.Environment, cluster *models.NodeCluster, targetNode *models.Node, actor clusternode.Actor) (*models.NodeWorkload, error) {
 	engine := databaseEngine(source.Model.Type)
 	if engine == nil {
@@ -587,10 +585,7 @@ func createDatabase(ctx context.Context, s *apiwrite.Service, source *apiwrite.R
 
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return created, nil
+	return created, err
 }
 
 func credentialValue(source *apiwrite.Record, key string) string {
@@ -872,8 +867,8 @@ func copyScheduledTasks(u *apiwrite.Unit, source *apiwrite.Record, workloads map
 
 func copyTags(u *apiwrite.Unit, source *apiwrite.Record, newID int64, newClass string) error {
 	_, err := u.Tx.ExecContext(u.Ctx, `INSERT INTO taggables(tag_id,taggable_id,taggable_type)
-SELECT g.tag_id,$2,$3 FROM taggables g WHERE g.taggable_type=$1 AND g.taggable_id=$4
-AND NOT EXISTS (SELECT 1 FROM taggables x WHERE x.tag_id=g.tag_id AND x.taggable_id=$2 AND x.taggable_type=$3)`,
+SELECT g.tag_id,CAST($2 AS bigint),CAST($3 AS varchar) FROM taggables g WHERE g.taggable_type=$1 AND g.taggable_id=$4
+AND NOT EXISTS (SELECT 1 FROM taggables x WHERE x.tag_id=g.tag_id AND x.taggable_id=CAST($2 AS bigint) AND x.taggable_type=CAST($3 AS varchar))`,
 		source.Model.Class, newID, newClass, source.ID())
 	return err
 }

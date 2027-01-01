@@ -251,7 +251,7 @@ func lostSettings(u *apiwrite.Unit, source *apiwrite.Record) ([]string, error) {
 			}
 		}
 	}
-	hostFiles, err := u.Exists("local_file_volumes", "resource_type=$1 AND resource_id=$2 AND NOT is_directory AND is_host_file", source.Model.Class, source.ID())
+	hostFiles, err := u.Exists("local_file_volumes WHERE resource_type=$1 AND resource_id=$2 AND NOT is_directory AND is_host_file", source.Model.Class, source.ID())
 	if err != nil {
 		return nil, err
 	}

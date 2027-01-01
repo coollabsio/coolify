@@ -304,14 +304,14 @@ func stackHasData(u *apiwrite.Unit, source *apiwrite.Record) (bool, error) {
 		return false, err
 	}
 	for _, owner := range owners {
-		exists, err := u.Exists("local_persistent_volumes", "resource_type=$1 AND resource_id=$2", owner.Model.Class, owner.ID())
+		exists, err := u.Exists("local_persistent_volumes WHERE resource_type=$1 AND resource_id=$2", owner.Model.Class, owner.ID())
 		if err != nil {
 			return false, err
 		}
 		if exists {
 			return true, nil
 		}
-		exists, err = u.Exists("local_file_volumes", "resource_type=$1 AND resource_id=$2 AND is_directory", owner.Model.Class, owner.ID())
+		exists, err = u.Exists("local_file_volumes WHERE resource_type=$1 AND resource_id=$2 AND is_directory", owner.Model.Class, owner.ID())
 		if err != nil {
 			return false, err
 		}
@@ -455,11 +455,11 @@ func stackCreate(ctx context.Context, s *apiwrite.Service, source *apiwrite.Reco
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return stack, err
 	}
 	fresh, err := models.First[models.NodeStack](s.Context(ctx), "", "id=$1", stack.ID)
 	if err != nil {
-		return nil, err
+		return stack, err
 	}
 	if fresh == nil {
 		return stack, nil
@@ -1104,7 +1104,7 @@ func stackLostSettings(u *apiwrite.Unit, source *apiwrite.Record) ([]string, err
 			for _, db := range dbs {
 				ids = append(ids, db.ID)
 			}
-			exists, err := u.Exists("scheduled_database_backups", "database_type=$1 AND database_id=ANY($2)", `App\Models\ServiceDatabase`, ids)
+			exists, err := u.Exists("scheduled_database_backups WHERE database_type=$1 AND database_id=ANY($2)", `App\Models\ServiceDatabase`, ids)
 			if err != nil {
 				return nil, err
 			}
