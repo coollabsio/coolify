@@ -942,6 +942,10 @@ function caddySiteAddress(string $scheme, string $host, bool $isForceHttpsEnable
 
 function fqdnLabelsForCaddy(string $network, string $uuid, Collection $domains, bool $is_force_https_enabled = false, $onlyPort = null, ?Collection $serviceLabels = null, ?bool $is_gzip_enabled = true, ?bool $is_stripprefix_enabled = true, ?string $service_name = null, ?string $image = null, string $redirect_direction = 'both', ?string $predefinedPort = null, bool $is_http_basic_auth_enabled = false, ?string $http_basic_auth_username = null, ?string $http_basic_auth_password = null, ?Collection $noindex_domains = null, bool $is_traffic_analytics_enabled = false, array $domainPortOverrides = [], bool $supports_log_append = false, bool $supports_basic_auth_directive = false, ?int $http_basic_auth_bcrypt_cost = null, array $http_basic_auth_argon2id_options = [], bool $is_permanent_redirect_enabled = false, ?string $http_basic_auth_password_hash = null, bool $is_compose = false)
 {
+    if ($is_http_basic_auth_enabled && $http_basic_auth_username === '') {
+        throw new InvalidArgumentException('Caddy basic authentication requires a non-empty username.');
+    }
+
     $labels = collect([]);
     if ($serviceLabels) {
         $labels->push("caddy_ingress_network={$uuid}");
@@ -954,7 +958,7 @@ function fqdnLabelsForCaddy(string $network, string $uuid, Collection $domains, 
         // A label key ends at "=" and caddy-docker-proxy splits it on dots. Caddy expands the unset
         // variable to nothing, leaving the quoted username and hash together in the value.
         $caddyUser = $http_basic_auth_username.'=';
-        if ($http_basic_auth_username === '' || str_contains($http_basic_auth_username, '.') || str_contains($http_basic_auth_username, '=')) {
+        if (str_contains($http_basic_auth_username, '.') || str_contains($http_basic_auth_username, '=')) {
             $key = $is_compose ? '{$$COOLIFY_NO_VALUE}' : '{$COOLIFY_NO_VALUE}';
             $caddyUser = $key.'="'.str_replace('"', '\"', $http_basic_auth_username).'" ';
         }

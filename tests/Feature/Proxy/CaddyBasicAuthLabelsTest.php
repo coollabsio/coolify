@@ -175,5 +175,12 @@ it('preserves the username in a Caddy basic auth label', function (string $usern
     'dots at both ends' => ['.demo.', 'caddy_0.basic_auth.{$COOLIFY_NO_VALUE}=".demo." "$hash"'],
     'equals sign' => ['a=b', 'caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="a=b" "$hash"'],
     'quote' => ['a. "b', 'caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="a. \"b" "$hash"'],
-    'empty' => ['', 'caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="" "$hash"'],
 ]);
+
+it('rejects an empty username when Caddy basic auth is enabled', function () {
+    fqdnLabelsForCaddy('coolify', 'app-uuid', collect(['https://example.com']),
+        is_http_basic_auth_enabled: true,
+        http_basic_auth_username: '',
+        http_basic_auth_password: 'secret',
+    );
+})->throws(InvalidArgumentException::class, 'Caddy basic authentication requires a non-empty username.');
