@@ -677,7 +677,7 @@ function authzMatrixOutcome(int $status, ?string $location, string $content, arr
         $status === 403, $kind === 'page' && $redirectPath === '/' => '403',
         $status === 404 => '404',
         $status === (int) ($operation['allow'] ?? 200) => 'allow',
-        default => "unexpected {$status}: ".mb_substr($content, 0, 300),
+        default => "unexpected {$status}: ".($location ?? '').mb_substr($content, 0, 300),
     };
 }
 

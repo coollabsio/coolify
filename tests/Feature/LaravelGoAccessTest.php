@@ -70,9 +70,12 @@ it('gives the results of the authorization matrix', function () {
             continue; // The Svelte pages have a route for each action.
         }
         $differences = GO_ACCESS_DIFFERENCES[$operation['operation']] ?? [];
+        if ($operation['operation'] === 'POST /servers/clusters') {
+            $operation['allow'] = 302; // PHP renders the list in the answer, and Go redirects to it.
+        }
         foreach ($operation['expect'] as $name => $expected) {
             $expected = $expected === 'login' ? $expected : $differences[$name] ?? $differences['*'] ?? $expected;
-            if ($name === 'member_other_session' && (string) $expected === '404' && preg_match('#^/(project/.+/cluster-|cluster)#', $path) === 1) {
+            if ($name === 'member_other_session' && (string) $expected === '404' && preg_match('#^/(project/.+/cluster-|cluster-server/[^/]+/(activity/list|logs/events|metrics/data))#', $path) === 1) {
                 // A page keeps its record after a team switch in another tab, with the rights in the team of the record.
                 $expected = $operation['expect']['member'];
             }
@@ -87,6 +90,8 @@ it('gives the results of the authorization matrix', function () {
             ]);
             // reset() empties Redis.
             LaravelGoWorkers::report($matrix['fixture']['records']['worker_host']['value']);
+            // A deployment refuses a server whose resource data is older than five minutes, and this loop takes longer.
+            $world['node']->update(['metadata' => ['received_at' => now()->toIso8601String()] + $world['node']->metadata]);
             Cache::store('redis')->put('node-database-import:'.$world['cluster_database']->id, $clusterImport, 3600);
             [$actor, $target, $isApi] = [$actors[$name], authzMatrixPath($path, $world), str_starts_with($path, '/api/')];
             $body = authzMatrixBody($operation['body'] ?? [], $actor, $world);

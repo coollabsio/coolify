@@ -35,7 +35,7 @@ GET,/api/v1/applications/{uuid}/logs,ApplicationsController::logs_by_uuid,333,ye
 GET,/api/v1/applications/{uuid}/metrics,ResourceMetricsController::application,334,yes,PHP,domain review,read
 POST,/api/v1/applications/{uuid}/migrate,ApplicationsController::migrate_by_uuid,362,yes,PHP,domain review,write
 POST,/api/v1/applications/{uuid}/move,ApplicationsController::move_by_uuid,361,yes,PHP,domain review,write
-POST,/api/v1/applications/{uuid}/move-to-cluster,ClusterMovesController::application,204,yes,PHP,domain review,write deploy and delete
+POST,/api/v1/applications/{uuid}/move-to-cluster,ClusterMovesController::application,204,yes,PHP,domain review,write and deploy and delete
 GET,/api/v1/applications/{uuid}/previews,ApplicationPreviewsController::index,377,yes,PHP,domain review,read
 POST,/api/v1/applications/{uuid}/previews,ApplicationPreviewsController::store,378,yes,PHP,domain review,deploy
 DELETE,/api/v1/applications/{uuid}/previews/{pull_request_id},ApplicationsController::delete_preview_by_pull_request_id,382,yes,PHP,domain review,delete
@@ -281,7 +281,7 @@ GET,/api/v1/databases/{uuid}/logs,DatabasesController::logs_by_uuid,422,yes,PHP,
 GET,/api/v1/databases/{uuid}/metrics,ResourceMetricsController::database,416,yes,PHP,domain review,read
 POST,/api/v1/databases/{uuid}/migrate,DatabasesController::migrate_by_uuid,457,yes,PHP,domain review,write
 POST,/api/v1/databases/{uuid}/move,DatabasesController::move_by_uuid,456,yes,PHP,domain review,write
-POST,/api/v1/databases/{uuid}/move-to-cluster,ClusterMovesController::database,206,yes,PHP,domain review,write deploy and delete
+POST,/api/v1/databases/{uuid}/move-to-cluster,ClusterMovesController::database,206,yes,PHP,domain review,write and deploy and delete
 GET,/api/v1/databases/{uuid}/restart,OtherController::post_required,460,no,PHP,method compatibility,deploy
 POST,/api/v1/databases/{uuid}/restart,DatabasesController::action_restart,463,yes,PHP,domain review,deploy
 GET,/api/v1/databases/{uuid}/start,OtherController::post_required,459,no,PHP,method compatibility,deploy
@@ -503,7 +503,7 @@ DELETE,/api/v1/services/{uuid}/envs/{env_uuid},ServicesController::delete_env_by
 GET,/api/v1/services/{uuid}/logs,ServicesController::logs_by_uuid,505,yes,PHP,domain review,read:sensitive
 POST,/api/v1/services/{uuid}/migrate,ServicesController::migrate_by_uuid,512,yes,PHP,domain review,write
 POST,/api/v1/services/{uuid}/move,ServicesController::move_by_uuid,511,yes,PHP,domain review,write
-POST,/api/v1/services/{uuid}/move-to-cluster,ClusterMovesController::service,205,yes,PHP,domain review,write deploy and delete
+POST,/api/v1/services/{uuid}/move-to-cluster,ClusterMovesController::service,205,yes,PHP,domain review,write and deploy and delete
 GET,/api/v1/services/{uuid}/restart,OtherController::post_required,515,no,PHP,method compatibility,deploy
 POST,/api/v1/services/{uuid}/restart,ServicesController::action_restart,518,yes,PHP,domain review,deploy
 GET,/api/v1/services/{uuid}/scheduled-tasks,ScheduledTasksController::scheduled_tasks_by_service_uuid,551,yes,PHP,domain review,read
