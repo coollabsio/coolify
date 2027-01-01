@@ -352,7 +352,7 @@ class ListResources extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
-            'type' => $schema->string()->description('Optional filter: application, service, or database. Cluster applications and databases match application and database, cluster stacks match service.'),
+            'type' => $schema->string()->description('Optional filter: application, service, or database. Cluster applications and databases match application and database, cluster stacks match service. Cluster applications and databases match application and database, cluster stacks match service.'),
             'project_uuid' => $schema->string()->description('Optional project UUID filter.'),
             'tag' => $schema->string()->description('Optional tag name filter.'),
             'page' => $schema->integer()->description('Page number (default 1).'),
