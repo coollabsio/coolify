@@ -165,7 +165,7 @@ func (r *Runner) StopMasterAfterHostKeyChange(ctx context.Context, s *Server) {
 		r.StopMaster(ctx, s)
 		return nil
 	})
-	if errors.Is(err, errLockTimeout) {
+	if errors.Is(err, ErrLockTimeout) {
 		r.StopMaster(ctx, s)
 	}
 }
@@ -173,7 +173,7 @@ func (r *Runner) StopMasterAfterHostKeyChange(ctx context.Context, s *Server) {
 // masterLock is the lock around each change of the master. The checks, the stop and the connect in it can together take
 // much longer than SSH_MUX_LOCK_TTL, and PHP takes the same lock with that time. So the work ends before the lock does.
 func (r *Runner) masterLock(ctx context.Context, s *Server, run func(ctx context.Context) error) error {
-	return blockUntil(ctx, r.Cache, muxLockKey(s), time.Duration(r.config.MuxLockTTL)*time.Second, time.Duration(r.config.MuxLockTimeout)*time.Second, run)
+	return BlockUntil(ctx, r.Cache, muxLockKey(s), time.Duration(r.config.MuxLockTTL)*time.Second, time.Duration(r.config.MuxLockTimeout)*time.Second, run)
 }
 
 func retirementKey(pid, socket string) string {

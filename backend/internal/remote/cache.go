@@ -213,7 +213,8 @@ func (c *MemoryCache) Lock(ctx context.Context, key string, ttl time.Duration) (
 	return func() { _ = c.ForgetOwned(ctx, "lock:"+key, owner) }, true, nil
 }
 
-var errLockTimeout = errors.New("lock timeout")
+// ErrLockTimeout tells that another process kept the lock for the whole wait.
+var ErrLockTimeout = errors.New("lock timeout")
 
 // block waits for a lock like Lock::block() of Laravel, which tries every 250 ms.
 func block(ctx context.Context, cache Cache, key string, ttl, wait time.Duration, run func() error) error {
@@ -226,9 +227,9 @@ const lockMargin = 3 * time.Second
 
 var errLockTime = errors.New("the work did not finish within the time of its lock")
 
-// blockUntil is block for work that must not run after the lock ended, because another process then holds it. The
+// BlockUntil is block for work that must not run after the lock ended, because another process then holds it. The
 // context of run ends lockMargin before the lock does.
-func blockUntil(ctx context.Context, cache Cache, key string, ttl, wait time.Duration, run func(ctx context.Context) error) error {
+func BlockUntil(ctx context.Context, cache Cache, key string, ttl, wait time.Duration, run func(ctx context.Context) error) error {
 	return blockFrom(ctx, cache, key, ttl, wait, func(taken time.Time) error {
 		work, cancel := context.WithDeadline(ctx, taken.Add(ttl-lockMargin))
 		defer cancel()
@@ -253,7 +254,7 @@ func blockFrom(ctx context.Context, cache Cache, key string, ttl, wait time.Dura
 			return run(taken)
 		}
 		if !time.Now().Before(deadline) {
-			return errLockTimeout
+			return ErrLockTimeout
 		}
 		if err := phpvalue.Sleep(ctx, 250*time.Millisecond); err != nil {
 			return err

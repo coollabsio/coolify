@@ -221,7 +221,10 @@ func (d Deps) stopDatabase(ctx context.Context, r *Resource, o DatabaseOptions) 
 
 // DatabaseProxy is StopDatabaseProxy, also for the databases of a service.
 func (d Deps) DatabaseProxy(ctx context.Context, uuid string, s *Server) error {
-	if err := d.run(ctx, s, RemoveCommand(uuid+"-proxy")); err != nil {
+	if err := d.WhileProxyLocked(ctx, uuid, func(ctx context.Context) error {
+		_, err := d.Remote.Run(ctx, s.Server.Server, []string{RemoveCommand(uuid + "-proxy")}, remote.Opts{Timeout: LockedProxyTimeout})
+		return err
+	}); err != nil {
 		return err
 	}
 	d.broadcast(ctx, "DatabaseProxyStopped", handoff.Args{"teamId": s.TeamID})

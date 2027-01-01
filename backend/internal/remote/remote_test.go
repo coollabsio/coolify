@@ -133,7 +133,7 @@ func TestLockLetsOneProcessIn(t *testing.T) {
 		if _, ok, _ := cache.Lock(t.Context(), "key", time.Minute); !ok {
 			t.Fatal("the lock was not released")
 		}
-		if err := block(t.Context(), cache, "key", time.Minute, time.Second, func() error { return nil }); !errors.Is(err, errLockTimeout) {
+		if err := block(t.Context(), cache, "key", time.Minute, time.Second, func() error { return nil }); !errors.Is(err, ErrLockTimeout) {
 			t.Errorf("got %v", err)
 		}
 	})

@@ -146,7 +146,7 @@ func (r *Runner) LearnHostKey(ctx context.Context, s *Server, evenIfUnreachable 
 		wait = time.Duration(r.scanTimeout(s)+5) * time.Second
 	}
 	err := block(ctx, r.Cache, "ssh_host_key_learn_"+s.UUID, (maxScanTimeout+25)*time.Second, wait, func() error { return r.learn(ctx, s, mode) })
-	if errors.Is(err, errLockTimeout) {
+	if errors.Is(err, ErrLockTimeout) {
 		if mode == "enforce" {
 			_, err = r.loadPinned(ctx, s)
 			return err

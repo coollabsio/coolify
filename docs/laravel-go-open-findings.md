@@ -14,12 +14,6 @@ These are known problems, copied code and missing proof in `backend/` and in the
 | M2 | The comparisons have never run on GitHub. The workflow runs them each night on `next` or by hand, and GitHub knows both only when the file is on the default branch. A pull request checks only Go. | `.github/workflows/laravel-go.yaml` | Move the workflow to `main`, or run the scripts on a developer computer before a Go release. | Confirmed |
 | B2 | About 200 places queue a job with a class name and arguments without types. In Go, a wrong argument name becomes an empty value without an error. Some handlers have no JSON tags, so a new field name breaks the job. | `internal/handoff`; `internal/jobs/misc/runners.go:165`, `delete_resource.go:33` | Add a test that compares the class and the names of each `handoff.Job` literal with `ALLOWED` and the PHP constructor. Then add constructors for the jobs with many callers. Keep the format of the queue. | Reported |
 
-## After the merge of `main`
-
-| ID | Work | Location | State |
-| --- | --- | --- | --- |
-| M5 | Restore the comparison cases that `8cd251350b` changed. Check each row of [Intended differences](../backend/README.md#intended-differences), because PHP now also has some of these fixes. | `tests/Support/`, `README.md` | Reported |
-
 ## Security
 
 | ID | Finding | Location | Next step | State |
@@ -74,7 +68,6 @@ First decide which rule is correct. Then move it into one package that both use,
 | ID | Finding | Location | Next step | State |
 | --- | --- | --- | --- | --- |
 | N5 | A database on the default Docker network of the development VM cannot reach the MinIO of the development stack. Probably both networks use the same address range. On a network of its own, a backup to S3 works. | `app/Actions/Development/StartDevelopmentQemuVm.php` | Give Docker in the VM another address range. | Confirmed |
-| N8 | The start of the public proxy of a database reads the public setting only once, and takes no lock. A start that runs at the same time as a stop or a change of the setting can leave the proxy in the wrong state. Pull request 13178 fixes this in PHP. | `internal/dbstart/proxy.go:94`, `internal/stopping/stopping.go:222` | Read the setting again before the start, and use one lock for the start and the stop, as in the merged PHP fix. | Confirmed |
 | T1 | No upgrade test in a VM is known since Go has one program and new migrations (`eb122b3b1d`). | `scripts/upgrade-test` | Run `run go`, `rollback` and the restart checks on the commit that you want to release. | Confirmed |
 | T2 | The packages with shared rules have no Go tests of their own. Comparisons cover parts of them. | `internal/{lifecycle,additionalservers,createapplication,backupschedules,destinations,databases}` | Test the refusals before the comparisons go away. | Confirmed |
 | T3 | The SQL check skips statements that the code builds at run time, 434 on 2026-12-28. | `internal/sqlcheck` | Find the statements with a variable table or column first. | Confirmed |
