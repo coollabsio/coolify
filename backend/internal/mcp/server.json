@@ -785,7 +785,7 @@
             "definition": {
                 "name": "list_resources",
                 "title": "List Resources",
-                "description": "List all resources (applications, services, databases) owned by the authenticated team. Optional filters: type, project_uuid, tag.",
+                "description": "List all resources (applications, services, databases, and the cluster applications, databases, and stacks) owned by the authenticated team. Optional filters: type, project_uuid, tag.",
                 "inputSchema": {
                     "properties": {
                         "type": {
