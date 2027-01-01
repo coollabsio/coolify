@@ -365,7 +365,11 @@ func (c *Context) RefererPath() string {
 }
 
 func (c *Context) previous() string {
-	for _, location := range []string{c.R.Header.Get("Referer"), c.Session.String("_previous.url")} {
+	stored := ""
+	if c.Session != nil { // An error page can come before the session.
+		stored = c.Session.String("_previous.url")
+	}
+	for _, location := range []string{c.R.Header.Get("Referer"), stored} {
 		if c.sameHost(location) {
 			return location
 		}

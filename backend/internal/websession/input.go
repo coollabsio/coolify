@@ -38,8 +38,9 @@ var (
 	ErrBusy = errors.New("too many large requests")
 )
 
-// The middleware keeps the spaces of passwords.
-var untrimmed = map[string]bool{"current_password": true, "password": true, "password_confirmation": true, "value": true}
+// The middleware keeps the spaces of passwords, and the last line end of a Dockerfile and a Compose file.
+var untrimmed = map[string]bool{"current_password": true, "password": true, "password_confirmation": true, "value": true,
+	"dockerfile": true, "dockerComposeRaw": true}
 
 // File is an uploaded file in a temporary file. The handler can move it away.
 type File struct {
