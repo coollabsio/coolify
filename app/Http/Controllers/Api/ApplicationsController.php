@@ -2696,20 +2696,22 @@ class ApplicationsController extends Controller
             if ($return instanceof JsonResponse) {
                 return $return;
             }
-            // Process docker image name and tag using DockerImageParser
-            $dockerImageName = $request->docker_registry_image_name;
-            $dockerImageTag = $request->docker_registry_image_tag;
-
-            // Build the full Docker image string for parsing
-            if ($dockerImageTag) {
-                $dockerImageString = $dockerImageName.':'.$dockerImageTag;
-            } else {
-                $dockerImageString = $dockerImageName;
+            $image = $request->docker_registry_image_name;
+            if ($request->filled('docker_registry_image_tag')) {
+                $tag = $request->docker_registry_image_tag;
+                $invalidDigest = str_ends_with($image, '@sha256') && ! preg_match('/\A[a-f0-9]{64}\z/i', $tag);
+                if ($invalidDigest || ! ValidationPatterns::isValidDockerImageName($image)) {
+                    return response()->json([
+                        'message' => 'Validation failed.',
+                        'errors' => ['docker_registry_image_tag' => [$invalidDigest
+                            ? 'The tag must contain exactly 64 hexadecimal characters when the image name ends in @sha256.'
+                            : 'Omit docker_registry_image_tag when docker_registry_image_name already contains a tag or digest.']],
+                    ], 422);
+                }
+                $image .= ':'.$tag;
             }
 
-            // Parse using DockerImageParser to normalize the image reference
-            $parser = new DockerImageParser;
-            $parser->parse($dockerImageString);
+            $parser = (new DockerImageParser)->parse($image);
 
             // Get normalized image name and tag
             $normalizedImageName = $parser->getFullImageNameWithoutTag();
