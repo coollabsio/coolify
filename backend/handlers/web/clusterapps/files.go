@@ -418,7 +418,7 @@ var WriteClusterFile = clusterFileAction(namedClusterFileFields(apiwrite.F("cont
 	if err != nil {
 		return nil, "", err
 	}
-	return nil, "Saved.", r.fs.Write(r.c, target, r.input.String("content"))
+	return nil, "Saved.", r.fs.Write(r.c, target, exactContent(r.page))
 })
 
 // UploadClusterFile is FileBrowserController::upload().

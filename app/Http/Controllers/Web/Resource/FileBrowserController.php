@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -242,8 +243,15 @@ class FileBrowserController extends Controller
             'content' => ['present', 'nullable', 'string'],
         ]);
 
-        return $this->run($request, function (ResourceFileBrowser $browser, array $containers, string $container, string $path, bool $useHelper) use ($request) {
-            $browser->filesystem($container, $useHelper)->write(ResourceFileBrowser::childPath($path, (string) $request->input('name')), (string) $request->input('content'));
+        // The JSON body as the browser sent it: TrimStrings and ConvertEmptyStringsToNull change $request->input().
+        $body = json_decode($request->getContent(), true);
+        $content = is_array($body) ? ($body['content'] ?? '') : (string) $request->input('content');
+        if (! is_string($content)) {
+            throw ValidationException::withMessages(['content' => 'This field must be a text.']);
+        }
+
+        return $this->run($request, function (ResourceFileBrowser $browser, array $containers, string $container, string $path, bool $useHelper) use ($request, $content) {
+            $browser->filesystem($container, $useHelper)->write(ResourceFileBrowser::childPath($path, (string) $request->input('name')), $content);
 
             return [$this->state($browser, $containers, $container, $path, $useHelper), 'Saved.'];
         });

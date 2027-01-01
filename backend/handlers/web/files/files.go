@@ -2,6 +2,7 @@
 package files
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -439,7 +440,15 @@ func writeFile(p *place) (*webauth.Response, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	return nil, "Saved.", p.system().Write(p, target, p.Input.String("content"), remote.ConfigFromEnv().StorageDir)
+	// The content as the browser sent it: the input has no spaces and line breaks at its ends.
+	var body struct {
+		Content string `json:"content"`
+	}
+	content := p.Input.String("content")
+	if raw, err := io.ReadAll(p.R.Body); err == nil && json.Unmarshal(raw, &body) == nil {
+		content = body.Content
+	}
+	return nil, "Saved.", p.system().Write(p, target, content, remote.ConfigFromEnv().StorageDir)
 }
 
 func uploadFile(p *place) (*webauth.Response, string, error) {
