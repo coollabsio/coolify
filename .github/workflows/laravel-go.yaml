@@ -145,10 +145,11 @@ jobs:
         uses: jdx/aube-action@v1.1.4 # https://github.com/jdx/aube-action
         with:
           version: 2.11.3 # as in test-suite.yaml and tests-pgsql.yaml
-      - name: Install the packages
+      - name: Install the packages and Chromium for the browser tests
         run: |
           node --version
           aube install --frozen-lockfile
+          aube exec -- playwright install --with-deps chromium
       - name: Check the Svelte and TypeScript types
         run: aube run --no-install check:svelte
       - name: Run the JavaScript tests

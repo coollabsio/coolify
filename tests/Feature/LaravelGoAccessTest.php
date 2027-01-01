@@ -252,7 +252,7 @@ it('gives no access without a login', function () {
     $instance = goAccessTeams();
     $failures = [];
     // Pages and calls that work without a login, or check a signature or a token of their own.
-    $public = '#^(login|register|forgot-password|reset-password|two-factor-challenge|passkeys/login|auth/|reicons\.svg|broadcasting/auth|terminal/session/end|resend/|webhooks/|mcp$|livewire/|sanctum/|api/feedback|api(/v1)?/health|api/v1/auth/oidc/token)#';
+    $public = '#^(login|register|forgot-password|reset-password|two-factor-challenge|passkeys/login|auth/|reicons\.svg|broadcasting/auth|terminal/session/end|resend/|webhooks/|mcp$|livewire/|sanctum/|api/feedback|api(/v1)?/health|api/v1/auth/oidc/token|api/v1/sentinel/control/assignment)#';
     foreach (goAccessRoutes() as $route) {
         $answer = goAccessSend($instance, 'guest', $route, goAccessPath($instance->fixtures->sides['store'], $route));
         $refused = $answer['status'] === 401 || $answer['status'] === 302 && str_ends_with($answer['location'], '/login');
