@@ -46,9 +46,11 @@ func RemoveAccess(u *apiwrite.Unit, user int64, reason, now string) (*RemovedAcc
 	if err := out.revoke(u, reason, `tokenable_id=$1`, user); err != nil {
 		return nil, err
 	}
-	// The root team is a personal team too, but it belongs to the instance.
+	// The root team is a personal team too, but it belongs to the instance. The first member of a personal team is the
+	// account that it was created for, so a co-owner does not remove the members of that team.
 	teams, err := apiwrite.Column[int64](u.Ctx, u.Tx, `SELECT teams.id FROM teams JOIN team_user ON team_user.team_id=teams.id WHERE team_user.user_id=$1 AND teams.personal_team
- AND teams.id<>0 AND team_user.role='owner'`, user)
+ AND teams.id<>0 AND team_user.role='owner'
+ AND NOT EXISTS(SELECT 1 FROM team_user earlier JOIN users ON users.id=earlier.user_id WHERE earlier.team_id=teams.id AND earlier.id<team_user.id)`, user)
 	if err != nil {
 		return nil, err
 	}
