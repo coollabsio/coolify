@@ -375,7 +375,7 @@ var importedKey = regexp.MustCompile(`(?i)^[A-Z_][A-Z0-9_]*\n?$`)
 // importVariables runs after the application is saved: an invalid value keeps the application.
 func (f *applicationForm) importVariables(app *apiwrite.Record) error {
 	names, values := []string{}, apiwrite.M()
-	if f.in.Boolean("envImported", false) && f.in.Text("flow") != "private-gitlab-app" && f.in.Text("flow") != "private-gitea-app" {
+	if f.in.Boolean("envImported", false) && f.in.Text("flow") != "private-gitea-app" {
 		switch sent := f.in.Get("envExampleVars").(type) {
 		case *apiwrite.Map:
 			values = sent
@@ -510,7 +510,7 @@ func (f *applicationForm) provider(provider string) error {
 		if err != nil {
 			return nil, nil, err
 		}
-		return f.ofApp(u, g, source, path, branch, false)
+		return f.ofApp(u, g, source, path, branch, provider == "gitlab")
 	})
 }
 

@@ -37,8 +37,8 @@ func newScan(c *webauth.Context, more ...apiwrite.FieldRules) (*scanTarget, erro
 		return nil, err
 	}
 	t := &scanTarget{c, c.Form(), p}
-	rules := append([]apiwrite.FieldRules{apiwrite.F("flow", "required|string|in:public,private-gh-app,private-deploy-key"), apiwrite.F("base_directory", "nullable|string|max:2048"),
-		apiwrite.F("repository_url", "nullable|string|max:2048"), apiwrite.F("git_branch", "nullable|string|max:2048"), apiwrite.F("github_app_id", "nullable|integer"),
+	rules := append([]apiwrite.FieldRules{apiwrite.F("flow", "required|string|in:public,private-gh-app,private-gitlab-app,private-deploy-key"), apiwrite.F("base_directory", "nullable|string|max:2048"),
+		apiwrite.F("repository_url", "nullable|string|max:2048"), apiwrite.F("git_branch", "nullable|string|max:2048"), apiwrite.F("github_app_id", "nullable|integer"), apiwrite.F("gitlab_app_id", "nullable|integer"),
 		apiwrite.F("owner", "nullable|string|max:255"), apiwrite.F("repository", "nullable|string|max:255"), apiwrite.F("private_key_id", "nullable|integer")}, more...)
 	if errs := t.in.Validate(nil, rules...); errs.Any() {
 		return nil, webauth.Errors(errs)
@@ -94,7 +94,8 @@ func teamKey(c *webauth.Context, u *apiwrite.Unit, id int64) (*models.PrivateKey
 // the source of a link.
 func (t *scanTarget) application(u *apiwrite.Unit) (app *apiwrite.Record, kind string, uuid any, err error) {
 	repository, branch := "", t.in.Text("git_branch")
-	var github, key *int64
+	var sourceID, key *int64
+	sourceKind := "github_app"
 	kind = "public"
 	switch t.in.Get("flow") {
 	case "public":
@@ -104,15 +105,22 @@ func (t *scanTarget) application(u *apiwrite.Unit) (app *apiwrite.Record, kind s
 		}
 		repository = at.Address
 		if at.Github != nil {
-			github = &at.Github.ID
+			sourceID = &at.Github.ID
 		}
-	case "private-gh-app":
-		repository = phpvalue.StrTrim(t.in.Text("owner")) + "/" + phpvalue.StrTrim(t.in.Text("repository"))
-		source, err := findSource(t.c, u, "github", apiwrite.Int(t.in.Get("github_app_id")))
+	case "private-gh-app", "private-gitlab-app":
+		provider := "github"
+		repository = phpvalue.StrTrim(t.in.Text("repository"))
+		if t.in.Get("flow") == "private-gitlab-app" {
+			provider = "gitlab"
+		} else {
+			repository = phpvalue.StrTrim(t.in.Text("owner")) + "/" + repository
+		}
+		source, err := findSource(t.c, u, provider, apiwrite.Int(t.in.Get(provider+"_app_id")))
 		if err != nil {
 			return nil, "", nil, err
 		}
-		github, kind, uuid = new(source.ID()), "github_app", source.UUID()
+		sourceKind = sourceKinds[provider]
+		sourceID, kind, uuid = new(source.ID()), sourceKind, source.UUID()
 	default:
 		at, err := createapplication.KeyRepository(u, t.in.Text("repository_url"))
 		if err != nil {
@@ -120,7 +128,7 @@ func (t *scanTarget) application(u *apiwrite.Unit) (app *apiwrite.Record, kind s
 		}
 		repository = at.Address
 		if at.Github != nil {
-			github = &at.Github.ID
+			sourceID = &at.Github.ID
 		}
 		if branch == "" {
 			branch = "main"
@@ -135,9 +143,9 @@ func (t *scanTarget) application(u *apiwrite.Unit) (app *apiwrite.Record, kind s
 	app.SetRaw("git_repository", repository)
 	app.SetRaw("git_branch", branch)
 	app.SetRaw("git_commit_sha", "HEAD")
-	if github != nil {
-		app.SetRaw("source_type", apiwrite.ModelOf("github_app").Class)
-		app.SetRaw("source_id", *github)
+	if sourceID != nil {
+		app.SetRaw("source_type", apiwrite.ModelOf(sourceKind).Class)
+		app.SetRaw("source_id", *sourceID)
 	}
 	if key != nil {
 		app.SetRaw("private_key_id", *key)
