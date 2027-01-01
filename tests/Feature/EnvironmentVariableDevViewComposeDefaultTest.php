@@ -1,7 +1,9 @@
 <?php
 
 use App\Livewire\Project\Shared\EnvironmentVariable\All;
+use App\Livewire\Project\Shared\EnvironmentVariable\Show;
 use App\Models\Application;
+use App\Models\ApplicationDeploymentQueue;
 use App\Models\EnvironmentVariable;
 use App\Models\InstanceSettings;
 use App\Models\Project;
@@ -9,6 +11,7 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -67,4 +70,42 @@ it('does not show compose defaults to a member', function () {
     session(['currentTeam' => $this->team]);
 
     expect(($this->devView)()->get('variables'))->not->toContain('Compose default');
+});
+
+it('keeps a null Compose variable null when saved without edits and reports no pending change', function () {
+    $this->actingAs($this->owner);
+    session(['currentTeam' => $this->team]);
+
+    $variable = $this->application->environment_variables()->where('key', 'BACKUP_KEEP')->firstOrFail();
+    $variable->update(['value' => null]);
+    $deployment = ApplicationDeploymentQueue::create([
+        'application_id' => (string) $this->application->id,
+        'deployment_uuid' => (string) Str::uuid(),
+        'status' => 'finished',
+        'commit' => 'HEAD',
+    ]);
+    $this->application->refresh()->markDeploymentConfigurationApplied($deployment);
+
+    $component = ($this->devView)();
+
+    expect($component->get('variables'))->toContain('BACKUP_KEEP=');
+
+    $component->call('submit')->assertNotDispatched('error');
+
+    expect($variable->fresh()->value)->toBeNull()
+        ->and($this->application->refresh()->isConfigurationChanged())->toBeFalse();
+});
+
+it('writes null over an empty Compose variable when the Compose default is used', function () {
+    $this->actingAs($this->owner);
+    session(['currentTeam' => $this->team]);
+
+    $variable = $this->application->environment_variables()->where('key', 'BACKUP_KEEP')->firstOrFail();
+    expect($variable->value)->toBe('');
+
+    Livewire::test(Show::class, ['env' => $variable, 'type' => 'application'])
+        ->call('useComposeDefault')
+        ->assertHasNoErrors();
+
+    expect($variable->fresh()->value)->toBeNull();
 });

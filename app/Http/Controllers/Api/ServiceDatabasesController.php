@@ -241,8 +241,8 @@ class ServiceDatabasesController extends Controller
                     new OA\Property(property: 'exclude_from_status', type: 'boolean'),
                     new OA\Property(property: 'is_log_drain_enabled', type: 'boolean'),
                     new OA\Property(property: 'is_public', type: 'boolean', description: 'Changing it starts or stops the database proxy, so it needs a token with the deploy permission.'),
-                    new OA\Property(property: 'public_port', type: 'integer', nullable: true, minimum: 1, maximum: 65535, description: 'A change while the database is public restarts the database proxy, so it needs a token with the deploy permission.'),
-                    new OA\Property(property: 'public_port_timeout', type: 'integer', nullable: true, minimum: 1, description: 'A change while the database is public restarts the database proxy, so it needs a token with the deploy permission.'),
+                    new OA\Property(property: 'public_port', type: 'integer', nullable: true, minimum: 1, maximum: 65535, description: 'Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.'),
+                    new OA\Property(property: 'public_port_timeout', type: 'integer', nullable: true, minimum: 1, description: 'Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.'),
                 ],
                 additionalProperties: false,
             )
@@ -251,7 +251,7 @@ class ServiceDatabasesController extends Controller
             new OA\Response(response: 200, description: 'Updated service database.', content: new OA\JsonContent(type: 'object')),
             new OA\Response(response: 400, ref: '#/components/responses/400'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
-            new OA\Response(response: 403, description: 'The token needs the deploy permission to change is_public, or public_port or public_port_timeout of a public database.'),
+            new OA\Response(response: 403, description: 'The token needs the deploy permission to change is_public or to change public_port or public_port_timeout of a public database.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),
         ]
@@ -319,10 +319,26 @@ class ServiceDatabasesController extends Controller
             ], 422);
         }
 
-        $proxyChange = $this->publicProxyChange($payload, $serviceDatabase);
-        $forbidden = $this->publicProxyForbiddenResponse($request, $proxyChange, $serviceDatabase);
-        if ($forbidden) {
-            return $forbidden;
+        $normalizeNullableInt = static fn ($value): ?int => $value === null || $value === '' ? null : (int) $value;
+        // The boolean rule also accepts 0, 1, "0", and "1".
+        $wasPublic = (bool) $serviceDatabase->is_public;
+        $isPublic = array_key_exists('is_public', $payload) ? (bool) $payload['is_public'] : $wasPublic;
+        // An explicit null clears the stored port, so it must not fall back to it here.
+        $publicPort = array_key_exists('public_port', $payload) ? $payload['public_port'] : $serviceDatabase->public_port;
+        $publicPortTimeout = array_key_exists('public_port_timeout', $payload) ? $payload['public_port_timeout'] : $serviceDatabase->public_port_timeout;
+        $publicStateChanged = $isPublic !== $wasPublic;
+        $publicProxySettingsChanged = $wasPublic && $isPublic
+            && ($normalizeNullableInt($publicPort) !== $normalizeNullableInt($serviceDatabase->public_port)
+                || $normalizeNullableInt($publicPortTimeout) !== $normalizeNullableInt($serviceDatabase->public_port_timeout));
+
+        if ($publicStateChanged || $publicProxySettingsChanged) {
+            $reason = $publicStateChanged
+                ? 'Making a database public or private starts or stops its proxy on the server, so it needs a token with the deploy permission.'
+                : 'Changing the public port or timeout of a public database restarts its proxy on the server, so it needs a token with the deploy permission.';
+            $forbidden = $this->deployAbilityForbiddenResponse($request, $reason);
+            if ($forbidden) {
+                return $forbidden;
+            }
         }
 
         $server = $serviceDatabase->service->destination->server;
@@ -333,9 +349,6 @@ class ServiceDatabasesController extends Controller
             ], 422);
         }
 
-        $isPublic = $payload['is_public'] ?? $serviceDatabase->is_public;
-        // An explicit null clears the stored port, so it must not fall back to it here.
-        $publicPort = array_key_exists('public_port', $payload) ? $payload['public_port'] : $serviceDatabase->public_port;
         // Older versions stored public databases without a port; only a change of public access is checked.
         $changesPublicAccess = array_key_exists('is_public', $payload) || array_key_exists('public_port', $payload);
         if ($changesPublicAccess && $isPublic && ! $publicPort) {
@@ -348,14 +361,17 @@ class ServiceDatabasesController extends Controller
             return response()->json(['message' => 'Public port already used by another database.'], 400);
         }
 
+        $shouldStartProxy = $isPublic && ($publicStateChanged || $publicProxySettingsChanged);
+        $shouldStopProxy = ! $isPublic && $wasPublic;
+
         $serviceDatabase->fill($payload);
         $serviceDatabase->save();
         $serviceDatabase->refresh();
         updateCompose($serviceDatabase);
 
-        if ($proxyChange === 'start') {
+        if ($shouldStartProxy) {
             StartDatabaseProxy::dispatch($serviceDatabase);
-        } elseif ($proxyChange === 'stop') {
+        } elseif ($shouldStopProxy) {
             StopDatabaseProxy::dispatch($serviceDatabase);
         }
 

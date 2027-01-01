@@ -9052,11 +9052,11 @@
                                     },
                                     "public_port": {
                                         "type": "integer",
-                                        "description": "Public port of the database (1024-65535). A change while the database is public restarts the database proxy, so it needs a token with the deploy permission."
+                                        "description": "Public port of the database (1024-65535). Changing it on a public database restarts the proxy, so it needs a token with the deploy permission."
                                     },
                                     "public_port_timeout": {
                                         "type": "integer",
-                                        "description": "Public port timeout in seconds (default: 3600). A change while the database is public restarts the database proxy, so it needs a token with the deploy permission."
+                                        "description": "Public port timeout in seconds (default: 3600). Changing it on a public database restarts the proxy, so it needs a token with the deploy permission."
                                     },
                                     "limits_memory": {
                                         "type": "string",
@@ -25600,7 +25600,7 @@
                                         "type": "boolean"
                                     },
                                     "public_port": {
-                                        "description": "A change while the database is public restarts the database proxy, so it needs a token with the deploy permission.",
+                                        "description": "Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.",
                                         "type": [
                                             "integer",
                                             "null"
@@ -25609,7 +25609,7 @@
                                         "minimum": 1
                                     },
                                     "public_port_timeout": {
-                                        "description": "A change while the database is public restarts the database proxy, so it needs a token with the deploy permission.",
+                                        "description": "Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.",
                                         "type": [
                                             "integer",
                                             "null"
@@ -25641,7 +25641,7 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "The token needs the deploy permission to change is_public, or public_port or public_port_timeout of a public database."
+                        "description": "The token needs the deploy permission to change is_public or to change public_port or public_port_timeout of a public database."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
