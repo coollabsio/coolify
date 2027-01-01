@@ -604,6 +604,27 @@ describe('POST /api/v1/servers/{uuid}/migrate', function () {
             ->assertJsonPath('migration.target_url', 'https://8.8.8.8');
     });
 
+    test('needs a token with the deploy permission', function (array $abilities, int $status) {
+        Queue::fake();
+        Http::fake(['*/api/v1/servers/import/check*' => Http::response(['message' => 'ok', 'checks' => []])]);
+        $token = $this->user->createToken('transfer-abilities', $abilities)->plainTextToken;
+
+        $this->withHeaders(transferHeaders($token))
+            ->postJson("/api/v1/servers/{$this->server->uuid}/migrate", [
+                'target_url' => 'https://8.8.8.8',
+                'target_token' => 'target-token',
+            ])
+            ->assertStatus($status);
+
+        $started = $status === 202;
+        Queue::assertPushed(MigrateServerToInstanceJob::class, $started ? 1 : 0);
+        expect(data_get($this->server->fresh()->server_metadata, 'migration.status'))->toBe($started ? 'running' : null);
+    })->with([
+        'without deploy' => [['write', 'read:sensitive'], 403],
+        'with deploy' => [['write', 'deploy', 'read:sensitive'], 202],
+        'root' => [['root'], 202],
+    ]);
+
     test('rejects a team admin, because a transfer sends every secret to the target', function () {
         Queue::fake();
         Http::fake(['*/api/v1/servers/import/check*' => Http::response(['message' => 'ok', 'checks' => []])]);
