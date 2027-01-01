@@ -5779,7 +5779,14 @@ class ApplicationsController extends Controller
                 }
             } else {
                 if ($request->has('mount_path')) {
-                    $storage->mount_path = $request->mount_path;
+                    try {
+                        $storage->mount_path = validateFileMountPath($request->mount_path, 'file storage path');
+                    } catch (\Exception $e) {
+                        return response()->json([
+                            'message' => 'Validation failed.',
+                            'errors' => ['mount_path' => [$e->getMessage()]],
+                        ], 422);
+                    }
                 }
                 if ($request->has('content')) {
                     $storage->content = $request->content;
