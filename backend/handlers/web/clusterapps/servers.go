@@ -199,7 +199,7 @@ func (p *page) replicaServerOptions(placements []nodescale.Placement) ([]inertia
 	if err != nil {
 		return nil, err
 	}
-	nodes, err := models.List[models.Node](p.unit.Ctx, "name", "node_cluster_id=$1 AND team_id=$2", cluster.ID, p.workload.TeamID)
+	nodes, err := models.ListOwned[models.Node](p.unit.Ctx, p.workload.TeamID, "name", "node_cluster_id=$2", cluster.ID)
 	if err != nil {
 		return nil, err
 	}

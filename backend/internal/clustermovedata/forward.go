@@ -186,8 +186,8 @@ func ForwardedHosts(ctx context.Context, s *apiwrite.Service, serverID int64) ([
 	if err != nil || server == nil {
 		return []string{}, err
 	}
-	moves, err := models.List[models.ClusterMove](ctx, "id",
-		"team_id=$1 AND forward_started_at IS NOT NULL AND forward_ended_at IS NULL", server.TeamID)
+	moves, err := models.ListOwned[models.ClusterMove](ctx, server.TeamID, "id",
+		"forward_started_at IS NOT NULL AND forward_ended_at IS NULL")
 	if err != nil {
 		return nil, err
 	}

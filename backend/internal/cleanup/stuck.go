@@ -81,8 +81,9 @@ func StuckResources(ctx context.Context, d *live.Deps) error {
 		each("services", trashed, deleteResource("Service")),
 		each("service_applications", trashed, erase("service_application")),
 		each("service_databases", trashed, erase("service_database")),
-		each("scheduled_tasks", `r.application_id IS NULL AND r.service_id IS NULL
+		each("scheduled_tasks", `r.application_id IS NULL AND r.service_id IS NULL AND r.node_workload_id IS NULL
  OR r.application_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.id = r.application_id AND a.deleted_at IS NULL)
+ OR r.node_workload_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM node_workloads w WHERE w.id = r.node_workload_id)
  OR r.service_id IS NOT NULL AND `+noService, erase("scheduled_task")),
 		each("scheduled_database_backups", `NOT (`+backupHasServer()+`)`, erase("scheduled_database_backup")),
 		each("applications", unplaced, deleteResource("Application")),
@@ -130,7 +131,7 @@ func erase(kind string) func(context.Context, *live.Deps, int64) error {
 // backupHasServer tells if ScheduledDatabaseBackup::server() finds a server for the schedule r. A class that Go does not
 // know makes PHP fail, so its schedule stays.
 func backupHasServer() string {
-	where, known := "false", `'App\Models\ServiceDatabase'`
+	where, known := "false", `'App\Models\ServiceDatabase', 'App\Models\NodeWorkload'`
 	for _, database := range databases {
 		known += `, 'App\Models\` + database.model + `'`
 		where += ` OR r.database_type = 'App\Models\` + database.model + `' AND EXISTS (SELECT 1 FROM ` + database.table + ` b
@@ -139,6 +140,7 @@ func backupHasServer() string {
 	where += ` OR r.database_type = 'App\Models\ServiceDatabase' AND EXISTS (SELECT 1 FROM service_databases b WHERE b.id = r.database_id AND b.deleted_at IS NULL
  AND CASE WHEN COALESCE(b.application_id, 0) <> 0 THEN EXISTS (SELECT 1 FROM applications a WHERE a.id = b.application_id AND a.deleted_at IS NULL AND ` + serverOf("a") + `)
  ELSE EXISTS (SELECT 1 FROM services a WHERE a.id = b.service_id AND a.deleted_at IS NULL AND ` + serverOf("a") + `) END)`
+	where += ` OR r.database_type = 'App\Models\NodeWorkload' AND EXISTS (SELECT 1 FROM node_workloads w WHERE w.id = r.database_id)`
 	return where + ` OR COALESCE(r.database_type, '') NOT IN ('', ` + known + `)`
 }
 

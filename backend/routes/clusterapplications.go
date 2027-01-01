@@ -2,6 +2,7 @@ package routes
 
 import (
 	"app/handlers/api/clusterapplications"
+	"app/handlers/api/clustermoves"
 	"app/handlers/api/nodes"
 	"app/internal/api"
 )
@@ -39,6 +40,12 @@ func clusterApplicationRoutes(r *api.Router) {
 	r.Write("POST /cluster-applications/{uuid}/start", nodes.InUse(clusterapplications.Deploy))
 	r.Write("POST /cluster-applications/{uuid}/stop", nodes.InUse(clusterapplications.Stop))
 	r.Write("POST /cluster-applications/{uuid}/restart", nodes.InUse(clusterapplications.Restart))
+	r.Write("POST /cluster-applications/{uuid}/move", nodes.InUse(clusterapplications.Move))
+	r.Write("POST /applications/{uuid}/move-to-cluster", nodes.Enabled(clustermoves.Application))
+	r.Write("POST /services/{uuid}/move-to-cluster", nodes.Enabled(clustermoves.Service))
+	r.Write("POST /databases/{uuid}/move-to-cluster", nodes.Enabled(clustermoves.Database))
+	r.Write("GET /cluster-moves/{uuid}", nodes.InUse(clustermoves.Show))
+	r.Write("POST /cluster-moves/{uuid}/move-back", nodes.InUse(clustermoves.MoveBack))
 	r.Write("GET /cluster-applications/{uuid}/deployments", nodes.InUse(clusterapplications.Deployments))
 	r.Write("GET /cluster-applications/{uuid}/builds", nodes.InUse(clusterapplications.Builds))
 	r.Write("GET /cluster-applications/{uuid}/builds/{build_uuid}", nodes.InUse(clusterapplications.Build))
@@ -110,6 +117,7 @@ func clusterApplicationRoutes(r *api.Router) {
 	r.Write("PATCH "+stacks, nodes.InUse(clusterapplications.UpdateStack))
 	r.Write("DELETE "+stacks, nodes.InUse(clusterapplications.DeleteStack))
 	r.Write("GET "+stacks+"/services", nodes.InUse(clusterapplications.StackServices))
+	r.Write("PATCH "+stacks+"/services/{service}", nodes.InUse(clusterapplications.UpdateServiceReplicas))
 	r.Write("GET "+stacks+"/deployments", nodes.InUse(clusterapplications.StackDeployments))
 	r.Write("POST "+stacks+"/deploy", nodes.InUse(clusterapplications.DeployStack))
 	r.Write("POST "+stacks+"/start", nodes.InUse(clusterapplications.DeployStack))

@@ -1,12 +1,14 @@
 package clusterapplications
 
 import (
+	"errors"
 	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/gitevents"
 	"app/internal/nodebuild"
+	"app/internal/noderuntime"
 	"app/internal/phpvalue"
 	"app/internal/workload"
 	"app/models"
@@ -20,11 +22,6 @@ var updateFields = []string{
 	"watch_paths", "is_git_submodules_enabled", "is_git_lfs_enabled", "is_git_shallow_clone_enabled", "replicas",
 	"selected_server_uuids", "git_repository", "git_commit_sha", "git_source", "git_source_uuid", "git_ssh_known_hosts", "git_branch", "build_pack",
 	"base_directory", "dockerfile_location", "publish_directory", "dockerfile",
-}
-
-var unsupportedUpdate = []string{
-	"custom_docker_run_options", "custom_labels", "is_gpu_enabled", "gpu_count", "gpu_device_ids",
-	"pre_deployment_command", "post_deployment_command", "deployment_command_timeout", "replicas", "selected_server_uuids",
 }
 
 var (
@@ -113,15 +110,6 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if !built && (hasAny(in, buildFields) || in.Has("git_branch")) {
 		return nil, apiwrite.FailMessage(422, "This application runs a Docker image. It has no Git or Dockerfile settings.")
 	}
-	if hasAny(in, unsupportedUpdate) {
-		errs := apiwrite.NewErrors()
-		for _, field := range unsupportedUpdate {
-			if in.Has(field) {
-				errs.Add(field, "This field is not available for cluster applications in this version of Coolify yet.")
-			}
-		}
-		return nil, apiwrite.Invalid(errs)
-	}
 	rules := []apiwrite.FieldRules{
 		apiwrite.F("name", "string"), apiwrite.F("description", "string|nullable"), apiwrite.F("internal_dns_name", "string"),
 		apiwrite.F("docker_registry_image_name", "string|nullable"), apiwrite.F("docker_registry_image_tag", "string|nullable"),
@@ -131,12 +119,16 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		apiwrite.F("watch_paths", "string|nullable"), apiwrite.F("is_git_submodules_enabled", "boolean"),
 		apiwrite.F("is_git_lfs_enabled", "boolean"), apiwrite.F("is_git_shallow_clone_enabled", "boolean"),
 		apiwrite.F("git_source", "in:public,github-app,gitlab-app,gitea-app,deploy-key"), apiwrite.F("git_source_uuid", "string|nullable"),
+		apiwrite.F("replicas", "integer|min:1|max:50"), apiwrite.F("selected_server_uuids", "array"), apiwrite.F("selected_server_uuids.*", "string"),
 	}
 	for _, field := range append([]string{"git_repository", "git_branch", "build_pack", "dockerfile"}, "git_commit_sha", "git_ssh_known_hosts", "base_directory", "dockerfile_location", "publish_directory") {
 		rules = append(rules, apiwrite.F(field, "string|nullable"))
 	}
 	if err := validate(in, updateFields, rules...); err != nil {
 		return nil, err
+	}
+	if hasAny(in, []string{"replicas", "selected_server_uuids"}) && !c.P.HasAbility("deploy") {
+		return nil, apiwrite.FailMessage(403, "Missing required permissions: deploy")
 	}
 	if hasAny(in, gitFields) || in.Has("git_branch") {
 		if err := updateGitSource(c, in, found); err != nil {
@@ -268,6 +260,24 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}); err != nil {
 			return nil, err
 		}
+	}
+	if hasAny(in, noderuntime.Fields) {
+		values := apiwrite.M()
+		for _, field := range noderuntime.Fields {
+			if in.Has(field) {
+				values.Set(field, in.Get(field))
+			}
+		}
+		if _, err := noderuntime.Update(c.Unit, found, values, &c.P.UserID); err != nil {
+			if invalid, ok := errors.AsType[*noderuntime.Invalid](err); ok {
+				return nil, apiwrite.Invalid(invalid.Errors)
+			}
+			return nil, err
+		}
+	}
+	// This starts deployments in transactions of its own, so it is the last change.
+	if _, err := ApplyApplicationReplicas(c, in, found); err != nil {
+		return nil, err
 	}
 	refreshed, err := models.First[models.NodeWorkload](c.Ctx, "", "id=$1", found.ID)
 	if err != nil {

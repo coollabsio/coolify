@@ -51,7 +51,7 @@ func routeAbilities(r *http.Request) []string {
 		switch {
 		case uri == "settings/email":
 			return []string{"write:sensitive"}
-		case is("servers/*/log-drains"), is("servers/*/sentinel"):
+		case is("servers/*/log-drains"), is("servers/*/sentinel"), is("cluster-stacks/*/services/*"):
 			return []string{"write", "deploy"}
 		}
 	case http.MethodPost:
@@ -62,10 +62,11 @@ func routeAbilities(r *http.Request) []string {
 			return []string{"read"}
 		case is("services/*/applications/*/logs"):
 			return []string{"read:sensitive"}
-		case is("config/revisions/*/approve"):
+		case is("config/revisions/*/approve"), is("applications/*/move-to-cluster"), is("services/*/move-to-cluster"), is("databases/*/move-to-cluster"):
 			return []string{"write", "deploy", "delete"}
 		case uri == "servers/import", is("servers/*/docker-cleanup/run"),
 			is("servers/*/registries"), is("servers/*/registries/*/check"),
+			is("cluster-applications/*/move"), is("cluster-moves/*/move-back"),
 			is("config/links/*/apply"), is("config/revisions/*/retry"),
 			is("applications/*/previews/*/approve"), is("*/*/storages/*/backups/run"),
 			is("cluster-applications/*/volume-backups/*/run"), is("cluster-databases/*/volume-backups/*/run"), is("cluster-stacks/*/volume-backups/*/run"), is("cluster-databases/*/backups/*/run"),

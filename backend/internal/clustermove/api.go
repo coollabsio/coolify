@@ -25,10 +25,10 @@ const (
 )
 
 // KeepDays is the number of days that the stopped v4 resource stays after a move.
-const KeepDays = 7
+const KeepDays = models.ClusterMoveKeepDays
 
 // MaxKeepDays is the most days that the v4 resource stays while the v4 proxy still forwards domains.
-const MaxKeepDays = 30
+const MaxKeepDays = models.ClusterMoveMaxKeepDays
 
 // DeleteWarningDays and CertificateWarningDays are the days before the delete and before the copied certificates
 // expire that the team gets a notification.

@@ -63,7 +63,7 @@ func clusterVolumeName(name string) string {
 // placementNodeID gives the Node where the workload was placed.
 func placementNodeID(u *apiwrite.Unit, workloadID int64) (int64, error) {
 	var node int64
-	err := u.Tx.QueryRowContext(u.Ctx, "SELECT node_id FROM node_workload_nodes WHERE node_workload_id=$1 ORDER BY id LIMIT 1", workloadID).Scan(&node)
+	err := u.Tx.QueryRowContext(u.Ctx, "SELECT node_id FROM node_workload_nodes WHERE node_workload_id=$1 ORDER BY node_id, instance LIMIT 1", workloadID).Scan(&node)
 	return node, err
 }
 

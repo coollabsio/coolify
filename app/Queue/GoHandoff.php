@@ -63,6 +63,7 @@ use App\Jobs\ApplyEnvironmentConfigJob;
 use App\Jobs\AutoUpgradeSentinelJob;
 use App\Jobs\CancelSupersededDeploymentJob;
 use App\Jobs\CheckAndStartSentinelJob;
+use App\Jobs\CheckClusterMoveForwardsJob;
 use App\Jobs\CheckDomainDnsJob;
 use App\Jobs\CheckForUpdatesJob;
 use App\Jobs\CheckHelperImageJob;
@@ -77,6 +78,7 @@ use App\Jobs\CleanupGithubRunnerJob;
 use App\Jobs\CleanupHelperContainersJob;
 use App\Jobs\CleanupInstanceStuffsJob;
 use App\Jobs\CleanupNodeImagesJob;
+use App\Jobs\CleanUpNodeWorkloadMoveJob;
 use App\Jobs\CleanupOrphanedPreviewContainersJob;
 use App\Jobs\CloseServerDataDirectoryJob;
 use App\Jobs\CommentConfigPlanJob;
@@ -96,8 +98,10 @@ use App\Jobs\DeployNodeStackJob;
 use App\Jobs\DeployNodeWorkloadJob;
 use App\Jobs\DeployRailpackWorkloadJob;
 use App\Jobs\DeregisterGithubRunnerJob;
+use App\Jobs\DistributeFluxTrustBundleJob;
 use App\Jobs\DockerCleanupJob;
 use App\Jobs\EndRedisSessionsJob;
+use App\Jobs\FailOverNodeJob;
 use App\Jobs\FinalizeResourceMigrationJob;
 use App\Jobs\GithubAppPermissionJob;
 use App\Jobs\HostPathCloneJob;
@@ -108,6 +112,8 @@ use App\Jobs\ImportNodeDatabaseJob;
 use App\Jobs\InspectNodeClusterNetworksJob;
 use App\Jobs\ManageNodeWorkloadJob;
 use App\Jobs\MigrateServerToInstanceJob;
+use App\Jobs\MoveNodeWorkloadJob;
+use App\Jobs\MoveV4ResourceToClusterJob;
 use App\Jobs\NotifyNodeHealthJob;
 use App\Jobs\NotifyNodeWorkloadStoppedJob;
 use App\Jobs\NotifyResourceStoppedJob;
@@ -121,6 +127,7 @@ use App\Jobs\ProvisionGithubRunnerJob;
 use App\Jobs\PullChangelog;
 use App\Jobs\PullSentinelReportJob;
 use App\Jobs\PullTemplatesFromCDN;
+use App\Jobs\PurgeMovedV4ResourcesJob;
 use App\Jobs\PushServerUpdateJob;
 use App\Jobs\ReconcileGithubRunnersJob;
 use App\Jobs\ReconcileNodeClusterNetworkJob;
@@ -136,6 +143,7 @@ use App\Jobs\ReleaseManagedDnsRecordsJob;
 use App\Jobs\ReleaseRemovedDnsHostnamesJob;
 use App\Jobs\RemoveClosedNodePreviewsJob;
 use App\Jobs\RemoveContainerJob;
+use App\Jobs\RemoveNodeWorkloadReplicaJob;
 use App\Jobs\RemoveRotatedAuthorizedKeyJob;
 use App\Jobs\RenewNodeDatabaseSslCertificatesJob;
 use App\Jobs\RenewTraefikCertificateJob;
@@ -143,6 +151,7 @@ use App\Jobs\RestartProxyJob;
 use App\Jobs\RestoreNodeDatabaseJob;
 use App\Jobs\RevalidateUnusableS3StoragesJob;
 use App\Jobs\RotatePrivateKeyJob;
+use App\Jobs\RunNodePostDeploymentCommandJob;
 use App\Jobs\ScanHostPackagesJob;
 use App\Jobs\ScanResourceImagesJob;
 use App\Jobs\ScheduledJobManager;
@@ -169,6 +178,7 @@ use App\Jobs\StripeProcessJob;
 use App\Jobs\SubscriptionCheckoutReminderJob;
 use App\Jobs\SubscriptionInvoiceFailedJob;
 use App\Jobs\SyncGithubDeploymentJob;
+use App\Jobs\SyncNodeClusterDnsRecordsJob;
 use App\Jobs\SyncNodeWorkloadSetJob;
 use App\Jobs\UpdateCoolifyJob;
 use App\Jobs\UpdateNodePreviewCommentJob;
@@ -201,8 +211,10 @@ use App\Notifications\ImageScan\VulnerabilityDigest;
 use App\Notifications\Internal\GeneralNotification;
 use App\Notifications\Node\ClusterDeploymentFailed;
 use App\Notifications\Node\ClusterDeploymentSuccess;
+use App\Notifications\Node\ClusterMoveDnsPending;
 use App\Notifications\Node\ClusterNetworkRecovered;
 use App\Notifications\Node\ClusterNetworkUnhealthy;
+use App\Notifications\Node\Failover as NodeFailover;
 use App\Notifications\Node\Reachable as NodeReachable;
 use App\Notifications\Node\Unreachable as NodeUnreachable;
 use App\Notifications\ProjectConfig\ConfigApplyFailed;
@@ -358,6 +370,18 @@ final class GoHandoff
         UpdateNodePreviewCommentJob::class,
         DeleteNodePreviewCommentJob::class,
         RemoveClosedNodePreviewsJob::class,
+        CheckClusterMoveForwardsJob::class,
+        CleanUpNodeWorkloadMoveJob::class,
+        DistributeFluxTrustBundleJob::class,
+        FailOverNodeJob::class,
+        MoveNodeWorkloadJob::class,
+        MoveV4ResourceToClusterJob::class,
+        PurgeMovedV4ResourcesJob::class,
+        RemoveNodeWorkloadReplicaJob::class,
+        RunNodePostDeploymentCommandJob::class,
+        SyncNodeClusterDnsRecordsJob::class,
+        NodeFailover::class,
+        ClusterMoveDnsPending::class,
         ReleaseManagedDnsRecordsJob::class,
         ReleaseRemovedDnsHostnamesJob::class,
         DnsRecordConfigurationFinished::class,

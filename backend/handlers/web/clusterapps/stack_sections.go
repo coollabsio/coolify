@@ -12,6 +12,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/nodebackup"
 	"app/internal/nodebuild"
+	"app/internal/nodefailover"
 	"app/internal/nodenetwork"
 	"app/internal/nodestack"
 	"app/internal/phptime"
@@ -210,6 +211,10 @@ func (p *stackPage) general() (inertia.Props, error) {
 			"path", "/"+strings.TrimLeft(strings.Trim(phpvalue.OrEmpty(s.BaseDirectory), "/")+phpvalue.OrEmpty(s.ComposeLocation), "/"),
 			"commit", phpvalue.OrNil(phpvalue.OrEmpty(s.CommitSha)), "options", options)
 	}
+	var failover any
+	if nodefailover.Enabled {
+		failover = p.stack.IsFailoverEnabled
+	}
 	rows := []inertia.Props{}
 	for _, service := range services {
 		rows = append(rows, service.pick("uuid", "service", "title", "isDatabase", "image", "build", "placementLabels", "running", "statusType", "waitsFor",
@@ -217,7 +222,7 @@ func (p *stackPage) general() (inertia.Props, error) {
 	}
 	at := func(name string) string { return p.link("project.cluster-stack.general." + name) }
 	return inertia.P("pollInterval", pollStackPage, "canUpdate", update, "canDeploy", deploy, "name", p.stack.Name, "composeRaw", source, "git", git,
-		"composeChanges", p.composeChanges(), "isFailoverEnabled", nil, "services", rows,
+		"composeChanges", p.composeChanges(), "isFailoverEnabled", failover, "services", rows,
 		"urls", inertia.P("name", at("name"), "compose", at("compose"), "gitOptions", at("git-options"), "failover", at("failover"), "restartService", at("restart-service"))), nil
 }
 

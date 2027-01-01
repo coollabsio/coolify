@@ -78,7 +78,7 @@ func Props(place *webplace.Place) (any, error) {
 }
 
 func clusterOptions(u *apiwrite.Unit, team int64) ([]inertia.Props, error) {
-	clusters, err := models.List[models.NodeCluster](u.Ctx, "name", "team_id=$1", team)
+	clusters, err := models.ListOwned[models.NodeCluster](u.Ctx, team, "name", "true")
 	if err != nil {
 		return nil, err
 	}
@@ -325,7 +325,7 @@ func (f *Frame) selectValues(in apiwrite.Input) string {
 	clusterID := in.Text("clusterId")
 	environmentID := in.Text("environmentId")
 	nodeID := in.Text("nodeId")
-	clusters, err := models.List[models.NodeCluster](f.Unit.Ctx, "name", "team_id=$1", team)
+	clusters, err := models.ListOwned[models.NodeCluster](f.Unit.Ctx, team, "name", "true")
 	if err != nil {
 		f.formErr = err
 		return ""
@@ -339,8 +339,7 @@ func (f *Frame) selectValues(in apiwrite.Input) string {
 	if f.Cluster == nil {
 		return "Select a cluster of the team."
 	}
-	environment, err := models.First[models.Environment](f.Unit.Ctx, "",
-		"id=$1 AND project_id IN (SELECT id FROM projects WHERE team_id=$2)", apiwrite.Int(environmentID), team)
+	environment, err := models.FirstOwned[models.Environment](f.Unit.Ctx, team, "", "id=$2", apiwrite.Int(environmentID))
 	if err != nil {
 		f.formErr = err
 		return ""

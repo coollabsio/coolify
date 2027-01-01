@@ -54,8 +54,8 @@ func Move(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, apiwrite.FailMessage(404, "Not found.")
 	}
 
-	target, err := models.First[models.Node](c.Ctx, "",
-		"uuid=$1 AND team_id=$2 AND node_cluster_id=$3", in.Text("target_server_uuid"), found.TeamID, *source.NodeClusterID)
+	target, err := models.FirstOwned[models.Node](c.Ctx, found.TeamID, "",
+		"uuid=$2 AND node_cluster_id=$3", in.Text("target_server_uuid"), *source.NodeClusterID)
 	if err != nil {
 		return nil, err
 	}

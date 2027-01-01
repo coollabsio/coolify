@@ -627,9 +627,7 @@ func StopForwarding(ctx context.Context, s *apiwrite.Service, move *models.Clust
 }
 
 // HasActiveForward tells whether the v4 proxy forwards the domains of the move.
-func HasActiveForward(move *models.ClusterMove) bool {
-	return move != nil && move.ForwardStartedAt != nil && move.ForwardEndedAt == nil
-}
+func HasActiveForward(move *models.ClusterMove) bool { return move != nil && move.HasActiveForward() }
 
 // CanMoveBack tells whether a move can go back: it completed and the v4 resource still exists.
 func CanMoveBack(ctx context.Context, u *apiwrite.Unit, move *models.ClusterMove) (bool, error) {
@@ -645,22 +643,10 @@ func CanMoveBack(ctx context.Context, u *apiwrite.Unit, move *models.ClusterMove
 
 // DeletesAt is ClusterMove::deletesAt(): when Coolify deletes the v4 resource.
 func DeletesAt(move *models.ClusterMove) *time.Time {
-	if move == nil || move.Status != Completed || move.PurgeAfter == nil {
+	if move == nil {
 		return nil
 	}
-	if !HasActiveForward(move) {
-		return move.PurgeAfter
-	}
-	completed := move.CompletedAt
-	if completed == nil {
-		purge := move.PurgeAfter.AddDate(0, 0, -KeepDays)
-		completed = &purge
-	}
-	max := completed.AddDate(0, 0, MaxKeepDays)
-	if max.After(*move.PurgeAfter) {
-		return &max
-	}
-	return move.PurgeAfter
+	return move.DeletesAt()
 }
 
 // stopV4 pauses the scheduled work and stops the v4 containers.

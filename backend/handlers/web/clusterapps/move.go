@@ -138,7 +138,7 @@ func containsString(list []string, value string) bool {
 }
 
 func moveProjects(f *frame, team int64) ([]inertia.Props, error) {
-	projects, err := models.List[models.Project](f.unit.Ctx, "LOWER(name)", "team_id=$1", team)
+	projects, err := models.ListOwned[models.Project](f.unit.Ctx, team, "LOWER(name)", "true")
 	if err != nil {
 		return nil, err
 	}
@@ -258,8 +258,7 @@ func moveTargetEnvironment(u *apiwrite.Unit, team, id int64) (*models.Environmen
 	if id == 0 {
 		return nil, nil
 	}
-	return models.First[models.Environment](u.Ctx, "",
-		"id=$1 AND project_id IN (SELECT id FROM projects WHERE team_id=$2)", id, team)
+	return models.FirstOwned[models.Environment](u.Ctx, team, "", "id=$2", id)
 }
 
 func moveResourceToEnvironment(u *apiwrite.Unit, workloadRow *models.NodeWorkload, stack *models.NodeStack, project *models.Project, environment *models.Environment) error {

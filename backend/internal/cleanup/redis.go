@@ -11,6 +11,7 @@ import (
 
 	"app/internal/live"
 	"app/internal/phpvalue"
+	"app/models"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -60,7 +61,28 @@ func RedisWith(ctx context.Context, d *live.Deps, o RedisOptions) (deleted int, 
 	if err == nil && (o.ClearLocks || o.Restart) {
 		err = store.failStuckJobs(ctx, d.Now(), o.Restart)
 	}
+	if err == nil && o.Restart && !o.DryRun {
+		err = releaseClusterLocks(ctx, d)
+	}
 	return store.deleted, err
+}
+
+// releaseClusterLocks ends the locks of the network runs and Sentinel upgrades of each cluster. A restart ends every
+// process, but these locks live up to six hours, and until then no network revision applies and no upgrade starts.
+func releaseClusterLocks(ctx context.Context, d *live.Deps) error {
+	clusters, err := models.Pluck[models.NodeCluster, int64](d.Write.Context(ctx), "id", "id", "true")
+	if err != nil {
+		return err
+	}
+	for _, id := range clusters {
+		number := strconv.FormatInt(id, 10)
+		for _, key := range []string{"node-cluster-network:" + number, `laravel_unique_job:App\Jobs\UpgradeClusterSentinelJob:` + number} {
+			if err := d.Queue.Redis.Del(ctx, d.CachePrefix+key).Err(); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // horizon is the Redis connection of Horizon. Its keys have no prefix here.

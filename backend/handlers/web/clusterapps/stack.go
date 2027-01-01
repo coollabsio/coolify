@@ -40,18 +40,19 @@ type stackPage struct {
 }
 
 var stackSections = map[string]section[*stackPage]{
-	stackShowRoute:           {"General", "ClusterStackGeneral", (*stackPage).general},
-	stackDomainsRoute:        {"Domains", "ClusterStackDomains", (*stackPage).domains},
-	stackEnvRoute:            {"Environment Variables", "ClusterEnvironmentVariables", (*stackPage).environmentVariables},
-	stackStoragesRoute:       {"Persistent Storage", "ClusterStackStorages", (*stackPage).storages},
-	stackLogsRoute:           {"Runtime Logs", "ClusterLogs", (*stackPage).logs},
-	stackTerminalRoute:       {"Terminal", "ClusterTerminal", (*stackPage).terminal},
-	stackDeploymentsRoute:    {"Deployment Logs", "ClusterStackDeployments", (*stackPage).deployments},
-	stackWebhooksRoute:       {"Webhooks", "ClusterStackWebhooks", (*stackPage).webhooks},
-	stackBackupsRoute:        {"Backups", "ClusterStackBackups", (*stackPage).backups},
-	scheduledStackTasksRoute: {"Scheduled Tasks", "ClusterStackScheduledTasks", (*stackPage).scheduledTasks},
-	tagStackRoute:            {"Tags", "Tags", (*stackPage).tags},
-	stackDangerRoute:         {"Danger Zone", "ClusterDanger", (*stackPage).danger},
+	stackShowRoute:               {"General", "ClusterStackGeneral", (*stackPage).general},
+	stackDomainsRoute:            {"Domains", "ClusterStackDomains", (*stackPage).domains},
+	stackEnvRoute:                {"Environment Variables", "ClusterEnvironmentVariables", (*stackPage).environmentVariables},
+	stackStoragesRoute:           {"Persistent Storage", "ClusterStackStorages", (*stackPage).storages},
+	stackLogsRoute:               {"Runtime Logs", "ClusterLogs", (*stackPage).logs},
+	stackTerminalRoute:           {"Terminal", "ClusterTerminal", (*stackPage).terminal},
+	stackDeploymentsRoute:        {"Deployment Logs", "ClusterStackDeployments", (*stackPage).deployments},
+	stackWebhooksRoute:           {"Webhooks", "ClusterStackWebhooks", (*stackPage).webhooks},
+	stackBackupsRoute:            {"Backups", "ClusterStackBackups", (*stackPage).backups},
+	scheduledStackTasksRoute:     {"Scheduled Tasks", "ClusterStackScheduledTasks", (*stackPage).scheduledTasks},
+	stackResourceOperationsRoute: {"Resource Operations", "ClusterResourceOperations", (*stackPage).operations},
+	tagStackRoute:                {"Tags", "Tags", (*stackPage).tags},
+	stackDangerRoute:             {"Danger Zone", "ClusterDanger", (*stackPage).danger},
 }
 
 // openStack loads the stack from the teams of the user. It answers 404 for a stack that the user cannot see.
@@ -236,7 +237,7 @@ func (p *stackPage) menu(active string) (inertia.Props, error) {
 			item(stackWebhooksRoute, "Webhooks", "webhook"),
 			item(stackBackupsRoute, "Backups", "database"),
 		}),
-		inertia.P("group", "Operations", "items", []inertia.Props{item(tagStackRoute, "Tags", "tags")}),
+		inertia.P("group", "Operations", "items", []inertia.Props{item(stackResourceOperationsRoute, "Resource Operations", "server-update"), item(tagStackRoute, "Tags", "tags")}),
 	}
 	if deletes {
 		groups = append(groups, inertia.P("group", "Danger Zone", "items", []inertia.Props{item(stackDangerRoute, "Danger Zone", "danger")}))

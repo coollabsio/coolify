@@ -136,12 +136,12 @@ func clusterOf(ctx context.Context, s *apiwrite.Service, move *models.ClusterMov
 
 func workloadsOf(ctx context.Context, s *apiwrite.Service, move *models.ClusterMove) ([]*models.NodeWorkload, error) {
 	if move.NodeStackID != nil {
-		return models.List[models.NodeWorkload](readCtx(s, ctx), "id", "team_id=$1 AND node_stack_id=$2", move.TeamID, *move.NodeStackID)
+		return models.ListOwned[models.NodeWorkload](readCtx(s, ctx), move.TeamID, "id", "node_stack_id=$2", *move.NodeStackID)
 	}
 	if move.NodeWorkloadID == nil {
 		return nil, nil
 	}
-	return models.List[models.NodeWorkload](readCtx(s, ctx), "id", "team_id=$1 AND id=$2", move.TeamID, *move.NodeWorkloadID)
+	return models.ListOwned[models.NodeWorkload](readCtx(s, ctx), move.TeamID, "id", "id=$2", *move.NodeWorkloadID)
 }
 
 func validForwardPath(path string) bool {

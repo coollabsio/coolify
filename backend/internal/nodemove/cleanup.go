@@ -481,8 +481,7 @@ func loadGroup(ctx context.Context, s *apiwrite.Service, operation *models.NodeO
 func loadTarget(ctx context.Context, s *apiwrite.Service, operation *models.NodeOperation, source *models.Node) (*models.Node, error) {
 	var target *models.Node
 	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
-		found, err := models.First[models.Node](u.Ctx, "", "uuid=$1 AND team_id=$2",
-			apiwrite.String(requestOf(operation).Get("target_node_uuid")), source.TeamID)
+		found, err := models.FirstOwned[models.Node](u.Ctx, source.TeamID, "", "uuid=$2", apiwrite.String(requestOf(operation).Get("target_node_uuid")))
 		target = found
 		return err
 	})
@@ -518,7 +517,7 @@ func volumeIDsByUUID(ctx context.Context, s *apiwrite.Service, team int64, uuids
 	var ids []int64
 	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
 		var err error
-		ids, err = models.Pluck[models.NodeVolume, int64](u.Ctx, "id", "id", "team_id=$1 AND uuid=ANY($2)", team, uuids)
+		ids, err = models.PluckOwned[models.NodeVolume, int64](u.Ctx, team, "id", "id", "uuid=ANY($2)", uuids)
 		return err
 	})
 	return ids, err

@@ -27,7 +27,7 @@ func targetForFailover(ctx context.Context, s *apiwrite.Service, source *models.
 	if cluster == nil {
 		return nil, refusal("The cluster has no workload server that can accept a deployment.")
 	}
-	nodes, err := models.List[models.Node](dbCtx, "id", "node_cluster_id=$1 AND team_id=$2 AND is_usable", cluster.ID, source.TeamID)
+	nodes, err := models.ListOwned[models.Node](dbCtx, source.TeamID, "id", "node_cluster_id=$2 AND is_usable", cluster.ID)
 	if err != nil {
 		return nil, err
 	}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"slices"
 	"time"
 
 	"app/internal/apiwrite"
@@ -486,7 +488,7 @@ func PurgeMoved(ctx context.Context, d *live.Deps) error {
 	for _, id := range ids {
 		if err := purgeOne(ctx, d, id); err != nil {
 			// A failure of one move does not stop the others.
-			continue
+			log.Printf("clustermove: cannot delete the moved v4 resource of move %d: %v", id, err)
 		}
 	}
 	return nil
@@ -512,8 +514,7 @@ func purgeOne(ctx context.Context, d *live.Deps, moveID int64) error {
 	if err := clustermovedata.EndForward(ctx, s, move, "the v4 resource is deleted."); err != nil {
 		return err
 	}
-	var sourceExists bool
-	err = s.InTx(ctx, func(u *apiwrite.Unit) error {
+	return s.InTx(ctx, func(u *apiwrite.Unit) error {
 		fresh, err := models.Lock[models.ClusterMove](u.Ctx, moveID)
 		if err != nil || fresh == nil || fresh.Status != Completed {
 			return cmpOr(err, errors.New("the move changed"))
@@ -523,7 +524,6 @@ func purgeOne(ctx context.Context, d *live.Deps, moveID int64) error {
 			return err
 		}
 		if source != nil && source.Raw("deleted_at") == nil {
-			sourceExists = true
 			if err := u.Delete(source); err != nil {
 				return err
 			}
@@ -533,51 +533,57 @@ func purgeOne(ctx context.Context, d *live.Deps, moveID int64) error {
 				"dockerCleanup": true, "deleteBackups": false,
 			}})
 		}
-		if err := models.Update(u.Ctx, fresh, apiwrite.M("status", Purged)); err != nil {
-			return err
-		}
-		stamp := u.Now().Format("15:04:05")
-		text := ""
-		if fresh.Log != nil {
-			text = *fresh.Log
-		}
-		if text != "" {
-			text += "\n"
-		}
-		text += stamp + " Deleted the v4 resource and its volumes."
-		return models.Update(u.Ctx, fresh, apiwrite.M("log", text))
+		return models.Update(u.Ctx, fresh, apiwrite.M("status", Purged, "log", withLogLine(fresh, u.Now(), "Deleted the v4 resource and its volumes.")))
 	})
-	if err == nil && !sourceExists {
-		return AddLog(ctx, s, moveID, "Deleted the v4 resource and its volumes.")
-	}
-	return err
 }
 
 func notifyWhileForwarding(ctx context.Context, s *apiwrite.Service, move *models.ClusterMove, deletesAt *time.Time, now time.Time) error {
-	changed := apiwrite.M()
-	logLines := []string{}
-	if move.DeletePostponedAt == nil && move.PurgeAfter != nil && !move.PurgeAfter.After(now) {
-		changed.Set("delete_postponed_at", now)
-		stamp := deletesAt.Format("2006-01-02 15:04:05")
-		logLines = append(logLines, fmt.Sprintf("The v4 proxy still forwards the domains, so Coolify keeps the v4 resource until DNS points to the cluster, at the latest until %s. Click Stop forwarding when DNS is changed.", stamp))
-	}
-	if move.DeleteWarnedAt == nil && !deletesAt.After(now.AddDate(0, 0, DeleteWarningDays)) {
-		changed.Set("delete_warned_at", now)
-	}
-	if move.CertificateWarnedAt == nil && move.CertificatesExpireAt != nil && !move.CertificatesExpireAt.After(now.AddDate(0, 0, CertificateWarningDays)) {
-		changed.Set("certificate_warned_at", now)
-	}
-	if changed.Len() == 0 {
-		return nil
-	}
-	if _, err := UpdateMoveFields(ctx, s, move.ID, changed); err != nil {
+	routes, err := clustermovedata.Routes(ctx, s, move)
+	if err != nil {
 		return err
 	}
-	for _, line := range logLines {
-		if err := AddLog(ctx, s, move.ID, line); err != nil {
-			return err
+	hosts := []string{}
+	for _, route := range routes {
+		if !slices.Contains(hosts, route.Host) {
+			hosts = append(hosts, route.Host)
 		}
 	}
-	// The notification of the DNS wait needs the notification class of the PHP application.
-	return nil
+	postponed := move.DeletePostponedAt == nil && move.PurgeAfter != nil && !move.PurgeAfter.After(now)
+	return s.InTx(ctx, func(u *apiwrite.Unit) error {
+		fresh, err := models.Lock[models.ClusterMove](u.Ctx, move.ID)
+		if err != nil || fresh == nil || fresh.Status != Completed {
+			return err
+		}
+		changed := apiwrite.M()
+		mark := func(column, kind string, due bool) {
+			if !due {
+				return
+			}
+			changed.Set(column, now)
+			u.Dispatch(handoff.Job{Class: `App\Notifications\Node\ClusterMoveDnsPending`, Args: handoff.Args{
+				"notifiable": handoff.Model("Team", fresh.TeamID), "move": handoff.Model("ClusterMove", fresh.ID), "kind": kind, "hosts": hosts,
+			}})
+		}
+		postponed = fresh.DeletePostponedAt == nil && postponed
+		mark("delete_postponed_at", "delete_postponed", postponed)
+		mark("delete_warned_at", "delete_soon", fresh.DeleteWarnedAt == nil && !deletesAt.After(now.AddDate(0, 0, DeleteWarningDays)))
+		mark("certificate_warned_at", "certificates_expire", fresh.CertificateWarnedAt == nil && fresh.CertificatesExpireAt != nil &&
+			!fresh.CertificatesExpireAt.After(now.AddDate(0, 0, CertificateWarningDays)))
+		if postponed {
+			changed.Set("log", withLogLine(fresh, u.Now(), "The v4 proxy still forwards the domains, so Coolify keeps the v4 resource until DNS points to the cluster, at the latest until "+
+				deletesAt.Format("2006-01-02 15:04:05")+". Click Stop forwarding when DNS is changed."))
+		}
+		if changed.Len() == 0 {
+			return nil
+		}
+		return models.Update(u.Ctx, fresh, changed)
+	})
+}
+
+func withLogLine(move *models.ClusterMove, now time.Time, line string) string {
+	line = now.Format("15:04:05") + " " + line
+	if move.Log == nil || *move.Log == "" {
+		return line
+	}
+	return *move.Log + "\n" + line
 }

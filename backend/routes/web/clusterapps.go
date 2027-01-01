@@ -51,9 +51,18 @@ func webClusterApplicationRoutes(app *webauth.App) {
 	app.Handle("project.cluster-application.general.init-scripts.add", clusterapps.AddDatabaseInitScript)
 	app.Handle("project.cluster-application.general.init-scripts.save", clusterapps.SaveDatabaseInitScript)
 	app.Handle("project.cluster-application.general.init-scripts.delete", clusterapps.DeleteDatabaseInitScript)
+	app.Handle("project.cluster-application.general.runtime-options", clusterapps.SaveRuntimeOptions)
+	app.HandleSlow("project.cluster-application.servers", clusterapps.Show)                  // It asks the registry for the architectures of the image.
+	app.HandleSlow("project.cluster-application.servers.replicas", clusterapps.SaveReplicas) // It asks the registry for the image.
+	app.Handle("project.cluster-application.servers.load-balancer", clusterapps.SaveLoadBalancer)
+	app.Handle("project.cluster-application.servers.failover", clusterapps.SaveFailover)
+	app.Handle("project.cluster-application.resource-operations", clusterapps.Show)
+	app.Handle("project.cluster-application.resource-operations.clone", clusterapps.CloneResource)
+	app.Handle("project.cluster-application.resource-operations.move", clusterapps.MoveResource)
 	app.Handle("project.cluster-application.git-source", clusterapps.Show)
 	app.HandleSlow("project.cluster-application.git-source.save", clusterapps.SaveGitSource) // It reads the repository.
-	app.Handle("project.cluster-application.domains", clusterapps.Show)
+	app.HandleSlow("project.cluster-application.domains", clusterapps.Show)                  // It asks the name servers of the domains.
+	app.HandleSlow("project.cluster-application.domains.dns-records", clusterapps.CreateDNSRecords)
 	app.Handle("project.cluster-application.domains.add", clusterapps.AddDomain)
 	app.Handle("project.cluster-application.domains.update", clusterapps.UpdateDomain)
 	app.Handle("project.cluster-application.domains.remove", clusterapps.RemoveDomain)
@@ -144,10 +153,13 @@ func webClusterApplicationRoutes(app *webauth.App) {
 	app.Handle("project.cluster-application.tags.attach", clusterapps.AttachTag)
 	app.Handle("project.cluster-application.tags.detach", clusterapps.DetachTag)
 
-	for _, page := range []string{"show", "domains", "environment-variables", "storages", "backups", "logs", "webhooks", "deployments", "scheduled-tasks", "tags", "danger"} {
+	for _, page := range []string{"show", "domains", "environment-variables", "storages", "backups", "logs", "webhooks", "deployments", "scheduled-tasks", "resource-operations", "tags", "danger"} {
 		app.Handle("project.cluster-stack."+page, clusterapps.ShowStack)
 	}
 	app.Handle("project.cluster-stack.general.name", clusterapps.SaveStackName)
+	app.Handle("project.cluster-stack.general.failover", clusterapps.SaveStackFailover)
+	app.HandleSlow("project.cluster-stack.resource-operations.clone", clusterapps.CloneStack)
+	app.Handle("project.cluster-stack.resource-operations.move", clusterapps.MoveStack)
 	app.HandleSlow("project.cluster-stack.general.compose", clusterapps.SaveStackCompose) // It asks the registry for the images.
 	app.Handle("project.cluster-stack.general.git-options", clusterapps.SaveStackGitOptions)
 	app.Handle("project.cluster-stack.general.restart-service", clusterapps.RestartStackService)

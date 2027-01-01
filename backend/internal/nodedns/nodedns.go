@@ -106,7 +106,7 @@ func validHost(host string) bool {
 
 func (s *state) clusterOf(workload *models.NodeWorkload) (*models.NodeCluster, error) {
 	rows, err := models.Select[int64](s.u.Ctx, `SELECT n.node_cluster_id FROM node_workload_nodes p JOIN nodes n ON n.id=p.node_id
- WHERE p.node_workload_id=$1 AND n.node_cluster_id IS NOT NULL ORDER BY p.id LIMIT 1`, workload.ID)
+ WHERE p.node_workload_id=$1 AND n.node_cluster_id IS NOT NULL ORDER BY p.node_id, p.instance LIMIT 1`, workload.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +183,7 @@ func appendUnique(list []string, more ...string) []string {
 
 // clusterIngressAddresses is NodeWorkloadDnsRecords::clusterIngressAddresses().
 func (s *state) clusterIngressAddresses(cluster *models.NodeCluster, teamID int64, failover bool) ([]string, error) {
-	nodes, err := models.List[models.Node](s.u.Ctx, "id", "node_cluster_id=$1 AND team_id=$2 AND is_ingress", cluster.ID, teamID)
+	nodes, err := models.ListOwned[models.Node](s.u.Ctx, teamID, "id", "node_cluster_id=$2 AND is_ingress", cluster.ID)
 	if err != nil {
 		return []string{}, err
 	}
@@ -210,9 +210,9 @@ func (s *state) ingressAddresses(workload *models.NodeWorkload, failover bool) (
 }
 
 func (s *state) records(workload *models.NodeWorkload) ([]*models.ManagedDnsRecord, error) {
-	return models.List[models.ManagedDnsRecord](s.u.Ctx, "name,type,id", `team_id=$1 AND EXISTS(
+	return models.ListOwned[models.ManagedDnsRecord](s.u.Ctx, workload.TeamID, "name,type,id", `EXISTS(
  SELECT 1 FROM managed_dns_record_references f WHERE f.managed_dns_record_id=managed_dns_records.id AND f.resource_type=$2 AND f.resource_id=$3)`,
-		workload.TeamID, workloadClass(), workload.ID)
+		workloadClass(), workload.ID)
 }
 
 func (s *state) zones(workload *models.NodeWorkload, hostname string) ([]*dns.Zone, error) {
@@ -443,9 +443,9 @@ func (s *state) releaseRecord(workload *models.NodeWorkload, record *models.Mana
 }
 
 func (s *state) syncCluster(cluster *models.NodeCluster) error {
-	ids, err := models.Pluck[models.NodeWorkload, int64](s.u.Ctx, "id", "id", `team_id=$1 AND (
+	ids, err := models.PluckOwned[models.NodeWorkload, int64](s.u.Ctx, cluster.TeamID, "id", "id", `
  EXISTS(SELECT 1 FROM node_workload_nodes p JOIN nodes n ON n.id=p.node_id WHERE p.node_workload_id=node_workloads.id AND n.node_cluster_id=$2)
- OR EXISTS(SELECT 1 FROM node_stacks s WHERE s.id=node_workloads.node_stack_id AND s.node_cluster_id=$2))`, cluster.TeamID, cluster.ID)
+ OR EXISTS(SELECT 1 FROM node_stacks s WHERE s.id=node_workloads.node_stack_id AND s.node_cluster_id=$2)`, cluster.ID)
 	if err != nil {
 		return err
 	}

@@ -1,8 +1,1 @@
-GET /api/v1/cluster-moves/{uuid}
-PATCH /api/v1/cluster-stacks/{uuid}/services/{service}
-POST /api/v1/applications/{uuid}/move-to-cluster
-POST /api/v1/cluster-applications/{uuid}/move
-POST /api/v1/cluster-moves/{uuid}/move-back
-POST /api/v1/databases/{uuid}/move-to-cluster
 POST /api/v1/internal/sentinel/control/events
-POST /api/v1/services/{uuid}/move-to-cluster

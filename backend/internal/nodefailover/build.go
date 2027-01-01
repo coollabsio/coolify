@@ -109,7 +109,7 @@ func hasOnlineSource(ctx context.Context, s *apiwrite.Service, target *models.No
 	if len(ids) == 0 {
 		return false, nil
 	}
-	nodes, err := models.List[models.Node](ctx, "id", "node_cluster_id=$1 AND team_id=$2", *target.NodeClusterID, target.TeamID)
+	nodes, err := models.ListOwned[models.Node](ctx, target.TeamID, "id", "node_cluster_id=$2", *target.NodeClusterID)
 	if err != nil {
 		return false, err
 	}

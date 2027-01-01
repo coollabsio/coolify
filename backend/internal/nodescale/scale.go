@@ -320,7 +320,7 @@ func validateSelection(u *apiwrite.Unit, work *models.NodeWorkload, cluster *mod
 	if cluster == nil {
 		return nil, invalid("selected_server_uuids", "This application is not in a cluster.")
 	}
-	nodes, err := models.List[models.Node](u.Ctx, "id", "team_id=$1 AND node_cluster_id=$2", work.TeamID, cluster.ID)
+	nodes, err := models.ListOwned[models.Node](u.Ctx, work.TeamID, "id", "node_cluster_id=$2", cluster.ID)
 	if err != nil {
 		return nil, err
 	}

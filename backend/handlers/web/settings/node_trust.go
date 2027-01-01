@@ -39,14 +39,6 @@ func NodeTrust(c *webauth.Context) (*webauth.Response, error) {
 	))
 }
 
-// LegacyNodeTrust is Route::permanentRedirect('/settings/node-trust', '/settings/cluster-trust').
-func LegacyNodeTrust(c *webauth.Context) (*webauth.Response, error) {
-	response := c.Redirect(c.Path("settings.node-trust"))
-	response.Status = http.StatusMovedPermanently
-	response.Header.Set("Cache-Control", "private")
-	return response, nil
-}
-
 // NodeTrustStep runs one action of the Cluster trust page and answers the toast of ModalConfirmation.svelte.
 func NodeTrustStep(c *webauth.Context) (*webauth.Response, error) {
 	if err := requireNodesEnabled(c); err != nil {

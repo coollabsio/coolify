@@ -40,7 +40,7 @@ func runsOnNode(ctx context.Context, workloadID, nodeID int64) (bool, error) {
 // a workload server of the cluster that runs no placement of the workload, is in its selection
 // when it has one, and has the most free memory.
 func selectTarget(ctx context.Context, cluster *models.NodeCluster, workload *models.NodeWorkload) (*models.Node, error) {
-	nodes, err := models.List[models.Node](ctx, "id", "node_cluster_id=$1 AND team_id=$2 AND is_usable", cluster.ID, workload.TeamID)
+	nodes, err := models.ListOwned[models.Node](ctx, workload.TeamID, "id", "node_cluster_id=$2 AND is_usable", cluster.ID)
 	if err != nil {
 		return nil, err
 	}

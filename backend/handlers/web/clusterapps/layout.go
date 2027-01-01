@@ -234,6 +234,7 @@ func (p *page) menu() (groups, search []inertia.Props) {
 			card("details", "Application details"), card("access", "Access"), card("build", "Build & deploy"), card("container", "Container")),
 	}
 	first = append(first,
+		item(settings, serversRoute, "Scaling", "layers", p.route == serversRoute),
 		item(settings, domainsRoute, "Domains", "globe", p.route == domainsRoute),
 		item(settings, portsRoute, "Published Ports", "network", p.route == portsRoute),
 		item(settings, envRoute, "Environment Variables", "variables", p.route == envRoute),
@@ -269,6 +270,9 @@ func (p *page) menu() (groups, search []inertia.Props) {
 	}
 	automated = append(automated, item(automation, backupsRoute, "Backups", "database", p.route == backupsRoute || p.route == backupRoute))
 	operations := []inertia.Props{}
+	if p.ownOperations() {
+		operations = append(operations, item("Operations", resourceOperationsRoute, "Resource Operations", "server-update", p.route == resourceOperationsRoute))
+	}
 	if workload.SupportsMaintenanceMode(p.workload) {
 		operations = append(operations, item("Operations", maintenanceRoute, "Maintenance Mode", "bandage", p.route == maintenanceRoute))
 	}
@@ -327,6 +331,7 @@ func (p *page) databaseMenu() (groups, search []inertia.Props) {
 			item("Automation", backupsRoute, "Backups", "database", p.route == backupsRoute || p.route == backupRoute),
 		}),
 		inertia.P("group", "Operations", "items", []inertia.Props{
+			item("Operations", resourceOperationsRoute, "Resource Operations", "server-update", p.route == resourceOperationsRoute),
 			item("Operations", limitsRoute, "Resource Limits", "cpu", p.route == limitsRoute,
 				card("cluster-application-cpu-limits", "CPU"), card("cluster-application-memory-limits", "Memory")),
 			item("Operations", tagApplicationRoute, "Tags", "tags", p.route == tagApplicationRoute),

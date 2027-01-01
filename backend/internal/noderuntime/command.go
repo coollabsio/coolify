@@ -100,7 +100,7 @@ func runningContainer(u *apiwrite.Unit, workload *models.NodeWorkload) (*models.
 		return nil, "", err
 	}
 	for _, container := range containers {
-		node, err := models.First[models.Node](u.Ctx, "", "id=$1 AND team_id=$2", container.NodeID, workload.TeamID)
+		node, err := models.FirstOwned[models.Node](u.Ctx, workload.TeamID, "", "id=$2", container.NodeID)
 		if err != nil {
 			return nil, "", err
 		}

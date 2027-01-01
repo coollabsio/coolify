@@ -232,8 +232,10 @@ var sections = map[string]section[*page]{
 	filesRoute:       {"Files", "ClusterFiles", (*page).files},
 	terminalRoute:    {"Terminal", "ClusterTerminal", (*page).terminal},
 
-	scheduledTasksRoute: {"Scheduled Tasks", "ScheduledTasks", (*page).scheduledTasks},
-	tagApplicationRoute: {"Tags", "Tags", (*page).tags},
+	serversRoute:            {"Scaling", "ClusterScaling", (*page).clusterScaling},
+	resourceOperationsRoute: {"Resource Operations", "ClusterResourceOperations", (*page).operations},
+	scheduledTasksRoute:     {"Scheduled Tasks", "ScheduledTasks", (*page).scheduledTasks},
+	tagApplicationRoute:     {"Tags", "Tags", (*page).tags},
 }
 
 // shown is the section of the route, with the database General page and the pages that a database does not have.
@@ -247,6 +249,8 @@ func (p *page) shown() (section[*page], bool) {
 		ok = nodepreview.CanHavePreviews(p.workload)
 	case webhooksRoute: // The events of a pull request go to the application.
 		ok = !nodepreview.IsPreview(p.workload)
+	case resourceOperationsRoute: // A preview goes with its application, and a service with its stack.
+		ok = p.ownOperations()
 	case maintenanceRoute: // Maintenance mode is for an application, not a database, preview, or service of a stack (decision 0052).
 		ok = workload.SupportsMaintenanceMode(p.workload)
 	}
@@ -259,10 +263,15 @@ func (p *page) shown() (section[*page], bool) {
 	switch p.route {
 	case showRoute:
 		shown.component, shown.props = "ClusterDatabaseGeneral", (*page).databaseGeneral
-	case domainsRoute, gitRoute, advancedRoute, maintenanceRoute:
+	case serversRoute, domainsRoute, gitRoute, advancedRoute, maintenanceRoute:
 		return section[*page]{}, false
 	}
 	return shown, true
+}
+
+// ownOperations tells if the resource is cloned and moved on its own.
+func (p *page) ownOperations() bool {
+	return !nodepreview.IsPreview(p.workload) && p.workload.NodeStackID == nil
 }
 
 // Show is the handler of every page.

@@ -80,7 +80,7 @@ func moveResource(c *apiwrite.Call, res *apiwrite.Resource) (*apiwrite.Response,
 		return nil, apiwrite.Invalid(errs)
 	}
 	team := c.P.TeamID
-	cluster, err := models.First[models.NodeCluster](c.Ctx, "", "team_id=$1 AND uuid=$2", team, in.Text("cluster_uuid"))
+	cluster, err := models.FirstOwned[models.NodeCluster](c.Ctx, team, "", "uuid=$2", in.Text("cluster_uuid"))
 	if err != nil {
 		return nil, err
 	}
@@ -99,9 +99,8 @@ func moveResource(c *apiwrite.Call, res *apiwrite.Resource) (*apiwrite.Response,
 	}
 	var environment *models.Environment
 	if in.Filled("environment_uuid") {
-		environment, err = models.First[models.Environment](c.Ctx, "",
-			"uuid=$1 AND project_id IN (SELECT id FROM projects WHERE uuid=$2 AND team_id=$3)",
-			in.Text("environment_uuid"), in.Text("project_uuid"), team)
+		environment, err = models.FirstOwned[models.Environment](c.Ctx, team, "",
+			"uuid=$2 AND project_id IN (SELECT id FROM projects WHERE uuid=$3)", in.Text("environment_uuid"), in.Text("project_uuid"))
 	} else {
 		environment, err = models.First[models.Environment](c.Ctx, "", "id=$1", res.Raw("environment_id"))
 	}
@@ -251,7 +250,7 @@ func MoveBack(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // findMove gives the move of the token team that the caller may view, or nil.
 func findMove(c *apiwrite.Call) (*models.ClusterMove, error) {
-	move, err := models.First[models.ClusterMove](c.Ctx, "", "team_id=$1 AND uuid=$2", c.P.TeamID, c.Param("uuid"))
+	move, err := models.FirstOwned[models.ClusterMove](c.Ctx, c.P.TeamID, "", "uuid=$2", c.Param("uuid"))
 	if err != nil {
 		return nil, err
 	}

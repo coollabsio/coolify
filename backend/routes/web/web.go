@@ -19,6 +19,7 @@ import (
 	"app/handlers/web/canvas"
 	"app/handlers/web/changelog"
 	"app/handlers/web/clusterapps"
+	"app/handlers/web/clustermoves"
 	"app/handlers/web/create"
 	"app/handlers/web/dashboard"
 	"app/handlers/web/deployments"
@@ -532,6 +533,11 @@ func webResourceRoutes(app *webauth.App) {
 	action(app, every, "resource-operations.move", resources.Action("update", resources.MoveResource))
 	action(app, every, "resource-operations.clone", resources.Action("update", resources.CloneResource))
 	action(app, every, "resource-operations.migrate", resources.Action("update", resources.MigrateResource))
+	action(app, every, "resource-operations.cluster.check", clustermoves.Check)
+	action(app, every, "resource-operations.cluster.move", clustermoves.Move)
+	action(app, every, "resource-operations.cluster.move-back", clustermoves.MoveBack)
+	action(app, every, "resource-operations.cluster.stop-forwarding", clustermoves.StopForwarding)
+	app.Handle("resource.cluster-move.status", clustermoves.Status)
 	action(app, every, "resource-operations.export", resources.Action("view", resources.ExportResource))
 
 	// Tags.
@@ -647,6 +653,10 @@ func webDeploymentRoutes(app *webauth.App) {
 	action(app, applicationAndService, "domains.dns.finished", resources.Action("", domains.RecordFinished))
 	action(app, applicationAndService, "domains.cloudflare.open", resources.Action("", domains.OpenCloudflare))
 	action(app, applicationAndService, "domains.cloudflare.apply", resources.Action("", domains.ApplyCloudflare))
+	app.Handle("project.application.domains.ingress.basic-auth", resources.Action("update", resources.SaveIngressBasicAuth))
+	app.Handle("project.application.domains.ingress.ip-allowlist", resources.Action("update", resources.SaveIngressIPAllowlist))
+	app.HandleSlow("project.application.domains.ingress.proxy-options", resources.Action("update", resources.SaveIngressProxyOptions))
+	app.Handle("project.application.domains.ingress.certificate-resolver", resources.Action("update", resources.SaveIngressCertificateResolver))
 
 	// Scheduled tasks
 	app.Handle("project.application.scheduled-tasks", tasks.Open("application"))
@@ -864,6 +874,18 @@ func webRedirectRoutes(app *webauth.App) {
 	app.Handle("GET project/{project_uuid}/environment/{environment_uuid}/service/{service_uuid}/{stack_service_uuid}/backups/{backup_uuid}/s3", redirects.To("project.service.database.backup.show"))
 	app.Handle("GET project/{project_uuid}/environment/{environment_uuid}/service/{service_uuid}/{stack_service_uuid}/backups/{backup_uuid}/retention", redirects.To("project.service.database.backup.show"))
 	app.Handle("GET project/{project_uuid}/environment/{environment_uuid}/database/{database_uuid}/backups/{backup_uuid}/{section?}", redirects.DatabaseBackup)
+	// The pages of clusters and cluster servers had other addresses.
+	for from, to := range map[string]string{
+		"node-clusters": "server.index", "node-clusters/new-node": "node.onboarding",
+		"node-clusters/{cluster_uuid}": "node-cluster.show", "node-clusters/{cluster_uuid}/nodes": "node-cluster.nodes",
+		"node-clusters/{cluster_uuid}/firewall": "node-cluster.firewall", "node-clusters/{cluster_uuid}/advanced": "node-cluster.advanced",
+		"node-clusters/{cluster_uuid}/danger": "node-cluster.delete",
+		"node/{node_uuid}":                    "node.show", "node/{node_uuid}/workloads": "node.workloads", "node/{node_uuid}/containers": "node.containers",
+		"node/{node_uuid}/sentinel": "node.sentinel", "node/{node_uuid}/internal-dns": "node.internal-dns", "node/{node_uuid}/logs": "node.logs",
+		"node/{node_uuid}/terminal": "node.command", "settings/node-trust": "settings.node-trust",
+	} {
+		app.Handle("GET "+from, redirects.Permanent(to))
+	}
 	// The tabs of the dashboard were pages before.
 	app.Handle("GET security", redirects.DashboardTab("security"))
 	app.Handle("GET vulnerabilities", redirects.DashboardTab("vulnerabilities"))
@@ -1090,6 +1112,10 @@ func webSettingRoutes(app *webauth.App) {
 	app.Handle("settings.advanced.instant-save", settings.InstantSaveAdvanced)
 	app.Handle("settings.advanced.domain-connect-key.clear", settings.ClearDomainConnectKey)
 	app.Handle("settings.advanced.custom-theme", settings.SaveCustomTheme)
+	app.Handle("settings.advanced.nodes", settings.SaveNodesEnabled)
+	app.Handle("settings.advanced.flux-url", settings.SaveFluxURL)
+	app.Handle("settings.node-trust", settings.NodeTrust)
+	app.Handle("settings.node-trust.step", settings.NodeTrustStep)
 	app.Handle("settings.updates", settings.Updates)
 	app.Handle("settings.updates.save", settings.SaveUpdates)
 	app.Handle("settings.updates.instant-save", settings.InstantSaveUpdates)

@@ -19,6 +19,19 @@ func To(route string) webauth.Handler {
 	}
 }
 
+// Permanent sends an old link to the page with the given route name, for good.
+func Permanent(route string) webauth.Handler {
+	return func(c *webauth.Context) (*webauth.Response, error) {
+		response, err := To(route)(c)
+		if err != nil {
+			return nil, err
+		}
+		response.Status = http.StatusMovedPermanently
+		response.Header.Set("Cache-Control", "private")
+		return response, nil
+	}
+}
+
 // DatabaseBackup sends the old page of a backup of a database to the page with all of them.
 func DatabaseBackup(c *webauth.Context) (*webauth.Response, error) {
 	return c.Redirect(c.Path("project.database.backup.index", routeParameters(c)...) + "?schedule=" + phpvalue.RawURLEncode(c.Params["backup_uuid"])), nil

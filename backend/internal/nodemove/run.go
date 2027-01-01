@@ -102,8 +102,8 @@ func runMove(ctx context.Context, s *apiwrite.Service, link nodelink.Link, opera
 	var target *models.Node
 	var group []member
 	err = s.InTx(ctx, func(u *apiwrite.Unit) error {
-		found, err := models.First[models.Node](u.Ctx, "", "uuid=$1 AND team_id=$2 AND node_cluster_id=$3",
-			apiwrite.String(request.Get("target_node_uuid")), source.TeamID, source.NodeClusterID)
+		found, err := models.FirstOwned[models.Node](u.Ctx, source.TeamID, "", "uuid=$2 AND node_cluster_id=$3",
+			apiwrite.String(request.Get("target_node_uuid")), source.NodeClusterID)
 		target = found
 		return err
 	})

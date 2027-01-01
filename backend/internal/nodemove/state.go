@@ -291,7 +291,7 @@ func movingGroup(ctx context.Context, operation *models.NodeOperation, source *m
 	if operation.NodeWorkloadID == nil {
 		return group, nil
 	}
-	workload, err := models.First[models.NodeWorkload](ctx, "", "id=$1 AND team_id=$2", *operation.NodeWorkloadID, source.TeamID)
+	workload, err := models.FirstOwned[models.NodeWorkload](ctx, source.TeamID, "", "id=$2", *operation.NodeWorkloadID)
 	if err != nil || workload == nil {
 		return group, err
 	}
@@ -310,7 +310,7 @@ func movingGroup(ctx context.Context, operation *models.NodeOperation, source *m
 		if !ok || entry == nil {
 			continue
 		}
-		memberWorkload, err := models.First[models.NodeWorkload](ctx, "", "id=$1 AND team_id=$2", apiwrite.Int(entry.Get("workload_id")), source.TeamID)
+		memberWorkload, err := models.FirstOwned[models.NodeWorkload](ctx, source.TeamID, "", "id=$2", apiwrite.Int(entry.Get("workload_id")))
 		if err != nil {
 			return nil, err
 		}
@@ -624,7 +624,7 @@ func hasOnlineImageSource(ctx context.Context, target *models.Node, revision *mo
 		if id == target.ID {
 			continue
 		}
-		node, err := models.First[models.Node](ctx, "", "id=$1 AND team_id=$2 AND node_cluster_id=$3", id, target.TeamID, *target.NodeClusterID)
+		node, err := models.FirstOwned[models.Node](ctx, target.TeamID, "", "id=$2 AND node_cluster_id=$3", id, *target.NodeClusterID)
 		if err != nil {
 			return false, err
 		}
@@ -646,14 +646,11 @@ func architectureMismatch(ctx context.Context, target *models.Node, revision *mo
 	if own == "" {
 		return "", nil
 	}
-	builds, err := models.List[models.NodeBuild](ctx, "id DESC", "image=$1 AND status='succeeded' AND architecture IS NOT NULL AND architecture<>'' LIMIT 1", *revision.Image)
-	if err != nil {
+	build, err := models.First[models.NodeBuild](ctx, "id DESC", "image=$1 AND status='succeeded' AND architecture IS NOT NULL AND architecture<>''", *revision.Image)
+	if err != nil || build == nil {
 		return "", err
 	}
-	if len(builds) == 0 || builds[0].Architecture == nil || *builds[0].Architecture == "" {
-		return "", nil
-	}
-	architecture := strings.ToLower(strings.TrimSpace(*builds[0].Architecture))
+	architecture := strings.ToLower(strings.TrimSpace(*build.Architecture))
 	aliases := map[string]string{"x86_64": "amd64", "x86-64": "amd64", "aarch64": "arm64", "arm64/v8": "arm64", "armv7l": "arm/v7", "i386": "386", "i686": "386"}
 	if alias := aliases[architecture]; alias != "" {
 		architecture = alias

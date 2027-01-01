@@ -124,6 +124,7 @@ func storageValue(settings *apiwrite.Record, column, none string) string {
 func showAdvanced(c *webauth.Context, form *apiwrite.Map, fieldErrors inertia.Props) (*webauth.Response, error) {
 	var theme, base string
 	var connect any
+	var nodes, flux inertia.Props
 	options := []any{inertia.P("value", "local", "label", "Local storage")}
 	err := change(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		if form == nil {
@@ -134,6 +135,9 @@ func showAdvanced(c *webauth.Context, form *apiwrite.Map, fieldErrors inertia.Pr
 			return err
 		}
 		theme, base = settings.Text("custom_theme"), notify.BaseURL(instance)
+		if nodes, flux, err = AdvancedNodeProps(instance); err != nil {
+			return err
+		}
 		if u.Cloud {
 			connect = inertia.P("keyConfigured", phpvalue.Truthy(settings.Text("domain_connect_private_key")), "envKeyConfigured", phpvalue.Truthy(config.Get().Domains.PrivateKey))
 		}
@@ -164,9 +168,10 @@ func showAdvanced(c *webauth.Context, form *apiwrite.Map, fieldErrors inertia.Pr
 	return c.Render("Settings/Advanced", inertia.P(
 		"title", "Advanced Settings | Coolify", "form", shown, "fieldErrors", fieldErrors, "canUpdate", admin, "storageOptions", options,
 		"isCloud", c.Cloud(), "isDev", c.App.Env == "local", "mcpUrl", c.URL("/mcp"), "baseUrl", strings.TrimRight(base, "/"),
-		"apiTokensUrl", c.Path("security.api-tokens"), "domainConnect", connect,
+		"apiTokensUrl", c.Path("security.api-tokens"), "domainConnect", connect, "nodes", nodes, "flux", flux,
 		"customTheme", inertia.P("code", code, "canUpdate", admin, "url", c.Path("settings.advanced.custom-theme")),
 		"urls", inertia.P("submit", c.Path("settings.advanced.submit"), "instantSave", c.Path("settings.advanced.instant-save"),
+			"nodes", c.Path("settings.advanced.nodes"), "fluxUrl", c.Path("settings.advanced.flux-url"),
 			"clearDomainConnectPrivateKey", c.Path("settings.advanced.domain-connect-key.clear")),
 	))
 }

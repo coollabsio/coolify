@@ -43,6 +43,10 @@ func (p *page) general() (inertia.Props, error) {
 	if len(hosts) > 0 {
 		primary = hosts[0]
 	}
+	runtimeOptions, err := runtimeOptionsProps(p)
+	if err != nil {
+		return nil, err
+	}
 	credentialOptions, err := p.registryCredentialOptions()
 	if err != nil {
 		return nil, err
@@ -50,9 +54,9 @@ func (p *page) general() (inertia.Props, error) {
 	return inertia.P("pollInterval", 10000, "canUpdate", update, "details", details,
 		"domains", inertia.P("primary", primary, "additional", max(0, len(hosts)-1), "href", p.link(domainsRoute)),
 		"internalHostname", phpvalue.OrNil(p.hostname()), "source", source, "hasWatchPaths", nodepreview.CanHavePreviews(p.workload), "configuration", configuration,
-		"buildPackOptions", buildPacks, "registryCredentialOptions", credentialOptions, "runtimeOptions", nil,
+		"buildPackOptions", buildPacks, "registryCredentialOptions", credentialOptions, "runtimeOptions", runtimeOptions,
 		"urls", inertia.P("details", p.link("project.cluster-application.general.details"),
-			"configuration", p.link("project.cluster-application.general.configuration"), "runtimeOptions", "")), nil
+			"configuration", p.link("project.cluster-application.general.configuration"), "runtimeOptions", p.link("project.cluster-application.general.runtime-options"))), nil
 }
 
 // registryCredentialOptions lists the credentials of the team for a user who may use team credentials. Another user

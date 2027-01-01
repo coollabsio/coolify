@@ -11,6 +11,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/inertia"
+	"app/internal/nodedns"
 	"app/internal/nodenetwork"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
@@ -97,26 +98,22 @@ func (p *page) domains() (inertia.Props, error) {
 		}
 		options = inertia.P("form", form, "supported", true)
 	}
-	// The hosts that only redirect need DNS records too.
-	hosts := append([]string{}, nodenetwork.Hosts(p.workload)...)
-	for _, host := range nodenetwork.Hosts(p.workload) {
-		for from, to := range nodenetwork.WWWRedirects(p.workload) {
-			if to == host {
-				hosts = append(hosts, from)
-			}
-		}
+	dnsRecords, pending, err := p.dnsSection()
+	if err != nil {
+		return nil, err
+	}
+	if pending {
+		poll = 5000
 	}
 	action := func(name string) string { return p.link("project.cluster-application.domains." + name) }
 	return inertia.P("pollInterval", poll, "canUpdate", update, "routes", routes,
 		"wwwRedirect", p.workload.WwwRedirect, "forceHttps", p.workload.ForceHTTPS, "permanentRedirect", p.workload.PermanentRedirect,
 		"suggestedDomain", suggested, "internalDns", internal,
 		"ingress", inertia.P("addresses", addresses, "nodesUrl", nodesURL, "tls", https, "routesV2", true),
-		"dnsHosts", hosts,
-		// Coolify does not manage the DNS records of these domains yet. Without rows the page hides the card.
-		"dnsRecords", inertia.P("addresses", []any{}, "rows", []any{}),
+		"dnsHosts", nodedns.Hostnames(p.workload), "dnsRecords", dnsRecords,
 		"options", options,
 		"urls", inertia.P("add", action("add"), "update", action("update"), "remove", action("remove"), "generate", action("generate"),
-			"redirects", action("redirects"), "internalDns", action("internal-dns-name"), "dnsRecords", "",
+			"redirects", action("redirects"), "internalDns", action("internal-dns-name"), "dnsRecords", action("dns-records"),
 			"options", action("options"), "password", action("options.password"))), nil
 }
 

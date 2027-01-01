@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"app/handlers/web/clustermoves"
 	"app/internal/apiwrite"
 	"app/internal/cloneresource"
 	"app/internal/config"
@@ -53,12 +54,17 @@ func operationsProps(p *Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
+	moveToCluster, err := clustermoves.Props(p.Place)
+	if err != nil {
+		return nil, err
+	}
 	return append(props, inertia.P(
 		"isDev", config.Get().Local(),
 		"current", inertia.P("projectId", p.Project.ID, "environmentId", p.Environment.ID, "serverId", host.ID, "destinationUuid", current.UUID()),
 		"servers", servers,
 		"buildServers", builders,
 		"projects", projects,
+		"moveToCluster", moveToCluster,
 		"urls", inertia.P("clone", p.Link("resource-operations.clone"), "migrate", p.Link("resource-operations.migrate"), "move", p.Link("resource-operations.move")))...), nil
 }
 
