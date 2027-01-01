@@ -6,6 +6,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/application"
 	"app/internal/config"
 	"app/internal/dns"
 	"app/internal/remote"
@@ -14,7 +15,6 @@ import (
 	"app/models"
 
 	// The model events of the resources that DeleteArchive deletes.
-	_ "app/internal/application"
 	_ "app/internal/composestore"
 )
 
@@ -173,7 +173,7 @@ func deleteLocally(u *apiwrite.Unit, rec *apiwrite.Record) error {
 	switch {
 	case isService:
 		tables = append(tables, [2]string{"taggables", "taggable"})
-		if err := exec("DELETE FROM scheduled_tasks WHERE service_id=$1", rec.ID()); err != nil {
+		if err := application.DeleteTasks(u, "service_id=$1", rec.ID()); err != nil {
 			return err
 		}
 	case rec.Model.Type == "application":

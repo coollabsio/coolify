@@ -130,6 +130,7 @@ type taskRun struct {
 	redact    taskRedactor
 	team      *int64
 	execution int64
+	gone      bool // The task was deleted and its execution row went with it.
 }
 
 func (t *taskRecord) runJob(ctx context.Context, d *live.Deps) error {
@@ -148,14 +149,26 @@ func (t *taskRecord) runJob(ctx context.Context, d *live.Deps) error {
 		}
 	}
 	run := &taskRun{task: t, d: d, started: d.Now(), redact: redact}
+	finishGone := func() error {
+		if t.occurrence != nil {
+			return deliveries.Complete(ctx, *t.occurrence, live.ID(ctx))
+		}
+		return nil
+	}
 	err := run.run(ctx)
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if run.gone {
+		return finishGone()
 	}
 	if err != nil {
 		err = errors.New(redact(err.Error()))
 		if updateErr := run.update(ctx, apiwrite.M("status", "failed", "message", err.Error())); updateErr != nil {
 			return updateErr
+		}
+		if run.gone {
+			return finishGone()
 		}
 	} else if t.occurrence != nil {
 		if completeErr := deliveries.Complete(ctx, *t.occurrence, live.ID(ctx)); completeErr != nil {
@@ -176,17 +189,24 @@ func (r *taskRun) update(ctx context.Context, values *apiwrite.Map) error {
 	if r.execution == 0 {
 		return nil
 	}
-	return taskUpdateRow[models.ScheduledTaskExecution](ctx, r.d, r.execution, values)
+	updated, err := taskUpdateRow[models.ScheduledTaskExecution](ctx, r.d, r.execution, values)
+	if err == nil && !updated {
+		r.gone = true
+	}
+	return err
 }
 
-func taskUpdateRow[T models.Model](ctx context.Context, d *live.Deps, id int64, values *apiwrite.Map) error {
-	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+func taskUpdateRow[T models.Model](ctx context.Context, d *live.Deps, id int64, values *apiwrite.Map) (bool, error) {
+	updated := false
+	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		row, err := models.Load[T](u.Ctx, "id=$1", id)
 		if err != nil || row == nil {
 			return err
 		}
+		updated = true
 		return models.Update(u.Ctx, row, values)
 	})
+	return updated, err
 }
 
 func (r *taskRun) run(ctx context.Context) error {
@@ -208,7 +228,18 @@ func (r *taskRun) run(ctx context.Context) error {
 	if workload == nil {
 		return errors.New("ScheduledTaskJob failed: No resource found.")
 	}
+	missing := false
 	if err := r.d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		// The task can be deleted between the start of the job and this insert. Lock it, so that the delete waits for
+		// this row, and create no row for a task that is gone.
+		task, err := models.Lock[models.ScheduledTask](u.Ctx, r.task.id)
+		if err != nil {
+			return err
+		}
+		if task == nil {
+			missing = true
+			return nil
+		}
 		execution, err := models.Create[models.ScheduledTaskExecution](u.Ctx, apiwrite.M(
 			"uuid", taskExecutionID(ctx, 24), "scheduled_task_id", r.task.id,
 			"started_at", phptime.DateTime(r.started), "retry_count", int64(live.Attempt(ctx)-1)))
@@ -218,6 +249,9 @@ func (r *taskRun) run(ctx context.Context) error {
 		return err
 	}); err != nil {
 		return err
+	}
+	if missing {
+		return nil
 	}
 	if taskEvent(ctx, r.d, "ScheduledTaskDone", *team) != nil {
 		log.Print("nodetask: cannot tell the browser about a new task execution")
@@ -245,6 +279,9 @@ func (r *taskRun) run(ctx context.Context) error {
 	if result.exitCode != nil && *result.exitCode == 0 && !result.timedOut {
 		if err := r.update(ctx, apiwrite.M("status", "success", "message", text)); err != nil {
 			return err
+		}
+		if r.gone {
+			return nil
 		}
 		if err := taskNotify(ctx, r.d, r.team, `ScheduledTask\TaskSuccess`, handoff.Args{
 			"task": handoff.Model("ScheduledTask", r.task.id), "output": text,
@@ -294,6 +331,10 @@ func (r *taskRecord) failed(ctx context.Context, d *live.Deps, cause error) erro
 	}
 	if taskMovedToOtherNode(ctx, d, "scheduled_task", r.id) {
 		return nil
+	}
+	var exists bool
+	if err := d.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM scheduled_tasks WHERE id=$1)`, r.id).Scan(&exists); err != nil || !exists {
+		return err
 	}
 	redact := taskNewRedactor(ctx, d, r.workloadID)
 	message := redact(taskReason(cause))

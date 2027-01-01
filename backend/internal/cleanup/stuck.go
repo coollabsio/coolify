@@ -85,6 +85,7 @@ func StuckResources(ctx context.Context, d *live.Deps) error {
  OR r.application_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.id = r.application_id AND a.deleted_at IS NULL)
  OR r.node_workload_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM node_workloads w WHERE w.id = r.node_workload_id)
  OR r.service_id IS NOT NULL AND `+noService, erase("scheduled_task")),
+		step{"orphaned scheduled task executions", cleanupOrphanTaskExecutions},
 		each("scheduled_database_backups", `NOT (`+backupHasServer()+`)`, erase("scheduled_database_backup")),
 		each("applications", unplaced, deleteResource("Application")),
 		each("standalone_postgresqls", `r.id <> 0 AND `+unplaced, deleteResource("StandalonePostgresql")),
@@ -107,6 +108,12 @@ func StuckResources(ctx context.Context, d *live.Deps) error {
 		}
 	}
 	return nil
+}
+
+// cleanupOrphanTaskExecutions removes the executions of scheduled tasks that no longer exist.
+func cleanupOrphanTaskExecutions(ctx context.Context, d *live.Deps) error {
+	_, err := d.DB.ExecContext(ctx, `DELETE FROM scheduled_task_executions WHERE scheduled_task_id NOT IN (SELECT id FROM scheduled_tasks)`)
+	return err
 }
 
 func deleteResource(model string) func(context.Context, *live.Deps, int64) error {

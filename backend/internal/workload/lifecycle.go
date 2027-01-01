@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/application"
 	"app/internal/backupstorage"
 	"app/internal/clusternode"
 	"app/internal/handoff"
@@ -483,6 +484,9 @@ func deleteRecords(ctx context.Context, s *apiwrite.Service, id int64) error {
 			u.Dispatch(handoff.Job{Class: `App\Jobs\ReleaseManagedDnsRecordsJob`, Args: handoff.Args{"resourceType": workloadClass, "resourceId": id}})
 		}
 		u.ClearSearchCache(workload.TeamID)
+		if err := application.DeleteTasks(u, "node_workload_id=$1", id); err != nil {
+			return err
+		}
 		if _, err := models.DeleteWhere[models.NodeWorkload](u.Ctx, "id=$1", id); err != nil {
 			return err
 		}
