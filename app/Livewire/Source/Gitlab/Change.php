@@ -187,7 +187,7 @@ class Change extends Component
 
             $this->refreshRedirectUri();
 
-            $this->oauthState = $this->createOAuthState();
+            $this->oauthState = self::createOAuthState($this->gitlab_app, GitlabApp::CLONE_SCOPE);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -215,14 +215,20 @@ class Change extends Component
         return 'gitlab-app-oauth-state:'.hash('sha256', $state);
     }
 
-    private function createOAuthState(): string
+    /**
+     * @param  string  $scope  Scope that the authorization asks for. It selects which token the callback stores.
+     * @param  bool  $renewMainToken  Continue with the main token after the clone token, also when the source has one.
+     */
+    public static function createOAuthState(GitlabApp $gitlabApp, string $scope, bool $renewMainToken = false): string
     {
         $state = Str::random(64);
 
         Cache::put(self::oauthStateCacheKey($state), [
-            'gitlab_app_id' => $this->gitlab_app->id,
+            'gitlab_app_id' => $gitlabApp->id,
             'team_id' => currentTeam()->id,
             'user_id' => auth()->id(),
+            'scope' => $scope,
+            'renew_main_token' => $renewMainToken,
         ], now()->addMinutes(60));
 
         return $state;
@@ -305,6 +311,27 @@ class Change extends Component
         }
     }
 
+    /**
+     * Replaces both tokens, for example after GitLab revoked them.
+     */
+    public function reconnect()
+    {
+        try {
+            $this->authorize('update', $this->gitlab_app);
+
+            // The callback exchanges the code with the saved values, so unsaved form values must not be used here.
+            return redirect()->away(gitlabAuthorizationUrl(
+                $this->gitlab_app->html_url,
+                $this->gitlab_app->client_id,
+                $this->gitlab_app->redirect_uri,
+                GitlabApp::CLONE_SCOPE,
+                self::createOAuthState($this->gitlab_app, GitlabApp::CLONE_SCOPE, renewMainToken: true),
+            ));
+        } catch (\Throwable $e) {
+            return handleError($e, $this);
+        }
+    }
+
     public function testConnection()
     {
         try {
@@ -356,19 +383,15 @@ class Change extends Component
         }
     }
 
+    /**
+     * The clone token comes first. The callback continues with the main token when the source has none,
+     * so a source is never connected without a clone token.
+     */
     public function getOAuthUrl(): string
     {
         $this->refreshRedirectUri();
-        $baseUrl = rtrim($this->htmlUrl, '/');
+        $this->oauthState ??= self::createOAuthState($this->gitlab_app, GitlabApp::CLONE_SCOPE);
 
-        $query = http_build_query([
-            'client_id' => $this->clientId,
-            'redirect_uri' => $this->redirectUri,
-            'response_type' => 'code',
-            'scope' => 'api read_user read_repository',
-            'state' => $this->oauthState ??= $this->createOAuthState(),
-        ]);
-
-        return "{$baseUrl}/oauth/authorize?{$query}";
+        return gitlabAuthorizationUrl($this->htmlUrl, $this->clientId, $this->redirectUri, GitlabApp::CLONE_SCOPE, $this->oauthState);
     }
 }

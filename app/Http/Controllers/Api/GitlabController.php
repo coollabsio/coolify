@@ -21,6 +21,8 @@ class GitlabController extends Controller
                 'webhook_token',
                 'access_token',
                 'refresh_token',
+                'clone_access_token',
+                'clone_refresh_token',
             ]);
         } else {
             $gitlabApp->makeHidden([
@@ -28,6 +30,8 @@ class GitlabController extends Controller
                 'webhook_token',
                 'access_token',
                 'refresh_token',
+                'clone_access_token',
+                'clone_refresh_token',
             ]);
         }
 
