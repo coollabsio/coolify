@@ -602,8 +602,8 @@ func (e *applicationEditor) afterSave(ports, escaped any, force bool) error {
 			return err
 		}
 	}
-	if dockerfile := e.values.Text("dockerfile"); apiwrite.Bool(dockerfile) && !apiwrite.Bool(e.values.Get("portsExposes")) && strings.Contains(dockerfile, "EXPOSE") {
-		if port := application.ExposedPort(dockerfile); port != "0" {
+	if dockerfile := e.values.Text("dockerfile"); apiwrite.Bool(dockerfile) && !apiwrite.Bool(e.values.Get("portsExposes")) {
+		if port := application.DetectPort(dockerfile); port != "" {
 			e.values.Set("portsExposes", port)
 			if err := e.set(e.Record, "ports_exposes", port); err != nil {
 				return err

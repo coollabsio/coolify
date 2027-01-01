@@ -16,11 +16,22 @@ var leadingInt = regexp.MustCompile(`^[+-]?[0-9]+`)
 
 // ExposedPort is get_port_from_dockerfile(), or "80" for a Dockerfile without EXPOSE.
 func ExposedPort(dockerfile string) string {
+	if port := DetectPort(dockerfile); port != "" {
+		return port
+	}
+	return "80"
+}
+
+// DetectPort returns the first positive EXPOSE argument, or an empty string.
+func DetectPort(dockerfile string) string {
 	match := exposeInstruction.FindStringSubmatch(dockerfile)
 	if match == nil {
-		return "80"
+		return ""
 	}
 	port, _ := strconv.Atoi(leadingInt.FindString(match[1]))
+	if port <= 0 {
+		return ""
+	}
 	return strconv.Itoa(port)
 }
 
