@@ -80,6 +80,86 @@ it('keeps shared variable values unchanged when the developer view is saved with
     expect($this->team->environment_variables()->orderBy('key')->get()->pluck('value', 'key')->all())->toBe(collect($values)->sortKeys()->all());
 });
 
+it('keeps null and empty text variables unchanged when the developer view is saved without edits', function () {
+    EnvironmentVariable::query()->delete();
+    $nullVariable = EnvironmentVariable::create([
+        'key' => 'NULL_VALUE',
+        'value' => null,
+        'resourceable_type' => Application::class,
+        'resourceable_id' => $this->application->id,
+    ]);
+    $emptyVariable = EnvironmentVariable::create([
+        'key' => 'EMPTY_VALUE',
+        'value' => '',
+        'resourceable_type' => Application::class,
+        'resourceable_id' => $this->application->id,
+    ]);
+
+    $component = Livewire::test(All::class, ['resource' => $this->application])
+        ->call('loadEnvironmentVariables')
+        ->call('switch');
+
+    expect($component->get('variables'))->toBe("NULL_VALUE=\nEMPTY_VALUE=");
+
+    $component->call('submit')->assertHasNoErrors();
+    $component->call('submit')->assertHasNoErrors();
+
+    expect($nullVariable->fresh()->value)->toBeNull()
+        ->and(DB::table('environment_variables')->where('id', $nullVariable->id)->value('value'))->toBeNull()
+        ->and($emptyVariable->fresh()->value)->toBe('')
+        ->and(DB::table('environment_variables')->where('id', $emptyVariable->id)->value('value'))->not->toBeNull();
+});
+
+it('saves comments and flags on empty variables and keeps their empty form', function (?string $value) {
+    $variable = EnvironmentVariable::create([
+        'key' => 'EMPTY_VALUE',
+        'value' => $value,
+        'resourceable_type' => Application::class,
+        'resourceable_id' => $this->application->id,
+    ]);
+
+    Livewire::test(All::class, ['resource' => $this->application])
+        ->call('loadEnvironmentVariables')
+        ->call('switch')
+        ->set('variables', "# coolify: literal\nEMPTY_VALUE= # keep the default")
+        ->call('submit')
+        ->assertHasNoErrors();
+
+    expect($variable->fresh()->value)->toBe($value)
+        ->and(DB::table('environment_variables')->where('id', $variable->id)->value('value') === null)->toBe($value === null)
+        ->and($variable->fresh()->comment)->toBe('keep the default')
+        ->and($variable->fresh()->is_literal)->toBeTrue();
+})->with([
+    'null' => [null],
+    'empty text' => [''],
+]);
+
+it('saves changes between empty and non-empty values in the developer view', function () {
+    $textVariable = EnvironmentVariable::create([
+        'key' => 'TEXT_VALUE',
+        'value' => 'before',
+        'resourceable_type' => Application::class,
+        'resourceable_id' => $this->application->id,
+    ]);
+    $emptyVariable = EnvironmentVariable::create([
+        'key' => 'EMPTY_VALUE',
+        'value' => '',
+        'resourceable_type' => Application::class,
+        'resourceable_id' => $this->application->id,
+    ]);
+
+    Livewire::test(All::class, ['resource' => $this->application])
+        ->call('loadEnvironmentVariables')
+        ->call('switch')
+        ->set('variables', "TEXT_VALUE=\nEMPTY_VALUE=after\nNEW_EMPTY=")
+        ->call('submit')
+        ->assertHasNoErrors();
+
+    expect($textVariable->fresh()->value)->toBe('')
+        ->and($emptyVariable->fresh()->value)->toBe('after')
+        ->and($this->application->environment_variables()->where('key', 'NEW_EMPTY')->firstOrFail()->value)->toBe('');
+});
+
 it('lists the variables in the developer view in creation order after one of them is changed', function () {
     if (DB::connection()->getDriverName() === 'pgsql') {
         // Production can scan the table instead of the index, which returns rows in storage order.
