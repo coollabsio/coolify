@@ -291,6 +291,20 @@ func (r *creation) checkPlace() error {
 // setAll assigns settings. A mutator would save the application.
 func setAll(settings *apiwrite.Record, values *apiwrite.Map) error { return settings.Fill(values) }
 
+func normalizeImage(in apiwrite.Input) error {
+	image := in.Text("docker_registry_image_name")
+	if tag := in.Text("docker_registry_image_tag"); tag != "" {
+		if !apiwrite.PatternOf("DOCKER_IMAGE_NAME_PATTERN").Match(image) {
+			return apiwrite.InvalidField("docker_registry_image_tag", "Omit docker_registry_image_tag when docker_registry_image_name already contains a tag or digest.")
+		}
+		image += ":" + tag
+	}
+	name, tag := application.SplitImage(image)
+	in.Set("docker_registry_image_name", name)
+	in.Set("docker_registry_image_tag", tag)
+	return nil
+}
+
 // build validates the fields of the kind and fills an unsaved application.
 func (r *creation) build() (*apiwrite.Record, error) {
 	in := r.in
@@ -369,13 +383,9 @@ func (r *creation) build() (*apiwrite.Record, error) {
 			attributes.Set("ports_exposes", in.Get("ports_exposes"))
 		}
 	case Image:
-		image := in.Text("docker_registry_image_name")
-		if tag := in.Text("docker_registry_image_tag"); apiwrite.Bool(tag) {
-			image += ":" + tag
+		if err := normalizeImage(in); err != nil {
+			return nil, err
 		}
-		name, tag := application.SplitImage(image)
-		in.Set("docker_registry_image_name", name)
-		in.Set("docker_registry_image_tag", tag)
 		attributes.Set("build_pack", "dockerimage")
 	}
 
