@@ -26,12 +26,12 @@ func Events(s *apiwrite.Service, store StoreStatus) nodelink.Events {
 		})
 	}
 	return nodelink.Events{
-		Connected: func(ctx context.Context, uuid string, _ nodelink.Set) error {
+		Connected: func(ctx context.Context, uuid string, set nodelink.Set) error {
 			return with(ctx, uuid, func(u *apiwrite.Unit, node *models.Node) error {
 				if node.NodeClusterID != nil {
 					u.Dispatch(NetworkJob(*node.NodeClusterID, node.ID))
 				}
-				u.Dispatch(SetJob(node.ID, true, 0))
+				u.Dispatch(SetJob(node.ID, true, incomplete(node, set), 0))
 				if LeavePending(node) {
 					u.Dispatch(LeaveJob(node.ID))
 				}
@@ -40,13 +40,9 @@ func Events(s *apiwrite.Service, store StoreStatus) nodelink.Events {
 		},
 		Heartbeat: func(ctx context.Context, uuid string, set nodelink.Set) error {
 			return with(ctx, uuid, func(u *apiwrite.Unit, node *models.Node) error {
-				hash := ""
-				if node.WorkloadSetHash != nil {
-					hash = *node.WorkloadSetHash
-				}
-				if int64(set.Generation) != node.WorkloadSetGeneration || set.Hash != hash {
+				if int64(set.Generation) != node.WorkloadSetGeneration || set.Hash != setHash(node) {
 					// A change can be on its way, so the job looks again after a short time.
-					u.Dispatch(SetJob(node.ID, false, 15*time.Second))
+					u.Dispatch(SetJob(node.ID, false, incomplete(node, set), 15*time.Second))
 				}
 				return nil
 			})
@@ -72,9 +68,22 @@ func NetworkJob(cluster int64, nodes ...int64) handoff.Job {
 	return handoff.Job{Class: `App\Jobs\ReconcileNodeClusterNetworkJob`, Args: args}
 }
 
-// SetJob sends the desired workload set when the Node has another one.
-func SetJob(node int64, reconnected bool, delay time.Duration) handoff.Job {
-	return handoff.Job{Class: `App\Jobs\SyncNodeWorkloadSetJob`, Args: handoff.Args{"nodeId": node, "reconnected": reconnected}, Delay: delay}
+func setHash(node *models.Node) string {
+	if node.WorkloadSetHash == nil {
+		return ""
+	}
+	return *node.WorkloadSetHash
+}
+
+// incomplete tells whether Sentinel has the newest set, but lost the secret values of an entry that it must still start. It keeps them
+// only in memory, so this happens when the server restarts during a deployment.
+func incomplete(node *models.Node, set nodelink.Set) bool {
+	return set.Generation > 0 && int64(set.Generation) == node.WorkloadSetGeneration && set.Hash != setHash(node)
+}
+
+// SetJob sends the desired workload set when the Node has another one. With incomplete it sends the full set in each case.
+func SetJob(node int64, reconnected, incomplete bool, delay time.Duration) handoff.Job {
+	return handoff.Job{Class: `App\Jobs\SyncNodeWorkloadSetJob`, Args: handoff.Args{"nodeId": node, "reconnected": reconnected, "incomplete": incomplete}, Delay: delay}
 }
 
 // ContainersJob reads the containers of the Node. A run for an event does not wait behind the one of each minute.

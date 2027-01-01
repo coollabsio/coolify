@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\Cache;
 /**
  * Compares the generation and the hash of the desired set that Sentinel reported in its `Hello` or
  * heartbeat with Postgres (decision 0026). A difference sends the full set. After a reconnect, an
- * equal set is confirmed, so Sentinel can deploy and remove again.
+ * equal set is confirmed, so Sentinel can deploy and remove again. Only the Go worker reads
+ * `$incomplete`: here the comparison finds the same case.
  */
 class SyncNodeWorkloadSetJob implements ShouldBeUnique, ShouldQueue
 {
@@ -24,7 +25,7 @@ class SyncNodeWorkloadSetJob implements ShouldBeUnique, ShouldQueue
 
     public int $uniqueFor = 60;
 
-    public function __construct(public int $nodeId, public bool $reconnected = false) {}
+    public function __construct(public int $nodeId, public bool $reconnected = false, public bool $incomplete = false) {}
 
     public function uniqueId(): string
     {

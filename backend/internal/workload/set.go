@@ -245,12 +245,14 @@ func withSetLock(ctx context.Context, s *apiwrite.Service, node int64, fn func(c
 }
 
 // SyncSet makes the Sentinel of a Node confirm its set, and sends the full set when it has another one. The answer has the last
-// status of each workload, so this also ends the operations whose status event got lost.
-func SyncSet(ctx context.Context, s *apiwrite.Service, link nodelink.Link, node int64) error {
+// status of each workload, so this also ends the operations whose status event got lost. With incomplete it does not ask first, because
+// Sentinel confirms its stored set also when it lost the secret values of an entry.
+func SyncSet(ctx context.Context, s *apiwrite.Service, link nodelink.Link, node int64, incomplete bool) error {
 	return withSetLock(ctx, s, node, func(ctx context.Context) error {
-		confirmed, err := confirmSet(ctx, s, link, node)
-		if err != nil || confirmed {
-			return err
+		if !incomplete {
+			if confirmed, err := confirmSet(ctx, s, link, node); err != nil || confirmed {
+				return err
+			}
 		}
 		result, err := sendSet(ctx, s, link, node, 0, nil)
 		if err == nil && result.sent && !result.accepted {

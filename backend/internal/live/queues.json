@@ -178,7 +178,7 @@
         "App\\Jobs\\SubscriptionInvoiceFailedJob": {"self_hosted":"high","cloud":"high","arguments":["team"]},
         "App\\Jobs\\SyncGithubDeploymentJob": {"self_hosted":"default","cloud":"default","arguments":["deploymentQueueId","deactivate"]},
         "App\\Jobs\\SyncNodeClusterDnsRecordsJob": {"self_hosted":"default","cloud":"default","arguments":["clusterId"]},
-        "App\\Jobs\\SyncNodeWorkloadSetJob": {"self_hosted":"default","cloud":"default","arguments":["nodeId","reconnected"]},
+        "App\\Jobs\\SyncNodeWorkloadSetJob": {"self_hosted":"default","cloud":"default","arguments":["nodeId","reconnected","incomplete"]},
         "App\\Jobs\\UpdateCoolifyJob": {"self_hosted":"high","cloud":"high","arguments":[]},
         "App\\Jobs\\UpdateNodePreviewCommentJob": {"self_hosted":"high","cloud":"high","arguments":["previewId","buildId","postedStatus","check"]},
         "App\\Jobs\\UpdateStripeCustomerEmailJob": {"self_hosted":"high","cloud":"high","arguments":["team","userId","newEmail","oldEmail"]},

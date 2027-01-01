@@ -48,7 +48,7 @@ func RecoverStale(ctx context.Context, s *apiwrite.Service, link nodelink.Link) 
 		}
 		if !asked[operation.NodeID] {
 			asked[operation.NodeID] = true
-			if err := SyncSet(ctx, s, link, operation.NodeID); err != nil {
+			if err := SyncSet(ctx, s, link, operation.NodeID, false); err != nil {
 				log.Printf("workload: cannot read the workloads of server %d: %v", operation.NodeID, err)
 			}
 		}

@@ -30,9 +30,12 @@ func setKey(_ context.Context, _ *live.Deps, raw json.RawMessage) (string, error
 }
 
 func syncSet(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
-	var args nodeArgs
+	var args struct {
+		nodeArgs
+		Incomplete bool `json:"incomplete"`
+	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
 	}
-	return workload.SyncSet(ctx, d.Write, clusternode.Link(), args.NodeID)
+	return workload.SyncSet(ctx, d.Write, clusternode.Link(), args.NodeID, args.Incomplete)
 }

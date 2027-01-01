@@ -223,7 +223,7 @@ func queueCluster(u *apiwrite.Unit, cluster int64) error {
 		return err
 	}
 	for _, id := range nodes {
-		u.Dispatch(clusternode.SetJob(id, false, 0))
+		u.Dispatch(clusternode.SetJob(id, false, false, 0))
 	}
 	return nil
 }
