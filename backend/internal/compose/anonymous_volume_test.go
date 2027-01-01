@@ -2,7 +2,6 @@ package compose
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"app/internal/compose/php"
@@ -31,54 +30,28 @@ func parsedVolumes(t *testing.T, app *Application) (volumes []string) {
 	return volumes
 }
 
-func TestVolumeWithOnlyAContainerPathIsAnonymous(t *testing.T) {
-	for written, want := range map[string][]string{
-		`["/data", "/srv/m", "/tmp", "/var/run/docker.sock"]`: {"/data", "/srv/m", "/tmp", "/var/run/docker.sock"},
-		`["${DATA:-/data}"]`: {"/data"},
-		`[{type: volume, target: /data}, {type: volume, target: /cache}]`: {"volume::/data", "volume::/cache"},
+func TestVolumeWithOnlyAContainerPath(t *testing.T) {
+	const short = `["/data", "/srv/m/", "/tmp", "/var/run/docker.sock"]`
+	const long = `[{type: volume, target: /data}, {type: volume, target: /cache}]`
+	for _, tc := range []struct {
+		version, written string
+		want             []string
+		files, volumes   int
+	}{
+		{"6", short, []string{"/data", "/srv/m/", "/tmp", "/var/run/docker.sock"}, 0, 0},
+		{"6", long, []string{"volume::/data", "volume::/cache"}, 0, 0},
+		{"5", short, []string{"/data:/data", "/srv/m:/srv/m/", "/tmp:/tmp", "/var/run/docker.sock:/var/run/docker.sock"}, 2, 0},
+		{"5", long, []string{"volume:anontest_:/data", "volume:anontest_:/cache"}, 0, 1},
 	} {
-		app := anonymousVolumeApplication(written)
-		if got := parsedVolumes(t, app); !slices.Equal(got, want) {
-			t.Errorf("%s: got %q", written, got)
+		app := anonymousVolumeApplication(tc.written)
+		app.ParsingVersion = tc.version
+		for range 2 {
+			if got := parsedVolumes(t, app); !slices.Equal(got, tc.want) {
+				t.Errorf("version %s, %s: got %q, want %q", tc.version, tc.written, got, tc.want)
+			}
 		}
-		if len(app.Files) != 0 || len(app.Volumes) != 0 {
-			t.Errorf("%s: got %d files and %d volumes", written, len(app.Files), len(app.Volumes))
-		}
-	}
-}
-
-func TestSavedMountOfAnAnonymousVolumeStays(t *testing.T) {
-	app := anonymousVolumeApplication(`["/data"]`)
-	app.Files = []*File{{FsPath: "/data", MountPath: "/data", IsDirectory: true, PreviewSuffix: true}}
-	if got := parsedVolumes(t, app); !slices.Equal(got, []string{"/data:/data"}) {
-		t.Errorf("got %q", got)
-	}
-	if !strings.Contains(strings.Join(app.Warnings, "\n"), "/data") {
-		t.Errorf("no warning: %q", app.Warnings)
-	}
-	app.Files = nil
-	if got := parsedVolumes(t, app); !slices.Equal(got, []string{"/data"}) || len(app.Warnings) != 0 {
-		t.Errorf("got %q with warnings %q after the storage was deleted", got, app.Warnings)
-	}
-
-	app = anonymousVolumeApplication(`[{type: volume, target: /data}]`)
-	app.Volumes = []*Volume{{Name: "anontest_", MountPath: "/data"}}
-	if got := parsedVolumes(t, app); !slices.Equal(got, []string{"volume:anontest_:/data"}) {
-		t.Errorf("got %q", got)
-	}
-}
-
-func TestContainerWithAHostDirectoryAtAnAnonymousVolume(t *testing.T) {
-	const line = `{"service":"app","name":"/app-stack","imageVolumes":null,"mounts":[{"Type":"bind","Source":"/data","Destination":"/data"}]}`
-	for volume, want := range map[string][]RemovedVolume{
-		`/data`:                         {{"app-stack", "/data"}},
-		`{type: volume, target: /data}`: {{"app-stack", "/data"}},
-		`"/data:/data"`:                 nil,
-		`{type: bind, source: /data, target: /data}`: nil,
-	} {
-		services := Services("services:\n  app:\n    volumes: [" + volume + "]\n")
-		if got := ContainersWithRemovedVolumes(line, services, "stack", nil); !slices.Equal(got, want) {
-			t.Errorf("%s: got %v", volume, got)
+		if len(app.Files) != tc.files || len(app.Volumes) != tc.volumes || len(app.Warnings) != 0 {
+			t.Errorf("version %s, %s: %d files, %d volumes, warnings %q", tc.version, tc.written, len(app.Files), len(app.Volumes), app.Warnings)
 		}
 	}
 }

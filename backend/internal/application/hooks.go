@@ -85,7 +85,7 @@ func init() {
 				return err
 			}
 		}
-		return app.Set("compose_parsing_version", "5")
+		return app.Set("compose_parsing_version", "6")
 	})
 	apiwrite.RegisterHook("application", "saving", applicationSaving)
 	apiwrite.RegisterHook("application", "updated", func(u *apiwrite.Unit, app *apiwrite.Record) error {

@@ -203,7 +203,7 @@ const configurationDirectory = "/data/coolify"
 // parsing is (int) $resource->compose_parsing_version.
 func (r *Resource) parsing() int {
 	if r.ParsingVersion == "" {
-		return 5
+		return 6
 	}
 	return php.Int(r.ParsingVersion)
 }

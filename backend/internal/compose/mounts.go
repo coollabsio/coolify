@@ -58,7 +58,7 @@ func (p *parser) mountVolume(owner mountOwner, top *topLevel, volume any) any {
 	default:
 		failAs("Error", "Call to a member function value() on null")
 	}
-	if isAnonymousVolume(volume) && !p.keepsAnonymousMount(owner, m) {
+	if p.parsing() >= 6 && isAnonymousVolume(volume) {
 		if m.long == nil && m.target != m.writtenTarget {
 			return m.target
 		}
@@ -71,22 +71,6 @@ func (p *parser) mountVolume(owner mountOwner, top *topLevel, volume any) any {
 		return p.mountNamed(owner, top, m)
 	}
 	return m.volume()
-}
-
-// keepsAnonymousMount is the opposite of useComposeAnonymousVolumeAsWritten(). Older Coolify versions mounted the host
-// directory with the same path for the short syntax, and the volume "{uuid}_" for the long syntax. While the storage
-// entry of that mount exists, the resource keeps it, so its data does not move.
-func (p *parser) keepsAnonymousMount(owner mountOwner, m *mount) bool {
-	if m.long != nil {
-		return owner.volume(p.UUID+"_") != nil
-	}
-	if m.saved == nil {
-		return false
-	}
-	p.warn("The volume " + m.saved.MountPath + " has no host path in the Compose file, but it still mounts the directory " + m.saved.FsPath +
-		" of the server, so its data does not move. To use an anonymous volume, copy the data that you need, delete the storage entry " +
-		m.saved.FsPath + " in Persistent Storage, and redeploy.")
-	return true
 }
 
 func (p *parser) readShortVolume(owner mountOwner, volume string) *mount {

@@ -374,7 +374,7 @@ func (s *start) removeOldVolumes(ctx context.Context, only string) error {
 		return err
 	}
 	for _, old := range compose.ContainersWithRemovedVolumes(mounts.Text, services, uuid, storages) {
-		s.add("echo "+remote.Quote("Removing container "+old.Container+", so that it does not keep the old mount of "+old.Volume+"."),
+		s.add("echo "+remote.Quote("Removing container "+old.Container+", so that it does not keep the deleted volume "+old.Volume+"."),
 			// Without --time, Docker waits the stop_grace_period of the Compose file, as Docker Compose does.
 			"docker stop "+remote.Quote(old.Container)+" || true", stopping.RemoveCommand(old.Container))
 	}

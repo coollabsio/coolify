@@ -55,7 +55,7 @@ func serviceCreating(_ *apiwrite.Unit, service *apiwrite.Record) error {
 			return err
 		}
 	}
-	return service.Set("compose_parsing_version", "5")
+	return service.Set("compose_parsing_version", "6")
 }
 
 func serviceSaving(u *apiwrite.Unit, service *apiwrite.Record) error {

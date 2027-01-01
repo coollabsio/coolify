@@ -133,13 +133,11 @@ func mountPoint(path string) string {
 	return path
 }
 
-// RemovedVolume is a container that would keep a volume that the user deleted, or a host directory at the path of an
-// anonymous volume.
+// RemovedVolume is a container that would keep a volume that the user deleted.
 type RemovedVolume struct{ Container, Volume string }
 
 // ContainersWithRemovedVolumes is composeContainersWithRemovedVolumes(). mounts has one JSON object for each container,
-// and storages are the names of the volumes that the resource still has. Docker Compose also gives an anonymous volume
-// the mount of the old container, where older Coolify versions mounted the host directory with the same path.
+// and storages are the names of the volumes that the resource still has.
 func ContainersWithRemovedVolumes(mounts string, services *php.Array, uuid string, storages []string) []RemovedVolume {
 	found := php.NewArray()
 	for line := range strings.SplitSeq(phpvalue.StrTrim(strings.ReplaceAll(mounts, "\r\n", "\n")), "\n") {
@@ -157,17 +155,12 @@ func ContainersWithRemovedVolumes(mounts string, services *php.Array, uuid strin
 		if !ok {
 			continue
 		}
-		anonymous, _ := volumeTargets(collect(get(section, "volumes")).Filter(func(_, volume any) bool { return isAnonymousVolume(volume) }))
 		var images []string
 		for _, path := range collect(get(container, "imageVolumes")).StringKeys() {
 			images = append(images, mountPoint(path))
 		}
 		for _, mount := range collect(get(container, "mounts")).Values() {
 			name, path := php.String(get(mount, "Name")), mountPoint(php.String(get(mount, "Destination")))
-			if get(mount, "Type") == "bind" && slices.Contains(anonymous, path) && mountPoint(php.String(get(mount, "Source"))) == path {
-				found.Set(strings.TrimLeft(php.String(get(container, "name")), "/"), path)
-				continue
-			}
 			if get(mount, "Type") != "volume" || !strings.HasPrefix(name, uuid+"_") || slices.Contains(storages, name) ||
 				!slices.Contains(images, path) || slices.Contains(targets, path) {
 				continue

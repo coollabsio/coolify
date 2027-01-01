@@ -316,7 +316,7 @@ const projectMounts = `{"name":{{json .Name}},"service":{{json (index .Config.La
 // container the volume that the user deleted in Coolify.
 func (d *deployment) removeContainersWithRemovedVolumes() {
 	const key = "compose_project_mounts"
-	d.run(command{text: "docker ps -aq --filter " + remote.Quote("label=com.docker.compose.project="+d.application.UUID()) + " | xargs -r docker inspect --format " +
+	d.run(command{text: "docker ps -aq --filter " + remote.Quote("label=com.docker.compose.project="+d.composeProjectName()) + " | xargs -r docker inspect --format " +
 		remote.Quote(projectMounts) + " 2>/dev/null || true", hidden: true, ignoreErrors: true, save: key, replace: true})
 	parsed, err := compose.ParseDocument(d.generatedCompose)
 	d.checkCompose(err)
@@ -330,7 +330,7 @@ func (d *deployment) removeContainersWithRemovedVolumes() {
 		return err
 	})
 	for _, removed := range compose.ContainersWithRemovedVolumes(d.saved[key], composeServices(document), d.application.UUID(), names) {
-		d.line("%s", "Removing container "+removed.Container+", so that it does not keep the old mount of "+removed.Volume+".")
+		d.line("%s", "Removing container "+removed.Container+", so that it does not keep the deleted volume "+removed.Volume+".")
 		// Without --time, Docker waits for the stop_grace_period of the Compose file, as Compose does.
 		d.run(command{text: "docker stop " + remote.Quote(removed.Container), hidden: true, ignoreErrors: true})
 		d.removeContainer(removed.Container)
