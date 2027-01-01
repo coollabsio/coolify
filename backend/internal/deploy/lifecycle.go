@@ -13,6 +13,7 @@ import (
 	"app/internal/application"
 	"app/internal/compose/php"
 	"app/internal/deployqueue"
+	"app/internal/dns"
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/phptime"
@@ -124,6 +125,20 @@ func (d *deployment) handle(fresh core) {
 		fail(&exception{message: "Server is not functional."})
 	}
 
+	if d.pullRequest != 0 && d.preview != nil {
+		var queued []string
+		err := d.Write.InTx(d.ctx, func(u *apiwrite.Unit) (err error) {
+			queued, err = dns.New(u).QueuePreviewRecords(d.preview.ID, d.team)
+			return err
+		})
+		if err != nil {
+			d.warn("Warning: The DNS records of the preview could not be configured.")
+		} else {
+			for _, hostname := range queued {
+				d.line("Adding DNS record for %s.", hostname)
+			}
+		}
+	}
 	waitsForApproval := false
 	thrown := attempt(func() {
 		if target := d.application.Text("dockerfile_target_build"); php.Truthy(target) {

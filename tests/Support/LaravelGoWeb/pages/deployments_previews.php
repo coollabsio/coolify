@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\Application;
+use App\Models\ApplicationPreview;
 use App\Models\GithubApp;
 use Illuminate\Support\Facades\DB;
 
@@ -190,6 +192,9 @@ describe('preview deployments section', function () {
             webApp($app + ['fqdn' => 'https://shop.example.com:8080/a', 'ports_exposes' => '3000', 'preview_url_template' => '{{pr_id}}.{{domain}}']);
             webPreview(7, $row + ['fqdn' => 'https://a.example.com,https://b.example.com/x', 'domain_port_overrides' => ['https://b.example.com/x' => 4000],
                 'domain_dns_statuses' => [webKeyOf('https://a.example.com') => ['status' => 'ok', 'message' => 'Fine', 'check_id' => 'one'], webKeyOf('https://b.example.com/x') => ['status' => 'checking', 'message' => 'Checking', 'check_id' => 'two']]]);
+            if (($form['event']['teamId'] ?? null) === 'own') {
+                $form['event']['teamId'] = webTeam();
+            }
             $browser->random(['checkId', 'check_id', 'host'], false)->login($user);
             $browser->post(WEB_PREVIEWS.'/domains', $form + ['previewId' => 507], WEB_JSON);
         });
@@ -199,6 +204,7 @@ describe('preview deployments section', function () {
         $compose = ['build_pack' => 'dockercompose', 'docker_compose_raw' => WEB_PREVIEW_FILE, 'docker_compose_domains' => json_encode(['web' => ['domain' => 'https://web.example.com:3000,https://two.example.com']])];
         $domains = ['fqdn' => 'https://7.web.example.com', 'domain_port_overrides' => null, 'domain_dns_statuses' => null, 'docker_compose_domains' => ['web' => ['domain' => 'https://7.web.example.com', 'redirect' => 'www']]];
         $web = webKeyOf('https://7.web.example.com', 'web');
+        $event = ['teamId' => 'own', 'resourceType' => ApplicationPreview::class, 'resourceId' => 507, 'hostname' => 'a.example.com', 'successful' => true, 'credential' => 'Cloudflare', 'message' => 'Added <b>'];
 
         return [
             'nothing' => ['owner', []], 'unknown action' => ['owner', ['action' => 'x', 'key' => 'short', 'parts' => ['scheme' => 'ftp']]], 'missing preview' => ['owner', ['action' => 'poll', 'previewId' => 1]],
@@ -209,6 +215,9 @@ describe('preview deployments section', function () {
             'update a missing row' => ['owner', ['action' => 'update', 'key' => str_repeat('0', 64)] + $parts('c.example.com')], 'update a bad host' => ['owner', ['action' => 'update', 'key' => $a] + $parts('')],
             'regenerate' => ['owner', ['action' => 'regenerate'] + $parts('WWW.a.example.com')], 'remove' => ['owner', ['action' => 'remove', 'key' => $a]], 'remove a missing row' => ['owner', ['action' => 'remove', 'key' => str_repeat('0', 64)]], 'remove as member' => ['member', ['action' => 'remove', 'key' => $a]],
             'check' => ['owner', ['action' => 'check', 'key' => $a]], 'check all' => ['owner', ['action' => 'check']], 'poll' => ['owner', ['action' => 'poll', 'checking' => [$a, $b]]], 'poll as member' => ['member', ['action' => 'poll', 'checking' => [$a]]], 'poll as granted' => ['granted', ['action' => 'poll', 'checking' => [$a]]],
+            'dns result' => ['owner', ['action' => 'dnsFinished', 'event' => $event]], 'dns failure' => ['owner', ['action' => 'dnsFinished', 'event' => ['successful' => false] + $event]], 'dns result as member' => ['member', ['action' => 'dnsFinished', 'event' => $event]],
+            'dns result of another preview' => ['owner', ['action' => 'dnsFinished', 'event' => ['resourceId' => 508] + $event]], 'dns result of an application' => ['owner', ['action' => 'dnsFinished', 'event' => ['resourceType' => Application::class] + $event]], 'dns result of another team' => ['owner', ['action' => 'dnsFinished', 'event' => ['teamId' => 999] + $event]],
+            'dns result without an event' => ['owner', ['action' => 'dnsFinished']], 'dns result with a bad payload' => ['owner', ['action' => 'dnsFinished', 'event' => ['payload' => 'x'] + $event]],
             'add to a service' => ['owner', ['action' => 'add', 'service' => 'api_v2'] + $parts('api.example.com', '8080'), $domains, $compose], 'add to a database' => ['owner', ['action' => 'add', 'service' => 'db'] + $parts('api.example.com'), $domains, $compose], 'add a port to a service' => ['owner', ['action' => 'add', 'service' => 'web'] + $parts('api.example.com', '9999'), $domains, $compose],
             'generate for a service' => ['owner', ['action' => 'generate', 'service' => 'web'], $domains, $compose], 'generate for the first service' => ['owner', ['action' => 'generate'], $domains, $compose], 'generate for a service without a domain' => ['owner', ['action' => 'generate', 'service' => 'api_v2'], $domains, $compose], 'generate for all services' => ['owner', ['action' => 'generate'], ['fqdn' => null, 'domain_port_overrides' => null, 'domain_dns_statuses' => null], $compose],
             'update a service' => ['owner', ['action' => 'update', 'key' => $web] + $parts('z.example.com', '3000'), $domains, $compose], 'remove from a service' => ['owner', ['action' => 'remove', 'key' => $web], $domains, $compose], 'remove without a readable file' => ['owner', ['action' => 'remove', 'key' => $web], $domains, ['docker_compose_raw' => "services: [\n"] + $compose],

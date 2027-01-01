@@ -6,11 +6,11 @@ import (
 	"regexp"
 	"strconv"
 
+	"app/handlers/web/domains"
 	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/compose"
-
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/previews"
@@ -37,7 +37,7 @@ func invalidField(field, message string) error {
 
 func ChangeDomains(p *resources.Page) (*webauth.Response, error) {
 	in, err := resourcepage.Validate(p.Context, append([]apiwrite.FieldRules{apiwrite.F("previewId", "required|integer"),
-		apiwrite.F("action", "required|string|in:add,generate,update,regenerate,remove,check,poll"), apiwrite.F("key", "nullable|string|size:64"),
+		apiwrite.F("action", "required|string|in:add,generate,update,regenerate,remove,check,poll,dnsFinished"), apiwrite.F("event", "required_if:action,dnsFinished|array"), apiwrite.F("key", "nullable|string|size:64"),
 		apiwrite.F("service", "nullable|string"), apiwrite.F("force", "boolean"), apiwrite.F("checking", "nullable|array"), apiwrite.F("checking.*", "string|size:64"),
 	}, domainPartRules...)...)
 	if err != nil {
@@ -63,8 +63,27 @@ func ChangeDomains(p *resources.Page) (*webauth.Response, error) {
 	}
 	return map[string]func(*resources.Page, *previewEditor, apiwrite.Input) (*webauth.Response, error){
 		"add": addPreviewDomain, "generate": generatePreviewDomain, "update": updatePreviewDomain, "regenerate": regeneratePreviewHost,
-		"remove": removePreviewDomain, "check": checkPreviewDomains, "poll": pollPreviewDomains,
+		"remove": removePreviewDomain, "check": checkPreviewDomains, "poll": pollPreviewDomains, "dnsFinished": previewDNSFinished,
 	}[action](p, editor, in)
+}
+
+func previewDNSFinished(p *resources.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
+	toast, ok, err := domains.PreviewResult(p, in.Get("event"), editor.preview.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return p.JSON(http.StatusOK, []any{})
+	}
+	rows, err := editor.rows()
+	if err != nil {
+		return nil, err
+	}
+	shown := []inertia.Props{}
+	for _, r := range rows {
+		shown = append(shown, r.props())
+	}
+	return resourcepage.Answer(p.Context, inertia.P("rows", shown), toast)
 }
 
 func addPreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
@@ -104,7 +123,7 @@ func addPreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.Inpu
 	if err := row.startCheck(); err != nil {
 		return nil, err
 	}
-	saved, err := editor.persist(append(rows, row))
+	saved, err := editor.persist(append(rows, row), len(rows))
 	if err != nil {
 		return nil, err
 	}
@@ -201,12 +220,14 @@ func updatePreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.I
 		editor.ports.Delete(compose.DomainWithoutPort(domain))
 	}
 	row.url = domain
+	var starting []int
 	if moved {
+		starting = append(starting, index)
 		if err := row.startCheck(); err != nil {
 			return nil, err
 		}
 	}
-	saved, err := editor.persist(rows)
+	saved, err := editor.persist(rows, starting...)
 	if err != nil {
 		return nil, err
 	}

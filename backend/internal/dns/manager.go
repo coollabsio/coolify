@@ -295,13 +295,40 @@ type Change struct {
 	Users []*apiwrite.Record
 	// OnlyUnused is for a caller without write access on the whole team: no other
 	// resource may use the hostname, and a replaced record must be one that Coolify created.
-	OnlyUnused bool
+	OnlyUnused         bool
+	OnlyCurrentAddress bool
 	// Proxied replaces the setting of the token for a new Cloudflare record.
 	Proxied *bool
 }
 
 func (m *Manager) locked(team int64, hostname string, fn func() error) error {
 	return m.u.Block("managed-dns:"+strconv.FormatInt(team, 10)+":"+Normalize(hostname), 60*time.Second, 5*time.Second, fn)
+}
+
+var ErrStaleAddress = errors.New("the DNS record address is no longer current")
+
+// Check again under the hostname lock, including before a replacement.
+func (m *Manager) checkAddress(change Change) error {
+	if !change.OnlyCurrentAddress {
+		return nil
+	}
+	for _, user := range change.Users {
+		team, found, err := m.teamOf(user)
+		if err != nil {
+			return err
+		}
+		if !found || team != change.Zone.Token.Team {
+			return ErrStaleAddress
+		}
+		addresses, err := m.Resource(user, team, false).addresses()
+		if err != nil {
+			return err
+		}
+		if addresses.Content(change.Content) == "" {
+			return ErrStaleAddress
+		}
+	}
+	return nil
 }
 
 // Create creates the record, or references an existing record with the wanted
@@ -312,6 +339,9 @@ func (m *Manager) Create(change Change) (record *models.ManagedDnsRecord, err er
 	}
 	change.Hostname = Normalize(change.Hostname)
 	err = m.locked(change.Zone.Token.Team, change.Hostname, func() error {
+		if err := m.checkAddress(change); err != nil {
+			return err
+		}
 		if change.OnlyUnused {
 			users, err := m.usersOf(change.Hostname, keysOf(change.Users))
 			if err != nil {
@@ -388,6 +418,9 @@ func (m *Manager) Replace(change Change, recordID, current string) (record *mode
 	}
 	change.Hostname = Normalize(change.Hostname)
 	err = m.locked(change.Zone.Token.Team, change.Hostname, func() error {
+		if err := m.checkAddress(change); err != nil {
+			return err
+		}
 		if record, err = m.replace(change, recordID, current); err != nil {
 			return err
 		}

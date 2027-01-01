@@ -60,6 +60,9 @@ return [
         'ignores an unknown resource type',
         'ignores the result of an older check',
         'ignores a removed domain',
+        'ignores an address that the server no longer has',
+        'ignores a preview that no longer uses the hostname',
+        'ignores a deleted preview',
     ],
     'seed' => function (): void {
         $f = Fixtures::seed();
@@ -85,6 +88,10 @@ return [
     'cases' => [
         'creates a record' => $configure() + ['http' => [$list(), $created], 'outcome' => 'done', 'check' => $event('DNS record added for app.example.com.', 'Cloudflare')],
         'creates a record for a preview' => $configure(['resourceType' => ApplicationPreview::class, 'hostname' => 'pr-7.example.com']) + ['http' => [$list(), $created], 'outcome' => 'done'],
+        'stores a conflict of a preview' => $configure(['resourceType' => ApplicationPreview::class, 'hostname' => 'pr-7.example.com']) + ['http' => [$list($remote('cf-1', 'pr-7.example.com', '198.51.100.7', 'by hand'))], 'outcome' => 'done', 'check' => $event('198.51.100.7', 'proposed')],
+        'ignores an address that the server no longer has' => $configure(['content' => '203.0.113.99']) + ['outcome' => 'done'],
+        'ignores a preview that no longer uses the hostname' => $configure(['resourceType' => ApplicationPreview::class, 'hostname' => 'pr-8.example.com']) + ['outcome' => 'done'],
+        'ignores a deleted preview' => $configure(['resourceType' => ApplicationPreview::class, 'resourceId' => 999, 'hostname' => 'pr-7.example.com']) + ['outcome' => 'done'],
         'creates a record without a resource' => $configure(['resourceType' => null, 'resourceId' => null, 'hostname' => 'server.example.com']) + ['http' => [$list(), $created], 'outcome' => 'done'],
         'adopts a record with the same address' => $configure() + ['http' => [$list($remote('cf-1', 'app.example.com', '203.0.113.10'))], 'outcome' => 'done'],
         'reports a conflict' => $configure() + ['http' => [$list($remote('cf-1', 'app.example.com', '198.51.100.7', 'by hand'))], 'outcome' => 'done', 'check' => $event('198.51.100.7', 'proposed')],

@@ -1314,6 +1314,8 @@
     "dataset \"add to a database\"": {"refused":true},
     "dataset \"add twice\"": {"refused":true},
     "dataset \"add without a host\"": {"refused":true},
+    "dataset \"dns result as member\"": {"refused":true},
+    "dataset \"dns result without an event\"": {"refused":true},
     "dataset \"missing preview\"": {"refused":true},
     "dataset \"nothing\"": {"refused":true},
     "dataset \"remove as member\"": {"refused":true},

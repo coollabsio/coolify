@@ -13,6 +13,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/composestore"
 	"app/internal/deployqueue"
+	"app/internal/dns"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/remote"
@@ -167,7 +168,15 @@ func GenerateDomain(u *apiwrite.Unit, app *models.Application, preview *models.A
 		return err
 	}
 	changes.Set("docker_compose_domains", phpvalue.Nullable(state.ComposeDomains))
-	return models.Update(u.Ctx, preview, changes)
+	rec, err := models.Record(u.Ctx, preview)
+	if err != nil {
+		return err
+	}
+	previous := dns.HostnamesOf(rec)
+	if err := models.Update(u.Ctx, preview, changes); err != nil || len(previous) == 0 {
+		return err
+	}
+	return dns.New(u).ReleasePreviewHostnames(rec, previous)
 }
 
 // Closed is the result of Close.
