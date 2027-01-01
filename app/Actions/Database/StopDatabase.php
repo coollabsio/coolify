@@ -78,7 +78,11 @@ class StopDatabase
             return 'Database stop failed: '.$e->getMessage();
         } finally {
             StopProgress::finish($database);
-            ServiceStatusChanged::dispatch($database->environment->project->team->id);
+            // The project of a deleted database can already be gone.
+            $teamId = $database->environment?->project?->team?->id;
+            if ($teamId !== null) {
+                ServiceStatusChanged::dispatch($teamId);
+            }
         }
 
     }

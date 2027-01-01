@@ -69,7 +69,7 @@ class ApplyDnsRecordConfigurationFinished
      * @param  array<string, mixed>  $event
      * @return array<string, mixed>
      */
-    private static function payload(array $event): array
+    public static function payload(array $event): array
     {
         if (! array_key_exists('payload', $event)) {
             return $event;

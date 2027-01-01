@@ -18,7 +18,7 @@
         canvas: Record<string, string>;
         serviceTemplates: [string, string][];
         resourceLogos: Record<string, string>;
-        serviceLogos: Record<string, [string, string]>;
+        serviceLogos: Record<string, [string, string, string | null]>;
     } = $props();
 
     const ICONS = ['projects', 'servers', 'sources', 'cloud', 'file-content', 'layers', 'database', 'sliders', 'variables', 'globe', 'play-circle', 'check', 'x', 'plus', 'external-link', 'chevron-down', 'info-circle'];

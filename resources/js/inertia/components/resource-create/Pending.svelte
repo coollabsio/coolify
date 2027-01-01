@@ -6,6 +6,7 @@
         createOnLoad: boolean;
         pendingName: string | null;
         pendingLogo: string | null;
+        pendingLogoDark: string | null;
     };
 </script>
 
@@ -50,7 +51,10 @@
 
 <div class="mx-auto flex max-w-md flex-col items-center pt-24 text-center">
     {#if pending.pendingLogo}
-        <img src={pending.pendingLogo} alt="" class="mb-4 size-10 object-contain" />
+        <img src={pending.pendingLogo} alt="" class={['mb-4 size-10 object-contain', pending.pendingLogoDark && 'dark:hidden']} />
+        {#if pending.pendingLogoDark}
+            <img src={pending.pendingLogoDark} alt="" class="mb-4 hidden size-10 object-contain dark:block" />
+        {/if}
     {:else}
         <Reicon name="database" class="mb-4 size-8 text-neutral-400 dark:text-fg-faint" />
     {/if}

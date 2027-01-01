@@ -175,23 +175,25 @@ class CreatePendingResource
     /**
      * The name and the logo of the confirmation screen (Livewire\Project\Resource\Create::pendingResource()).
      *
-     * @return array{pendingName: ?string, pendingLogo: ?string}
+     * @return array{pendingName: ?string, pendingLogo: ?string, pendingLogoDark: ?string}
      */
     public static function describe(?string $pendingType): array
     {
         if (! $pendingType) {
-            return ['pendingName' => null, 'pendingLogo' => null];
+            return ['pendingName' => null, 'pendingLogo' => null, 'pendingLogoDark' => null];
         }
         $type = str($pendingType);
         if (in_array($type->value(), DATABASE_TYPES, true)) {
-            return ['pendingName' => $type->headline()->value(), 'pendingLogo' => null];
+            return ['pendingName' => $type->headline()->value(), 'pendingLogo' => null, 'pendingLogoDark' => null];
         }
         $services = get_service_templates();
         $key = resolve_service_template_key($type->after('one-click-service-')->value(), $services);
+        $logo = service_logo_urls(data_get($services, "$key.logo"));
 
         return [
             'pendingName' => str($key)->headline()->value(),
-            'pendingLogo' => service_logo_urls(data_get($services, "$key.logo"))['logo'],
+            'pendingLogo' => $logo['logo'],
+            'pendingLogoDark' => $logo['logo_dark'],
         ];
     }
 

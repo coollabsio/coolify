@@ -11,11 +11,13 @@ use App\Actions\Application\Preview\SavePreviewDockerTag;
 use App\Actions\Application\Preview\SavePreviewSettings;
 use App\Actions\Application\Preview\StopApplicationPreviewDeployment;
 use App\Actions\Application\Preview\UpdatePreviewUrlTemplate;
+use App\Actions\Domains\Dns\ApplyDnsRecordConfigurationFinished;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\SectionResponse;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
+use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Support\DomainPortOverrides;
 use App\Support\DomainUrlParts;
 use App\Support\ValidationPatterns;
@@ -441,15 +443,15 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
     }
 
     /**
-     * PreviewDomains: add, generate, update, regenerate (hostname), remove, check (one or all), and poll.
-     * The answer carries `rows` (the domain rows of the preview) for the poll; the others reload sectionProps.
+     * PreviewDomains: add, generate, update, regenerate (hostname), remove, check (one or all), poll, and dnsFinished.
+     * The answer carries `rows` (the domain rows of the preview) for the last two; the others reload sectionProps.
      */
     public function domains(Request $request): JsonResponse
     {
         $application = $this->application($request);
         $request->validate([
             'previewId' => ['required', 'integer'],
-            'action' => ['required', 'string', 'in:add,generate,update,regenerate,remove,check,poll'],
+            'action' => ['required', 'string', 'in:add,generate,update,regenerate,remove,check,poll,dnsFinished'],
             'key' => ['nullable', 'string', 'size:64'],
             'service' => ['nullable', 'string'],
             'force' => ['boolean'],
@@ -460,6 +462,7 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
             'parts.path' => ['nullable', 'string', 'max:2048'],
             'checking' => ['nullable', 'array'],
             'checking.*' => ['string', 'size:64'],
+            'event' => ['required_if:action,dnsFinished', 'array'],
         ]);
         $action = (string) $request->input('action');
         $this->authorize($action === 'poll' ? 'view' : 'update', $application);
@@ -474,6 +477,7 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
             'remove' => $this->removeDomain($request, $editor),
             'check' => $this->checkDns($request, $editor),
             'poll' => $this->pollDns($request, $editor),
+            'dnsFinished' => $this->dnsFinished($request, $editor),
         };
     }
 
@@ -509,7 +513,7 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
         $row['check_id'] = $checkId;
         $rows[] = $row;
         $index = array_key_last($rows);
-        $saved = $editor->persist($rows);
+        $saved = $editor->persist($rows, $index);
         if ($saved === null) {
             return SectionResponse::error('Compose configuration could not be parsed. Preview domains were not changed.');
         }
@@ -521,7 +525,7 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
             $saved[$index]['dns_status'] = 'skipped';
             $saved[$index]['dns_message'] = 'DNS check could not be started.';
             $saved[$index]['check_id'] = null;
-            $editor->persistDnsStatuses($saved);
+            $editor->persistDnsStatuses($saved, [$editor->statusKey($saved[$index]['url'], $saved[$index]['service'])]);
 
             return SectionResponse::toasts([['error', 'Error', 'Domain added, but the DNS check could not be started. Try again from the preview domains list.']], ['saved' => true]);
         }
@@ -536,6 +540,8 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
     {
         $preview = $editor->preview;
         $preview->refresh();
+        $dnsCleanup = app(ManagedDnsRecordCleanup::class);
+        $previousDnsHostnames = $dnsCleanup->hostnamesOf($preview);
         if ($editor->isCompose()) {
             $rows = $editor->rows();
             $service = $request->input('service');
@@ -559,6 +565,7 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
         } else {
             $preview->generate_preview_fqdn(generateWithoutApplicationDomain: true);
         }
+        $dnsCleanup->queueReleaseOfRemovedHostnames($preview, $previousDnsHostnames, $preview->application->team()->id);
 
         return SectionResponse::toasts([['success', 'Success', 'Domain generated.']], ['saved' => true]);
     }
@@ -597,7 +604,7 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
             $rows[$index]['dns_message'] = 'Checking DNS...';
             $rows[$index]['check_id'] = $checkId;
         }
-        $saved = $editor->persist($rows);
+        $saved = $editor->persist($rows, $dnsRelevantChange ? $index : null);
         if ($saved === null) {
             return SectionResponse::error('Compose configuration could not be parsed. Preview domains were not changed.');
         }
@@ -611,7 +618,7 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
             $saved[$index]['dns_status'] = 'skipped';
             $saved[$index]['dns_message'] = 'DNS check could not be started.';
             $saved[$index]['check_id'] = null;
-            $editor->persistDnsStatuses($saved);
+            $editor->persistDnsStatuses($saved, [$editor->statusKey($saved[$index]['url'], $saved[$index]['service'])]);
 
             return SectionResponse::toasts([['error', 'Error', 'Domain updated, but the DNS check could not be started. Try again from the preview domains list.']], ['saved' => true]);
         }
@@ -674,7 +681,7 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
                 $rows[$index]['dns_status'] = 'skipped';
                 $rows[$index]['dns_message'] = 'DNS check could not be started.';
                 $rows[$index]['check_id'] = null;
-                $editor->persistDnsStatuses($rows);
+                $editor->persistDnsStatuses($rows, [$statusKey]);
             }
         }
 
@@ -703,6 +710,28 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
         }
 
         return SectionResponse::toasts($toasts, ['rows' => $rows]);
+    }
+
+    /**
+     * PreviewDomains::dnsRecordConfigurationFinished(): the DnsRecordConfigurationFinished team event, passed on by the
+     * browser. An event of another resource gets an empty answer.
+     */
+    private function dnsFinished(Request $request, PreviewDomainEditor $editor): JsonResponse
+    {
+        $event = ApplyDnsRecordConfigurationFinished::payload((array) $request->input('event'));
+        $preview = $editor->preview;
+        if (! is_string($event['hostname'] ?? null) || ! is_bool($event['successful'] ?? null) || ! is_string($event['message'] ?? null)
+            || ! is_numeric($event['teamId'] ?? null) || (int) $event['teamId'] !== $preview->team()?->id
+            || ($event['resourceType'] ?? null) !== $preview->getMorphClass()
+            || ! is_scalar($event['resourceId'] ?? null) || (string) $event['resourceId'] !== (string) $preview->getKey()) {
+            return response()->json([]);
+        }
+
+        $toast = $event['successful']
+            ? ['success', 'Success', e($event['message'])]
+            : ['error', 'Error', e("DNS record could not be added for {$event['hostname']}: {$event['message']}")];
+
+        return SectionResponse::toasts([$toast], ['rows' => array_map(fn (array $row): array => self::rowProps($editor, $row), $editor->rows())]);
     }
 
     /**

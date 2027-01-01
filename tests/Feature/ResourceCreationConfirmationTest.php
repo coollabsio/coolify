@@ -67,6 +67,15 @@ test('a link to the create page creates nothing when the page loads', function (
     expect(StandalonePostgresql::count())->toBe(0);
 });
 
+test('the create page shows the logo of the service for each theme', function () {
+    $logo = service_logo_urls('svgs/ghost.svg');
+
+    Livewire::withQueryParams(['type' => 'one-click-service-ghost'] + $this->query)
+        ->test(Create::class)
+        ->assertSee($logo['logo'], false)
+        ->assertSee($logo['logo_dark'], false);
+});
+
 test('a link to the create page creates the resource after the user confirms it', function () {
     Livewire::withQueryParams($this->query)
         ->test(Create::class)

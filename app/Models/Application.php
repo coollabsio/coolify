@@ -610,13 +610,15 @@ class Application extends BaseModel
                     return null;
                 }
 
-                // If it's already a JSON string, decode it
-                if (is_string($value) && $this->isJson($value)) {
-                    $value = json_decode($value, true);
+                if (is_string($value)) {
+                    // A plain alias such as "2024" can also be a valid JSON number.
+                    $decoded = json_decode($value, true);
+                    if (is_array($decoded) || is_string($decoded)) {
+                        $value = $decoded;
+                    }
                 }
 
-                // If it's a string but not JSON, treat it as a comma-separated list
-                if (is_string($value) && ! is_array($value)) {
+                if (is_string($value)) {
                     $value = explode(',', $value);
                 }
 
@@ -628,8 +630,8 @@ class Application extends BaseModel
 
                         return null;
                     })
-                    ->filter()
-                    ->unique() // Remove duplicate values
+                    ->filter(fn ($alias) => $alias !== null && $alias !== '')
+                    ->uniqueStrict()
                     ->values()
                     ->toArray();
 

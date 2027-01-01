@@ -24,6 +24,7 @@
         documentation?: string | null;
         logo?: string | null;
         logoDark?: string | null;
+        logo_dark?: string | null;
         logo_cdn_url?: string | null;
         logo_default_url?: string | null;
         docsSlug?: string;
@@ -232,6 +233,10 @@
         }
         docCheckInProgress[name] = false;
     }
+
+    // A dark logo that fails to load: the light one shows in both themes.
+    let failedDarkLogos = $state<Record<string, boolean>>({});
+    const darkLogo = (service: CatalogItem): boolean => !!service.logo_dark && !failedDarkLogos[service.id];
 
     function serviceLogoError(event: Event, service: CatalogItem): void {
         const image = event.currentTarget as HTMLImageElement;
@@ -651,7 +656,10 @@
                                 {#snippet header()}
                                     <div class={['flex min-w-0 items-start gap-3', viewClasses.header]}>
                                         <div class={['flex shrink-0 items-center justify-center overflow-hidden border border-neutral-200 bg-neutral-50 dark:border-white/[0.08] dark:bg-white/[0.04]', viewClasses.logo]}>
-                                            <img class="h-full w-full object-contain p-2" alt="" src={service.logo} onerror={(event) => serviceLogoError(event, service)} />
+                                            <img class={['h-full w-full object-contain p-2', darkLogo(service) && 'dark:hidden']} alt="" src={service.logo} onerror={(event) => serviceLogoError(event, service)} />
+                                            {#if darkLogo(service)}
+                                                <img class="hidden h-full w-full object-contain p-2 dark:block" alt="" src={service.logo_dark} onerror={() => (failedDarkLogos[service.id] = true)} />
+                                            {/if}
                                         </div>
                                         <div class="min-w-0 flex-1">
                                             <h3 class="truncate text-[13px] font-semibold text-black dark:text-fg">{service.name}</h3>

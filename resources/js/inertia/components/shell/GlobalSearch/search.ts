@@ -29,6 +29,7 @@ export type CreatableItem = {
     route?: string;
     resourceType?: string;
     logo?: string;
+    logo_dark?: string | null;
     logo_cdn_url?: string;
     logo_default_url?: string;
     amd_only?: boolean;

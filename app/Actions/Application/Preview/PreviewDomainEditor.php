@@ -35,16 +35,8 @@ class PreviewDomainEditor
         $this->preview->refresh();
         $statuses = $this->preview->domain_dns_statuses ?? [];
         $rows = [];
-        if ($this->isCompose()) {
-            foreach (json_decode($this->preview->docker_compose_domains ?: '[]', true) ?: [] as $service => $entry) {
-                foreach ($this->splitDomains(composeDomainEntryString($entry)) as $url) {
-                    $rows[] = $this->makeRow($url, (string) $service, $statuses);
-                }
-            }
-        } else {
-            foreach ($this->splitDomains($this->preview->fqdn) as $url) {
-                $rows[] = $this->makeRow($url, null, $statuses);
-            }
+        foreach ($this->preview->dnsDomainEntries() as $entry) {
+            $rows[] = $this->makeRow($entry['url'], $entry['service'], $statuses);
         }
 
         return $rows;
@@ -60,10 +52,11 @@ class PreviewDomainEditor
      * DNS statuses, records `ui.application.preview_updated`, and releases managed DNS records of removed hostnames.
      *
      * @param  list<array<string, mixed>>  $rows
+     * @param  int|null  $startingCheckIndex  Index of the row whose DNS check starts with this change.
      * @return list<array<string, mixed>>|null The saved rows (URLs without the port), or null when the Compose file
      *                                         could not be parsed (nothing is saved then).
      */
-    public function persist(array $rows): ?array
+    public function persist(array $rows, ?int $startingCheckIndex = null): ?array
     {
         $dnsCleanup = app(ManagedDnsRecordCleanup::class);
         $previousDnsHostnames = $dnsCleanup->hostnamesOf($this->preview->fresh() ?? $this->preview);
@@ -120,19 +113,20 @@ class PreviewDomainEditor
             ]);
         }
         $dnsCleanup->queueReleaseOfRemovedHostnames($this->preview, $previousDnsHostnames, $this->preview->application->team()->id);
-        $this->persistDnsStatuses($rows);
+        $startingCheckRow = $startingCheckIndex === null ? null : $rows[$startingCheckIndex];
+        $this->persistDnsStatuses($rows, $startingCheckRow === null ? [] : [$this->statusKey($startingCheckRow['url'], $startingCheckRow['service'])]);
 
         return $rows;
     }
 
     /**
-     * Stores the DNS status of each row. A stored result of a newer check (another check id) wins over the row.
+     * Stores the DNS status of each row. The rows of an open page can be older than the results that DNS jobs stored
+     * meanwhile, so a stored result is replaced only for the keys that the caller changes.
      *
      * @param  list<array<string, mixed>>  $rows
-     * @param  array<int, string>  $startingCheckKeys  Status keys whose check is being started by this call.
-     *                                                 They are allowed to replace a stored completed result.
+     * @param  array<int, string>  $changedKeys  Status keys that this call changes.
      */
-    public function persistDnsStatuses(array $rows, array $startingCheckKeys = []): void
+    public function persistDnsStatuses(array $rows, array $changedKeys = []): void
     {
         $statuses = [];
         foreach ($rows as $row) {
@@ -143,22 +137,13 @@ class PreviewDomainEditor
             ];
         }
 
-        DB::transaction(function () use (&$statuses, $startingCheckKeys): void {
+        DB::transaction(function () use (&$statuses, $changedKeys): void {
             $preview = ApplicationPreview::query()->lockForUpdate()->findOrFail($this->preview->id);
             $storedStatuses = $preview->domain_dns_statuses ?? [];
 
-            foreach ($statuses as $key => $status) {
-                $storedStatus = $storedStatuses[$key] ?? null;
-                if (! is_array($storedStatus) || in_array($key, $startingCheckKeys, true)) {
-                    continue;
-                }
-
-                $localCheckId = $status['check_id'] ?? null;
-                $storedCheckId = $storedStatus['check_id'] ?? null;
-
-                if (($storedCheckId !== null && $localCheckId !== $storedCheckId)
-                    || ($status['status'] === 'checking' && ($storedStatus['status'] ?? null) !== 'checking')) {
-                    $statuses[$key] = $storedStatus;
+            foreach (array_keys($statuses) as $key) {
+                if (is_array($storedStatuses[$key] ?? null) && ! in_array($key, $changedKeys, true)) {
+                    $statuses[$key] = $storedStatuses[$key];
                 }
             }
 
@@ -354,7 +339,7 @@ class PreviewDomainEditor
 
     public function statusKey(string $url, ?string $service): string
     {
-        return hash('sha256', $url.'|'.($service ?? ''));
+        return ApplicationPreview::dnsStatusKey($url, $service);
     }
 
     /**
