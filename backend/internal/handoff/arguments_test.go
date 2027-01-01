@@ -8,7 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -108,6 +110,7 @@ type site struct {
 }
 
 type sources struct {
+	reads  readers
 	files  *token.FileSet
 	values map[*ast.Object][]ast.Expr
 	keys   map[*ast.Object][]ast.Expr
@@ -124,6 +127,9 @@ func (s *sources) scan(path string) error {
 	}
 	path = strings.TrimPrefix(filepath.ToSlash(path), "../../")
 	dir := filepath.Dir(path)
+	if !strings.HasSuffix(path, "_test.go") {
+		s.reads.index(dir, f)
+	}
 	pkg := ""
 	for _, imp := range f.Imports {
 		if str(imp.Path) == "app/internal/handoff" {
@@ -439,6 +445,7 @@ func (s *sources) expand(at site, check func(site)) bool {
 func TestJobArguments(t *testing.T) {
 	allowed := phpSignatures(t)
 	s := sources{
+		reads:  readers{decls: map[string]ast.Node{}},
 		files:  token.NewFileSet(),
 		values: map[*ast.Object][]ast.Expr{},
 		keys:   map[*ast.Object][]ast.Expr{},
@@ -464,6 +471,7 @@ func TestJobArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.checkReaders(t, allowed)
 	// These sites consume runtime data or choose keys and classes together.
 	// Consume each exception once. A second unknown site or a stale entry fails.
 	dynamic := map[string]string{
@@ -570,5 +578,598 @@ func TestJobArguments(t *testing.T) {
 	t.Logf("%d PHP classes, %d Job literals, %d checks", len(allowed), len(s.jobs), checked)
 	if len(s.jobs) < 210 || checked < 300 {
 		t.Fatal("too few job checks")
+	}
+}
+
+// Reuse the sender scan. Index declarations by package so a handler, its
+// decoder and its argument type can live in three different files.
+type readers struct {
+	decls         map[string]ast.Node
+	regs          []registration
+	notifications []*ast.CallExpr
+}
+
+type registration struct {
+	dir, prefix string
+	call        *ast.CallExpr
+	loop        *ast.RangeStmt
+}
+
+func (r *readers) index(dir string, f *ast.File) {
+	live := ""
+	for _, imp := range f.Imports {
+		if str(imp.Path) == "app/internal/live" {
+			live = "live"
+			if imp.Name != nil {
+				live = imp.Name.Name
+			}
+		}
+	}
+	for name, obj := range f.Scope.Objects {
+		if decl, ok := obj.Decl.(ast.Node); ok {
+			r.decls[dir+"."+name] = decl
+		}
+	}
+	for _, decl := range f.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+		if fn.Recv != nil {
+			recv := fn.Recv.List[0].Type
+			if ptr, ok := recv.(*ast.StarExpr); ok {
+				recv = ptr.X
+			}
+			r.decls[dir+"."+astName(recv)+"."+fn.Name.Name] = fn
+		}
+		if live == "" && dir != "internal/notify" {
+			continue
+		}
+		ast.PreorderStack(fn, nil, func(n ast.Node, stack []ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			reg := registration{dir: dir, call: call}
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && live != "" && astName(sel.X) == live && strings.HasPrefix(sel.Sel.Name, "Register") {
+				reg.prefix = map[string]string{
+					"Register":             `App\Jobs\`,
+					"RegisterAction":       `App\Actions\`,
+					"RegisterQueue":        `App\Queue\`,
+					"RegisterEvent":        Events,
+					"RegisterNotification": Notifications,
+				}[sel.Sel.Name]
+			} else if dir == "internal/notify" && astName(call.Fun) == "class" {
+				r.notifications = append(r.notifications, call)
+				return true
+			} else {
+				return true
+			}
+			for _, parent := range stack {
+				if loop, ok := parent.(*ast.RangeStmt); ok {
+					reg.loop = loop
+				}
+			}
+			r.regs = append(r.regs, reg)
+			return true
+		})
+	}
+}
+
+type reader struct {
+	*sources
+	t          *testing.T
+	dir, class string
+	sig        signature
+	seen       map[ast.Node]bool
+	targets    []ast.Expr
+}
+
+func (s *sources) checkReaders(t *testing.T, allowed map[string]signature) {
+	checked := map[string]bool{}
+	for _, reg := range s.reads.regs {
+		args := reg.call.Args
+		check := func(name, handler ast.Expr) {
+			class := reg.prefix + str(name)
+			if allowed[class] == nil || str(name) == "" {
+				t.Errorf("%v unresolved job handler %q", s.files.Position(name.Pos()), class)
+				return
+			}
+			checked[class] = true
+			r := reader{sources: s, t: t, dir: reg.dir, class: class, sig: allowed[class], seen: map[ast.Node]bool{}}
+			switch {
+			case reg.prefix == Notifications && reg.loop != nil:
+				r.dir = "internal/notify"
+				r.builder(handler)
+				r.handler(args[1])
+			case reg.dir == "internal/broadcast" && reg.loop != nil:
+				r.builder(handler)
+				r.handler(args[1])
+			default:
+				r.handler(handler)
+			}
+			for _, opt := range args[2:] {
+				r.options(opt)
+			}
+			// Wait for all callbacks before selecting shared fields.
+			for _, typ := range r.targets {
+				r.structFields(typ)
+			}
+		}
+		if isString(args[0]) || reg.loop == nil {
+			check(args[0], args[1])
+			continue
+		}
+		// Notifications register through notify.class. Broadcast events
+		// and the two missing-backup jobs iterate over handler maps.
+		table := reg.loop.X
+		if call, ok := table.(*ast.CallExpr); ok && astName(call.Fun) == "Classes" && reg.prefix == Notifications {
+			for _, builder := range s.reads.notifications {
+				check(builder.Args[0], builder.Args[1])
+			}
+			continue
+		}
+		if spec, ok := s.reads.decls[reg.dir+"."+astName(table)].(*ast.ValueSpec); ok && len(spec.Values) == 1 {
+			table = spec.Values[0]
+		}
+		lit, ok := table.(*ast.CompositeLit)
+		if !ok {
+			t.Errorf("%v unresolved registration loop", s.files.Position(table.Pos()))
+			continue
+		}
+		for _, elt := range lit.Elts {
+			kv, ok := elt.(*ast.KeyValueExpr)
+			if !ok {
+				t.Errorf("%v unresolved registration entry", s.files.Position(elt.Pos()))
+				continue
+			}
+			check(kv.Key, kv.Value)
+		}
+	}
+	for class := range allowed {
+		if !checked[class] {
+			t.Errorf("%s: no Go argument reader checked", class)
+		}
+	}
+	s.checkWorkerReads(t, allowed)
+	t.Logf("%d job handlers checked", len(checked))
+}
+
+// Two worker paths need arguments before the registered handler runs.
+func (s *sources) checkWorkerReads(t *testing.T, allowed map[string]signature) {
+	const task = `App\Jobs\CoolifyTask`
+	r := reader{sources: s, t: t, dir: "internal/live", class: task, sig: allowed[task], seen: map[ast.Node]bool{}}
+	for n := range ast.Preorder(s.reads.decls["internal/live.queueArgument"]) {
+		if call, ok := n.(*ast.CallExpr); ok && astName(call.Fun) == "Unmarshal" {
+			r.fields(call.Args[1])
+		}
+	}
+	if len(r.targets) == 0 {
+		t.Error("cannot read live.queueArgument")
+	}
+	for _, typ := range r.targets {
+		r.structFields(typ)
+	}
+
+	// Horizon restores a notification or joins the steps of a volume
+	// transfer. Each switch case selects the job(s) whose map it reads.
+	for _, method := range []string{"restore", "volumes"} {
+		fn := s.reads.decls["internal/horizon.reader."+method]
+		ast.PreorderStack(fn, nil, func(n ast.Node, stack []ast.Node) bool {
+			idx, ok := n.(*ast.IndexExpr)
+			if !ok {
+				return true
+			}
+			switch astName(idx.X) {
+			case "args", "Args", "a":
+			default:
+				return true
+			}
+			if assign, ok := stack[len(stack)-1].(*ast.AssignStmt); ok && slices.Contains(assign.Lhs, ast.Expr(idx)) {
+				return true
+			}
+			name := str(idx.Index)
+			if method == "volumes" && astName(idx.X) == "args" {
+				r.class, r.sig = VolumeTransfer, allowed[VolumeTransfer]
+				r.key(idx, name, false)
+				return true
+			}
+			for _, parent := range stack {
+				if clause, ok := parent.(*ast.CaseClause); ok {
+					for _, expr := range clause.List {
+						class := str(expr)
+						if method == "restore" {
+							class = `App\` + class
+						}
+						// VolumeCloneJob and HostPathCloneJob share a case.
+						// The persistentVolume probe selects which pair is used.
+						if _, ok := allowed[class][name]; ok {
+							return true
+						}
+					}
+					t.Errorf("%v Horizon reads unknown argument %q in %s", s.files.Position(idx.Pos()), name, str(clause.List[0]))
+					return true
+				}
+			}
+			t.Errorf("%v unresolved Horizon argument %q", s.files.Position(idx.Pos()), name)
+			return true
+		})
+	}
+}
+
+func (r *reader) fail(at ast.Node, reason string) {
+	r.t.Errorf("%v %s: %s", r.files.Position(at.Pos()), r.class, reason)
+}
+
+func (r *reader) key(at ast.Node, name string, fold bool) {
+	// Horizon restores these extra values from serialized PHP jobs
+	// (internal/horizon/restore.go, restore and volumes).
+	switch r.class {
+	case Notifications + `Application\PreviewApprovalRequired`:
+		if name == "commit" {
+			return
+		}
+	case Notifications + `ImageScan\ExploitedProblemFound`:
+		if name == "stored" {
+			return
+		}
+	case VolumeTransfer:
+		if strings.EqualFold(name, "starts") || strings.EqualFold(name, "stops") {
+			return
+		}
+	}
+	for k := range r.sig {
+		if name == k || fold && strings.EqualFold(name, k) {
+			return
+		}
+	}
+	r.fail(at, fmt.Sprintf("handler reads unknown argument %q", name))
+}
+
+func (r *reader) lookup(e ast.Expr) ast.Node {
+	if lit, ok := e.(*ast.FuncLit); ok {
+		return lit
+	}
+	name := astName(e)
+	if sel, ok := e.(*ast.SelectorExpr); ok {
+		if r.dir == "internal/notify" && astName(sel.X) == "notify" {
+			return r.reads.decls[r.dir+"."+name]
+		}
+		recv, ok := sel.X.(*ast.CompositeLit)
+		if !ok {
+			return nil
+		}
+		name = astName(recv.Type) + "." + name
+	}
+	return r.reads.decls[r.dir+"."+name]
+}
+
+// Inspect each factory return, without following returns inside callbacks.
+func (r *reader) factory(call *ast.CallExpr, visit func(ast.Expr)) {
+	fn := r.lookup(call.Fun)
+	if id, ok := call.Fun.(*ast.Ident); ok && len(r.values[id.Obj]) == 1 {
+		fn = r.values[id.Obj][0]
+	}
+	found := false
+	if fn != nil {
+		ast.Inspect(fn, func(n ast.Node) bool {
+			if _, lit := n.(*ast.FuncLit); lit && n != fn {
+				return false
+			}
+			if ret, ok := n.(*ast.ReturnStmt); ok && len(ret.Results) == 1 {
+				visit(ret.Results[0])
+				found = true
+				return false
+			}
+			return true
+		})
+	}
+	if !found {
+		r.fail(call, "unresolved factory "+astName(call.Fun))
+	}
+}
+
+func (r *reader) options(e ast.Expr) {
+	if u, ok := e.(*ast.UnaryExpr); ok {
+		e = u.X
+	}
+	switch v := e.(type) {
+	case *ast.CompositeLit:
+		for _, elt := range v.Elts {
+			kv, ok := elt.(*ast.KeyValueExpr)
+			if !ok {
+				r.fail(elt, "unresolved option")
+				continue
+			}
+			switch astName(kv.Key) {
+			case "Failed", "Limits", "Dropped", "Key", "ID":
+				r.handler(kv.Value)
+			case "Overlap", "Unique":
+				r.options(kv.Value)
+			}
+		}
+	case *ast.CallExpr:
+		r.factory(v, r.options)
+	default:
+		r.fail(e, "unresolved job options")
+	}
+}
+
+// Follow the raw argument by object identity, including failure and lock
+// callbacks. A new way to consume the payload must get an explicit check.
+func (r *reader) handler(e ast.Expr) {
+	if call, ok := e.(*ast.CallExpr); ok {
+		r.factory(call, r.handler)
+		return
+	}
+	fn := r.lookup(e)
+	var params *ast.FieldList
+	var body *ast.BlockStmt
+	switch f := fn.(type) {
+	case *ast.FuncDecl:
+		params, body = f.Type.Params, f.Body
+	case *ast.FuncLit:
+		params, body = f.Type.Params, f.Body
+	default:
+		r.fail(e, "unresolved job reader "+astName(e))
+		return
+	}
+	if r.seen[fn] {
+		return
+	}
+	r.seen[fn] = true
+	for _, p := range params.List {
+		if astName(p.Type) != "RawMessage" {
+			continue
+		}
+		for _, raw := range p.Names {
+			if raw.Name != "_" {
+				r.trace(body, raw)
+			}
+		}
+		return
+	}
+	r.fail(e, "no raw argument in "+astName(e))
+}
+
+func (r *reader) trace(body *ast.BlockStmt, raw *ast.Ident) {
+	ast.PreorderStack(body, nil, func(n ast.Node, stack []ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		if !ok || id.Obj != raw.Obj {
+			return true
+		}
+		call, ok := stack[len(stack)-1].(*ast.CallExpr)
+		if !ok {
+			r.fail(id, "unresolved payload use")
+			return true
+		}
+		sel, _ := call.Fun.(*ast.SelectorExpr)
+		switch {
+		case sel != nil && astName(sel.X) == "notify" && sel.Sel.Name == "Notify" && r.dir == "internal/notify":
+			for _, name := range []string{"Notify", "render", "Notification.fanOut"} {
+				r.walkBuilder(r.reads.decls[r.dir+"."+name])
+			}
+		case sel != nil && astName(sel.X) == "json" && sel.Sel.Name == "Unmarshal":
+			r.fields(call.Args[1])
+		case sel != nil && astName(sel.X) == "apiwrite" && sel.Sel.Name == "Decode" && r.dir == "internal/jobs/ops":
+			// finished passes only the nested event data to its listener.
+			found := false
+			for n := range ast.Preorder(body) {
+				if c, ok := n.(*ast.CallExpr); ok && astName(c.Fun) == "Get" {
+					r.key(c, str(c.Args[0]), false)
+					found = true
+				}
+			}
+			if !found {
+				r.fail(call, "unresolved event data")
+			}
+		case sel != nil && sel.Sel.Name == "Key":
+			r.options(sel.X)
+		default:
+			r.handler(call.Fun)
+		}
+		return true
+	})
+}
+
+func (r *reader) fields(dst ast.Expr) {
+	if u, ok := dst.(*ast.UnaryExpr); ok {
+		dst = u.X
+	}
+	var typ ast.Expr
+	switch v := dst.(type) {
+	case *ast.Ident:
+		if v.Obj == nil {
+			break
+		}
+		switch decl := v.Obj.Decl.(type) {
+		case *ast.ValueSpec:
+			typ = decl.Type
+		case *ast.Field:
+			typ = decl.Type
+		}
+		if typ == nil && len(r.values[v.Obj]) == 1 {
+			x := r.values[v.Obj][0]
+			if u, ok := x.(*ast.UnaryExpr); ok {
+				x = u.X
+			}
+			if lit, ok := x.(*ast.CompositeLit); ok {
+				typ = lit.Type
+			}
+		}
+	case *ast.SelectorExpr:
+		// deleteResourceJob decodes the embedded deletion a second time.
+		if v.Sel.Name == "deletion" {
+			typ = v.Sel
+		}
+	}
+	if typ == nil {
+		r.fail(dst, "unresolved decode target")
+		return
+	}
+	r.targets = append(r.targets, typ)
+}
+
+func jsonName(field *ast.Field, id *ast.Ident) string {
+	if field.Tag == nil {
+		return id.Name
+	}
+	tag, _, _ := strings.Cut(reflect.StructTag(str(field.Tag)).Get("json"), ",")
+	if tag == "" {
+		return id.Name
+	}
+	return tag
+}
+
+func (r *reader) structFields(typ ast.Expr) {
+	st, ok := typ.(*ast.StructType)
+	if !ok {
+		key := r.dir + "." + astName(typ)
+		if sel, ok := typ.(*ast.SelectorExpr); ok {
+			key = "internal/" + astName(sel.X) + "." + sel.Sel.Name
+		}
+		if spec, ok := r.reads.decls[key].(*ast.TypeSpec); ok {
+			st, _ = spec.Type.(*ast.StructType)
+		}
+	}
+	if st == nil {
+		r.fail(typ, "unresolved argument struct "+astName(typ))
+		return
+	}
+	shared := r.dir == "internal/broadcast" && astName(typ) == "arguments" || r.dir == "internal/jobs/misc" && astName(typ) == "cleanupArgs"
+	if shared && r.class == `App\Jobs\DockerCleanupJob` {
+		// dockerCleanupJob passes the decoded options on to cleanupRun.job.
+		r.seen[r.reads.decls[r.dir+".cleanupRun.job"]] = true
+	}
+	if r.seen[st] {
+		return
+	}
+	r.seen[st] = true
+	for _, field := range st.Fields.List {
+		if len(field.Names) == 0 {
+			r.structFields(field.Type)
+		}
+		for _, id := range field.Names {
+			name := jsonName(field, id)
+			if !id.IsExported() || name == "-" {
+				continue
+			}
+			// cloud.read also returns an attempt count. Both callers for
+			// the status job discard it. Only ValidateNewCloudServerJob uses it.
+			if r.class == `App\Jobs\ServerCloudProviderStatusCheckJob` && astName(typ) == "arguments" && id.Name == "Attempt" {
+				continue
+			}
+			if shared && !r.selects(id.Name) {
+				continue
+			}
+			r.key(id, name, true)
+		}
+	}
+}
+
+func (r *reader) selects(name string) bool {
+	for fn := range r.seen {
+		for node := range ast.Preorder(fn) {
+			if sel, ok := node.(*ast.SelectorExpr); ok && sel.Sel.Name == name && (r.dir != "internal/broadcast" || builderType(sel.X) == "arguments") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Events decode a union of fields. Notifications read a map. Follow the
+// builder for each class separately, including its shared helpers.
+func (r *reader) builder(e ast.Expr) {
+	fn := r.lookup(e)
+	switch fn.(type) {
+	case *ast.FuncDecl, *ast.FuncLit:
+	default:
+		r.fail(e, "unresolved builder "+astName(e))
+		return
+	}
+	r.walkBuilder(fn)
+}
+
+// Identify receivers by declaration, so the local variable name is immaterial.
+func builderType(e ast.Expr) string {
+	id, ok := e.(*ast.Ident)
+	if !ok || id.Obj == nil {
+		return ""
+	}
+	var typ ast.Expr
+	switch d := id.Obj.Decl.(type) {
+	case *ast.Field:
+		typ = d.Type
+	case *ast.AssignStmt:
+		if len(d.Rhs) == 1 {
+			if u, ok := d.Rhs[0].(*ast.UnaryExpr); ok {
+				if lit, ok := u.X.(*ast.CompositeLit); ok {
+					typ = lit.Type
+				}
+			}
+		}
+	}
+	if ptr, ok := typ.(*ast.StarExpr); ok {
+		typ = ptr.X
+	}
+	name := astName(typ)
+	if name == "builder" || name == "arguments" {
+		return name
+	}
+	return ""
+}
+
+func (r *reader) walkBuilder(fn ast.Node) {
+	if fn == nil {
+		r.t.Errorf("%s: unresolved builder", r.class)
+		return
+	}
+	if r.seen[fn] {
+		return
+	}
+	r.seen[fn] = true
+	for n := range ast.Preorder(fn) {
+		switch v := n.(type) {
+		case *ast.IndexExpr:
+			if astName(v.X) == "args" {
+				key := str(v.Index)
+				if spec, ok := r.lookup(v.Index).(*ast.ValueSpec); ok && len(spec.Values) == 1 {
+					key = str(spec.Values[0])
+				}
+				r.key(v, key, false)
+			}
+		case *ast.CallExpr:
+			if f, ok := v.Fun.(*ast.SelectorExpr); ok {
+				typ := builderType(f.X)
+				if typ == "" {
+					continue
+				}
+				switch f.Sel.Name {
+				case "data", "given", "moment", "read", "text", "flag", "model", "subject":
+					r.key(v, str(v.Args[0]), false)
+				case "List", "ListTrashed": // Database queries on the embedded Unit.
+				default:
+					r.walkBuilder(r.reads.decls[r.dir+"."+typ+"."+f.Sel.Name])
+				}
+				continue
+			}
+			for _, arg := range v.Args {
+				if builderType(arg) == "" {
+					continue
+				}
+				f := v.Fun
+				if generic, ok := f.(*ast.IndexExpr); ok {
+					f = generic.X
+				}
+				switch astName(f) {
+				case "arg":
+					r.key(v, str(v.Args[1]), false)
+				case "make": // render calls the registered builder.
+				default:
+					r.builder(f)
+				}
+			}
+		}
 	}
 }
