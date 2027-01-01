@@ -469,6 +469,13 @@ func (t *target) change(in apiwrite.Input, s *storage) error {
 				return err
 			}
 		}
+		if in.Has("mount_path") {
+			mount, err := storages.MountPath(in.Text("mount_path"), "file storage path")
+			if err != nil {
+				return apiwrite.InvalidField("mount_path", err.Error())
+			}
+			in.Set("mount_path", mount)
+		}
 		fields = append(fields, "content")
 	} else if err := wrongFields(in, "content"); err != nil {
 		return err

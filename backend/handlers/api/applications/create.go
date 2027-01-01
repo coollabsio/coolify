@@ -3,6 +3,7 @@ package applications
 import (
 	"errors"
 	"slices"
+	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/application"
@@ -299,6 +300,9 @@ func setAll(settings *apiwrite.Record, values *apiwrite.Map) error { return sett
 func normalizeImage(in apiwrite.Input) error {
 	image := in.Text("docker_registry_image_name")
 	if tag := in.Text("docker_registry_image_tag"); tag != "" {
+		if strings.HasSuffix(image, "@sha256") && (len(tag) != 64 || strings.Trim(tag, "0123456789abcdefABCDEF") != "") {
+			return apiwrite.InvalidField("docker_registry_image_tag", "The tag must contain exactly 64 hexadecimal characters when the image name ends in @sha256.")
+		}
 		if !apiwrite.PatternOf("DOCKER_IMAGE_NAME_PATTERN").Match(image) {
 			return apiwrite.InvalidField("docker_registry_image_tag", "Omit docker_registry_image_tag when docker_registry_image_name already contains a tag or digest.")
 		}

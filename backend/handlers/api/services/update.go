@@ -96,12 +96,14 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The URLs of some containers can be saved before a later container is refused.
+	if refused != nil {
+		if err := c.Restart(); err != nil {
+			return nil, err
+		}
+		return apiwrite.JSON(refused.reply())
+	}
 	if err := records.QueueChanges(hostnames); err != nil {
 		return nil, err
-	}
-	if refused != nil {
-		return apiwrite.JSON(refused.reply())
 	}
 	if apiwrite.Bool(in.Get("instant_deploy")) {
 		start(c, service.Record)

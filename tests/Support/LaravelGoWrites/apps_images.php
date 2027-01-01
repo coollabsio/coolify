@@ -165,8 +165,8 @@ return [
         $call('POST', $url, ['custom_labels' => base64_encode($labels), 'is_container_label_readonly_enabled' => false] + $plain, 201);
 
         // Names of images
-        foreach ([['Registry.example.com:5000/acme/web:2.1', null], ['registry.example.com:5000/acme/web:2.1', null], ['nginx', 'latest'], ['nginx@sha256:'.str_repeat('a', 64), null], ['nginx', str_repeat('b', 64)], ['nginx@sha256', str_repeat('b', 64)], ['nginx', '$TAG'], ['nginx:1', '2']] as [$image, $tag]) {
-            $call('POST', $url, ['docker_registry_image_name' => $image, 'docker_registry_image_tag' => $tag] + $plain, str_contains($image, 'Registry') ? 422 : 201);
+        foreach ([['Registry.example.com:5000/acme/web:2.1', null], ['registry.example.com:5000/acme/web:2.1', null], ['nginx', 'latest'], ['nginx@sha256:'.str_repeat('a', 64), null], ['nginx', str_repeat('b', 64)], ['nginx@sha256', str_repeat('b', 64)], ['nginx@sha256', 'abc'], ['nginx@sha256', str_repeat('g', 64)], ['nginx@sha256:'.str_repeat('a', 64), 'latest'], ['nginx', '$TAG'], ['nginx:1', '2']] as [$image, $tag]) {
+            $call('POST', $url, ['docker_registry_image_name' => $image, 'docker_registry_image_tag' => $tag] + $plain, str_contains($image, 'Registry') || in_array($tag, ['abc', str_repeat('g', 64), '2'], true) || $tag === 'latest' && $image !== 'nginx' ? 422 : 201);
         }
 
         // Domain conflicts
