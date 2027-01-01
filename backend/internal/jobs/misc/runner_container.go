@@ -28,12 +28,15 @@ func runnerCleanup(uuid string) []string {
 
 const runnerList = `timeout -k 5s 20s docker ps -a --filter label=coolify.githubRunner=true --format '{{.Label "coolify.githubRunnerExecution"}} {{.Names}} {{.State}} {{.Label "coolify.githubRunnerServer"}}'`
 
-// pullRequestHook fails the jobs of pull requests before any step runs. GitHub gives a runner any queued job with
-// matching labels, so the check must run in the runner. An unknown event fails.
+// pullRequestHook stops the jobs of pull requests before any step runs. GitHub gives a runner any queued job with matching
+// labels, so the check must run in the runner. An unknown event fails. The hook ends its parent, the worker process of the
+// job. The runner then reports the job as failed with the stderr of the worker, and exits. The runner starts the hook with
+// bash -e, so nothing before the kill may fail.
 const pullRequestHook = `#!/bin/bash
 case "${GITHUB_EVENT_NAME:-}" in
   pull_request|pull_request_target|pull_request_review|pull_request_review_comment|"")
-    echo "::error::This Coolify runner does not run pull request jobs. Allow pull request jobs in the GitHub runner settings of the server to run them."
+    echo "This Coolify runner does not run pull request jobs. Allow pull request jobs in the GitHub runner settings of the server to run them." 2> /dev/null > "/proc/$PPID/fd/2" || true
+    kill -KILL "$PPID"
     exit 1
     ;;
 esac
