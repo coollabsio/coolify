@@ -223,3 +223,19 @@ The witness window stays 180 s. When the first check comes before it ends,
 the Node is `witnessed`, and the next check comes one minute later.
 Clusters that still had the old default of 120 s get 30 s. The unreachable
 notification also comes 2 minutes earlier.
+
+## Amendment of 2027-01-01: live test of the Go code
+
+A power cut of Node B on dev cluster 1 (2 Nodes) gave these results:
+
+- Only Sentinel stopped: the Node is `witnessed`, one mail says that failover
+  is paused, and nothing moves. The ingress still drops the applications of
+  this Node after about 2 minutes, because Sentinel no longer renews their
+  addresses (120 s).
+- Power cut: applications without volume data started on Node A about
+  200 seconds later. This includes an image that was built on the cluster, a
+  stack service, and a lost replica. Applications with volume data stayed.
+- After the Node came back, Sentinel removed the old containers of the moved
+  applications. Nothing moved back.
+- **Only running applications fail over.** A move starts an application, so a
+  stopped one stays where it is and is not in the mail.

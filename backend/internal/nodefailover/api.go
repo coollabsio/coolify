@@ -41,7 +41,8 @@ func IsDue(ctx context.Context, s *apiwrite.Service, nodeID int64) (bool, error)
 	if !Enabled {
 		return false, nil
 	}
-	node, err := models.First[models.Node](s.Context(ctx), "", "id=$1", nodeID)
+	ctx = s.Context(ctx)
+	node, err := models.First[models.Node](ctx, "", "id=$1", nodeID)
 	if err != nil || node == nil {
 		return false, err
 	}
@@ -64,11 +65,11 @@ func EnqueueIfDue(ctx context.Context, d *live.Deps, nodeID int64) error {
 // Run is FailOverNode::handle(): it returns the seconds after which the job runs the next step, or 0
 // when the failover ended or did not start.
 func Run(ctx context.Context, d *live.Deps, nodeID int64) (int, error) {
-	return run(ctx, d, nodeID)
+	return run(d.Write.Context(ctx), d, nodeID)
 }
 
 // MoveAfterBuild is FailOverNode::moveAfterBuild(): starts the recovery move of a workload whose
 // rebuild for the failover ended. The caller passes the succeeded build of the rebuild.
 func MoveAfterBuild(ctx context.Context, s *apiwrite.Service, build *models.NodeBuild) error {
-	return moveAfterBuild(ctx, s, build)
+	return moveAfterBuild(s.Context(ctx), s, build)
 }

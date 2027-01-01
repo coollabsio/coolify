@@ -454,7 +454,7 @@ func moveAfterBuild(ctx context.Context, s *apiwrite.Service, build *models.Node
 	if err != nil || workloadRow == nil {
 		return err
 	}
-	if !clusteradmin.IsOffline(source) {
+	if !clusteradmin.IsOffline(source) || workloadRow.DesiredState != "running" {
 		return nil
 	}
 	placed, err := models.Exists[models.NodeWorkload](dbCtx,

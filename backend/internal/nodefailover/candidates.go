@@ -8,10 +8,11 @@ import (
 	"app/models"
 )
 
-// workloadsOn are the workloads placed on the Node, stack services first, by id.
+// workloadsOn are the running workloads placed on the Node, stack services first, by id. A stopped
+// workload stays where it is, because a move starts it.
 func workloadsOn(ctx context.Context, node *models.Node) ([]*models.NodeWorkload, error) {
 	return models.List[models.NodeWorkload](ctx, "CASE WHEN node_stack_id IS NULL THEN 1 ELSE 0 END, id",
-		"id IN (SELECT node_workload_id FROM node_workload_nodes WHERE node_id=$1)", node.ID)
+		"desired_state='running' AND id IN (SELECT node_workload_id FROM node_workload_nodes WHERE node_id=$1)", node.ID)
 }
 
 // skipReason is why a workload on the offline Node stays there, or "" when it fails over.
