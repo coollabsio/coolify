@@ -748,12 +748,9 @@ func saveV4Files(u *apiwrite.Unit, source *apiwrite.Record, workloadID int64) er
 		if content != nil {
 			contentText = *content
 		}
-		mode := ""
-		if file.Chmod != nil {
+		mode := "0755" // Without a mode, v4 makes each file readable and executable, and a start script needs it.
+		if file.Chmod != nil && strings.TrimSpace(*file.Chmod) != "" {
 			mode = strings.TrimSpace(*file.Chmod)
-			if mode != "" && len(mode) == 3 {
-				mode = "0" + mode
-			}
 		}
 		mounts = append(mounts, apiwrite.M("path", *file.MountPath, "content", contentText, "mode", mode))
 	}
