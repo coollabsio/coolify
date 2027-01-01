@@ -218,6 +218,21 @@ describe('environment variables', function () {
         'magic' => ["GREETING=1\nTOKEN=1\nSERVICE_URL_WEB=https://new.example\nSERVICE_NAME_X=1"],
     ]);
 
+    it('keep null and an empty text apart', function (string $type) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($type) {
+            dataVariables($type);
+            $ids = [dataVariable($type, 'UNSET', null, ['order' => 9]), dataVariable($type, 'EMPTY', '', ['order' => 10])];
+            $default = dataVariable($type, 'GREETING', '', ['uuid' => 'env-default', 'order' => 11]);
+            $browser->login('owner');
+            $path = DATA_PATHS[$type].'/environment-variables';
+            foreach ($ids as $i => $id) {
+                dataPost($browser, "$path/$id/update", ['key' => ['UNSET', 'EMPTY'][$i], 'value' => '', 'comment' => 'new', 'is_multiline' => false, 'is_literal' => false, 'is_runtime' => true, 'is_buildtime' => true]);
+            }
+            dataPost($browser, "$path/bulk", ['variables' => "GREETING=\nTOKEN=x\nUNSET=\nEMPTY=\nPLAIN=", 'variablesPreview' => null]);
+            dataPost($browser, "$path/$default/compose-default");
+        });
+    })->with(['application', 'service', 'database']);
+
     it('refuse the developer view of a user who cannot write', function (string $user) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user) {
             $browser->login($user);

@@ -153,7 +153,7 @@ func (t *envTable) saveLines(lines []envvars.Line, preview bool) (saved int, err
 				continue
 			}
 			attributes := apiwrite.M()
-			if value == nil || current != line.Value {
+			if current != line.Value { // Null shows as an empty text, and stays null when the text stays empty.
 				attributes.Set("value", line.Value)
 			}
 			if line.Comment != nil {
