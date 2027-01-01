@@ -193,8 +193,8 @@ go run ./cmd/coolify api --port 8081
 - A password reset through email verifies the address of an account that an invitation created, and writes the audit event of the verification.
 - The MCP server shows the address of a Git repository without its credentials, and the configuration changes hide the address.
 - The checks of a Compose file read a value with a YAML tag, for example `!override`, like the value without the tag.
-- A preview that can come from a fork builds a Dockerfile or a Compose file only from paths inside the repository, also through symbolic links.
 - Go writes an audit event for a wrong two-factor code.
+- A new certificate of a database names the key of its CA (`authorityKeyIdentifier`).
 - An OAuth callback with an old state does not end the sign-in that started last.
 - The userinfo of an OIDC provider verifies an email address only for the same user and the same address.
 - Go hides the value of a variable in logs also in the forms that shell quotes give it.

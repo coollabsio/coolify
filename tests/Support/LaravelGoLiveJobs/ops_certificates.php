@@ -102,7 +102,7 @@ return [
         'renews all certificates of a server' => $run(['server_id' => 1, 'force_regeneration' => true], ['check' => $expect(1, 2)]),
         'renews the certificates of each server without a server' => $run(['force_regeneration' => true], ['check' => $expect(2, 3)]),
         // Server 0 is localhost, which has no database here.
-        'renews only the certificates of localhost for server 0' => $run(['server_id' => 0, 'force_regeneration' => true], ['runtimes' => ['go'], 'check' => $silent]),
+        'renews only the certificates of localhost for server 0' => $run(['server_id' => 0, 'force_regeneration' => true], ['check' => $silent]),
         'renews nothing on an unknown server' => $run(['server_id' => 99, 'force_regeneration' => true], ['check' => $silent]),
         'skips a server without a CA certificate' => $run(['force_regeneration' => true], ['before' => fn () => SslCertificate::query()->whereKey(1)->delete(), 'check' => $expect(1, 1)]),
         'skips a deleted server' => $run(['force_regeneration' => true], ['before' => fn () => DB::table('servers')->where('id', 1)->update(['deleted_at' => now()]), 'check' => $expect(1, 1)]),

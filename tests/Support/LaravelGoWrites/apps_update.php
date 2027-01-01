@@ -250,7 +250,9 @@ return [
             $patch($app, ['git_repository' => 'acme/third'], 400);
         }
 
-        // PHP fails for each change of an archive site, so LaravelGoAccessTest checks it.
+        // Archive sites and locked applications
+        $patch('store-archive', ['git_branch' => 'x'], 422);
+        $patch('store-archive', ['name' => 'site', 'is_spa' => true]);
 
         // Deployment at once
         $patch('store-web', ['instant_deploy' => true]);

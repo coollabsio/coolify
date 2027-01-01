@@ -281,7 +281,6 @@ return [
                 DB::table('applications')->where('id', 6)->update(['docker_compose_raw' => "services: {web: {image: nginx}}\nvolumes:\n  lite:\n    name: standalone_sqlites-extra\n    external: true\n"]);
                 DB::table('standalone_sqlites')->where('id', 1)->update(['deleted_at' => now()]);
             },
-            'runtimes' => ['go'],
             'outcome' => 'done',
             'check' => fn (array $result) => expect($ssh($result))->not->toContain("volume rm -f 'standalone_sqlites-extra'")->and($result['rows']['standalone_sqlites']['removed'])->toBe([1]),
         ],
@@ -462,7 +461,6 @@ return [
             'job' => DeleteResourceJob::class,
             'args' => $delete('ApplicationPreview', 107),
             'before' => fn () => DB::table('application_previews')->where('id', 107)->update(['pull_request_id' => 0]),
-            'runtimes' => ['go'],
             'outcome' => 'done',
             'check' => fn (array $result) => expect($result['outside']['ssh'])->toBe([])->and($result['rows']['application_previews']['removed'])->toBe([107]),
         ],

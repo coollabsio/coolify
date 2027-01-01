@@ -430,10 +430,6 @@ final class Calls
         }
         Mcp::withoutGoTools($result['body']);
         foreach (self::differences($php['result'], $result, '') as $difference) {
-            // PHP copies config_key to the clone of a database, also when it is null.
-            if (preg_match('~/databases/.+/clone$~', $label) && str_ends_with($difference, '.config_key is missing in Go')) {
-                continue;
-            }
             $part = Arr::first(array_keys($intended), fn (string $part): bool => preg_match('~^'.preg_quote($part).'[. ]~', $difference) === 1);
             if ($part !== null) {
                 $intended[$part] = true;
