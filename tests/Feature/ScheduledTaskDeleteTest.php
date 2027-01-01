@@ -8,6 +8,7 @@ use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\ScheduledTask;
+use App\Models\ScheduledTaskExecution;
 use App\Models\Server;
 use App\Models\Service;
 use App\Models\StandaloneDocker;
@@ -96,4 +97,23 @@ test('the executions poll still works after its task is deleted while the page n
     $task->delete();
 
     $component->call('refreshExecutions')->assertOk();
+});
+
+test('deleting a scheduled task deletes its runs and keeps the runs of other tasks', function () {
+    $application = Application::factory()->create([
+        'environment_id' => $this->environment->id,
+        'destination_id' => $this->destination->id,
+        'destination_type' => $this->destination->getMorphClass(),
+    ]);
+    [$task, $otherTask] = ScheduledTask::factory()->count(2)->create([
+        'team_id' => $this->team->id,
+        'application_id' => $application->id,
+    ])->all();
+    foreach ([$task, $task, $otherTask] as $owner) {
+        ScheduledTaskExecution::create(['scheduled_task_id' => $owner->id, 'status' => 'success', 'message' => 'output']);
+    }
+
+    Livewire::test(Show::class, ['resource' => $application, 'task' => $task])->call('delete')->assertReturned(true);
+
+    expect(ScheduledTaskExecution::query()->pluck('scheduled_task_id')->all())->toBe([$otherTask->id]);
 });
