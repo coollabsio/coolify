@@ -23,7 +23,7 @@ services:
       - fileflows_common:/app/common
 
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5000/api/system/version"]
+      test: ["CMD", "curl", "-f", "http://localhost:5000/"]
       interval: 2s
       timeout: 10s
       retries: 15

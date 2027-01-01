@@ -68,7 +68,7 @@ return (function (): array {
                 config(['constants.coolify.version' => '4.0.0-golden']);
                 ($more['change'] ?? fn () => null)();
             },
-            'ssh' => [...$ssh, ...$server, ...$source, ...(isset($fixture['preview']) ? [['match' => 'docker image inspect', 'stdout' => 'null']] : [])],
+            'ssh' => [...$ssh, ...$server, ...$source, ...(isset($fixture['preview']) ? [['match' => 'docker image inspect', 'stdout' => 'null'], ['match' => 'found=inside', 'stdout' => 'inside', 'optional' => true]] : [])],
             'outcome' => 'done',
             'normalize' => LaravelGoDeployments::normalize(...),
         ];

@@ -71,6 +71,9 @@ func (c *Call) Body() (Input, error) {
 	}
 	body, err := c.json()
 	if err != nil {
+		if c.memory.err != nil {
+			return Input{}, c.memory.err
+		}
 		return Input{}, invalidRequest("Invalid JSON.")
 	}
 	_, object := body.(*Map)
@@ -91,6 +94,8 @@ func (c *Call) All() (Input, error) {
 	if isJSON(c.R) {
 		if body, err := c.json(); err == nil {
 			fields0 = fields(body)
+		} else if c.memory.err != nil {
+			return Input{}, c.memory.err
 		}
 	}
 	return c.merge(fields0)
@@ -98,6 +103,9 @@ func (c *Call) All() (Input, error) {
 
 func (c *Call) json() (any, error) {
 	if c.body == nil {
+		if err := c.reserveBody(maxBody, 2*maxBody); err != nil {
+			return nil, err
+		}
 		raw, err := io.ReadAll(http.MaxBytesReader(c.w, c.R.Body, maxBody))
 		if err != nil {
 			return nil, err
@@ -106,6 +114,9 @@ func (c *Call) json() (any, error) {
 	}
 	if !utf8.Valid(c.body) {
 		return nil, io.ErrUnexpectedEOF
+	}
+	if err := c.reserveValues(); err != nil {
+		return nil, err
 	}
 	return Decode(c.body)
 }

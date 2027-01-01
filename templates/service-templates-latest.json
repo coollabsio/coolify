@@ -269,7 +269,7 @@
         "category": "auth",
         "logo": "svgs/authentik.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-16T08:50:06+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "9000"
     },
     "autobase": {
@@ -286,7 +286,7 @@
         "category": "database",
         "logo": "svgs/autobase.svg",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-16T08:50:06+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "80"
     },
     "babybuddy": {
@@ -1582,7 +1582,7 @@
         "category": "backend",
         "logo": "svgs/evolution-api.svg",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-17T13:17:42+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "8080",
         "outdated": true
     },
@@ -1619,7 +1619,7 @@
         "category": "development",
         "logo": "svgs/executor.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-12-14T12:55:37+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "4788"
     },
     "faraday": {
@@ -1672,7 +1672,7 @@
     "fileflows": {
         "documentation": "https://fileflows.com/docs/?utm_source=coolify.io",
         "slogan": "FileFlows can drastically reduce your files, up to 90%, saving you space and money. No need to buy more hard drives, just shrink your files and start saving.",
-        "compose": "c2VydmljZXM6CiAgZmlsZWZsb3dzOgogICAgaW1hZ2U6ICdyZXZlbnovZmlsZWZsb3dzOjI2LjEwJwogICAgZW52aXJvbm1lbnQ6CiAgICAgIC0gU0VSVklDRV9VUkxfRklMRUZMT1dTXzUwMDAKICAgICAgLSBfQVBQX1VSTD0kU0VSVklDRV9VUkxfRklMRV9GTE9XUwogICAgICAtIFBVSUQ9MTAwMAogICAgICAtIFBHSUQ9MTAwMAogICAgICAtICdUWj0ke1RaOi1BbWVyaWNhL1Rvcm9udG99JwogICAgdm9sdW1lczoKICAgICAgLSAnZmlsZWZsb3dzX3RlbXA6L3RlbXAnCiAgICAgIC0gJ2ZpbGVmbG93c19jb25maWdzOi9hcHAvRGF0YScKICAgICAgLSAnZmlsZWZsb3dzX2xvZ3M6L2FwcC9Mb2dzJwogICAgICAtICdmaWxlZmxvd3NfY29tbW9uOi9hcHAvY29tbW9uJwogICAgaGVhbHRoY2hlY2s6CiAgICAgIHRlc3Q6CiAgICAgICAgLSBDTUQKICAgICAgICAtIGN1cmwKICAgICAgICAtICctZicKICAgICAgICAtICdodHRwOi8vbG9jYWxob3N0OjUwMDAvYXBpL3N5c3RlbS92ZXJzaW9uJwogICAgICBpbnRlcnZhbDogMnMKICAgICAgdGltZW91dDogMTBzCiAgICAgIHJldHJpZXM6IDE1Cg==",
+        "compose": "c2VydmljZXM6CiAgZmlsZWZsb3dzOgogICAgaW1hZ2U6ICdyZXZlbnovZmlsZWZsb3dzOjI2LjEwJwogICAgZW52aXJvbm1lbnQ6CiAgICAgIC0gU0VSVklDRV9VUkxfRklMRUZMT1dTXzUwMDAKICAgICAgLSBfQVBQX1VSTD0kU0VSVklDRV9VUkxfRklMRV9GTE9XUwogICAgICAtIFBVSUQ9MTAwMAogICAgICAtIFBHSUQ9MTAwMAogICAgICAtICdUWj0ke1RaOi1BbWVyaWNhL1Rvcm9udG99JwogICAgdm9sdW1lczoKICAgICAgLSAnZmlsZWZsb3dzX3RlbXA6L3RlbXAnCiAgICAgIC0gJ2ZpbGVmbG93c19jb25maWdzOi9hcHAvRGF0YScKICAgICAgLSAnZmlsZWZsb3dzX2xvZ3M6L2FwcC9Mb2dzJwogICAgICAtICdmaWxlZmxvd3NfY29tbW9uOi9hcHAvY29tbW9uJwogICAgaGVhbHRoY2hlY2s6CiAgICAgIHRlc3Q6CiAgICAgICAgLSBDTUQKICAgICAgICAtIGN1cmwKICAgICAgICAtICctZicKICAgICAgICAtICdodHRwOi8vbG9jYWxob3N0OjUwMDAvJwogICAgICBpbnRlcnZhbDogMnMKICAgICAgdGltZW91dDogMTBzCiAgICAgIHJldHJpZXM6IDE1Cg==",
         "tags": [
             "media",
             "transcode",
@@ -1682,7 +1682,7 @@
         "category": "media",
         "logo": "svgs/fileflows.svg",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-16T08:50:06+01:00",
+        "template_last_updated_at": "2026-12-30T14:07:59+01:00",
         "port": "5000"
     },
     "firefly": {
@@ -1748,7 +1748,7 @@
         "category": "backend",
         "logo": "svgs/flipt.svg",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-17T10:58:08+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "8080"
     },
     "flowise-with-databases": {
@@ -1774,7 +1774,7 @@
         "category": "ai",
         "logo": "svgs/flowise.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-17T13:17:42+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "3001",
         "outdated": true
     },
@@ -1801,7 +1801,7 @@
         "category": "ai",
         "logo": "svgs/flowise.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-17T13:17:42+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "3001",
         "outdated": true
     },
@@ -2661,7 +2661,7 @@
         "category": "productivity",
         "logo": "svgs/homepage.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-16T08:50:06+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "3000"
     },
     "honcho": {
@@ -3439,7 +3439,7 @@
         "category": "backend",
         "logo": "svgs/martin.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-17T13:17:42+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "3000",
         "outdated": true
     },
@@ -4364,7 +4364,7 @@
         "category": "ai",
         "logo": "svgs/openclaw.svg",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-16T08:50:06+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "8080"
     },
     "opencode": {
@@ -4606,7 +4606,7 @@
         "category": "games",
         "logo": "svgs/default.webp",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-12-14T10:09:21+01:00"
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00"
     },
     "paperless": {
         "documentation": "https://docs.paperless-ngx.com/configuration/?utm_source=coolify.io",
@@ -4647,7 +4647,7 @@
         "category": "finance",
         "logo": "svgs/paymenter.svg",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-17T10:58:08+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "80"
     },
     "peertube": {
@@ -5148,7 +5148,7 @@
     "redis-insight": {
         "documentation": "https://redis.io/docs/latest/operate/redisinsight/?utm_source=coolify.io",
         "slogan": "Redis Insight lets you do both GUI- and CLI-based interactions in a fully-featured desktop GUI client.",
-        "compose": "c2VydmljZXM6CiAgcmVkaXNpbnNpZ2h0OgogICAgaW1hZ2U6ICdyZWRpcy9yZWRpc2luc2lnaHQ6Mi43MCcKICAgIGVudmlyb25tZW50OgogICAgICAtIFNFUlZJQ0VfVVJMX1JFRElTSU5TSUdIVF81NTQwCiAgICAgIC0gUklfQVBQX0hPU1Q9MC4wLjAuMAogICAgICAtIFJJX0FQUF9QT1JUPTU1NDAKICAgICAgLSAnUklfRU5DUllQVElPTl9LRVk9JHtTRVJWSUNFX1BBU1NXT1JEX1JFRElTSU5TSUdIVH0nCiAgICAgIC0gJ1JJX0xPR19MRVZFTD0ke1JJX0xPR19MRVZFTDotaW5mb30nCiAgICAgIC0gJ1JJX0ZJTEVTX0xPR0dFUj0ke1JJX0ZJTEVTX0xPR0dFUjotdHJ1ZX0nCiAgICAgIC0gJ1JJX1NURE9VVF9MT0dHRVI9JHtSSV9TVERPVVRfTE9HR0VSOi10cnVlfScKICAgIHZvbHVtZXM6CiAgICAgIC0gJ3JlZGlzX2luc2lnaHRfZGF0YTovZGF0YScKICAgIGhlYWx0aGNoZWNrOgogICAgICB0ZXN0OgogICAgICAgIC0gQ01ECiAgICAgICAgLSB3Z2V0CiAgICAgICAgLSAnLS1zcGlkZXInCiAgICAgICAgLSAnaHR0cDovLzAuMC4wLjA6NTU0MC9hcGkvaGVhbHRoJwogICAgICBpbnRlcnZhbDogMTBzCiAgICAgIHJldHJpZXM6IDMKICAgICAgdGltZW91dDogMTBzCiAgICAgIHN0YXJ0X3BlcmlvZDogMTBzCg==",
+        "compose": "c2VydmljZXM6CiAgcmVkaXNpbnNpZ2h0OgogICAgaW1hZ2U6ICdyZWRpcy9yZWRpc2luc2lnaHQ6Mi43MCcKICAgIGVudmlyb25tZW50OgogICAgICAtIFNFUlZJQ0VfVVJMX1JFRElTSU5TSUdIVF81NTQwCiAgICAgIC0gUklfQVBQX0hPU1Q9MC4wLjAuMAogICAgICAtIFJJX0FQUF9QT1JUPTU1NDAKICAgICAgLSAnUklfRU5DUllQVElPTl9LRVk9JHtTRVJWSUNFX1BBU1NXT1JEX1JJX0VOQ1JZUFRJT05fS0VZOi0kU0VSVklDRV9QQVNTV09SRF9FTkNSWVBUSU9OS0VZfScKICAgICAgLSAnUklfTE9HX0xFVkVMPSR7UklfTE9HX0xFVkVMOi1pbmZvfScKICAgICAgLSAnUklfRklMRVNfTE9HR0VSPSR7UklfRklMRVNfTE9HR0VSOi10cnVlfScKICAgICAgLSAnUklfU1RET1VUX0xPR0dFUj0ke1JJX1NURE9VVF9MT0dHRVI6LXRydWV9JwogICAgdm9sdW1lczoKICAgICAgLSAncmVkaXNfaW5zaWdodF9kYXRhOi9kYXRhJwogICAgaGVhbHRoY2hlY2s6CiAgICAgIHRlc3Q6CiAgICAgICAgLSBDTUQKICAgICAgICAtIHdnZXQKICAgICAgICAtICctLXNwaWRlcicKICAgICAgICAtICdodHRwOi8vMC4wLjAuMDo1NTQwL2FwaS9oZWFsdGgnCiAgICAgIGludGVydmFsOiAxMHMKICAgICAgcmV0cmllczogMwogICAgICB0aW1lb3V0OiAxMHMKICAgICAgc3RhcnRfcGVyaW9kOiAxMHMK",
         "tags": [
             "redis",
             "gui",
@@ -5159,7 +5159,7 @@
         "category": "database,observability,developer-tools",
         "logo": "svgs/redisinsight.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-17T13:17:42+01:00",
+        "template_last_updated_at": "2026-12-30T14:07:59+01:00",
         "port": "5540",
         "outdated": true
     },
@@ -5459,7 +5459,7 @@
         "category": "productivity",
         "logo": "svgs/silverbullet.png",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-04-06T11:35:16-05:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "3000"
     },
     "simstudio": {
@@ -6256,7 +6256,7 @@
         "category": "security",
         "logo": "svgs/default.webp",
         "minversion": "0.0.0",
-        "template_last_updated_at": "2026-11-16T08:50:06+01:00",
+        "template_last_updated_at": "2026-12-29T19:40:56+01:00",
         "port": "8200"
     },
     "vaultwarden": {

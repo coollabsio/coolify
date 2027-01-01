@@ -10,15 +10,15 @@ WITH targets AS (
  UNION ALL
  SELECT id,uuid,name,network,server_id,created_at,updated_at,'App\Models\SwarmDocker' FROM swarm_dockers
 ), locations AS (
- SELECT destination_id,destination_type,NULL::bigint AS extra_server,NULL::text AS status,0 AS pos FROM applications WHERE id=$1
+ SELECT id AS application,destination_id,destination_type,NULL::bigint AS extra_server,NULL::text AS status,0 AS pos FROM applications WHERE id=ANY($1)
  UNION ALL
- SELECT standalone_docker_id,'App\Models\StandaloneDocker',server_id,status,id FROM additional_destinations WHERE application_id=$1
+ SELECT application_id,standalone_docker_id,'App\Models\StandaloneDocker',server_id,status,id FROM additional_destinations WHERE application_id=ANY($1)
 )
-SELECT row_to_json(d),s.uuid,s.id,d.id,x.status
+SELECT x.application,row_to_json(d),s.uuid,s.id,d.id,x.status
 FROM locations x JOIN targets d ON d.kind=x.destination_type AND x.destination_id=d.id
 JOIN servers s ON s.id=d.server_id AND s.team_id=$2 AND s.deleted_at IS NULL
 WHERE x.extra_server IS NULL OR x.extra_server=s.id
-ORDER BY x.pos`
+ORDER BY x.application,x.pos`
 
 type applicationDestination struct {
 	data         map[string]any

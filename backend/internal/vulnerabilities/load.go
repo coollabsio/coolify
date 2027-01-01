@@ -138,6 +138,19 @@ func (l *loader) resources(kind, uuid string) ([]*resource, error) {
 	return found, nil
 }
 
+// environmentResources gives the resources of the team in one environment, or every resource of the team when environment is empty.
+func (l *loader) environmentResources(environment string) ([]*resource, error) {
+	var found []*resource
+	for _, m := range resourceModels {
+		some, err := l.find(m, "p.team_id=$1 AND ($2='' OR e.uuid=$2)", l.team, environment)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, some...)
+	}
+	return found, nil
+}
+
 // find reads the resources of one model.
 func (l *loader) find(m model, where string, args ...any) ([]*resource, error) {
 	columns, join, server := "r.image,NULL::text", "", "NULL::bigint"

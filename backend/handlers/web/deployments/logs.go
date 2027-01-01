@@ -1,12 +1,18 @@
 package deployments
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"app/handlers/web/resourcepage"
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/deployqueue"
 	"app/internal/inertia"
 	"app/internal/phptime"
@@ -28,6 +34,9 @@ type logReader struct {
 	canUpdate  bool // can('update'), which is false for an application that coolify.json manages.
 	zone       string
 	remote     *secretmanager.Resolver // Set by the first read of the secret manager.
+	// The secrets of one request, by whether they include the secret manager.
+	cachedSecrets    *redaction.Secrets
+	cachedWithRemote bool
 }
 
 type logLine struct {
@@ -49,6 +58,9 @@ var commandAttributes = []string{"install_command", "build_command", "start_comm
 
 // secrets is redactionSecrets(). A user who cannot change the application does not see its commands and configuration.
 func (r *logReader) secrets(withRemote bool) (redaction.Secrets, error) {
+	if r.cachedSecrets != nil && r.cachedWithRemote == withRemote {
+		return *r.cachedSecrets, nil
+	}
 	stored, err := redaction.Load(r.u.Ctx, r.u.Tx, "Application", r.app.ID())
 	if err != nil {
 		return redaction.Secrets{}, err
@@ -59,21 +71,24 @@ func (r *logReader) secrets(withRemote bool) (redaction.Secrets, error) {
 		}
 	}
 	secrets, err := stored.LogSecretsWith(redaction.LogOptions{Preview: r.deployment.PullRequestID != 0, SkipRemote: !withRemote, Remote: r.remote})
-	if err != nil || r.canUpdate {
+	if err != nil {
 		return secrets, err
 	}
-	for _, attribute := range commandAttributes {
-		value := phpvalue.Trim(apiwrite.String(r.app.Get(attribute)))
-		if value == "" || value == "0" {
-			continue
-		}
-		oneLine := strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(value)
-		for _, form := range []string{value, oneLine, strings.ReplaceAll(oneLine, "'", `'\''`)} {
-			if !slices.Contains(secrets.Known, form) {
-				secrets.Known = append(secrets.Known, form)
+	if !r.canUpdate {
+		for _, attribute := range commandAttributes {
+			value := phpvalue.Trim(apiwrite.String(r.app.Get(attribute)))
+			if value == "" || value == "0" {
+				continue
+			}
+			oneLine := strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(value)
+			for _, form := range []string{value, oneLine, strings.ReplaceAll(oneLine, "'", `'\''`)} {
+				if !slices.Contains(secrets.Known, form) {
+					secrets.Known = append(secrets.Known, form)
+				}
 			}
 		}
 	}
+	r.cachedSecrets, r.cachedWithRemote = &secrets, withRemote
 	return secrets, nil
 }
 
@@ -155,6 +170,7 @@ func (r *logReader) lines() ([]logLine, error) {
 	if err != nil {
 		return nil, err
 	}
+	fingerprint := secretsFingerprint(secrets)
 	inside, out := false, []logLine{}
 	for _, line := range r.decode(false) {
 		if inside {
@@ -170,10 +186,101 @@ func (r *logReader) lines() ([]logLine, error) {
 		if at := openKey(line.text); at >= 0 {
 			inside, line.text = true, line.text[:at]+remote.Redacted
 		}
-		line.text = secrets.Redact(line.text)
+		line.text = redactLine(secrets, fingerprint, line.text)
 		out = append(out, line)
 	}
 	return out, nil
+}
+
+// The redacted lines of one text and one set of secrets. The key holds only digests, so the cache stores no secrets
+// and no raw line. A changed set of secrets has another key, so an old line is redacted again. The limits bound memory.
+const (
+	redactedLineEntries = 16384
+	redactedLineBytes   = 8 << 20
+)
+
+type redactedLineKey struct {
+	secrets, text [32]byte
+	length        int
+}
+
+var redactedLines = struct {
+	sync.Mutex
+	values map[redactedLineKey]string
+	bytes  int
+}{values: map[redactedLineKey]string{}}
+
+func secretsFingerprint(secrets redaction.Secrets) (sum [32]byte) {
+	h := sha256.New()
+	var size [8]byte
+	for _, list := range [][]string{secrets.Known, secrets.Locked} {
+		binary.LittleEndian.PutUint64(size[:], uint64(len(list)))
+		h.Write(size[:])
+		for _, value := range list {
+			binary.LittleEndian.PutUint64(size[:], uint64(len(value)))
+			h.Write(size[:])
+			h.Write([]byte(value))
+		}
+	}
+	copy(sum[:], h.Sum(nil))
+	return sum
+}
+
+// lineDigest identifies the shown fields of the first n lines. The key keeps the digest opaque.
+func lineDigest(lines []logLine, n int) string {
+	mac := hmac.New(sha256.New, []byte(config.Get().App.Key))
+	mac.Write([]byte("deployment-log-lines\x00"))
+	var size [8]byte
+	write := func(value string) {
+		binary.LittleEndian.PutUint64(size[:], uint64(len(value)))
+		mac.Write(size[:])
+		mac.Write([]byte(value))
+	}
+	for _, line := range lines[:n] {
+		write(line.time)
+		write(line.String())
+		for _, flag := range []bool{line.command, line.hidden, line.stderr} {
+			if flag {
+				write("1")
+			} else {
+				write("0")
+			}
+		}
+	}
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func matchesLineDigest(lines []logLine, n int, digest string) bool {
+	if n < 0 || n > len(lines) || digest == "" {
+		return false
+	}
+	return hmac.Equal([]byte(lineDigest(lines, n)), []byte(digest))
+}
+
+func redactLine(secrets redaction.Secrets, fingerprint [32]byte, text string) string {
+	key := redactedLineKey{secrets: fingerprint, text: sha256.Sum256([]byte(text)), length: len(text)}
+	redactedLines.Lock()
+	redacted, ok := redactedLines.values[key]
+	redactedLines.Unlock()
+	if ok {
+		return redacted
+	}
+	// The text can be a part of the raw log, which must not stay in memory with it.
+	redacted = strings.Clone(secrets.Redact(text))
+	redactedLines.Lock()
+	if _, exists := redactedLines.values[key]; !exists {
+		size := len(redacted) + 256
+		if size <= redactedLineBytes {
+			if len(redactedLines.values) >= redactedLineEntries || redactedLines.bytes+size > redactedLineBytes {
+				redactedLines.values = map[redactedLineKey]string{}
+				redactedLines.bytes = 0
+			}
+			redactedLines.values[key] = redacted
+			redactedLines.bytes += size
+		}
+	}
+	redactedLines.Unlock()
+	return redacted
 }
 
 func (r *logReader) export(timestamps bool, search string) (string, error) {

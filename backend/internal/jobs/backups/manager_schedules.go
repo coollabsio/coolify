@@ -15,18 +15,22 @@ import (
 	"app/models"
 )
 
-// resourcesSQL selects the class, id and server of all resources that are not deleted. PHP loads them with the
-// schedules, so that a run does not need more queries for each schedule.
+// resourcesSQL selects the class, id and server of the resources of the schedules in chunk, which has id, kind and
+// resource. It reads each resource by its primary key through chunk.
 var resourcesSQL = func() string {
 	const destination = `COALESCE(d.server_id, w.server_id) FROM `
 	var parts []string
 	for _, model := range slices.Sorted(maps.Keys(stopping.Tables)) {
-		parts = append(parts, `SELECT 'App\Models\`+model+`' AS class, r.id, `+destination+stopping.Tables[model]+` r`+apiwrite.DestinationJoins+` WHERE r.deleted_at IS NULL`)
+		class := `App\Models\` + model
+		parts = append(parts, `SELECT c.id AS schedule, '`+class+`' AS class, r.id, `+destination+`chunk c JOIN `+stopping.Tables[model]+` r ON r.id = c.resource AND r.deleted_at IS NULL`+apiwrite.DestinationJoins+` WHERE c.kind = '`+class+`'`)
 	}
 	// owner() is the service, or the application of a Compose deployment.
-	parts = append(parts, `SELECT 'App\Models\ServiceDatabase', r.part, `+destination+`(SELECT x.id AS part, COALESCE(s.destination_id, a.destination_id) AS destination_id, COALESCE(s.destination_type, a.destination_type) AS destination_type
-		FROM service_databases x LEFT JOIN services s ON s.id = x.service_id AND s.deleted_at IS NULL LEFT JOIN applications a ON a.id = x.application_id AND a.deleted_at IS NULL WHERE x.deleted_at IS NULL) r`+apiwrite.DestinationJoins)
-	return "SELECT r.class, r.id, v.id AS server FROM (" + strings.Join(parts, " UNION ALL ") + ") r(class, id, server) LEFT JOIN servers v ON v.id = r.server AND v.deleted_at IS NULL"
+	parts = append(parts, `SELECT c.id AS schedule, 'App\Models\ServiceDatabase' AS class, x.id, `+destination+`chunk c JOIN service_databases x ON x.id = c.resource AND x.deleted_at IS NULL
+		LEFT JOIN services s ON s.id = x.service_id AND s.deleted_at IS NULL LEFT JOIN applications a ON a.id = x.application_id AND a.deleted_at IS NULL
+		LEFT JOIN standalone_dockers d ON d.id = COALESCE(s.destination_id, a.destination_id) AND COALESCE(s.destination_type, a.destination_type) = 'App\Models\StandaloneDocker'
+		LEFT JOIN swarm_dockers w ON w.id = COALESCE(s.destination_id, a.destination_id) AND COALESCE(s.destination_type, a.destination_type) = 'App\Models\SwarmDocker'
+		WHERE c.kind = 'App\Models\ServiceDatabase'`)
+	return "SELECT r.schedule, r.class, r.id, v.id AS server FROM (" + strings.Join(parts, " UNION ALL ") + ") r(schedule, class, id, server) LEFT JOIN servers v ON v.id = r.server AND v.deleted_at IS NULL"
 }()
 
 type scheduled struct {
@@ -58,18 +62,24 @@ func (m *manager) chunk(ctx context.Context, after *int64, query string) (list [
 	return list, rows.Err()
 }
 
-var backupsSQL = `SELECT b.id, b.frequency, b.database_type, b.database_id,
-		(r.id IS NOT NULL OR (b.database_type = 'App\Models\NodeWorkload' AND n.id IS NOT NULL)), r.server, NULL, NULL, 0, false
-	FROM scheduled_database_backups b LEFT JOIN (` + resourcesSQL + `) r ON r.class = b.database_type AND r.id = b.database_id
-	LEFT JOIN node_workloads n ON b.database_type = 'App\Models\NodeWorkload' AND n.id = b.database_id
-	WHERE b.enabled AND ($1::bigint IS NULL OR b.id > $1) ORDER BY b.id LIMIT $2`
+var backupsSQL = `WITH chunk AS (
+	SELECT id, frequency, database_type AS kind, database_id AS resource, database_type, database_id
+	FROM scheduled_database_backups
+	WHERE enabled AND ($1::bigint IS NULL OR id > $1) ORDER BY id LIMIT $2
+)
+SELECT b.id, b.frequency, b.database_type, b.database_id, r.id IS NOT NULL OR n.id IS NOT NULL, r.server, NULL, NULL, 0, false
+FROM chunk b LEFT JOIN (` + resourcesSQL + `) r ON r.schedule = b.id
+LEFT JOIN node_workloads n ON b.database_type = 'App\Models\NodeWorkload' AND n.id = b.database_id ORDER BY b.id`
 
-var tasksSQL = `SELECT t.id, t.frequency, CASE WHEN t.node_workload_id IS NOT NULL THEN 'App\Models\NodeWorkload' ELSE '' END, COALESCE(t.node_workload_id, 0),
-		a.id IS NOT NULL OR s.id IS NOT NULL OR n.id IS NOT NULL, r.server, a.status, s.uuid, t.team_id, false
+var tasksSQL = `WITH chunk AS (
+	SELECT t.id, t.frequency, CASE WHEN a.id IS NOT NULL THEN 'App\Models\Application' ELSE 'App\Models\Service' END AS kind,
+		COALESCE(a.id, s.id) AS resource, a.id IS NOT NULL OR s.id IS NOT NULL OR n.id IS NOT NULL AS found, a.status, s.uuid, t.node_workload_id, t.team_id
 	FROM scheduled_tasks t LEFT JOIN applications a ON a.id = t.application_id AND a.deleted_at IS NULL LEFT JOIN services s ON s.id = t.service_id AND s.deleted_at IS NULL
 	LEFT JOIN node_workloads n ON n.id = t.node_workload_id
-	LEFT JOIN (` + resourcesSQL + `) r ON r.class = CASE WHEN a.id IS NOT NULL THEN 'App\Models\Application' ELSE 'App\Models\Service' END AND r.id = COALESCE(a.id, s.id)
-	WHERE t.enabled AND ($1::bigint IS NULL OR t.id > $1) ORDER BY t.id LIMIT $2`
+	WHERE t.enabled AND ($1::bigint IS NULL OR t.id > $1) ORDER BY t.id LIMIT $2
+)
+SELECT b.id, b.frequency, CASE WHEN b.node_workload_id IS NOT NULL THEN 'App\Models\NodeWorkload' ELSE '' END, COALESCE(b.node_workload_id, 0), b.found, r.server, b.status, b.uuid, b.team_id, false
+FROM chunk b LEFT JOIN (` + resourcesSQL + `) r ON r.schedule = b.id ORDER BY b.id`
 
 // backupsAndTasks starts them in turn, so that neither type waits for all of the other.
 func (m *manager) backupsAndTasks(ctx context.Context) error {

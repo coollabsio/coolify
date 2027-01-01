@@ -20,7 +20,7 @@ func init() {
 
 func serveRealtime(ctx context.Context, args []string) error {
 	s := config.Get()
-	settings := realtime.Config{AppID: s.Pusher.ID, Key: s.Pusher.Key, Secret: s.Pusher.Secret}
+	settings := realtime.Config{AppID: s.Pusher.ID, Key: s.Pusher.Key, Secret: s.Pusher.Secret, Cloud: s.Cloud}
 	if settings.Secret == "" || settings.Secret == "coolify" {
 		const reason = "PUSHER_APP_SECRET is not set, so everybody can read the live updates. Set a random value in .env"
 		if !slices.Contains([]string{"local", "development", "testing"}, strings.ToLower(string(s.App.Env))) {

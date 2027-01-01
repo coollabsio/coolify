@@ -66,10 +66,11 @@ type Unit struct {
 // Call is one write request.
 type Call struct {
 	*Unit
-	R    *http.Request
-	P    access.Principal
-	w    http.ResponseWriter
-	body []byte
+	R      *http.Request
+	P      access.Principal
+	w      http.ResponseWriter
+	body   []byte
+	memory callMemory
 }
 
 // Response is a reply after a commit. Fail makes the same reply as an error,
@@ -146,6 +147,7 @@ func (s *Service) Handle(h Handler) func(http.ResponseWriter, *http.Request, acc
 }
 
 func (s *Service) reply(w http.ResponseWriter, r *http.Request, p *access.Principal, c *Call, h Handler) {
+	defer c.memory.reservation.Release()
 	result, err := c.run(h)
 	var failed *failure
 	if errors.As(err, &failed) {
@@ -249,7 +251,9 @@ func (c *Call) run(h Handler) (result *Response, err error) {
 	if err = c.begin(); err != nil {
 		return result, err
 	}
-	if result, err = h(c); err != nil {
+	if result, err = h(c); c.memory.err != nil {
+		return nil, c.memory.err
+	} else if err != nil {
 		return result, err
 	}
 	return result, c.commit()

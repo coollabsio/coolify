@@ -172,7 +172,10 @@ go run ./cmd/coolify api --port 8081
 - A cleanup of helper containers that waits after a failed deployment does not stop another cleanup of the same server.
 - The post-quantum check runs at most 30 `openssl` processes at the same time, and ends after 40 seconds. A domain that does not answer in time shows this, and the others keep their result. In PHP, the page fails.
 - When a form answers with its page again, Go keeps the entry of this page active in the menu. PHP shows no active entry until the next page.
-- Go answers `503` when all large requests together need more than 256 MiB. In PHP, each request has its own limit.
+- Go answers `503` when all large requests together need more than 256 MiB: pages, webhooks, the API and the MCP server. In PHP, each request has its own limit.
+- The realtime server accepts 500 connections from each public client address, or from each `/64` network with IPv6. It refuses more with `429`.
+- A Sentinel report changes `updated_at` of an application only when its status changes. PHP changes it with each complete report.
+- A deployment to several servers skips a server that was removed from the application after the deployment started, and writes this to its log.
 - When the database refuses a value, Go shows and stores the reason without the SQL statement.
 - Go keeps the SSH host key that it saw during a failed claim of a server.
 - Go looks up DNS records for each request. PHP keeps the answers for 60 seconds.
@@ -190,7 +193,7 @@ go run ./cmd/coolify api --port 8081
 - A password reset through email verifies the address of an account that an invitation created, and writes the audit event of the verification.
 - The MCP server shows the address of a Git repository without its credentials, and the configuration changes hide the address.
 - The checks of a Compose file read a value with a YAML tag, for example `!override`, like the value without the tag.
-- A preview that can come from a fork builds a Compose file only from paths inside the repository, also through symbolic links.
+- A preview that can come from a fork builds a Dockerfile or a Compose file only from paths inside the repository, also through symbolic links.
 - Go writes an audit event for a wrong two-factor code.
 - An OAuth callback with an old state does not end the sign-in that started last.
 - The userinfo of an OIDC provider verifies an email address only for the same user and the same address.

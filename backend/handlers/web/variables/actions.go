@@ -323,11 +323,13 @@ func Update(e *envCall) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !sensitive {
-		value, err := envvars.Value(e.Unit, e.variable)
-		if err != nil {
-			return nil, err
-		}
+	value, err := envvars.Value(e.Unit, e.variable)
+	if err != nil {
+		return nil, err
+	}
+	// The form shows null and an empty text in the same way, but only null lets Docker Compose use its default.
+	// So a value that was and stays empty keeps its stored form.
+	if !sensitive || (value == nil || *value == "") && apiwrite.String(in.Get("value")) == "" {
 		in.Set("value", phpvalue.Nullable(value))
 	}
 	return e.save(in)

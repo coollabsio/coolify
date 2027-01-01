@@ -60,6 +60,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context) {
+	r = r.WithContext(memorybudget.Covered(r.Context())) // This function reserves the memory of the body.
 	c := &Context{Context: a.Write.Context(r.Context()), App: a, R: r, writer: w}
 	var ok bool
 	if c.scheme, c.host, ok = origin(r); !ok {

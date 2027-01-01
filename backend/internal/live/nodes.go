@@ -89,7 +89,7 @@ func (w *Worker) join(ctx context.Context) bool {
 		if ctx.Err() == nil {
 			log.Print("live: cannot read the Go queue")
 		}
-		pause(ctx, time.Second)
+		pause(ctx, w.every(time.Second))
 	}
 	return false
 }
@@ -250,7 +250,7 @@ func (w *Worker) report(ctx context.Context) {
 func (w *Worker) announce(ctx context.Context) {
 	for ctx.Err() == nil {
 		w.report(ctx)
-		pause(ctx, reportEvery)
+		pause(ctx, w.every(reportEvery))
 	}
 	ctx, cancel := settling(ctx)
 	defer cancel()

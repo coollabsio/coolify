@@ -209,10 +209,18 @@
         searchElement.select();
     }
 
+    type PollState = DeploymentState & { linesPartial?: boolean; lineCount?: number; lineDigest?: string };
+
+    // The digest of the server for the lines in view. An answer to an older state is ignored.
+    let lineDigest = '';
+    let stateVersion = 0;
+
     function applyAnswer(body: Answer | null): void {
         showToasts(body?.toasts);
         if (body?.deployment) {
+            lineDigest = '';
             view = body.deployment;
+            stateVersion++;
         }
         if (body?.redirect) {
             router.visit(body.redirect);
@@ -227,14 +235,25 @@
             return;
         }
         polling = true;
+        const version = stateVersion;
+        const uuid = view.uuid;
+        const params = new URLSearchParams({ partial: '1', lineCount: String(view.lines.length) });
+        if (lineDigest) {
+            params.set('lineDigest', lineDigest);
+        }
         try {
-            const next = await requestJson<DeploymentState>(stateUrl, { quiet: true });
-            if (next && !destroyed) {
-                const finished = view.running && !next.running;
-                view = next;
-                if (finished) {
-                    setTimeout(() => !destroyed && stopScroll(), 500);
-                }
+            const next = await requestJson<PollState>(`${stateUrl}${stateUrl.includes('?') ? '&' : '?'}${params}`, { quiet: true });
+            if (!next || destroyed || stateVersion !== version || next.uuid !== uuid) {
+                return;
+            }
+            const { linesPartial, lineCount: _, lineDigest: digest, ...state } = next;
+            const finished = view.running && !state.running;
+            // PHP always answers all lines, without a digest.
+            view = linesPartial ? { ...state, lines: [...view.lines, ...state.lines] } : state;
+            lineDigest = digest ?? '';
+            stateVersion++;
+            if (finished) {
+                setTimeout(() => !destroyed && stopScroll(), 500);
             }
         } finally {
             polling = false;

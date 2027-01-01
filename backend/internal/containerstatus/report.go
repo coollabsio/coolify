@@ -362,11 +362,11 @@ func (s *serverResources) missing(ctx context.Context, env *serverstate.Env, own
 		}
 	}
 	if len(present) > 0 {
-		if _, err := env.DB.ExecContext(ctx, "UPDATE applications SET container_present = true, updated_at = $2 WHERE id = ANY($1)", present, now); err != nil {
+		if _, err := env.DB.ExecContext(ctx, "UPDATE applications SET container_present = true, updated_at = $2 WHERE id = ANY($1) AND container_present IS DISTINCT FROM true", present, now); err != nil {
 			return err
 		}
 	}
-	if err := bulk(own, "status = 'exited', container_present = false, restart_limit_reached = false", ""); err != nil {
+	if err := bulk(own, "status = 'exited', container_present = false, restart_limit_reached = false", "AND (status IS DISTINCT FROM 'exited' OR container_present IS DISTINCT FROM false OR restart_limit_reached IS DISTINCT FROM false)"); err != nil {
 		return err
 	}
 	if err := bulk(s.previews, "status = 'exited'", "AND coalesce(status, '') NOT LIKE 'exited%'"); err != nil {

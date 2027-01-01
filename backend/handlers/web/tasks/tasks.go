@@ -4,7 +4,6 @@ package tasks
 import (
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -86,15 +85,15 @@ func tasksProps(p *resources.Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
+	statuses, err := lastStatuses(p, list)
+	if err != nil {
+		return nil, err
+	}
 	tasks := []inertia.Props{}
 	for _, task := range list {
-		last, err := models.First[models.ScheduledTaskExecution](p.Unit.Ctx, "created_at DESC", "scheduled_task_id=$1", task.ID)
-		if err != nil {
-			return nil, err
-		}
 		var status any
-		if last != nil {
-			status = last.Status
+		if last, ok := statuses[task.ID]; ok {
+			status = last
 		}
 		command := hiddenFromMembers
 		if update {
@@ -119,6 +118,33 @@ func tasksProps(p *resources.Page) (inertia.Props, error) {
 	return inertia.P("type", p.Type, "canUpdate", update, "canDelete", remove, "isRunning", running, "containerNames", containers, "serverTimezone", zone,
 		"openTask", open, "logLinesPerPage", 100, "tasks", tasks,
 		"urls", inertia.P("add", p.Link("scheduled-tasks.add"), "task", p.Link("scheduled-tasks.update", "task_uuid", "__TASK__"))), nil
+}
+
+type taskStatus struct {
+	TaskID int64  `db:"scheduled_task_id"`
+	Status string `db:"status"`
+}
+
+// lastStatuses reads the status of the newest execution of each task: the latest created_at, then the highest ID.
+func lastStatuses(p *resources.Page, tasks []*models.ScheduledTask) (map[int64]string, error) {
+	out := map[int64]string{}
+	if len(tasks) == 0 {
+		return out, nil
+	}
+	ids := make([]int64, len(tasks))
+	for i, task := range tasks {
+		ids[i] = task.ID
+	}
+	rows, err := models.Select[taskStatus](p.Unit.Ctx, `SELECT scheduled_task_id,status FROM (
+ SELECT scheduled_task_id,status,row_number() OVER (PARTITION BY scheduled_task_id ORDER BY created_at DESC,id DESC) AS place
+ FROM scheduled_task_executions WHERE scheduled_task_id=ANY($1)) ranked WHERE place=1`, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.TaskID] = row.Status
+	}
+	return out, nil
 }
 
 // serverZone is getServerTimezone() of the server of the resource.
@@ -258,9 +284,27 @@ func Delete(p *resources.Page, task *models.ScheduledTask) (*webauth.Response, e
 	return p.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast("success", "Scheduled task deleted.")))
 }
 
+// executionRow is a row of the execution list, which does not need the output.
+type executionRow struct {
+	ID         int64      `db:"id"`
+	Status     string     `db:"status"`
+	CreatedAt  *time.Time `db:"created_at"`
+	FinishedAt *time.Time `db:"finished_at"`
+	HasOutput  int64      `db:"has_output"`
+}
+
+// selectedExecution is an execution for the output dialog or the log download.
+type selectedExecution struct {
+	ID      int64   `db:"id"`
+	Status  string  `db:"status"`
+	Message *string `db:"message"`
+}
+
 // lastExecutions are the executions that the page lists, with the last one first.
-func lastExecutions(p *resources.Page, task *models.ScheduledTask) ([]*models.ScheduledTaskExecution, error) {
-	return models.List[models.ScheduledTaskExecution](p.Unit.Ctx, "created_at DESC LIMIT 20", "scheduled_task_id=$1", task.ID)
+func lastExecutions(p *resources.Page, task *models.ScheduledTask) ([]*executionRow, error) {
+	return models.Select[executionRow](p.Unit.Ctx, `SELECT id,status,created_at,finished_at,
+ CASE WHEN COALESCE(message,'')<>'' THEN 1 ELSE 0 END AS has_output
+ FROM scheduled_task_executions WHERE scheduled_task_id=$1 ORDER BY created_at DESC,id DESC LIMIT 20`, task.ID)
 }
 
 func Executions(p *resources.Page, task *models.ScheduledTask) (*webauth.Response, error) {
@@ -294,39 +338,47 @@ func Executions(p *resources.Page, task *models.ScheduledTask) (*webauth.Respons
 			duration = phptime.Duration(created, finished)
 		}
 		executions = append(executions, inertia.P("id", execution.ID, "status", execution.Status, "createdAt", phptime.InServerZone(created, zone), "duration", duration,
-			"finishedAgo", phptime.Ago(finished, now), "hasOutput", phpvalue.OrEmpty(execution.Message) != ""))
+			"finishedAgo", phptime.Ago(finished, now), "hasOutput", execution.HasOutput != 0))
 	}
 	var selected any
 	if !apiwrite.Blank(in.Get("selected")) {
-		found, err := models.First[models.ScheduledTaskExecution](p.Unit.Ctx, "", "scheduled_task_id=$1 AND id=$2", task.ID, apiwrite.Int(in.Get("selected")))
+		var found []*selectedExecution
+		var err error
+		if update {
+			found, err = models.Select[selectedExecution](p.Unit.Ctx, "SELECT id,status,message FROM scheduled_task_executions WHERE scheduled_task_id=$1 AND id=$2", task.ID, apiwrite.Int(in.Get("selected")))
+		} else {
+			found, err = models.Select[selectedExecution](p.Unit.Ctx, "SELECT id,status FROM scheduled_task_executions WHERE scheduled_task_id=$1 AND id=$2", task.ID, apiwrite.Int(in.Get("selected")))
+		}
 		if err != nil {
 			return nil, err
 		}
-		if found != nil {
-			message, lines := phpvalue.OrEmpty(found.Message), []string{hiddenFromMembers}
+		if len(found) > 0 {
+			execution := found[0]
+			message, lines := phpvalue.OrEmpty(execution.Message), []string{hiddenFromMembers}
 			switch {
 			case update && (message == "" || message == "0"):
 				lines = []string{"Waiting for task output..."}
 			case update:
 				lines = strings.Split(message, "\n")
 			}
-			selected = inertia.P("id", found.ID, "status", found.Status, "lines", lines, "hasOutput", update && message != "")
+			selected = inertia.P("id", execution.ID, "status", execution.Status, "lines", lines, "hasOutput", update && message != "")
 		}
 	}
 	return p.JSON(http.StatusOK, inertia.P("canReadOutput", update, "executions", executions, "selected", selected))
 }
 
 func DownloadLog(p *resources.Page, task *models.ScheduledTask) (*webauth.Response, error) {
-	list, err := lastExecutions(p, task)
+	id, _ := strconv.ParseInt(p.Params["execution_id"], 10, 64)
+	found, err := models.Select[selectedExecution](p.Unit.Ctx, `SELECT message FROM (
+ SELECT id,message FROM scheduled_task_executions WHERE scheduled_task_id=$1 ORDER BY created_at DESC,id DESC LIMIT 20) recent
+ WHERE id=$2`, task.ID, id)
 	if err != nil {
 		return nil, err
 	}
-	id, _ := strconv.ParseInt(p.Params["execution_id"], 10, 64)
-	i := slices.IndexFunc(list, func(execution *models.ScheduledTaskExecution) bool { return execution.ID == id })
-	if i < 0 {
+	if len(found) == 0 {
 		return nil, &webauth.Abort{Status: http.StatusNotFound}
 	}
-	message := phpvalue.OrEmpty(list[i].Message)
+	message := phpvalue.OrEmpty(found[0].Message)
 	return &webauth.Response{Status: http.StatusOK, Body: []byte(message), Header: http.Header{"Content-Type": {"text/html; charset=utf-8"}, "Cache-Control": {"no-cache, private"},
 		"Content-Disposition": {"attachment; filename=task-execution-" + strconv.FormatInt(id, 10) + ".log"}}}, nil
 }

@@ -6,7 +6,6 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
-	"app/internal/deployqueue"
 	"app/internal/gitevents"
 	"app/internal/nodepreview"
 	"app/internal/phpvalue"
@@ -360,19 +359,8 @@ func gitlabManual(d *delivery) (*apiwrite.Response, error) {
 		case event == "push" && !t.autoDeploy:
 			d.named(app, "failed", "Deployments disabled")
 		case event == "push":
-			uuid, result, err := d.manualPush(app, push)
-			if err != nil {
+			if err := d.manualPushReply(app, push, "gitlab", name, pushReplyStyle{}); err != nil {
 				return nil, err
-			}
-			switch {
-			case uuid == "":
-			case result.Status == deployqueue.StatusSkipped:
-				d.named(app, "skipped", result.Message)
-			default:
-				if err := d.audited("gitlab", "manual", app, uuid, push.commit, "repository", name); err != nil {
-					return nil, err
-				}
-				d.named(app, "success", "Deployment queued.")
 			}
 		case slices.Contains(gitlabDeploys, mr.action):
 			if err := d.manualPreview(t, mr, "PR title or latest commit contains [skip cd] or [skip ci]. Skipping preview deployment.",

@@ -36,11 +36,17 @@ func newLink(t *testing.T, target string) *link {
 				return
 			}
 			server, err := net.Dial("tcp", target)
-			if err != nil || l.cut.Load() {
+			if err != nil {
 				client.Close()
 				continue
 			}
 			l.mu.Lock()
+			if l.cut.Load() {
+				l.mu.Unlock()
+				client.Close()
+				server.Close()
+				continue
+			}
 			l.open = append(l.open, client, server)
 			l.mu.Unlock()
 			go func() { io.Copy(server, client); server.Close() }()
@@ -85,6 +91,9 @@ func TestRunningJobKeepsItsLeaseAfterABreakOfRedis(t *testing.T) {
 		ended <- context.Cause(ctx)
 		return context.Cause(ctx)
 	}, Options{})
+	oldBreak := afterBreak
+	afterBreak = 200 * time.Millisecond
+	t.Cleanup(func() { afterBreak = oldBreak })
 	ctx, stop := context.WithCancel(t.Context())
 	stopped := make(chan struct{})
 	go func() { f.Run(ctx); close(stopped) }()
@@ -93,7 +102,7 @@ func TestRunningJobKeepsItsLeaseAfterABreakOfRedis(t *testing.T) {
 	<-started
 
 	l.set(true)
-	time.Sleep(17 * time.Second) // One heartbeat fails.
+	time.Sleep(500 * time.Millisecond) // A heartbeat and the queue reads fail.
 	reserved := "queues:{" + f.Queue.ReadyName("default") + "}:reserved"
 	id := direct.ZRange(t.Context(), reserved, 0, -1).Val()
 	if len(id) != 1 {
@@ -105,7 +114,7 @@ func TestRunningJobKeepsItsLeaseAfterABreakOfRedis(t *testing.T) {
 	until(t, "the job renews its lease", func() bool {
 		return direct.ZScore(t.Context(), reserved, id[0]).Val() > float64(time.Now().UnixMilli())
 	})
-	time.Sleep(afterBreak + time.Second) // Now the free slot takes jobs again.
+	time.Sleep(afterBreak + 5*f.tick) // Now the free slot takes jobs again.
 	close(finish)
 	if err := <-ended; err != nil {
 		t.Fatal("the job lost its lease:", err)

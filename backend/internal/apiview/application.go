@@ -96,13 +96,21 @@ func (q *ApplicationReader) Fetch(ctx context.Context, kind, uuid string, f url.
 	if kind == "destinations" {
 		return q.destinations(ctx, records[0].id)
 	}
+	ids := make([]int64, 0, len(records))
+	for _, a := range records {
+		ids = append(ids, a.id)
+	}
+	locations, err := q.locations(ctx, ids...)
+	if err != nil {
+		return nil, err
+	}
 	allResources := kind == "environment" && f.Get("environment_uuid") == ""
 	if allResources {
 		slices.SortFunc(records, func(a, b applicationRecord) int {
 			return cmp.Or(cmp.Compare(a.projectID, b.projectID), cmp.Compare(a.id, b.id))
 		})
 	}
-	items := []map[string]any{}
+	items, shown := []map[string]any{}, []int64{}
 	for _, a := range records {
 		data, err := decodeApplicationRow(a.raw)
 		if err != nil {
@@ -111,13 +119,13 @@ func (q *ApplicationReader) Fetch(ctx context.Context, kind, uuid string, f url.
 		if err := prepareApplication(data, a.sensitive, kind == "environment"); err != nil {
 			return nil, err
 		}
-		if err := q.redactCompose(ctx, data, a.id); err != nil {
-			return nil, err
-		}
-		if err := q.attachServers(ctx, data, a.id, kind == "environment"); err != nil {
+		if err := q.attachServers(ctx, data, a.id, locations[a.id], kind == "environment"); err != nil {
 			return nil, err
 		}
 		if kind == "detail" {
+			if err := q.redactCompose(ctx, data, a.id); err != nil {
+				return nil, err
+			}
 			settings, err := q.settings(ctx, a.id)
 			if err != nil {
 				return nil, err
@@ -131,12 +139,19 @@ func (q *ApplicationReader) Fetch(ctx context.Context, kind, uuid string, f url.
 		if allResources {
 			data["laravel_through_key"] = a.projectID
 		}
-		items = append(items, data)
+		items, shown = append(items, data), append(shown, a.id)
 	}
 	if q.Limit > 0 {
 		headers.Set("X-Total-Count", strconv.Itoa(len(items)))
 		start := min(int64(len(items)), q.Offset)
-		items = items[start:min(int64(len(items)), start+q.Limit)]
+		end := min(int64(len(items)), start+q.Limit)
+		items, shown = items[start:end], shown[start:end]
+	}
+	// Only the shown applications need their secrets.
+	for i, data := range items {
+		if err := q.redactCompose(ctx, data, shown[i]); err != nil {
+			return nil, err
+		}
 	}
 	return items, nil
 }
@@ -230,17 +245,18 @@ func (q *ApplicationReader) settings(ctx context.Context, id int64) (map[string]
 	return data, nil
 }
 
-func (q *ApplicationReader) locations(ctx context.Context, id int64) ([]applicationDestination, error) {
-	rows, err := q.DB.QueryContext(ctx, applicationDestinationSQL, id, q.Principal.TeamID)
+func (q *ApplicationReader) locations(ctx context.Context, ids ...int64) (map[int64][]applicationDestination, error) {
+	rows, err := q.DB.QueryContext(ctx, applicationDestinationSQL, ids, q.Principal.TeamID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var locations []applicationDestination
+	locations := map[int64][]applicationDestination{}
 	for rows.Next() {
+		var app int64
 		var raw string
 		var d applicationDestination
-		if err := rows.Scan(&raw, &d.uuid, &d.serverID, &d.id, &d.status); err != nil {
+		if err := rows.Scan(&app, &raw, &d.uuid, &d.serverID, &d.id, &d.status); err != nil {
 			return nil, err
 		}
 		d.data, err = decodeApplicationRow(raw)
@@ -248,7 +264,7 @@ func (q *ApplicationReader) locations(ctx context.Context, id int64) ([]applicat
 			return nil, err
 		}
 		delete(d.data, "kind")
-		locations = append(locations, d)
+		locations[app] = append(locations[app], d)
 	}
 	return locations, rows.Err()
 }
@@ -259,17 +275,13 @@ func (q *ApplicationReader) destinations(ctx context.Context, id int64) ([]map[s
 		return nil, err
 	}
 	result := []map[string]any{}
-	for _, d := range locations {
+	for _, d := range locations[id] {
 		result = append(result, map[string]any{"uuid": d.data["uuid"], "name": d.data["name"], "network": d.data["network"], "server_uuid": d.uuid, "server_id": d.serverID, "is_primary": d.status == nil})
 	}
 	return result, nil
 }
 
-func (q *ApplicationReader) attachServers(ctx context.Context, data map[string]any, id int64, environment bool) error {
-	locations, err := q.locations(ctx, id)
-	if err != nil {
-		return err
-	}
+func (q *ApplicationReader) attachServers(ctx context.Context, data map[string]any, id int64, locations []applicationDestination, environment bool) error {
 	var replicas []string
 	additional := []map[string]any{}
 	healthy := false
@@ -277,6 +289,7 @@ func (q *ApplicationReader) attachServers(ctx context.Context, data map[string]a
 	for _, d := range locations {
 		server, ok := q.Servers[d.serverID]
 		if !ok {
+			var err error
 			if environment || d.status != nil {
 				server, err = NestedServerPublicSettings(ctx, q.DB, q.Principal, d.serverID)
 			} else {

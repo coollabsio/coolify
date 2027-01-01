@@ -28,6 +28,9 @@ const (
 	maxChannelName     = 164
 	signatureTolerance = 10 * time.Minute
 
+	// Enough for an office with many users and tabs behind one address.
+	maxConnectionsPerAddress = 500
+
 	// A client that reads slower than this loses its connection, and pusher-js connects again.
 	maxQueueBytes = 4 << 20
 	writeTimeout  = 30 * time.Second
@@ -38,6 +41,7 @@ const (
 type Config struct {
 	AppID, Key, Secret string
 	DB                 *sql.DB
+	Cloud              bool // Trust CF-Connecting-IP from any peer, as on Coolify Cloud.
 }
 
 // Server is an http.Handler. One mutex guards all its state and the state of its connections.
@@ -51,6 +55,7 @@ type Server struct {
 	stopped     bool
 	connections map[*connection]struct{}
 	channels    map[string]map[*connection]struct{}
+	addresses   map[string]int // Open connections of each limited client address.
 }
 
 func New(config Config) *Server {
@@ -64,6 +69,7 @@ func New(config Config) *Server {
 func newServer(config Config) *Server {
 	s := &Server{
 		config: config, mux: http.NewServeMux(), connections: map[*connection]struct{}{}, channels: map[string]map[*connection]struct{}{},
+		addresses: map[string]int{},
 		upgrader: websocket.Upgrader{
 			WriteBufferPool: &sync.Pool{}, // Idle connections need no buffer.
 			// allowed_origins is "*": a private channel needs a signature that only a signed-in page can get.
@@ -185,6 +191,15 @@ func (s *Server) push(c *connection, f frame) {
 	c.signal()
 }
 
+// release needs the mutex. It removes an address from the map at zero so that the map does not grow.
+func (s *Server) release(address string) {
+	if s.addresses[address] <= 1 {
+		delete(s.addresses, address)
+	} else {
+		s.addresses[address]--
+	}
+}
+
 // finish needs the mutex. It removes the connection, which closes after the frames in its queue. Without a code the
 // connection closes without a close frame, like Reverb.
 func (s *Server) finish(c *connection, code int) {
@@ -193,6 +208,7 @@ func (s *Server) finish(c *connection, code int) {
 	}
 	c.finished, c.closeCode = true, code
 	delete(s.connections, c)
+	s.release(c.address)
 	for channel := range c.channels {
 		s.leave(c, channel)
 	}

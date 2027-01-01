@@ -295,6 +295,11 @@ class EnvironmentVariableController extends Controller
         if ($request->user()->cannot('viewSensitive', $environmentVariable)) {
             $input['value'] = $environmentVariable->value;
         }
+        // The dialog shows null and an empty text in the same way, but only null lets Docker Compose use its default.
+        // So a value that was and stays empty keeps its stored form.
+        if ((string) ($input['value'] ?? null) === '' && (string) $environmentVariable->value === '') {
+            $input['value'] = $environmentVariable->value;
+        }
 
         return $this->saveVariable($environmentVariable, $input);
     }

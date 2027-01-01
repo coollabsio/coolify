@@ -58,7 +58,8 @@ func start(t *testing.T, jobs ...string) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fixture{&Worker{Deps: &Deps{DB: db, Redis: client, CachePrefix: name + ":cache:", Queue: q, Key: key, Now: time.Now}, Pools: []Pool{{Name: "default", Queues: handoff.Queues, Slots: 2}}, Grace: 5 * time.Second}, t}
+	return fixture{&Worker{Deps: &Deps{DB: db, Redis: client, CachePrefix: name + ":cache:", Queue: q, Key: key, Now: time.Now}, Pools: []Pool{{Name: "default", Queues: handoff.Queues, Slots: 2}}, Grace: 5 * time.Second,
+		tick: 20 * time.Millisecond}, t}
 }
 
 func define(t *testing.T, name string, job Job, options Options) {
@@ -521,6 +522,9 @@ func TestShutdownWaitsForRunningJobs(t *testing.T) {
 func TestFinishWaitsForALongJobAndReportsIt(t *testing.T) {
 	f := start(t, "ExampleJob")
 	f.Grace, f.Pools[0].Slots = 50*time.Millisecond, 1
+	var clock atomic.Int64
+	clock.Store(time.Now().Unix())
+	f.Now = func() time.Time { return time.Unix(clock.Load(), 0) }
 	finish := make(chan struct{})
 	f.Finish = finish
 	begun, end := make(chan struct{}, 9), make(chan struct{})
@@ -541,7 +545,8 @@ func TestFinishWaitsForALongJobAndReportsIt(t *testing.T) {
 	close(finish)
 	until(t, "the node reports that it stops", func() bool { n := f.nodes(); return len(n) == 1 && n[0].State == StateStopping })
 	seen := f.nodes()[0].SeenAt
-	until(t, "the reports continue", func() bool { return f.nodes()[0].SeenAt > seen })
+	clock.Store(seen + 1)
+	until(t, "the reports continue", func() bool { return f.nodes()[0].SeenAt == seen+1 })
 	if n := f.nodes()[0]; len(n.Jobs) != 1 {
 		t.Fatalf("%+v", n)
 	}

@@ -87,7 +87,7 @@ func Run(c *apiwrite.Call, t Target, o Options) (int64, error) {
 	case "s3-upload":
 		kind = "s3_upload"
 	}
-	context := apiwrite.M("team_id", c.P.TeamID, "database_uuid", t.Database.UUID(), "database_name", t.Database.Get("name"), "source", kind, "replace_existing", o.ReplaceExisting, "postgres_database", o.PostgresDatabase, "create_database", o.CreateDatabase)
+	context := apiwrite.M("team_id", c.P.TeamID, "database_uuid", t.Database.UUID(), "database_name", t.Database.Get("name"), "source", kind, "replace_existing", o.ReplaceExisting, "postgres_database", auditText(o.PostgresDatabase), "create_database", o.CreateDatabase)
 	if o.Kind == "s3" {
 		context.Set("storage_id", o.Storage)
 	}

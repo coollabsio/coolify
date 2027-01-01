@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/deployqueue"
 	"app/internal/gitevents"
 	"app/internal/nodepreview"
 	"app/internal/phpvalue"
@@ -203,19 +202,8 @@ func giteaManual(d *delivery) (*apiwrite.Response, error) {
 		case event == "push" && !t.autoDeploy:
 			d.named(app, "failed", "Deployments disabled.")
 		case event == "push":
-			uuid, result, err := d.manualPush(app, push)
-			if err != nil {
+			if err := d.manualPushReply(app, push, "gitea", name, pushReplyStyle{skippedApplication: true}); err != nil {
 				return nil, err
-			}
-			switch {
-			case uuid == "":
-			case result.Status == deployqueue.StatusSkipped:
-				reply("skipped", result.Message)
-			default:
-				if err := d.audited("gitea", "manual", app, uuid, push.commit, "repository", name); err != nil {
-					return nil, err
-				}
-				d.named(app, "success", "Deployment queued.")
 			}
 		case slices.Contains(giteaDeploys, pr.action):
 			if err := d.manualPreview(t, pr, "PR title contains [skip cd] or [skip ci]. Skipping preview deployment.",

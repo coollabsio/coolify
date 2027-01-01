@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"errors"
 	"log"
 	"math/rand/v2"
 	"regexp"
@@ -312,14 +313,21 @@ func (d *deployment) deployToAdditionalDestinations() int {
 			if err != nil {
 				return err
 			}
+			if len(rows) == 0 {
+				return deployqueue.ErrDetached
+			}
 			result, err = deployqueue.Queue(u, deployqueue.Request{
 				Application: app, UUID: uuid, Commit: d.commit, Webhook: d.row.IsWebhook, API: d.row.IsAPI, MCP: d.row.IsMCP,
-				SkipLimits: true, Server: server.row, Destination: rows[0], Rollback: d.rollback, ImageTag: d.row.DockerRegistryImageTag, ParentUUID: &d.uuid,
+				SkipLimits: true, WhileAttached: true, Server: server.row, Destination: rows[0], Rollback: d.rollback, ImageTag: d.row.DockerRegistryImageTag, ParentUUID: &d.uuid,
 				// The deployment of the main server runs, so no push holds this one.
 				WaitsForConfig: func(*apiwrite.Unit, *models.Application) (bool, error) { return false, nil },
 			})
 			return err
 		})
+		if errors.Is(err, deployqueue.ErrDetached) {
+			d.line("%s", "Skipping deployment to "+server.Name+". The server was removed from the application.")
+			continue
+		}
 		if err != nil {
 			if d.ctx.Err() != nil {
 				d.throw(err)

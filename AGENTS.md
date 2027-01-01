@@ -419,6 +419,25 @@ The persistent-storage implementation is the reference pattern: `Project\Service
 - When you add a feature or change one that users can use, also update the REST API (`app/Http/Controllers/Api/`, with its OpenAPI attributes) and the MCP server (tools in `app/Mcp/Tools/`, registered in `app/Mcp/Servers/CoolifyServer.php`, and `backend/internal/mcp/server.json` with a handler in `backend/internal/mcp/` for Go) in the same change. Agentic users must be able to use the feature immediately. A feature that exists only in Go, for example the workers, gets no PHP code: add its web routes to `backend/bootstrap/web/routes.json`, its API routes to `backend/openapi.yaml` and to `docs/laravel-go-api.csv` with the owner `Go`, and its rows in `tests/Fixtures/authz/matrix.yaml` with `runtimes: [go]`. A change that exists only in the browser, such as a display preference, needs no API or MCP change and no note. Write a note in the PR description only when the change belongs in the API or MCP but this PR does not add it, and give the reason.
 - When adding remote shell commands, account for servers using non-root SSH users: commands pass through `parseCommandsByLineForSudo()`, so test pipelines, redirects, substitutions, and `sh -c`/`bash -c` scripts with the non-root sudo parser.
 
+## Go port (`laravel-go` branch)
+
+The `laravel-go` branch has a Go port of the PHP backend in `backend/`. PHP is the reference: Go must give the same answers, rows, jobs, and remote commands. Merges of `main` and `next` bring PHP changes to that branch, but nobody ports them to Go automatically. So check Go in the same task for each bug or security fix in PHP, and for each other change of backend behavior.
+
+1. Run `git fetch origin laravel-go`, then search the Go code without a checkout: `git grep -n '<text>' origin/laravel-go -- backend`. Search for the PHP function or class name (Go comments often name the PHP source), the remote command, the error text, the column, or the route. `git show origin/laravel-go:backend/README.md` tells where the code is ("Find the code").
+2. Read the Go code and decide if it has the same defect. A search without a result is no proof. Look also at the other callers: the API, the pages, the jobs, and MCP can have separate Go code.
+3. Compare with "Intended differences" in `backend/README.md` and with `docs/laravel-go-open-findings.md` on that branch. Go can already have the fix or a different rule on purpose.
+4. When Go has the defect, fix it in the checkout of `laravel-go` (`git worktree list` shows it), not in the PHP branch or its PR:
+   - Do not switch the branch of the current checkout. If `laravel-go` has no checkout, report the Go fix as open work.
+   - Other sessions can work in that checkout. Change and commit only your own files. The rules for commits and pushes stay the same: only when the user asks.
+   - Change only the Go part. Do not copy the PHP fix, its tests, or its change file, because the merge brings them.
+   - Add a Go regression test next to the code, and run only the affected package: `cd backend && go test ./internal/<package>/...`. Tests that need `TEST_DATABASE_URL` or `TEST_REDIS_URL` are skipped without them, so check that your test ran (`-v`). Ask the user before you run the `scripts/test-laravel-go*` comparisons.
+   - Delete the row in "Intended differences" or in the open findings that the fix makes obsolete.
+5. Report the result in the final message, with the Go file: `same defect, fixed`, `same defect, open`, `not affected` (with the reason), or `not ported`. For an unreleased security fix, do not put details in public commits or PR descriptions.
+
+Skip this check for changes that Go does not have or that the merge brings completely: Blade and Livewire markup, copy, styling, service templates in `templates/compose`, documentation, CI, and tests.
+
+A change of the Compose parser needs the check always. Go reads the same fixtures in `tests/Fixtures/parser/` (`backend/internal/compose/reference_test.go`), so a changed expected file fails there after the merge until Go has the change. A new fixture case runs in Go only when you also add it to the case list of that file.
+
 ## Git Workflow
 
 - Production branch: `main`. It takes fixes only. A new minor or major version gets to `main` as a merge of `next` or a release branch.

@@ -231,6 +231,10 @@ it('cleans up the data of Horizon as phpredis does', function () {
         }
     };
     $dump = function () use ($raw): array {
+        // PHP writes the real time.
+        if ($raw('hexists', 'pilot_horizon:job:stuck', 'failed_at')) {
+            $raw('hset', 'pilot_horizon:job:stuck', 'failed_at', '1');
+        }
         $values = [];
         foreach ($raw('keys', '*') as $key) {
             $values[$key] = str_contains($key, 'schedule-') ? null : bin2hex($raw('dump', $key));
